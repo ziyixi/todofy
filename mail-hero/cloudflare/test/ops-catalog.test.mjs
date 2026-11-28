@@ -277,6 +277,35 @@ test('coordinator: a runner stopped for the owner stays stopped; a scheduled sna
   assert.equal(running.control().phase, 'copy'); assert.equal(running.control().op_run_id, undefined)
 })
 
+/** A write lease written straight into BackupState's control row (backup-state.ts), as a snapshot leaves it. */
+function lease(c, fields) {
+  const value = { id: crypto.randomUUID(), created_at: new Date(Date.now() - 3 * HOUR).toISOString(), expires_at: 0, cut_seq: null, cut_at: null,
+    policy: null, objects_done: false, object_cursor: null, ...fields }
+  c.db.prepare('INSERT OR REPLACE INTO backup_control VALUES(1,?)').run(JSON.stringify(value))
+  return value
+}
+const backupControl = c => JSON.parse(c.db.prepare('SELECT value FROM backup_control WHERE id=1').get().value)
+
+test('coordinator: a verified lease D1 has not caught up with is a recent backup; a held lease is busy while the runner is idle', async () => {
+  // The snapshot verified 2 h ago, its receipt not yet copied to D1's last_backup_at (null here).
+  const verified = coordinator()
+  const saved = lease(verified, { state: 'remote_verified', cut_seq: 0, cut_at: new Date(Date.now() - 3 * HOUR).toISOString(), objects_done: true,
+    verified_at: new Date(Date.now() - 2 * HOUR).toISOString(), receipt_sync_pending: true })
+  const recent = valid((await verified.call('/ops/runs', input())).body)
+  assert.deepEqual([recent.state, recent.code], ['refused', 'recent_backup'])
+  assert.equal(verified.control().phase, 'idle', 'nothing started')
+  assert.deepEqual(verified.statements, ['SELECT last_backup_at FROM app_settings WHERE id=1'], 'one D1 read')
+  assert.deepEqual(backupControl(verified), saved, 'the lease is left as it was')
+  // Another executor holds the write lease (draining toward its cut) while the native runner is idle.
+  const held = coordinator()
+  const draining = lease(held, { state: 'draining', created_at: new Date().toISOString(), expires_at: Date.now() + HOUR, executor: 'external' })
+  const busy = valid((await held.call('/ops/runs', input())).body)
+  assert.deepEqual([busy.state, busy.code], ['refused', 'busy'])
+  assert.deepEqual([held.control().phase, held.control().op_run_id], ['idle', undefined], 'nothing started')
+  assert.deepEqual(held.statements, [], 'and nothing was read from D1')
+  assert.deepEqual(backupControl(held), draining, 'the lease is left as it was')
+})
+
 test('coordinator: recent_backup from D1\'s last_backup_at, maintenance, a missing backup bucket and automatic backups off refuse', async () => {
   const recent = coordinator({ settings: { last_backup_at: new Date(Date.now() - 2 * HOUR).toISOString() } })
   assert.equal((await recent.call('/ops/runs', input())).body.code, 'recent_backup')
