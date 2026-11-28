@@ -64,7 +64,7 @@ describe('the daily job', () => {
     expect(EXCLUDED_TABLES).toEqual([]);
     expect(SECRET_METADATA_KEYS).toEqual(['connection', 'pending', 'cursor_key']);
     expect(storeTables(store.storage.sql).map((table) => [table.name, table.key])).toEqual([
-      ['clients', ['id']], ['metadata', ['key']], ['namespaces', ['namespace']], ['op_runs', ['run_id']], ['recent_failures', ['slot']],
+      ['cleanup_batches', ['namespace', 'manifest_id']], ['cleanup_entries', ['namespace', 'manifest_id', 'position']], ['clients', ['id']], ['metadata', ['key']], ['namespaces', ['namespace']], ['op_runs', ['run_id']], ['recent_failures', ['slot']],
       ['usage_daily', ['day', 'client_id', 'operation', 'outcome']],
     ]);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
@@ -97,7 +97,7 @@ describe('the daily job', () => {
     expect(first.due).toBe(SLOT + CONTINUE_MS);
     expect(first.state?.job?.prefix).toBe(PREFIX);
     // The fewest rows first (then by name), so the small tables share the first step.
-    expect(first.state?.job?.tables?.map((table) => table.name)).toEqual(['op_runs', 'recent_failures', 'namespaces', 'clients', 'metadata', 'usage_daily']);
+    expect(first.state?.job?.tables?.map((table) => table.name)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs', 'recent_failures', 'namespaces', 'clients', 'metadata', 'usage_daily']);
     const steps = [first, ...await backupJob(store, bucket, first.due)];
     expect(steps.length).toBeGreaterThan(2);
     // Each step stored at most STEP_BYTES of rows, plus the row that crossed it.
@@ -147,7 +147,7 @@ describe('the daily job', () => {
     const failed = await step(store, bucket, SLOT);
     expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
     expect(failed.state?.job?.errors).toBe(1);
-    expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual(['op_runs']);
+    expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs']);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const rows = backupRows(bucket, json<Manifest>(bucket, `${PREFIX}${MANIFEST}`));

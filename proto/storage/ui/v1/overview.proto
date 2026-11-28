@@ -81,6 +81,11 @@ message Overview {
   // (-- api-linter: core::0122::embedded-resource=disabled
   //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
   BackupStatus backup_status = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The newest manifest cleanups, the newest first: at most 32.
+  repeated CleanupBatch cleanup_batches = 14 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 32
+  ];
 }
 
 // The quota over the sum of every namespace's bytes (a singleton, storage/README.md "Quota"). Each write adds its
@@ -158,11 +163,8 @@ message Namespace {
 
   // namespaces/{namespace}.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The owner's tier; B until the owner sets one.
-  Tier tier = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
+  // The owner's tier; B until the owner sets one. Always written; an update that names `cleanup_enabled` leaves it out.
+  Tier tier = 2 [(google.api.field_behavior) = OPTIONAL];
   // Its bytes: the newest scan's count with every write since added.
   double used_bytes = 3 [
     (google.api.field_behavior) = OUTPUT_ONLY,
@@ -170,6 +172,68 @@ message Namespace {
   ];
   // When a successful object scan last set used_bytes; absent before the first.
   google.protobuf.Timestamp reconcile_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether the owner lets Home run a manifest cleanup of this namespace (storage/README.md "Manifest cleanup");
+  // false until the owner switches it on.
+  bool cleanup_enabled = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One deletion manifest an owning app published and Home asked Storage to execute (storage/README.md "Manifest
+// cleanup"): its objects move into the namespace's trash and are deleted after a grace period. Counts and times only.
+message CleanupBatch {
+  // Where the batch is.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // Reading the manifest, checking its roots and entries, or moving the entries into the trash.
+    STATE_RUNNING = 1;
+    // Every entry is in the trash until purge_time; restore_trash brings the batch back until then.
+    STATE_TRASHED = 2;
+    // Moving the entries back, after a failed move or for restore_trash.
+    STATE_RESTORING = 3;
+    // Every entry is back at its key.
+    STATE_RESTORED = 4;
+    // Deleting the trashed entries, after the grace period.
+    STATE_PURGING = 5;
+    // Every trashed entry is deleted.
+    STATE_PURGED = 6;
+    // Stopped at failure_reason with nothing left in the trash.
+    STATE_FAILED = 7;
+    // Some entries stayed in the trash after an undo or a restore that could not finish: never deleted.
+    STATE_HELD = 8;
+  }
+
+  // The namespace.
+  string namespace = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The manifest's id.
+  string manifest_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where the batch is.
+  State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Entries the manifest lists.
+  int32 entry_count = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Their bytes.
+  double total_bytes = 5 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Entries moved into the trash.
+  int32 moved_count = 6 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Entries that stayed in the trash because they could not move back.
+  int32 held_count = 7 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // When Home asked for it.
+  google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the trashed entries are deleted; absent until every entry is in the trash.
+  google.protobuf.Timestamp purge_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the cleanup failed or was undone, or why a restore could not finish, as a code; empty otherwise.
+  string failure_reason = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The Durable Object's own daily backup into its private bucket and the last restore into it

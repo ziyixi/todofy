@@ -15,6 +15,8 @@ export interface Env {
   readonly STORAGE: DurableObjectNamespace;
   /** The private bucket `storage-backups` of StorageState's own daily backup (backup.ts); absent, nothing is backed up. */
   readonly STORAGE_BACKUPS?: R2Bucket;
+  /** BackupObjects' allowlist (backup-objects.ts): a JSON object of calling app to its namespace; absent, no caller. */
+  readonly BACKUP_OBJECT_CALLERS?: string;
   readonly PUBLIC_HOST?: string;
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;

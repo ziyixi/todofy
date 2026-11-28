@@ -5,9 +5,10 @@
  * by at most the writes the scan also listed. Once the sum reaches the limit, writes into a tier-B namespace are refused
  * with QUOTA_EXCEEDED, which is not Dropbox's INSUFFICIENT_SPACE, and tier-A namespaces keep writing.
  *
- * The owner sets the limit and each namespace's tier (A or B, default B) in the console. The limit is at most
- * MAX_QUOTA_BYTES, 500 GB: a higher one takes a code change. Recall's own Dropbox archive is a separate connection that
- * Storage never sees, so the limit should leave room for it (Home adds Recall's reported bytes beside Storage's).
+ * The owner sets the limit, each namespace's tier (A or B, default B) and whether a namespace's manifest cleanup may run
+ * (cleanup.ts; off by default) in the console. The limit is at most MAX_QUOTA_BYTES, 500 GB: a higher one takes a code
+ * change. Recall's own Dropbox archive is a separate connection that Storage never sees, so the limit should leave room
+ * for it (Home adds Recall's reported bytes beside Storage's).
  */
 import { Code } from '@ziyixi/proto/rpc-status';
 import { failure } from './errors.ts';
@@ -37,6 +38,8 @@ export interface NamespaceRow extends Record<string, SqlStorageValue> {
   scan_written: number;
   /** Milliseconds of the last reconcile; 0 before the first. */
   reconcile_time: number;
+  /** 1 when the owner lets a manifest cleanup run in this namespace (cleanup.ts); 0, the default, otherwise. */
+  cleanup: number;
 }
 
 export interface QuotaFacts {
@@ -66,6 +69,9 @@ export class Quota {
       namespace TEXT PRIMARY KEY, tier TEXT NOT NULL DEFAULT 'b' CHECK (tier IN ('a', 'b')),
       bytes INTEGER NOT NULL DEFAULT 0, scan_written INTEGER NOT NULL DEFAULT 0, reconcile_time INTEGER NOT NULL DEFAULT 0
     )`);
+    if (!sql.exec<{ name: string }>('PRAGMA table_info(namespaces)').toArray().some((column) => column.name === 'cleanup')) {
+      sql.exec('ALTER TABLE namespaces ADD COLUMN cleanup INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   /** The owner's limit, MAX_QUOTA_BYTES until one is set. */
@@ -92,9 +98,16 @@ export class Quota {
     return this.row(namespace);
   }
 
+  /** Whether the owner lets a manifest cleanup run in `namespace`, or turns it off. */
+  setCleanup(namespace: string, enabled: boolean): NamespaceRow {
+    this.sql.exec(`INSERT INTO namespaces(namespace, cleanup) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET cleanup = excluded.cleanup`,
+      namespace, enabled ? 1 : 0);
+    return this.row(namespace);
+  }
+
   row(namespace: string): NamespaceRow {
     return this.sql.exec<NamespaceRow>('SELECT * FROM namespaces WHERE namespace = ?', namespace).toArray()[0]
-      ?? { namespace, tier: 'b', bytes: 0, scan_written: 0, reconcile_time: 0 };
+      ?? { namespace, tier: 'b', bytes: 0, scan_written: 0, reconcile_time: 0, cleanup: 0 };
   }
 
   /** The largest namespaces first, at most SHOWN_NAMESPACES. */

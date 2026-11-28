@@ -34,8 +34,12 @@
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 
 export const BACKUP_FORMAT = 'storage-backup-v1';
-/** StorageState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). */
-export const SCHEMA_VERSION = 1;
+/**
+ * StorageState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
+ * manifest cleanup's `cleanup_batches` and `cleanup_entries` and the namespaces' `cleanup` switch; a version 1 backup
+ * restores into it.
+ */
+export const SCHEMA_VERSION = 2;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';

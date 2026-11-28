@@ -151,6 +151,25 @@ export class FakeDropbox {
       const page = url.pathname.endsWith('/continue') && index === 0 ? undefined : this.listPages[index];
       return page === undefined ? Response.json({ error_summary: 'path/not_found/' }, { status: 409 }) : Response.json(page);
     }
+    if (url.pathname === '/2/files/move_v2') {
+      // Create-only at the destination, never autorenamed: the cleanup's moves into and out of a namespace's trash.
+      const move = argument as unknown as { from_path: string; to_path: string; autorename: boolean };
+      if (move.autorename) throw new Error('move lost create-only');
+      const file = this.files.get(move.from_path);
+      if (file === undefined) return Response.json({ error_summary: 'from_lookup/not_found/' }, { status: 409 });
+      if (this.files.has(move.to_path)) return Response.json({ error_summary: 'to/conflict/file/' }, { status: 409 });
+      this.files.delete(move.from_path);
+      this.files.set(move.to_path, file);
+      return Response.json({ metadata: { '.tag': 'file', ...this.metadata(move.to_path, file) } });
+    }
+    if (url.pathname === '/2/files/delete_v2') {
+      const remove = argument as unknown as { path: string; parent_rev?: string };
+      const file = this.files.get(remove.path);
+      if (file === undefined) return Response.json({ error_summary: 'path_lookup/not_found/' }, { status: 409 });
+      if (remove.parent_rev !== file.revision) return Response.json({ error_summary: 'path_write/conflict/file/' }, { status: 409 });
+      this.files.delete(remove.path);
+      return Response.json({ metadata: { '.tag': 'file', ...this.metadata(remove.path, file) } });
+    }
     if (url.pathname === '/2/files/get_metadata') {
       if (this.folders.has(argument.path ?? '')) return Response.json({ '.tag': 'folder', path_display: argument.path, name: 'synthetic-folder' });
       const file = this.files.get(argument.path ?? '');
@@ -179,6 +198,11 @@ export async function harness(inspect = false): Promise<{
   machine(path: string, key: string | null, init?: MachineInit): Promise<Response>;
   /** One call of the Ops entrypoint through a real service binding, as Home makes it. */
   ops(method: string, ...args: unknown[]): Promise<OpsAnswer>;
+  /**
+   * One call of the BackupObjects entrypoint through a binding with props: `allowed` (home, home-copies), `other` (home
+   * asking for quant), `stranger` (an app the allowlist does not name) or `bare` (no props). A body is create's stream.
+   */
+  backupObjects(binding: 'allowed' | 'other' | 'stranger' | 'bare', method: string, args: unknown[], body?: Uint8Array): Promise<OpsAnswer>;
   backups(): Promise<R2Bucket>;
   connect(): Promise<void>;
   client(namespace: string, access?: 'read_only' | 'read_write'): Promise<{ readonly name: string; readonly api_key: string }>;
@@ -201,7 +225,8 @@ export async function harness(inspect = false): Promise<{
       name: 'storage', modules: true, script, compatibilityDate: '2026-09-08',
       durableObjects: { STORAGE: { className: 'StorageState', useSQLite: true } },
       r2Buckets: { STORAGE_BACKUPS: 'storage-backups' },
-      bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50' },
+      bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50',
+        BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}' },
       outboundService: (request) => provider.fetch(request as unknown as Request),
     }, {
       // Home, reduced to a loopback for the test: it only ever calls OPS.<method>.
@@ -212,6 +237,20 @@ export async function harness(inspect = false): Promise<{
         catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }); }
       } }`,
       serviceBindings: { OPS: { name: 'storage', entrypoint: 'Ops' } },
+    }, {
+      // Apps with a second backup copy, through BackupObjects bindings whose props name them.
+      name: 'backup-fixture', modules: true, compatibilityDate: '2026-09-08',
+      script: `export default { async fetch(request, env) {
+        const { binding, method, args } = JSON.parse(request.headers.get('x-call'));
+        try { return Response.json({ ok: await env[binding][method](...args, ...(request.body === null ? [] : [request.body])) }); }
+        catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }); }
+      } }`,
+      serviceBindings: {
+        allowed: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'home-copies' } },
+        other: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'quant' } },
+        stranger: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'stranger', namespace: 'home-copies' } },
+        bare: { name: 'storage', entrypoint: 'BackupObjects' },
+      },
     }],
   }));
   let mf = start();
@@ -224,6 +263,13 @@ export async function harness(inspect = false): Promise<{
     async ops(method, ...args) {
       const caller = await mf.getWorker('home-fixture') as unknown as { fetch(url: string, init: RequestInit): Promise<Response> };
       const response = await caller.fetch('http://home-fixture/', { method: 'POST', body: JSON.stringify({ method, args }) });
+      return await response.json<OpsAnswer>();
+    },
+    async backupObjects(binding, method, args, body) {
+      const caller = await mf.getWorker('backup-fixture') as unknown as { fetch(url: string, init: RequestInit): Promise<Response> };
+      const response = await caller.fetch('http://backup-fixture/', {
+        method: 'POST', headers: { 'x-call': JSON.stringify({ binding, method, args }) }, ...(body === undefined ? {} : { body }),
+      });
       return await response.json<OpsAnswer>();
     },
     async backups() { return await mf.getR2Bucket('STORAGE_BACKUPS', 'storage') as unknown as R2Bucket; },

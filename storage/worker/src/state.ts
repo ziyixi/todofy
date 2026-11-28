@@ -1,18 +1,20 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
-import { Code } from '@ziyixi/proto/rpc-status';
+import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
-import { WireJsonError } from '@ziyixi/proto/wire-json';
+import { ListObjectsResponseSchema, ObjectMetadataSchema } from '@ziyixi/proto/storage/objects/v1/objects_pb';
+import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
+import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
-import { digest, hex } from './keys.ts';
-import { list, readContent, stat, writeContent } from './objects.ts';
+import { digest, hex, objectKey } from './keys.ts';
+import { list, listObjects, readContent, stat, statObject, writeContent, writeObject } from './objects.ts';
 import { OpRunStore, opsError, parseRunOpInput, type OpHost } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
@@ -52,6 +54,12 @@ function contentLength(headers: Headers): number {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
+/** An error as its Storage reason alone, for RPC (BackupObjects): an RpcError's reason, a malformed body's BAD_REQUEST. */
+function reasonOnly(error: unknown): Error {
+  if (error instanceof WireJsonError) return new Error('BAD_REQUEST');
+  return new Error(error instanceof RpcError ? error.reason : 'INTERNAL');
+}
+
 /** What every request is refused with while a restore is unfinished (restore.ts). */
 function restoreRunning(): never {
   throw failure(Code.UNAVAILABLE, 'RESTORE_RUNNING');
@@ -61,6 +69,7 @@ export class StorageState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly dropbox: Dropbox;
   private readonly quota: Quota;
+  private readonly cleanup: Cleanup;
   private readonly runs: OpRunStore;
   private readonly usage = new Usage();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,7 +80,10 @@ export class StorageState extends DurableObject<Env> {
     this.store = new Store(ctx.storage.sql);
     this.dropbox = new Dropbox(this.store, env);
     this.quota = new Quota(ctx.storage.sql, this.store);
-    this.runs = new OpRunStore(ctx.storage, { scan_sizes: this.scanSizes() });
+    this.cleanup = new Cleanup(ctx.storage);
+    this.runs = new OpRunStore(ctx.storage, {
+      scan_sizes: this.scanSizes(), cleanup_by_manifest: this.cleanupByManifest(), restore_trash: this.restoreTrash(),
+    });
     void ctx.blockConcurrencyWhile(async () => {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
@@ -152,7 +164,7 @@ export class StorageState extends DurableObject<Env> {
     this.dropbox.flushRepeatedFailure();
   }
 
-  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup and the object scan -----------------------------
+  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup, the object scan and a manifest cleanup ---------
 
   /** Whether the Worker routes to this object; one it no longer does (left behind by a restore into a new object,
    * docs/backup.md) keeps its data and stays quiet. */
@@ -163,9 +175,9 @@ export class StorageState extends DurableObject<Env> {
   /** When each job is due. While a restore is unfinished only it is: at once while it runs, never once it failed. */
   private dues(): Dues {
     if (restoreUnfinished(this.ctx.storage)) {
-      return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity };
+      return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity };
     }
-    return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue() };
+    return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(), cleanup: this.cleanup.due() };
   }
 
   /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
@@ -200,6 +212,7 @@ export class StorageState extends DurableObject<Env> {
       const job = dueJob(this.dues(), now);
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
       else if (job === 'scan') await this.runScanJob();
+      else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now);
     }
     await this.arm(now + CONTINUE_MS);
   }
@@ -243,6 +256,64 @@ export class StorageState extends DurableObject<Env> {
     };
   }
 
+  /** The refusals cleanup_by_manifest and restore_trash share: T2, Home only, a `<namespace>:<manifest id>` target. */
+  private manifestRefusal(request: Parameters<OpHost['refusal']>[0]): string | null {
+    if (request.via !== 'owner_home') return 'owner_home_only';
+    if (parseTarget(request.target) === null || request.until !== undefined) return 'invalid_argument';
+    if (restoreUnfinished(this.ctx.storage)) return 'restore_running';
+    if (this.store.connection() === null) return 'not_configured';
+    return this.cleanup.active() === null ? null : 'busy';
+  }
+
+  /** cleanup_by_manifest (T2, on Home only): the owning app's manifest, while the owner lets its namespace clean up. */
+  private cleanupByManifest(): OpHost {
+    return {
+      refusal: (request) => {
+        const refused = this.manifestRefusal(request);
+        if (refused !== null) return refused;
+        const target = parseTarget(request.target);
+        if (target === null) return 'invalid_argument';
+        if (this.quota.row(target.namespace).cleanup !== 1) return 'cleanup_disabled';
+        return this.cleanup.batch(target.namespace, target.manifestId) === null ? null : 'manifest_reused';
+      },
+      start: (request, now) => {
+        const target = parseTarget(request.target);
+        if (target === null) throw new Error('invalid_input');
+        this.cleanup.start(target.namespace, target.manifestId, request.runId, now);
+        return target.namespace + ':' + target.manifestId;
+      },
+      progress: (ref) => {
+        const target = parseTarget(ref);
+        return cleanupProgress(target === null ? null : this.cleanup.batch(target.namespace, target.manifestId));
+      },
+    };
+  }
+
+  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends. */
+  private restoreTrash(): OpHost {
+    return {
+      refusal: (request) => {
+        const refused = this.manifestRefusal(request);
+        if (refused !== null) return refused;
+        const target = parseTarget(request.target);
+        const batch = target === null ? null : this.cleanup.batch(target.namespace, target.manifestId);
+        if (batch === null) return 'batch_not_found';
+        return batch.phase === 'trashed' || batch.phase === 'held' ? null : 'not_in_trash';
+      },
+      start: (request, now) => {
+        const target = parseTarget(request.target);
+        const batch = target === null ? null : this.cleanup.batch(target.namespace, target.manifestId);
+        if (target === null || batch === null) throw new Error('invalid_input');
+        this.cleanup.startRestore(batch, request.runId, now);
+        return target.namespace + ':' + target.manifestId + ':' + request.runId;
+      },
+      progress: (ref) => {
+        const [namespace = '', manifestId = '', runId = ''] = ref.split(':');
+        return trashRestoreProgress(this.cleanup.batch(namespace, manifestId), runId);
+      },
+    };
+  }
+
   /** ops-v1 status(): StorageState's own facts, read from its SQLite without a provider call. */
   opsStatus(): wire.OpsStatus {
     const connected = this.store.connection() !== null;
@@ -275,6 +346,49 @@ export class StorageState extends DurableObject<Env> {
     return this.runs.read(runId, Date.now());
   }
 
+  // ---- BackupObjects (backup-objects.ts): RPC from the Worker's entrypoint, the namespace from the caller's props --
+  // Each rejects with a Storage reason alone, which crosses RPC as the message: never a provider's text.
+
+  /** A create-only write into `namespace`, counted in its quota total and refused at the quota like an app key's; its
+   * metadata as wire JSON text (each of these answers is text, which RPC carries as it is). */
+  async backupObjectCreate(namespace: string, key: unknown, sizeBytes: unknown, contentHash: unknown, body: ReadableStream<Uint8Array>): Promise<string> {
+    try {
+      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      if (typeof key !== 'string' || typeof sizeBytes !== 'number' || typeof contentHash !== 'string') badRequest();
+      this.quota.refuseWrite(namespace);
+      const written = await writeObject({ namespace, access: Client_Access.READ_WRITE }, this.dropbox,
+        { key: objectKey(key), mode: { '.tag': 'add' }, length: sizeBytes, expectedHash: contentHash, body });
+      this.quota.add(namespace, written.addedBytes);
+      return await written.response.text();
+    } catch (error) {
+      await body.cancel().catch(() => undefined);
+      throw reasonOnly(error);
+    }
+  }
+
+  /** One object's metadata in `namespace`; null when it is absent. */
+  async backupObjectStat(namespace: string, key: unknown): Promise<string | null> {
+    try {
+      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      if (typeof key !== 'string') badRequest();
+      return JSON.stringify(toWire(ObjectMetadataSchema, await statObject(namespace, objectKey(key), this.dropbox)));
+    } catch (error) {
+      if (error instanceof RpcError && error.reason === 'NOT_FOUND') return null;
+      throw reasonOnly(error);
+    }
+  }
+
+  /** One listing page in `namespace`, its continuation bound to it as the list route's is. */
+  async backupObjectList(namespace: string, prefix: unknown, cursor: unknown, pageSize: unknown): Promise<string> {
+    try {
+      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      if (typeof prefix !== 'string' || typeof cursor !== 'string' || typeof pageSize !== 'number' || !Number.isSafeInteger(pageSize) || pageSize < 0) badRequest();
+      return JSON.stringify(toWire(ListObjectsResponseSchema, await listObjects(namespace, { prefix, cursor, pageSize }, this.dropbox, this.cursorSecret)));
+    } catch (error) {
+      throw reasonOnly(error);
+    }
+  }
+
   // ---- HTTP ------------------------------------------------------------------------------------------------------
 
   private async restoreBackup(backup: string): Promise<StartedRestore> {
@@ -296,7 +410,7 @@ export class StorageState extends DurableObject<Env> {
       const result = await ownerApi.handle(request, {
         store: this.store, dropbox: this.dropbox, quota: this.quota, redirectUri: url.origin + '/api/dropbox/callback',
         flushUsage: () => { this.flushUsage(); }, buildSha: this.env.BUILD_SHA ?? 'dev',
-        stateSizeBytes: () => this.ctx.storage.sql.databaseSize,
+        stateSizeBytes: () => this.ctx.storage.sql.databaseSize, cleanup: this.cleanup,
         beginScan: async () => {
           const begun = this.startScanJob(Date.now());
           if (begun.started) await this.arm(Date.now());

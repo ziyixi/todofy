@@ -108,8 +108,8 @@ service StorageUiService {
     option (google.api.method_signature) = "quota,update_mask";
   }
 
-  // Set one namespace's tier, which decides whether it keeps writing once the quota is reached. Only `tier`
-  // can be named, and the mask must name it.
+  // Set one namespace's tier, which decides whether it keeps writing once the quota is reached, or whether Home may
+  // run its manifest cleanup. The mask names exactly one field, `tier` or `cleanup_enabled`.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateNamespace(UpdateNamespaceRequest) returns (Namespace) {
@@ -259,8 +259,8 @@ message UpdateNamespaceRequest {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // AIP-134: the Namespace fields to replace (a query parameter, `update_mask=tier`); absent, empty or `*` is
-  // BAD_REQUEST.
+  // AIP-134: the one Namespace field to replace (a query parameter, `update_mask=tier` or
+  // `update_mask=cleanup_enabled`); absent, empty, `*` or more than one is BAD_REQUEST.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

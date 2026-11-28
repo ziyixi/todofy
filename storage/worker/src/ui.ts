@@ -40,6 +40,7 @@ section{border:1px solid var(--border);border-radius:12px;background:var(--surfa
 .meter>span{display:block;height:100%;border-radius:3px;background:var(--accent)}.meter.warn>span{background:var(--warn-bar)}.meter.bad>span{background:var(--bad-bar)}
 .quota{margin:10px 0 16px;padding:12px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}.quota p{font-size:.9rem}
 .quota form{margin-top:8px}.quota input{width:9em}.seg.tier{margin-top:8px}
+.cleanup{margin-top:8px}.cleanup .check{display:flex;gap:6px;align-items:baseline;font-size:.84rem;color:var(--fg-2)}.cleanup .check input{width:auto}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--fg-2)}
 .legend li{display:flex;align-items:center;gap:6px}.key{display:inline-block;width:10px;height:10px;border-radius:2px}
 #trend svg{display:block;width:100%;height:auto;margin-top:8px}.axis{font-size:11px;fill:var(--muted)}.grid{stroke:var(--line)}.base{stroke:var(--axis)}
@@ -263,6 +264,15 @@ function tierControl(name){const tier=quotaOf(name)?.tier??'b';
 return h('div',{class:'seg tier',role:'radiogroup','aria-label':'档位'},['a','b'].map((v)=>h('label',{},h('input',{type:'radio',name:'tier-'+name,value:v,checked:tier===v,
 onchange:()=>perform(null,async()=>{await api('namespaces/'+name+'?update_mask=tier',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,tier:v})});
 await load();status('“'+name+'”已设为 '+v.toUpperCase()+' 档。');})}),h('span',{text:v==='a'?'A 档：满额照常写入':'B 档：满额拒绝写入'}))));}
+const BATCH={running:['unknown','正在清理'],trashed:['ok','在回收站'],restoring:['unknown','正在移回'],restored:['ok','已移回'],purging:['unknown','正在永久删除'],
+purged:['ok','已永久删除'],failed:['warn','未执行'],held:['warn','部分留在回收站']};
+function cleanupBlock(name){const on=quotaOf(name)?.cleanup_enabled===true;const batches=(state.cleanup_batches??[]).filter((b)=>b.namespace===name);
+const toggle=h('label',{class:'check'},h('input',{type:'checkbox',checked:on,onchange:(e)=>{const checked=e.currentTarget.checked;perform(null,async()=>{
+await api('namespaces/'+name+'?update_mask=cleanup_enabled',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,cleanup_enabled:checked})});
+await load();status('“'+name+'”的按清单清理已'+(checked?'开启':'关闭')+'。');});}}),' 允许按应用的删除清单清理（在 Home 上用通行密钥执行，先进回收站 14 天）');
+return h('div',{class:'cleanup'},toggle,batches.slice(0,3).map((b)=>{const s=BATCH[b.state]??['unknown',b.state];
+return h('p',{class:'muted'},mark(s[0],s[1]),' 清单 ',h('code',{text:b.manifest_id}),' · '+num(b.entry_count)+' 个对象 · '+bytes(b.total_bytes)+
+(b.state==='trashed'&&b.purge_time?' · '+when(b.purge_time)+' 永久删除':'')+(b.failure_reason?' · '+b.failure_reason:''));}));}
 function renderNamespaces(){const box=byId('namespaces');box.hidden=false;const list=namespaces();
 const cards=list.map((n)=>{const rw=n.keys.filter((k)=>k.access==='read_write').length,ro=n.keys.length-rw;const rows=usage().filter((r)=>r.namespace===n.name);
 const last=n.keys.map((k)=>k.last_use_time).filter(Boolean).sort().pop(),t=daysAgo(rows,0);
@@ -270,7 +280,7 @@ const week=sum(rows,'request_count',(r)=>r.day>=utcDay(6));
 return h('article',{class:'card'},h('header',{},h('code',{text:n.name}),h('span',{class:'muted',text:last?'最近活动 '+ago(last):'近期无活动'})),
 h('p',{text:n.keys.length?n.keys.length+' 个密钥（'+[rw?rw+' 读写':null,ro?ro+' 只读':null].filter(Boolean).join(' · ')+'）':'没有有效密钥'}),
 h('p',{text:'本 UTC 日 '+num(sum(t,'request_count'))+' 次 · 写入 '+num(sum(t,'object_count',isWrite))+' 个 / '+bytes(sum(t,'upload_bytes'))+' · 近 7 天 '+num(week)+' 次'}),
-h('p',{text:'计入额度 '+gb(quotaOf(n.name)?.used_bytes)}),tierControl(n.name),objectsBlock(n.name));});
+h('p',{text:'计入额度 '+gb(quotaOf(n.name)?.used_bytes)}),tierControl(n.name),cleanupBlock(n.name),objectsBlock(n.name));});
 fill('namespaces',h('div',{class:'head'},h('h2',{text:'命名空间'}),scanButton()),scanSummary(),quotaBlock(),cards.length?h('div',{class:'cards'},cards):h('p',{class:'empty',text:'还没有应用密钥。'}));}
 
 function confirmBox(text,label,action,onCancel){const cancel=h('button',{type:'button',class:'quiet',text:'取消',onclick:onCancel});

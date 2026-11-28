@@ -7,7 +7,8 @@ holds the connection state, key hashes, a cursor-signing key, the last provider 
 cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
 operation runs of its [Ops entrypoint](#ops). Storage uses no D1 and no cron trigger; counters are written periodically
 from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md), and its one alarm runs that backup,
-a restore and the object scan, one job per invocation.
+a restore, the object scan and the steps of a manifest cleanup, one job per invocation. Apps in the same account can
+also write a second copy of their backups through the [`BackupObjects`](#backupobjects) entrypoint.
 
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
 and `account_info.read` only to show the account's space ([below](#dropbox-space)). The callback is
@@ -210,12 +211,34 @@ own SQLite and KV, never Dropbox:
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
-`backup_age_seconds`. The one operation, `scan_sizes` (no target, no until), starts the object scan, or joins a
-running one, at most once a UTC day; it is refused with `not_configured` while Dropbox is disconnected. Its run reads
-`running` until the scan ends, then `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with
-the scan's reason in lower case (`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per
-run_id for 30 days, refusals for a day. While a restore is unfinished, `runOp` and `getOpRun` reject with
-`unavailable` and leave the run ledger as the restore fills it.
+`backup_age_seconds`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
+it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
+`succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
+(`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per run_id for 30 days, refusals for a
+day. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and leave the run ledger as the
+restore fills it.
+
+## BackupObjects
+
+The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
+second copy of its backups in Dropbox through a service binding, without an application key. The binding's props are
+`{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
+of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
+caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
+argument can change the namespace. No binding and no allowlist entry exist yet.
+
+| Method | Arguments | Answer |
+| --- | --- | --- |
+| `create` | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata` |
+| `stat` | key | Its `ObjectMetadata`, or null when it is absent |
+| `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
+
+Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
+checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B
+namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete. A refusal
+rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
+provider content. These requests are not in the per-key request counters.
 
 ## Development
 

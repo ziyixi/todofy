@@ -77,6 +77,15 @@ Its last commit, `docs(rules): …` (the ops-v1 and storage-objects-v1 contract 
 Storage's `scan_sizes` row in the ops.catalog.v1 operation table), needs the owner's approval. It builds on the rules
 commit of `claude/ops-03-mailhero-op` (the shared `capabilities` line with its `op_catalog` explanation, and that
 operation table): dropping that commit means reworking this one and the rules commit of `claude/ops-16b-storage-cleanup`.
+`claude/ops-16b-storage-cleanup` (on `claude/ops-16-storage-backup`) adds the manifest cleanup: an owning app publishes a
+deletion manifest in its namespace, and the ops.catalog.v1 operations `cleanup_by_manifest` and `restore_trash` (T2,
+refused unless `via` is `owner_home`) move its entries into the namespace's trash after checking every considered root
+and entry, keep them 14 days (restorable until then) and only then delete them at exactly their trashed revision, while
+the owner has switched cleanup on for that namespace in the console (off by default); never by age. It also adds the
+`BackupObjects` entrypoint (create-only writes, stat and list into the namespace an allowlist pairs with the caller's
+binding props, counted in the quota; no delete), which nothing binds yet. Tests: `//storage:check` (its CPU test included),
+`//proto:check`, `//contracts:check`, `//dashboard:check`; `//.github/scripts:check` as on the branch below. Its last commit, `docs(rules): …` (Storage's README, AGENTS and the root AGENTS line no
+longer say Storage never deletes), needs the owner's approval.
 
 ## Latest verified release
 

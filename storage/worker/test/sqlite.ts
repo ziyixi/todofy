@@ -26,10 +26,10 @@ export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly
   return { database, store, quota: new Quota(sql, store) };
 }
 
-/** The owner context's quota, scan start and backup parts for a unit test: no bucket, so no backup, and no restore. */
-export function ownerParts(store: Store, quota = new Quota(sqliteSql(store), store)): Pick<OwnerContext, 'quota' | 'beginScan' | 'backup' | 'restoreBackup'> {
+/** The owner context's quota, cleanup, scan start and backup parts for a unit test: no batch, no bucket, no restore. */
+export function ownerParts(store: Store, quota = new Quota(sqliteSql(store), store)): Pick<OwnerContext, 'quota' | 'cleanup' | 'beginScan' | 'backup' | 'restoreBackup'> {
   return {
-    quota,
+    quota, cleanup: { batches: () => [] },
     beginScan: () => Promise.resolve(beginScan(store, (scan) => { quota.scanStarted(scan.id); }).scan),
     backup: { storage: { kv: { get: () => undefined } } as never, bucket: undefined },
     restoreBackup: () => Promise.resolve({ ok: false, code: 'backup_not_found' }),

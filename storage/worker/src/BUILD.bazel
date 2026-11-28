@@ -30,21 +30,27 @@ ts_source_library(name = "schedule", srcs = [":schedule.ts"])
 ts_source_library(name = "backup", srcs = [":backup.ts"], deps = ["//proto/ops/v1:ts"])
 ts_source_library(name = "restore", srcs = [":restore.ts"], deps = [":backup"])
 ts_source_library(name = "quota", srcs = [":quota.ts"], deps = [":errors", ":scan", ":store", "//proto/ts:rpc-status"])
+ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
+    ":dropbox", ":errors", ":keys", ":objects", ":op_runs", ":quota", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
+    "//proto/ts:rpc-status", "//proto/ts:wire-json",
+])
 ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//proto/ops/catalog/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json"])
 ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [":backup", ":dropbox", ":quota", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json"])
 ts_source_library(name = "owner", srcs = [":owner.ts"], deps = [
-    ":backup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
+    ":backup", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
     "//proto/ts:field-mask", "//proto/ts:http-transcoder", "//proto/ts:page-token", "//proto/ts:protobuf", "//proto/ts:protobuf-wkt",
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "state", srcs = [":state.ts"], deps = [
-    ":backup", ":batch", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":restore", ":scan",
-    ":schedule", ":store", ":usage", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts", "//proto/ts:http-transcoder",
-    "//proto/ts:rpc-status", "//proto/ts:wire-json",
+    ":backup", ":batch", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":restore",
+    ":scan", ":schedule", ":store", ":usage", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
+    "//proto/ts:http-transcoder", "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "ops", srcs = [":ops.ts"], deps = [":env", ":op_runs", ":ops_status", ":state", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/ts:wire-json"])
+ts_source_library(name = "backup_callers", srcs = [":backup-callers.ts"], deps = ["//proto/storage/ui/v1:ts", "//proto/ts:wire-json"])
+ts_source_library(name = "backup_objects", srcs = [":backup-objects.ts"], deps = [":backup_callers", ":env", ":state"])
 ts_source_library(name = "http", srcs = [":http.ts"], deps = [":env", ":errors", ":ui", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
-ts_source_library(name = "index", srcs = [":index.ts"], deps = [":env", ":http", ":ops", ":state"])
+ts_source_library(name = "index", srcs = [":index.ts"], deps = [":backup_objects", ":env", ":http", ":ops", ":state"])
 
 js_library(name = "lib", deps = [":index"])
 js_library(name = "entry_metadata", srcs = [":index.ts"])

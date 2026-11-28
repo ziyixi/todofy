@@ -14,7 +14,7 @@ import { harness } from './harness.ts';
 
 // The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
 const FORMAT = 'storage-backup-v1';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const MANIFEST = 'manifest.json';
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
 const PREFIX = 'backups/2026-11-28T061300Z/';
@@ -67,9 +67,13 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   const manifest = json<Manifest>(memory, PREFIX + MANIFEST);
   expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: [], metadata_keys: ['connection', 'pending', 'cursor_key'] } });
   expect(manifest.tables.map((table) => [table.name, table.columns, table.key])).toEqual([
+    ['cleanup_batches', ['namespace', 'manifest_id', 'run_id', 'phase', 'created_at', 'next_at', 'errors', 'roots', 'entry_count', 'total_bytes', 'cursor',
+      'moved', 'restored', 'purged', 'conflicts', 'trashed_at', 'purge_after', 'finished_at', 'code', 'restore_run', 'restore_code'], ['namespace', 'manifest_id']],
+    ['cleanup_entries', ['namespace', 'manifest_id', 'position', 'key', 'revision', 'size_bytes', 'content_hash', 'state', 'trash_revision'],
+      ['namespace', 'manifest_id', 'position']],
     ['clients', ['id', 'label', 'namespace', 'access', 'token_sha256', 'create_time', 'revoked', 'last_use_time'], ['id']],
     ['metadata', ['key', 'value'], ['key']],
-    ['namespaces', ['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time'], ['namespace']],
+    ['namespaces', ['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time', 'cleanup'], ['namespace']],
     ['op_runs', ['run_id', 'input', 'op', 'day', 'started_at', 'ref', 'outcome', 'code', 'finished_at', 'counters'], ['run_id']],
     ['recent_failures', ['slot', 'time', 'client_id', 'operation', 'reason', 'http_status', 'retry_after'], ['slot']],
     ['usage_daily', ['day', 'client_id', 'operation', 'outcome', 'requests', 'objects', 'upload_bytes', 'download_bytes', 'max_batch'],
@@ -127,7 +131,8 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   expect((await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status).toBe(200);
   const done = await until((value) => value.restore?.state === 'succeeded');
   expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
-  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, expected_row_count: table.rows, restored_row_count: table.rows })));
+  // The wire leaves out a count of 0.
+  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, ...(table.rows === 0 ? {} : { expected_row_count: table.rows, restored_row_count: table.rows }) })));
   // A store with rows is never a restore's target.
   const refused = await current.owner('backupStatus:restoreBackup', 'POST', { backup: PREFIX });
   expect(refused.status).toBe(400);

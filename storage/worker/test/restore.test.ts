@@ -86,10 +86,10 @@ describe('a restore', () => {
     for (const change of [
       (value: Manifest) => { value.format = 'other-backup-v1'; },
       (value: Manifest) => { value.schema_version = 99; },
-      (value: Manifest) => { value.tables.push({ ...value.tables[0], name: 'unknown_table' } as Manifest['tables'][number]); },
-      (value: Manifest) => { value.tables[0]?.columns.push('unknown_column'); },
+      (value: Manifest) => { value.tables.push({ ...value.tables.find((item) => item.name === 'clients'), name: 'unknown_table' } as Manifest['tables'][number]); },
+      (value: Manifest) => { value.tables.find((item) => item.name === 'clients')?.columns.push('unknown_column'); },
       (value: Manifest) => { const table = value.tables.find((item) => item.name === 'usage_daily'); if (table) table.key = ['day']; },
-      (value: Manifest) => { const part = value.tables[0]?.parts[0]; if (part) part.key = 'backups/2020-01-01T000000Z/tables/x/00001.ndjson.gz'; },
+      (value: Manifest) => { const part = value.tables.find((item) => item.name === 'clients')?.parts[0]; if (part) part.key = 'backups/2020-01-01T000000Z/tables/x/00001.ndjson.gz'; },
     ]) expect(await unsupported(change)).toEqual({ ok: false, code: 'backup_unsupported' });
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
   });

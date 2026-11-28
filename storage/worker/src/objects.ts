@@ -1,6 +1,9 @@
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { ObjectMetadataSchema, ListObjectsResponseSchema, ListObjectsRequestSchema, StatObjectRequestSchema, type ObjectMetadata } from '@ziyixi/proto/storage/objects/v1/objects_pb';
+import {
+  ObjectMetadataSchema, ListObjectsResponseSchema, ListObjectsRequestSchema, StatObjectRequestSchema, type ListObjectsRequest, type ListObjectsResponse,
+  type ObjectMetadata,
+} from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { formatMatches, fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { Dropbox } from './dropbox.ts';
@@ -27,14 +30,25 @@ function json<D extends DescMessage>(schema: D, value: MessageShape<D>): Respons
   return Response.json(toWire(schema, value), { headers: { 'cache-control': 'no-store' } });
 }
 
+/** One object's metadata in a namespace; NOT_FOUND when it is absent. The stat route's and BackupObjects' read. */
+export async function statObject(clientNamespace: string, key: string, dropbox: Dropbox): Promise<ObjectMetadata> {
+  return objectMetadata(await dropbox.json('files/get_metadata', { path: providerPath(clientNamespace, key), include_deleted: false }), clientNamespace, key);
+}
+
 export async function stat(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Response> {
   const input = fromWire(StatObjectRequestSchema, await readJson(request) as never, { strict: true }).message;
-  const result = objectMetadata(await dropbox.json('files/get_metadata', { path: providerPath(client.namespace, input.key), include_deleted: false }), client.namespace, input.key);
-  return json(ObjectMetadataSchema, result);
+  return json(ObjectMetadataSchema, await statObject(client.namespace, input.key, dropbox));
 }
 
 export async function list(request: Request, client: ClientRow, dropbox: Dropbox, secret: string): Promise<Response> {
   const input = fromWire(ListObjectsRequestSchema, await readJson(request) as never, { strict: true }).message;
+  return json(ListObjectsResponseSchema, await listObjects(client.namespace, input, dropbox, secret));
+}
+
+/** One listing page of a namespace (README "HTTP protocol"). The list route's and BackupObjects' read. */
+export async function listObjects(clientNamespace: string, input: Pick<ListObjectsRequest, 'prefix' | 'cursor' | 'pageSize'>, dropbox: Dropbox,
+  secret: string): Promise<ListObjectsResponse> {
+  const client = { namespace: clientNamespace };
   const prefix = objectKey(input.prefix, true);
   const pageSize = Math.min(input.pageSize || MAX_PAGE_SIZE, MAX_PAGE_SIZE);
   let answer: Record<string, unknown>;
@@ -46,7 +60,7 @@ export async function list(request: Request, client: ClientRow, dropbox: Dropbox
         recursive: true, include_deleted: false, include_non_downloadable_files: false, limit: pageSize,
       });
   } catch (error) {
-    if (input.cursor === '' && error instanceof RpcError && error.code === Code.NOT_FOUND) return json(ListObjectsResponseSchema, create(ListObjectsResponseSchema, { objects: [], nextCursor: '' }));
+    if (input.cursor === '' && error instanceof RpcError && error.code === Code.NOT_FOUND) return create(ListObjectsResponseSchema, { objects: [], nextCursor: '' });
     throw error;
   }
   if (!Array.isArray(answer.entries) || typeof answer.has_more !== 'boolean' || typeof answer.cursor !== 'string'
@@ -64,7 +78,7 @@ export async function list(request: Request, client: ClientRow, dropbox: Dropbox
   const nextCursor = answer.has_more ? await encodeCursor(secret, {
     provider: answer.cursor, namespace: client.namespace, prefix, expires: Date.now() + LIST_CURSOR_TTL_MS,
   }) : '';
-  return json(ListObjectsResponseSchema, create(ListObjectsResponseSchema, { objects, nextCursor }));
+  return create(ListObjectsResponseSchema, { objects, nextCursor });
 }
 
 function contentKey(request: Request): string {
@@ -139,16 +153,32 @@ async function replacedSize(dropbox: Dropbox, clientNamespace: string, key: stri
 export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Written> {
   if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const key = contentKey(request);
-  const path = providerPath(client.namespace, key);
   const mode = writeMode(request);
   const rawLength = request.headers.get('content-length');
   if (rawLength === null) throw failure(Code.FAILED_PRECONDITION, 'UPLOAD_LENGTH_MISMATCH', 411);
   if (!/^(0|[1-9][0-9]{0,9})$/.test(rawLength)) badRequest();
-  const length = Number(rawLength);
+  return writeObject(client, dropbox, { key, mode, length: Number(rawLength), expectedHash: request.headers.get('x-storage-content-hash'), body: request.body });
+}
+
+/** One write, as the PUT route reads it from its headers, or BackupObjects from its arguments. */
+export interface WriteInput {
+  readonly key: string;
+  readonly mode: ReturnType<typeof writeMode>;
+  readonly length: number;
+  /** Dropbox's content hash the bytes must have; null to leave it unchecked. */
+  readonly expectedHash: string | null;
+  readonly body: ReadableStream<Uint8Array> | null;
+}
+
+/** Streams one create-only or revision-matched write of exactly `length` bytes into the client's namespace. */
+export async function writeObject(client: Pick<ClientRow, 'namespace' | 'access'>, dropbox: Dropbox, input: WriteInput): Promise<Written> {
+  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
+  const { key, mode, length, expectedHash } = input;
+  const path = providerPath(client.namespace, key);
+  if (!Number.isSafeInteger(length) || length < 0) badRequest();
   if (length > MAX_OBJECT_BYTES) throw failure(Code.RESOURCE_EXHAUSTED, 'UPLOAD_TOO_LARGE', 413);
-  const expectedHash = request.headers.get('x-storage-content-hash');
   if (expectedHash !== null && !formatMatches(ObjectMetadataSchema.file, 'ContentHash', expectedHash)) badRequest();
-  if (request.body === null && length !== 0) throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
+  if (input.body === null && length !== 0) throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
   const replaced = mode['.tag'] === 'update' ? await replacedSize(dropbox, client.namespace, key, mode.update) : 0;
   const stream = new FixedLengthStream(length);
   let received = 0;
@@ -162,7 +192,7 @@ export async function writeContent(request: Request, client: ClientRow, dropbox:
       if (received !== length) throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
     },
   });
-  const body = request.body ?? new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
+  const body = input.body ?? new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
   const pumpingController = new AbortController();
   const pumping = body.pipeThrough(limiter).pipeTo(stream.writable, { signal: pumpingController.signal });
   // Attach a handler immediately; a provider rejection may happen before it reads the stream.
