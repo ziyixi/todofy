@@ -40,7 +40,7 @@ ts_project(
     tsconfig = {"compilerOptions": {"noEmit": True}, "include": [], "exclude": []},
     deps = [
         ":edge_auth_types_link", ":proto_types_link", ":node_modules/@cloudflare/workers-types", ":node_modules/@types/node", ":node_modules/esbuild",
-        ":node_modules/miniflare", ":node_modules/vitest", "//storage/worker/src:lib",
+        ":node_modules/miniflare", ":node_modules/vitest", "//storage/worker/src:lib", "//tools/workerd-cpu:types",
     ],
 )
 wrangler.wrangler_binary(name = "wrangler")
@@ -55,6 +55,7 @@ eslint_test(
         ":node_modules/@cloudflare/workers-types", ":node_modules/@eslint/js", ":node_modules/@types/node", ":node_modules/esbuild",
         ":node_modules/eslint", ":node_modules/miniflare", ":node_modules/typescript", ":node_modules/typescript-eslint", ":node_modules/vitest",
         "//storage/worker/src:lib", "//storage/worker/test:runtime_helpers", "//storage/worker/test:source_runtime_tsconfig_json",
+        "//tools/workerd-cpu:types",
     ],
 )
 test_suite(name = "unit_tests", tests = ["//storage/worker/test:unit_test"])

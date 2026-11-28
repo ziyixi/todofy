@@ -119,7 +119,8 @@ format, schema version, table, primary key or column this release does not have)
 `worker/test/runtime/backup.test.ts` runs this page in workerd through the real Worker: a backup made by the same code
 is restored into an empty Storage, which refuses other requests until it is done, stops at a missing part and resumes,
 verifies every table, refuses a second restore and backs itself up from its Alarm while the owner's scan runs from the
-same Alarm; an object the Worker does not route to stays quiet. `worker/test/backup.test.ts` and
-`worker/test/restore.test.ts` cover the step budgets, the rows left out, failed steps, a failed job, retention, a failed
-and resumed restore, a failed verification and the refusals. `bazel test //storage:check` runs them all; the remote
-commands above are separate, authorized operator work.
+same Alarm; an object the Worker does not route to stays quiet. `worker/test/runtime/cpu.test.ts` measures a restore
+and a backup of a store as large as Storage keeps, every step, against a tenth of one Durable Object invocation's CPU.
+`worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, the rows left out, failed
+steps, a failed job, retention, a failed and resumed restore, a failed verification and the refusals.
+`bazel test //storage:check` runs them all; the remote commands above are separate, authorized operator work.

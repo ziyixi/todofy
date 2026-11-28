@@ -43,5 +43,13 @@ workerd_vitest_test(
     data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures"],
     tags = ["workerd", "exclusive"],
 )
-test_suite(name = "check", tests = [":unit_test", ":runtime_test"])
+workerd_vitest_test(
+    name = "runtime_cpu_test",
+    tests = [":runtime/cpu.test.ts"],
+    project = "storage/worker",
+    runner = vitest.vitest_test,
+    data = [":backup_fixture", "//tools/workerd-cpu:lib"],
+    tags = ["cpu", "exclusive", "workerd"],
+)
+test_suite(name = "check", tests = [":unit_test", ":runtime_test", ":runtime_cpu_test"])
 source_audit_files(exclude = SOURCE_AUDIT_EXCLUDES, patterns = ["**"])
