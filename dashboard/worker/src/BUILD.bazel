@@ -42,6 +42,7 @@ copied_source_files(
         "items/store.ts",
         "limits.ts",
         "mcp.ts",
+        "op-catalog-client.ts",
         "ops-client.ts",
         "probe.ts",
         "private-catalog.ts",
@@ -373,10 +374,24 @@ ts_source_library(
         ":view-body",
         "//contracts:ops-v1/runtime",
         "//proto/dashboard/mcp/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "op-catalog-client",
+    srcs = [":op-catalog-client.ts"],
+    deps = [
+        ":api-types",
+        ":module_group_18",
+        ":registry",
+        ":registry-types",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
     ],
 )
 
@@ -521,6 +536,7 @@ js_library(
         ":limits",
         ":mcp",
         ":module_group_18",
+        ":op-catalog-client",
         ":probe",
         ":private-catalog",
         ":registry",

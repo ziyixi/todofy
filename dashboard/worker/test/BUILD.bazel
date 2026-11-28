@@ -121,6 +121,7 @@ copied_source_files(
         "jwt.ts",
         "limits.test.ts",
         "mcp.test.ts",
+        "op-catalog-client.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
         "probe.test.ts",
@@ -385,6 +386,7 @@ proto_vitest_test(
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:guard",
         "//dashboard/worker/src:usage",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -550,6 +552,34 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "op-catalog-client_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":cloudflare-workers.ts",
+        ":contract.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":op-catalog-client.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-ok.json_data",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:op-catalog-client",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+        "//proto/website/sync/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "ops-client_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -604,7 +634,9 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-no-endpoint.json_data",
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:op-catalog-client",
         "//dashboard/worker/src:registry",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -955,6 +987,15 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/guard.test.ts"],
     deps = COMMON_TEST_DEPS,
+)
+
+workerd_vitest_test(
+    name = "runtime_op-catalog_test",
+    data = COMMON_TEST_DATA_3,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/op-catalog.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/ops/catalog/v1:ts"],
 )
 
 workerd_vitest_test(

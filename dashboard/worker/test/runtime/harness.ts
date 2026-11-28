@@ -74,12 +74,11 @@ async function stubScript(app: StubApp): Promise<string> {
     .replace('const DEFAULTS = __DEFAULTS__', `const DEFAULTS = ${JSON.stringify(await defaults(app))}`);
 }
 
-let bundled: Promise<string> | undefined;
-/** The real Worker, bundled once per test file. */
-export function bundle(): Promise<string> {
-  bundled ??= build({
+/** One module of this package bundled as a Worker script, as the release bundles src/index.ts. */
+function bundleEntry(entry: string): Promise<string> {
+  return build({
     ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [join(ROOT, 'src/index.ts')],
+    entryPoints: [join(ROOT, entry)],
     bundle: true,
     format: 'esm',
     platform: 'neutral',
@@ -92,7 +91,20 @@ export function bundle(): Promise<string> {
     if (!output) throw new Error('esbuild produced no output');
     return output.text;
   });
+}
+
+let bundled: Promise<string> | undefined;
+/** The real Worker, bundled once per test file. */
+export function bundle(): Promise<string> {
+  bundled ??= bundleEntry('src/index.ts');
   return bundled;
+}
+
+let catalogProbe: Promise<string> | undefined;
+/** test/stubs/op-catalog-probe.js with the client it calls (src/op-catalog-client.ts), bundled once per test file. */
+function bundleCatalogProbe(): Promise<string> {
+  catalogProbe ??= bundleEntry('test/stubs/op-catalog-probe.js');
+  return catalogProbe;
 }
 
 export type Outbound = (request: Request) => Response | Promise<Response>;
@@ -111,7 +123,17 @@ export interface HarnessOptions {
    * in real time (test/runtime/backup.test.ts). Default: no bucket, no backup and no Alarm, as before it was bound.
    */
   readonly backups?: boolean;
+  /**
+   * Adds the worker "op-catalog-probe" (test/stubs/op-catalog-probe.js): Home's ops.catalog.v1 client over the same
+   * service bindings "home" has, which nothing in "home" calls yet (test/runtime/op-catalog.test.ts). Default: none.
+   */
+  readonly catalogClient?: boolean;
 }
+
+/** One call of Home's ops.catalog.v1 client (src/op-catalog-client.ts) through "op-catalog-probe". */
+export type CatalogClientCall =
+  | { readonly method: 'runOp'; readonly app: StubApp; readonly input: unknown; readonly status: unknown; readonly now: number }
+  | { readonly method: 'getOpRun'; readonly app: StubApp; readonly runId: string; readonly status: unknown };
 
 export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   PUBLIC_HOST: 'home.example.com',
@@ -137,6 +159,8 @@ export interface Harness {
   rpc(app: StubApp, method: string, ...args: unknown[]): Promise<{ ok?: unknown; error?: string }>;
   /** Drains the stub's call log. */
   calls(app: StubApp): Promise<{ app: StubApp; method: string; args: unknown[] }[]>;
+  /** Home's ops.catalog.v1 client's result (needs `catalogClient`). */
+  catalog(call: CatalogClientCall): Promise<unknown>;
   /**
    * Redeploys "home" with these vars on top of the synthetic defaults (and the harness's own), keeping
    * its Durable Object storage: a config change such as CANARY_ENABLED=false between ticks. Every worker
@@ -149,6 +173,7 @@ export interface Harness {
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
+  const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
   const scripts = { home: await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
@@ -198,6 +223,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         { name: 'personal-mcp', modules: true, script: scripts['personal-mcp'], compatibilityDate: '2026-09-08' },
         { name: 'model-router', modules: true, script: scripts['model-router'], compatibilityDate: '2026-09-08' },
         { name: 'links', modules: true, script: scripts.links, compatibilityDate: '2026-09-08' },
+        ...(probe === null ? [] : [{
+          name: 'op-catalog-probe',
+          modules: true,
+          script: probe,
+          compatibilityDate: '2026-09-08',
+          serviceBindings: {
+            MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
+            TODOFY: { name: 'todofy', entrypoint: 'Ops' },
+            WATCH: { name: 'watch', entrypoint: 'Ops' },
+          },
+        }]),
         // Calls a stub's Ops method over the same kind of binding "home" has (tests of the stubs).
         {
           name: 'ops-probe',
@@ -251,6 +287,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async calls(app) {
       const response = await (await stub(app)).fetch('http://stub/__calls');
       return (await response.json()) as { app: StubApp; method: string; args: unknown[] }[];
+    },
+    async catalog(call) {
+      if (probe === null) throw new Error('startHarness({ catalogClient: true }) adds the catalog client');
+      const worker = await mf.getWorker('op-catalog-probe');
+      return (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify(call) })).json();
     },
     async rebind(bindings) {
       await mf.setOptions(configure({ ...base, ...bindings }));
