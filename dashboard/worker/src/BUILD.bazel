@@ -31,11 +31,18 @@ copied_source_files(
         "env.ts",
         "evaluate.ts",
         "guard.ts",
+        "guardrails/caps.ts",
+        "guardrails/command.ts",
         "guardrails/conditions.ts",
+        "guardrails/fingerprint.ts",
+        "guardrails/gate.ts",
+        "guardrails/idempotency.ts",
         "guardrails/lease.ts",
+        "guardrails/ledger.ts",
         "guardrails/rules.ts",
         "guardrails/schema.ts",
         "guardrails/switches.ts",
+        "guardrails/tokens.ts",
         "guardrails/windows.ts",
         "http.ts",
         "idl.ts",
@@ -335,6 +342,24 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/tokens",
+    srcs = [":guardrails/tokens.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":items/audit",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/fingerprint",
+    srcs = [":guardrails/fingerprint.ts"],
+    deps = [
+        ":guardrails/tokens",
+        ":items/schema",
+    ],
+)
+
+ts_source_library(
     name = "guardrails/rules",
     srcs = [":guardrails/rules.ts"],
     deps = [
@@ -342,6 +367,16 @@ ts_source_library(
         ":items/schema",
         ":ops-policy",
         ":registry-types",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/ledger",
+    srcs = [":guardrails/ledger.ts"],
+    deps = [
+        ":items/audit",
+        ":items/schema",
+        ":ops-policy",
     ],
 )
 
@@ -367,6 +402,35 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/caps",
+    srcs = [":guardrails/caps.ts"],
+    deps = [
+        ":guardrails/ledger",
+        ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/idempotency",
+    srcs = [":guardrails/idempotency.ts"],
+    deps = [
+        ":guardrails/caps",
+        ":guardrails/schema",
+        ":items/audit",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/command",
+    srcs = [":guardrails/command.ts"],
+    deps = [
+        ":guardrails/switches",
+        ":items/schema",
+        ":time",
+    ],
+)
+
+ts_source_library(
     name = "guardrails/conditions",
     srcs = [":guardrails/conditions.ts"],
     deps = [
@@ -377,6 +441,33 @@ ts_source_library(
         ":items/audit",
         ":items/project",
         ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/gate",
+    srcs = [":guardrails/gate.ts"],
+    deps = [
+        ":guardrails/caps",
+        ":guardrails/command",
+        ":guardrails/conditions",
+        ":guardrails/fingerprint",
+        ":guardrails/idempotency",
+        ":guardrails/lease",
+        ":guardrails/ledger",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/switches",
+        ":guardrails/tokens",
+        ":guardrails/windows",
+        ":items/audit",
+        ":items/brief",
+        ":items/machine",
+        ":items/schema",
+        ":items/store",
+        ":ops-policy",
+        ":registry-types",
         ":time",
     ],
 )
@@ -612,11 +703,18 @@ js_library(
         ":drift",
         ":drift-desired_json",
         ":guard",
+        ":guardrails/caps",
+        ":guardrails/command",
         ":guardrails/conditions",
+        ":guardrails/fingerprint",
+        ":guardrails/gate",
+        ":guardrails/idempotency",
         ":guardrails/lease",
+        ":guardrails/ledger",
         ":guardrails/rules",
         ":guardrails/schema",
         ":guardrails/switches",
+        ":guardrails/tokens",
         ":guardrails/windows",
         ":http",
         ":idl",

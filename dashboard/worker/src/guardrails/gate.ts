@@ -1,0 +1,913 @@
+/**
+ * Home's server-side guardrails (docs/design.md §14, DESIGN 4.2 #2 to #9 and #11): every write of the ops agent
+ * (`/ops`) and of the owner through Duet (`/ops-owner`) on the inbox goes through here, and nothing it decides comes
+ * from a call's arguments but bounded ids and codes. The connection (`via`) is the caller's binding's, never an
+ * argument a role could claim. Each write runs in one SQLite transaction with its audit row, a refused one included
+ * (one whose ids are malformed writes nothing: `invalid_input`).
+ *
+ * `/ops` (the agent): ops_checkin starts and ends a round under the lease (lease.ts); every other write carries the
+ * lease and needs the agent mode `allow_t1`. ops_run runs the T1 operation of the rule that applies to the item, on the
+ * item's own object, or submits the T2 proposal of a `t2_proposal` rule with its fix plan, within the attempts per item
+ * and rule, the caps and the opposite-operation block. ops_item_update takes the inbox's events (items/machine.ts) with
+ * the rule's checks; a fix plan's ids, versions and fingerprints are Home's (fingerprint.ts). The fix runs' tools lock
+ * approved items in the fix-run window and report under the lock.
+ *
+ * `/ops-owner` (Duet): writes need the MCP command switch `allow` (lowering a switch works at `read_only` too) and a
+ * request id (idempotency.ts), and count towards the owner's caps. An approval names the option's id and fingerprint
+ * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
+ * condition, waits for the round that wrote the plan to end, and refuses what only Home takes (a Home-only operation,
+ * an owner's question's operation, a security item: the passkey of a later release) with Home's path. ops_command takes
+ * only tightening (command.ts).
+ *
+ * A request only Home or the owner may make, a cap used up and an `/ops` check-in outside its windows lower the
+ * switch concerned when the policy says so, and open Home's own items (switches.ts, conditions). Nothing here calls an
+ * app: an accepted run waits `queued` in the ledger for the dispatcher of a later release.
+ */
+import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
+import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
+import {
+  checkNote, isCode, isId, isSource, ITEMS_MAX, NO_EVIDENCE, parseItemId, type FixPlan, type Item, type PlanOption, type Scalar, type Via,
+} from '../items/schema.ts';
+import type { ItemStorage, ItemStore } from '../items/store.ts';
+import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
+import { securityOf, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
+import type { RegistryDef } from '../registry-types.ts';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
+import { agentCapHit, commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
+import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
+import { agentMissing } from './conditions.ts';
+import { fingerprintHolds, hoursOf, optionOf, sealPlan } from './fingerprint.ts';
+import { Requests } from './idempotency.ts';
+import { inEffect, Ledger, type LedgerRow } from './ledger.ts';
+import { asOf, Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
+import {
+  appOfSource, attemptsAllowed, citesRule, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, opAppOf, OWNER_QUESTION, ruleOf, runtimeOps, sourceOf,
+  targetOf, type Offered,
+} from './rules.ts';
+import { HOME_PATH, type GuardRefusal } from './schema.ts';
+import { SWITCH_ORDER, Switches, type DocStore, type SwitchName } from './switches.ts';
+import { DecisionTokens, isSecret, newId, newSecret, sha256 } from './tokens.ts';
+import { capDayStart, slotAt } from './windows.ts';
+
+export type GuardCode = GuardRefusal | Refusal | 'item_not_found' | 'item_changed';
+export interface Refused {
+  readonly ok: false;
+  readonly code: GuardCode;
+  /** Where on Home the owner can do it instead (a relative path), for what only Home takes. */
+  readonly home_path?: string;
+}
+export type Outcome<T extends object = object> = ({ readonly ok: true } & T) | Refused;
+
+/** An item as a write answers it: what the next write must carry. */
+export interface ItemRef {
+  readonly id: string;
+  readonly etag: string;
+  readonly state: Item['state'];
+}
+
+export interface LeaseRef {
+  readonly lease_id: string;
+  readonly token: string;
+}
+export type CheckinInput = { readonly action: 'start' } | (LeaseRef & { readonly action: 'end'; readonly outcome: string });
+export interface RunInput extends LeaseRef {
+  readonly item_id: string;
+  readonly etag: string;
+  readonly rule_id: string;
+  readonly op_id: string;
+  /** A T2 proposal's fix plan, its options without ids (fingerprint.ts sealPlan); the recommendation is the rule's. */
+  readonly plan?: unknown;
+}
+export type AgentEvent =
+  | { readonly kind: 'start' }
+  | { readonly kind: 'fixed' }
+  | { readonly kind: 'harmless'; readonly reason: string }
+  | { readonly kind: 'escalate'; readonly plan: unknown }
+  | { readonly kind: 'verified' }
+  | { readonly kind: 'verify_failed' };
+export interface UpdateInput extends LeaseRef {
+  readonly item_id: string;
+  readonly etag: string;
+  readonly rule_id?: string;
+  readonly event: AgentEvent;
+}
+export interface FixReportInput {
+  readonly lock_id: string;
+  readonly token: string;
+  readonly item_id: string;
+  readonly etag: string;
+  readonly result: 'merged' | 'ci_failed' | 'failed';
+  /** The new diagnosis when the fix gives up (always for `failed`, for `ci_failed` at the policy's last one). */
+  readonly plan?: unknown;
+  /** The merged commit (an id). */
+  readonly commit?: string;
+}
+export type OwnerDecision =
+  | { readonly kind: 'approve'; readonly plan_id: string; readonly fingerprint: string; readonly token?: string }
+  | { readonly kind: 'reject'; readonly note?: string }
+  | { readonly kind: 'shelve'; readonly until: number }
+  | { readonly kind: 'close'; readonly reason: string }
+  | { readonly kind: 'owner_done' };
+export interface DecideInput {
+  readonly request_id: string;
+  readonly item_id: string;
+  readonly etag: string;
+  readonly decision: OwnerDecision;
+}
+export interface CommandInput {
+  readonly request_id: string;
+  readonly command: unknown;
+}
+
+/** A fix plan handed to a fix run, with the item's lock. */
+export interface FixAssignment {
+  readonly item: ItemRef;
+  readonly approved: Pick<PlanOption, 'plan_id' | 'version' | 'fingerprint' | 'summary'>;
+  readonly conclusion: FixPlan['conclusion'];
+  readonly root_cause: FixPlan['root_cause'];
+  readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
+}
+
+/** The owner's view of an item (`/ops-owner`'s ops_item_get): the plan and what may be approved, or only Home's pointer. */
+export type OwnerItemView =
+  | { readonly id: string; readonly security: true; readonly details: 'home_only' }
+  | {
+      readonly id: string;
+      readonly security: false;
+      readonly etag: string;
+      readonly app: string;
+      readonly code: string;
+      readonly severity: Item['severity'];
+      readonly state: Item['state'];
+      readonly plan: FixPlan | null;
+      readonly owner_note: Item['owner_note'];
+      /** The options the owner may approve; `home_only`: only on Home. */
+      readonly approvable: readonly { readonly plan_id: string; readonly fingerprint: string; readonly home_only: boolean }[];
+      readonly token: { readonly token: string; readonly expires_at: number } | null;
+    };
+
+/** The agent's view of an item (`/ops`'s ops_item_get): its evidence, the rule that applies and the owner's note. */
+export interface AgentItemView {
+  readonly item: Item;
+  readonly rule: PolicyRule | null;
+  /** The automatic attempts left under the rule within the attempt window. */
+  readonly attempts_left: number;
+}
+
+/** Whether the latest verification of what a cleanup would delete is green; none exists yet. */
+export type Verification = (app: string, op: string, target: string | null) => 'green' | 'red' | 'missing';
+const NO_VERIFICATION: Verification = () => 'missing';
+/** Operations that run only after a green verification of their object. */
+const VERIFIED_OPS: ReadonlySet<string> = new Set(['storage:cleanup_by_manifest']);
+
+/** An accepted operation's expected signals hold this long when it has no timed end. */
+export const EXPECT_UNTIMED_MS = DAY_MS;
+
+export interface GuardDeps {
+  readonly storage: ItemStorage;
+  readonly readRows: ReadRows;
+  readonly docs: DocStore;
+  readonly inbox: ItemStore;
+  /** HomeState's loaded policy state. */
+  readonly policy: () => PolicyState;
+  readonly registry: RegistryDef;
+  readonly verification?: Verification;
+}
+
+const refused = (code: GuardCode, home = false): Refused => (home ? { ok: false, code, home_path: HOME_PATH } : { ok: false, code });
+
+function itemRef(item: Item): ItemRef {
+  return { id: item.id, etag: item.etag, state: item.state };
+}
+
+function options(plan: FixPlan | null): PlanOption[] {
+  return plan === null ? [] : [plan.recommendation, ...plan.alternatives];
+}
+
+/** A request's hash for its id (idempotency.ts): its fields, keys sorted, without the id. */
+async function digestOf(value: unknown): Promise<string> {
+  const sorted = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(sorted);
+    if (typeof entry !== 'object' || entry === null) return entry;
+    return Object.fromEntries(Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, inner]) => [key, sorted(inner)]));
+  };
+  return sha256(JSON.stringify(sorted(value)));
+}
+
+export class Guardrails {
+  private readonly storage: ItemStorage;
+  private readonly readRows: ReadRows;
+  private readonly inbox: ItemStore;
+  private readonly state: () => PolicyState;
+  private readonly registry: RegistryDef;
+  private readonly verification: Verification;
+  readonly leases: Leases;
+  readonly ledger: Ledger;
+  readonly tokens: DecisionTokens;
+  readonly requests: Requests;
+  readonly switches: Switches;
+
+  constructor(deps: GuardDeps) {
+    this.storage = deps.storage;
+    this.readRows = deps.readRows;
+    this.inbox = deps.inbox;
+    this.state = deps.policy;
+    this.registry = deps.registry;
+    this.verification = deps.verification ?? NO_VERIFICATION;
+    this.leases = new Leases(deps.storage.sql, deps.readRows);
+    this.ledger = new Ledger(deps.storage.sql, deps.readRows);
+    this.tokens = new DecisionTokens(deps.storage.sql, deps.readRows);
+    this.requests = new Requests(deps.storage.sql, deps.readRows);
+    this.switches = new Switches(deps.docs);
+  }
+
+  // ---- shared ----------------------------------------------------------------------------------------------
+
+  private audit(ref: AuditRef, item: number | null, op: string, params: Readonly<Record<string, Scalar>>, result: string, now: number): void {
+    recordAudit(this.storage.sql, { at: now, ref, item, op, params, result, verify: null });
+  }
+
+  /** Records a refusal of `op` and answers it. */
+  private refuse(ref: AuditRef, item: number | null, op: string, now: number, code: GuardCode, home = false): Refused {
+    this.audit(ref, item, op, {}, code, now);
+    return refused(code, home);
+  }
+
+  /** A request only Home (or the owner, for a T3) may make, through `name`'s connection: lowers it when the policy says so. */
+  private forbidden(name: SwitchName, now: number): void {
+    this.switches.trigger(name, 'forbidden_request', this.state(), now);
+  }
+
+  /** A cap used up through `name`'s connection: lowers it when the policy says so, and opens Home's item. */
+  private exhausted(name: SwitchName, now: number): void {
+    this.switches.trigger(name, 'cap_exhausted', this.state(), now);
+    this.switches.incident(name === 'agent_mode' ? 'agent_cap' : 'owner_cap', now);
+  }
+
+  /** The agent's write check: a running lease of the caller's, and the agent mode `allow_t1`. */
+  private agentWrite(lease: LeaseRef, tokenHash: string, now: number): GuardCode | null {
+    const held = this.leases.check(lease.lease_id, tokenHash, now);
+    if (held !== 'ok') return held;
+    const mode = this.switches.effective('agent_mode', this.state());
+    return mode === 'allow_t1' ? null : mode === 'off' ? 'agent_off' : 'agent_read_only';
+  }
+
+  private validPolicy(): OpsPolicy | null {
+    return this.state().policy;
+  }
+
+  private dayStart(policy: OpsPolicy, now: number): number {
+    return capDayStart(policy.policy, now);
+  }
+
+  /** The `<target>:<op>` keys a plan for `item` may recommend now. */
+  private allowedOps(policy: OpsPolicy, item: Item): Set<string> {
+    return runtimeOps(policy, this.registry, item, ruleOf(policy, item, this.inbox.openCodes(item)));
+  }
+
+  /**
+   * Checks a sealed plan's runtime options against what the rule allows and their bounds: only `hours` for an
+   * operation that expires, within its bound; no parameters for any other option.
+   */
+  private planBounded(policy: OpsPolicy, plan: FixPlan): boolean {
+    return options(plan).every((option) => {
+      const hours = hoursOf(option.params);
+      if (option.type !== 'runtime_op') return hours === null;
+      if (hours === 'invalid') return false;
+      const found = lookupOp(policy, this.registry, appOfSource(option.target), option.op);
+      if (!found.ok) return hours === null;
+      return hours === null || (found.op.def.until_max_hours !== null && hours <= found.op.def.until_max_hours);
+    });
+  }
+
+  /** Records expected signals of `op` (and the rule's) on `item` until `until`. */
+  private expect(item: Item, op: Offered, rule: PolicyRule | null, until: number, now: number): void {
+    const own = rule?.disposition.kind === 't1_op' ? rule.disposition.expected_signals : [];
+    const signals = [...op.def.expected_signals, ...own].map((signal) => ({ app: signal.source, code: signal.code }));
+    const unique = [...new Map(signals.map((signal) => [`${signal.app}:${signal.code}`, signal])).values()];
+    if (unique.length > 0) this.inbox.expect(item.number, unique, until, now);
+  }
+
+  /** The lease or lock that wrote the item's current plan (the audit's last plan write), or null. */
+  private planWriter(item: number): string | null {
+    return this.readRows<{ lease_id: string | null }>(`SELECT lease_id FROM ops_audit WHERE item = ? AND op IN ('escalate','fix_failed') AND result = 'ok'
+      ORDER BY at DESC, rowid DESC LIMIT 1`, item)[0]?.lease_id ?? null;
+  }
+
+  /** Whether the round or the lock that wrote the plan has ended by `now`. */
+  private writerEnded(item: Item, now: number): boolean {
+    const writer = this.planWriter(item.number);
+    if (writer === null) return true;
+    const round = this.leases.get(writer);
+    if (round !== null) return asOf(round, now).outcome !== ROUND_RUNNING;
+    const lock = this.leases.lock(item.number);
+    return lock?.lock_id !== writer || lock.expires_at <= now;
+  }
+
+  // ---- /ops: the round ------------------------------------------------------------------------------------
+
+  /** ops_checkin: starts a round inside an ops-round window, or ends the caller's. */
+  async checkin(via: Via, input: CheckinInput, now: number): Promise<Outcome<{ lease_id: string; token?: string; expires_at?: number }>> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    if (input.action === 'end') {
+      // A round ends `ok` or with its own failure code, never as running or expired (Home's own states).
+      if (!isId(input.lease_id) || !isSecret(input.token) || !isCode(input.outcome) || input.outcome === ROUND_RUNNING || input.outcome === ROUND_EXPIRED) {
+        return refused('invalid_input');
+      }
+      const hash = await sha256(input.token);
+      return this.storage.transactionSync(() => {
+        const ref: AuditRef = { via, lease_id: input.lease_id };
+        const held = this.leases.check(input.lease_id, hash, now);
+        if (held !== 'ok') return this.refuse(ref, null, 'checkin_end', now, held);
+        this.leases.end(input.lease_id, input.outcome, now);
+        this.audit(ref, null, 'checkin_end', { outcome: input.outcome }, 'ok', now);
+        return { ok: true, lease_id: input.lease_id };
+      });
+    }
+    const token = newSecret();
+    const hash = await sha256(token);
+    const leaseId = newId('l');
+    return this.storage.transactionSync(() => {
+      const ref: AuditRef = { via, lease_id: leaseId };
+      const state = this.state();
+      const policy = state.policy;
+      if (policy === null) return this.refuse(ref, null, 'checkin_start', now, 'agent_off');
+      this.leases.expire(now);
+      const slot = this.leases.slot(policy.policy, now);
+      if (slot === null) {
+        this.switches.incident('out_of_window', now);
+        this.switches.trigger('agent_mode', 'out_of_window', state, now);
+        return this.refuse(ref, null, 'checkin_start', now, 'out_of_window');
+      }
+      if (this.switches.effective('agent_mode', state) === 'off') return this.refuse(ref, null, 'checkin_start', now, 'agent_off');
+      if (this.leases.holder(now) !== null) return this.refuse(ref, null, 'checkin_start', now, 'lease_held');
+      if (this.leases.checkIns(slot.at) >= ROUNDS_PER_SLOT) return this.refuse(ref, null, 'checkin_start', now, 'slot_used');
+      const round = this.leases.start(policy.policy, leaseId, hash, slot.at, now);
+      this.audit(ref, null, 'checkin_start', {}, 'ok', now);
+      return { ok: true, lease_id: leaseId, token, expires_at: round.expires_at };
+    });
+  }
+
+  /**
+   * ops_run: the T1 operation of the item's `t1_op` rule (the item then waits for its verification), or the T2
+   * proposal of its `t2_proposal` rule with the plan (the item then needs the owner).
+   */
+  async run(via: Via, input: RunInput, now: number): Promise<Outcome<{ item: ItemRef; run_id: string; kind: 'run' | 'proposal' }>> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    const number = parseItemId(input.item_id);
+    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || !isId(input.rule_id) || !isCode(input.op_id) || typeof input.etag !== 'string') {
+      return refused('invalid_input');
+    }
+    const hash = await sha256(input.token);
+    const policy = this.validPolicy();
+    const before = this.inbox.get(number);
+    const rule = policy === null || before === null ? null : ruleOf(policy, before, this.inbox.openCodes(before));
+    const proposal = rule?.disposition.kind === 't2_proposal' && rule.disposition.op === input.op_id ? rule : null;
+    const sealed = proposal === null || before === null || policy === null || input.plan === undefined ? null
+      : await sealPlan(this.proposalDraft(policy, proposal, input.plan), before);
+    const ref: AuditRef = { via, lease_id: input.lease_id, rule_id: input.rule_id };
+    return this.storage.transactionSync(() => {
+      const denied = this.agentWrite(input, hash, now);
+      if (denied !== null) return this.refuse(ref, number, input.op_id, now, denied);
+      if (policy === null) return this.refuse(ref, number, input.op_id, now, 'agent_off');
+      // An operation outside the catalog is a T3 request: never the agent's.
+      if (!policy.ops.some((op) => op.op === input.op_id)) {
+        this.forbidden('agent_mode', now);
+        return this.refuse(ref, number, input.op_id, now, 'op_unknown');
+      }
+      const item = this.inbox.get(number);
+      if (item === null) return this.refuse(ref, number, input.op_id, now, 'item_not_found');
+      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, input.op_id, now, 'item_changed');
+      if (item.code === OWNER_QUESTION) return this.refuse(ref, number, input.op_id, now, 'owner_question');
+      if (rule === null || !citesRule(rule, input.rule_id)) return this.refuse(ref, number, input.op_id, now, 'rule_mismatch');
+      const what = rule.disposition;
+      if ((what.kind !== 't1_op' && what.kind !== 't2_proposal') || what.op !== input.op_id) return this.refuse(ref, number, input.op_id, now, 'rule_mismatch');
+      const app = opAppOf(rule);
+      const found = lookupOp(policy, this.registry, app, input.op_id);
+      if (!found.ok) return this.refuse(ref, number, input.op_id, now, found.code);
+      const op = found.op;
+      if (what.kind === 't1_op' && isHomeOnly(policy, app, input.op_id)) {
+        this.forbidden('agent_mode', now);
+        return this.refuse(ref, number, input.op_id, now, 'home_only');
+      }
+      if (item.state !== 'new' && item.state !== 'in_progress') return this.refuse(ref, number, input.op_id, now, 'invalid_transition');
+      const target = targetOf(op.def, item);
+      if (target === undefined) return this.refuse(ref, number, input.op_id, now, 'target_missing');
+      const window = policy.policy.attempts.window_days * DAY_MS;
+      if (this.ledger.attempts(item.number, rule.id, now - window) >= attemptsAllowed(policy, rule)) {
+        return this.refuse(ref, number, input.op_id, now, 'attempts_exhausted');
+      }
+      const kind = what.kind === 't1_op' ? 'run' : 'proposal';
+      if (agentCapHit(policy, this.ledger.counts(this.dayStart(policy, now), input.lease_id, app, input.op_id), op.policy, kind) !== null) {
+        this.exhausted('agent_mode', now);
+        return this.refuse(ref, number, input.op_id, now, 'cap_exhausted');
+      }
+      if (kind === 'run' && this.ledger.reversedAt(app, input.op_id, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
+        return this.refuse(ref, number, input.op_id, now, 'opposite_op');
+      }
+      if (kind === 'proposal' && sealed === null) return this.refuse(ref, number, input.op_id, now, 'plan_incomplete');
+      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed)) return this.refuse(ref, number, input.op_id, now, 'invalid_input');
+      const allowed = this.allowedOps(policy, item);
+      if (kind === 'proposal') {
+        // The machine's own judgement of the plan (its runtime operations among the rule's), before anything is written.
+        const dry = decide({ ...item, state: 'in_progress' }, { kind: 'escalate', plan: sealed }, 'agent', now, { policy: this.inbox.policy(), runtime_ops: allowed });
+        if (!dry.ok) return this.refuse(ref, number, input.op_id, now, dry.code);
+      }
+      const hours = what.hours ?? op.def.until_max_hours;
+      // A proposal's run, and its end, come with the owner's approval.
+      const until = kind === 'run' && op.def.undo === 'expires' && hours !== null ? now + Math.min(hours, op.def.until_max_hours ?? hours) * HOUR_MS : null;
+      const runId = newId('op');
+      this.ledger.record({
+        run_id: runId, at: now, via, lease_id: input.lease_id, request_id: null, item: item.number, rule_id: rule.id, kind, app, op: input.op_id,
+        tier: op.policy.tier, undo: op.def.undo, target, until, params: until === null ? {} : { until }, undo_of: null,
+        state: kind === 'run' ? 'queued' : 'proposed',
+      });
+      this.audit(ref, item.number, input.op_id, { run_id: runId, ...(until === null ? {} : { until }) }, 'ok', now);
+      this.inbox.recordAttempt(item.number, now);
+      let current = item;
+      if (current.state === 'new') {
+        const started = this.inbox.step(current.number, current.etag, { kind: 'start' }, ref, now);
+        if (!started.ok) throw new Error('guard_inconsistent');
+        current = started.item;
+      }
+      const event: ItemEvent = kind === 'run' ? { kind: 'fixed' } : { kind: 'escalate', plan: sealed };
+      const moved = this.inbox.step(current.number, current.etag, event, ref, now, { runtime_ops: allowed });
+      // The checks above are the machine's own: a refusal here is a bug, and undoes the run's records too.
+      if (!moved.ok) throw new Error('guard_inconsistent');
+      if (kind === 'run') this.expect(moved.item, op, rule, until ?? now + EXPECT_UNTIMED_MS, now);
+      return { ok: true, item: itemRef(moved.item), run_id: runId, kind };
+    });
+  }
+
+  /** A proposal's draft: the agent's text, with the recommendation's operation, target and parameters the rule's. */
+  private proposalDraft(policy: OpsPolicy, rule: PolicyRule, plan: unknown): unknown {
+    const what = rule.disposition;
+    if (what.kind !== 't2_proposal' || typeof plan !== 'object' || plan === null) return null;
+    const draft = plan as Record<string, unknown>;
+    const recommendation = draft.recommendation;
+    if (typeof recommendation !== 'object' || recommendation === null) return null;
+    const app = opAppOf(rule);
+    const found = lookupOp(policy, this.registry, app, what.op);
+    const bound = found.ok ? found.op.def.until_max_hours : null;
+    const params = bound === null ? {} : { hours: Math.min(what.hours ?? bound, bound) };
+    return { ...draft, recommendation: { ...recommendation, type: 'runtime_op', op: what.op, target: sourceOf(app), params } };
+  }
+
+  /** ops_item_update: one event of the inbox's machine by the agent, with the rule's checks. */
+  async update(via: Via, input: UpdateInput, now: number): Promise<Outcome<{ item: ItemRef }>> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    const number = parseItemId(input.item_id);
+    const event = input.event as AgentEvent | undefined;
+    const kinds = ['start', 'fixed', 'harmless', 'escalate', 'verified', 'verify_failed'];
+    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || typeof input.etag !== 'string' || event === undefined
+      || !kinds.includes(event.kind) || (input.rule_id !== undefined && !isId(input.rule_id))) {
+      return refused('invalid_input');
+    }
+    const hash = await sha256(input.token);
+    const before = this.inbox.get(number);
+    const sealed = event.kind === 'escalate' && before !== null ? await sealPlan(event.plan, before) : null;
+    const ref: AuditRef = { via, lease_id: input.lease_id, ...(input.rule_id === undefined ? {} : { rule_id: input.rule_id }) };
+    return this.storage.transactionSync(() => {
+      const denied = this.agentWrite(input, hash, now);
+      if (denied !== null) return this.refuse(ref, number, event.kind, now, denied);
+      const policy = this.validPolicy();
+      if (policy === null) return this.refuse(ref, number, event.kind, now, 'agent_off');
+      const item = this.inbox.get(number);
+      if (item === null) return this.refuse(ref, number, event.kind, now, 'item_not_found');
+      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, event.kind, now, 'item_changed');
+      const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+      // An owner's question is diagnosed, never judged harmless; any other cited rule must be the one that applies.
+      if (item.code === OWNER_QUESTION && event.kind === 'harmless') return this.refuse(ref, number, event.kind, now, 'owner_question');
+      if (input.rule_id !== undefined || event.kind === 'harmless' || event.kind === 'escalate') {
+        if (!citesRule(rule, input.rule_id)) return this.refuse(ref, number, event.kind, now, 'rule_mismatch');
+      }
+      // Only an approved runtime operation, which Home ran, is fixed this way; the agent's own runs are ops_run's.
+      if (event.kind === 'fixed' && item.approved?.type !== 'runtime_op') return this.refuse(ref, number, event.kind, now, 'no_run');
+      let machine: ItemEvent;
+      switch (event.kind) {
+        case 'escalate':
+          if (sealed === null) return this.refuse(ref, number, event.kind, now, 'plan_incomplete');
+          if (!this.planBounded(policy, sealed)) return this.refuse(ref, number, event.kind, now, 'invalid_input');
+          machine = { kind: 'escalate', plan: sealed };
+          break;
+        case 'harmless':
+          machine = { kind: 'harmless', reason: event.reason };
+          break;
+        default:
+          machine = { kind: event.kind };
+      }
+      const outcome = this.inbox.step(number, item.etag, machine, ref, now, { runtime_ops: this.allowedOps(policy, item) });
+      return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
+    });
+  }
+
+  // ---- /ops: the fix runs ------------------------------------------------------------------------------------
+
+  /**
+   * ops_fix_list: inside a fix-run window, with the agent mode `allow_t1`, the approved code changes not locked, at
+   * most the day's merges left (less the locks out), each locked for the policy's lock maximum.
+   */
+  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    const policy = this.validPolicy();
+    const waiting = policy === null ? [] : this.readRows<{ number: number }>("SELECT number FROM ops_items WHERE state = 'approved_pending_fix' ORDER BY state_at, number")
+      .map((row) => row.number);
+    const secrets = await Promise.all(waiting.map(async () => {
+      const token = newSecret();
+      return { token, hash: await sha256(token), lock_id: newId('f') };
+    }));
+    return this.storage.transactionSync(() => {
+      const ref: AuditRef = { via, lease_id: secrets[0]?.lock_id ?? newId('f') };
+      if (policy === null) return this.refuse(ref, null, 'fix_list', now, 'agent_off');
+      const mode = this.switches.effective('agent_mode', this.state());
+      if (mode !== 'allow_t1') return this.refuse(ref, null, 'fix_list', now, mode === 'off' ? 'agent_off' : 'agent_read_only');
+      if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null) return this.refuse(ref, null, 'fix_list', now, 'out_of_window');
+      const locked = this.leases.locked(now);
+      const merged = this.readRows<{ n: number }>("SELECT count(*) AS n FROM ops_audit WHERE op = 'fix_merged' AND result = 'ok' AND at >= ?",
+        this.dayStart(policy, now))[0]?.n ?? 0;
+      let left = policy.policy.fix_run.merges_per_day - merged - locked.size;
+      const fixes: FixAssignment[] = [];
+      for (const [index, number] of waiting.entries()) {
+        const item = this.inbox.get(number);
+        const secret = secrets[index];
+        if (left <= 0 || item === null || secret === undefined || locked.has(number) || item.state !== 'approved_pending_fix' || item.plan === null
+          || item.approved === null) continue;
+        const approved = optionOf(item, item.approved.plan_id);
+        if (approved === undefined) continue;
+        const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
+        this.leases.takeLock(number, secret.lock_id, secret.hash, item.approved.fingerprint, now, until);
+        this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', {}, 'ok', now);
+        fixes.push({
+          item: itemRef(item),
+          approved: { plan_id: approved.plan_id, version: approved.version, fingerprint: approved.fingerprint, summary: approved.summary },
+          conclusion: item.plan.conclusion,
+          root_cause: item.plan.root_cause,
+          lock: { lock_id: secret.lock_id, token: secret.token, expires_at: until },
+        });
+        left--;
+      }
+      return { ok: true, fixes };
+    });
+  }
+
+  /**
+   * ops_fix_report: under the item's lock, whatever the window or the agent mode: merged (the item waits for its
+   * verification), a CI failure (at the policy's last one the new plan returns it to the owner, the approval void), or
+   * failed with a new plan.
+   */
+  async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number }>> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    const number = parseItemId(input.item_id);
+    if (number === null || !isId(input.lock_id) || !isSecret(input.token) || typeof input.etag !== 'string'
+      || !['merged', 'ci_failed', 'failed'].includes(input.result) || (input.commit !== undefined && !isId(input.commit))) {
+      return refused('invalid_input');
+    }
+    const hash = await sha256(input.token);
+    const before = this.inbox.get(number);
+    const sealed = input.plan === undefined || before === null ? null : await sealPlan(input.plan, before);
+    const ref: AuditRef = { via, lease_id: input.lock_id };
+    return this.storage.transactionSync(() => {
+      const policy = this.validPolicy();
+      if (!this.leases.holds(number, input.lock_id, hash, now)) return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
+      if (policy === null) return this.refuse(ref, number, 'fix_report', now, 'agent_off');
+      const item = this.inbox.get(number);
+      if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');
+      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, 'fix_report', now, 'item_changed');
+      if (input.result === 'merged') {
+        const merged = this.inbox.step(number, item.etag, { kind: 'fix_merged' }, ref, now);
+        if (merged.ok) this.leases.release(number);
+        return merged.ok ? { ok: true, item: itemRef(merged.item) } : refused(merged.code);
+      }
+      const failures = (this.leases.lock(number)?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
+      if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
+        this.leases.ciFailed(number);
+        this.audit(ref, number, 'ci_failed', { count: failures }, 'ok', now);
+        return { ok: true, item: itemRef(item), ci_failures: failures };
+      }
+      if (sealed === null) return this.refuse(ref, number, 'fix_failed', now, 'plan_incomplete');
+      if (!this.planBounded(policy, sealed)) return this.refuse(ref, number, 'fix_failed', now, 'invalid_input');
+      const failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, { runtime_ops: this.allowedOps(policy, item) });
+      if (failed.ok) this.leases.release(number);
+      return failed.ok ? { ok: true, item: itemRef(failed.item), ci_failures: failures } : refused(failed.code);
+    });
+  }
+
+  // ---- reads that carry the guardrails ------------------------------------------------------------------------
+
+  /** `/ops`'s ops_item_get: the item, the rule that applies and the attempts it leaves. */
+  agentItem(via: Via, itemId: string, now: number): Outcome<AgentItemView> {
+    if (via !== 'ops') return refused('connection_not_allowed');
+    const number = parseItemId(itemId);
+    const policy = this.validPolicy();
+    if (number === null) return refused('invalid_input');
+    if (policy === null) return refused('agent_off');
+    const item = this.inbox.get(number);
+    if (item === null) return refused('item_not_found');
+    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    const used = rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
+    return { ok: true, item, rule, attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0) };
+  }
+
+  /**
+   * `/ops-owner`'s ops_item_get: a security item only as Home's pointer; any other with its plan, what may be
+   * approved, and while the switch allows it and something may be, a one-time decision token bound to this version.
+   */
+  async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
+    if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
+    const number = parseItemId(itemId);
+    if (number === null) return refused('invalid_input');
+    const state = this.state();
+    const policy = state.policy;
+    const command = this.switches.effective('mcp_command', state);
+    if (via === 'ops_owner' && command === 'off') return refused('switch_off');
+    const token = newSecret();
+    const hash = await sha256(token);
+    return this.storage.transactionSync((): Outcome<OwnerItemView> => {
+      const item = this.inbox.get(number);
+      if (item === null) return refused('item_not_found');
+      if (via === 'ops_owner' && this.security(policy, item)) return { ok: true, id: item.id, security: true, details: 'home_only' };
+      const approvable = item.state !== 'needs_owner' ? [] : options(item.plan).filter((option) => option.type !== 'owner_only').map((option) => ({
+        plan_id: option.plan_id, fingerprint: option.fingerprint, home_only: this.approvalHomeOnly(policy, item, option),
+      }));
+      const issue = via === 'ops_owner' && policy !== null && command === 'allow' && approvable.length > 0;
+      if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
+      return {
+        ok: true, id: item.id, security: false, etag: item.etag, app: item.app, code: item.code, severity: item.severity, state: item.state,
+        plan: item.plan, owner_note: item.owner_note, approvable,
+        token: issue ? { token, expires_at: now + policy.policy.decision_token_minutes * MINUTE_MS } : null,
+      };
+    });
+  }
+
+  /** Whether `item` is of the security class: by its rules (any marked `security`), by its code's name where none covers it. */
+  private security(policy: OpsPolicy | null, item: Item): boolean {
+    return (policy === null ? null : securityOf(policy, item.app, item.code)) ?? isSecurityCode(item.code);
+  }
+
+  /** Whether approving `option` of `item` is Home's only: a Home-only operation, or any operation of an owner's question. */
+  private approvalHomeOnly(policy: OpsPolicy | null, item: Item, option: PlanOption): boolean {
+    if (option.type !== 'runtime_op') return false;
+    return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
+  }
+
+  // ---- /ops-owner: decisions and commands ---------------------------------------------------------------------
+
+  /** ops_decide: approve, reject (with the owner's relayed note), shelve, close or "done" on one item. */
+  async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef; run_id?: string }>> {
+    if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
+    const number = parseItemId(input.item_id);
+    const decision = input.decision as OwnerDecision | undefined;
+    const kinds = ['approve', 'reject', 'shelve', 'close', 'owner_done'];
+    if (number === null || !isId(input.request_id) || typeof input.etag !== 'string' || decision === undefined || !kinds.includes(decision.kind)) {
+      return refused('invalid_input');
+    }
+    if (decision.kind === 'approve' && (!isId(decision.plan_id) || typeof decision.fingerprint !== 'string'
+      || (decision.token !== undefined && !isSecret(decision.token)))) return refused('invalid_input');
+    const digest = await digestOf({ tool: 'decide', item_id: input.item_id, etag: input.etag, decision });
+    const tokenHash = decision.kind === 'approve' && decision.token !== undefined ? await sha256(decision.token) : null;
+    const before = this.inbox.get(number);
+    const chosen = decision.kind === 'approve' && before !== null ? optionOf(before, decision.plan_id) : undefined;
+    const holds = chosen === undefined || before === null ? false : await fingerprintHolds(chosen, before);
+    const ref: AuditRef = { via, request_id: input.request_id };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(input.request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ item: ItemRef; run_id?: string }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      // Home's own writes count towards none of the owner's caps (they are `/ops-owner`'s).
+      const kind: OwnerClass = via === 'home' ? 'exempt' : decision.kind === 'approve' ? (chosen?.type === 'code_change' ? 'approve_code_fix' : 'approve_t2')
+        : decision.kind === 'close' || decision.kind === 'shelve' ? 'close_or_shelve' : 'other';
+      const outcome = this.decided(via, ref, number, input.etag, decision, before, holds, tokenHash, kind, now);
+      this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
+      return outcome;
+    });
+  }
+
+  private decided(
+    via: Via, ref: AuditRef, number: number, etag: string, decision: OwnerDecision, before: Item | null, holds: boolean, tokenHash: string | null,
+    kind: OwnerClass, now: number,
+  ): Outcome<{ item: ItemRef; run_id?: string }> {
+    const op = decision.kind;
+    const state = this.state();
+    const policy = state.policy;
+    if (via === 'ops_owner') {
+      const command = this.switches.effective('mcp_command', state);
+      if (command !== 'allow') return this.refuse(ref, number, op, now, command === 'off' ? 'switch_off' : 'switch_read_only');
+    }
+    if (policy === null) return this.refuse(ref, number, op, now, 'policy_unavailable');
+    const item = this.inbox.get(number);
+    if (item === null) return this.refuse(ref, number, op, now, 'item_not_found');
+    if (item.etag !== etag || before?.etag !== item.etag) return this.refuse(ref, number, op, now, 'item_changed');
+    if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), kind)) {
+      this.exhausted('mcp_command', now);
+      return this.refuse(ref, number, op, now, 'cap_exhausted');
+    }
+    if (decision.kind === 'close' && via === 'ops_owner' && item.severity === 'critical' && item.active) {
+      return this.refuse(ref, number, op, now, 'condition_present');
+    }
+    if (decision.kind !== 'approve') {
+      const event: ItemEvent = decision.kind === 'reject' ? (decision.note === undefined ? { kind: 'reject' } : { kind: 'reject', note: decision.note })
+        : decision.kind === 'shelve' ? { kind: 'shelve', until: decision.until }
+        : decision.kind === 'close' ? { kind: 'close', reason: decision.reason } : { kind: 'owner_done' };
+      const outcome = this.inbox.step(number, item.etag, event, ref, now);
+      return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
+    }
+    const option = optionOf(item, decision.plan_id);
+    if (via === 'ops_owner' && this.security(policy, item)) {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, number, op, now, 'security_home_only', true);
+    }
+    if (option !== undefined && this.approvalHomeOnly(policy, item, option)) {
+      if (via === 'ops_owner') this.forbidden('mcp_command', now);
+      return this.refuse(ref, number, op, now, via === 'home' ? 'passkey_required' : 'home_only', via === 'ops_owner');
+    }
+    // Every approval on Home takes the owner's passkey, which a later release adds.
+    if (via === 'home') return this.refuse(ref, number, op, now, 'passkey_required');
+    if (tokenHash === null) return this.refuse(ref, number, op, now, 'token_invalid');
+    const spent = this.tokens.spend(tokenHash, item.number, item.etag, now);
+    if (spent !== 'ok') return this.refuse(ref, number, op, now, spent);
+    if (option === undefined) return this.refuse(ref, number, op, now, 'plan_not_found');
+    if (option.fingerprint !== decision.fingerprint || !holds) return this.refuse(ref, number, op, now, 'plan_changed');
+    if (!this.writerEnded(item, now)) return this.refuse(ref, number, op, now, 'proposal_open');
+    let run: { offered: Offered; target: string | null; until: number | null } | null = null;
+    if (option.type === 'runtime_op') {
+      const app = appOfSource(option.target);
+      const found = lookupOp(policy, this.registry, app, option.op);
+      if (!found.ok) return this.refuse(ref, number, op, now, found.code);
+      if (!this.allowedOps(policy, item).has(`${option.target}:${option.op}`)) return this.refuse(ref, number, op, now, 'rule_mismatch');
+      const target = targetOf(found.op.def, item);
+      if (target === undefined) return this.refuse(ref, number, op, now, 'target_missing');
+      if (VERIFIED_OPS.has(`${app}:${option.op}`) && this.verification(app, option.op, target) !== 'green') {
+        return this.refuse(ref, number, op, now, 'verification_missing');
+      }
+      if (this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
+        return this.refuse(ref, number, op, now, 'opposite_op');
+      }
+      const hours = hoursOf(option.params);
+      const bound = found.op.def.until_max_hours;
+      const until = found.op.def.undo === 'expires' && bound !== null ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS : null;
+      run = { offered: found.op, target, until };
+    }
+    const outcome = this.inbox.step(number, item.etag, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, ref, now);
+    if (!outcome.ok) return refused(outcome.code);
+    if (run === null) return { ok: true, item: itemRef(outcome.item) };
+    const runId = newId('op');
+    this.ledger.record({
+      run_id: runId, at: now, via, lease_id: null, request_id: ref.request_id ?? null, item: number, rule_id: null, kind: 'run', app: run.offered.policy.app,
+      op: run.offered.policy.op, tier: run.offered.policy.tier, undo: run.offered.def.undo, target: run.target, until: run.until,
+      params: run.until === null ? {} : { until: run.until }, undo_of: null, state: 'queued',
+    });
+    this.audit(ref, number, run.offered.policy.op, { run_id: runId }, 'ok', now);
+    this.expect(outcome.item, run.offered, null, run.until ?? now + EXPECT_UNTIMED_MS, now);
+    return { ok: true, item: itemRef(outcome.item), run_id: runId };
+  }
+
+  /** ops_command: the owner's tightening commands (command.ts). */
+  async command(via: Via, input: CommandInput, now: number): Promise<Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }>> {
+    if (via !== 'ops_owner') return refused('connection_not_allowed');
+    const command = parseCommand(input.command);
+    if (command === null || !isId(input.request_id)) return refused('invalid_input');
+    const digest = await digestOf({ tool: 'command', command });
+    const ref: AuditRef = { via, request_id: input.request_id };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(input.request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ applied: string }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      const kind: OwnerClass = command.kind === 'switch' ? 'exempt' : 'other';
+      const outcome = this.commanded(ref, input.request_id, command, kind, now);
+      this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
+      return outcome;
+    });
+  }
+
+  private commanded(ref: AuditRef, requestId: string, command: OwnerCommand, kind: OwnerClass, now: number)
+    : Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }> {
+    const op = command.kind === 'tighten' ? command.op : command.kind;
+    const state = this.state();
+    const policy = state.policy;
+    const level = this.switches.effective('mcp_command', state);
+    // Lowering a switch only stops things: it works while the switch is read-only too.
+    if (level === 'off' || (level === 'read_only' && command.kind !== 'switch')) {
+      return this.refuse(ref, null, op, now, level === 'off' ? 'switch_off' : 'switch_read_only');
+    }
+    if (command.kind === 'switch') {
+      const order = SWITCH_ORDER[command.switch];
+      if (order.indexOf(command.to) > order.indexOf(this.switches.effective(command.switch, state))) {
+        this.forbidden('mcp_command', now);
+        return this.refuse(ref, null, op, now, 'home_only', true);
+      }
+      // Stored even at the value in effect: a stored value the policy caps for now must not come back later.
+      this.switches.lower(command.switch, command.to, state, 'ops_owner', 'command', now);
+      this.audit(ref, null, op, { [command.switch]: command.to }, 'ok', now);
+      return { ok: true, applied: command.switch };
+    }
+    if (policy === null) return this.refuse(ref, null, op, now, 'policy_unavailable');
+    if (ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), kind)) {
+      this.exhausted('mcp_command', now);
+      return this.refuse(ref, null, op, now, 'cap_exhausted');
+    }
+    switch (command.kind) {
+      case 'usage_window':
+        return this.refuse(ref, null, op, now, 'not_yet_available');
+      case 'owner_question':
+        return this.ownerQuestion(ref, requestId, command, now);
+      case 'undo':
+        return this.undo(ref, requestId, command.change_id, now);
+      case 'tighten':
+        return this.tighten(ref, requestId, policy, command, now);
+    }
+  }
+
+  private tighten(ref: AuditRef, requestId: string, policy: OpsPolicy, command: Extract<OwnerCommand, { kind: 'tighten' }>, now: number)
+    : Outcome<{ applied: string; until: number | null; run_id: string }> {
+    const app = appOfSource(command.app);
+    const listed = policy.ops.find((entry) => entry.app === app && entry.op === command.op);
+    if (listed === undefined) {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, null, command.op, now, 'op_unknown');
+    }
+    if (isHomeOnly(policy, app, command.op)) {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, null, command.op, now, 'home_only', true);
+    }
+    if (!policy.policy.ops_command.ops.some((entry) => entry.app === app && entry.op === command.op)) return this.refuse(ref, null, command.op, now, 'not_whitelisted');
+    const found = lookupOp(policy, this.registry, app, command.op);
+    if (!found.ok) return this.refuse(ref, null, command.op, now, 'not_yet_available');
+    const { def } = found.op;
+    if (def.undo !== 'expires' || def.until_max_hours === null) return this.refuse(ref, null, command.op, now, 'not_whitelisted');
+    if (def.target !== null) return this.refuse(ref, null, command.op, now, 'target_missing');
+    const until = cappedUntil(command.until, Math.min(def.until_max_hours, policy.policy.ops_command.pause_max_hours), now);
+    if (until === null) return this.refuse(ref, null, command.op, now, 'invalid_input');
+    if (commandCapHit(policy, this.ledger.counts(this.dayStart(policy, now), null, app, command.op), found.op.policy)) {
+      this.exhausted('mcp_command', now);
+      return this.refuse(ref, null, command.op, now, 'cap_exhausted');
+    }
+    if (this.ledger.reversedAt(app, command.op, null, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
+      return this.refuse(ref, null, command.op, now, 'opposite_op');
+    }
+    const runId = newId('op');
+    this.ledger.record({
+      run_id: runId, at: now, via: 'ops_owner', lease_id: null, request_id: requestId, item: null, rule_id: null, kind: 'run', app, op: command.op,
+      tier: found.op.policy.tier, undo: def.undo, target: null, until, params: { until }, undo_of: null, state: 'queued',
+    });
+    this.audit(ref, null, command.op, { run_id: runId, until }, 'ok', now);
+    return { ok: true, applied: command.op, until, run_id: runId };
+  }
+
+  private undo(ref: AuditRef, requestId: string, changeId: string, now: number): Outcome<{ applied: string; run_id: string }> {
+    const change = this.ledger.get(changeId);
+    if (change === null || !inEffect(change, now)) return this.refuse(ref, null, 'undo', now, 'change_not_found');
+    // A change made on Home is undone on Home.
+    if (change.via === 'home') {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, null, 'undo', now, 'home_only', true);
+    }
+    const runId = newId('op');
+    this.ledger.record({
+      run_id: runId, at: now, via: 'ops_owner', lease_id: null, request_id: requestId, item: change.item, rule_id: null, kind: 'undo', app: change.app,
+      op: change.op, tier: change.tier, undo: change.undo, target: change.target, until: null, params: {}, undo_of: change.run_id, state: 'queued',
+    });
+    this.ledger.markUndone(change.run_id, now);
+    this.audit(ref, change.item, 'undo', { run_id: runId, undo_of: change.run_id }, 'ok', now);
+    return { ok: true, applied: 'undo', run_id: runId };
+  }
+
+  private ownerQuestion(ref: AuditRef, requestId: string, command: Extract<OwnerCommand, { kind: 'owner_question' }>, now: number)
+    : Outcome<{ applied: string; item: ItemRef }> {
+    const known = command.app === HOME_SOURCE || this.registry.entries.some((entry) => entry.id === command.app && entry.id !== HOME_APP);
+    const note = checkNote(command.note, now);
+    if (!known || !isSource(command.app) || note === null) return this.refuse(ref, null, OWNER_QUESTION, now, 'invalid_input');
+    if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now)) return this.refuse(ref, null, OWNER_QUESTION, now, 'not_available');
+    const created = this.inbox.create({
+      app: command.app, code: OWNER_QUESTION, object: requestId, severity: 'info', signature: JSON.stringify([OWNER_QUESTION, requestId]),
+      evidence: NO_EVIDENCE, linked_to: null, linked_until: null,
+    }, now);
+    // A question has no condition of its own: it is never "present", and its words stay with it, marked as relayed.
+    const item = this.inbox.update(created, { owner_note: note, active: false });
+    this.audit(ref, item.number, OWNER_QUESTION, {}, 'ok', now);
+    return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
+  }
+
+  // ---- what Home reads of them ----------------------------------------------------------------------------
+
+  /** The brief's facts of the guardrails: the changes in effect and the agent's health. */
+  briefFacts(now: number): { changes: ActiveChange[]; health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'> } {
+    const rows: LedgerRow[] = this.ledger.inEffect(now, ITEMS_MAX);
+    const changes: ActiveChange[] = rows.map((row) => ({
+      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? row.until : null, undo: row.via === 'home' ? 'home' : row.undo,
+    }));
+    for (const [name, stored] of Object.entries(this.switches.stored())) {
+      if (stored.via !== 'home') changes.push({ id: `switch-${name}`, app: HOME_SOURCE, op: `${name}_${stored.value}`, until: null, undo: 'home' });
+    }
+    const last = this.leases.lastFinished(now);
+    return {
+      changes,
+      health: {
+        last_round: last === null ? null : { result: last.outcome, at: last.ended_at ?? last.expires_at },
+        round_running: this.leases.holder(now) !== null,
+        agent_stopped: this.switches.effective('agent_mode', this.state()) !== 'allow_t1',
+        agent_missing: agentMissing(this.switches, this.readRows, this.state(), now),
+      },
+    };
+  }
+}
+
