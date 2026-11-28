@@ -7,6 +7,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance {
     if (code === 'subscription_rejected') return { explanation: '最近一次订阅请求被拒绝。', next: '先解决回调配置或连接错误，再在 Dots 中重新订阅。' }
     if (code === 'source_unavailable') return { explanation: '个人 MCP 无法读取来源服务的当前状态。', next: '查看来源服务的检查状态，恢复后会继续检查。' }
   }
+  // Home's own backup has no request-a-backup operation: its Alarm retries by itself.
+  if (source === 'dashboard' && (code === 'backup_stale' || code === 'backup_failed')) {
+    return {
+      explanation: 'Home 自己的每日备份没有新的完整成功记录。',
+      next: '失败后每小时自动重试，最多 3 次，之后在下一次每日备份时再试。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
+    }
+  }
   switch (code) {
     case 'newsletter_config_failed':
       return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开 Fleet 查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }

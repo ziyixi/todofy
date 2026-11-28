@@ -11,9 +11,10 @@ copied into Home's code because apps never import each other.
 HomeState's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:47 UTC, and at once when the object has no backup
 state yet: after the release that bound the bucket, and after a restore. The Alarm arms itself for the next step or the
 next day; a cron tick arms a lost one, so the first backup follows the first tick after that release. The Alarm runs
-through the same serialized chain as ticks and owner writes, so a step never interleaves with them, and only the Alarm
-calls R2: a tick's outbound calls are unchanged. There is no cron of its own, no secret and no binding to another app;
-"Infra apply" creates the bucket (`infra/storage.tf`).
+through the same serialized chain as ticks and owner writes, so a step never interleaves with them. Only the Alarm and
+the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the manifest); a tick never does, so its
+outbound calls are unchanged. There is no cron of its own, no secret and no binding to another app; "Infra apply"
+creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since` and
   `attention_occurrences`, with each row's rowid. A table added later is backed up without a change to the backup;
@@ -34,9 +35,11 @@ calls R2: a tick's outbound calls are unchanged. There is no cron of its own, no
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Home's own conditions.** Source `dashboard`, like `tick_stale`: `backup_stale` (critical: no complete backup for
-  3 days, counted from the first job while there is none) and `backup_failed` (warning: the last job failed). They reach
-  the attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
-  (GetBackupStatus) answers the job, the last complete backup and the last restore.
+  3 days, counted from the first job while there is none) and `backup_failed` (warning: from a failed job until a job
+  completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
+  attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
+  (GetBackupStatus) answers the job, the last complete backup and the last restore. There is no request-a-backup call:
+  the Alarm retries by itself.
 
 The bucket holds Home's observations and receipts: codes, counts and times, no business content. Keep it private and
 keep downloads outside the repository.
@@ -95,6 +98,7 @@ format, schema version, table or column this release does not have).
    why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
+   On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
 
 ### After a restore: two hazards
 
@@ -112,12 +116,21 @@ format, schema version, table or column this release does not have).
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
-goes on under its frozen run ID, and Mail Hero is idempotent per run), the configuration check's progress, the owner
-API's request log and reminder dispositions (a reminder closed after the backup shows again).
+goes on under its frozen run ID, and the backup day's scheduled run, when it came after the backup, runs again under
+the same `canary-YYYY-MM-DD`; Mail Hero is idempotent per run), the configuration check's progress, the owner API's
+request log and reminder dispositions (a reminder closed after the backup shows again). Two owner settings revert too:
+
+- **Guard overrides** (`guard_override:<app>` in `state`): each app's override is the one it had at the backup, and a
+  later change (a forced shed, or a clear that holds off the automatic shed) is gone. The next tick applies the
+  backup's override again until it expires: a forced shed 24 hours after it was set, a clear at the next 00:00 UTC.
+  Set the override again on the Cloudflare page.
+- **The quota plan** (`meta.quota_plan` and the billing anchor day): a switch after the backup is undone, so the guard
+  and the digest judge usage by the older plan's allowances until the owner switches again.
 
 ### What a restore does not cover
 
-- Anything after the backup: dispositions, receipts and observations written since are gone.
+- Anything after the backup: dispositions, receipts, guard overrides, the quota plan and observations written since
+  are gone.
 - The apps' own data, which stays in each app and its own backups.
 - Access, the Worker secrets and the private catalogue, which the normal release supplies.
 

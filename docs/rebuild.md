@@ -256,8 +256,9 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，保留 7 天；不备份供应商凭据或恢复在途模型调用 |
+| Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖和配额套餐回到备份时 |
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Mailsort、MCP、Watch、Links 的完整恢复
-目前只有本地 workerd 证据，未在生产演练。Home 等其余 DO 的完整历史恢复也未完成。
+已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Mailsort、MCP、Watch、Links、Home 的完整恢复
+目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

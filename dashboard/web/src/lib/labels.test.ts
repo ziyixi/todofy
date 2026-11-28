@@ -35,6 +35,15 @@ describe('labels', () => {
     expect(guidance.next).toContain('Model Router')
     expect(guidance.next).toContain('对应请求')
   })
+  it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
+    for (const code of ['backup_stale', 'backup_failed']) {
+      const home = alertGuidance(code, 'dashboard')
+      expect(home.next, code).toContain('每小时自动重试')
+      expect(home.next, code).toContain('/api/v1/backupStatus')
+      expect(home.next, code).not.toContain('请求一次备份')
+      expect(alertGuidance(code, 'mail-hero').next, code).toContain('请求一次备份')
+    }
+  })
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()
     expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高')
