@@ -54,3 +54,34 @@ class PersonalMcpIntegration(unittest.TestCase):
             'https://claude.ai/api/mcp/auth_callback',
         ])
         self.assertNotIn('*', allowed)
+        # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
+        self.assertEqual(source.count('oauth_configuration'), 2)
+
+    def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_only_claudes_callback(self):
+        """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
+        (and audience) with the shared owner policies, Managed OAuth with the same grant as the private MCP, and only
+        Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
+        source = (ROOT / "infra/access.tf").read_text()
+        apps = re.search(r'^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n', source, re.S | re.M).group(1)
+        self.assertEqual(re.findall(r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)" \}$', apps, re.M), [
+            ('personal-mcp-ops', 'mcp-ops.${local.platform_zone}'),
+            ('personal-mcp-ops-owner', 'mcp-owner.${local.platform_zone}'),
+        ])
+        # local.platform_zone is the zone of the private MCP's own host.
+        zone = re.search(r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.M)
+        own = re.search(r'"personal-mcp"\s*= \{ name = "Personal MCP", domain = "mcp\.([^"]+)"', source)
+        self.assertEqual(own.group(1), zone.group(1))
+        application = re.search(r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
+                                source, re.S | re.M).group(1)
+        self.assertIn('for_each = local.personal_mcp_ops_apps', application)
+        self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
+        block = application.split('oauth_configuration = {', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('enabled = true', block)
+        self.assertIn('allow_any_on_localhost = false', block)
+        self.assertIn('allow_any_on_loopback  = false', block)
+        allowed = re.search(r'allowed_uris\s*=\s*\[([^\]]+)\]', block).group(1)
+        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ['https://claude.ai/api/mcp/auth_callback'])
+        self.assertIn('access_token_lifetime = "15m"', block)
+        self.assertIn('session_duration      = "336h"', block)
+        self.assertEqual(re.findall(r'policy\.(\w+)\.id', application), ['owner', 'github_owner', 'personal_mcp_ops'])
+        self.assertIn('prevent_destroy = true', application)

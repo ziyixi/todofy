@@ -10,6 +10,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | Resource | Owner |
 | --- | --- |
 | Owner Access apps and the two shared owner policies | `access.tf` |
+| Personal MCP's two operations connections and the operations agent's service token | `access.tf` |
 | Selected GitHub and email-PIN identity providers | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |
@@ -19,6 +20,8 @@ Current resource identities are in `config/resources.toml`; application membersh
 
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.
 Each application owns its data and backup/retention logic. Other buckets do not inherit Router's expiry rules.
+Home's and Storage's own backup buckets are declared ahead of the releases that bind them, with no lifecycle rule:
+their retention lives in each application's code.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
@@ -133,6 +136,11 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 
 Personal MCP additionally needs its exact observed OAuth redirect; Newsletter's console needs its authenticated
 runtime path. Those application-specific requirements remain in their own runbooks.
+Personal MCP's two operations connections are separate whole-host applications on further hosts of the same Worker,
+each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-mcp-ops-owner`), created ahead of the
+release that serves them. Their Dynamic Client Registration admits only Claude's hosted callback. The agent's connection
+also admits its own service token; its credentials leave only through the encrypted one-time handoff, as the inference
+token's do.
 
 ## Retiring an app
 

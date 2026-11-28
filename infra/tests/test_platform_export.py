@@ -47,20 +47,38 @@ class EncryptedBootstrap(unittest.TestCase):
         with patch.object(platform_export.subprocess, 'run', execute):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
-    def test_inference_handoff_has_only_its_token_and_path_app_identity(self):
-        self.value = {"client_id": "synthetic-id-" + "d" * 32,
-                      "client_secret": "synthetic-secret-" + "e" * 32,
-                      "app_id": "00000000-0000-4000-8000-000000000000", "audience": "f" * 64}
-        self.export("codex_gateway_bootstrap")
-        self.assertEqual(self.paths, [])
-        target = self.root / "codex-gateway-bootstrap.cms"
-        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
-        self.assertNotIn(self.value["client_secret"].encode(), target.read_bytes())
-        decrypted = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
-                                    "-in", str(target), "-recip", str(self.cert), "-inkey", str(self.key)],
-                                   capture_output=True)
-        self.assertEqual(decrypted.returncode, 0)
-        self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
+    def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
+        """The inference gateway's and the operations agent's tokens, each with the application that admits it."""
+        for output_name, artifact in (("codex_gateway_bootstrap", "codex-gateway-bootstrap.cms"),
+                                      ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms")):
+            with self.subTest(output=output_name):
+                self.value = {"client_id": "synthetic-id-" + "d" * 32,
+                              "client_secret": "synthetic-secret-" + "e" * 32,
+                              "app_id": "00000000-0000-4000-8000-000000000000", "audience": "f" * 64}
+                self.export(output_name)
+                self.assertEqual(self.paths, [])
+                target = self.root / artifact
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn(self.value["client_secret"].encode(), target.read_bytes())
+                decrypted = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
+                                            "-in", str(target), "-recip", str(self.cert), "-inkey", str(self.key)],
+                                           capture_output=True)
+                self.assertEqual(decrypted.returncode, 0)
+                self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
+
+    def test_machine_identity_handoff_requires_its_audience(self):
+        self.value = {"client_id": "synthetic-id-" + "d" * 32, "client_secret": "synthetic-secret-" + "e" * 32,
+                      "app_id": "00000000-0000-4000-8000-000000000000", "audience": "not-an-audience"}
+        with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
+            self.export("personal_mcp_ops_bootstrap")
+        self.assertFalse((self.root / "personal-mcp-ops-bootstrap.cms").exists())
+
+    def test_unknown_output_is_refused_before_any_read(self):
+        with patch.object(platform_export.subprocess, "run") as run, \
+                self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output selection$"):
+            platform_export.encrypted_export(self.session, self.env, lambda _: self.fail("unexpected request"),
+                                             self.root, output_name="access_aud")
+        run.assert_not_called()
 
     def test_real_envelope_decrypts_only_with_the_owner_key(self):
         self.export()

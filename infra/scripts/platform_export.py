@@ -15,12 +15,21 @@ class ExportFailed(RuntimeError):
     """The export failed without revealing credentials."""
 
 
+# Each sensitive output's encrypted artifact (infra-apply.yml uploads each one). Every output but platform_bootstrap is
+# one machine identity: its service token with the Access application that admits it.
+ARTIFACTS = {
+    "platform_bootstrap": "platform-bootstrap.cms",
+    "codex_gateway_bootstrap": "codex-gateway-bootstrap.cms",
+    "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.cms",
+}
+
+
 def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, output_name="platform_bootstrap") -> None:
     """Read only the managed bootstrap output and this tunnel's connector token."""
     certificate = env.get("VPS_BOOTSTRAP_CERT", "")
     if not certificate:
         return
-    if output_name not in {"platform_bootstrap", "codex_gateway_bootstrap"}:
+    if output_name not in ARTIFACTS:
         raise ExportFailed("Invalid bootstrap output selection")
     if (
         len(certificate) > 8192
@@ -46,7 +55,7 @@ def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, ou
         identifier = value["tunnel_id"] if output_name == "platform_bootstrap" else value["app_id"]
         if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f-]{36}", identifier):
             raise ValueError
-        if output_name == "codex_gateway_bootstrap" and (not isinstance(value["audience"], str)
+        if output_name != "platform_bootstrap" and (not isinstance(value["audience"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", value["audience"])):
             raise ValueError
         for name in ("client_id", "client_secret"):
@@ -64,8 +73,7 @@ def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, ou
     cert_path = session.work / "bootstrap-recipient.pem"
     cert_path.write_text(certificate)
     cert_path.chmod(0o600)
-    target_name = "platform-bootstrap.cms" if output_name == "platform_bootstrap" else "codex-gateway-bootstrap.cms"
-    target = Path(env["RUNNER_TEMP"]) / target_name
+    target = Path(env["RUNNER_TEMP"]) / ARTIFACTS[output_name]
     encrypted = subprocess.run(
         ["openssl", "cms", "-encrypt", "-aes-256-gcm", "-binary", "-outform", "DER",
          "-recip", str(cert_path), "-keyopt", "rsa_padding_mode:oaep", "-keyopt", "rsa_oaep_md:sha256"],

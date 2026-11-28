@@ -23,6 +23,13 @@ personal MCP, and serves the retired task fields neutrally (the proto is unchang
 Follow-ups: a later release makes comment-only edits where the daily task is still described (`ops_view.proto`,
 `home_view.proto`, `attention.proto`, Mail Hero's `settings.proto`, `proto/tools/gen_wire_ts.py`,
 `tasks/worker/src/inbox.ts`), and Tasks retires its `home` source once Home runs without the binding.
+`claude/ops-02-infra-a` declares Personal MCP's two operations connections (whole-host Access applications on
+`mcp-ops` and `mcp-owner` with Managed OAuth admitting only Claude's callback; the agent's connection also admits its
+own service token, handed off encrypted like the inference token) and Home's and Storage's backup buckets ahead of
+their bindings. Tests: `//infra:check`, `//.github/scripts:check`, `//tools/cloud-bootstrap:check`,
+`//tools/cloud-config:check` (the handoff test runs on Linux CI only under Bazel; it passed locally outside Bazel).
+After it lands it needs an owner-confirmed Infra apply; record the new audiences only together with Personal MCP's
+multi-audience configuration, because the generator refuses an audience no Worker names.
 
 ## Latest verified release
 
