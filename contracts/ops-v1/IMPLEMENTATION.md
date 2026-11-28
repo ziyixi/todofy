@@ -176,6 +176,16 @@ Counters are `database_ready` and known `backup_age_seconds`. Backup stale means
 There is no guard capability; `maintenance` is false. `ui_url` names the `/_/` launcher. No link key, target or
 inventory count is returned. Golden and real-binding backup tests protect the adapter.
 
+## 3j. Storage
+
+Sources: `storage/worker/src/ops.ts`, `ops-status.ts` and `op-runs.ts`. `status()` reads StorageState's own SQLite
+and KV (the settings rows, the namespace totals by tier, the backup and restore state), never Dropbox, and re-arms a
+missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`,
+`quota_limit_bytes` and known `backup_age_seconds`. An unfinished restore sets maintenance/down, and `runOp` and
+`getOpRun` reject with `unavailable` until it is done. There is no guard; `setGuard` is refused with `invalid_input`.
+With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm.
+No key, path, label or provider content is returned. Unit and real-binding runtime tests cover the adapter.
+
 ## Fleet, Newsletter and Codex gateway
 
 `fleet/worker/src/ops.ts` exports `Ops`, `NewsletterOps` and `CodexGatewayOps`, bound by Home to `FLEET`, `NEWSLETTER`
