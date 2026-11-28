@@ -72,7 +72,7 @@ import {
   type DriftRunDoc,
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
-import { projectItems, type InboxCondition } from './items/project.ts';
+import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, policyConditions, type PolicyState } from './ops-policy.ts';
@@ -980,17 +980,17 @@ export class HomeState extends DurableObject<Env> {
     const firstSeen = this.syncSince(list.map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
-    const { resolved } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    this.projectInbox(now, [...rawItems, ...(this.policyState === null ? [] : policyConditions(this.policyState))], resolved);
+    const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
+    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...(this.policyState === null ? [] : policyConditions(this.policyState))], resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
   }
 
   /**
-   * The inbox's items from the digest's conditions and Home's own policy condition (items/project.ts), an absent one
-   * recovered by the strip's own `resolved` (projectAttention's, with the same present conditions), the policy's once a
-   * valid policy is loaded. It writes nothing the strip or readHome read; a failure
+   * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own policy condition
+   * (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's, with the same present
+   * conditions), the policy's once a valid policy is loaded. It writes nothing the strip or readHome read; a failure
    * writes nothing and the digest goes on.
    */
   private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
@@ -1097,7 +1097,9 @@ export class HomeState extends DurableObject<Env> {
    * Build all raw explanations first; filtering sooner would recreate a dismissed item as "observed". Answers the
    * strip's `resolved` too, the recovery rule the inbox shares (projectInbox).
    */
-  private projectAttention(now: number, options: AttentionOptions = {}): { attention: Attention; badges: Badges; resolved: (condition: AttentionCondition) => boolean } {
+  private projectAttention(now: number, options: AttentionOptions = {}): {
+    attention: Attention; badges: Badges; resolved: (condition: AttentionCondition) => boolean; observed: readonly AttentionItem[];
+  } {
     const { lastTickAt, neverRan = false } = options;
     const tickAt = lastTickAt === undefined ? (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at : lastTickAt;
     const list = options.candidates ?? this.digestCandidates(now, tickAt);
@@ -1111,7 +1113,9 @@ export class HomeState extends DurableObject<Env> {
       statuses: evaluation.statuses, ...(neverRan ? {} : { evaluation }) }, this.registry);
     const active = new Set([...list.map(itemKey), ...raw.attention.items.map(itemKey)]);
     const resolved = (condition: AttentionCondition): boolean => this.attentionResolved(condition, now, tickAt, active, evaluation);
-    return { ...this.attentionState.project(raw.attention, now, resolved), resolved };
+    // The observed reasons before the owner's dismissals: the inbox keeps its own dispositions.
+    const observed = raw.attention.items.filter((item) => item.observed !== undefined);
+    return { ...this.attentionState.project(raw.attention, now, resolved), resolved, observed };
   }
 
   /** The digest items the owner has not dismissed: what the Ops view's digest lists. */

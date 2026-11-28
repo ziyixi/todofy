@@ -1,7 +1,7 @@
 /**
  * The inbox's storage (src/items/store.ts, audit.ts) and projection (project.ts) on HomeState's real schema in
  * node:sqlite (test/backup-fixture.ts): transitions with their audit rows, the attempts' window across a close and a
- * reopen, the projection from the digest's candidates(), its capacity and the expected
+ * reopen, the projection from the digest's candidates() and the strip's observed reasons, its capacity and the expected
  * signals of an operation, the retention, the brief's read time, what a missing policy leaves undone, and HomeState
  * running the projection in its ticks (a failed one changing nothing else, its own policy item among them) and the
  * retention in its Alarm. Synthetic statuses and synthetic policy bounds only (items-fixture.ts, the policy fixture).
@@ -15,7 +15,7 @@ import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import type { Env } from '../src/env.ts';
 import { auditCounts, auditWindow, type AuditRef, type ReadRows } from '../src/items/audit.ts';
 import type { ItemEvent } from '../src/items/machine.ts';
-import { evidenceOf, projectItems, SEEN_STEP_MS } from '../src/items/project.ts';
+import { evidenceOf, observedConditions, projectItems, SEEN_STEP_MS } from '../src/items/project.ts';
 import { ITEMS_MAX, type InboxPolicy, type Item } from '../src/items/schema.ts';
 import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
@@ -380,7 +380,7 @@ describe('HomeState', () => {
 
   const rowsOf = (store: SqliteStore) => store.database.prepare('SELECT app, code, severity, state, active FROM ops_items ORDER BY app, code').all();
 
-  it("projects its digest's items into the inbox in every tick", async () => {
+  it("projects its digest's items and the strip's observed reasons into the inbox in every tick", async () => {
     const store = homeStore();
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
     const state = home(store, undefined, POLICY_RAW);
@@ -388,9 +388,27 @@ describe('HomeState', () => {
     await state.tick(NOW + 30 * 60_000);
     const digest = JSON.parse((store.database.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as { items: OpsReportItem[] };
     const rows = rowsOf(store);
-    expect(rows).toEqual(digest.items.map((entry) => ({ app: entry.source, code: entry.code, severity: entry.severity, state: 'new', active: 1 }))
-      .sort((a, b) => a.app.localeCompare(b.app) || a.code.localeCompare(b.code)));
-    expect(rows.length).toBeGreaterThan(2);
+    const fromDigest = digest.items.map((entry) => ({ app: entry.source, code: entry.code, severity: entry.severity, state: 'new', active: 1 }));
+    expect(rows).toEqual(expect.arrayContaining(fromDigest));
+    expect(fromDigest.length).toBeGreaterThan(2);
+    // The rest are the strip's observed reasons (an anonymous probe's answer, here), one per source and code.
+    const observed = rows.filter((row) => !digest.items.some((entry) => entry.source === row.app && entry.code === row.code));
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.every((row) => row.state === 'new' && row.app !== 'dashboard')).toBe(true);
+    expect(rows.some((row) => row.code === POLICY_INVALID_CODE)).toBe(false);
+  });
+
+  it('keeps one item per source and code of the observed reasons, the most severe', () => {
+    const target = { view: 'cloudflare' as const };
+    const conditions = observedConditions([
+      { source: 'cloudflare', code: 'error_rate', severity: 'warning', since: null, metrics: {}, target: { ...target, script: 'a' }, observed: 'warning' },
+      { source: 'cloudflare', code: 'error_rate', severity: 'critical', since: null, metrics: {}, target: { ...target, script: 'b' }, observed: 'critical' },
+      { source: 'mail-hero', code: 'capacity_70', severity: 'warning', since: '2026-11-27T00:00:00.000Z', metrics: {}, target: { view: 'home' } },
+    ]);
+    expect(conditions).toEqual([{ source: 'cloudflare', code: 'error_rate', severity: 'critical', since: null, metrics: {}, observed: 'critical' }]);
+    const { items } = inbox();
+    expect(projectItems(items, conditions, NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(items.find('cloudflare', 'error_rate')).toMatchObject({ severity: 'critical', evidence: { codes: [], metrics: {}, times: {}, ids: {} } });
   });
 
   it('opens its own critical item while OPS_POLICY is missing or invalid, and recovers it once a valid one is read', async () => {

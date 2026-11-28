@@ -1,6 +1,7 @@
 /**
- * The inbox's projection (docs/design.md §11): items come from the same conditions as the attention strip, the digest's
- * finalized items (digest.ts candidates() and finalizeItems), plus Home's own conditions of its ops policy
+ * The inbox's projection (docs/design.md §11): items come from the same conditions as the attention strip: the digest's
+ * finalized items (digest.ts candidates() and finalizeItems) and the strip's observed reasons (evaluate.ts
+ * observedItems: a tile, a flow stage or a Worker's error rate), plus Home's own conditions of its ops policy
  * (ops-policy.ts policyConditions); one item per source app and code (an app-wide condition: object ''). HomeState runs
  * it where it rebuilds the digest (runDigest: ticks, refreshes and the owner writes that rebuild it), never while a
  * view is built, and it changes nothing the strip, its occurrences or readHome answer.
@@ -18,7 +19,7 @@
  *   another item expected is linked to that item while the expectation holds.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import type { OpsSeverity } from '../api-types.ts';
+import type { AttentionItem, OpsSeverity } from '../api-types.ts';
 import { signature } from '../attention-state.ts';
 import { HOUR_MS } from '../time.ts';
 import { decide, type ItemEvent } from './machine.ts';
@@ -37,8 +38,12 @@ export interface Projection {
 /** Whether a condition that is no longer reported has recovered, by fresh evidence. */
 export type Resolved = (app: string, code: string) => boolean;
 
-/** A condition the inbox projects: a digest item, or one of Home's own (no `since`). */
-export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'> & { readonly since?: string | null };
+/**
+ * A condition the inbox projects: a digest item, an observed reason of the strip (no `since`; `observed` its level, as
+ * the strip's signature reads it) or one of Home's own (no `since`).
+ */
+export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'>
+  & { readonly since?: string | null; readonly observed?: NonNullable<AttentionItem['observed']> };
 
 const key = (app: string, code: string): string => `${app}:${code}`;
 
@@ -48,10 +53,27 @@ export function evidenceOf(condition: InboxCondition): Evidence {
   return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: {} }) ?? NO_EVIDENCE;
 }
 
+const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };
+
 /** The fields the strip's signature reads (attention-state.ts). */
 function signed(condition: InboxCondition): Parameters<typeof signature>[0] {
-  const { source, code, severity, metrics } = condition;
-  return { source, code, severity, metrics, since: condition.since ?? null };
+  const { source, code, severity, metrics, observed } = condition;
+  return { source, code, severity, metrics, since: condition.since ?? null, ...(observed === undefined ? {} : { observed }) };
+}
+
+/**
+ * The strip's observed reasons as the inbox's conditions: one per source and code (several Workers' error rates
+ * without an entry are one `cloudflare` condition), the most severe kept.
+ */
+export function observedConditions(items: readonly AttentionItem[]): InboxCondition[] {
+  const byKey = new Map<string, InboxCondition>();
+  for (const item of items) {
+    if (item.observed === undefined) continue;
+    const condition: InboxCondition = { source: item.source, code: item.code, severity: item.severity, since: null, metrics: item.metrics, observed: item.observed };
+    const existing = byKey.get(key(item.source, item.code));
+    if (existing === undefined || RANK[condition.severity] < RANK[existing.severity]) byKey.set(key(item.source, item.code), condition);
+  }
+  return [...byKey.values()];
 }
 
 /** When an item of `severity` became critical: kept while it stays critical, `now` on a rise, null below critical. */
@@ -66,7 +88,7 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
   return decision.ok ? store.update(item, { ...decision.changes, etag: newEtag() }) : item;
 }
 
-/** Projects `conditions` (the digest's finalized items, Home's own) into the inbox at `now`, in one transaction. */
+/** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
 export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved): Projection {
   return store.transaction(() => {
     let created = 0, reopened = 0, unavailable = 0;
