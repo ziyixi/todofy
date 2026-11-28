@@ -46,7 +46,7 @@ export function contractErrors(name: ContractName, value: unknown): string[] {
 /** The generated services each app's Ops entrypoint implements. */
 const SERVICES = {
   'mail-hero': [ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService],
-  todofy: [ops.OpsService, ops.CanaryConsumerService],
+  todofy: [ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService],
   watch: [ops.OpsService, catalog.OpCatalogService],
   fleet: [ops.OpsService],
   newsletter: [ops.OpsService],

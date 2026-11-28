@@ -102,6 +102,8 @@ const runInput = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, 
 const runQueued = { run_id: RUN_ID, op: 'backup_now', state: 'queued', code: null, started_at: '2026-09-29T12:00:00.000Z', finished_at: null, effect_until: null, counters: {} };
 const syncInput = { ...runInput, op: 'archive_sync_now', reason: 'archive_behind' } as const;
 const syncQueued = { ...runQueued, op: 'archive_sync_now' };
+const todofyRunInput = { ...runInput, op: 'retry_stuck_events', reason: 'attention' } as const;
+const todofyRunQueued = { ...runQueued, op: 'retry_stuck_events', counters: { events: 2 } };
 
 type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>) => Promise<OpsCall<unknown, string>>;
 const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: unknown }[] = [
@@ -129,6 +131,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'todofy', method: 'status', call: (env) => opsStatus(env, 'todofy'), valid: todofyOk },
   { app: 'todofy', method: 'setGuard', call: (env) => opsSetGuard(env, 'todofy', guardInput), valid: guardShedTodofy },
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
+  { app: 'todofy', method: 'runOp', call: (env) => runOp(env, 'todofy', todofyRunInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: todofyRunQueued },
+  { app: 'todofy', method: 'getOpRun', call: (env) => getOpRun(env, 'todofy', RUN_ID, catalogStatus), valid: todofyRunQueued },
   { app: 'watch', method: 'status', call: (env) => opsStatus(env, 'watch'), valid: watchOk },
   { app: 'watch', method: 'setGuard', call: (env) => opsSetGuard(env, 'watch', guardInput), valid: guardShedWatch },
   { app: 'watch', method: 'runOp', call: (env) => runOp(env, 'watch', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },

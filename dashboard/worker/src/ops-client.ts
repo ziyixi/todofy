@@ -173,7 +173,7 @@ const refused: OpsCall<never> = { ok: false, code: 'invalid_input' };
  */
 export const CALLED_METHODS = {
   'mail-hero': ['status', 'setGuard', 'startCanary', 'canaryDelivery', 'runOp', 'getOpRun'],
-  todofy: ['status', 'setGuard', 'canaryResult'],
+  todofy: ['status', 'setGuard', 'canaryResult', 'runOp', 'getOpRun'],
   watch: ['status', 'setGuard', 'runOp', 'getOpRun'],
   fleet: ['status', 'setGuard'],
   newsletter: ['status', 'setGuard'],
