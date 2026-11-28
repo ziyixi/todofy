@@ -248,8 +248,12 @@ def _target(request: Request) -> str:
         ) from None
 
 
-def create_app(service: Service, router=None) -> FastAPI:
-    """The proto bindings own schema/routing; FastAPI supplies transport and lifecycle only."""
+def create_app(service: Service, router=None, ops=None) -> FastAPI:
+    """The proto bindings own schema/routing; FastAPI supplies transport and lifecycle only.
+
+    `ops` (deployment/ops_commands.py) answers its own path prefix with its own credential; the
+    release router never sees those requests and the operations credential never reaches it.
+    """
 
     @asynccontextmanager
     async def lifespan(app):
@@ -257,12 +261,16 @@ def create_app(service: Service, router=None) -> FastAPI:
             yield
         finally:
             try:
-                if router is not None:
-                    await run_in_threadpool(router.close)
+                if ops is not None:
+                    await run_in_threadpool(ops.close)
             finally:
-                close = getattr(service.cache.reader, "close", None)
-                if close is not None:
-                    await run_in_threadpool(close)
+                try:
+                    if router is not None:
+                        await run_in_threadpool(router.close)
+                finally:
+                    close = getattr(service.cache.reader, "close", None)
+                    if close is not None:
+                        await run_in_threadpool(close)
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
 
@@ -284,9 +292,10 @@ def create_app(service: Service, router=None) -> FastAPI:
     async def dispatch(request: Request):
         try:
             target = _target(request)
+            handler = ops if ops is not None and ops.handles(target) else router
             if request.method == "GET" and service.handles(target):
                 code, value = 200, to_wire(await run_in_threadpool(service.get, target))
-            elif router is not None and request.method in {"GET", "POST"}:
+            elif handler is not None and request.method in {"GET", "POST"}:
 
                 def no_body():
                     raise _error(
@@ -299,10 +308,10 @@ def create_app(service: Service, router=None) -> FastAPI:
                 if request.method == "POST":
                     # Authorize before asking ASGI for any bytes. The controller also checks its
                     # credentials before decoding the preloaded body; no unauthenticated parser.
-                    await run_in_threadpool(router.authorize, request.headers)
+                    await run_in_threadpool(handler.authorize, request.headers)
                     read_body = _body_parser(await _read_body(request))
                 code, value = await run_in_threadpool(
-                    router.handle, request.method, target, request.headers, read_body
+                    handler.handle, request.method, target, request.headers, read_body
                 )
             elif request.method == "GET":
                 raise _error(
@@ -332,7 +341,7 @@ def create_app(service: Service, router=None) -> FastAPI:
     return app
 
 
-def main(controller_factory=None):
+def main(controller_factory=None, ops_factory=None):
     try:
         with open(
             os.environ.get(
@@ -358,10 +367,18 @@ def main(controller_factory=None):
     except (OSError, ValueError, sqlite3.Error):
         reader.close()
         return 1
+    if ops_factory is None:
+        from ..deployment.ops_commands import create_ops as ops_factory
+    try:
+        ops = ops_factory()
+    except (OSError, ValueError, sqlite3.Error):
+        router.close()
+        reader.close()
+        return 1
     service.summary = router.summary
     service.plan = router.plan
     uvicorn.run(
-        create_app(service, router),
+        create_app(service, router, ops),
         host="0.0.0.0",
         port=8080,
         access_log=False,

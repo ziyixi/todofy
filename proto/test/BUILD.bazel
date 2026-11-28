@@ -407,6 +407,19 @@ vitest_test(
 )
 
 vitest_test(
+    name = "platform_ops_test",
+    config = "//proto:vitest_config",
+    data = [
+        "//proto/platform/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":platform-ops.test.ts"],
+)
+
+vitest_test(
     name = "platform_runtime_test",
     config = "//proto:vitest_config",
     data = [
@@ -543,6 +556,7 @@ test_suite(
         ":newsletter_ui_test",
         ":ops_test",
         ":page_token_test",
+        ":platform_ops_test",
         ":platform_runtime_test",
         ":recall_archive_test",
         ":rpc_status_test",

@@ -168,6 +168,22 @@ NEWSLETTER_NOTION_ARCHIVE_PRIVATE=true
 
 创建页面或追加正文的结果未知时，先按稳定同步键／已有正文读取核对，不盲目重复创建或追加。若远端无法确认是否已经落地，保持待核对状态；不要通过删除回执强迫重试。与既有状态冲突、重复同步键或被手工改动的正文需要操作员检查。诊断只输出安全错误码与计数，不输出 token、上游响应正文或私人事件内容。
 
+### 运维通道的两个操作
+
+部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/src/personal_cloud/deployment/README.md#operations-channel)）
+调用两个内部路由，凭独立的 `NEWSLETTER_OPS_TOKEN`，不是 editor、send 或 monitor 身份；未配置时一律 401。
+两者都不带参数，结论由引擎按稳定同步键读取得出：
+
+| 路由 | 做什么 |
+| --- | --- |
+| `POST /internal/ops/notion/reconcile` | 立即回读结果未知的创建和追加：读到已落地的补记确认，读到未落地的保持待核对，不重置、不写 Notion |
+| `POST /internal/ops/notion/retry` | 同样回读；读到未落地的立刻交还后台同步，不再等待自动重试的等待期，由后台同步再次读取后写入 |
+
+每次最多核对 16 条、约 2 分钟后不再开始新的读取，其余留到下一次。正文冲突、重复同步键和回收站中的页面保持原状，
+留给操作员。两个路由只改 Notion 同步回执，不读也不改发送、packet 或 workflow attempt；部署排空期间与其他新工作
+一样返回 503 `deployment_draining`，未启用 Notion 时返回 409 `notion_disabled`。回答只有计数：`checked`、
+`confirmed`、`absent`、`retried`、`conflict`、`unavailable`、`remaining`。
+
 本地日志为每个页面另记 `progress_at`，即最近一次确认推进的时间：创建、图表上传、追加、属性更新，
 或经读取核对确认先前某一步已落地。它只供只读查看备份进度；
 重试、退避和核对都不读取它，升级前已有的页面在下一次确认推进前为 0。

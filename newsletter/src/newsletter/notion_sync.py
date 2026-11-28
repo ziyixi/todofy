@@ -161,6 +161,10 @@ class NotionSync:
     """Project durable versions and reconcile uncertain external outcomes."""
 
     UNKNOWN_RETRY_AFTER_SECONDS = 86_400.0
+    # One operations call reads back at most this many uncertain writes and
+    # starts no new read after this many seconds; the rest stay for the next.
+    OPS_BATCH = 16
+    OPS_BUDGET_SECONDS = 120.0
 
     def __init__(
         self,
@@ -173,17 +177,25 @@ class NotionSync:
         self.intake = notion_intake.NotionIntake(
             journal, include_personal=include_personal
         )
+        # The consumer's step and the operations calls take turns.
+        self.lock = asyncio.Lock()
+
+    async def _read_create(self, entity: types.Payload) -> bool:
+        """Bind the one page the stable sync key finds; False when none."""
+        pages = await self.api.lookup(entity["kind"], entity["key"])
+        if len(pages) > 1:
+            raise ValueError("notion_duplicate_sync_key")
+        if not pages:
+            return False
+        page = pages[0]
+        if page.get("in_trash", page.get("archived", False)):
+            raise ValueError("notion_remote_page_trashed")
+        self.journal.confirm_page(entity["key"], page["id"])
+        return True
 
     async def _create(self, entity: types.Payload) -> None:
         key, kind = entity["key"], entity["kind"]
-        pages = await self.api.lookup(kind, key)
-        if len(pages) > 1:
-            raise ValueError("notion_duplicate_sync_key")
-        if pages:
-            page = pages[0]
-            if page.get("in_trash", page.get("archived", False)):
-                raise ValueError("notion_remote_page_trashed")
-            self.journal.confirm_page(key, page["id"])
+        if await self._read_create(entity):
             return
         if entity["create_state"] == "unknown":
             unknown_since = float(entity.get("unknown_since") or 0.0)
@@ -236,6 +248,22 @@ class NotionSync:
         self, entity: types.Payload, version: types.Payload
     ) -> None:
         """Acknowledge an uncertain append by reading, never by repeating it."""
+        if await self._read_append(entity, version):
+            return
+        unknown_since = float(version.get("unknown_since") or 0.0)
+        if (
+            unknown_since > 0
+            and (self.journal.clock() - unknown_since)
+            >= self.UNKNOWN_RETRY_AFTER_SECONDS
+        ):
+            self.journal.reset_unknown_append(version["seq"])
+            return
+        raise adapters.AdapterError("NOTION_APPEND_UNCONFIRMED", ambiguous=True)
+
+    async def _read_append(
+        self, entity: types.Payload, version: types.Payload
+    ) -> bool:
+        """Acknowledge a receipt the page shows; False when only the prefix."""
         blocks = version_blocks(version)
         prefix = self._expected_prefix(entity, version)
         # Old receipts contain signatures made before a readback normalization
@@ -259,19 +287,9 @@ class NotionSync:
             self.journal.acknowledge_append(
                 version["seq"], offset, complete=offset == len(blocks)
             )
-            return
+            return True
         if observed == prefix:
-            unknown_since = float(version.get("unknown_since") or 0.0)
-            if (
-                unknown_since > 0
-                and (self.journal.clock() - unknown_since)
-                >= self.UNKNOWN_RETRY_AFTER_SECONDS
-            ):
-                self.journal.reset_unknown_append(version["seq"])
-                return
-            raise adapters.AdapterError(
-                "NOTION_APPEND_UNCONFIRMED", ambiguous=True
-            )
+            return False
         raise ValueError("notion_remote_body_conflict")
 
     async def _recover_conflict(self, entity: types.Payload) -> None:
@@ -378,8 +396,74 @@ class NotionSync:
             version["seq"], offset, complete=offset == len(blocks)
         )
 
+    async def settle_unknown(self, *, retry_absent: bool) -> types.Payload:
+        """Read back uncertain writes now, for the operations channel.
+
+        Each create or append whose outcome is unknown is read back by its
+        stable sync key, as the consumer does: a write the read shows landed is
+        acknowledged. With ``retry_absent`` (the owner's forced retry) a write
+        the read shows absent goes back to the consumer at once instead of
+        after UNKNOWN_RETRY_AFTER_SECONDS; without it nothing is reset. Only
+        the consumer writes to Notion, after reading the page again. Conflicts
+        stay as they are. Delivery, packets and workflow attempts are never
+        read or changed. Answers counts only.
+        """
+        counts = dict.fromkeys(
+            (
+                "checked",
+                "confirmed",
+                "absent",
+                "retried",
+                "conflict",
+                "unavailable",
+            ),
+            0,
+        )
+        started = time.monotonic()
+        async with self.lock:
+            with self.journal.store.deployment.activity("notion_ops"):
+                j = self.journal
+                for entity, version in j.unknown_writes(self.OPS_BATCH):
+                    if time.monotonic() - started >= self.OPS_BUDGET_SECONDS:
+                        break
+                    counts["checked"] += 1
+                    try:
+                        if version is None:
+                            landed = await self._read_create(entity)
+                        else:
+                            landed = await self._read_append(entity, version)
+                    except asyncio.CancelledError:
+                        raise
+                    except adapters.AdapterError:
+                        counts["unavailable"] += 1
+                        break
+                    except (ValueError, KeyError, TypeError):
+                        counts["conflict"] += 1
+                        continue
+                    if landed:
+                        counts["confirmed"] += 1
+                        j.clear_error(entity["key"])
+                        continue
+                    counts["absent"] += 1
+                    if retry_absent:
+                        if version is None:
+                            j.reset_unknown_create(entity["key"])
+                        else:
+                            j.reset_unknown_append(version["seq"])
+                        j.make_due(entity["key"])
+                        counts["retried"] += 1
+                return {
+                    "version": 1,
+                    **counts,
+                    "remaining": j.unknown_count(),
+                }
+
     async def step(self) -> bool:
         """Advance at most one due entity without repeating uncertain writes."""
+        async with self.lock:
+            return await self._step()
+
+    async def _step(self) -> bool:
         with self.journal.store.deployment.activity(
             "notion", required=False
         ) as admitted:

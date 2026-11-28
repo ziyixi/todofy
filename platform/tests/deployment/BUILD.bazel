@@ -162,6 +162,32 @@ unittest_test(
 )
 
 unittest_test(
+    name = "deployment_test_ops_commands",
+    size = "small",
+    srcs = ["test_ops_commands.py"],
+    data = ["//platform:pyproject.toml"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+        "../status_daemon",
+    ],
+    modules = ["tests.deployment.test_ops_commands"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/deployment:ops_commands",
+        "//platform/src/personal_cloud/deployment:router",
+        "//platform/src/personal_cloud/deployment:store",
+        "//platform/src/personal_cloud/status_daemon:server",
+        "//proto:python_runtime",
+        "//proto/platform/ops/v1:python",
+        "@python_deps//cryptography",
+        "@python_deps//fastapi",
+        "@python_deps//httpx",
+    ],
+)
+
+unittest_test(
     name = "deployment_test_ownership",
     size = "small",
     srcs = ["test_ownership.py"],
@@ -275,6 +301,7 @@ test_suite(
         ":deployment_test_codex_gateway",
         ":deployment_test_k3s_acceptance",
         ":deployment_test_kubernetes",
+        ":deployment_test_ops_commands",
         ":deployment_test_ownership",
         ":deployment_test_reconcile",
         ":deployment_test_release",

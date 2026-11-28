@@ -31,7 +31,7 @@ resume; retrying CreateRelease alone never reopens admission or forces ambiguous
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations |
+| `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations, signed operations channel |
 | `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
 | `k3s/` | Standard Kustomize runtime, volumes and least-privilege bootstrap resources |

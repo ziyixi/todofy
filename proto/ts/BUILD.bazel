@@ -469,6 +469,32 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "platform_ops_v1_ts",
+    outs = [
+        "platform/ops/v1/errors_pb.ts",
+        "platform/ops/v1/errors_wire.ts",
+        "platform/ops/v1/ops_command_service_pb.ts",
+        "platform/ops/v1/ops_command_service_wire.ts",
+    ],
+    proto_package = "platform.ops.v1",
+    protos = ["//proto/platform/ops/v1:proto"],
+    sources = [
+        "platform/ops/v1/errors.proto",
+        "platform/ops/v1/ops_command_service.proto",
+    ],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_field_info_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "platform_runtime_v1_ts",
     outs = [
         "platform/runtime/v1/errors_pb.ts",
@@ -939,6 +965,7 @@ js_library(
         ":newsletter_ui_v1_ts",
         ":ops_catalog_v1_ts",
         ":ops_v1_ts",
+        ":platform_ops_v1_ts",
         ":platform_runtime_v1_ts",
         ":prototest_v1_ts",
         ":recall_archive_v1_ts",

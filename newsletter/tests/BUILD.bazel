@@ -892,6 +892,36 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_ops_api",
+    srcs = ["test_ops_api.py"],
+    config = _TEST_CONFIG,
+    data = _TEST_DATA,
+    env = {
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
+        "BAZEL_COPY_WORKSPACE": "1",
+    },
+    imports = _TEST_IMPORTS,
+    plugins = ["pytest_asyncio.plugin"],
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:app",
+        "//newsletter/src/newsletter:notion_content",
+        "//newsletter/src/newsletter:notion_journal",
+        "//newsletter/src/newsletter:notion_sync",
+        "//newsletter/src/newsletter:ops_api",
+        "//newsletter/src/newsletter:package",
+        "//newsletter/src/newsletter:settings",
+        "//newsletter/tests/support:editor",
+        "//newsletter/tests/support:notion_content",
+        "//newsletter/tests/support:story_editor",
+        "//newsletter/tests/support:story_pipeline",
+        "@python_deps//fastapi",
+        "@python_deps//pytest_asyncio",
+    ],
+)
+
+pytest_test(
     name = "test_preflight",
     srcs = ["test_preflight.py"],
     config = _TEST_CONFIG,
@@ -1835,6 +1865,7 @@ test_suite(
         ":test_notion_content",
         ":test_notion_intake",
         ":test_notion_sync",
+        ":test_ops_api",
         ":test_preflight",
         ":test_prompt_evaluation",
         ":test_prompt_examples",

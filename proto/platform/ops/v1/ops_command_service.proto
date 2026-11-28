@@ -1,0 +1,214 @@
+// platform.ops.v1: the deployment daemon's operations method, a closed list of operations on the VPS
+// applications that Home may start. It is a separate method beside platform.runtime.v1, never part of a release.
+//
+// Authority. Three independent checks, in this order: the transport's own Access application for the
+// /api/ops/v1/ prefix; the daemon's operations bearer, before any request byte is read (the release bearer is
+// not accepted here, and this bearer is not accepted on release paths); and, for RunOperation, an Ed25519
+// signature by a key Home holds. The daemon has public keys only, selected by key_id.
+//
+// Signature. `signature` is the unpadded base64url Ed25519 signature of the UTF-8 bytes of the request's other
+// fields in canonical JSON: the wire JSON profile's encoding of the message without `signature`, with every
+// object's keys sorted and no whitespace (RFC 8785 for these ASCII-only values), for example
+// {"expires_at":"2026-11-28T12:05:00Z","key_id":"home_1","nonce":"…","op_id":"newsletter_notion_reconcile","params":{}}.
+// The daemon re-encodes the decoded request to obtain these bytes, so a signer encodes with the wire codec too.
+//
+// Freshness. expires_at is in the future and at most ten minutes ahead of the daemon's clock. A nonce is used
+// once: the same nonce with the same signed fields answers the operation it started (a retry after a lost
+// answer), with other fields it is ALREADY_EXISTS. The operation's id is its nonce, so a caller that lost the
+// answer can also read it with GetOperation.
+//
+// Execution. RunOperation records the operation and returns it queued; the daemon then runs it by itself, one at
+// a time, and an operation that finds another one queued or running is refused (`busy`). An operation that a
+// daemon restart interrupts is not started again: it is refused (still queued) or failed (running) with code
+// `interrupted`. Every operation calls the application's own internal route with its own credential; the
+// application decides what to change. Outcomes are codes and counts only, never content.
+//
+// (-- api-linter: core::0142::time-field-names=disabled
+//     aip.dev/not-precedent: started_at, finished_at and expires_at keep ops.catalog.v1's operation-run spelling. --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: as above. --)
+syntax = "proto3";
+package platform.ops.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "OpsCommandServiceProto";
+option java_package = "science.ziyixi.platform.ops.v1";
+option (common.wire.v1.formats) = {
+  name: "Code"
+  pattern: "[a-z][a-z0-9_]{0,47}"
+  description: "A closed-vocabulary identifier: operation ids, key ids, outcome codes, counter names. Never free text."
+};
+option (common.wire.v1.formats) = {
+  name: "OperationUuid"
+  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+  description: "UUID4 nonce, which is also the operation's id."
+};
+option (common.wire.v1.formats) = {
+  name: "OperationName"
+  pattern: "operations/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+  description: "An operation's resource name."
+};
+option (common.wire.v1.formats) = {
+  name: "Signature"
+  pattern: "[A-Za-z0-9_-]{86}"
+  description: "Unpadded base64url of a 64-byte Ed25519 signature."
+};
+
+// Starts and reads whitelisted operations. No shell, no free-form command, no provider proxy.
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: Home reads the exact operation it started; the daemon does not enumerate receipts. --)
+service OpsCommandService {
+  option (google.api.default_host) = "platform.ziyixi.science";
+  // Verifies the signed request, records the operation and returns it queued (or refused: see Operation.code).
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: It starts one recorded operation and answers it, as CreateRelease answers its Release. --)
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: The collection names the noun; `operations:run` is the action on it. --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RunOperation(RunOperationRequest) returns (Operation) {
+    option (google.api.http) = {
+      post: "/api/ops/v1/operations:run"
+      body: "*"
+    };
+    option (google.api.method_signature) = "op_id,params,nonce,expires_at,key_id,signature";
+  }
+  // Gets one recorded operation by its id; unknown ids are NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetOperation(GetOperationRequest) returns (Operation) {
+    option (google.api.http) = {get: "/api/ops/v1/{name=operations/*}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// One recorded operation: what ran, how it ended and its counts.
+message Operation {
+  option (google.api.resource) = {
+    type: "platform.ziyixi.science/Operation"
+    pattern: "operations/{operation}"
+    singular: "operation"
+    plural: "operations"
+  };
+  // operations/{operation_id}.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "OperationName"
+  ];
+  // The request's nonce.
+  string operation_id = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "OperationUuid"
+  ];
+  // The operation that was requested.
+  string op_id = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field) = {
+      allowed: [
+        "newsletter_notion_reconcile",
+        "newsletter_notion_retry"
+      ]
+      open: true
+    }
+  ];
+  // queued (accepted, not started), running, succeeded, failed, or refused (never started: see code).
+  string state = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field) = {
+      allowed: [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "refused"
+      ]
+      open: true
+    }
+  ];
+  // Why an operation was refused or failed (busy, interrupted, newsletter_unavailable, newsletter_draining,
+  // notion_disabled, notion_unavailable, ...); absent otherwise.
+  optional string code = 5 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When the daemon accepted the request.
+  google.protobuf.Timestamp started_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the operation reached succeeded, failed or refused; absent while queued or running.
+  google.protobuf.Timestamp finished_at = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The application's counts for a finished operation, e.g. confirmed and remaining; absent when it gave none.
+  map<string, int32> counters = 8 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 8
+    }
+  ];
+}
+
+// A signed request for one whitelisted operation.
+message RunOperationRequest {
+  // The operation. Only these; every other value is INVALID_ARGUMENT before the signature is checked.
+  string op_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "newsletter_notion_reconcile",
+        "newsletter_notion_retry"
+      ]
+    }
+  ];
+  // The operation's bounded parameters; empty for an operation that takes none.
+  OperationParams params = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // A fresh UUID4 per request; it becomes the operation's id.
+  string nonce = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4,
+    (common.wire.v1.field).format = "OperationUuid"
+  ];
+  // The request is refused after this instant, and when it is more than ten minutes ahead.
+  google.protobuf.Timestamp expires_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Which installed public key verifies the signature.
+  string key_id = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Ed25519 over the canonical JSON of fields 1-5 (file comment).
+  string signature = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Signature"
+  ];
+}
+
+// Bounded scalar parameters. An operation that takes no target refuses one (INVALID_ARGUMENT).
+message OperationParams {
+  // The application's own identifier of the object the operation acts on.
+  optional string target = 1 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Code"
+  ];
+}
+
+// One recorded operation query.
+message GetOperationRequest {
+  // operations/{operation_id}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "platform.ziyixi.science/Operation",
+    (common.wire.v1.field).format = "OperationName"
+  ];
+}

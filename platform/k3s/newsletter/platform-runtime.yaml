@@ -57,6 +57,25 @@ spec:
                 secretKeyRef:
                   name: newsletter-settings
                   key: NEWSLETTER_MONITOR_TOKEN
+            # The operations channel (deployment/ops_commands.py) stays off until these exist.
+            - name: PLATFORM_OPS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: platform-settings
+                  key: PLATFORM_OPS_TOKEN
+                  optional: true
+            - name: PLATFORM_OPS_PUBLIC_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: platform-settings
+                  key: PLATFORM_OPS_PUBLIC_KEYS
+                  optional: true
+            - name: NEWSLETTER_OPS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: newsletter-settings
+                  key: NEWSLETTER_OPS_TOKEN
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

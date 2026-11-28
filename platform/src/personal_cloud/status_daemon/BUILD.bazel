@@ -74,6 +74,7 @@ py_library(
         ":config",
         ":package",
         ":reader",
+        "//platform/src/personal_cloud/deployment:ops_commands",
         "//platform/src/personal_cloud/deployment:router",
         "//proto:python_runtime",
         "//proto/common/errors/v1:python",

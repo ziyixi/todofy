@@ -331,6 +331,45 @@ class NotionJournal:
             (at,),
         )
 
+    def unknown_writes(
+        self, limit: int
+    ) -> list[tuple[types.Payload, types.Payload | None]]:
+        """Oldest uncertain creates (version None) and appends, up to limit."""
+        creates = self.rows(
+            "SELECT * FROM notion_entities WHERE create_state='unknown' "
+            "ORDER BY rowid LIMIT ?",
+            (limit,),
+        )
+        appends = self.rows(
+            "SELECT v.* FROM notion_versions v JOIN notion_entities e "
+            "ON e.key=v.entity_key WHERE v.state='unknown' AND e.page_id!='' "
+            "ORDER BY v.seq LIMIT ?",
+            (limit,),
+        )
+        writes: list[tuple[types.Payload, types.Payload | None]] = [
+            (entity, None) for entity in creates
+        ]
+        writes.extend(
+            (self.entity(version["entity_key"]), version) for version in appends
+        )
+        return writes[:limit]
+
+    def unknown_count(self) -> int:
+        """Count creates and appends whose external outcome is unknown."""
+        return int(
+            self.rows(
+                "SELECT (SELECT COUNT(*) FROM notion_entities "
+                "WHERE create_state='unknown') + (SELECT COUNT(*) FROM "
+                "notion_versions WHERE state='unknown') AS count"
+            )[0]["count"]
+        )
+
+    def make_due(self, key: str) -> None:
+        """Let the consumer take the entity on its next pass."""
+        self.execute(
+            "UPDATE notion_entities SET retry_at=0 WHERE key=?", (key,)
+        )
+
     def begin_create(self, key: str) -> None:
         """Persist dispatch intent before making the external create call."""
         self.execute(

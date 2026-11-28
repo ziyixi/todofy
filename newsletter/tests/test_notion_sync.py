@@ -22,6 +22,7 @@ import pytest
 import newsletter.adapters as adapters
 import newsletter.collection.instructions as instructions
 import newsletter.contracts as contracts
+import newsletter.drain as drain
 import newsletter.editor as editor
 import newsletter.lifecycle as lifecycle
 import newsletter.notion_cli as notion_cli
@@ -1394,3 +1395,125 @@ def test_old_unknown_rows_backfill_unknown_since_from_progress_or_clock(
     ).fetchone()
     assert ver[0] == 9_000.0
     store.close()
+
+
+def settled(**counts):
+    """The operations answer: zero counts unless named."""
+    names = ("checked", "confirmed", "absent", "retried", "conflict")
+    return {
+        "version": 1,
+        **dict.fromkeys(names, 0),
+        "unavailable": 0,
+        "remaining": 0,
+        **counts,
+    }
+
+
+async def unknown_append(rig, *, landed):
+    projection = projected()
+    rig.journal.enqueue("material", projection)
+    assert await rig.sync.step()  # Properties-only page creation.
+    rig.api.fail("append", landed=landed)
+    assert await rig.sync.step()
+    assert rig.versions()[0]["state"] == "unknown"
+    return projection
+
+
+@pytest.mark.parametrize("retry_absent", [False, True])
+@pytest.mark.parametrize("landed", [False, True])
+async def test_ops_read_back_acknowledges_only_what_the_page_shows(
+    rig, landed, retry_absent
+):
+    projection = await unknown_append(rig, landed=landed)
+    before = len(rig.api.calls)
+    result = await rig.sync.settle_unknown(retry_absent=retry_absent)
+    # The operation only reads; any write stays with the consumer.
+    assert [name for name, _ in rig.api.calls[before:]] == ["children"]
+    if landed:
+        assert result == settled(checked=1, confirmed=1)
+        assert rig.versions()[0]["state"] == "done"
+        assert rig.journal.entity(KEY)["error"] == ""
+        assert len(rig.page()["blocks"]) == len(projection.blocks)
+    elif retry_absent:
+        assert result == settled(checked=1, absent=1, retried=1)
+        assert rig.versions()[0]["state"] == "pending"
+        assert rig.journal.entity(KEY)["retry_at"] == 0
+    else:
+        assert result == settled(checked=1, absent=1, remaining=1)
+        assert rig.versions()[0]["state"] == "unknown"
+        assert rig.journal.entity(KEY)["retry_at"] > 0
+    assert rig.api.count("append") == 1
+
+
+async def test_ops_forced_retry_lets_the_consumer_append_once_without_waiting(
+    rig,
+):
+    projection = await unknown_append(rig, landed=False)
+    await rig.sync.settle_unknown(retry_absent=True)
+    # No rig.due(): the retried entity is due at once.
+    await rig.drain()
+    assert rig.versions()[0]["state"] == "done"
+    assert rig.api.count("append") == 2
+    assert len(rig.page()["blocks"]) == len(projection.blocks)
+
+
+@pytest.mark.parametrize("landed", [False, True])
+async def test_ops_unknown_create_is_read_by_its_sync_key(rig, landed):
+    rig.journal.enqueue("material", projected())
+    rig.api.fail("create", landed=landed)
+    assert await rig.sync.step()
+    assert rig.journal.entity(KEY)["create_state"] == "unknown"
+    before = len(rig.api.calls)
+    result = await rig.sync.settle_unknown(retry_absent=True)
+    assert [name for name, _ in rig.api.calls[before:]] == ["lookup"]
+    if landed:
+        assert result == settled(checked=1, confirmed=1)
+        assert rig.journal.entity(KEY)["create_state"] == "ready"
+    else:
+        assert result == settled(checked=1, absent=1, retried=1)
+        assert rig.journal.entity(KEY)["create_state"] == "new"
+        await rig.drain()
+        assert rig.journal.entity(KEY)["create_state"] == "ready"
+    assert rig.api.count("create") == (1 if landed else 2)
+    assert len(rig.api.pages) == 1
+
+
+@pytest.mark.parametrize("retry_absent", [False, True])
+async def test_ops_conflicts_stay_for_the_owner(rig, retry_absent):
+    await unknown_append(rig, landed=True)
+    rig.page()["blocks"].append(paragraph("Synthetic concurrent edit"))
+    entity = rig.journal.entity(KEY)
+    result = await rig.sync.settle_unknown(retry_absent=retry_absent)
+    assert result == settled(checked=1, conflict=1, remaining=1)
+    assert rig.versions()[0]["state"] == "unknown"
+    assert rig.journal.entity(KEY) == entity
+
+
+async def test_ops_stop_at_an_unavailable_provider_and_bound_each_call(
+    rig, monkeypatch
+):
+    for index in range(3):
+        rig.journal.enqueue("material", projected(f"material:offline-{index}"))
+        rig.api.fail("create", landed=False)
+        assert await rig.sync.step()
+    monkeypatch.setattr(rig.sync, "OPS_BATCH", 2)
+    assert await rig.sync.settle_unknown(retry_absent=False) == settled(
+        checked=2, absent=2, remaining=3
+    )
+
+    async def unavailable(kind, key):
+        raise adapters.AdapterError("NOTION_UNAVAILABLE", ambiguous=False)
+
+    monkeypatch.setattr(rig.api, "lookup", unavailable)
+    assert await rig.sync.settle_unknown(retry_absent=True) == settled(
+        checked=1, unavailable=1, remaining=3
+    )
+    assert rig.journal.unknown_count() == 3
+
+
+async def test_ops_respect_the_closed_deployment_gate(rig):
+    await unknown_append(rig, landed=True)
+    rig.store.deployment.begin("synthetic-release")
+    with pytest.raises(drain.DrainError, match="deployment_draining"):
+        await rig.sync.settle_unknown(retry_absent=False)
+    assert rig.versions()[0]["state"] == "unknown"
