@@ -308,7 +308,9 @@ watch's name, URL, page text or a diff. Its one write: it arms the alarm when no
 (every 30 minutes) restarts a lost scheduler. `setGuard()` (the dashboard's 80 % rule, capability `guard`) defers
 `scheduled_checks` (a scheduled check waits until the watch's last check is a day old: every watch is still checked
 daily) and `daily_sweep` (the sweep of every watch's bounds waits for the shed's end); an owner's check, a pending
-change's confirmation, previews, the owner API and the notifications go on.
+change's confirmation, previews, the owner API and the notifications go on. With capability `op_catalog` the same
+entrypoint answers ops.catalog.v1 (`worker/src/op-runs.ts`): `runOp` and `getOpRun` of `backup_now`, a manual run of
+the daily backup's job whose ledger is WatchState's table `op_runs` ([backup.md](backup.md) "Manual backups").
 
 ### Private work monitoring
 
