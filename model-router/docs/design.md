@@ -109,3 +109,7 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 不暂停推理。D1 完成记录及其仍保留的正文进入独立私有 `BACKUPS` 桶，完成标记最后写入；不复制密钥、
 SDK 状态或会话，不重放请求。R2 保留七天，因此备份中的正文最多可能存在约十四天。详见
 [备份与恢复](backup.md)。
+
+Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-catalog.ts`）：用同样的步骤立即复制一份到
+`manual/<开始时间>/`，只保留最新一份手动副本，不占每日副本、不改每日计划，期间推理照常。运行账本在
+`RouterEngine` 的 SQLite 里，不在 D1、不进备份。

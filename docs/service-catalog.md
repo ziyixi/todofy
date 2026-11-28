@@ -180,8 +180,8 @@ operations belong to its own entry. An application with a `run_op` operation nam
 that reads its `app.toml` and compares the ids, tier, undo, until, target, daily limit and callers with the operation
 table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of `status()`,
 so only the application's own test can see them); the dashboard's compares its `home` operations with the table its
-operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero, Storage, Tasks,
-Watch, the links app and the dashboard have one; Todofy declares only `shed`.
+operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero, Model Router,
+Storage, Tasks, Watch, the links app and the dashboard have one; Todofy declares only `shed`.
 
 ## Generated outputs and consumers
 

@@ -293,9 +293,27 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 
 `model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes in a
 bounded two-day window, and RouterEngine backup facts. Counters are `requests_today`, `succeeded_today`,
-`failed_today`, `interrupted` (the still-running count) and known `backup_age_seconds`. Capabilities are empty;
-shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract README
-and tracked in HANDOFF; this reference does not change that implementation.
+`failed_today`, `interrupted` (the still-running count) and known `backup_age_seconds`. The capability is
+`op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
+README and tracked in HANDOFF; this reference does not change that implementation.
+
+Operation runs: `runOp` reads its input strictly in the Worker, then RouterEngine records the run in `op_runs` (its own
+SQLite, beside the daily backup's cursor; not D1, never in a backup, kept as it is by a restore into a new D1 and body
+bucket) and answers it; `getOpRun` reads that ledger only. Neither makes a D1 statement. A started run is kept 30 days
+after it started and a refused one a day (both pruned on the next new run), at most 1,000 of each.
+`model-router/app.toml` declares `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, no
+target or until, once a UTC day, any caller); `worker/test/ops-catalog.test.ts` compares the two. `backup_now` copies the
+request log with the daily backup's own bounded steps (`backup.ts`) under `manual/<start>/`, run from RouterEngine's
+Alarm before a due daily job, which continues after it; inference goes on and nothing pauses. The run's row holds the
+job's cursor, so the run and its job are one record. A successful copy is the last complete backup Ops reports; then
+every other `manual/` copy is deleted in bounded steps (only the newest complete one stays, `daily/` is never touched),
+and the bucket's lifecycle expires it like the daily ones. Refusals, in this order: `invalid_argument` (a target or
+until), `maintenance` (the restore runbook keeps maintenance on), `daily_cap` (a run already started this UTC day, a
+failed one included), `busy` (a backup_now job runs, or a daily job advanced within 15 minutes: one whose Alarm retries
+ended is not running), `recent_backup` (a complete backup within `RECENT_BACKUP_MS`, 20 hours). A run is `queued` until
+the Alarm's first step, `running` until the copy ends, then `succeeded` (counters `requests`, `bodies`, `body_bytes`)
+or `failed` after five failed steps in a row, a minute apart (a step's own code, e.g. `backup_retained_body_missing`,
+else `storage_error`). There is no automatic-backup switch to honour: the daily copy always runs.
 
 ## Checks and compatibility
 
