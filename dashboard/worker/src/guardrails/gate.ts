@@ -654,6 +654,16 @@ export class Guardrails {
     return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
   }
 
+  /** Whether `option` is an operation that runs only after a green verification of its object, and that is not green. */
+  private unverified(policy: OpsPolicy, item: Item, option: PlanOption): boolean {
+    if (option.type !== 'runtime_op') return false;
+    const app = appOfSource(option.target);
+    if (!VERIFIED_OPS.has(`${app}:${option.op}`)) return false;
+    const found = lookupOp(policy, this.registry, app, option.op);
+    const target = found.ok ? targetOf(found.op.def, item) : undefined;
+    return target !== undefined && this.verification(app, option.op, target) !== 'green';
+  }
+
   // ---- /ops-owner: decisions and commands ---------------------------------------------------------------------
 
   /** ops_decide: approve, reject (with the owner's relayed note), shelve, close or "done" on one item. */
@@ -720,12 +730,16 @@ export class Guardrails {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, number, op, now, 'security_home_only', true);
     }
-    if (option !== undefined && this.approvalHomeOnly(policy, item, option)) {
-      if (via === 'ops_owner') this.forbidden('mcp_command', now);
-      return this.refuse(ref, number, op, now, via === 'home' ? 'passkey_required' : 'home_only', via === 'ops_owner');
+    if (via === 'ops_owner' && option !== undefined && this.approvalHomeOnly(policy, item, option)) {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, number, op, now, 'home_only', true);
     }
-    // Every approval on Home takes the owner's passkey, which a later release adds.
-    if (via === 'home') return this.refuse(ref, number, op, now, 'passkey_required');
+    // Every approval on Home takes the owner's passkey, which a later release adds. A cleanup's verification is checked
+    // before it, so that the passkey's approval keeps the check.
+    if (via === 'home') {
+      if (option !== undefined && this.unverified(policy, item, option)) return this.refuse(ref, number, op, now, 'verification_missing');
+      return this.refuse(ref, number, op, now, 'passkey_required');
+    }
     if (tokenHash === null) return this.refuse(ref, number, op, now, 'token_invalid');
     const spent = this.tokens.spend(tokenHash, item.number, item.etag, now);
     if (spent !== 'ok') return this.refuse(ref, number, op, now, spent);

@@ -500,9 +500,9 @@ guarded paths covers (`**` any number of segments, `*` any characters within one
 and a security item answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command
 switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
 release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
-nothing records yet (`verification_missing`). Closing a critical item through `/ops-owner` needs its condition gone.
-Every `/ops-owner` write carries a request id: the same id answers its first result again, another request with it is
-`request_conflict`.
+nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
+through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
+first result again, another request with it is `request_conflict`.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
 already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger), one of the
