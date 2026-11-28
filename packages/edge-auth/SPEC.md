@@ -37,9 +37,11 @@ their failure mappings and production acceptance.
   development). `redirect: 'manual'`, 5 s timeout, 200 and JSON required; body ≤ 1,000,000
   characters; at most the first 16 JWKs; RSA modulus ≥ 2048 bits; JWK filters and a duplicated `kid`
   dropped (#11, #12). No stale fallback and no negative caching.
-- **Claims.** `iss` exact; `aud` equal or contained; `exp > now` (no leeway); `iat < now + 60`;
-  `nbf ≤ now + leeway`; `sub` a non-empty string; numeric claims finite; `email` printable ASCII and
-  equal to the owner or an alias under the app's match mode.
+- **Claims.** `iss` exact; `aud` equal or contained (with `audienceMatch: 'exact'`, the only member);
+  `exp > now` (no leeway); `iat < now + 60`; `nbf ≤ now + leeway`; numeric claims finite. A token with an
+  `email` member is an owner token: `sub` a non-empty string, `email` printable ASCII and equal to the
+  owner or an alias under the app's match mode. A token without `email` is accepted only as a service
+  token the app lists (`common_name` in `serviceTokens`, `sub` absent or a string) (#37, #38).
 - **Configuration fails closed** (`not_configured`): the issuer pattern, a non-empty audience, owner
   and aliases shaped as e-mail addresses **and printable ASCII** (#36), ≤ 8 aliases, ≤ 2048
   characters, policy numbers in range.
@@ -124,6 +126,8 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 33 | CSP | extended | strict | **P** `csp`; `STRICT_CSP` exported (§3.2) |
 | 34 | Immutable asset cache | none | `/assets/` rule | **P** `cacheControl` override |
 | 35 | Gate order, maintenance, 405, routes | own | own | **App** |
+| 37 | Audience match | — | — | **P** `audienceMatch` (default `member`, unchanged). `exact` refuses an `aud` array with other members, so one Worker that serves several Access applications (personal MCP's operations connections) keeps their tokens apart |
+| 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection |
 | 36 | Non-ASCII addresses, case folding | any characters, exact | Unicode `toLowerCase` | **U→ASCII only** (SEC-1). Owner, aliases and the token `email` must be printable ASCII (`^[\x21-\x7e]+$`); `case-insensitive` folds `A`–`Z` only (`asciiLowerCase`, exported so an app's own principal uses the same fold). Unicode lowercasing maps U+212A KELVIN SIGN to `k`, so a signed `Kate@…` matched owner `kate@…`. A non-ASCII configured owner or alias now fails closed; every deploy generator refuses one |
 
 **Is Mail Hero weaker without jose?** No. Every jose check is kept or tightened (RS256 allow-list,
@@ -149,7 +153,7 @@ export type AccessFailure =
   | 'keys_unavailable';     // certs: network error, timeout, non-200, body not JSON or too large
 
 export type AccessResult =
-  | { readonly ok: true; readonly owner: string; readonly bypassed: boolean }
+  | { readonly ok: true; readonly owner: string; readonly bypassed: boolean; readonly serviceToken?: string }
   | { readonly ok: false; readonly failure: AccessFailure };
 
 export interface DevBypassPolicy {
@@ -170,12 +174,14 @@ export interface AccessPolicy {
   readonly jwks?: { readonly ttlMs?: number; readonly refreshCooldownMs?: number };  // integers 0–86,400,000
   readonly loopbackIssuer?: boolean;
   readonly devBypass?: DevBypassPolicy;
+  readonly audienceMatch?: 'member' | 'exact';      // default 'member' (#37)
+  readonly serviceTokens?: string | undefined;      // comma-separated client IDs, ≤ 8 (#38)
 }
 
 export function createAccessVerifier(options?: { readonly fetch?: (url: string, init: RequestInit) => Promise<Response> }): AccessVerifier;
 export interface AccessVerifier { verify(request: Request, policy: AccessPolicy): Promise<AccessResult> }
 export function asciiLowerCase(value: string): string;   // A–Z → a–z only (#36)
-export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX_ALIASES_CHARS = 2048;
+export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX_ALIASES_CHARS = 2048, ACCESS_MAX_SERVICE_TOKENS = 8;
 ```
 
 `fetch` defaults to `globalThis.fetch` looked up at call time (tests stub it after import).
@@ -189,6 +195,8 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
    (or `^http://127\.0\.0\.1:\d{1,5}$` with `loopbackIssuer`); audience trimmed, non-empty; owner and
    each alias e-mail shaped and printable ASCII; aliases ≤ 2048 characters (after trim), ≤ 8 after
    split/trim/drop-empty. `case-insensitive` folds owner and aliases with `asciiLowerCase`.
+   `audienceMatch` is `member` or `exact`; `serviceTokens` ≤ 2048 characters, ≤ 8 client IDs after
+   split/trim/drop-empty, each `^[A-Za-z0-9._-]{1,128}$`.
 3. **Token.** Header `cf-access-jwt-assertion`; if absent (or empty under `use-cookie`) the
    `CF_Authorization` cookie at the `first`/`last` occurrence. Empty or > 16,000 → `missing_token`.
 4. **Parse.** Three parts; header and payload base64url (optional `=`/`==`, `[A-Za-z0-9_-]`,
@@ -200,7 +208,8 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
    `{kty, n, e}`. Unknown `kid` → `invalid_token`.
 6. **Signature** over the ASCII `<header>.<payload>`.
 7. **Claims** as in §2; the email compared with `===` after the fold of step 2.
-8. `{ok, owner: <canonical owner from step 2>, bypassed: false}`.
+8. `{ok, owner: <canonical owner from step 2>, bypassed: false}`, plus `serviceToken: <common_name>` when a
+   listed service token authenticated.
 
 ### 5.2 Owner mutations and signing primitives
 

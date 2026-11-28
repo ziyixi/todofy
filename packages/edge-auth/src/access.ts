@@ -22,7 +22,13 @@ export type AccessFailure =
   | 'keys_unavailable';
 
 export type AccessResult =
-  | { readonly ok: true; readonly owner: string; readonly bypassed: boolean }
+  | {
+      readonly ok: true;
+      readonly owner: string;
+      readonly bypassed: boolean;
+      /** Present only when an Access service token listed in `serviceTokens` authenticated: its `common_name`. */
+      readonly serviceToken?: string;
+    }
   | { readonly ok: false; readonly failure: AccessFailure };
 
 export interface DevBypassPolicy {
@@ -66,6 +72,18 @@ export interface AccessPolicy {
   /** Also accept `http://127.0.0.1:<port>` as the issuer (local runtime tests only). */
   readonly loopbackIssuer?: boolean;
   readonly devBypass?: DevBypassPolicy;
+  /**
+   * `member` (default): `aud` is the audience or an array containing it. `exact`: `aud` is the audience
+   * or a one-element array holding only it, so a token minted for several applications is refused. For
+   * a Worker that serves several Access applications and must keep their tokens apart.
+   */
+  readonly audienceMatch?: 'member' | 'exact';
+  /**
+   * Comma-separated Access service-token client IDs (the token's `common_name`) accepted as the owner's
+   * machine identity. Such a token carries no `email`; the result names it in `serviceToken`. Absent or
+   * empty (the default): every token must carry the owner's or an alias's `email`.
+   */
+  readonly serviceTokens?: string | undefined;
 }
 
 export interface AccessVerifier {
@@ -80,6 +98,7 @@ export interface AccessVerifierOptions {
 export const ACCESS_MAX_TOKEN_CHARS = 16_000;
 export const ACCESS_MAX_ALIASES = 8;
 export const ACCESS_MAX_ALIASES_CHARS = 2048;
+export const ACCESS_MAX_SERVICE_TOKENS = 8;
 export const ACCESS_TOKEN_HEADER = 'cf-access-jwt-assertion';
 export const ACCESS_TOKEN_COOKIE = 'CF_Authorization';
 
@@ -92,6 +111,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * identity could otherwise fold onto the owner.
  */
 const ASCII_EMAIL = /^[\x21-\x7e]+$/;
+/** An Access service token's client ID as it appears in `common_name`. */
+const SERVICE_TOKEN_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
 const IAT_SKEW_SECONDS = 60;
@@ -112,6 +133,8 @@ interface Config {
   readonly owner: string;
   readonly emails: ReadonlySet<string>;
   readonly caseInsensitive: boolean;
+  readonly exactAudience: boolean;
+  readonly serviceTokens: ReadonlySet<string>;
   readonly nbfLeeway: number;
   readonly ttlMs: number;
   readonly cooldownMs: number;
@@ -190,12 +213,24 @@ function normaliseConfig(policy: AccessPolicy): Config | null {
   const { emptyHeader, cookie } = policy.tokenSource ?? {};
   if ((emptyHeader !== 'missing' && emptyHeader !== 'use-cookie') || (cookie !== 'first' && cookie !== 'last')) return null;
 
+  const audienceMatch = policy.audienceMatch ?? 'member';
+  if (audienceMatch !== 'member' && audienceMatch !== 'exact') return null;
+  const rawServiceTokens = trimmed(policy.serviceTokens);
+  if (rawServiceTokens.length > ACCESS_MAX_ALIASES_CHARS) return null;
+  const serviceTokens = rawServiceTokens
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+  if (serviceTokens.length > ACCESS_MAX_SERVICE_TOKENS || !serviceTokens.every((id) => SERVICE_TOKEN_ID.test(id))) return null;
+
   return {
     issuer,
     audience,
     owner,
     emails: new Set([owner, ...aliases]),
     caseInsensitive,
+    exactAudience: audienceMatch === 'exact',
+    serviceTokens: new Set(serviceTokens),
     nbfLeeway: policy.nbfLeewaySeconds,
     ttlMs,
     cooldownMs,
@@ -235,24 +270,39 @@ function parseToken(token: string): ParsedToken | null {
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-function claimsValid(claims: JsonObject, config: Config): boolean {
+function audienceValid(aud: unknown, config: Config): boolean {
+  if (typeof aud === 'string') return aud === config.audience;
+  if (!Array.isArray(aud)) return false;
+  return config.exactAudience ? aud.length === 1 && aud[0] === config.audience : aud.includes(config.audience);
+}
+
+/** Who the token identifies: the owner (`'owner'`), a listed service token (its client ID), or nobody (null). */
+function identity(claims: JsonObject, config: Config): 'owner' | { readonly serviceToken: string } | null {
   const now = nowSeconds();
   const { aud, exp, iat, nbf, sub, email } = claims;
-  const audienceOk = typeof aud === 'string' ? aud === config.audience : Array.isArray(aud) && aud.includes(config.audience);
-  return (
+  const common =
     claims.iss === config.issuer &&
-    audienceOk &&
+    audienceValid(aud, config) &&
     finite(exp) &&
     exp > now &&
     finite(iat) &&
     iat < now + IAT_SKEW_SECONDS &&
-    (!Object.hasOwn(claims, 'nbf') || (finite(nbf) && nbf <= now + config.nbfLeeway)) &&
-    typeof sub === 'string' &&
-    sub !== '' &&
-    typeof email === 'string' &&
-    ASCII_EMAIL.test(email) &&
-    config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email)
-  );
+    (!Object.hasOwn(claims, 'nbf') || (finite(nbf) && nbf <= now + config.nbfLeeway));
+  if (!common) return null;
+  if (Object.hasOwn(claims, 'email')) {
+    const owner =
+      typeof sub === 'string' &&
+      sub !== '' &&
+      typeof email === 'string' &&
+      ASCII_EMAIL.test(email) &&
+      config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email);
+    return owner ? 'owner' : null;
+  }
+  // A service token carries no email; Access sets `common_name` to its client ID and `sub` to "".
+  const name = claims.common_name;
+  if (config.serviceTokens.size === 0 || typeof name !== 'string' || !config.serviceTokens.has(name)) return null;
+  if (Object.hasOwn(claims, 'sub') && typeof sub !== 'string') return null;
+  return { serviceToken: name };
 }
 
 /** A JWK member that may be imported: RSA, a kid, and nothing restricting it away from RS256 verification. */
@@ -379,8 +429,11 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
     } catch {
       valid = false;
     }
-    if (!valid || !claimsValid(parsed.claims, config)) return fail('invalid_token');
-    return { ok: true, owner: config.owner, bypassed: false };
+    const who = valid ? identity(parsed.claims, config) : null;
+    if (who === null) return fail('invalid_token');
+    return who === 'owner'
+      ? { ok: true, owner: config.owner, bypassed: false }
+      : { ok: true, owner: config.owner, bypassed: false, serviceToken: who.serviceToken };
   }
 
   return {
