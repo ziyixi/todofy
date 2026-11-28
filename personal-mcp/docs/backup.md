@@ -49,7 +49,7 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 ## A backup now (`backup_now`)
 
 Home can ask for a backup at once through the `Ops` entrypoint: the ops.catalog.v1 operation `backup_now`
-(`worker/src/op-runs.ts`). It starts the daily job's own steps now, marked manual, and
+(`worker/src/op-runs.ts`, declared in `app.toml`). It starts the daily job's own steps now, marked manual, and
 answers a run Home reads later: `queued` until the first step plans the tables, `running`, then `succeeded` with the
 backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three failed steps in a row).
 

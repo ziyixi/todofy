@@ -1,13 +1,17 @@
 /**
- * Personal MCP's ops.catalog.v1 (src/op-runs.ts) and its Ops entrypoint (src/ops.ts) in Node: the operation table the
- * code runs and the capability op_catalog; backup_now's refusals in their order; the ledger's idempotency, daily cap,
- * retention, bounds and a job's end; and the entrypoint's strict input and error codes. test/runtime/ops.test.ts runs
- * backup_now through a real service binding in workerd. Synthetic values only.
+ * Personal MCP's ops.catalog.v1 (src/op-runs.ts) and its Ops entrypoint (src/ops.ts) in Node: personal-mcp/app.toml's
+ * `[[operations]]` (tools/service-catalog) against the operation table the code runs and the capability op_catalog;
+ * backup_now's refusals in their order; the ledger's idempotency, daily cap, retention, bounds and a job's end; and the
+ * entrypoint's strict input and error codes. test/runtime/ops.test.ts runs backup_now through a real service binding in
+ * workerd. Synthetic values only.
  */
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { URL as NodeURL } from 'node:url';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
@@ -21,10 +25,10 @@ vi.mock('cloudflare:workers', () => ({
 
 import type { Env } from '../src/env.ts';
 import {
-  backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OpRunStore, RECENT_BACKUP_MS, REFUSED_RETENTION_MS, RUN_RETENTION_MS,
-  type BackupNowFacts,
+  backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OPERATIONS, OpRunStore, RECENT_BACKUP_MS, REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS, type BackupNowFacts,
 } from '../src/op-runs.ts';
-import { buildOpsStatus, Ops } from '../src/ops.ts';
+import { buildOpsStatus, Ops, PERSONAL_MCP_CAPABILITIES } from '../src/ops.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -73,6 +77,28 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
 }
 const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id: runId, op: 'backup_now', target: null, until: null,
   reason: 'backup_stale', via: 'agent', ...extra });
+
+describe('the operations app.toml declares', () => {
+  interface Declared {
+    readonly id: string; readonly method: string; readonly tier: string; readonly undo: string; readonly until_max_hours?: number;
+    readonly target?: string; readonly per_utc_day?: number; readonly via?: readonly string[]; readonly cost?: Record<string, number>;
+  }
+  const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as { operations_test: string; operations: Declared[] };
+
+  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog, no guard)', () => {
+    expect(manifest.operations_test).toBe('personal-mcp/worker/test/ops.test.ts');
+    expect(manifest.operations.map(op => [op.id, op.method])).toEqual(OPERATIONS.map(id => [id, 'run_op']));
+    // Home calls only an app whose status has op_catalog; without the guard there is no `shed`.
+    expect(PERSONAL_MCP_CAPABILITIES).toContain('op_catalog');
+    expect(PERSONAL_MCP_CAPABILITIES).not.toContain('guard');
+    for (const op of manifest.operations) {
+      expect({ tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null,
+        via: op.via ?? null }, op.id).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
+      // The backup reads the store and writes its own bucket: no outside source, no model.
+      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
+    }
+  });
+});
 
 describe('the operation table', () => {
   it('is what the code does: no target, no until, once a UTC day, from whoever asks', () => {

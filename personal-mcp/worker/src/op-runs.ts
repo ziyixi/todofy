@@ -34,8 +34,9 @@ import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** What this code holds of an operation: its tier and undo kind, its target kind and the longest until it takes (null:
- * it refuses one), its own runs per UTC day and who may ask (null: anyone). */
+/** What this code holds of an operation, as personal-mcp/app.toml `[[operations]]` declares it (docs/service-catalog.md
+ * "Operations"; test/ops.test.ts compares the two): its tier and undo kind, its target kind and the longest until it
+ * takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone). */
 export interface OperationFacts {
   readonly tier: 'T1' | 'T2';
   readonly undo: 'idempotent' | 'expires' | 'manual';
