@@ -63,7 +63,7 @@ describe('the daily job', () => {
     const bucket = new MemoryBucket();
     expect(EXCLUDED_TABLES).toEqual([]);
     expect(storeTables(store.storage.sql).map((table) => table.name)).toEqual(
-      ['attention_occurrences', 'canary_runs', 'guard_applied', 'item_since', 'state', 'website_sync_requests']);
+      ['attention_occurrences', 'canary_runs', 'guard_applied', 'item_since', 'ops_audit', 'ops_items', 'state', 'website_sync_requests']);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
     // Nothing without the binding.
     await runBackup(store.storage, undefined, SLOT);
@@ -88,7 +88,7 @@ describe('the daily job', () => {
     expect(first.state?.job?.prefix).toBe(PREFIX);
     // The fewest rows first (then by name), so the small tables share the first step.
     expect(first.state?.job?.tables?.map((table) => table.name)).toEqual(
-      ['guard_applied', 'website_sync_requests', 'item_since', 'state', 'attention_occurrences', 'canary_runs']);
+      ['guard_applied', 'website_sync_requests', 'ops_audit', 'ops_items', 'item_since', 'state', 'attention_occurrences', 'canary_runs']);
     expect(backupStatus(store.storage, bucket.bucket).facts?.status).toBe('running');
     // Rows written after the plan are not in this backup.
     store.database.prepare("INSERT INTO website_sync_requests (request_id, at, answer) VALUES ('late', 1, '{}')").run();
@@ -117,7 +117,8 @@ describe('the daily job', () => {
     expect(manifest.tables.map((table) => table.name)).toEqual(Object.keys(source).filter((name) => name !== '_cf_KV'));
     for (const table of manifest.tables) {
       expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));
-      expect(table.sequence).toBeNull();
+      // The AUTOINCREMENT table's sequence: the item numbers it handed out.
+      expect(table.sequence, table.name).toBe(table.name === 'ops_items' ? 5 : null);
       const rows: unknown[] = [];
       for (const part of table.parts) rows.push(...partLines(bucket, part).map((line) => JSON.parse(line) as unknown));
       expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
@@ -194,7 +195,7 @@ describe('the daily job', () => {
     Object.assign(bucket.calls, { put: 0, get: 0, list: 0, delete: 0 });
     await backupJob(store, bucket, SLOT);
     // One part per table, the manifest and latest.json, then one listing and one delete: well inside the subrequest limit.
-    expect(bucket.calls).toEqual({ put: 6 + 2, get: 0, list: 1, delete: 1 });
+    expect(bucket.calls).toEqual({ put: 8 + 2, get: 0, list: 1, delete: 1 });
     const prefixes = [...new Set([...bucket.objects.keys()].filter((key) => key.startsWith('backups/')).map((key) => key.slice(0, 27)))].sort();
     expect(prefixes).toEqual([...older.slice(-(KEEP - 1)), PREFIX]);
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });

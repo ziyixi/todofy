@@ -1,7 +1,8 @@
 # Backup and restore
 
 HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
-the canary runs, the reminder occurrences and their sequence, and the website sync receipts. It backs itself up every
+the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's
+items and audit. It backs itself up every
 day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), and a restore loads a backup into a new,
 empty HomeState from inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)),
 copied into Home's code because apps never import each other.
@@ -16,8 +17,9 @@ the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the man
 outbound calls are unchanged. There is no cron of its own, no secret and no binding to another app; "Infra apply"
 creates the bucket (`infra/storage.tf`).
 
-- **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since` and
-  `attention_occurrences`, with each row's rowid. A table added later is backed up without a change to the backup;
+- **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
+  `attention_occurrences`, `ops_items` and `ops_audit`, with each row's rowid (schema version 2; a version-1 backup
+  restores with the inbox empty). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today). Left out as well: SQLite's own
   tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The
   Alarm is not data: a restored store sets its own.
@@ -47,8 +49,8 @@ keep downloads outside the repository.
 ## A recent mistake
 
 Cloudflare keeps 30 days of point-in-time history for SQLite Durable Objects, but only the object itself can use it.
-Home has no call for it: a rewind in place would take the attention sequence back with it, without the restore's
-move past it (below). Restore the newest backup from before the mistake into a new object instead.
+Home has no call for it: a rewind in place would take the attention sequence and the item numbers back with it,
+without the restore's move past them (below). Restore the newest backup from before the mistake into a new object instead.
 
 ## Restore
 
@@ -61,7 +63,7 @@ repeats the part without duplicates. Three failed steps in a row fail the restor
 Until it is done, HomeState answers every other call `RESTORE_RUNNING`: the views, every owner write and the personal
 MCP's private read. Its ticks do nothing but arm a lost Alarm. The last step writes the verification (each table's rows
 against the manifest) to the status, keeps every AUTOINCREMENT sequence at least at the backup's, moves the attention
-sequence past the backup's (below), and lets the store back itself up at once.
+sequence and the item numbers past the backup's (below), and lets the store back itself up at once.
 
 ### The owner call
 
@@ -100,7 +102,7 @@ format, schema version, table or column this release does not have).
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
 
-### After a restore: two hazards
+### After a restore: three hazards
 
 - **Website sync receipts.** `website_sync_requests` holds a permanent receipt per request ID, so a repeated request
   never dispatches the website sync twice. The restore keeps the backup's receipts, but the receipts of requests made
@@ -113,12 +115,16 @@ format, schema version, table or column this release does not have).
   1,000,000 past every number the backup holds (its head and its rows): any saved cursor is below it, and the next read
   answers the open occurrences numbered after it. Occurrences that opened and closed between the backup and the restore
   are not replayed; the read was never an event history.
+- **The item numbers.** The owner names inbox items by number (`M-<n>`), and the lost store may have opened items after
+  the backup. The restore therefore moves the items' AUTOINCREMENT sequence 10,000 past the backup's (its sequence and
+  its rows), even when the backup holds no item: a number the owner may have seen is never handed out again.
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
 goes on under its frozen run ID, and the backup day's scheduled run, when it came after the backup, runs again under
 the same `canary-YYYY-MM-DD`; Mail Hero is idempotent per run), the configuration check's progress, the owner API's
-request log and reminder dispositions (a reminder closed after the backup shows again). Two owner settings revert too:
+request log and reminder dispositions (a reminder closed after the backup shows again), and the inbox's items with
+their states and its audit (a decision after the backup is gone; the next tick projects the current conditions). Two owner settings revert too:
 
 - **Guard overrides** (`guard_override:<app>` in `state`): each app's override is the one it had at the backup, and a
   later change (a forced shed, or a clear that holds off the automatic shed) is gone. The next tick applies the
@@ -139,7 +145,7 @@ request log and reminder dispositions (a reminder closed after the backup shows 
 `worker/test/runtime/backup.test.ts` runs this page in workerd through the real Worker: a tick arms the Alarm, which
 backs every table up to the local bucket; a restore into a store with rows is refused; the backup's objects restore into
 an empty Home in another environment, which refuses other calls until it is done, verifies every table, moves its
-attention sequence and backs itself up row for row; and an object the Worker does not route to keeps its Alarm off.
+attention sequence and its item numbers and backs itself up row for row; and an object the Worker does not route to keeps its Alarm off.
 `worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, failed steps, a failed job,
 retention, a failed and resumed restore, a failed verification and the refusals. `bazel test //dashboard:check` runs
 them all; the remote commands above are separate, authorized operator work.

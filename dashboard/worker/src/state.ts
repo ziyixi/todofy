@@ -3,7 +3,7 @@
  * (docs/design.md §3–§5, docs/design-v2.md §4–§6): status polling, the public_http probes, the GraphQL usage
  * query and Worker discovery, guard, canary, digest, and the v2 views assembled from its tables. The
  * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up and restores them
- * (docs/backup.md).
+ * (docs/backup.md). The incident inbox (items/) is projected from the digest's conditions in the same steps.
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows; a v2 view reads at most VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
@@ -72,6 +72,9 @@ import {
   type DriftRunDoc,
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
+import { projectItems } from './items/project.ts';
+import { ITEM_SCHEMA } from './items/schema.ts';
+import { ItemStore } from './items/store.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
@@ -213,6 +216,7 @@ export const SCHEMA = [
   )`,
   'CREATE TABLE IF NOT EXISTS item_since (key TEXT PRIMARY KEY, since INTEGER NOT NULL)',
   ATTENTION_SCHEMA,
+  ...ITEM_SCHEMA,
 ];
 
 /**
@@ -293,6 +297,8 @@ export class HomeState extends DurableObject<Env> {
   /** While a view is built: documents already read (each key once per build). */
   private readCache: Map<string, unknown> | null = null;
   private readonly attentionState: AttentionState;
+  /** The incident inbox (items/store.ts); no view reads it. */
+  private readonly inbox: ItemStore;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
   private readonly desiredHash: string;
@@ -308,6 +314,7 @@ export class HomeState extends DurableObject<Env> {
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
     this.attentionState = new AttentionState(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
+    this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -660,6 +667,8 @@ export class HomeState extends DurableObject<Env> {
           return;
         }
       } else {
+        // The inbox's retention runs before each backup step (items/store.ts prune).
+        this.inbox.prune(Date.now());
         await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
       }
       await this.scheduleAlarm();
@@ -966,9 +975,29 @@ export class HomeState extends DurableObject<Env> {
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
+    this.projectInbox(now, lastTickAt, list, rawItems);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
+  }
+
+  /**
+   * The inbox's items from the digest's conditions (items/project.ts), an absent one recovered by the strip's own rule
+   * (attentionResolved). It writes nothing the strip or readHome read; a failure writes nothing and the digest goes on.
+   */
+  private projectInbox(now: number, tickAt: number | null, list: readonly Candidate[], items: readonly OpsReportItem[]): void {
+    const active = new Set(list.map(itemKey));
+    let evaluation: EvalInput | undefined;
+    const resolved = (app: string, code: string): boolean => {
+      evaluation ??= this.evalInput(now);
+      return this.attentionResolved({ source: app, code, target: targetOf(app, code, this.registry) }, now, tickAt, active, evaluation);
+    };
+    try {
+      const result = projectItems(this.inbox, items, now, resolved);
+      if (result.created + result.reopened + result.unavailable > 0) console.log(JSON.stringify({ event: 'items', ...result }));
+    } catch {
+      console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
+    }
   }
 
   /**

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, sha256Hex, storeIsEmpty } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
-  ATTENTION_SEQUENCE_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
+  ATTENTION_SEQUENCE_GAP, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
   startRestore,
 } from '../src/restore.ts';
 import { HomeState } from '../src/state.ts';
@@ -20,7 +20,7 @@ import { expectWire } from './wire-conformance.ts';
 
 const SLOT = Date.parse('2026-11-28T05:47:00Z');
 const PREFIX = 'backups/2026-11-28T054700Z/';
-/** A synthetic AUTOINCREMENT table (HomeState has none yet): a restore keeps its sequence at least at the backup's. */
+/** A synthetic AUTOINCREMENT table: a restore keeps its sequence at least at the backup's (ops_items' moves on further). */
 const AUDIT = 'CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT NOT NULL)';
 afterEach(closeStores);
 
@@ -113,6 +113,23 @@ describe('a restore', () => {
     const others = (rows: unknown[][] | undefined) => rows?.filter((row) => row[1] !== 'attention_sequence');
     expect({ ...restored, state: others(restored.state) }).toEqual({ ...expected, state: others(expected.state) });
     expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'audit'").get()).toEqual({ seq: 41 });
+    // The item numbers move past the backup's by their gap: no M-<n> the lost store handed out comes back.
+    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({ seq: 5 + ITEM_NUMBER_GAP });
+  });
+
+  it('moves the item numbers past the gap even when the backup holds no item', async () => {
+    const source = homeStore();
+    seed(source.database, 5);
+    source.database.exec("DELETE FROM ops_items; DELETE FROM sqlite_sequence WHERE name = 'ops_items'");
+    const bucket = new MemoryBucket();
+    expect((await backupJob(source, bucket, SLOT)).at(-1)?.state?.status).toBe('ok');
+    const target = homeStore();
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)?.phase).toBe('done');
+    const next = target.database.prepare(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
+      last_seen, state_at, attempts, evidence) VALUES ('watch', 'backup_stale', '', 'critical', 'new', 'i1', '[]', 1, 0, 0, 0, 0, '[]', '{}') RETURNING number`).get();
+    expect(next).toEqual({ number: ITEM_NUMBER_GAP + 1 });
   });
 
   it('repeats a failed step without duplicates, fails after three, refuses another backup, and resumes', async () => {
@@ -284,12 +301,13 @@ describe('GetBackupStatus', () => {
     await startRestore(target.storage, backed.bucket.bucket, '', SLOT);
     const running = expectWire(BackupStatusSchema, backupStatusView(target.storage, backed.bucket.bucket));
     expect(running.restore).toEqual({ backup: PREFIX, phase: 'running', started_at: new Date(SLOT).toISOString(), finished_at: null,
-      backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] });
+      backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 8, error_code: '', tables: [] });
     await restoreAll(target, backed.bucket);
     const done = expectWire(BackupStatusSchema, backupStatusView(target.storage, backed.bucket.bucket));
-    expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 6, part_count: 6, finished_at: new Date(SLOT).toISOString() } });
+    expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 8, part_count: 8, finished_at: new Date(SLOT).toISOString() } });
     expect(done.restore?.tables.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
-      ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['state', true], ['website_sync_requests', true],
+      ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_items', true],
+      ['state', true], ['website_sync_requests', true],
     ]);
   });
 });

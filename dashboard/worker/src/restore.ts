@@ -14,8 +14,9 @@
  * AUTOINCREMENT table's sequence at least at the backup's, and moves the attention sequence ATTENTION_SEQUENCE_GAP past
  * every number the backup holds: the lost store went on numbering occurrences after the backup and the personal MCP
  * keeps a cursor of them, so no new occurrence may reuse a number it saw, and its cursor must not be ahead of Home's
- * head. Website sync receipts stay as the backup holds them (docs/backup.md says what that leaves open). Then the store
- * backs itself up at once.
+ * head. The inbox's item numbers (M-<n>, items/schema.ts) move ITEM_NUMBER_GAP past the backup's for the same reason:
+ * the owner may have seen numbers the lost store handed out. Website sync receipts stay as the backup holds them
+ * (docs/backup.md says what that leaves open). Then the store backs itself up at once.
  */
 import type { BackupRestore, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
@@ -23,6 +24,7 @@ import {
   BACKUP_FORMAT, BACKUP_KEY, backupStatus, CONTINUE_MS, LATEST, MANIFEST, RESTORE_KEY, rowLine, SCHEMA_VERSION, sha256Hex,
   storeIsEmpty, storeTables, type BackupStorage,
 } from './backup.ts';
+import { ITEMS_TABLE } from './items/schema.ts';
 import { iso, isoOrNull, isTimestamp } from './time.ts';
 
 /** Row JSON a step loads (at least one part), from at most RESTORE_STEP_PARTS parts: R2 reads count as subrequests. */
@@ -33,6 +35,8 @@ export const RESTORE_STEP_PARTS = 20;
  * day), and far below the sequence's 2^31 bound.
  */
 export const ATTENTION_SEQUENCE_GAP = 1_000_000;
+/** Item numbers a restored store skips: far more items than Home opens between two backups, and still short to say. */
+export const ITEM_NUMBER_GAP = 10_000;
 export const RESTORE_RETRY_MS = 30_000;
 export const RESTORE_MAX_ERRORS = 3;
 /** What HomeState throws for every other call while a restore is unfinished (api.ts answers RESTORE_RUNNING). */
@@ -282,6 +286,12 @@ function finish(storage: BackupStorage, state: RestoreState, now: number): void 
     storage.sql.exec(`INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)
       ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`,
     ATTENTION_SEQUENCE_KEY, String(head + ATTENTION_SEQUENCE_GAP), now);
+    // Past every item number the backup holds (its sequence and its rows), by the gap, even when it holds none.
+    const items = storage.sql.exec<{ n: number }>(`SELECT max(
+        coalesce((SELECT seq FROM sqlite_sequence WHERE name = ?), 0),
+        coalesce((SELECT max(number) FROM ${ITEMS_TABLE}), 0)) AS n`, ITEMS_TABLE).one().n;
+    storage.sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', ITEMS_TABLE);
+    storage.sql.exec('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', ITEMS_TABLE, items + ITEM_NUMBER_GAP);
     storage.kv.delete(BACKUP_KEY);
     storage.kv.put(RESTORE_KEY, { ...state, phase: ok ? 'done' : 'failed', finished_at: now, verification,
       error_code: ok ? '' : 'verification_failed' });

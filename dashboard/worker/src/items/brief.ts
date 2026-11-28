@@ -1,0 +1,252 @@
+/**
+ * The `ops_brief` payload (docs/design.md §11): what Duet reads, a full report or a light check, built from the inbox,
+ * a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its time
+ * (store.ts briefRead). Its `speak` says whether Duet says anything at all:
+ *
+ * - light: `critical` only for an item opened in the window that is still open and critical (not one an operation's
+ *   expected signal opened), or a critical health reason; else `none`.
+ * - full: `report` for any unshelved item that needs the owner, or any other reason; `none` when the agent only did its
+ *   own routine work.
+ *
+ * The brief enters claude.ai's conversation history, so it carries no security detail: no rule ids, leases, margins of
+ * the guardrails or exact grant times, and an item about Access, credentials, tokens or an auth gap appears only as a
+ * count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the oldest activity, then the last changes, then
+ * the least urgent items needing the owner give way, counted, until it fits.
+ */
+import { iso, isoOrNull, MINUTE_MS, HOUR_MS, DAY_MS } from '../time.ts';
+import type { ActivityRow } from './audit.ts';
+import { itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+
+export type BriefMode = 'full' | 'light';
+export type SpeakLevel = 'none' | 'critical' | 'report';
+/** The closed list of reasons, in the order the brief lists them. */
+export const SPEAK_REASONS = [
+  'owner_action_open', 'new_critical', 'fix_merged', 'fix_failed', 'agent_round_failed', 'agent_missing', 'home_tick_stale',
+  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_26h', 'change_until_restored',
+] as const;
+export type SpeakReason = (typeof SPEAK_REASONS)[number];
+/** The health reasons a light read speaks for. */
+export const CRITICAL_HEALTH: readonly SpeakReason[] = ['agent_missing', 'home_tick_stale', 'brief_unread_26h'];
+
+export const BRIEF_MAX_BYTES = 16 * 1024;
+export const NEEDS_OWNER_MAX = 20;
+export const ACTIVITY_MAX = 50;
+export const CHANGES_MAX = 20;
+/** Activity counts, headlines and connections due for renewal: at most this many each. */
+export const LIST_MAX = 32;
+/** A window reaches back at most this far. */
+export const WINDOW_MAX_MS = 7 * DAY_MS;
+/** Home's tick older than this is reported (its tick runs every half hour). */
+export const HOME_TICK_STALE_MS = 90 * MINUTE_MS;
+export const BRIEF_UNREAD_MS = 26 * HOUR_MS;
+/** The tightest usage row running out within this many days is reported. */
+export const EXHAUSTION_SOON_DAYS = 7;
+
+/** A change an operation or the owner made that is still in effect; `until` null holds until the owner restores it. */
+export interface ActiveChange {
+  readonly id: string;
+  readonly app: string;
+  readonly op: string;
+  readonly until: number | null;
+  readonly undo: string;
+}
+
+export interface HealthFacts {
+  /** The last finished round of the agent: `ok` or its failure code. */
+  readonly last_round: { readonly result: string; readonly at: number } | null;
+  readonly round_running: boolean;
+  readonly agent_stopped: boolean;
+  readonly agent_missing: boolean;
+  readonly last_tick_at: number | null;
+  /** The brief's previous read (store.ts briefRead), before this one. */
+  readonly last_read_at: number | null;
+  /** Connections whose grant needs renewing, by name. */
+  readonly renewal_due: readonly string[];
+}
+
+/** Null: no source reports it yet (shown as not connected). */
+export interface HeadlineFacts {
+  readonly usage: { readonly row: string; readonly days_left: number } | null;
+  readonly backups_overdue: number | null;
+  readonly private: readonly { readonly code: string; readonly value: number }[] | null;
+}
+
+export interface BriefInput {
+  readonly now: number;
+  readonly mode: BriefMode;
+  /** The window's start: the caller's default or the asked `since`; clamped to WINDOW_MAX_MS. */
+  readonly since: number;
+  /** Every item but the closed ones (store.ts open). */
+  readonly items: readonly Item[];
+  /** The newest audit rows of the window, newest first (more than ACTIVITY_MAX marks it truncated). */
+  readonly activity: readonly ActivityRow[];
+  /** The window's successful audit rows by operation or event. */
+  readonly activity_counts: Readonly<Record<string, number>>;
+  readonly changes: readonly ActiveChange[];
+  readonly health: HealthFacts;
+  readonly headline: HeadlineFacts;
+}
+
+export interface NeedsOwnerEntry {
+  readonly id: string;
+  readonly app: string;
+  readonly severity: Item['severity'];
+  readonly conclusion: AgentText;
+  readonly recommendation: PlanType;
+  /** The options the owner may approve (not the owner-only ones). */
+  readonly actions: readonly { readonly plan_id: string; readonly fingerprint: string }[];
+  readonly age_seconds: number;
+}
+
+export interface ActivityEntry {
+  readonly at: string;
+  readonly via: Via;
+  readonly item: string | null;
+  readonly op: string;
+  readonly result: string;
+  readonly verify: string | null;
+}
+
+export interface Brief {
+  readonly generated_at: string;
+  readonly mode: BriefMode;
+  readonly window: { readonly since: string; readonly until: string };
+  readonly speak: { readonly level: SpeakLevel; readonly reasons: readonly SpeakReason[] };
+  readonly needs_owner: {
+    readonly items: readonly NeedsOwnerEntry[];
+    readonly omitted: number;
+    /** Security items needing the owner: details only on Home. */
+    readonly security: { readonly count: number; readonly details: 'home_only' };
+  };
+  readonly activity: {
+    readonly entries: readonly ActivityEntry[];
+    readonly counts: Readonly<Record<string, number>>;
+    readonly security: number;
+    readonly truncated: boolean;
+  };
+  readonly changes: { readonly entries: readonly ChangeEntry[]; readonly omitted: number };
+  readonly health: {
+    readonly last_round: { readonly result: string; readonly at: string } | null;
+    readonly round_running: boolean;
+    readonly agent: 'normal' | 'stopped';
+    readonly last_tick_at: string | null;
+    readonly brief_read_at: string | null;
+    readonly renewal_due: readonly string[];
+  };
+  readonly headline: HeadlineFacts & { readonly not_connected: readonly string[] };
+}
+
+export interface ChangeEntry {
+  readonly id: string;
+  readonly app: string;
+  readonly op: string;
+  readonly until: string | null;
+  readonly undo: string;
+}
+
+/** Codes of the security class: Access, credentials, tokens and auth gaps. */
+const SECURITY = /(^|_)(access|auth|oauth|jwt|credential|credentials|token|tokens|secret|secrets|passkey|webauthn|cert|certificate)(_|$)/;
+
+export function isSecurityCode(code: string): boolean {
+  return SECURITY.test(code);
+}
+
+const RANK: Readonly<Record<Item['severity'], number>> = { critical: 0, warning: 1, info: 2 };
+/** States in which an item is still open for the owner's attention (closed, harmless and shelved are not). */
+const OPEN: readonly Item['state'][] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
+
+function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
+  const plan = item.plan;
+  if (plan === null) return null;
+  return {
+    id: item.id, app: item.app, severity: item.severity, conclusion: plan.conclusion, recommendation: plan.recommendation.type,
+    actions: [plan.recommendation, ...plan.alternatives].filter((option) => option.type !== 'owner_only')
+      .map((option) => ({ plan_id: option.plan_id, fingerprint: option.fingerprint })),
+    age_seconds: Math.max(Math.floor((now - item.opened_at) / 1000), 0),
+  };
+}
+
+function reasons(input: BriefInput, since: number): SpeakReason[] {
+  const { now, items, health, headline } = input;
+  const found = new Set<SpeakReason>();
+  if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
+  if (items.some((item) => item.severity === 'critical' && OPEN.includes(item.state) && item.opened_at >= since
+    && !(item.linked_until !== null && item.linked_until > now))) found.add('new_critical');
+  if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
+  if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
+  if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since) found.add('agent_round_failed');
+  if (health.agent_missing) found.add('agent_missing');
+  if (health.last_tick_at === null || now - health.last_tick_at > HOME_TICK_STALE_MS) found.add('home_tick_stale');
+  if (health.renewal_due.length > 0) found.add('connection_renewal_due');
+  if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
+  if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
+  if (health.last_read_at !== null && now - health.last_read_at > BRIEF_UNREAD_MS) found.add('brief_unread_26h');
+  if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
+  return SPEAK_REASONS.filter((reason) => found.has(reason));
+}
+
+/** The light read speaks only for something critical: a new critical item or a critical health reason. */
+function speak(mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
+  const listed = mode === 'light' ? all.filter((reason) => reason === 'new_critical' || CRITICAL_HEALTH.includes(reason)) : all;
+  return { level: listed.length === 0 ? 'none' : mode === 'light' ? 'critical' : 'report', reasons: listed };
+}
+
+const bytes = (brief: Brief): number => new TextEncoder().encode(JSON.stringify(brief)).byteLength;
+
+/** Within BRIEF_MAX_BYTES: the oldest activity goes first, then the last changes, then the least urgent items needing the owner. */
+function fit(brief: Brief): Brief {
+  let out = brief;
+  while (bytes(out) > BRIEF_MAX_BYTES) {
+    const { activity, changes, needs_owner: waiting } = out;
+    if (activity.entries.length > 0) out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
+    else if (changes.entries.length > 0) out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
+    else if (waiting.items.length > 0) out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
+    else break;
+  }
+  return out;
+}
+
+export function buildBrief(input: BriefInput): Brief {
+  const { now, health, headline } = input;
+  const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
+  const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
+  const listed = waiting.filter((item) => !isSecurityCode(item.code));
+  const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);
+  const activity = input.activity.filter((row) => row.at >= since);
+  const visible = activity.filter((row) => row.code === null || !isSecurityCode(row.code));
+  const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
+  return fit({
+    generated_at: iso(now),
+    mode: input.mode,
+    window: { since: iso(since), until: iso(now) },
+    speak: speak(input.mode, reasons(input, since)),
+    needs_owner: {
+      items: shown.slice(0, NEEDS_OWNER_MAX),
+      omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),
+      security: { count: waiting.length - listed.length, details: 'home_only' },
+    },
+    activity: {
+      entries: visible.slice(0, ACTIVITY_MAX).map((row) => ({
+        at: iso(row.at), via: row.via, item: row.item === null ? null : itemId(row.item), op: row.op, result: row.result, verify: row.verify,
+      })),
+      counts: Object.fromEntries(Object.entries(input.activity_counts).slice(0, LIST_MAX)),
+      security: activity.length - visible.length,
+      truncated: visible.length > ACTIVITY_MAX,
+    },
+    changes: { entries: changes.slice(0, CHANGES_MAX), omitted: Math.max(changes.length - CHANGES_MAX, 0) },
+    health: {
+      last_round: health.last_round === null ? null : { result: health.last_round.result, at: iso(health.last_round.at) },
+      round_running: health.round_running,
+      agent: health.agent_stopped ? 'stopped' : 'normal',
+      last_tick_at: isoOrNull(health.last_tick_at),
+      brief_read_at: isoOrNull(health.last_read_at),
+      renewal_due: health.renewal_due.slice(0, LIST_MAX),
+    },
+    headline: {
+      ...headline,
+      private: headline.private?.slice(0, LIST_MAX) ?? null,
+      not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
+        .filter((name) => name !== null),
+    },
+  });
+}

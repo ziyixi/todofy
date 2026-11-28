@@ -21,7 +21,8 @@ bazel build //dashboard
 ## 后台与边界
 
 有界的 HomeState 作业汇集 Ops、共享用量、公开探针、配置差异和合成 canary，并整理成当前告警，显示在提醒条，
-也供个人 MCP 读取；Home 不在 Tasks 建任务。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
+也供个人 MCP 读取；Home 不在 Tasks 建任务。同一批告警也投影进 HomeState 的事项收件箱和审计表
+（[设计 §11](docs/design.md)），目前还没有读写它们的接口。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
 Email Routing 或 MIME 收件已验证。没有私有内容进入 Home 或通知。
 
 服务/流/资源来自现有清单与 Wrangler 配置。前端不维护主机名副本。降载只调用应用声明支持的能力，并保留自动

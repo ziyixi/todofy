@@ -34,6 +34,12 @@ copied_source_files(
         "http.ts",
         "idl.ts",
         "index.ts",
+        "items/audit.ts",
+        "items/brief.ts",
+        "items/machine.ts",
+        "items/project.ts",
+        "items/schema.ts",
+        "items/store.ts",
         "limits.ts",
         "mcp.ts",
         "ops-client.ts",
@@ -240,8 +246,65 @@ ts_source_library(
     deps = [
         ":attention-state",
         ":backup",
+        ":items/schema",
         ":time",
         "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "items/schema",
+    srcs = [":items/schema.ts"],
+    deps = [
+        ":api-types",
+        ":time",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "items/machine",
+    srcs = [":items/machine.ts"],
+    deps = [":items/schema"],
+)
+
+ts_source_library(
+    name = "items/audit",
+    srcs = [":items/audit.ts"],
+    deps = [":items/schema"],
+)
+
+ts_source_library(
+    name = "items/store",
+    srcs = [":items/store.ts"],
+    deps = [
+        ":api-types",
+        ":items/audit",
+        ":items/machine",
+        ":items/schema",
+    ],
+)
+
+ts_source_library(
+    name = "items/project",
+    srcs = [":items/project.ts"],
+    deps = [
+        ":attention-state",
+        ":items/machine",
+        ":items/schema",
+        ":items/store",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "items/brief",
+    srcs = [":items/brief.ts"],
+    deps = [
+        ":items/audit",
+        ":items/schema",
+        ":time",
     ],
 )
 
@@ -297,6 +360,9 @@ ts_source_library(
         ":drift",
         ":guard",
         ":idl",
+        ":items/project",
+        ":items/schema",
+        ":items/store",
         ":probe",
         ":private-catalog",
         ":registry",
@@ -444,6 +510,12 @@ js_library(
         ":http",
         ":idl",
         ":index",
+        ":items/audit",
+        ":items/brief",
+        ":items/machine",
+        ":items/project",
+        ":items/schema",
+        ":items/store",
         ":limits",
         ":mcp",
         ":module_group_18",

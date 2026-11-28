@@ -1,0 +1,145 @@
+/**
+ * The incident inbox's state machine, the diagram of docs/design.md §11 edge for edge: an item changes state only by
+ * an event of EDGES, from that edge's state, by that edge's actor. Anything else is refused with a code and changes
+ * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
+ * owner through Duet's `/ops-owner` or Home's pages; Home itself opens a closed or harmless item again when its
+ * condition changes and returns a shelved item when the shelving ends (project.ts). Pure: `decide` answers the changes
+ * and the store writes them (store.ts).
+ */
+import { checkNote, checkPlan, HARMLESS_MS, isCode, RETENTION_MS, type Approval, type FixPlan, type Item, type ItemState, type OwnerNote, type Via } from './schema.ts';
+
+export type Actor = 'agent' | 'owner' | 'home';
+
+/** An event's payload as a caller sends it; `decide` checks it. */
+export type ItemEvent =
+  | { readonly kind: 'start' }
+  | { readonly kind: 'fixed' }
+  | { readonly kind: 'harmless'; readonly reason: string }
+  | { readonly kind: 'escalate'; readonly plan: unknown }
+  | { readonly kind: 'verified' }
+  | { readonly kind: 'verify_failed' }
+  | { readonly kind: 'approve'; readonly plan_id: string; readonly fingerprint: string }
+  | { readonly kind: 'fix_merged' }
+  | { readonly kind: 'fix_failed'; readonly plan: unknown }
+  | { readonly kind: 'owner_done' }
+  | { readonly kind: 'reject'; readonly note?: string }
+  | { readonly kind: 'shelve'; readonly until: number }
+  | { readonly kind: 'close'; readonly reason: string }
+  | { readonly kind: 'unshelve' }
+  | { readonly kind: 'reopen' };
+export type EventKind = ItemEvent['kind'];
+
+export interface Edge {
+  readonly event: EventKind;
+  readonly from: ItemState;
+  readonly to: ItemState;
+  readonly actor: Actor;
+}
+
+/** Every edge of the diagram, and nothing else. */
+export const EDGES: readonly Edge[] = [
+  { event: 'start', from: 'new', to: 'in_progress', actor: 'agent' },
+  { event: 'fixed', from: 'in_progress', to: 'fixed_pending_verify', actor: 'agent' },
+  // With a reason, HARMLESS_MS and the signature it was judged on (a change opens the item again).
+  { event: 'harmless', from: 'in_progress', to: 'harmless', actor: 'agent' },
+  { event: 'escalate', from: 'in_progress', to: 'needs_owner', actor: 'agent' },
+  { event: 'verified', from: 'fixed_pending_verify', to: 'closed', actor: 'agent' },
+  { event: 'verify_failed', from: 'fixed_pending_verify', to: 'in_progress', actor: 'agent' },
+  // The approved option decides: a runtime operation runs and the agent verifies it, a code change waits for the fix run.
+  { event: 'approve', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
+  { event: 'approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'owner' },
+  { event: 'fix_merged', from: 'approved_pending_fix', to: 'fixed_pending_verify', actor: 'agent' },
+  // A fix run that cannot pass CI writes its new diagnosis back; the old approval is void.
+  { event: 'fix_failed', from: 'approved_pending_fix', to: 'needs_owner', actor: 'agent' },
+  { event: 'owner_done', from: 'needs_owner', to: 'fixed_pending_verify', actor: 'owner' },
+  // The agent tries another plan or drives the item to closed; the owner's note guides it.
+  { event: 'reject', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
+  { event: 'shelve', from: 'needs_owner', to: 'shelved', actor: 'owner' },
+  { event: 'close', from: 'needs_owner', to: 'closed', actor: 'owner' },
+  { event: 'unshelve', from: 'shelved', to: 'needs_owner', actor: 'home' },
+  { event: 'reopen', from: 'closed', to: 'new', actor: 'home' },
+  { event: 'reopen', from: 'harmless', to: 'new', actor: 'home' },
+];
+
+/** Why an event changed nothing (`item_not_found`, `item_changed` and `invalid_input` for a reference come from the store). */
+export type Refusal =
+  | 'invalid_transition'
+  | 'actor_not_allowed'
+  | 'invalid_input'
+  | 'plan_incomplete'
+  | 'plan_not_found'
+  | 'plan_changed'
+  | 'not_approvable';
+
+/** The fields an event sets; every other field keeps its value. */
+export interface ItemChanges {
+  readonly state: ItemState;
+  readonly state_at: number;
+  readonly opened_at?: number;
+  readonly plan?: FixPlan;
+  readonly approved?: Approval | null;
+  readonly harmless_until?: number | null;
+  readonly shelved_until?: number | null;
+  readonly reason?: string | null;
+  readonly owner_note?: OwnerNote;
+}
+
+export type Decision = { readonly ok: true; readonly changes: ItemChanges } | { readonly ok: false; readonly code: Refusal };
+
+/** Who writes through a connection: the agent on `/ops`, the owner on `/ops-owner` and Home's pages. */
+export function actorOf(via: Via): Actor {
+  return via === 'ops' ? 'agent' : 'owner';
+}
+
+const refuse = (code: Refusal): Decision => ({ ok: false, code });
+
+/** The changes `event` by `actor` makes to `item` at `now`, or why it makes none. */
+export function decide(item: Item, event: ItemEvent, actor: Actor, now: number): Decision {
+  const edges = EDGES.filter((edge) => edge.event === event.kind);
+  if (!edges.some((edge) => edge.actor === actor)) return refuse('actor_not_allowed');
+  const edge = edges.find((entry) => entry.from === item.state);
+  if (edge === undefined) return refuse('invalid_transition');
+  const base = { state: edge.to, state_at: now };
+  switch (event.kind) {
+    case 'start':
+    case 'fixed':
+    case 'verified':
+    case 'verify_failed':
+    case 'fix_merged':
+    case 'owner_done':
+      return { ok: true, changes: base };
+    case 'harmless':
+      if (!isCode(event.reason)) return refuse('invalid_input');
+      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + HARMLESS_MS } };
+    case 'close':
+      if (!isCode(event.reason)) return refuse('invalid_input');
+      return { ok: true, changes: { ...base, reason: event.reason } };
+    case 'escalate':
+    case 'fix_failed': {
+      const plan = checkPlan(event.plan);
+      return plan === null ? refuse('plan_incomplete') : { ok: true, changes: { ...base, plan, approved: null } };
+    }
+    case 'approve': {
+      const option = item.plan === null ? undefined : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
+      if (option === undefined) return refuse('plan_not_found');
+      if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');
+      if (option.type === 'owner_only') return refuse('not_approvable');
+      const to: ItemState = option.type === 'runtime_op' ? 'in_progress' : 'approved_pending_fix';
+      const approved: Approval = { plan_id: option.plan_id, version: option.version, fingerprint: option.fingerprint, type: option.type, at: now };
+      return { ok: true, changes: { state: to, state_at: now, approved } };
+    }
+    case 'reject': {
+      if (event.note === undefined) return { ok: true, changes: { ...base, approved: null } };
+      const note = checkNote(event.note, now);
+      return note === null ? refuse('invalid_input') : { ok: true, changes: { ...base, approved: null, owner_note: note } };
+    }
+    case 'shelve':
+      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + RETENTION_MS) return refuse('invalid_input');
+      return { ok: true, changes: { ...base, shelved_until: event.until } };
+    case 'unshelve':
+      if (item.shelved_until !== null && item.shelved_until > now) return refuse('invalid_transition');
+      return { ok: true, changes: { ...base, shelved_until: null } };
+    case 'reopen':
+      return { ok: true, changes: { ...base, opened_at: now, approved: null, harmless_until: null, shelved_until: null, reason: null } };
+  }
+}

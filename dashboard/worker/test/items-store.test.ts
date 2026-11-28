@@ -1,0 +1,346 @@
+/**
+ * The inbox's storage (src/items/store.ts, audit.ts) and projection (project.ts) on HomeState's real schema in
+ * node:sqlite (test/backup-fixture.ts): transitions with their audit rows, the attempts' window across a close and a
+ * reopen, the projection from the digest's candidates(), its capacity and the expected signals of an operation, the
+ * 180-day retention, the brief's read time, and HomeState running the projection in its ticks and the retention in its
+ * Alarm. Synthetic statuses only.
+ */
+import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
+import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
+import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OpsApp } from '../src/api-types.ts';
+import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
+import type { Env } from '../src/env.ts';
+import { auditCounts, auditWindow, type AuditRef, type ReadRows } from '../src/items/audit.ts';
+import { evidenceOf, projectItems } from '../src/items/project.ts';
+import { ITEMS_MAX, RETENTION_MS, type Item } from '../src/items/schema.ts';
+import { attemptsWithin, ItemStore } from '../src/items/store.ts';
+import { OPS_APPS } from '../src/ops-client.ts';
+import { HomeState } from '../src/state.ts';
+import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
+import { DAY, NOW, plan } from './items-fixture.ts';
+
+afterEach(() => {
+  closeStores();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const AGENT: AuditRef = { via: 'ops', lease_id: 'lease-1', rule_id: 'rule-backup-1' };
+const OWNER: AuditRef = { via: 'ops_owner', request_id: '00000000-0000-4000-8000-000000000001' };
+
+/** An inbox on `store` (a new HomeState store by default), and its row reader. */
+function inbox(store = homeStore()): { store: SqliteStore; items: ItemStore; readRows: ReadRows } {
+  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
+    store.storage.sql.exec<T>(query, ...values).toArray();
+  return { store, items: new ItemStore(store.storage, readRows), readRows };
+}
+
+/** A digest condition as finalizeItems writes it. */
+function condition(code: string, overrides: Partial<OpsReportItem> = {}): OpsReportItem {
+  return { source: 'mail-hero', code, severity: 'warning', since: '2026-11-27T00:00:00.000Z', metrics: {}, ...overrides };
+}
+
+function created(items: ItemStore, code: string, at = NOW): Item {
+  const result = projectItems(items, [condition(code)], at, () => false);
+  expect(result.created).toBe(1);
+  const item = items.find('mail-hero', code);
+  if (item === null) throw new Error('missing synthetic item');
+  return item;
+}
+
+function audit(store: SqliteStore): unknown[] {
+  return store.database.prepare('SELECT at, via, lease_id, request_id, item, rule_id, op, params, result, verify FROM ops_audit ORDER BY rowid').all();
+}
+
+/** The digest's input for a healthy system but `apps` (the same shape HomeState builds). */
+function digestInput(apps: Partial<Record<OpsApp, OpsStatus>>, now = NOW): DigestInput {
+  return {
+    now,
+    usage: { configured: true, fresh: true, rows: [], fetched_at: now, consecutive_failures: 0, last_http_status: 200 },
+    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
+    guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as Record<OpsApp, number>,
+    latestFinished: null,
+    lastTickAt: now,
+    apps: Object.fromEntries(OPS_APPS.map((app) => [app, { consecutive_failures: 0, status: apps[app] ?? null, status_at: apps[app] === undefined ? null : now }])) as DigestInput['apps'],
+  };
+}
+
+describe('transitions and their audit', () => {
+  it('writes each change with a new etag and its audit row; a refusal changes nothing and is audited', () => {
+    const { store, items } = inbox();
+    const first = created(items, 'backup_stale');
+    expect(first).toMatchObject({ number: 1, id: 'M-1', state: 'new', active: true, first_seen: NOW, opened_at: NOW, attempts: [] });
+    const started = items.transition(1, first.etag, { kind: 'start' }, AGENT, NOW + 1);
+    if (!started.ok) throw new Error(started.code);
+    expect(started.item).toMatchObject({ state: 'in_progress', state_at: NOW + 1 });
+    expect(started.item.etag).not.toBe(first.etag);
+    expect(items.get(1)).toEqual(started.item);
+    // An older etag, an unknown item, the owner doing the agent's step, and needs_owner without a plan.
+    expect(items.transition(1, first.etag, { kind: 'fixed' }, AGENT, NOW + 2)).toEqual({ ok: false, code: 'item_changed' });
+    expect(items.transition(9, first.etag, { kind: 'fixed' }, AGENT, NOW + 2)).toEqual({ ok: false, code: 'item_not_found' });
+    expect(items.transition(1, started.item.etag, { kind: 'fixed' }, OWNER, NOW + 2)).toEqual({ ok: false, code: 'actor_not_allowed' });
+    expect(items.transition(1, started.item.etag, { kind: 'escalate', plan: {} }, AGENT, NOW + 2)).toEqual({ ok: false, code: 'plan_incomplete' });
+    expect(items.get(1)).toEqual(started.item);
+    const escalated = items.transition(1, started.item.etag, { kind: 'escalate', plan: plan() }, AGENT, NOW + 3);
+    if (!escalated.ok) throw new Error(escalated.code);
+    const approved = items.transition(1, escalated.item.etag, { kind: 'approve', plan_id: 'p-1', fingerprint: '0000000000000001' }, OWNER, NOW + 4);
+    if (!approved.ok) throw new Error(approved.code);
+    const fixed = items.transition(1, approved.item.etag, { kind: 'fixed' }, AGENT, NOW + 5);
+    if (!fixed.ok) throw new Error(fixed.code);
+    expect(items.transition(1, fixed.item.etag, { kind: 'verified' }, AGENT, NOW + 6)).toMatchObject({ ok: true, item: { state: 'closed',
+      plan: plan(), approved: { plan_id: 'p-1', type: 'runtime_op', at: NOW + 4 } } });
+    const lease = { via: 'ops', lease_id: 'lease-1', request_id: null, rule_id: 'rule-backup-1' };
+    const request = { via: 'ops_owner', lease_id: null, request_id: OWNER.request_id, rule_id: null };
+    expect(audit(store)).toEqual([
+      { at: NOW + 1, ...lease, item: 1, op: 'start', params: '{}', result: 'ok', verify: null },
+      { at: NOW + 2, ...lease, item: 1, op: 'fixed', params: '{}', result: 'item_changed', verify: null },
+      { at: NOW + 2, ...lease, item: 9, op: 'fixed', params: '{}', result: 'item_not_found', verify: null },
+      { at: NOW + 2, ...request, item: 1, op: 'fixed', params: '{}', result: 'actor_not_allowed', verify: null },
+      { at: NOW + 2, ...lease, item: 1, op: 'escalate', params: '{}', result: 'plan_incomplete', verify: null },
+      { at: NOW + 3, ...lease, item: 1, op: 'escalate', params: '{"plan_id":"p-1","options":3}', result: 'ok', verify: null },
+      { at: NOW + 4, ...request, item: 1, op: 'approve', params: '{"plan_id":"p-1"}', result: 'ok', verify: null },
+      { at: NOW + 5, ...lease, item: 1, op: 'fixed', params: '{}', result: 'ok', verify: null },
+      { at: NOW + 6, ...lease, item: 1, op: 'verified', params: '{}', result: 'ok', verify: 'passed' },
+    ]);
+  });
+
+  it('writes nothing for a reference outside the audit schema', () => {
+    const { store, items } = inbox();
+    const item = created(items, 'backup_stale');
+    for (const ref of [{ via: 'ops' }, { via: 'cli', lease_id: 'lease-1' }, { via: 'ops', lease_id: 'has spaces' }, { via: 'ops', lease_id: 'l', rule_id: 'r 1' }]) {
+      expect(items.transition(1, item.etag, { kind: 'start' }, ref as AuditRef, NOW), JSON.stringify(ref)).toEqual({ ok: false, code: 'invalid_input' });
+    }
+    expect(audit(store)).toEqual([]);
+    expect(items.get(1)).toEqual(item);
+  });
+
+  it('reads a window of the audit with its items, and counts the successful rows by event', () => {
+    const { items, readRows } = inbox();
+    const item = created(items, 'backup_stale');
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW);
+    items.transition(1, item.etag, { kind: 'start' }, AGENT, NOW + 1);
+    const rows = auditWindow(readRows, NOW, 10);
+    expect(rows).toEqual([
+      { at: NOW + 1, via: 'ops', item: 1, app: 'mail-hero', code: 'backup_stale', op: 'start', result: 'ok', verify: null },
+      { at: NOW, via: 'ops', item: 1, app: 'mail-hero', code: 'backup_stale', op: 'start', result: 'item_changed', verify: null },
+    ]);
+    expect(auditWindow(readRows, NOW, 1)).toHaveLength(1);
+    expect(auditCounts(readRows, NOW)).toEqual({ start: 1 });
+    expect(auditCounts(readRows, NOW + 2)).toEqual({});
+  });
+});
+
+describe('attempts', () => {
+  it('counts attempts in a rolling seven-day window that survives a close and a reopen', () => {
+    const { items } = inbox();
+    created(items, 'backup_stale', NOW - 9 * DAY);
+    for (const at of [NOW - 8 * DAY, NOW - 2 * DAY, NOW - DAY]) items.recordAttempt(1, at);
+    const before = items.get(1);
+    if (before === null) throw new Error('missing synthetic item');
+    // The attempt eight days back left the window when the last one was recorded; the window rolls on with time.
+    expect(before.attempts).toEqual([NOW - 2 * DAY, NOW - DAY]);
+    expect(attemptsWithin(before, NOW)).toBe(2);
+    expect(attemptsWithin(before, NOW + 5 * DAY + 1)).toBe(1);
+    // Closed, its condition recovered, then back: the same item, opened again, with its attempts.
+    items.update(before, { state: 'closed', state_at: NOW - DAY });
+    projectItems(items, [], NOW - DAY, () => true);
+    expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual({ created: 0, reopened: 1, unavailable: 0 });
+    const after = items.get(1);
+    expect(after).toMatchObject({ number: 1, state: 'new', opened_at: NOW, first_seen: NOW - 9 * DAY, attempts: before.attempts });
+    if (after === null) throw new Error('missing synthetic item');
+    expect(attemptsWithin(after, NOW)).toBe(2);
+    // The window drops what is older than seven days on the next attempt.
+    expect(items.recordAttempt(1, NOW + DAY)?.attempts).toEqual([NOW - 2 * DAY, NOW - DAY, NOW + DAY]);
+    expect(items.recordAttempt(99, NOW)).toBeNull();
+  });
+});
+
+describe('projection from the digest', () => {
+  it("opens an item per digest condition of candidates(), with the condition's evidence, and nothing again for the same", () => {
+    const { items } = inbox();
+    const digest = finalizeItems(candidates(digestInput({ 'mail-hero': mailHeroDegraded as OpsStatus })), new Map(), NOW);
+    expect(digest.map((entry) => entry.code)).toEqual(['endpoint_blocked', 'capacity_70']);
+    expect(projectItems(items, digest, NOW, () => false)).toEqual({ created: 2, reopened: 0, unavailable: 0 });
+    const open = items.open();
+    expect(open.map((item) => [item.id, item.app, item.code, item.object, item.severity, item.state])).toEqual([
+      ['M-1', 'mail-hero', 'endpoint_blocked', '', 'critical', 'new'],
+      ['M-2', 'mail-hero', 'capacity_70', '', 'warning', 'new'],
+    ]);
+    expect(open.map((item) => item.evidence)).toEqual(digest.map(evidenceOf));
+    expect(open[0]?.evidence).toEqual({ codes: [], metrics: { waiting_deliveries: 3, current_blocked: 1, auto_recheck: 1 }, times: { since: '2026-09-29T10:02:11.000Z' }, ids: {} });
+    // The same conditions later: no new item and no new etag, only the sighting and the evidence move.
+    const later = digest.map((entry) => entry.code === 'capacity_70' ? { ...entry, metrics: { ...entry.metrics, percent: 74 } } : entry);
+    expect(projectItems(items, later, NOW + 1, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 0 });
+    const again = items.open();
+    expect(again.map((item) => item.etag)).toEqual(open.map((item) => item.etag));
+    expect(again.map((item) => item.last_seen)).toEqual([NOW + 1, NOW + 1]);
+    expect(again[1]?.evidence.metrics.percent).toBe(74);
+  });
+
+  it('takes a changed signature of an open item with a new etag and keeps its state', () => {
+    const { items } = inbox();
+    const item = created(items, 'delivery_failed');
+    items.update(item, { state: 'needs_owner', plan: plan() });
+    projectItems(items, [condition('delivery_failed', { severity: 'critical' })], NOW + 1, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'needs_owner', severity: 'critical' });
+    expect(items.get(1)?.signature).not.toBe(item.signature);
+    expect(items.get(1)?.etag).not.toBe(item.etag);
+  });
+
+  it('opens a closed item again on a changed signature, or after its condition recovered, never while it persists', () => {
+    const { items } = inbox();
+    const item = created(items, 'endpoint_blocked');
+    items.update(item, { state: 'closed', state_at: NOW, reason: 'not_worth_fixing' });
+    // Still present, same signature: the owner's close holds; absent without fresh recovery evidence too.
+    projectItems(items, [condition('endpoint_blocked')], NOW + 1, () => false);
+    projectItems(items, [], NOW + 2, () => false);
+    projectItems(items, [condition('endpoint_blocked')], NOW + 3, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'closed', active: true, reason: 'not_worth_fixing' });
+    // Recovered, then back: a new episode.
+    projectItems(items, [], NOW + 4, () => true);
+    expect(items.get(1)?.active).toBe(false);
+    projectItems(items, [condition('endpoint_blocked')], NOW + 5, () => false);
+    expect(items.get(1)).toMatchObject({ number: 1, state: 'new', opened_at: NOW + 5, active: true, reason: null });
+    // Closed again while present, then a changed signature (a semantic count).
+    const reopened = items.get(1);
+    if (reopened === null) throw new Error('missing synthetic item');
+    items.update(reopened, { state: 'closed', state_at: NOW + 6 });
+    projectItems(items, [condition('endpoint_blocked')], NOW + 7, () => false);
+    expect(items.get(1)?.state).toBe('closed');
+    projectItems(items, [condition('endpoint_blocked', { severity: 'critical' })], NOW + 8, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW + 8, severity: 'critical' });
+  });
+
+  it('keeps a harmless item until its signature changes or its verdict expires', () => {
+    const { items } = inbox();
+    const item = created(items, 'capacity_70');
+    items.update(item, { state: 'harmless', state_at: NOW, harmless_until: NOW + 30 * DAY, reason: 'expected_growth' });
+    projectItems(items, [condition('capacity_70')], NOW + DAY, () => false);
+    expect(items.get(1)?.state).toBe('harmless');
+    projectItems(items, [condition('capacity_70')], NOW + 30 * DAY, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'new', harmless_until: null, reason: null });
+    const second = created(items, 'parse_failed');
+    items.update(second, { state: 'harmless', state_at: NOW, harmless_until: NOW + 30 * DAY });
+    projectItems(items, [condition('parse_failed', { metrics: { count: 4 } })], NOW + DAY, () => false);
+    expect(items.get(second.number)?.state).toBe('new');
+  });
+
+  it('returns a shelved item to needs_owner when its shelving ends, with a new etag', () => {
+    const { items } = inbox();
+    const item = created(items, 'backup_stale');
+    items.update(item, { state: 'shelved', shelved_until: NOW + DAY, plan: plan() });
+    projectItems(items, [], NOW + DAY - 1, () => false);
+    expect(items.get(1)?.state).toBe('shelved');
+    projectItems(items, [], NOW + DAY, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'needs_owner', state_at: NOW + DAY, shelved_until: null });
+    expect(items.get(1)?.etag).not.toBe(item.etag);
+  });
+
+  it("links an item an operation's expected signal opens to that operation's item, while the expectation holds", () => {
+    const { items } = inbox();
+    const operation = created(items, 'backup_stale');
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'delivery_paused' }], NOW + 3_600_000, NOW)).toBe(true);
+    expect(items.get(1)?.etag).toBe(operation.etag);
+    projectItems(items, [condition('delivery_paused')], NOW + 60_000, () => false);
+    expect(items.find('mail-hero', 'delivery_paused')).toMatchObject({ linked_to: 1, linked_until: NOW + 3_600_000 });
+    // Past its time the expectation is dropped, and the next item is not linked.
+    projectItems(items, [condition('delivery_paused'), condition('jobs_stuck')], NOW + 3_600_000, () => false);
+    expect(items.get(1)?.expects).toEqual([]);
+    expect(items.find('mail-hero', 'jobs_stuck')).toMatchObject({ linked_to: null, linked_until: null });
+    // Bounds: an item that exists and is not closed, one to eight signals of the closed formats, a future time within the retention.
+    const closed = items.get(2);
+    if (closed === null) throw new Error('missing synthetic item');
+    items.update(closed, { state: 'closed' });
+    expect(items.expect(2, [{ app: 'mail-hero', code: 'x' }], NOW + 3_600_000, NOW)).toBe(false);
+    expect(items.expect(9, [{ app: 'mail-hero', code: 'x' }], NOW + 3_600_000, NOW)).toBe(false);
+    expect(items.expect(1, [], NOW + 3_600_000, NOW)).toBe(false);
+    expect(items.expect(1, Array.from({ length: 9 }, (_unused, n) => ({ app: 'mail-hero', code: `c${String(n)}` })), NOW + 3_600_000, NOW)).toBe(false);
+    expect(items.expect(1, [{ app: 'Mail Hero', code: 'x' }], NOW + 3_600_000, NOW)).toBe(false);
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'x' }], NOW, NOW)).toBe(false);
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'x' }], NOW + RETENTION_MS + 1, NOW)).toBe(false);
+  });
+
+  it('makes room at ITEMS_MAX with the oldest recovered closed item, and waits when there is none', () => {
+    const { store, items } = inbox();
+    const insert = store.database.prepare(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
+      last_seen, state_at, attempts, evidence) VALUES ('watch', ?, '', 'warning', ?, 'i1', '[]', ?, 0, 0, 0, ?, '[]', '{"codes":[],"metrics":{},"times":{},"ids":{}}')`);
+    // The oldest closed one is still present: it stays. The next oldest recovered closed one makes room.
+    insert.run('closed_present', 'closed', 1, 1);
+    insert.run('closed_recovered', 'closed', 0, 2);
+    for (let n = 2; n < ITEMS_MAX; n++) insert.run(`open_${String(n)}`, 'new', 1, 3);
+    expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(items.find('watch', 'closed_recovered')).toBeNull();
+    expect(items.find('watch', 'closed_present')).not.toBeNull();
+    expect(items.count()).toBe(ITEMS_MAX);
+    expect(projectItems(items, [condition('second_new')], NOW, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 1 });
+    expect(items.find('mail-hero', 'second_new')).toBeNull();
+  });
+});
+
+describe('retention and the brief read', () => {
+  it('prunes recovered closed and harmless items and audit rows after 180 days, and keeps the rest', () => {
+    const { store, items } = inbox();
+    for (const code of ['closed_old', 'closed_present', 'harmless_old', 'open_old', 'closed_new']) created(items, code, NOW - 200 * DAY);
+    const set = (code: string, changes: Parameters<ItemStore['update']>[1]) => {
+      const item = items.find('mail-hero', code);
+      if (item === null) throw new Error('missing synthetic item');
+      items.update(item, changes);
+    };
+    set('closed_old', { state: 'closed', state_at: NOW - 181 * DAY, active: false });
+    set('closed_present', { state: 'closed', state_at: NOW - 181 * DAY });
+    set('harmless_old', { state: 'harmless', state_at: NOW - 181 * DAY, active: false });
+    set('open_old', { state: 'in_progress', state_at: NOW - 181 * DAY, active: false });
+    set('closed_new', { state: 'closed', state_at: NOW - 179 * DAY, active: false });
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 181 * DAY);
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 179 * DAY);
+    items.prune(NOW);
+    expect(store.database.prepare('SELECT code FROM ops_items ORDER BY number').all().map((row) => row.code)).toEqual(['closed_present', 'open_old', 'closed_new']);
+    expect(store.database.prepare('SELECT at FROM ops_audit').all()).toEqual([{ at: NOW - 179 * DAY }]);
+  });
+
+  it('records the time of a brief read and answers the previous one', () => {
+    const { items } = inbox();
+    expect(items.briefRead(NOW)).toBeNull();
+    expect(items.briefRead(NOW + 1)).toBe(NOW);
+  });
+});
+
+describe('HomeState', () => {
+  function home(store: SqliteStore, bucket?: MemoryBucket): HomeState {
+    const storage = { ...store.storage, getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve(), deleteAlarm: () => Promise.resolve() } as unknown as DurableObjectStorage;
+    const ctx = { storage, id: { equals: () => true }, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
+    const env = {
+      ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', CANARY_ENABLED: 'false', HOME: { idFromName: () => ({}) },
+      MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
+      ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
+    } as unknown as Env;
+    return new HomeState(ctx, env);
+  }
+
+  it("projects its digest's items into the inbox in every tick", async () => {
+    const store = homeStore();
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const state = home(store);
+    await state.tick(NOW);
+    await state.tick(NOW + 30 * 60_000);
+    const digest = JSON.parse((store.database.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as { items: OpsReportItem[] };
+    const rows = store.database.prepare('SELECT app, code, severity, state FROM ops_items ORDER BY app, code').all();
+    expect(rows).toEqual(digest.items.map((entry) => ({ app: entry.source, code: entry.code, severity: entry.severity, state: 'new' }))
+      .sort((a, b) => a.app.localeCompare(b.app) || a.code.localeCompare(b.code)));
+    expect(rows.length).toBeGreaterThan(2);
+  });
+
+  it('prunes the inbox in its Alarm, before the backup step', async () => {
+    const { store, items } = inbox();
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const old = created(items, 'closed_old', NOW - 200 * DAY);
+    items.update(old, { state: 'closed', state_at: NOW - RETENTION_MS - 1, active: false });
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - RETENTION_MS - 1);
+    const bucket = new MemoryBucket();
+    await home(store, bucket).alarm();
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 0 });
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_audit').get()).toEqual({ n: 0 });
+  });
+});

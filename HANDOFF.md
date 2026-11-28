@@ -52,6 +52,11 @@ It lands after `claude/ops-02-infra-a` and `claude/ops-03-mailhero-op` and relea
 the bucket (a deploy without it fails); after the release, check that `GET /api/v1/backupStatus` answers `job: ok`
 soon after the first tick, with that backup's `manifest.json` and `latest.json` in the bucket, and that the next
 configuration check on the Cloudflare page reports no `config_drift`.
+`claude/ops-05-home-items` (on `claude/ops-04-home-backup`) adds HomeState's incident inbox, `ops_items` and
+`ops_audit` ([design §11](dashboard/docs/design.md)): items projected from the digest's conditions in every tick, the
+state machine, the audit, the Alarm's 180-day retention and a pure brief builder, with no new API yet; the backup
+schema becomes version 2, a restore skips 10,000 item numbers, and the bundle budget rises to 165 KiB. Tests:
+`//dashboard:check` passes, with a golden test that pins `readHome` and its attention occurrences byte for byte.
 
 ## Latest verified release
 

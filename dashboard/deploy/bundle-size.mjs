@@ -10,12 +10,14 @@
 // rule and google.rpc.Status code, and the embedded descriptors of dashboard.ui.v1 and google/api, which the route
 // table is read from; the views themselves still pass through as HomeState serialized them). Raised on 2026-11-24
 // from 140.0 KiB to 150.0 KiB after adding QuotaPlan/SwitchQuotaPlan descriptors, PAID_ALLOWANCES, and dual-plan
-// usage serialization raised the measured bundle from <140.0 KiB to 140.3 KiB gzip. Raise it only in the
+// usage serialization raised the measured bundle from <140.0 KiB to 140.3 KiB gzip. Raised on 2026-11-28 from
+// 150.0 KiB to 165.0 KiB: HomeState's own backup and restore had brought it to 148.8 KiB, and the incident inbox's
+// tables, value checks, state machine and projection (worker/src/items/) to 156.0 KiB gzip. Raise it only in the
 // commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 150 * 1024
+export const BUDGET_GZIP_BYTES = 165 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)
