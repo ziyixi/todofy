@@ -166,6 +166,12 @@ class NotionSync:
     # after the last write read, and comes round to the first again.
     OPS_BATCH = 16
     OPS_BUDGET_SECONDS = 120.0
+    # A hard limit on one operations call from its arrival, the wait for the
+    # consumer's step included: a read still running then is stopped, counted
+    # unavailable, and the counts so far are answered. The deployment daemon
+    # waits 180 s for the answer (platform deployment/ops_commands.py); keep
+    # this below that, so its receipt carries these counts.
+    OPS_DEADLINE_SECONDS = OPS_BUDGET_SECONDS + 30.0
     # The forced retry still leaves a younger write unknown: a timed-out write
     # can land at Notion after an absent read.
     OPS_RETRY_MIN_AGE_SECONDS = 1_800.0
@@ -415,7 +421,8 @@ class NotionSync:
         UNKNOWN_RETRY_AFTER_SECONDS; without it nothing is reset. Only the
         consumer writes to Notion, after reading the page again. Conflicts and
         quarantined entities stay as they are. Delivery, packets and workflow
-        attempts are never read or changed. Answers counts only.
+        attempts are never read or changed. Answers counts only, at the latest
+        OPS_DEADLINE_SECONDS after the call.
         """
         counts = dict.fromkeys(
             (
@@ -428,55 +435,87 @@ class NotionSync:
             ),
             0,
         )
-        started = time.monotonic()
-        async with self.lock:
-            with self.journal.store.deployment.activity("notion_ops"):
-                j = self.journal
-                for entity, version, position in j.unknown_writes(
-                    self.OPS_BATCH, self.ops_after
-                ):
-                    if time.monotonic() - started >= self.OPS_BUDGET_SECONDS:
-                        break
-                    counts["checked"] += 1
-                    # The next call starts after this write, whatever it shows.
-                    self.ops_after = position
-                    try:
-                        if version is None:
-                            landed = await self._read_create(entity)
-                        else:
-                            landed = await self._read_append(entity, version)
-                    except asyncio.CancelledError:
-                        raise
-                    except adapters.AdapterError:
-                        counts["unavailable"] += 1
-                        break
-                    except (ValueError, KeyError, TypeError):
-                        counts["conflict"] += 1
-                        continue
-                    if landed:
-                        counts["confirmed"] += 1
-                        j.clear_error(entity["key"])
-                        continue
-                    counts["absent"] += 1
-                    receipt = entity if version is None else version
-                    unknown_since = float(receipt.get("unknown_since") or 0.0)
-                    if (
-                        retry_absent
-                        and unknown_since > 0
-                        and (j.clock() - unknown_since)
-                        >= self.OPS_RETRY_MIN_AGE_SECONDS
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        deadline = started + self.OPS_DEADLINE_SECONDS
+        try:
+            # Waiting for the consumer's step counts against the deadline.
+            async with asyncio.timeout_at(deadline):
+                await self.lock.acquire()
+        except TimeoutError:
+            counts["unavailable"] += 1
+        else:
+            j = self.journal
+            try:
+                with j.store.deployment.activity("notion_ops"):
+                    for entity, version, position in j.unknown_writes(
+                        self.OPS_BATCH, self.ops_after
                     ):
-                        if version is None:
-                            j.reset_unknown_create(entity["key"])
-                        else:
-                            j.reset_unknown_append(version["seq"])
-                        j.make_due(entity["key"])
-                        counts["retried"] += 1
-                return {
-                    "version": 1,
-                    **counts,
-                    "remaining": j.unknown_count(),
-                }
+                        if loop.time() - started >= self.OPS_BUDGET_SECONDS:
+                            break
+                        counts["checked"] += 1
+                        # The next call starts after this write, whatever it
+                        # shows.
+                        self.ops_after = position
+                        outcome = await self._settle(
+                            entity,
+                            version,
+                            retry_absent=retry_absent,
+                            deadline=deadline,
+                        )
+                        for name in outcome:
+                            counts[name] += 1
+                        if "unavailable" in outcome:
+                            break
+            finally:
+                self.lock.release()
+        return {
+            "version": 1,
+            **counts,
+            "remaining": self.journal.unknown_count(),
+        }
+
+    async def _settle(
+        self,
+        entity: types.Payload,
+        version: types.Payload | None,
+        *,
+        retry_absent: bool,
+        deadline: float,
+    ) -> tuple[str, ...]:
+        """Read one uncertain write back; answer the counters it adds."""
+        j = self.journal
+        try:
+            # Stopping at the deadline is safe: the read is the only await,
+            # and journal writes happen after it returns.
+            async with asyncio.timeout_at(deadline):
+                if version is None:
+                    landed = await self._read_create(entity)
+                else:
+                    landed = await self._read_append(entity, version)
+        except asyncio.CancelledError:
+            raise
+        except (adapters.AdapterError, TimeoutError):
+            return ("unavailable",)
+        except (ValueError, KeyError, TypeError):
+            return ("conflict",)
+        if landed:
+            j.clear_error(entity["key"])
+            return ("confirmed",)
+        receipt = entity if version is None else version
+        unknown_since = float(receipt.get("unknown_since") or 0.0)
+        if not (
+            retry_absent
+            and unknown_since > 0
+            and (j.clock() - unknown_since) >= self.OPS_RETRY_MIN_AGE_SECONDS
+        ):
+            return ("absent",)
+        if version is None:
+            j.reset_unknown_create(entity["key"])
+        else:
+            j.reset_unknown_append(version["seq"])
+        j.make_due(entity["key"])
+        return ("absent", "retried")
 
     async def step(self) -> bool:
         """Advance at most one due entity without repeating uncertain writes."""

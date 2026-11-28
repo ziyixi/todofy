@@ -88,8 +88,10 @@ machine; it never reads or changes a release, admission or Kubernetes object.
   restart never starts an interrupted operation again (`interrupted`). `newsletter_notion_reconcile` and
   `newsletter_notion_retry` call Newsletter's `/internal/ops/notion/reconcile` and `/internal/ops/notion/retry` with
   `NEWSLETTER_OPS_TOKEN`; Newsletter decides what to change ([Notion](../../../../newsletter/docs/notion.md)).
-  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. A receipt the ledger could not
-  write is written again before the next operation is claimed, without calling Newsletter again.
+  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. Newsletter answers at the latest
+  150 s after a call arrives and the daemon waits 180 s, so a slow Notion gives a receipt with counts, not
+  `newsletter_unavailable`. A receipt the ledger could not write is written again before the next operation is
+  claimed, without calling Newsletter again.
 - Retention: spent nonces one day after they expire and finished receipts for 90 days, pruned on the next request,
   in the release ledger's SQLite file.
 - The channel is off until `PLATFORM_OPS_TOKEN` is set. Then every operations setting must be valid, and both

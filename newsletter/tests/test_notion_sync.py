@@ -1611,6 +1611,48 @@ async def test_ops_calls_take_turns_through_writes_that_stay_unknown(
     ]
 
 
+async def test_ops_answer_by_the_deadline_while_the_consumer_holds_the_lock(
+    rig, monkeypatch
+):
+    await unknown_append(rig, landed=True)
+    monkeypatch.setattr(rig.sync, "OPS_DEADLINE_SECONDS", 0.05)
+    before = len(rig.api.calls)
+    async with rig.sync.lock:  # A consumer step that does not end in time.
+        result = await rig.sync.settle_unknown(retry_absent=True)
+    assert result == settled(unavailable=1, remaining=1)
+    assert rig.api.calls[before:] == []
+    assert rig.versions()[0]["state"] == "unknown"
+
+
+async def test_ops_stop_a_read_at_the_deadline_and_keep_what_was_read(
+    rig, monkeypatch
+):
+    keys = ["material:offline-0", "material:offline-1"]
+    for key, landed in zip(keys, (True, False), strict=True):
+        rig.journal.enqueue("material", projected(key))
+        rig.api.fail("create", landed=landed)
+        assert await rig.sync.step()
+    lookup = rig.api.lookup
+
+    async def stalled(kind, key):
+        if key == keys[1]:
+            await asyncio.Event().wait()  # A Notion read that never answers.
+        return await lookup(kind, key)
+
+    monkeypatch.setattr(rig.api, "lookup", stalled)
+    monkeypatch.setattr(rig.sync, "OPS_DEADLINE_SECONDS", 0.05)
+    assert await rig.sync.settle_unknown(retry_absent=False) == settled(
+        checked=2, confirmed=1, unavailable=1, remaining=1
+    )
+    assert rig.journal.entity(keys[0])["create_state"] == "ready"
+    assert rig.journal.entity(keys[1])["create_state"] == "unknown"
+    # The stopped read is not an interruption: no activity is left for a drain.
+    assert not rig.store.db.execute(
+        "SELECT COUNT(*) FROM deployment_activities"
+    ).fetchone()[0]
+    assert not rig.sync.lock.locked()
+
+
 async def test_ops_respect_the_closed_deployment_gate(rig):
     await unknown_append(rig, landed=True)
     rig.store.deployment.begin("synthetic-release")

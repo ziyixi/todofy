@@ -106,7 +106,10 @@ class NewsletterOps:
 
     def __init__(self, token: str, *, client: httpx.Client | None = None):
         self.token = token
-        # Newsletter bounds each call's work by count and time; this only stops a stalled transport.
+        # Newsletter answers at the latest 150 s after a call arrives, its wait for its own Notion
+        # consumer included (OPS_DEADLINE_SECONDS in newsletter/src/newsletter/notion_sync.py). This
+        # timeout stays strictly above that, so the receipt carries Newsletter's counts instead of
+        # newsletter_unavailable; change the two together.
         self.http = client or httpx.Client(
             trust_env=False, follow_redirects=False, timeout=180
         )
