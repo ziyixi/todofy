@@ -35,7 +35,8 @@ each remove their entry.
 `claude/ops-03-mailhero-op` adds `proto/ops/catalog/v1` (idempotent operation runs on an app's `Ops` entrypoint,
 capability `op_catalog`) and Mail Hero's first operation `backup_now`, a manual native snapshot kept apart from the
 scheduled rotation, and prunes Mail Hero's native backup request ledger to a 30-day window. Tests: `//mail-hero:check`,
-`//proto:check`, `//contracts:check`; it lands after the earlier branches of the stack, rebased with a green branch CI, and
+`//proto:check`, `//contracts:check`, `//.github/scripts:audit_test` (the new proto package is in the repository
+audits); it lands after the earlier branches of the stack, rebased with a green branch CI, and
 nothing calls it until Home's catalog registration (a later branch). `backup_now` is refused while the deployment switch
 keeps automatic backups off and leaves the daily schedule where it was; its last commit, `docs(rules): …` (the ops-v1
 contract text), needs the owner's approval before landing, as do three choices: only the newest manual snapshot is
