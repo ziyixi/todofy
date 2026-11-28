@@ -74,10 +74,14 @@ async function stubScript(app: StubApp): Promise<string> {
     .replace('const DEFAULTS = __DEFAULTS__', `const DEFAULTS = ${JSON.stringify(await defaults(app))}`);
 }
 
-/** One module of this package bundled as a Worker script, as the release bundles src/index.ts. */
+/**
+ * One module of this package bundled as a Worker script, as the release bundles src/index.ts. Under Bazel, imports
+ * resolve from the test's runfiles (preserveSymlinks): following a source's link into the output tree would find the
+ * typecheck target's @ziyixi/proto package there, which a reused output base may hold from another revision.
+ */
 function bundleEntry(entry: string): Promise<string> {
   return build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
+    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], preserveSymlinks: true } : {}),
     entryPoints: [join(ROOT, entry)],
     bundle: true,
     format: 'esm',
