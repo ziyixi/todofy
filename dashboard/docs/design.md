@@ -429,7 +429,8 @@ deletes nothing, records no attempt or expectation, and refuses a harmless verdi
 (`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
 which reaches the owner as the brief's `new_critical` and recovers once a valid policy is read. A `draft` policy caps
 the agent at `read_only`; the owner's tightening commands work as their switch allows; an approval is decided only on
-Home's synthetic self-test items (`ops_selftest`, created by a later release), any other is `policy_draft`.
+Home's synthetic self-test items (`dashboard`/`ops_selftest`, created by a later release; an app's signal of that
+code is not one), any other is `policy_draft`.
 
 **What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
 per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which

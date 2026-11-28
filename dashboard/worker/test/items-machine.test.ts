@@ -256,12 +256,17 @@ describe("the ops policy's bounds", () => {
   it("decides an approval under a draft policy only on Home's self-test items; the owner's other decisions go on", () => {
     const draft: DecideContext = { policy: bounds({ status: 'draft' }) };
     expect(decide(at('needs_owner'), EVENTS.approve, 'owner', NOW, draft)).toEqual({ ok: false, code: 'policy_draft' });
-    expect(decide(at('needs_owner', { code: SELFTEST_CODE }), EVENTS.approve, 'owner', NOW, draft)).toMatchObject({ ok: true, changes: { state: 'in_progress' } });
+    const selftest = { app: 'dashboard', code: SELFTEST_CODE };
+    expect(decide(at('needs_owner', selftest), EVENTS.approve, 'owner', NOW, draft)).toMatchObject({ ok: true, changes: { state: 'in_progress' } });
+    // The code alone is not enough: an app's signal of the same name is no self-test item of Home's.
+    for (const app of ['mail-hero', 'cloudflare']) {
+      expect(decide(at('needs_owner', { app, code: SELFTEST_CODE }), EVENTS.approve, 'owner', NOW, draft), app).toEqual({ ok: false, code: 'policy_draft' });
+    }
     for (const kind of ['reject', 'shelve', 'close', 'owner_done'] as const) {
       expect(decide(at('needs_owner'), EVENTS[kind], 'owner', NOW, draft).ok, kind).toBe(true);
     }
     // Under a draft the rest of the edges are the same; an approval is still checked against the plan first only once allowed.
-    expect(decide(at('needs_owner', { code: SELFTEST_CODE }), { kind: 'approve', plan_id: 'p-7', fingerprint: '0000000000000007' }, 'owner', NOW, draft))
+    expect(decide(at('needs_owner', selftest), { kind: 'approve', plan_id: 'p-7', fingerprint: '0000000000000007' }, 'owner', NOW, draft))
       .toEqual({ ok: false, code: 'plan_not_found' });
   });
 });

@@ -9,7 +9,7 @@
  * approval is decided only on Home's self-test items (`policy_draft`).
  */
 import {
-  checkNote, checkPlan, isCode, SELFTEST_CODE, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type Via,
+  checkNote, checkPlan, isCode, isSelftest, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type Via,
 } from './schema.ts';
 
 export type Actor = 'agent' | 'owner' | 'system';
@@ -159,7 +159,7 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'approve': {
       if (context.policy === null) return refuse('policy_unavailable');
       // A draft policy is for trying the flow end to end: only Home's synthetic self-test items take an approval.
-      if (context.policy.status === 'draft' && item.code !== SELFTEST_CODE) return refuse('policy_draft');
+      if (context.policy.status === 'draft' && !isSelftest(item)) return refuse('policy_draft');
       const option = item.plan === null ? undefined : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
       if (option === undefined) return refuse('plan_not_found');
       if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');

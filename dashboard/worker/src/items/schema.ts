@@ -25,7 +25,7 @@ export type PlanType = (typeof PLAN_TYPES)[number];
 export const ITEMS_MAX = 1024;
 /** Attempts an item keeps at most, whatever the policy's window. */
 export const ATTEMPTS_KEPT = 16;
-/** Home's synthetic self-test items: while the policy is a draft, the only ones an approval may be decided on. */
+/** Home's synthetic self-test items (source `dashboard`): while the policy is a draft, the only ones an approval may be decided on. */
 export const SELFTEST_CODE = 'ops_selftest';
 /** Bounds of the fix plan's text fields, in characters (code points). */
 export const CONCLUSION_MAX = 160;
@@ -200,7 +200,7 @@ export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {
  * then deletes no row, records no attempt or expectation, and decides no harmless verdict, shelving or approval.
  */
 export interface InboxPolicy {
-  /** `draft` until the owner approved the policy: approvals are then decided only on SELFTEST_CODE items. */
+  /** `draft` until the owner approved the policy: approvals are then decided only on Home's self-test items (isSelftest). */
   readonly status: 'draft' | 'approved';
   /** Closed and harmless items whose condition recovered are kept this long (the Alarm prunes them); no stored future time is further away. */
   readonly closed_item_ms: number;
@@ -217,6 +217,11 @@ export interface InboxPolicy {
    * items (OPEN_STATES) of the item's own source.
    */
   harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): number | null;
+}
+
+/** Whether `item` is one of Home's own self-test items: its code on Home's own source, never an app's signal of that code. */
+export function isSelftest(item: Pick<Item, 'app' | 'code'>): boolean {
+  return item.app === 'dashboard' && item.code === SELFTEST_CODE;
 }
 
 export function itemId(number: number): string {
