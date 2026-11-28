@@ -417,6 +417,23 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "ops_catalog_v1_ts",
+    outs = [
+        "ops/catalog/v1/op_catalog_pb.ts",
+        "ops/catalog/v1/op_catalog_wire.ts",
+    ],
+    proto_package = "ops.catalog.v1",
+    protos = ["//proto/ops/catalog/v1:proto"],
+    sources = ["ops/catalog/v1/op_catalog.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "ops_v1_ts",
     outs = [
         "ops/v1/ops_pb.ts",
@@ -901,6 +918,7 @@ js_library(
         ":mailsort_ui_v2_ts",
         ":modelrouter_inference_v1_ts",
         ":newsletter_ui_v1_ts",
+        ":ops_catalog_v1_ts",
         ":ops_v1_ts",
         ":platform_runtime_v1_ts",
         ":prototest_v1_ts",
