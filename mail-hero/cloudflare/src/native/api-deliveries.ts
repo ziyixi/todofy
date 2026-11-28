@@ -80,6 +80,16 @@ export async function readPayload(env: Env, id: string): Promise<{ body: string 
   return { body: await object.text(), sha256: record.payload_sha256 }
 }
 
+/** How long after it was created an event may still be retried: deliverJob ends an attempt of an older one with
+ * retry_window_expired. */
+export const RETRY_WINDOW_MS = 30 * 86400000
+/**
+ * The retry of one event (the assignments of an UPDATE of deliveries; binds the time it is due): the same event ID,
+ * frozen payload and target revision, one attempt due now, never a new event. The owner's retry (changeDelivery) and
+ * the ops catalog's retry_failed_deliveries (ops-retry.ts) both set exactly this.
+ */
+export const RETRY_ONCE_SET = "state='pending',retry_mode='once',next_attempt_at=?,last_error=NULL"
+
 /**
  * Retries a delivery once (`retry`) or cancels it (`cancel`), each at most once per action ID; answers the delivery.
  * Either is the owner handling the exception: the message's resolved-exception clock restarts.
@@ -88,12 +98,12 @@ export async function changeDelivery(env: Env, owner: string, id: string, change
   const entry = await action(env, owner, actionID, change, id, null)
   if (!entry.result_ref) {
     const expected = await required(env, 'SELECT * FROM deliveries WHERE event_id=?', id)
-    if (change === 'retry' && (!expected.payload_key || Date.parse(expected.created_at) < Date.now() - 30 * 86400000)) {
+    if (change === 'retry' && (!expected.payload_key || Date.parse(expected.created_at) < Date.now() - RETRY_WINDOW_MS)) {
       throw new HttpError(409, 'retry_window_closed', '内容不可用或事件重试期限已过')
     }
     const result = await env.DB.batch([
       env.DB.prepare(change === 'retry'
-        ? `UPDATE deliveries SET state='pending',retry_mode='once',next_attempt_at=?,last_error=NULL WHERE event_id=? AND state IN('failed','retry_wait','cancelled') AND payload_key IS NOT NULL AND EXISTS(SELECT 1 FROM ui_actions WHERE id=? AND result_ref IS NULL) AND EXISTS(SELECT 1 FROM messages WHERE id=deliveries.message_id AND content_deleted_at IS NULL)`
+        ? `UPDATE deliveries SET ${RETRY_ONCE_SET} WHERE event_id=? AND state IN('failed','retry_wait','cancelled') AND payload_key IS NOT NULL AND EXISTS(SELECT 1 FROM ui_actions WHERE id=? AND result_ref IS NULL) AND EXISTS(SELECT 1 FROM messages WHERE id=deliveries.message_id AND content_deleted_at IS NULL)`
         : `UPDATE deliveries SET state='cancelled',last_error='cancelled_by_owner' WHERE ? IS NOT NULL AND event_id=? AND state IN('pending','retry_wait','failed') AND EXISTS(SELECT 1 FROM ui_actions WHERE id=? AND result_ref IS NULL)`)
         .bind(now(), id, entry.id),
       env.DB.prepare('UPDATE ui_actions SET result_ref=?,http_status=? WHERE id=? AND changes()>0').bind(id, change === 'retry' ? 202 : 200, entry.id),
