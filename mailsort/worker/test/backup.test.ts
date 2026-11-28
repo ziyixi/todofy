@@ -463,6 +463,25 @@ it('a manual job fails as a job does and leaves the schedule; backup_failed stay
   expect(ended).toHaveLength(1);
 });
 
+it('a manual job that runs too long ends its run job_timeout and leaves the schedule and the failed jobs', async () => {
+  const own = new MemoryBucket();
+  const kv = new MemoryKv();
+  const ended: ManualEnd[] = [];
+  const deps: BackupDeps = { store: populatedStore(10), kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) };
+  await finishJob(deps, Date.parse('2026-10-25T11:41:00Z'));
+  const slot = Date.parse('2026-10-26T05:00:00Z');
+  kv.put('backup', { ...kv.state, failed_jobs: 1, next_run: slot });
+  const start = Date.parse('2026-10-26T01:00:00Z');
+  queueManual(kv, 'op-2026-10-26-0000dddd');
+  await runBackup(deps, start); // the plan
+  expect(kv.state.job?.manual).toBe('op-2026-10-26-0000dddd');
+  expect(await runBackup(deps, start + BACKUP_MAX_JOB_MS + 1)).toEqual({ running: false, due: slot });
+  expect(ended).toEqual([{ runId: 'op-2026-10-26-0000dddd', succeeded: false, code: 'job_timeout', counters: {} }]);
+  expect(kv.state).toMatchObject({ status: 'failed', error_code: 'job_timeout', job: null, manual: null, next_run: slot, failed_jobs: 1 });
+  // The last backup is still the scheduled one.
+  expect(JSON.parse(new TextDecoder().decode(own.objects.get(LATEST)))).toEqual({ key: 'backups/2026-10-25T114100Z/' });
+});
+
 it('ends a manual run whose store emptied since it was queued: store_empty, nothing written, the schedule as it was', async () => {
   const own = new MemoryBucket();
   const kv = new MemoryKv();

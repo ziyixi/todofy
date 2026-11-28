@@ -30,6 +30,7 @@ import {
   InvalidInput,
   LedgerFull,
   MAX_REFUSED,
+  MAX_RUNS,
   OPERATION_TABLE,
   OPERATIONS,
   OpRunStore,
@@ -286,6 +287,22 @@ describe('the run ledger', () => {
     // A run that may start still does.
     host.facts = { ...host.facts, active: false };
     expect(runs.run(input('op-2026-11-28-fffffffe'), NOW + 2000).state).toBe('queued');
+  });
+
+  it('bounds started runs apart from refused ones: a full ledger answers unavailable for a run that may start only', () => {
+    const { runs, host, db } = ledger();
+    // Ended runs of earlier UTC days within the window, so the daily cap does not refuse the new one first.
+    db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(MAX_RUNS)})
+      INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters)
+      SELECT printf('op-2026-11-27-%08d', i), '{}', 'backup_now', '2026-11-27', ${String(NOW - DAY)}, 'succeeded', NULL, ${String(NOW - DAY)}, '{}' FROM n`);
+    const rows = () => (db.prepare('SELECT count(*) AS n FROM op_runs').get() as { n: number }).n;
+    expect(() => runs.run(input('op-2026-11-28-ffffffff'), NOW + 1000)).toThrow(LedgerFull);
+    expect(host.started).toEqual([]);
+    expect(rows()).toBe(MAX_RUNS);
+    // A refused run is still recorded.
+    host.facts = { ...host.facts, active: true };
+    expect(valid(runs.run(input('op-2026-11-28-fffffffe'), NOW + 2000))).toMatchObject({ state: 'refused', code: 'busy' });
+    expect(rows()).toBe(MAX_RUNS + 1);
   });
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {

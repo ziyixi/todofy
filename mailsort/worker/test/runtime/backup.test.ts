@@ -3,8 +3,9 @@
  * a populated MailsortState backs itself up from its alarm; a second, empty Miniflare restores that backup through the
  * owner API, and every table matches the first, row for row and value for value (its SQLite type included), with the
  * schema; the pipeline then resumes from the mailbox's current state without a Gmail write. Also: the refusals, a part
- * whose SHA-256 is wrong, the daily share of SQLite writes, the Ops view, and tools/backup-restore.ts downloading and
- * verifying the same backup with wrangler. All data is synthetic.
+ * whose SHA-256 is wrong (the failed restore refuses the owner's writes and Ops' runs), the daily share of SQLite writes,
+ * the Ops view, and tools/backup-restore.ts downloading and verifying the same backup with wrangler. All data is
+ * synthetic.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -320,6 +321,15 @@ describe('a broken part, a restart and the daily share of writes', () => {
     const failed = await target.api.getBackupRestore({ name: 'backupRestore' });
     expect(failed).toMatchObject({ state: State.FAILED, errorCode: 'part_checksum' });
     expect(reasonOf(await rejection(target.api.initializePriorities({ requestId: op() })))).toBe('RESTORE_ACTIVE');
+    // Ops' runOp and getOpRun answer unavailable as while it runs, and write nothing: the ledger may be partly loaded.
+    const ledger = async () => ((await target.sql<{ n: number }>(`SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'op_runs'`))[0]?.n === 1
+      ? await target.sql(`SELECT * FROM op_runs ORDER BY run_id`)
+      : null);
+    const held = await ledger();
+    const run = { run_id: 'op-2026-10-03-0000dead', op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
+    await expect(target.opsRunOp(run)).rejects.toThrow('unavailable');
+    await expect(target.opsGetOpRun(run.run_id)).rejects.toThrow('unavailable');
+    expect(await ledger()).toEqual(held);
     expect((await target.tick(AT + 10 * MINUTE)).next).toBeNull();
 
     await copyBucket(source, target);
