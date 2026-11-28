@@ -85,6 +85,20 @@ describe('the reconcile with an object scan', () => {
     expect(quota.facts()).toMatchObject({ used: 4039, reconciled: NOW });
   });
 
+  it('records a successful scan of a store without namespaces, so the totals count as reconciled', () => {
+    const { quota } = sqliteStore();
+    expect(quota.facts().reconciled).toBe(0);
+    quota.scanStarted('scan-empty');
+    expect(quota.reconcile(succeeded('scan-empty', []), NOW, transaction)).toBe(true);
+    expect(quota.facts()).toEqual({ limit: MAX_QUOTA_BYTES, used: 0, tierBytes: { a: 0, b: 0 }, namespaces: 0, state: 'ok', reconciled: NOW });
+    // A later scan's start keeps it until that scan reconciles; a namespace's own row never moves it back.
+    quota.scanStarted('scan-next');
+    quota.add('home', 10);
+    expect(quota.facts().reconciled).toBe(NOW);
+    expect(quota.reconcile(succeeded('scan-next', [['home', 10]]), NOW + 1000, transaction)).toBe(true);
+    expect(quota.facts().reconciled).toBe(NOW + 1000);
+  });
+
   it('keeps the totals of namespaces a scan may have left out once it met as many as it keeps', () => {
     const { quota } = sqliteStore();
     quota.add('zzz-unlisted', 500);
