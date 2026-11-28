@@ -94,6 +94,10 @@ deletes; Storage's row of the ops-v1 operation table and its implementation note
 needs the owner's approval. That commit holds the README's only description of the manifest cleanup, which the
 feature commit's README already refers to, so it cannot be reverted without the feature commit.
 
+`claude/ops-06p-private-pin` (on `claude/ops-16b-storage-cleanup`) only moves the `private` gitlink to the private
+submodule's ops agent inputs (draft; Home parses their compiled form in a later branch of this stack). Release: the
+private commit reaches the private `main` first, then this gitlink names that commit. Tests: `@private//:check`.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
