@@ -263,7 +263,8 @@ export async function canaryDelivery(env: Env, eventID: unknown): Promise<wire.C
 
 /** runOp(): read strictly here, before any binding is touched, and again by the coordinator, which keeps the run
  * ledger and starts the operation (ops-catalog.ts). No D1 statement here; the coordinator makes at most one read
- * (backup_now's last complete backup). */
+ * (backup_now's last complete backup, retry_failed_deliveries' target) and, for a retry_failed_deliveries pass, one
+ * write (ops-retry.ts). */
 export async function opsRunOp(env: Env, input: unknown): Promise<catalog.OpRun> {
   parseRunOpInput(input);
   let response: Response;

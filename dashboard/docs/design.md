@@ -382,7 +382,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 
 | Entry | Operations |
 | --- | --- |
-| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
+| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day) |
 | Todofy | `shed` (T1, expires, 36 h) |
 | Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
 | Tasks | `backup_now` (T1, idempotent, once a UTC day) |

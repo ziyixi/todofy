@@ -45,6 +45,7 @@ copied_source_files(
         "native/ops-catalog.ts",
         "native/ops-core.ts",
         "native/ops-guard.ts",
+        "native/ops-retry.ts",
         "native/parser.ts",
         "native/pipeline.ts",
         "native/security.ts",
@@ -415,6 +416,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "native_ops-retry",
+    srcs = [":native/ops-retry.ts"],
+    deps = [
+        ":module_group_13",
+        ":native_ops-catalog",
+        ":native_types",
+    ],
+)
+
+ts_source_library(
     name = "native_coordinator",
     srcs = [":native/coordinator.ts"],
     deps = [
@@ -425,6 +436,7 @@ ts_source_library(
         ":native_native-backup-runner",
         ":native_ops-catalog",
         ":native_ops-guard",
+        ":native_ops-retry",
         ":native_types",
     ],
 )
@@ -485,6 +497,7 @@ js_library(
         ":native_ops-catalog",
         ":native_ops-core",
         ":native_ops-guard",
+        ":native_ops-retry",
         ":native_security",
         ":native_types",
         ":native_warmup",

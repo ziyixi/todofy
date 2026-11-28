@@ -8,7 +8,7 @@
  * kept (a started run 30 days, a refused one a day): the same input answers the same run (a refused one too), another
  * input is refused with `run_id_reused`.
  *
- * Mail Hero offers one operation, `backup_now` (no target, no until): one native snapshot now, the daily backup's run
+ * Mail Hero offers two operations. `backup_now` (no target, no until): one native snapshot now, the daily backup's run
  * (native-backup-runner.ts) marked manual. Like the daily one it holds Mail Hero's write lease for up to 30 minutes:
  * parsing, delivery, cleanup and owner writes wait while it copies, and new mail is still received and goes into the
  * next snapshot. A manual snapshot never takes a place of the scheduled ones in the rotation: only the newest manual
@@ -24,7 +24,23 @@
  * - `busy` while another backup runs or waits for its lease;
  * - `recent_backup` when a complete backup finished less than RECENT_BACKUP_MS ago.
  * An accepted run reads `queued` until its snapshot holds the lease, `running` until it ends, then `succeeded` (counters
- * `files` and `bytes` of the verified snapshot) or `failed` (the runner's error code). */
+ * `files` and `bytes` of the verified snapshot) or `failed` (the runner's error code).
+ *
+ * `retry_failed_deliveries` (no target, no until) is the owner's retry of a failed delivery (api-deliveries.ts
+ * RETRY_ONCE_SET), applied to at most MAX_RETRIES_PER_RUN of them in one D1 statement (ops-retry.ts): each keeps its
+ * event ID, frozen payload and target revision and gets one more attempt, never a new event. Only real mail's
+ * deliveries to the default target's current revision qualify, the last event of a message with nothing delivered or
+ * in flight, created within the manual retry window and failed with a code a retry may fix (ops-retry.ts
+ * RETRYABLE_ERRORS): structural, authentication and policy failures stay failed for the owner. Nothing pauses. It
+ * runs inside runOp: the answer is `succeeded` (counter `retried`) or `failed` (`retry_unavailable`), and while it
+ * writes, a snapshot's cut waits for it (`writing`). It is refused (never started) with
+ * - `invalid_argument` when the input names a target or an until;
+ * - `maintenance` in maintenance mode; `send_paused` while the deployment variable FORCE_SEND_PAUSED holds sending;
+ * - `daily_cap` when its OPERATION_TABLE count of runs already started this UTC day, a failed one included;
+ * - `backup_active` while a snapshot holds Mail Hero's write lease; `busy` while another of its runs writes;
+ * - after its one D1 read (retryTarget): `send_paused` (the owner's pause), `forwarding_off` (archive mode or no
+ *   default target), `endpoint_paused` (the target paused or archived), `endpoint_blocked` (its current revision is
+ *   blocked and no automatic recheck is due), `nothing_to_retry` (no delivery qualifies). */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -43,21 +59,26 @@ export interface OperationFacts {
   readonly perUtcDay: number | null;
   readonly via: readonly catalog.RunOpInput['via'][] | null;
 }
-/** The operations Mail Hero runs; any other op is refused with `unknown_op`. */
+/** The operations Mail Hero runs; any other op is refused with `unknown_op`. retry_failed_deliveries starts at most
+ * four times a UTC day: with MAX_RETRIES_PER_RUN, at most 80 events a day get one more attempt, about one day of mail. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  retry_failed_deliveries: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 4, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
 export const RUN_RETENTION_MS = 30 * DAY;
 /** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
 export const REFUSED_RETENTION_MS = DAY;
-/** Safety bounds on the ledger within those windows, far above Home's use (backup_now starts at most once a day): one
- * for started runs and one for refused runs, so a burst of refusals never blocks a run that may start. */
+/** Safety bounds on the ledger within those windows, far above Home's use (the operations start at most five times a
+ * day): one for started runs and one for refused runs, so a burst of refusals never blocks a run that may start. */
 export const MAX_RUNS = 1000;
 export const MAX_REFUSED = 1000;
 /** backup_now is refused with `recent_backup` when a complete backup finished less than this long ago. */
 export const RECENT_BACKUP_MS = 20 * 3_600_000;
+/** retry_failed_deliveries sets at most this many failed deliveries pending in one run (ops-retry.ts): at the default
+ * target's default rate of two a minute they are sent within about ten minutes, beside new mail. */
+export const MAX_RETRIES_PER_RUN = 20;
 
 /** Whether `value` is an ops.catalog.v1 `Code`: an error code of the runner may be reported as it is. */
 export function isCatalogCode(value: unknown): value is string {
@@ -110,6 +131,47 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
   return null;
 }
 
+/** What retry_failed_deliveries reads in the coordinator, without D1: maintenance mode, the deployment's hold on sending
+ * (FORCE_SEND_PAUSED), and a snapshot holding the write lease. */
+export interface RetryFacts { maintenance: boolean; forceSendPaused: boolean; backupActive: boolean }
+/** What it reads in D1 before it starts (ops-retry.ts retryTarget, one statement): the owner's pause, the default target
+ * and its holds, and whether any failed delivery qualifies. */
+export interface RetryTarget { sendPaused: boolean; forwarding: boolean; endpointPaused: boolean; endpointBlocked: boolean; eligible: boolean }
+/** What retry_failed_deliveries reads and writes (coordinator.ts wires it to ops-retry.ts and the job table). */
+export interface RetryHost {
+  facts(): RetryFacts;
+  /** One D1 read at the time `now`. */
+  target(now: number): Promise<RetryTarget>;
+  /** Sets up to MAX_RETRIES_PER_RUN qualifying deliveries pending in one D1 statement; answers their event IDs. */
+  retry(now: number): Promise<string[]>;
+  /** Schedules each event's delivery job (coordinator SQLite); called inside the ledger's transaction. */
+  enqueue(eventIDs: readonly string[]): void;
+}
+
+/** Pure: why retry_failed_deliveries may not start now (a refusal code), or null. `startedToday` counts this UTC day's
+ * runs that were not refused, `busy` is another run of it writing now; `target` is null when D1 was not read yet. */
+export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: RetryFacts, startedToday: number, busy: boolean,
+  target: RetryTarget | null): string | null {
+  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
+  if (facts.maintenance) return 'maintenance';
+  if (facts.forceSendPaused) return 'send_paused';
+  if (startedToday >= OPERATION_TABLE.retry_failed_deliveries.perUtcDay) return 'daily_cap';
+  if (facts.backupActive) return 'backup_active';
+  if (busy) return 'busy';
+  if (!target) return null;
+  if (target.sendPaused) return 'send_paused';
+  if (!target.forwarding) return 'forwarding_off';
+  if (target.endpointPaused) return 'endpoint_paused';
+  if (target.endpointBlocked) return 'endpoint_blocked';
+  if (!target.eligible) return 'nothing_to_retry';
+  return null;
+}
+
+/** The hosts of the operations, by operation. */
+export interface OpHosts { backupNow: BackupNowHost; retryFailed: RetryHost }
+/** What runOp read before its transaction: backup_now's last complete backup, or retry_failed_deliveries' target. */
+interface Reads { lastComplete?: number | null; target?: RetryTarget }
+
 interface Storage { readonly sql: DurableObjectStorage['sql']; transactionSync<T>(closure: () => T): T }
 type Row = {
   run_id: string; input: string; op: string; started_at: number;
@@ -128,17 +190,21 @@ function answer(fields: { runId: string; op: string; state: string; code?: strin
 }
 
 /** The run ledger in the coordinator's SQLite. A run's row is written when it is accepted or refused and once more when
- * it ends; while it runs, its state is the runner's (`BackupNowHost.progress`). */
+ * it ends; while it runs, its state is its host's (`BackupNowHost.progress`, or this object's own pass). */
 export class OpRunStore {
   private readonly storage: Storage;
-  private readonly backupNow: BackupNowHost;
-  constructor(storage: Storage, backupNow: BackupNowHost) {
-    this.storage = storage; this.backupNow = backupNow;
+  private readonly hosts: OpHosts;
+  /** The retry_failed_deliveries run whose pass is writing D1 now (in memory: a restarted object has none). */
+  private retrying: string | null = null;
+  constructor(storage: Storage, hosts: OpHosts) {
+    this.storage = storage; this.hosts = hosts;
     storage.sql.exec(`CREATE TABLE IF NOT EXISTS ops_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
       started_at INTEGER NOT NULL,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_day ON ops_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_started ON ops_runs(started_at)');
   }
+  /** Whether a retry_failed_deliveries pass is writing D1: a snapshot waits for it before its cut (coordinator.ts). */
+  writing(): boolean { return this.retrying !== null; }
   private row(runId: string): Row | null {
     return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM ops_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
   }
@@ -149,34 +215,70 @@ export class OpRunStore {
     if (row.input === key) return this.view(row, now);
     return answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
   }
-  private refusal(request: RunOpInput, lastComplete: number | null, now: number): string | null {
+  /** Why the run may not start; the rules that need `reads` are checked only once they are there. */
+  private refusal(request: RunOpInput, reads: Reads, now: number): string | null {
     if (!OPERATIONS.includes(request.op)) return 'unknown_op';
     const started = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE op=? AND day=? AND ${STARTED}`,
       request.op, day(now)).one().n;
-    return backupNowRefusal(request, this.backupNow.facts(), started, lastComplete, now);
+    if (request.op === 'retry_failed_deliveries') {
+      return retryRefusal(request, this.hosts.retryFailed.facts(), started, this.retrying !== null, reads.target ?? null);
+    }
+    return backupNowRefusal(request, this.hosts.backupNow.facts(), started, reads.lastComplete ?? null, now);
   }
-  /** runOp: the recorded run of this run_id, or a new run that is refused or started. Throws invalid_input, or
-   * unavailable when the ledger holds as many runs of the new one's kind (started or refused) as it may. */
+  /** runOp: the recorded run of this run_id, or a new run that is refused or started (a retry_failed_deliveries run
+   * also ended). Throws invalid_input, or unavailable when the ledger holds as many runs of the new one's kind (started
+   * or refused) as it may or the one D1 read failed. */
   async run(input: unknown, now: number): Promise<catalog.OpRun> {
     const request = parseRunOpInput(input), key = inputKey(request);
     const known = this.known(request, key, now);
     if (known) return known;
     // The one read that may leave the object, made only for a run that every other rule lets start.
-    const lastComplete = this.refusal(request, null, now) === null ? await this.backupNow.lastComplete() : null;
-    return this.storage.transactionSync(() => {
+    const reads: Reads = {};
+    if (this.refusal(request, reads, now) === null) {
+      if (request.op === 'retry_failed_deliveries') reads.target = await this.hosts.retryFailed.target(now);
+      else reads.lastComplete = await this.hosts.backupNow.lastComplete();
+    }
+    const answered = this.storage.transactionSync(() => {
       // Another call may have recorded this run_id while the read yielded.
       const again = this.known(request, key, now);
       if (again) return again;
-      const code = this.refusal(request, lastComplete, now);
+      const code = this.refusal(request, reads, now);
       this.storage.sql.exec("DELETE FROM ops_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
       this.storage.sql.exec('DELETE FROM ops_runs WHERE finished_at IS NOT NULL AND started_at<?', now - RUN_RETENTION_MS);
       const held = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE ${code ? "outcome='refused'" : STARTED}`).one().n;
       if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       this.storage.sql.exec('INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
         request.runId, key, request.op, day(now), now, code ? 'refused' : null, code, code ? now : null);
-      if (!code) this.backupNow.start(request.runId);
+      // null: a retry pass starts once the row is committed.
+      if (!code && request.op === 'retry_failed_deliveries') return null;
+      if (!code) this.hosts.backupNow.start(request.runId);
       return this.view(this.row(request.runId)!, now);
     });
+    if (answered) return answered;
+    // Nothing awaits between the commit and here: no other call, nor a snapshot's cut, comes in before the flag is set.
+    this.retrying = request.runId;
+    return this.retryPass(request.runId, now);
+  }
+  /** retry_failed_deliveries' one D1 statement, then its jobs and its end in one transaction. A failed statement may
+   * still have committed: an event it set pending without a job is due, and the next repair pass schedules it. */
+  private async retryPass(runId: string, now: number): Promise<catalog.OpRun> {
+    try {
+      let retried: string[];
+      try { retried = await this.hosts.retryFailed.retry(now); }
+      catch {
+        this.finish(runId, 'failed', 'retry_unavailable', null, now);
+        return this.view(this.row(runId)!, now);
+      }
+      this.storage.transactionSync(() => {
+        this.hosts.retryFailed.enqueue(retried);
+        this.finish(runId, 'succeeded', null, { retried: retried.length }, now);
+      });
+      return this.view(this.row(runId)!, now);
+    } finally { this.retrying = null; }
+  }
+  private finish(runId: string, outcome: 'succeeded' | 'failed', code: string | null, counters: Record<string, number> | null, now: number): void {
+    this.storage.sql.exec('UPDATE ops_runs SET outcome=?,code=?,finished_at=?,counters=? WHERE run_id=? AND outcome IS NULL',
+      outcome, code, now, counters ? JSON.stringify(counters) : null, runId);
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
   read(runId: string, now: number): catalog.OpRun | null {
@@ -185,20 +287,21 @@ export class OpRunStore {
   }
   /** The runner's report of a backup_now snapshot's end; only the first report of a run is recorded. */
   finishBackupNow(runId: string, end: BackupNowEnd, now: number): void {
-    const counters = end.succeeded && end.files !== null && end.bytes !== null ? JSON.stringify({ files: end.files, bytes: end.bytes }) : null;
+    const counters = end.succeeded && end.files !== null && end.bytes !== null ? { files: end.files, bytes: end.bytes } : null;
     const code = end.succeeded ? null : isCatalogCode(end.error) ? end.error : 'backup_failed';
-    this.storage.sql.exec('UPDATE ops_runs SET outcome=?,code=?,finished_at=?,counters=? WHERE run_id=? AND outcome IS NULL',
-      end.succeeded ? 'succeeded' : 'failed', code, now, counters, runId);
+    this.finish(runId, end.succeeded ? 'succeeded' : 'failed', code, counters, now);
   }
   private view(row: Row, now: number): catalog.OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome !== null) {
       return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, counters: row.counters ? JSON.parse(row.counters) : {} });
     }
-    const progress = row.op === 'backup_now' ? this.backupNow.progress(row.run_id) : null;
+    const progress = row.op === 'backup_now' ? this.hosts.backupNow.progress(row.run_id)
+      : this.retrying === row.run_id ? 'running' : null;
     if (progress) return answer({ ...base, state: progress });
-    // Unexpected: the runner moved on without reporting this run's end (its report is saved with its final phase).
-    // Recorded as failed, so the run never reads as running forever.
+    // Unexpected: the runner moved on without reporting this run's end (its report is saved with its final phase), or
+    // the object restarted during a retry pass (whose statement may or may not have committed). Recorded as failed, so
+    // the run never reads as running forever.
     this.storage.sql.exec("UPDATE ops_runs SET outcome='failed',code='run_lost',finished_at=? WHERE run_id=? AND outcome IS NULL", now, row.run_id);
     return answer({ ...base, state: 'failed', code: 'run_lost', finishedAt: now });
   }
