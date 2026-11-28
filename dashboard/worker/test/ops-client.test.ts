@@ -112,6 +112,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'tasks', method: 'runOp', call: (env) => runOp(env, 'tasks', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
   { app: 'tasks', method: 'getOpRun', call: (env) => getOpRun(env, 'tasks', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'model-router', method: 'status', call: (env) => opsStatus(env, 'model-router'), valid: { ...tasksOk, app: 'model-router', ui_url: 'https://models.example.com/' } },
+  { app: 'model-router', method: 'runOp', call: (env) => runOp(env, 'model-router', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'model-router', method: 'getOpRun', call: (env) => getOpRun(env, 'model-router', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
   { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },
   { app: 'mail-hero', method: 'status', call: (env) => opsStatus(env, 'mail-hero'), valid: mailHeroOk },
@@ -166,6 +168,7 @@ describe('only the methods of the services each app implements', () => {
     expect([...CALLED_METHODS.todofy].sort()).toEqual(declaredMethods('todofy'));
     expect([...CALLED_METHODS.watch].sort()).toEqual(declaredMethods('watch'));
     expect([...CALLED_METHODS.tasks].sort()).toEqual(declaredMethods('tasks'));
+    expect([...CALLED_METHODS['model-router']].sort()).toEqual(declaredMethods('model-router'));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {

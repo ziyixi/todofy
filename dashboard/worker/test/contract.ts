@@ -56,7 +56,7 @@ const SERVICES = {
   recall: [ops.OpsService],
   tasks: [ops.OpsService, catalog.OpCatalogService],
   'personal-mcp': [ops.OpsService],
-  'model-router': [ops.OpsService],
+  'model-router': [ops.OpsService, catalog.OpCatalogService],
   links: [ops.OpsService],
 } as const;
 

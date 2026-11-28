@@ -183,7 +183,7 @@ export const CALLED_METHODS = {
   recall: ['status', 'setGuard'],
   tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'personal-mcp': ['status', 'setGuard'],
-  'model-router': ['status', 'setGuard'],
+  'model-router': ['status', 'setGuard', 'runOp', 'getOpRun'],
   links: ['status', 'setGuard'],
 } as const;
 

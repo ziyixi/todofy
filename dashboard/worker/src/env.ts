@@ -17,6 +17,8 @@ export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Ops
 export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Watch's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Model Router's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -43,8 +45,8 @@ export interface Env extends OpsPolicySecrets {
   readonly TASKS: Service<TasksOpsEntrypoint>;
   /** Personal MCP connection and delivery observations; no owner or business-content API. */
   readonly PERSONAL_MCP: Service<WatchOpsEntrypoint>;
-  /** Unified inference health; no prompts, results or guard capability. */
-  readonly MODEL_ROUTER?: Service<WatchOpsEntrypoint>;
+  /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
+  readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
   /** The links app's Ops entrypoint: its database and its daily backup; no link content and no guard. */
   readonly LINKS: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
