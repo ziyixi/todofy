@@ -4,8 +4,9 @@
  *
  * Inputs are read strictly with the contract's rules (`fromWireArguments`) and every answer is written by the wire codec
  * (`toWire`): codes, timestamps, counts and the run's own identifiers only. The run ledger is MailCoordinator SQLite
- * (`ops_runs`), beside the backup request ledger: not D1, never in a backup. A run is idempotent per run_id: the same
- * input answers the same run (a refused one too), another input is refused with `run_id_reused`.
+ * (`ops_runs`), beside the backup request ledger: not D1, never in a backup. A run is idempotent per run_id while it is
+ * kept (a started run 30 days, a refused one a day): the same input answers the same run (a refused one too), another
+ * input is refused with `run_id_reused`.
  *
  * Mail Hero offers one operation, `backup_now` (no target, no until): one native snapshot now, the daily backup's run
  * (native-backup-runner.ts) marked manual. Like the daily one it holds Mail Hero's write lease for up to 30 minutes:
@@ -33,10 +34,14 @@ import { opsError } from './ops-guard.ts';
 const DAY = 86_400_000;
 /** The operations Mail Hero runs; any other op is refused with `unknown_op`. */
 export const OPERATIONS: readonly string[] = ['backup_now'];
-/** A finished run is kept this long; within it a repeated run_id answers the recorded run. */
+/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
 export const RUN_RETENTION_MS = 30 * DAY;
-/** A safety bound on the ledger within that window, far above Home's use (backup_now starts at most once a day). */
+/** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
+export const REFUSED_RETENTION_MS = DAY;
+/** Safety bounds on the ledger within those windows, far above Home's use (backup_now starts at most once a day): one
+ * for started runs and one for refused runs, so a burst of refusals never blocks a run that may start. */
 export const MAX_RUNS = 1000;
+export const MAX_REFUSED = 1000;
 /** backup_now is refused with `recent_backup` when a complete backup finished less than this long ago. */
 export const RECENT_BACKUP_MS = 20 * 3_600_000;
 
@@ -97,6 +102,7 @@ type Row = {
   outcome: string | null; code: string | null; finished_at: number | null; counters: string | null;
 };
 const COLUMNS = 'run_id,input,op,started_at,outcome,code,finished_at,counters';
+const STARTED = "(outcome IS NULL OR outcome<>'refused')";
 const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 const iso = (time: number) => new Date(time).toISOString();
 /** The input's identity: its wire JSON as the codec writes it. */
@@ -131,12 +137,12 @@ export class OpRunStore {
   }
   private refusal(request: RunOpInput, lastComplete: number | null, now: number): string | null {
     if (!OPERATIONS.includes(request.op)) return 'unknown_op';
-    const started = this.storage.sql.exec<{ n: number }>(
-      "SELECT count(*) n FROM ops_runs WHERE op=? AND day=? AND (outcome IS NULL OR outcome<>'refused')", request.op, day(now)).one().n;
+    const started = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE op=? AND day=? AND ${STARTED}`,
+      request.op, day(now)).one().n;
     return backupNowRefusal(request, this.backupNow.facts(), started, lastComplete, now);
   }
   /** runOp: the recorded run of this run_id, or a new run that is refused or started. Throws invalid_input, or
-   * unavailable when the ledger is full. */
+   * unavailable when the ledger holds as many runs of the new one's kind (started or refused) as it may. */
   async run(input: unknown, now: number): Promise<catalog.OpRun> {
     const request = parseRunOpInput(input), key = inputKey(request);
     const known = this.known(request, key, now);
@@ -148,8 +154,10 @@ export class OpRunStore {
       const again = this.known(request, key, now);
       if (again) return again;
       const code = this.refusal(request, lastComplete, now);
+      this.storage.sql.exec("DELETE FROM ops_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
       this.storage.sql.exec('DELETE FROM ops_runs WHERE finished_at IS NOT NULL AND started_at<?', now - RUN_RETENTION_MS);
-      if (this.storage.sql.exec<{ n: number }>('SELECT count(*) n FROM ops_runs').one().n >= MAX_RUNS) opsError('unavailable');
+      const held = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE ${code ? "outcome='refused'" : STARTED}`).one().n;
+      if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       this.storage.sql.exec('INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
         request.runId, key, request.op, day(now), now, code ? 'refused' : null, code, code ? now : null);
       if (!code) this.backupNow.start(request.runId);

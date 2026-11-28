@@ -59,9 +59,10 @@ Golden fixtures, real-binding tests and CPU/read-bound checks live in Mail Hero'
 ### 2.7 Operation runs
 
 `runOp` reads its input strictly in the Worker, then the coordinator records the run in `ops_runs` (its own SQLite)
-and answers it; `getOpRun` reads that ledger only. A finished run is kept 30 days (pruned on the next new run) and a
-repeated `run_id` within them answers the recorded run; at most 1,000 runs fit that window, beyond which `runOp`
-rejects with `unavailable`.
+and answers it; `getOpRun` reads that ledger only. A started run is kept 30 days after it started and a refused one a
+day (both pruned on the next new run); a repeated `run_id` within that time answers the recorded run. At most 1,000
+started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
+kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still

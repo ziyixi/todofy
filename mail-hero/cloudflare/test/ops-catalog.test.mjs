@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb'
 import { fromWire } from '@ziyixi/proto/wire-json'
-import { backupNowRefusal, MAX_RUNS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS, RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
+import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS, REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
 import { OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/native/ops-core.ts'
 import { MailCoordinator } from '../src/native/coordinator.ts'
 
@@ -159,17 +160,47 @@ test('daily_cap: one started run per UTC day, a failed one included', async () =
   assert.deepEqual(l.calls.started, [input().run_id, 'op-2026-11-29-00000005'])
 })
 
-test('ledger: finished runs older than 30 days are pruned on the next run; a full window refuses with unavailable', async () => {
+/** Rows written straight into the ledger: started runs (backup_now, another UTC day) and refused ones. */
+function seedRuns(l, kind, count, at, prefix) {
+  const insert = l.db.prepare('INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)')
+  for (let i = 0; i < count; i++) {
+    const id = `${prefix}-${String(i).padStart(8, '0')}`
+    if (kind === 'started') insert.run(id, '{}', 'backup_now', '2026-10-01', at, 'succeeded', null, at)
+    else insert.run(id, '{}', 'reboot', '2026-10-01', at, 'refused', 'unknown_op', at)
+  }
+}
+const count = l => l.db.prepare('SELECT count(*) n FROM ops_runs').get().n
+
+test('ledger: started runs are pruned 30 days after they started; a full window rejects a start with unavailable', async () => {
   const l = ledger()
-  const insert = l.db.prepare("INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,'{}','reboot',?,?,'refused','unknown_op',?)")
-  for (let i = 0; i < MAX_RUNS; i++) insert.run(`op-old-${String(i).padStart(8, '0')}`, '2026-10-01', NOW - RUN_RETENTION_MS - 1, NOW - RUN_RETENTION_MS - 1)
-  assert.equal((await l.store.run(input({ op: 'reboot' }), NOW)).code, 'unknown_op')
-  assert.equal(l.db.prepare('SELECT count(*) n FROM ops_runs').get().n, 1, 'only the new run is left')
-  for (let i = 1; i < MAX_RUNS; i++) insert.run(`op-new-${String(i).padStart(8, '0')}`, '2026-11-28', NOW - DAY, NOW - DAY)
-  await rejects(l.store.run(input({ run_id: 'op-2026-11-28-00000006' }), NOW), 'unavailable')
-  assert.equal(l.store.read('op-2026-11-28-00000006', NOW), null, 'nothing recorded')
-  assert.deepEqual(l.calls.started, [])
-  assert.equal((await l.store.run(input({ run_id: 'op-2026-11-28-00000006' }), NOW + RUN_RETENTION_MS)).state, 'queued', 'after the window, again')
+  seedRuns(l, 'started', MAX_RUNS, NOW - RUN_RETENTION_MS - 1, 'op-old')
+  assert.equal((await l.store.run(input(), NOW)).state, 'queued')
+  assert.equal(count(l), 1, 'only the new run is left')
+  const full = ledger()
+  seedRuns(full, 'started', MAX_RUNS, NOW - DAY, 'op-new')
+  await rejects(full.store.run(input({ run_id: 'op-2026-11-28-00000006' }), NOW), 'unavailable')
+  assert.equal(full.store.read('op-2026-11-28-00000006', NOW), null, 'nothing recorded')
+  assert.deepEqual(full.calls.started, [])
+  assert.equal((await full.store.run(input({ run_id: 'op-2026-11-28-00000007', op: 'reboot' }), NOW)).code, 'unknown_op', 'a refusal is still recorded')
+  assert.equal((await full.store.run(input({ run_id: 'op-2026-11-28-00000006' }), NOW + RUN_RETENTION_MS)).state, 'queued', 'after the window, again')
+})
+
+test('ledger: refused runs are pruned after a day and bounded apart, so a burst of refusals never blocks a start', async () => {
+  const l = ledger()
+  seedRuns(l, 'refused', MAX_REFUSED, NOW - REFUSED_RETENTION_MS - 1, 'op-old')
+  const refused = valid(await l.store.run(input({ op: 'reboot' }), NOW))
+  assert.equal(refused.code, 'unknown_op')
+  assert.equal(count(l), 1, 'only the new refusal is left')
+  assert.deepEqual(await l.store.run(input({ op: 'reboot' }), NOW + HOUR), refused, 'within the day the same input answers the same refusal')
+  seedRuns(l, 'refused', MAX_REFUSED - 1, NOW, 'op-burst')
+  await rejects(l.store.run(input({ run_id: 'op-2026-11-28-00000008', op: 'reboot' }), NOW + HOUR), 'unavailable')
+  assert.equal(l.store.read('op-2026-11-28-00000008', NOW + HOUR), null, 'nothing recorded')
+  assert.equal((await l.store.run(input({ run_id: 'op-2026-11-28-00000009' }), NOW + HOUR)).state, 'queued', 'a run that may start still starts')
+  assert.deepEqual(l.calls.started, ['op-2026-11-28-00000009'])
+  assert.equal((await l.store.run(input({ run_id: 'op-2026-11-29-00000010', op: 'reboot' }), NOW + REFUSED_RETENTION_MS + HOUR)).code, 'unknown_op',
+    'the next day refusals are recorded again')
+  assert.equal(l.store.read(refused.run_id, NOW + REFUSED_RETENTION_MS + HOUR), null, 'a refusal is forgotten after a day')
+  assert.equal(REFUSED_RETENTION_MS, DAY)
 })
 
 test('runOp and getOpRun read their input before any binding is touched; only catalog codes cross the entrypoint', async () => {
