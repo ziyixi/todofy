@@ -4,9 +4,12 @@
 // daily limit, a backlog the archive is writing); a run that begins with the next pass and succeeds once it wrote
 // everything; one that skips recall's own backoff; one that fails with the pass's code while the archive goes on by
 // itself; one that waits for Dropbox's Retry-After; a run over several passes; and the rows its calls read and write.
-// Every day here is a UTC day of the object's own clock.
+// runOp does not wait for a running pass: the outbound hook holds the fake Dropbox's upload while a test calls it, so a
+// run accepted while a pass after a failure is in flight begins a second after that pass (not at its next alarm), and
+// one asked for while a healthy pass writes is refused `busy`. Every day here is a UTC day of the object's own clock.
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WAKE_MS } from '../../src/limits.ts';
 import { batch, uuid, visit } from './data.ts';
 import { FakeDropbox } from './fake-dropbox.ts';
 import { DAY, HOUR, MINUTE, op, SECOND, sha256, startHarness, type Harness } from './harness.ts';
@@ -29,8 +32,15 @@ describe('archive_sync_now through the Ops entrypoint', () => {
   const dropbox = new FakeDropbox();
   let h: Harness;
   const t = at('2026-10-12T08:00:00Z');
+  /** Runs before each outbound request reaches the fake Dropbox: holdUpload sets it. */
+  let gate: ((request: Request) => Promise<void>) | null = null;
   beforeAll(async () => {
-    h = await startHarness({ outbound: (request) => dropbox.handle(request) });
+    h = await startHarness({
+      outbound: async (request) => {
+        await gate?.(request);
+        return dropbox.handle(request);
+      },
+    });
     await h.clock(t);
   });
   afterAll(async () => {
@@ -42,6 +52,35 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     await h.clock(now);
     const id = uuid(Math.floor(now / 1000) % 100_000);
     expect((await h.upload(batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], { sentMs: now }))).status).toBe(200);
+  }
+
+  /**
+   * Holds the next /2/files/upload until `release()`. `entered(pass)` resolves once the pass waits on it, and fails the
+   * test when the pass ends without one.
+   */
+  function holdUpload(): { entered: (pass: Promise<unknown>) => Promise<void>; release: () => void } {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let enter = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    gate = async (request) => {
+      if (new URL(request.url).pathname !== '/2/files/upload') return;
+      gate = null;
+      enter();
+      await held;
+    };
+    const entered = (pass: Promise<unknown>) =>
+      Promise.race([
+        waiting,
+        pass.then(() => {
+          throw new Error('the pass ended without an upload');
+        }),
+      ]);
+    return { entered, release };
   }
 
   it('reports op_catalog, reads its input strictly and refuses while Dropbox is not connected', async () => {
@@ -165,5 +204,40 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     expect(passes).toBeGreaterThan(1);
     expect(await h.opsGetOpRun(runId(10))).toMatchObject({ state: 'succeeded', counters: { passes } });
     expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+  });
+
+  it('begins a run accepted while a pass after a failure waits on Dropbox a second after that pass', async () => {
+    const day = t + 5 * DAY;
+    await change(day);
+    dropbox.failNext('/2/files/upload', () => new Response('', { status: 503 }));
+    expect(await h.step(day + MINUTE)).toMatchObject({ archive: 'retry', next: day + 2 * MINUTE });
+    // The retry pass waits on its first upload. Its failure is still recorded, so no backlog refuses the run.
+    const retry = day + 2 * MINUTE;
+    const { entered, release } = holdUpload();
+    const pass = h.step(retry);
+    await entered(pass);
+    expect(await h.opsRunOp(input(runId(11)))).toMatchObject({ state: 'queued', started_at: new Date(retry).toISOString() });
+    release();
+    // That pass wrote every change, but the run waits for a pass of its own: the next alarm comes WAKE_MS later.
+    expect(await pass).toMatchObject({ archive: 'done', next: retry + WAKE_MS });
+    expect(await h.opsGetOpRun(runId(11)), 'a pass that began before it settles nothing').toMatchObject({ state: 'queued' });
+    expect(await h.step(retry + WAKE_MS)).toMatchObject({ archive: 'done' });
+    expect(await h.opsGetOpRun(runId(11))).toMatchObject({ state: 'succeeded', finished_at: new Date(retry + WAKE_MS).toISOString(), counters: { passes: 1 } });
+  });
+
+  it('refuses busy while a healthy pass writes, and brings no alarm forward', async () => {
+    const day = t + 6 * DAY;
+    await change(day);
+    const { entered, release } = holdUpload();
+    const pass = h.step(day + MINUTE);
+    await entered(pass);
+    // The pass committed its scan before the upload: the archive is writing what waits.
+    expect(await h.opsRunOp(input(runId(12)))).toMatchObject({ state: 'refused', code: 'busy' });
+    release();
+    const result = await pass;
+    expect(result.archive).toBe('done');
+    expect(result.next).toBeGreaterThan(day + MINUTE + WAKE_MS);
+    expect(await h.opsRunOp(input(runId(12))), 'the same run').toMatchObject({ state: 'refused', code: 'busy' });
+    expect(await h.opsRunOp(input(runId(13)))).toMatchObject({ state: 'refused', code: 'up_to_date' });
   });
 });
