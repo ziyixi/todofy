@@ -6,8 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { SPEAK_REASONS } from '../src/items/brief.ts';
+import { NO_EVIDENCE, type Item } from '../src/items/schema.ts';
 import {
-  briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, joinOpsPolicy, loadOpsPolicy, OPS_POLICY_CHUNK_BYTES,
+  applicableRule, briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, joinOpsPolicy, loadOpsPolicy, OPS_POLICY_CHUNK_BYTES,
   OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, OPS_POLICY_MAX_BYTES, OPS_POLICY_UNUSED, parseOpsPolicy, POLICY_INVALID, POLICY_INVALID_CODE, POLICY_MISSING,
   policyConditions, rulesFor, securityOf, splitOpsPolicy, type AgentMode, type CommandSwitch, type OpsPolicy, type PolicyState,
 } from '../src/ops-policy.ts';
@@ -16,6 +17,12 @@ import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { at, compile, content, edited, listAt, POLICY_RAW, type Json, type JsonObject } from './ops-policy-fixture.ts';
 
 const DAY = 86_400_000;
+const NONE: ReadonlySet<string> = new Set();
+
+/** An inbox item of `app` and `code` with `metrics` as its evidence, as the inbox's policy reads it. */
+function target(app: string, code: string, metrics: Record<string, number>): Pick<Item, 'app' | 'code' | 'evidence'> {
+  return { app, code, evidence: { ...NO_EVIDENCE, metrics } };
+}
 
 async function parsed(raw = POLICY_RAW, registry: RegistryDef = REGISTRY): Promise<OpsPolicy> {
   return parseOpsPolicy(raw, registry);
@@ -282,11 +289,58 @@ describe('what Home takes from it', () => {
     const bounds = inboxPolicy(approved);
     expect(bounds).toMatchObject({ status: 'approved', closed_item_ms: 190 * DAY, audit_ms: 210 * DAY, attempt_window_ms: 9 * DAY, shelve_max_ms: 6 * DAY });
     expect(inboxPolicy(draft)?.status).toBe('draft');
-    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'mail-hero', code: 'synthetic_capacity' })).toBe(11 * DAY);
-    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'mail-hero', code: 'synthetic_backup_late' })).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'watch', code: 'synthetic_capacity' })).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-43', { app: 'mail-hero', code: 'synthetic_capacity' })).toBeNull();
-    expect(bounds?.harmlessMs(undefined, { app: 'mail-hero', code: 'synthetic_capacity' })).toBeNull();
+    // The synthetic capacity rule is harmless only while percent < 72.5 and ratio > 5e-05; else R-mail-hero-43 applies.
+    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
+    expect(bounds?.harmlessMs('R-mail-hero-42', within, NONE)).toBe(11 * DAY);
+    expect(bounds?.harmlessMs('R-mail-hero-42', { ...within, code: 'synthetic_backup_late' }, NONE)).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-42', { ...within, app: 'watch' }, NONE)).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-43', within, NONE)).toBeNull();
+    expect(bounds?.harmlessMs(undefined, within, NONE)).toBeNull();
+  });
+
+  it('applies the first rule whose conditions hold, so a harmless verdict needs its bound to hold on the item', async () => {
+    const policy = await parsed();
+    const bounds = inboxPolicy({ status: 'draft', policy });
+    const capacity = (metrics: Record<string, number>) => target('mail-hero', 'synthetic_capacity', metrics);
+    expect(applicableRule(policy, capacity({ percent: 50, ratio: 0.001 }), NONE)?.id).toBe('R-mail-hero-42');
+    // The bound fails (either side, or at the bound itself), or a metric it reads is missing: the owner's rule applies.
+    for (const metrics of [{ percent: 95, ratio: 0.001 }, { percent: 50, ratio: 0.00001 }, { percent: 72.5, ratio: 0.001 }, { percent: 50 }, {}]) {
+      expect(applicableRule(policy, capacity(metrics), NONE)?.id, JSON.stringify(metrics)).toBe('R-mail-hero-43');
+      expect(bounds?.harmlessMs('R-mail-hero-42', capacity(metrics), NONE), JSON.stringify(metrics)).toBeNull();
+    }
+    // A metric named like an object's own property is still only the item's.
+    expect(applicableRule(policy, capacity({ ratio: 0.001, constructor: 1 }), NONE)?.id).toBe('R-mail-hero-43');
+    expect(applicableRule(policy, target('mail-hero', 'synthetic_unknown', {}), NONE)).toBeNull();
+    // An app's own rules first, then the any-app rules.
+    expect(applicableRule(policy, target('watch', 'synthetic_unreachable', {}), NONE)?.id).toBe('R-home-41');
+  });
+
+  it('applies a rule with explaining codes only while one of them is an open item of the same source', async () => {
+    // Synthetic: the capacity signal is harmless for 4 days while a synthetic backup item is open, before the bounded rule.
+    const policy = await parsed(await edited((value) => {
+      listAt(value, 'rules').splice(1, 0, { id: 'R-mail-hero-44', app: 'mail-hero', source: 'mail-hero', security: false, signals: ['synthetic_capacity'],
+        explained_by: ['synthetic_backup_late'], disposition: { kind: 'harmless', criteria: ['synthetic_explained'], validity_days: 4 } });
+    }));
+    const bounds = inboxPolicy({ status: 'approved', policy });
+    const over = target('mail-hero', 'synthetic_capacity', { percent: 95, ratio: 0.001 });
+    expect(bounds?.harmlessMs('R-mail-hero-44', over, new Set(['synthetic_backup_late']))).toBe(4 * DAY);
+    expect(bounds?.harmlessMs('R-mail-hero-44', over, NONE)).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-44', over, new Set(['synthetic_other']))).toBeNull();
+    expect(applicableRule(policy, over, NONE)?.id).toBe('R-mail-hero-43');
+    // While the explaining item is open the earlier rule wins, even where the bounded rule's bound holds too.
+    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
+    expect(bounds?.harmlessMs('R-mail-hero-42', within, new Set(['synthetic_backup_late']))).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-42', within, NONE)).toBe(11 * DAY);
+  });
+
+  it('refuses a harmless rule behind an earlier unconditional rule of the same signal', async () => {
+    const policy = await parsed(await edited((value) => {
+      listAt(value, 'rules').splice(1, 0, { id: 'R-mail-hero-45', app: 'mail-hero', source: 'mail-hero', security: false, signals: ['synthetic_backup_late'],
+        disposition: { kind: 'harmless', criteria: ['synthetic_unreachable_rule'], validity_days: 3 } });
+    }));
+    const late = target('mail-hero', 'synthetic_backup_late', {});
+    expect(applicableRule(policy, late, NONE)?.id).toBe('R-mail-hero-41');
+    expect(inboxPolicy({ status: 'approved', policy })?.harmlessMs('R-mail-hero-45', late, NONE)).toBeNull();
   });
 
   it("gives the brief its thresholds, lists and security class, and Home's fallbacks without a policy", async () => {

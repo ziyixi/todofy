@@ -578,6 +578,7 @@ proto_vitest_test(
     tests = [":ops-policy.test.ts"],
     deps = [
         "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:items/schema",
         "//dashboard/worker/src:ops-policy",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",

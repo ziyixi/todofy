@@ -432,7 +432,10 @@ the agent at `read_only`; the owner's tightening commands work as their switch a
 Home's synthetic self-test items (`ops_selftest`, created by a later release), any other is `policy_draft`.
 
 **What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
-per harmless rule, how long its verdict holds (a harmless verdict needs a harmless rule of the item's signal,
-`rule_mismatch` otherwise); the brief's stale-tick and unread thresholds, its speak lists, and the security class of an
-item, which comes from its rules (any rule marked `security` makes it one) and falls back to the code's name only
-where no rule covers it. The digest's `tick_stale` and the strip keep their public thresholds.
+per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
+Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones,
+whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining codes, one of
+them is an open item of the same source; that rule must be harmless, `rule_mismatch` otherwise. And the brief's
+stale-tick and unread thresholds, its speak lists, and the security class of an item, which comes from its rules (any
+rule marked `security` makes it one) and falls back to the code's name only where no rule covers it. The digest's
+`tick_stale` and the strip keep their public thresholds.

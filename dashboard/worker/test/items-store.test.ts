@@ -358,6 +358,30 @@ describe('retention and the brief read', () => {
       .toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + HARMLESS_DAYS * DAY } });
   });
 
+  it("judges a harmless verdict with the codes of the item's source's other open items", () => {
+    // Synthetic: harmless only while an open synthetic_explaining item of the same source explains it.
+    const { items } = inbox(homeStore(), bounds({ harmlessMs: (_rule, _target, open) => open.has('synthetic_explaining') ? DAY : null }));
+    const target = created(items, 'synthetic_target');
+    const explaining = created(items, 'synthetic_explaining');
+    const verdict = () => {
+      const current = items.find('mail-hero', 'synthetic_target');
+      if (current === null) throw new Error('missing synthetic item');
+      return items.transition(current.number, current.etag, { kind: 'harmless', reason: 'expected_growth' }, AGENT, NOW);
+    };
+    items.update(target, { state: 'in_progress' });
+    // The explaining item no longer open (harmless, shelved or closed), or another source's: refused.
+    for (const state of ['harmless', 'shelved', 'closed'] as const) {
+      items.update(explaining, { state });
+      expect(verdict(), state).toEqual({ ok: false, code: 'rule_mismatch' });
+    }
+    items.update(explaining, { state: 'new' });
+    expect(items.openCodes({ number: target.number, app: 'watch' })).toEqual(new Set());
+    expect(items.openCodes(target)).toEqual(new Set(['synthetic_explaining']));
+    // An item's own code is never among them.
+    expect(items.openCodes(explaining)).toEqual(new Set(['synthetic_target']));
+    expect(verdict()).toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + DAY } });
+  });
+
   it('records the time of a brief read and answers the previous one', () => {
     const { items } = inbox();
     expect(items.briefRead(NOW)).toBeNull();

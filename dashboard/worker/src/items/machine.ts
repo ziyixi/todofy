@@ -98,11 +98,17 @@ export interface ItemChanges {
 
 export type Decision = { readonly ok: true; readonly changes: ItemChanges } | { readonly ok: false; readonly code: Refusal };
 
-/** What an event is judged by besides the item: the ops policy's bounds (null without a valid one) and the rule it cites. */
+/**
+ * What an event is judged by besides the item: the ops policy's bounds (null without a valid one), the rule it cites,
+ * and for a harmless verdict the codes of the open items of the item's own source (none when not given).
+ */
 export interface DecideContext {
   readonly policy: InboxPolicy | null;
   readonly rule_id?: string;
+  readonly open_codes?: ReadonlySet<string>;
 }
+
+const NO_CODES: ReadonlySet<string> = new Set();
 
 /** Who writes through a connection: the agent on `/ops`, the owner on `/ops-owner` and Home's pages. */
 export function actorOf(via: Via): Actor {
@@ -133,8 +139,8 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'harmless': {
       if (!isCode(event.reason)) return refuse('invalid_input');
       if (context.policy === null) return refuse('policy_unavailable');
-      // The verdict holds as long as the cited rule says, and only a harmless rule of this item's signal can give one.
-      const validity = context.policy.harmlessMs(context.rule_id, item);
+      // The verdict holds as long as the cited rule says, and only the harmless rule that applies to the item can give one.
+      const validity = context.policy.harmlessMs(context.rule_id, item, context.open_codes ?? NO_CODES);
       if (validity === null) return refuse('rule_mismatch');
       return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + validity } };
     }

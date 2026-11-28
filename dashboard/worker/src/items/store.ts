@@ -15,7 +15,7 @@
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
 import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
 import {
-  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE,
+  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, OPEN_STATES,
   type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
 } from './schema.ts';
 import type { OpsSeverity } from '../api-types.ts';
@@ -36,6 +36,7 @@ interface ItemRow extends Record<string, SqlStorageValue> {
 }
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['attempts', 'evidence', 'plan', 'approved', 'owner_note', 'expects']);
+const OPEN_SQL = OPEN_STATES.map((state) => `'${state}'`).join(',');
 
 function parsed<T>(text: string | null, empty: T): T {
   return text === null ? empty : JSON.parse(text) as T;
@@ -124,6 +125,12 @@ export class ItemStore {
     return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state != 'closed' ORDER BY number").map(fromRow);
   }
 
+  /** The codes of `item`'s source's other open items (OPEN_STATES): what may explain it (a rule's `explained_by`). */
+  openCodes(item: Pick<Item, 'number' | 'app'>): Set<string> {
+    return new Set(this.readRows<{ code: string }>(`SELECT DISTINCT code FROM ops_items WHERE app = ? AND number != ? AND state IN (${OPEN_SQL})`,
+      item.app, item.number).map((row) => row.code));
+  }
+
   /** The items whose condition is present (or not yet known to have recovered). */
   active(): Item[] {
     return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE active = 1 ORDER BY number').map(fromRow);
@@ -176,7 +183,11 @@ export class ItemStore {
       if (item === null) outcome = { ok: false, code: 'item_not_found' };
       else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
       else {
-        const decision = decide(item, event, actorOf(ref.via), now, { policy: this.policy(), ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }) });
+        const decision = decide(item, event, actorOf(ref.via), now, {
+          policy: this.policy(),
+          ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }),
+          ...(event.kind === 'harmless' ? { open_codes: this.openCodes(item) } : {}),
+        });
         outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
       }
       recordAudit(this.storage.sql, {

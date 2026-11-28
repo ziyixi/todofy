@@ -14,13 +14,14 @@
  * generic sanity bound. The design's own limits are the generator's to enforce. Then the policy must agree with the
  * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
  *
- * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the inbox's time
- * bounds and harmless validity (inboxPolicy), the brief's thresholds, speak lists and security class (briefPolicy), and
- * the inbox item a missing or invalid policy opens (policyConditions).
+ * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
+ * applies to an item (applicableRule), the inbox's time bounds and harmless validity (inboxPolicy), the brief's
+ * thresholds, speak lists and security class (briefPolicy), and the inbox item a missing or invalid policy opens
+ * (policyConditions).
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
-import { isCode, isId, isSource, PLAN_TYPES, type InboxPolicy, type PlanType } from './items/schema.ts';
+import { isCode, isId, isSource, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
 
@@ -668,6 +669,30 @@ export function rulesFor(policy: OpsPolicy, source: string, code: string): Polic
   return [...own, ...policy.rules.filter((entry) => entry.source === '*' && entry.signals.includes(code))];
 }
 
+/** Whether `condition` holds on `metrics`: a metric the item does not have fails it. */
+function holds(condition: PolicyCondition, metrics: Readonly<Record<string, number>>): boolean {
+  const value = Object.hasOwn(metrics, condition.metric) ? metrics[condition.metric] : undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  switch (condition.op) {
+    case 'eq': return value === condition.value;
+    case 'ne': return value !== condition.value;
+    case 'lt': return value < condition.value;
+    case 'le': return value <= condition.value;
+    case 'gt': return value > condition.value;
+    case 'ge': return value >= condition.value;
+  }
+}
+
+/**
+ * The rule that applies to an item (the private policy's rule semantics): the first of rulesFor whose conditions all
+ * hold on the item's metrics and, when it has `explained_by`, one of those codes is in `open` (the codes of the open
+ * items of the item's own source); null when none does.
+ */
+export function applicableRule(policy: OpsPolicy, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): PolicyRule | null {
+  return rulesFor(policy, item.app, item.code).find((entry) => entry.conditions.every((condition) => holds(condition, item.evidence.metrics))
+    && (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code)))) ?? null;
+}
+
 /** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */
 export function securityOf(policy: OpsPolicy, source: string, code: string): boolean | null {
   const rules = rulesFor(policy, source, code);
@@ -685,9 +710,10 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
     audit_ms: retention.audit_days * DAY_MS,
     attempt_window_ms: attempts.window_days * DAY_MS,
     shelve_max_ms: shelve_max_days * DAY_MS,
-    harmlessMs(ruleId, item) {
-      const entry = policy.rules.find((candidate) => candidate.id === ruleId);
-      if (entry?.disposition.kind !== 'harmless' || !rulesFor(policy, item.app, item.code).includes(entry)) return null;
+    harmlessMs(ruleId, item, open) {
+      // Only the rule Home itself finds for the item: citing a later or a conditional one whose bound fails gives nothing.
+      const entry = applicableRule(policy, item, open);
+      if (entry === null || entry.id !== ruleId || entry.disposition.kind !== 'harmless') return null;
       return entry.disposition.validity_days * DAY_MS;
     },
   };

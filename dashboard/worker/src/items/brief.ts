@@ -19,7 +19,7 @@
  */
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
-import { isCode, isId, isSource, itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import { isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
@@ -168,8 +168,6 @@ export function isSecurityCode(code: string): boolean {
 }
 
 const RANK: Readonly<Record<Item['severity'], number>> = { critical: 0, warning: 1, info: 2 };
-/** States in which an item is still open for the owner's attention (closed, harmless and shelved are not). */
-const OPEN: readonly Item['state'][] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
 
 function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
   const plan = item.plan;
@@ -187,7 +185,7 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   const found = new Set<SpeakReason>();
   if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
-  if (items.some((item) => item.severity === 'critical' && OPEN.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
+  if (items.some((item) => item.severity === 'critical' && OPEN_STATES.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
     && !(item.linked_until !== null && item.linked_until > now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');

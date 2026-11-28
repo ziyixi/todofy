@@ -234,11 +234,21 @@ describe("the ops policy's bounds", () => {
     }
   });
 
-  it("gives a harmless verdict only by a harmless rule of the item's signal", () => {
+  it('gives a harmless verdict only by the harmless rule that applies to the item', () => {
     for (const context of [{ policy: bounds() }, { policy: bounds(), rule_id: 'R-mail-hero-9' }] as DecideContext[]) {
       expect(decide(at('in_progress'), EVENTS.harmless, 'agent', NOW, context), JSON.stringify(context.rule_id)).toEqual({ ok: false, code: 'rule_mismatch' });
     }
     expect(decide(at('in_progress', { app: 'watch' }), EVENTS.harmless, 'agent', NOW, CONTEXT)).toEqual({ ok: false, code: 'rule_mismatch' });
+    // The policy judges the cited rule on the item itself and the codes of its source's open items (none unless given).
+    const seen: ReadonlySet<string>[] = [];
+    const judged = (open?: ReadonlySet<string>): DecideContext => ({
+      policy: bounds({ harmlessMs: (_rule, target, codes) => { seen.push(codes); return target.evidence.metrics.percent === 50 ? DAY : null; } }),
+      rule_id: HARMLESS_RULE, ...(open === undefined ? {} : { open_codes: open }),
+    });
+    const metrics = (percent: number) => at('in_progress', { evidence: { codes: [], metrics: { percent }, times: {}, ids: {} } });
+    expect(decide(metrics(50), EVENTS.harmless, 'agent', NOW, judged(new Set(['synthetic_explaining'])))).toMatchObject({ ok: true, changes: { harmless_until: NOW + DAY } });
+    expect(decide(metrics(95), EVENTS.harmless, 'agent', NOW, judged())).toEqual({ ok: false, code: 'rule_mismatch' });
+    expect(seen.map((codes) => [...codes])).toEqual([['synthetic_explaining'], []]);
     // The reason is checked first: a malformed one is invalid input whatever the rule.
     expect(decide(at('in_progress'), { kind: 'harmless', reason: 'Not a code' }, 'agent', NOW, { policy: null })).toEqual({ ok: false, code: 'invalid_input' });
   });

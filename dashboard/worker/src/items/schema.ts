@@ -12,6 +12,8 @@ import type { OpsSeverity } from '../api-types.ts';
 /** The states of the inbox's diagram (machine.ts has its edges). */
 export const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved'] as const;
 export type ItemState = (typeof ITEM_STATES)[number];
+/** The states in which an item is still open (closed, harmless and shelved are not): the brief's, and an explaining item's. */
+export const OPEN_STATES: readonly ItemState[] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
 /** The connection a write came through: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home's pages. */
 export const VIAS = ['ops', 'ops_owner', 'home'] as const;
 export type Via = (typeof VIAS)[number];
@@ -208,8 +210,13 @@ export interface InboxPolicy {
   readonly attempt_window_ms: number;
   /** The furthest ahead the owner may shelve an item. */
   readonly shelve_max_ms: number;
-  /** How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is a harmless rule of the item's signal. */
-  harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code'>): number | null;
+  /**
+   * How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is the one that applies to the
+   * item and is harmless. The rule that applies is the first of the item's signal whose conditions all hold on the item's
+   * metrics (a missing metric fails) and, when it names explaining codes, one of them is in `open`: the codes of the open
+   * items (OPEN_STATES) of the item's own source.
+   */
+  harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): number | null;
 }
 
 export function itemId(number: number): string {
