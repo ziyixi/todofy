@@ -196,8 +196,9 @@ export class LedgerFull extends Error {
 
 /**
  * The run ledger in MailsortState's SQLite (`op_runs`, store.ts). A run's row is written when it is accepted or refused,
- * and once more when its job ends (or a read finds it lost). Every statement is on the primary key or an index
- * (`op_runs_day`, `op_runs_started`), so a call reads a few rows.
+ * and once more when its job ends (or a read finds it lost). Every lookup, prune and day count is on the primary key or
+ * an index (`op_runs_day`, `op_runs_started`); the two bound counts (started, refused) scan the ledger, so a call reads
+ * at most about MAX_RUNS + MAX_REFUSED rows.
  */
 export class OpRunStore {
   private readonly store: Store;
