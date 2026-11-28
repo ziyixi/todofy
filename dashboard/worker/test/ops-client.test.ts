@@ -94,7 +94,7 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
-// ops.catalog.v1 on Mail Hero's and Tasks' Ops entrypoints (src/op-catalog-client.ts): a status with the capability,
+// ops.catalog.v1 on the Ops entrypoints that answer it (src/op-catalog-client.ts): a status with the capability,
 // one run.
 const RUN_ID = 'op-2026-09-29-3f9c1a2b';
 const catalogStatus = { capabilities: ['op_catalog'] };
@@ -125,6 +125,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
   { app: 'watch', method: 'status', call: (env) => opsStatus(env, 'watch'), valid: watchOk },
   { app: 'watch', method: 'setGuard', call: (env) => opsSetGuard(env, 'watch', guardInput), valid: guardShedWatch },
+  { app: 'watch', method: 'runOp', call: (env) => runOp(env, 'watch', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'watch', method: 'getOpRun', call: (env) => getOpRun(env, 'watch', RUN_ID, catalogStatus), valid: runQueued },
 ];
 
 describe('only the methods of the services each app implements', () => {

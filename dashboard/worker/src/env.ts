@@ -15,6 +15,8 @@ export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Op
 export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService {}
 /** Tasks' Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Watch's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -25,7 +27,7 @@ export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, Webs
 export interface Env extends OpsPolicySecrets {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
-  readonly WATCH: Service<WatchOpsEntrypoint>;
+  readonly WATCH: Service<WatchCatalogOpsEntrypoint>;
   readonly FLEET: Service<WatchOpsEntrypoint>;
   readonly NEWSLETTER: Service<WatchOpsEntrypoint>;
   readonly CODEX_GATEWAY: Service<WatchOpsEntrypoint>;

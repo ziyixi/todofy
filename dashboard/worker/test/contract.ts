@@ -47,7 +47,7 @@ export function contractErrors(name: ContractName, value: unknown): string[] {
 const SERVICES = {
   'mail-hero': [ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService],
   todofy: [ops.OpsService, ops.CanaryConsumerService],
-  watch: [ops.OpsService],
+  watch: [ops.OpsService, catalog.OpCatalogService],
   fleet: [ops.OpsService],
   newsletter: [ops.OpsService],
   'codex-gateway': [ops.OpsService],
