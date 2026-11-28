@@ -2,12 +2,13 @@
  * The restore (src/restore.ts) of HomeState backups (src/backup.ts) on the real schema in node:sqlite and a bucket in
  * memory (test/backup-fixture.ts): its refusals, a round trip row for row into an empty store with the attention sequence
  * moved past the backup's, failed steps repeated without duplicates, a failed restore resumed, a failed verification,
+ * HomeState's refusals while a restore runs (a refresh queued behind its start among them), ticks without an R2 call,
  * and GetBackupStatus's answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
  */
 import { gzipSync } from 'node:zlib';
 import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, sha256Hex } from '../src/backup.ts';
+import { BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, sha256Hex, storeIsEmpty } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
   ATTENTION_SEQUENCE_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
@@ -177,28 +178,36 @@ describe('a restore', () => {
   });
 });
 
+/** A HomeState on `store` with `bucket` bound and an Alarm in memory; no other binding (an app call fails, no outbound). */
+function homeOn(store: SqliteStore, bucket: MemoryBucket): { home: HomeState; alarm: { at: number | null } } {
+  const alarm = { at: null as number | null };
+  const storage = {
+    ...store.storage,
+    getAlarm: () => Promise.resolve(alarm.at),
+    setAlarm: (at: number) => { alarm.at = at; return Promise.resolve(); },
+    deleteAlarm: () => { alarm.at = null; return Promise.resolve(); },
+  } as unknown as DurableObjectStorage;
+  const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
+  const env = { ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket } as unknown as Env;
+  return { home: new HomeState(ctx, env), alarm };
+}
+
 describe('HomeState while a restore is unfinished', () => {
   it("refuses every call but the backup's own, skips its ticks and keeps the restore's Alarm armed", async () => {
     const { bucket } = await backedUp(5);
     const target = homeStore();
-    const alarm = { at: null as number | null };
-    const storage = {
-      ...target.storage,
-      getAlarm: () => Promise.resolve(alarm.at),
-      setAlarm: (at: number) => { alarm.at = at; return Promise.resolve(); },
-      deleteAlarm: () => { alarm.at = null; return Promise.resolve(); },
-    } as unknown as DurableObjectStorage;
-    const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
-    const env = { ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket } as unknown as Env;
-    const home = new HomeState(ctx, env);
+    const { home, alarm } = homeOn(target, bucket);
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
     try {
       const started = await home.restoreBackup('');
       expect(started).toMatchObject({ ok: true, status: { job: 'never', restore: { backup: PREFIX, phase: 'running' } } });
       expect(alarm.at).toBe(SLOT);
+      const request = '00000000-0000-4000-8000-000000000002';
       for (const call of [() => home.readHome(0, SLOT), () => home.readUsage(SLOT), () => home.view('home', false, null, SLOT),
+        () => home.view('home', true, null, SLOT), () => home.view('cloudflare', true, null, SLOT),
         () => home.startCanary(SLOT), () => home.setGuardOverride('mail-hero', 'shed', SLOT), () => home.switchQuotaPlan('free', SLOT),
-        () => home.requestWebsiteSync('00000000-0000-4000-8000-000000000002', SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
+        () => home.requestWebsiteSync(request, SLOT), () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
+        () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.
       alarm.at = null;
       expect(await home.tick(SLOT)).toEqual({ ran: false });
@@ -207,6 +216,52 @@ describe('HomeState while a restore is unfinished', () => {
       expect(home.backupStatus().restore?.phase).toBe('running');
       expect(await home.restoreBackup(PREFIX)).toMatchObject({ ok: true });
       expect(await home.restoreBackup('backups/2020-01-01T000000Z/')).toEqual({ ok: false, code: 'restore_running' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a refresh that waited its turn behind the RestoreBackup that started the restore, before it polls or writes', async () => {
+    const { bucket } = await backedUp(5);
+    const target = homeStore();
+    const { home } = homeOn(target, bucket);
+    const fetches = vi.fn(() => Promise.resolve(new Response('', { status: 503 })));
+    vi.stubGlobal('fetch', fetches);
+    vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
+    try {
+      // Asked before the restore has started, the refresh queues behind RestoreBackup: in its turn the restore runs.
+      const started = home.restoreBackup('');
+      const refresh = home.view('home', true, null, SLOT);
+      expect(await started).toMatchObject({ ok: true });
+      await expect(refresh).rejects.toThrow(RESTORE_RUNNING);
+      expect(fetches).not.toHaveBeenCalled();
+      expect(storeIsEmpty(target.storage.sql)).toBe(true);
+      await restoreAll(target, bucket);
+      expect(restoreState(target.storage)?.phase).toBe('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('HomeState ticks', () => {
+  it('make no R2 call with the bucket bound, and arm a lost Alarm for the backup', async () => {
+    const target = homeStore();
+    const bucket = new MemoryBucket();
+    const { home, alarm } = homeOn(target, bucket);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
+    vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
+    try {
+      expect(await home.tick(SLOT)).toEqual({ ran: true });
+      expect(storeIsEmpty(target.storage.sql)).toBe(false);
+      expect(bucket.calls).toEqual({ put: 0, get: 0, list: 0, delete: 0 });
+      // No backup state yet: the first job is due at once, on the Alarm.
+      expect(alarm.at).toBe(SLOT + CONTINUE_MS);
+      // An armed Alarm stays as it is.
+      alarm.at = SLOT + 5 * CONTINUE_MS;
+      expect(await home.tick(SLOT + 30 * 60_000)).toEqual({ ran: true });
+      expect(alarm.at).toBe(SLOT + 5 * CONTINUE_MS);
+      expect(bucket.calls).toEqual({ put: 0, get: 0, list: 0, delete: 0 });
     } finally {
       vi.useRealTimers();
     }

@@ -430,9 +430,13 @@ export class HomeState extends DurableObject<Env> {
    * under the loopback dev bypass, http.ts authenticate); null, always in production, reads Date.now().
    */
   async view(view: ViewId, refresh: boolean, ifNoneMatch: string | null, at: number | null = null): Promise<ViewBody> {
-    // Building a view records attention occurrences: none while a restore fills the tables.
+    // A refresh writes observations and building a view records attention occurrences: neither while a restore fills
+    // the tables. A refresh waits its turn, maybe behind a RestoreBackup that starts one, so each checks right before.
+    const refreshed = refresh && (view === 'home' || view === 'cloudflare') ? await this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.refreshScope(view, at ?? Date.now());
+    }) : false;
     this.refuseWhileRestoring();
-    const refreshed = refresh && (view === 'home' || view === 'cloudflare') ? await this.serialize(() => this.refreshScope(view, at ?? Date.now())) : false;
     const now = at ?? Date.now();
     this.rowsRead = 0;
     const result = serializeView(this.buildView(view, now, refreshed), ifNoneMatch);
