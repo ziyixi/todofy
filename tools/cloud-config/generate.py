@@ -265,6 +265,11 @@ def generated_files(root: Path) -> dict[str, str]:
     for baked in ("codex-gateway", "newsletter-console"):
         if baked in resources["access_audiences"]:
             used_audiences.add(baked)
+    # Personal MCP's two operations connections: recorded after the Infra apply that creates their applications, ahead
+    # of the Personal MCP release that takes them.
+    for ahead in ("personal-mcp-ops", "personal-mcp-ops-owner"):
+        if ahead in resources["access_audiences"]:
+            used_audiences.add(ahead)
     require(used_audiences == set(resources["access_audiences"]), "Access audience coverage")
     require(used_databases == set(resources["d1_databases"]), "D1 identity coverage")
     outputs[IDENTITY_MODULE] = identity_module(profile, resources)

@@ -230,6 +230,19 @@ SAFETY_BUDGET = "10"
                 with self.assertRaises(cloud_profile.ProfileError):
                     generate.generated_files(root)
 
+    def test_operations_connection_audiences_render_before_their_release(self):
+        # An inventory exported after the Infra apply that creates Personal MCP's two operations connections carries
+        # both audiences while no Worker takes them yet; the deployment files still render unchanged.
+        root = self.fixture()
+        baseline = generate.generated_files(root)["demo/wrangler.toml"]
+        audiences = '"personal-mcp-ops" = "' + "e" * 64 + '"\n"personal-mcp-ops-owner" = "' + "f" * 64 + '"\n'
+        (root / "config/resources.toml").write_text(RESOURCE.replace("[d1_databases]", audiences + "[d1_databases]"))
+        self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], baseline)
+        # Only these two: any other audience without a Worker is still refused.
+        (root / "config/resources.toml").write_text(RESOURCE.replace("[d1_databases]", audiences.replace("-owner", "-other") + "[d1_databases]"))
+        with self.assertRaises(cloud_profile.ProfileError):
+            generate.generated_files(root)
+
     def test_path_escape_and_symlinks_fail_before_any_write(self):
         for relative in ('../demo/wrangler.toml', '/demo/wrangler.toml', 'demo/../demo/wrangler.toml', 'other/wrangler.toml',
                          'demo/.private/wrangler.toml', 'demo//wrangler.toml', 'demo\\wrangler.toml'):

@@ -39,6 +39,7 @@
     "d58e1bdabacb4d14bbba1887f169c8b4"
   ],
   "r2": [
+    "home-backups",
     "infra-state",
     "links-backups",
     "mail-hero-backups",
@@ -48,6 +49,7 @@
     "model-router-request-bodies",
     "personal-mcp-backups",
     "recall-store",
+    "storage-backups",
     "tasks-backups",
     "todofy-backups",
     "vultr-backup",

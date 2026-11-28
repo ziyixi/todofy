@@ -358,7 +358,8 @@ class Cloud(unittest.TestCase):
 
     def test_operations_connection_identities_are_managed_ids_and_never_owner_tables(self):
         """Personal MCP's operations connections are created by IaC: their application, token and policy ids land in
-        managed_ids (accepted by the public inventory loader), not in the owner application or policy tables."""
+        managed_ids (accepted by the public inventory loader), not in the owner application or policy tables; their
+        audiences are recorded like any other (the generator accepts them ahead of the release that takes them)."""
         import cloud_profile
 
         self.assertEqual(inventory.MANAGED_ADDRESSES, cloud_profile.MANAGED_ADDRESSES)
@@ -372,6 +373,8 @@ class Cloud(unittest.TestCase):
                                               for address, identifier in ids.items()]}}}
         previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
         exported = inventory.exported_resources(previous, plan, fresh=False)
+        self.assertEqual(exported["access_audiences"],
+                         {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"})
         self.assertEqual(exported["managed_ids"], ids)
         self.assertEqual(exported["access_app_ids"], {})
         self.assertEqual(exported["access_policy_ids"], {})

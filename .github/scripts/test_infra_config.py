@@ -453,7 +453,7 @@ class MatchesTheApps(unittest.TestCase):
 
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. Home's and Storage's
-    # own backups.
+    # own backups. Until bound, each is registered in config/account-resources.toml.
     AHEAD_OF_BINDING = {"home-backups", "storage-backups"}
 
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
@@ -473,6 +473,10 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(buckets - self.AHEAD_OF_BINDING, bound_r2)
         self.assertLessEqual(self.AHEAD_OF_BINDING, buckets)
         self.assertFalse(self.AHEAD_OF_BINDING & bound_r2, "a bound bucket is no longer ahead of its binding")
+        # The reconcile's account inventory learns of a bucket nothing binds only from this file; without its entry the
+        # bucket counts as unregistered from the apply that creates it until the release that binds it.
+        extras = tomllib.loads((REPO / "config/account-resources.toml").read_text())["r2"]
+        self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras})
 
 
 if __name__ == "__main__":

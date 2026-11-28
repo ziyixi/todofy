@@ -28,8 +28,10 @@ Follow-ups: a later release makes comment-only edits where the daily task is sti
 own service token, handed off encrypted like the inference token) and Home's and Storage's backup buckets ahead of
 their bindings. Tests: `//infra:check`, `//.github/scripts:check`, `//tools/cloud-bootstrap:check`,
 `//tools/cloud-config:check` (the handoff test runs on Linux CI only under Bazel; it passed locally outside Bazel).
-After it lands it needs an owner-confirmed Infra apply; record the new audiences only together with Personal MCP's
-multi-audience configuration, because the generator refuses an audience no Worker names.
+After it lands it needs an owner-confirmed Infra apply; then record the new identities with the existing exporter
+(the generator accepts the two new audiences until Personal MCP's multi-audience release takes them and drops that
+allowance). `config/account-resources.toml` registers both buckets until the Home and Storage releases that bind them
+each remove their entry.
 
 ## Latest verified release
 

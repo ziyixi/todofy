@@ -21,7 +21,8 @@ Current resource identities are in `config/resources.toml`; application membersh
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.
 Each application owns its data and backup/retention logic. Other buckets do not inherit Router's expiry rules.
 Home's and Storage's own backup buckets are declared ahead of the releases that bind them, with no lifecycle rule:
-their retention lives in each application's code.
+their retention lives in each application's code. Until its release binds it, `config/account-resources.toml`
+registers each, so the account inventory does not report it as unregistered.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
@@ -138,9 +139,9 @@ Personal MCP additionally needs its exact observed OAuth redirect; Newsletter's 
 runtime path. Those application-specific requirements remain in their own runbooks.
 Personal MCP's two operations connections are separate whole-host applications on further hosts of the same Worker,
 each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-mcp-ops-owner`), created ahead of the
-release that serves them. Their Dynamic Client Registration admits only Claude's hosted callback. The agent's connection
-also admits its own service token; its credentials leave only through the encrypted one-time handoff, as the inference
-token's do.
+release that serves them; the generator accepts their recorded audiences before that release. Their Dynamic Client
+Registration admits only Claude's hosted callback. The agent's connection also admits its own service token; its
+credentials leave only through the encrypted one-time handoff, as the inference token's do.
 
 ## Retiring an app
 
