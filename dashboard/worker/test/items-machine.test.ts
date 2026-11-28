@@ -152,6 +152,21 @@ describe('a runtime operation acts on its own item', () => {
     expect(judge(at('in_progress'), { kind: 'escalate', plan: elsewhere }, 'agent', NOW).ok).toBe(true);
     expect(judge(at('in_progress', { app: 'watch' }), { kind: 'escalate', plan: plan({ recommendation: option('runtime_op', 1, { target: 'watch' }) }) }, 'agent', NOW).ok).toBe(true);
   });
+
+  it("takes only the runtime operations the item's rule names when the caller passes them, in the app the rule says", () => {
+    // Home's own operation for an app's item, as an any-app rule names it (the guardrails pass the list).
+    const context = { ...CONTEXT, runtime_ops: new Set(['dashboard:synthetic_switch', 'mail-hero:backup_now']) };
+    const judged = (recommendation: Parameters<typeof option>[2]) => decide(at('in_progress'), { kind: 'escalate',
+      plan: plan({ recommendation: option('runtime_op', 1, recommendation), alternatives: [] }) }, 'agent', NOW, context);
+    expect(judged({ target: 'dashboard', op: 'synthetic_switch' }).ok).toBe(true);
+    expect(judged({ target: 'mail-hero', op: 'backup_now' }).ok).toBe(true);
+    expect(judged({ target: 'dashboard', op: 'backup_now' })).toEqual({ ok: false, code: 'op_not_allowed' });
+    expect(judged({ target: 'mail-hero', op: 'shed' })).toEqual({ ok: false, code: 'op_not_allowed' });
+    expect(judged({ target: 'watch', op: 'backup_now' })).toEqual({ ok: false, code: 'target_mismatch' });
+    // An empty list still names the item's own app: its operations are only not allowed.
+    expect(decide(at('in_progress'), { kind: 'escalate', plan: plan() }, 'agent', NOW, { ...CONTEXT, runtime_ops: new Set() }))
+      .toEqual({ ok: false, code: 'op_not_allowed' });
+  });
 });
 
 describe("the owner's decisions", () => {

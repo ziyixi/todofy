@@ -110,7 +110,7 @@ describe('transitions and their audit', () => {
       { at: NOW + 3, ...lease, item: 1, op: 'escalate', params: '{"plan_id":"p-1","options":3}', result: 'ok', verify: null },
       { at: NOW + 4, ...request, item: 1, op: 'approve', params: '{"plan_id":"p-1"}', result: 'ok', verify: null },
       { at: NOW + 5, ...lease, item: 1, op: 'fixed', params: '{}', result: 'ok', verify: null },
-      { at: NOW + 5, ...lease, item: 1, op: 'verified', params: '{}', result: 'condition_present', verify: 'passed' },
+      { at: NOW + 5, ...lease, item: 1, op: 'verified', params: '{}', result: 'condition_present', verify: null },
       { at: NOW + 6, ...lease, item: 1, op: 'verified', params: '{}', result: 'ok', verify: 'passed' },
     ]);
   });

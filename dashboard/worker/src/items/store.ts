@@ -13,7 +13,7 @@
  * what needs a bound.
  */
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
-import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
+import { actorOf, decide, EVENT_KINDS, type DecideContext, type ItemEvent, type Refusal } from './machine.ts';
 import {
   ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, OPEN_STATES,
   type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
@@ -173,29 +173,36 @@ export class ItemStore {
   /**
    * One event of the machine on item `number`, by the connection in `ref`, if `etag` is the item's: the changes and their
    * audit row in one transaction. A refusal changes nothing but is audited too; a reference or an event kind outside the
-   * audit's schema writes nothing at all (`invalid_input`).
+   * audit's schema writes nothing at all (`invalid_input`). The verification of a `verified` or `verify_failed` is
+   * recorded only when the event was taken.
    */
   transition(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
     if (!refValid(ref) || !Number.isSafeInteger(number) || !EVENT_KINDS.includes(event.kind)) return { ok: false, code: 'invalid_input' };
-    return this.storage.transactionSync((): ItemOutcome => {
-      const item = this.get(number);
-      let outcome: ItemOutcome;
-      if (item === null) outcome = { ok: false, code: 'item_not_found' };
-      else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
-      else {
-        const decision = decide(item, event, actorOf(ref.via), now, {
-          policy: this.policy(),
-          ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }),
-          ...(event.kind === 'harmless' ? { open_codes: this.openCodes(item) } : {}),
-        });
-        outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
-      }
-      recordAudit(this.storage.sql, {
-        at: now, ref, item: number, op: event.kind, params: auditParams(event), result: outcome.ok ? 'ok' : outcome.code,
-        verify: event.kind === 'verified' ? 'passed' : event.kind === 'verify_failed' ? 'failed' : null,
+    return this.storage.transactionSync((): ItemOutcome => this.step(number, etag, event, ref, now));
+  }
+
+  /**
+   * transition's body, for a caller that runs it inside its own transaction with more writes (the guardrails:
+   * ../guardrails/gate.ts), with what that caller judged besides (`context`: the runtime operations the item's rule
+   * names). The caller checked the reference and the event kind.
+   */
+  step(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number, context: Pick<DecideContext, 'runtime_ops'> = {}): ItemOutcome {
+    const item = this.get(number);
+    let outcome: ItemOutcome;
+    if (item === null) outcome = { ok: false, code: 'item_not_found' };
+    else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
+    else {
+      const decision = decide(item, event, actorOf(ref.via), now, {
+        policy: this.policy(),
+        ...context,
+        ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }),
+        ...(event.kind === 'harmless' ? { open_codes: this.openCodes(item) } : {}),
       });
-      return outcome;
-    });
+      outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
+    }
+    const verify = !outcome.ok ? null : event.kind === 'verified' ? 'passed' : event.kind === 'verify_failed' ? 'failed' : null;
+    recordAudit(this.storage.sql, { at: now, ref, item: number, op: event.kind, params: auditParams(event), result: outcome.ok ? 'ok' : outcome.code, verify });
+    return outcome;
   }
 
   /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. Null, writing nothing, without a policy. */

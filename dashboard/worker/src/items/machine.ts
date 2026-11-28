@@ -9,7 +9,8 @@
  * approval is decided only on Home's self-test items (`policy_draft`).
  */
 import {
-  checkNote, checkPlan, isCode, isSelftest, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type Via,
+  checkNote, checkPlan, isCode, isSelftest, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type PlanOption,
+  type Via,
 } from './schema.ts';
 
 export type Actor = 'agent' | 'owner' | 'system';
@@ -78,6 +79,7 @@ export type Refusal =
   | 'plan_changed'
   | 'not_approvable'
   | 'target_mismatch'
+  | 'op_not_allowed'
   | 'condition_present'
   | 'rule_mismatch'
   | 'policy_unavailable'
@@ -100,12 +102,15 @@ export type Decision = { readonly ok: true; readonly changes: ItemChanges } | { 
 
 /**
  * What an event is judged by besides the item: the ops policy's bounds (null without a valid one), the rule it cites,
- * and for a harmless verdict the codes of the open items of the item's own source (none when not given).
+ * for a harmless verdict the codes of the open items of the item's own source (none when not given), and for a fix
+ * plan the runtime operations it may recommend (`<app>:<op>`, the guardrails' from the rule that applies to the item:
+ * ../guardrails/rules.ts). Without that list a runtime operation must act on the item's own app.
  */
 export interface DecideContext {
   readonly policy: InboxPolicy | null;
   readonly rule_id?: string;
   readonly open_codes?: ReadonlySet<string>;
+  readonly runtime_ops?: ReadonlySet<string>;
 }
 
 const NO_CODES: ReadonlySet<string> = new Set();
@@ -116,6 +121,25 @@ export function actorOf(via: Via): Actor {
 }
 
 const refuse = (code: Refusal): Decision => ({ ok: false, code });
+
+/**
+ * Why a plan's runtime operations may not be recommended, or null: without `allowed` each must act on `app`; with it
+ * each must be one of its `<app>:<op>`: `target_mismatch` for a target that is neither `app` nor one an allowed
+ * operation acts on, `op_not_allowed` otherwise.
+ */
+function runtimeRefusal(options: readonly PlanOption[], app: string, allowed: ReadonlySet<string> | undefined): Refusal | null {
+  for (const option of options) {
+    if (option.type !== 'runtime_op') continue;
+    if (allowed === undefined) {
+      if (option.target !== app) return 'target_mismatch';
+      continue;
+    }
+    if (allowed.has(`${option.target}:${option.op}`)) continue;
+    const known = option.target === app || [...allowed].some((key) => key.startsWith(`${option.target}:`));
+    return known ? 'op_not_allowed' : 'target_mismatch';
+  }
+  return null;
+}
 
 /** The changes `event` by `actor` makes to `item` at `now` under `context`, or why it makes none. */
 export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, context: DecideContext): Decision {
@@ -151,9 +175,9 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'fix_failed': {
       const plan = checkPlan(event.plan);
       if (plan === null) return refuse('plan_incomplete');
-      // A runtime operation acts on the item's own app, never on one the agent names.
-      const options = [plan.recommendation, ...plan.alternatives];
-      if (options.some((option) => option.type === 'runtime_op' && option.target !== item.app)) return refuse('target_mismatch');
+      // A runtime operation acts on the item's own app, or on the app the item's rule names for it; never on one the agent names.
+      const refusal = runtimeRefusal([plan.recommendation, ...plan.alternatives], item.app, context.runtime_ops);
+      if (refusal !== null) return refuse(refusal);
       return { ok: true, changes: { ...base, plan, approved: null } };
     }
     case 'approve': {
