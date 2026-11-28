@@ -1,14 +1,16 @@
 /**
  * WatchState's SQLite storage (../../docs/design.md §6): every watch, snapshot, change, host and robots.txt verdict,
- * the daily ledger, the AIP-155 request log, the notification outbox and PreviewWatch's recent fetches, in the Durable Object's own database. No D1;
- * evidence objects live in R2 (evidence.ts) and the daily backup's copies in their own bucket (backup.ts). Synchronous
- * (the Durable Object's SQL API), so a group of writes in one `transactionSync` is atomic.
+ * the daily ledger, the AIP-155 request log, the notification outbox, PreviewWatch's recent fetches and Home's operation
+ * runs (op-runs.ts), in the Durable Object's own database. No D1; evidence objects live in R2 (evidence.ts) and the
+ * daily backup's copies in their own bucket (backup.ts). Synchronous (the Durable Object's SQL API), so a group of
+ * writes in one `transactionSync` is atomic.
  *
  * Every table is bounded: WATCHES_MAX watches; per watch SNAPSHOTS_KEPT snapshots (plus the notified, the pending and
  * the previous check's), SUPPRESSED_KEPT suppressed and CHANGES_KEPT changes in all (the oldest acknowledged, then
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
  * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; notifications for
- * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for INTENTS_KEPT_MS.
+ * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for INTENTS_KEPT_MS;
+ * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
  * SQLite Durable Objects, Mail Hero's included; docs/design.md §8). So the bounds are kept where they grow: after an
@@ -34,8 +36,11 @@ import {
   URL_MIN_SPACING_MS,
 } from './limits.ts';
 
-/** Bump with every schema change; `migrate` runs the steps above the stored version. */
-export const SCHEMA_VERSION = 6;
+/**
+ * Bump with every schema change; `migrate` runs the steps above the stored version. 7: the operation run ledger
+ * `op_runs` (op-runs.ts).
+ */
+export const SCHEMA_VERSION = 7;
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -341,6 +346,15 @@ export class Store {
       // The evidence copies in the backup bucket (backup.ts): one row per object copied, so it is copied once. The
       // backup's own record, never backed up itself.
       this.sql.exec(`CREATE TABLE IF NOT EXISTS backup_evidence (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL)`);
+    }
+    if (version < 7) {
+      // The ops.catalog.v1 run ledger (op-runs.ts): one row per run Home started or that was refused, codes, times and
+      // counts only. Backed up like every table; a refused run is not data (backup.ts storeIsEmpty never reads it).
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs (
+        run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL,
+        outcome TEXT, code TEXT, finished_at INTEGER, counters TEXT)`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`);
     }
     if (version < SCHEMA_VERSION) this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }

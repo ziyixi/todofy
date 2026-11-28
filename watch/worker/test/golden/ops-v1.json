@@ -31,7 +31,8 @@
     "last_backup_at": "2026-10-01T11:23:04Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/no-host": {
@@ -65,7 +66,8 @@
     "last_backup_at": null,
     "ui_url": null,
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/degraded": {
@@ -149,7 +151,8 @@
     "last_backup_at": "2026-09-27T14:00:00Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/never-ran": {
@@ -189,7 +192,8 @@
     "last_backup_at": null,
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/unavailable": {
@@ -219,7 +223,8 @@
     "last_backup_at": null,
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "guard/normal": {

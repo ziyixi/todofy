@@ -989,7 +989,8 @@
     "last_backup_at": "2026-09-27T14:00:00Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/watch-ok.json": {
@@ -1024,7 +1025,8 @@
     "last_backup_at": "2026-10-01T11:23:04Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/SetGuardInput/normal.json": {

@@ -3,7 +3,8 @@
  * with RestoreBackup (api.ts, behind Access, Origin and CSRF like every owner mutation; the private service binding may
  * not call it). It runs inside the object, from its own BACKUPS bucket, one bounded step per alarm a second apart:
  *
- *   clear     the store's operational rows (a new object has a few from its alarm), in one transaction;
+ *   clear     the store's operational rows (a new object has a few from its alarm, and the operation runs Home's
+ *             backup_now had refused: store_empty), in one transaction;
  *   evidence  each evidence object of the manifest back into the evidence bucket (EVIDENCE_STORE), its copy's SHA-256
  *             checked first; an object the bucket already holds with the same size stays as it is;
  *   tables    each part: its SHA-256 and row count checked against the manifest, then its rows inserted with the
@@ -16,7 +17,8 @@
  *             store up.
  *
  * The evidence goes first, so no row is visible before the objects it names. Until the restore succeeds every other
- * write is refused (RESTORE_RUNNING), the scheduler and the daily backup wait. MAX_ERRORS failed steps in a row fail
+ * write is refused (RESTORE_RUNNING), Ops answers no operation run (`unavailable`: `op_runs` is a table it loads and
+ * counts), and the scheduler and the daily backup wait. MAX_ERRORS failed steps in a row fail
  * it: writes stay refused, and repeating RestoreBackup starts again from `clear`.
  *
  * Logs carry steps, counts and codes only.

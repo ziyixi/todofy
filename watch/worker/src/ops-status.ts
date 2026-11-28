@@ -1,7 +1,8 @@
 /**
  * ops-v1 for the watch app (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status() and
- * setGuard(), built only from WatchState's own SQLite, with counts and codes only: never a watch's name, URL, page text
- * or a diff (the contract's content rule; the owner decision of 2026-10-01).
+ * setGuard() (the operation runs of ops.catalog.v1 are op-runs.ts), built only from WatchState's own SQLite, with
+ * counts and codes only: never a watch's name, URL, page text or a diff (the contract's content rule; the owner
+ * decision of 2026-10-01).
  *
  * Every answer is a generated message written by the wire codec (`toWire`), which checks the contract's rules before a
  * byte leaves; setGuard's input is read strictly with the same rules. The one rule the IDL cannot hold is here: a
@@ -39,6 +40,11 @@ import { utcDay } from './etiquette.ts';
 import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
 import type { Store } from './store.ts';
 
+/**
+ * What every status names: the guard, and ops.catalog.v1 operation runs (op-runs.ts, ops.ts). Facts of this version,
+ * so a status the store could not answer names them too.
+ */
+export const WATCH_CAPABILITIES = ['guard', 'op_catalog'] as const;
 /** The jobs a shed defers (GuardState.deferred). */
 export const DEFERRED_JOBS = ['scheduled_checks', 'daily_sweep'] as const;
 /** While shed, a watch is checked on its schedule only once its last check is this old. */
@@ -167,7 +173,7 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
     app: 'watch',
     generatedAt: iso(now),
     ...(url === undefined ? {} : { uiUrl: url }),
-    capabilities: ['guard'],
+    capabilities: [...WATCH_CAPABILITIES],
   };
   try {
     const guard = guardMessage(store, now);

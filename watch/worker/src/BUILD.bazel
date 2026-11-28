@@ -48,6 +48,7 @@ copied_source_files(
         "normalize.ts",
         "notify.ts",
         "obtain.ts",
+        "op-runs.ts",
         "ops.ts",
         "ops-status.ts",
         "pipeline.ts",
@@ -388,6 +389,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "op-runs",
+    srcs = [":op-runs.ts"],
+    deps = [
+        ":store",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "reasons",
     srcs = [":reasons.ts"],
     deps = [
@@ -504,6 +516,7 @@ ts_source_library(
         ":limits",
         ":notify",
         ":obtain",
+        ":op-runs",
         ":pipeline",
         ":preview",
         ":reasons",
@@ -511,6 +524,7 @@ ts_source_library(
         ":store",
         ":tasks",
         "//contracts:ops-v1/runtime",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
@@ -579,6 +593,8 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_39",
+        ":op-runs",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -630,6 +646,7 @@ js_library(
         ":normalize",
         ":notify",
         ":obtain",
+        ":op-runs",
         ":ops",
         ":pipeline",
         ":preview",

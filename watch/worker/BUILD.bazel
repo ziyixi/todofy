@@ -41,6 +41,7 @@ proto_package(
     name = "proto_types_package",
     deps = [
         "//proto/common/errors/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/tasks/inbox/v1:ts",
         "//proto/ts:field-mask",
