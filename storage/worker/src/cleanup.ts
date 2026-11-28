@@ -12,7 +12,8 @@
  *             difference fails the run with nothing moved.
  *   moving    each step checks the roots again, then moves its entries into the namespace's private trash,
  *             `.storage-trash/<manifest id>/<key>` (a create-only Dropbox move: never autorenamed, never over an object).
- *             A root or entry that changed undoes the moves made so far (undoing) and fails the run.
+ *             A move has no revision precondition, so what it moved is checked against the entry too. A root or entry
+ *             that changed undoes the moves made so far (undoing) and fails the run.
  *   trashed   the batch waits GRACE_MS; until then `restore_trash` (Home only, likewise) moves it back (restoring).
  *   purging   after the grace period, while the namespace's cleanup is still switched on, each entry is deleted at
  *             exactly its trashed revision, and its bytes leave the namespace's quota total. Switched off, the purge
@@ -307,10 +308,11 @@ export class Cleanup {
     }
   }
 
-  /** A root or an entry that changed: fails a run that moved nothing, and undoes the moves of one that did. */
+  /** A root or an entry that changed: fails a run that moved nothing, and undoes the moves of one that did (one that holds
+   * an entry in the trash ends held). */
   private changed(batch: BatchRow, code: string, now: number): void {
     log({ changed: code, phase: batch.phase });
-    if (batch.phase === 'moving' && batch.moved > 0) this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
+    if (batch.phase === 'moving' && (batch.moved > 0 || batch.conflicts > 0)) this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
     else this.update(batch, { phase: 'failed', code, finished_at: now });
   }
 
@@ -366,8 +368,13 @@ export class Cleanup {
     }
   }
 
+  /** Whether `object` holds the entry's bytes: its size and content hash. */
+  private sameContent(entry: EntryRow, object: { sizeBytes: number; contentHash: string }): boolean {
+    return object.sizeBytes === entry.size_bytes && object.contentHash === entry.content_hash;
+  }
+
   private unchanged(entry: EntryRow, current: { revision: string; sizeBytes: number; contentHash: string } | null): boolean {
-    return current !== null && current.revision === entry.revision && current.sizeBytes === entry.size_bytes && current.contentHash === entry.content_hash;
+    return current !== null && current.revision === entry.revision && this.sameContent(entry, current);
   }
 
   private window(batch: BatchRow, size: number): EntryRow[] {
@@ -390,23 +397,36 @@ export class Cleanup {
       const trash = trashKey(batch.manifest_id, entry.key);
       if (entry.state !== 'trashed') {
         const current = await this.current(dropbox, batch.namespace, entry.key);
-        let revision: string;
+        let trashed: { revision: string; sizeBytes: number; contentHash: string } | null;
         if (this.unchanged(entry, current)) {
           const moved = await dropbox.json('files/move_v2', {
             from_path: providerPath(batch.namespace, entry.key), to_path: providerPath(batch.namespace, trash),
             allow_shared_folder: false, autorename: false, allow_ownership_transfer: false,
           });
-          revision = objectMetadata((moved.metadata ?? {}) as Record<string, unknown>, batch.namespace, trash).revision;
+          trashed = objectMetadata((moved.metadata ?? {}) as Record<string, unknown>, batch.namespace, trash);
         } else {
-          // A step repeated after its move answered: the object is already in the trash.
-          const trashed = current === null ? await this.current(dropbox, batch.namespace, trash) : null;
-          if (trashed === null || trashed.sizeBytes !== entry.size_bytes || trashed.contentHash !== entry.content_hash) throw new Changed('entry_changed');
-          revision = trashed.revision;
+          // A step repeated after its move answered: the object is already in the trash, and its key is empty unless it
+          // was written again since.
+          trashed = await this.current(dropbox, batch.namespace, trash);
+          if (trashed === null || !this.sameContent(entry, trashed)) throw new Changed('entry_changed');
+          if (current !== null) {
+            const held = trashed.revision;
+            // It cannot go back: held in the trash, never purged, and shown, while the run undoes its other moves.
+            this.storage.transactionSync(() => {
+              this.setEntry(entry, 'held', held);
+              this.update(batch, { conflicts: batch.conflicts + 1 });
+            });
+            throw new Changed('entry_changed');
+          }
         }
+        const revision = trashed.revision;
         this.storage.transactionSync(() => {
           this.setEntry(entry, 'trashed', revision);
           this.update(batch, { moved: batch.moved + 1, cursor: entry.position + 1 });
         });
+        // A write between the check and the move sent other bytes into the trash: recorded as trashed, the undo moves
+        // them back to their key.
+        if (!this.sameContent(entry, trashed)) throw new Changed('entry_changed');
       } else this.update(batch, { cursor: entry.position + 1 });
     }
     if (batch.cursor < batch.entry_count) { this.update(batch, { errors: 0, next_at: now + STEP_MS }); return; }

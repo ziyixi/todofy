@@ -1,7 +1,8 @@
 /**
  * Manifest cleanup (src/cleanup.ts) on StorageState's tables in node:sqlite (test/backup-fixture.ts) and a Dropbox in
  * memory: every refusal of the manifest's schema and bounds, every check before a move (roots, entries, the reserved
- * prefixes, an entry that is a root), the soft move into the namespace's trash in bounded steps, the undo after a change,
+ * prefixes, an entry that is a root, the same revision with other bytes), the soft move into the namespace's trash in
+ * bounded steps, a write that lands between an entry's check and its move, the undo after a change,
  * the grace period and the purge at exactly the trashed revision, a purge paused while cleanup is switched off,
  * restore_trash and the entries it holds, and the run progress. Synthetic keys, revisions and hashes only.
  */
@@ -29,6 +30,8 @@ class MemoryDropbox {
   private revision = 0;
   failures = 0;
   failMoveAfter = Infinity;
+  /** Runs before a move takes its source, as another write landing just before it. */
+  beforeMove: ((from: string) => void) | null = null;
 
   put(path: string, text: string): File {
     const file = { revision: 'rev' + String(++this.revision), text };
@@ -50,6 +53,7 @@ class MemoryDropbox {
     }
     if (method === 'files/move_v2') {
       if (this.failMoveAfter-- <= 0) return Promise.reject(new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Synthetic lost answer.'));
+      this.beforeMove?.(args.from_path as string);
       const file = this.files.get(args.from_path as string);
       if (file === undefined) return missing();
       if (this.files.has(args.to_path as string)) return Promise.reject(new RpcError(Code.ABORTED, 'REVISION_CONFLICT', 'Synthetic conflict.'));
@@ -225,6 +229,11 @@ describe('a cleanup run', () => {
       ['root_changed', (state: ReturnType<typeof world>) => { state.dropbox.files.delete(path('quant', 'control/head.json')); }],
       ['entry_changed', (state: ReturnType<typeof world>) => { state.dropbox.put(path('quant', 'packs/old-1.bin'), 'pack-1'); }],
       ['entry_changed', (state: ReturnType<typeof world>) => { state.dropbox.files.delete(path('quant', 'packs/old-2.bin')); }],
+      // The stated revision with other bytes of the same size: only the content hash differs.
+      ['entry_changed', (state: ReturnType<typeof world>) => {
+        const file = state.dropbox.files.get(path('quant', 'packs/old-1.bin'));
+        if (file) state.dropbox.files.set(path('quant', 'packs/old-1.bin'), { revision: file.revision, text: 'pack-9' });
+      }],
     ] as const) {
       const state = world();
       prepare(state);
@@ -253,6 +262,51 @@ describe('a cleanup run', () => {
     expect(batch).toMatchObject({ phase: 'failed', code: 'root_changed', moved: MOVES_PER_STEP, restored: MOVES_PER_STEP, conflicts: 0 });
     for (const entry of state.entries) expect(state.dropbox.files.has(path('quant', entry.key))).toBe(true);
     expect(state.cleanup.due()).toBe(Infinity);
+  });
+
+  it('moves back what a write put at an entry between its check and its move, and fails', async () => {
+    const state = world(3);
+    state.cleanup.start('quant', ID, 'op-2026-11-28-00000011', NOW);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + STEP_MS);
+    // The second entry's checks pass, then the app replaces it just before Storage's move, which has no revision check.
+    const key = path('quant', 'packs/old-1.bin');
+    state.dropbox.beforeMove = (from) => { if (from === key) { state.dropbox.put(key, 'pack-1-replaced'); state.dropbox.beforeMove = null; } };
+    await run(state, NOW + 2 * STEP_MS);
+    const batch = state.cleanup.batch('quant', ID);
+    expect(batch).toMatchObject({ phase: 'failed', code: 'entry_changed', moved: 2, restored: 2, conflicts: 0 });
+    expect(state.dropbox.files.get(key)?.text).toBe('pack-1-replaced');
+    for (const entry of state.entries) {
+      expect(state.dropbox.files.has(path('quant', entry.key))).toBe(true);
+      expect(state.dropbox.files.has(path('quant', trashKey(ID, entry.key)))).toBe(false);
+    }
+    expect(state.dropbox.calls).not.toContain('files/delete_v2');
+    expect(state.cleanup.due()).toBe(Infinity);
+  });
+
+  it('holds an entry its lost move answer left in the trash when its key was written again, and undoes the rest', async () => {
+    const state = world(3);
+    state.cleanup.start('quant', ID, 'op-2026-11-28-00000012', NOW);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + STEP_MS);
+    // The first entry moves, then the second's move happens but its answer is lost, and the app writes that key again.
+    state.dropbox.failMoveAfter = 1;
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + 2 * STEP_MS);
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'moving', moved: 1, errors: 1 });
+    state.dropbox.failMoveAfter = Infinity;
+    const key = path('quant', 'packs/old-1.bin'), trash = path('quant', trashKey(ID, 'packs/old-1.bin'));
+    state.dropbox.files.set(trash, state.dropbox.files.get(key) as File);
+    state.dropbox.put(key, 'pack-1-again');
+    await run(state, NOW + 2 * STEP_MS + RETRY_MS);
+    const batch = state.cleanup.batch('quant', ID);
+    expect(batch).toMatchObject({ phase: 'held', code: 'entry_changed', moved: 1, restored: 1, conflicts: 1 });
+    expect(cleanupProgress(batch)).toMatchObject({ state: 'failed', code: 'entry_changed' });
+    expect(state.cleanup.entries({ namespace: 'quant', manifest_id: ID }).map((entry) => entry.state)).toEqual(['restored', 'held', 'listed']);
+    // The original stays in the trash, never purged, beside the new object at its key.
+    expect(state.dropbox.files.get(trash)?.text).toBe('pack-1');
+    expect(state.dropbox.files.get(key)?.text).toBe('pack-1-again');
+    expect(state.cleanup.due()).toBe(Infinity);
+    expect(state.dropbox.calls).not.toContain('files/delete_v2');
   });
 
   it('takes an entry already in the trash after a lost answer as moved, retries an outage and undoes after too many', async () => {
