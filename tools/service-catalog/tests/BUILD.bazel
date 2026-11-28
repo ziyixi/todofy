@@ -8,6 +8,7 @@ unittest_test(
     srcs = ["test_catalog.py"],
     data = [
         "//mail-hero:operations_test",
+        "//storage:operations_test",
         "//tools:repository_test_data",
         "//tools/service-catalog:python_sources",
     ],

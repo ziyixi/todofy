@@ -1,16 +1,21 @@
 /**
  * Storage's Ops (src/ops-status.ts, src/op-runs.ts) and its Alarm's scheduler (src/schedule.ts) in Node: the ops-v1
- * status for each signal, read back strictly with the contract's rules; the op ledger's idempotency, refusals and the
- * end of a run; and which job one Alarm runs. The workerd suite (test/runtime/ops.test.ts) calls the real entrypoint
- * through a service binding. Synthetic facts only.
+ * status for each signal, read back strictly with the contract's rules; storage/app.toml's `[[operations]]`
+ * (tools/service-catalog) against the operation table the code runs; the op ledger's idempotency, refusals and the
+ * end of a run; and which job one Alarm runs. The workerd suite (test/runtime/ops.test.ts, cleanup.test.ts) calls the
+ * real entrypoint through a service binding, each operation's refusals included. Synthetic facts only.
  */
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { URL as NodeURL } from 'node:url';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
-import { OpRunStore, REFUSED_RETENTION_MS, RUN_RETENTION_MS, type OpHost, type Progress } from '../src/op-runs.ts';
-import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, type StatusFacts } from '../src/ops-status.ts';
+import { parseTarget } from '../src/cleanup.ts';
+import { OPERATION_TABLE, OpRunStore, REFUSED_RETENTION_MS, RUN_RETENTION_MS, type OpHost, type Progress } from '../src/op-runs.ts';
+import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, type StatusFacts } from '../src/ops-status.ts';
 import { MAX_QUOTA_BYTES } from '../src/quota.ts';
 import { dueJob, nextAlarm } from '../src/schedule.ts';
 
@@ -67,6 +72,33 @@ describe('the ops-v1 status', () => {
     const restoring = status(facts({ restoring: true, quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
     expect(restoring).toMatchObject({ health: 'down', modes: { maintenance: true } });
     expect(codes(restoring)).toEqual([['maintenance_mode', 'critical'], ['quota_exceeded', 'critical']]);
+  });
+});
+
+describe('the operations app.toml declares', () => {
+  interface Declared {
+    readonly id: string; readonly method: string; readonly tier: string; readonly undo: string; readonly until_max_hours?: number;
+    readonly target?: string; readonly per_utc_day?: number; readonly via?: readonly string[];
+  }
+  const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as { operations_test: string; operations: Declared[] };
+
+  // state.ts refuses a target, an until and another caller itself: test/runtime/ops.test.ts and cleanup.test.ts check
+  // those refusals through the real entrypoint (cleanup.test.ts against this table's callers).
+  it('are exactly the ones this code runs, with the facts it holds (capability op_catalog, no guard)', () => {
+    expect(manifest.operations_test).toBe('storage/worker/test/ops.test.ts');
+    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']));
+    expect(STORAGE_CAPABILITIES).toContain('op_catalog');
+    expect(STORAGE_CAPABILITIES).not.toContain('guard');
+    for (const op of manifest.operations) {
+      expect({ tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null,
+        via: op.via ?? null }, op.id).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
+    }
+  });
+
+  it('name the target kind the cleanup parses: `<namespace>:<manifest id>`', () => {
+    expect(Object.values(OPERATION_TABLE).map((op) => op.target)).toEqual([null, 'manifest', 'manifest']);
+    expect(parseTarget('notes:manifest-2026-11-28')).toEqual({ namespace: 'notes', manifestId: 'manifest-2026-11-28' });
+    for (const target of [undefined, 'notes', ':manifest-2026-11-28', 'notes:short']) expect(parseTarget(target)).toBeNull();
   });
 });
 

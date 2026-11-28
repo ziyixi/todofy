@@ -28,8 +28,8 @@ proto_vitest_test(
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
-        ":backup_fixture", ":sqlite_helper", ":unit_edge_auth_link", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:node_modules/vitest",
-        "//storage/worker:package_json",
+        ":backup_fixture", ":sqlite_helper", ":unit_edge_auth_link", "//contracts/storage-objects-v1:js_fixtures", "//storage:config",
+        "//storage/worker:node_modules/smol-toml", "//storage/worker:node_modules/vitest", "//storage/worker:package_json",
     ],
     project = "storage/worker",
     runner = vitest.vitest_test,

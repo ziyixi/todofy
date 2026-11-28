@@ -1,6 +1,8 @@
 version = 1
 id = "storage"
 target = "cloudflare"
+# Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
+operations_test = "storage/worker/test/ops.test.ts"
 
 [[workers]]
 config = "storage/wrangler.toml"
@@ -36,3 +38,38 @@ worker = "storage"
 name = "Storage"
 paths = [""]
 session = "24h"
+
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
+# op-runs.ts and state.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3j). Home binds the entrypoint in a later
+# release; until then its status is none and Home reaches none of them.
+[[operations]]
+id = "scan_sizes"
+title = "扫描空间占用"
+description = "从 Alarm 只读扫描 Dropbox 中的对象，重算各命名空间的字节总数和配额用量；每个 UTC 日最多一次，已有扫描在进行时并入它。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "cleanup_by_manifest"
+title = "按删除清单清理"
+description = "按所属应用发布的删除清单，把根指针和条目都未变化的对象移入该命名空间的回收区，14 天后才永久删除；需 owner 已为该命名空间打开清理，只能由 owner 在 Home 上发起。"
+method = "run_op"
+tier = "T2"
+undo = "manual"
+target = "manifest"
+via = ["owner_home"]
+cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "restore_trash"
+title = "从回收区恢复"
+description = "把仍在回收区的一批清理对象移回原位置，已永久删除的条目不会回来，该批之后不再永久删除；只能由 owner 在 Home 上发起。"
+method = "run_op"
+tier = "T2"
+undo = "manual"
+target = "manifest"
+via = ["owner_home"]
+cost = { source_requests = 0, model_microusd = 0 }
