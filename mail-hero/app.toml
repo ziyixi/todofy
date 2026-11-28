@@ -2,6 +2,8 @@
 version = 1
 id = "mail-hero"
 target = "cloudflare"
+# Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
+operations_test = "mail-hero/cloudflare/test/ops-catalog.test.mjs"
 
 [[workers]]
 config = "mail-hero/wrangler.toml"
@@ -54,3 +56,15 @@ undo = "expires"
 until_max_hours = 36
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 expected_signals = [{ source = "mail-hero", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]
+
+[[operations]]
+# ops.catalog.v1 (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 2.7).
+id = "backup_now"
+title = "立即备份"
+description = "立即做一次原生快照，只保留最新一份、不占定时轮转；期间最长 30 分钟暂停解析、投递、清理和管理写入，收件照常。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }
+expected_signals = [{ source = "mail-hero", code = "backup_active" }]

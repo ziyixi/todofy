@@ -32,8 +32,22 @@ import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi
 import { opsError } from './ops-guard.ts';
 
 const DAY = 86_400_000;
+/** What this code holds of an operation, as mail-hero/app.toml `[[operations]]` declares it (docs/service-catalog.md
+ * "Operations"; test/ops-catalog.test.mjs compares the two): its tier and undo kind, its target kind and the longest
+ * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone). */
+export interface OperationFacts {
+  readonly tier: 'T1' | 'T2';
+  readonly undo: 'idempotent' | 'expires' | 'manual';
+  readonly target: string | null;
+  readonly untilMaxHours: number | null;
+  readonly perUtcDay: number | null;
+  readonly via: readonly catalog.RunOpInput['via'][] | null;
+}
 /** The operations Mail Hero runs; any other op is refused with `unknown_op`. */
-export const OPERATIONS: readonly string[] = ['backup_now'];
+export const OPERATION_TABLE = {
+  backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+} as const satisfies Readonly<Record<string, OperationFacts>>;
+export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
 export const RUN_RETENTION_MS = 30 * DAY;
 /** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
@@ -90,7 +104,7 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
   if (!facts.configured) return 'backup_unconfigured';
   if (!facts.enabled) return 'backup_disabled';
   if (facts.manualRequired) return 'manual_required';
-  if (startedToday > 0) return 'daily_cap';
+  if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
   if (facts.active) return 'busy';
   if (lastComplete !== null && now - lastComplete < RECENT_BACKUP_MS) return 'recent_backup';
   return null;
