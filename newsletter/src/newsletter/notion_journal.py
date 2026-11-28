@@ -331,32 +331,54 @@ class NotionJournal:
             (at,),
         )
 
+    # SQLite's largest integer: the top of every position range, and the
+    # create part of an append's position (appends follow every create).
+    LAST_POSITION = 2**63 - 1
+
     def unknown_writes(
-        self, limit: int
-    ) -> list[tuple[types.Payload, types.Payload | None]]:
-        """Oldest uncertain creates (version None) and appends, up to limit.
+        self, limit: int, after: tuple[int, int] = (0, 0)
+    ) -> list[tuple[types.Payload, types.Payload | None, tuple[int, int]]]:
+        """Uncertain creates (version None) and appends, up to limit.
+
+        They form one cycle: creates by rowid, then appends by seq. The batch
+        starts just after ``after``, the position of the write a caller read
+        last, and wraps to the start, so writes that stay unknown do not hide
+        the ones behind them. Each write comes with its own position:
+        (rowid, 0) for a create, (LAST_POSITION, seq) for an append.
 
         Appends of a quarantined entity are left out: the consumer's conflict
         recovery reads them and clears the quarantine itself.
         """
-        creates = self.rows(
-            "SELECT * FROM notion_entities WHERE create_state='unknown' "
-            "ORDER BY rowid LIMIT ?",
-            (limit,),
-        )
-        appends = self.rows(
-            "SELECT v.* FROM notion_versions v JOIN notion_entities e "
-            "ON e.key=v.entity_key WHERE v.state='unknown' AND e.page_id!='' "
-            "AND e.create_state!='conflict' ORDER BY v.seq LIMIT ?",
-            (limit,),
-        )
-        writes: list[tuple[types.Payload, types.Payload | None]] = [
-            (entity, None) for entity in creates
-        ]
-        writes.extend(
-            (self.entity(version["entity_key"]), version) for version in appends
-        )
-        return writes[:limit]
+        create_after, append_after = after
+        last = self.LAST_POSITION
+        writes: list[
+            tuple[types.Payload, types.Payload | None, tuple[int, int]]
+        ] = []
+        # First the writes after the position, then those up to it.
+        for creates, appends in (
+            ((create_after, last), (append_after, last)),
+            ((0, create_after), (0, append_after)),
+        ):
+            for entity in self.rows(
+                "SELECT rowid AS ops_position, * FROM notion_entities "
+                "WHERE create_state='unknown' AND rowid>? AND rowid<=? "
+                "ORDER BY rowid LIMIT ?",
+                (*creates, limit - len(writes)),
+            ):
+                position = (entity.pop("ops_position"), 0)
+                writes.append((entity, None, position))
+            for version in self.rows(
+                "SELECT v.* FROM notion_versions v JOIN notion_entities e "
+                "ON e.key=v.entity_key WHERE v.state='unknown' "
+                "AND e.page_id!='' AND e.create_state!='conflict' "
+                "AND v.seq>? AND v.seq<=? ORDER BY v.seq LIMIT ?",
+                (*appends, limit - len(writes)),
+            ):
+                position = (last, version["seq"])
+                writes.append(
+                    (self.entity(version["entity_key"]), version, position)
+                )
+        return writes
 
     def unknown_count(self) -> int:
         """Count creates and appends whose external outcome is unknown."""

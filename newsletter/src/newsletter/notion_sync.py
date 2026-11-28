@@ -162,7 +162,8 @@ class NotionSync:
 
     UNKNOWN_RETRY_AFTER_SECONDS = 86_400.0
     # One operations call reads back at most this many uncertain writes and
-    # starts no new read after this many seconds; the rest stay for the next.
+    # starts no new read after this many seconds; the next call continues
+    # after the last write read, and comes round to the first again.
     OPS_BATCH = 16
     OPS_BUDGET_SECONDS = 120.0
     # The forced retry still leaves a younger write unknown: a timed-out write
@@ -182,6 +183,10 @@ class NotionSync:
         )
         # The consumer's step and the operations calls take turns.
         self.lock = asyncio.Lock()
+        # Position of the uncertain write the last operations call read
+        # (notion_journal.NotionJournal.unknown_writes). Memory only: after a
+        # restart the cycle starts again from the first write.
+        self.ops_after = (0, 0)
 
     async def _read_create(self, entity: types.Payload) -> bool:
         """Bind the one page the stable sync key finds; False when none."""
@@ -427,10 +432,14 @@ class NotionSync:
         async with self.lock:
             with self.journal.store.deployment.activity("notion_ops"):
                 j = self.journal
-                for entity, version in j.unknown_writes(self.OPS_BATCH):
+                for entity, version, position in j.unknown_writes(
+                    self.OPS_BATCH, self.ops_after
+                ):
                     if time.monotonic() - started >= self.OPS_BUDGET_SECONDS:
                         break
                     counts["checked"] += 1
+                    # The next call starts after this write, whatever it shows.
+                    self.ops_after = position
                     try:
                         if version is None:
                             landed = await self._read_create(entity)

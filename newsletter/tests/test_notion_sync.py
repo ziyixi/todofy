@@ -1573,6 +1573,44 @@ async def test_ops_stop_at_an_unavailable_provider_and_bound_each_call(
     assert rig.journal.unknown_count() == 3
 
 
+async def test_ops_calls_take_turns_through_writes_that_stay_unknown(
+    rig, monkeypatch
+):
+    await unknown_append(rig, landed=False)
+    keys = [f"material:offline-{index}" for index in range(3)]
+    for key in keys:
+        rig.journal.enqueue("material", projected(key))
+        rig.api.fail("create", landed=False)
+        assert await rig.sync.step()
+    monkeypatch.setattr(rig.sync, "OPS_BATCH", 2)
+    page_id = rig.journal.entity(KEY)["page_id"]
+    reads = []
+    for _ in range(3):
+        before = len(rig.api.calls)
+        # Nothing is reset, so every write stays unknown.
+        assert await rig.sync.settle_unknown(retry_absent=False) == settled(
+            checked=2, absent=2, remaining=4
+        )
+        reads.append(
+            [
+                value[1] if name == "lookup" else value
+                for name, value in rig.api.calls[before:]
+            ]
+        )
+    # Creates by rowid, then the append, then round to the first again.
+    assert reads == [[keys[0], keys[1]], [keys[2], page_id], keys[:2]]
+    # A write that settles drops out; the cycle goes on after the last read.
+    rig.journal.acknowledge_append(rig.versions()[0]["seq"], 2, complete=True)
+    before = len(rig.api.calls)
+    assert await rig.sync.settle_unknown(retry_absent=False) == settled(
+        checked=2, absent=2, remaining=3
+    )
+    assert [value[1] for _, value in rig.api.calls[before:]] == [
+        keys[2],
+        keys[0],
+    ]
+
+
 async def test_ops_respect_the_closed_deployment_gate(rig):
     await unknown_append(rig, landed=True)
     rig.store.deployment.begin("synthetic-release")
