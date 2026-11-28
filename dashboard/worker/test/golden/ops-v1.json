@@ -205,7 +205,9 @@
     },
     "last_backup_at": "2026-10-24T06:00:00.000Z",
     "ui_url": "https://s.example.org/_/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/links-ok.json": {
     "version": "ops-v1",
@@ -229,7 +231,9 @@
     },
     "last_backup_at": "2026-10-28T05:30:00.000Z",
     "ui_url": "https://s.example.org/_/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/mail-hero-degraded.json": {
     "version": "ops-v1",

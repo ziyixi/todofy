@@ -27,6 +27,7 @@ copied_source_files(
         "limits.ts",
         "model.ts",
         "ops.ts",
+        "ops-catalog.ts",
         "ops-status.ts",
         "pages.ts",
         "resolve.ts",
@@ -71,10 +72,14 @@ ts_source_library(
         ":backup-alarm.ts",
         ":backup-runner.ts",
         ":env.ts",
+        ":ops-catalog.ts",
     ],
     deps = [
         ":backup",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
     ],
 )
 
@@ -90,6 +95,11 @@ alias(
 
 alias(
     name = "env",
+    actual = ":module_group_1",
+)
+
+alias(
+    name = "ops-catalog",
     actual = ":module_group_1",
 )
 
@@ -220,6 +230,7 @@ ts_source_library(
     deps = [
         ":module_group_1",
         ":ops-status",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )

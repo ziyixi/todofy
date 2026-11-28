@@ -66,7 +66,8 @@ binding = "BACKUPS"
 bucket_name = "links-backups"
 
 # The backup's clock (worker/src/backup-alarm.ts): one object, backup-v1, whose Alarm runs one bounded step while a job
-# runs (five minutes apart) and otherwise sleeps until the next start (05:25 UTC daily). It stores nothing but its Alarm.
+# runs (five minutes apart) and otherwise sleeps until the next start (05:25 UTC daily). It stores its Alarm and the run
+# ledger of Home's manual backups (backup_now, worker/src/ops-catalog.ts), nothing of the links.
 [[durable_objects.bindings]]
 name = "BACKUP_ALARM"
 class_name = "LinksBackup"

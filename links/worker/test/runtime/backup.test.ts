@@ -1,7 +1,7 @@
 /**
- * The daily backup (src/backup.ts, src/backup-runner.ts) on real D1 and R2 at fixed clocks, then the LinksBackup
- * object's Alarm (src/backup-alarm.ts) running the first one at the real clock as soon as Home's status finds no state,
- * and Ops reporting it. Synthetic rows only.
+ * The daily backup (src/backup.ts, src/backup-runner.ts) on real D1 and R2 at fixed clocks, a manual job (the operation
+ * backup_now) beside the scheduled ones, then the LinksBackup object's Alarm (src/backup-alarm.ts) running the first one
+ * at the real clock as soon as Home's status finds no state, and Ops reporting it. Synthetic rows only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -17,6 +17,7 @@ import {
   KEEP,
   LATEST,
   MANIFEST,
+  MANUAL_TRIGGER,
   MAX_ERRORS,
   nextRun,
   QUERY_BUDGET,
@@ -107,13 +108,18 @@ function runsSoFar(): number {
 async function step(environment: Env, now: number): Promise<string> {
   return (await runBackup(environment, now)).step;
 }
-/** Steps the job at `now` until it ends: the number of steps. */
-async function finish(now: number, environment = env()): Promise<number> {
+/** Steps the job at `now` until it ends, as the Alarm does with `manual` queued: the number of steps. */
+async function finish(now: number, environment = env(), manual: string | null = null): Promise<number> {
   for (let steps = 1; steps < 200; steps++) {
-    await step(environment, now);
+    await runBackup(environment, now, manual);
     if (!(await state()).job) return steps;
   }
   throw new Error('The job did not end');
+}
+/** A state.json with no job, `fields` over a never-run backup. */
+async function putState(fields: Partial<BackupState>): Promise<void> {
+  const written: BackupState = { since: SLOT - 10 * DAY, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', job: null, ...fields };
+  await bucket.put(STATE, JSON.stringify(written));
 }
 
 interface Manifest {
@@ -342,6 +348,90 @@ describe('a daily job', () => {
         `${prefix}links/00001.ndjson.gz`,
         `${prefix}${MANIFEST}`,
       ]);
+  });
+});
+
+describe('a manual job (backup_now)', () => {
+  const RUN = 'op-2026-10-28-0f1e2d3c';
+
+  it('starts at once for the queued run, before a due scheduled job, which it leaves due', async () => {
+    // Two scheduled jobs failed; the retry of the next one is due at SLOT. backup_now's run is queued an hour later.
+    await putState({ next_run: SLOT, failed_jobs: 2, status: 'failed', last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/', error_code: 'storage_error' });
+    const start = SLOT + HOUR;
+    expect(await runBackup(env(), start, RUN)).toEqual({ step: 'plan', next: start + STEP_MS, manual_job: RUN });
+    expect((await state()).job).toMatchObject({ prefix: 'backups/2026-10-28T062500Z/', run_id: RUN });
+    // The run stays queued in the ledger until the job ends: each step reports it, whatever the Alarm passes.
+    expect(await runBackup(env(), start, RUN)).toMatchObject({ step: 'export', manual_job: RUN });
+    await finish(start, env(), RUN);
+    const done = await state();
+    const manifest = await json<Manifest>(`${done.last_key}${MANIFEST}`);
+    const rows = manifest.links.tables.reduce((sum, table) => sum + table.rows, 0);
+    const bytes = manifest.links.tables.reduce((sum, table) => sum + table.bytes, 0);
+    // A complete backup: the failure is over, but the schedule and the scheduled job's retries are where they were.
+    expect(done).toMatchObject({ status: 'ok', error_code: '', last_backup_at: start, last_key: 'backups/2026-10-28T062500Z/', job: null, next_run: SLOT, failed_jobs: 2 });
+    expect(done.manual).toEqual({ run_id: RUN, outcome: 'succeeded', code: '', finished_at: start, rows, bytes });
+    expect(rows).toBe(LINKS + LINKS * REVISIONS_PER_LINK + REQUESTS);
+    expect(await json(LATEST)).toEqual({ key: done.last_key });
+    // Row for row what D1 holds, like the scheduled job; its manifest says it is manual.
+    for (const table of manifest.links.tables)
+      expect(await partRows(table.parts), table.name).toEqual(await tableRows(table.name, table.columns, table.key));
+    expect((await bucket.head(`${done.last_key}${MANIFEST}`))?.customMetadata).toEqual({ trigger: MANUAL_TRIGGER });
+    expect(await backupFacts(env())).toEqual({ status: 'ok', last_backup_at: start, since: SLOT - 10 * DAY });
+
+    // The scheduled job, due since SLOT, starts with the next run; the manual end stays in state.json for the ledger.
+    const next = await runBackup(env(), start + 60_000);
+    expect(next).toEqual({ step: 'plan', next: start + 60_000 + STEP_MS, manual_end: done.manual });
+    expect((await state()).job?.run_id).toBeUndefined();
+    await finish(start + 60_000);
+    expect(await state()).toMatchObject({ status: 'ok', failed_jobs: 0, next_run: SLOT + DAY, manual: done.manual });
+    expect((await bucket.head(`${(await state()).last_key}${MANIFEST}`))?.customMetadata?.['trigger']).toBeUndefined();
+  });
+
+  it('waits for a scheduled job that runs, and leaves an idle schedule as it is', async () => {
+    // The scheduled job runs: the queued run waits for it.
+    await putState({ next_run: SLOT, status: 'ok', last_backup_at: SLOT - DAY });
+    await step(env(), SLOT);
+    expect(await runBackup(env(), SLOT, RUN)).toMatchObject({ step: 'export' });
+    expect((await state()).job?.run_id).toBeUndefined();
+    await finish(SLOT, env(), RUN);
+    expect((await state()).next_run).toBe(SLOT + DAY);
+    // Then the queued run's job starts, and once it ended the Alarm sleeps until the same slot.
+    const later = SLOT + 2 * HOUR;
+    expect(await runBackup(env(), later, RUN)).toMatchObject({ step: 'plan', manual_job: RUN });
+    await finish(later, env(), RUN);
+    expect(await runBackup(env(), later + HOUR)).toEqual({ step: 'idle', next: SLOT + DAY, manual_end: (await state()).manual });
+  });
+
+  it('fails after three failed steps in a row, keeping the schedule, and records its end', async () => {
+    await putState({ next_run: SLOT + DAY, status: 'ok', last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/' });
+    await runBackup(env(), SLOT + HOUR, RUN); // the plan
+    const broken = { prepare: () => ({ bind: () => ({ all: () => Promise.reject(new Error('Synthetic D1 failure')) }) }) } as unknown as D1Database;
+    let last = await runBackup(env({ DB: broken }), SLOT + HOUR, RUN);
+    for (let failed = 2; failed <= MAX_ERRORS; failed++) last = await runBackup(env({ DB: broken }), SLOT + HOUR, RUN);
+    const ended = { run_id: RUN, outcome: 'failed', code: 'storage_error', finished_at: SLOT + HOUR, rows: 0, bytes: 0 };
+    expect(last).toEqual({ step: 'export', next: SLOT + DAY, manual_end: ended });
+    expect(await state()).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 0, next_run: SLOT + DAY, job: null, manual: ended });
+    expect(await state()).toMatchObject({ last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/' });
+    expect(await bucket.head(LATEST)).toBeNull();
+  });
+
+  it(`keeps the newest manual backup beside the newest ${String(KEEP)} scheduled ones`, async () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 8, 1) + n * DAY).toISOString().slice(0, 10);
+    const scheduled = Array.from({ length: KEEP + 1 }, (_, n) => `backups/${day(n)}T052500Z/`);
+    const manual = [`backups/${day(3)}T120000Z/`, `backups/${day(20)}T120000Z/`];
+    for (const prefix of scheduled) await bucket.put(`${prefix}${MANIFEST}`, '{}');
+    for (const prefix of manual) await bucket.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger: MANUAL_TRIGGER } });
+    const incomplete = `backups/${day(25)}T120000Z/`;
+    await bucket.put(`${incomplete}links/00001.ndjson.gz`, 'x');
+    const prefixes = async () => (await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
+
+    // A scheduled job: this one and the newest KEEP - 1 scheduled ones, and the newest manual one beside them.
+    await finish(SLOT);
+    expect(await prefixes()).toEqual([...scheduled.slice(-(KEEP - 1)), manual[1], 'backups/2026-10-28T052500Z/'].sort());
+    // A manual job takes the manual place: the KEEP scheduled ones stay, the older manual one goes.
+    await putState({ next_run: SLOT + DAY, status: 'ok', last_backup_at: SLOT });
+    await finish(SLOT + 2 * HOUR, env(), RUN);
+    expect(await prefixes()).toEqual([...scheduled.slice(-(KEEP - 1)), 'backups/2026-10-28T052500Z/', 'backups/2026-10-28T072500Z/'].sort());
   });
 });
 

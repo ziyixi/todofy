@@ -14,7 +14,9 @@
  * with three revisions each: the plan, export steps of STEP_BYTES of rows (D1's JSON, gzip and SHA-256), the last step
  * (the parts checked, the manifest, retention) and an idle run that only reads state.json. An Alarm may use 30 s of CPU
  * on Workers Free. The test keeps each step below the old cron trigger's 10 ms budget, with a separate warm bound
- * for export.
+ * for export. A manual job (backup_now) runs the same steps. Then Home's ops.catalog.v1 calls through the Ops
+ * entrypoint, within the owner API's bounds: backup_now refused after its read of state.json (the longest refusal: the
+ * ledger, one R2 read and a refused row) and getOpRun (the ledger alone).
  *
  * The whole session runs in COLD_ISOLATES fresh isolates (a new harness each, measureInIsolates): every number is
  * divided by its own isolate's speed (never below 1), and the bounds hold each number's median across the isolates,
@@ -195,7 +197,19 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   backup.push(await meter.measure(BACKUP_FINISH, tick, 1));
   if ((await step()) !== 'idle') throw new Error('the backup did not finish');
   backup.push(await meter.measure(BACKUP_IDLE, tick, RUNS));
-  return [cold, ...redirects, apiInit, ...api, ...backup];
+  // The backup just finished: backup_now is refused with recent_backup once it read state.json.
+  let opRuns = 0;
+  const runOp = async () => {
+    const run_id = `op-cpu-${String(++opRuns).padStart(8, '0')}`;
+    const answer = await h.ops('runOp', { run_id, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
+    if (!('ok' in answer) || (answer.ok as { code?: unknown }).code !== 'recent_backup') throw new Error(`runOp: ${JSON.stringify(answer)}`);
+  };
+  const getOpRun = async () => {
+    const answer = await h.ops('getOpRun', 'op-cpu-00000001');
+    if (!('ok' in answer)) throw new Error(`getOpRun: ${answer.error}`);
+  };
+  const ops: Measurement[] = [await meter.measure(OPS_RUN, runOp, RUNS), await meter.measure(OPS_GET, getOpRun, RUNS)];
+  return [cold, ...redirects, apiInit, ...api, ...backup, ...ops];
 }
 
 const BACKUP_PLAN = 'Alarm: the backup plan';
@@ -204,6 +218,8 @@ const EXPORT_STEPS = 3;
 const BACKUP_EXPORT = 'Alarm: a backup export step';
 const BACKUP_FINISH = 'Alarm: the backup check, manifest and retention';
 const BACKUP_IDLE = 'Alarm: idle (reads state.json)';
+const OPS_RUN = 'Ops.runOp: backup_now refused after reading state.json';
+const OPS_GET = 'Ops.getOpRun (the run ledger)';
 
 /** The redirects measured after the isolate's first request (each is bounded by the redirect bounds). */
 const REDIRECTS = new Set([
@@ -235,6 +251,6 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
         expect(median, `${label}: warm median`).toBeLessThan(warmBound);
       }
     }
-    expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 4);
+    expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 4 + 2);
   });
 });

@@ -19,21 +19,30 @@
  * the same keys. The last step checks every part's stored SHA-256 and size against the job's record before it writes
  * the manifest.
  * Owner edits continue while a job runs: the restore tool warns when the two change marks differ. A job never touches
- * another backup; after its manifest, all but the newest KEEP complete backups are deleted with every incomplete
- * prefix older than it. MAX_ERRORS failed steps in a row fail the job, which starts again FAILED_RETRY_MS later, or at
- * the next daily slot after MAX_FAILED_JOBS failed jobs in a row. Losing state.json only makes the next job due at once.
+ * another backup; after its manifest, all but the newest KEEP complete scheduled backups and the newest manual one are
+ * deleted with every incomplete prefix older than it. MAX_ERRORS failed steps in a row fail the job, which starts again
+ * FAILED_RETRY_MS later, or at the next daily slot after MAX_FAILED_JOBS failed jobs in a row. Losing state.json only
+ * makes the next job due at once.
+ *
+ * A manual job (the operation backup_now, ops-catalog.ts) is the same job started at once for a queued run, before a
+ * scheduled job that is due (which stays due and starts once the manual one ended). Its manifest carries the custom
+ * metadata `trigger: manual`, so it never takes one of the KEEP places; its end, success or failure, leaves next_run and
+ * failed_jobs as they were, and state.json keeps it (`manual`) for the run ledger.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { BACKUP_TABLES, backupPage, changeMark, planBackup, type ChangeMark } from './backup.ts';
 import type { Env } from './env.ts';
+import type { BackupNowState } from './ops-catalog.ts';
 
 export const BACKUP_FORMAT = 'links-backup-v1';
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
 export const STATE = 'state.json';
-/** Complete backups kept, the new one included. */
+/** Complete scheduled backups kept, the new one included; the newest manual backup is kept beside them. */
 export const KEEP = 30;
+/** The manifest's custom metadata `trigger` of a manual backup (backup_now): retention keeps it apart. */
+export const MANUAL_TRIGGER = 'manual';
 /** D1 statements a step may read: under Free's 50 per invocation. */
 export const QUERY_BUDGET = 30;
 /**
@@ -74,24 +83,43 @@ interface Cursor {
 interface Job {
   prefix: string;
   started_at: number;
+  /** The backup_now run (ops-catalog.ts) this job belongs to: a manual job. Absent: the scheduled one. */
+  run_id?: string;
   planned: boolean;
   schema_version: string;
   mark: ChangeMark | null;
   errors: number;
   cursors: Cursor[];
 }
+/**
+ * The end of a manual job (a backup_now run), kept in state.json with the state that ended it: the run ledger records it
+ * from there (ops-catalog.ts `settle`), so an end the Alarm could not record is recorded by the next one.
+ */
+export interface ManualEnd {
+  run_id: string;
+  outcome: 'succeeded' | 'failed';
+  /** The job's error code when it failed; empty when it succeeded. */
+  code: string;
+  /** When the job ended (ms). */
+  finished_at: number;
+  /** The backup's rows and stored (gzip) bytes; 0 when it failed. */
+  rows: number;
+  bytes: number;
+}
 export interface BackupState {
   /** When the first backup step ran (ms): a first backup's stale time runs from it. */
   since: number;
-  /** When the next job may start (ms); 0 at once. */
+  /** When the next scheduled job may start (ms); 0 at once. A manual job never moves it. */
   next_run: number;
-  /** Failed jobs since the last complete one. */
+  /** Failed scheduled jobs since the last complete scheduled one: they space the retries. */
   failed_jobs: number;
   status: 'never' | 'ok' | 'failed';
   last_backup_at: number | null;
   last_key: string;
   error_code: string;
   job: Job | null;
+  /** The end of the last manual job; absent before one (and in a state written before manual jobs existed). */
+  manual?: ManualEnd;
 }
 /** What Ops reports (ops.ts): none of it without the binding. */
 export interface BackupFacts {
@@ -102,10 +130,15 @@ export interface BackupFacts {
   since: number | null;
 }
 export type BackupStep = 'unbound' | 'idle' | 'plan' | 'export' | 'finish';
-/** The step a run took and when the next one is due (ms); null without the bucket: nothing to schedule. */
+/**
+ * The step a run took and when the next one is due (ms); null without the bucket: nothing to schedule. For the run
+ * ledger (ops-catalog.ts), once state.json was read: the backup_now run whose job runs now, and the last manual job's end.
+ */
 export interface BackupRun {
   step: BackupStep;
   next: number | null;
+  manual_job?: string;
+  manual_end?: ManualEnd;
 }
 
 /** Keys, counts and codes only: never row content. */
@@ -154,6 +187,17 @@ export async function backupFacts(env: Env): Promise<BackupFacts | null> {
 }
 
 /**
+ * What backup_now decides by (ops-catalog.ts): whether a job runs or is due now (the daily slot came, or there is no
+ * state: the next run starts a job at once), and when the newest complete backup finished. Throws when the bucket does
+ * not answer.
+ */
+export async function backupNowState(bucket: R2Bucket, now: number): Promise<BackupNowState> {
+  const state = await readState(bucket);
+  if (!state) return { busy: true, lastComplete: null };
+  return { busy: state.job !== null || state.next_run <= now, lastComplete: state.last_backup_at };
+}
+
+/**
  * Ops' view of the backup (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, and the
  * signals backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
  */
@@ -174,10 +218,11 @@ export function backupOps(facts: BackupFacts | null, now: number) {
   return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
 }
 
-function newJob(now: number): Job {
+function newJob(now: number, runId: string | null): Job {
   return {
     prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
     started_at: now,
+    ...(runId === null ? {} : { run_id: runId }),
     planned: false,
     schema_version: '',
     mark: null,
@@ -186,8 +231,17 @@ function newJob(now: number): Job {
   };
 }
 
-/** Runs the backup's step due at `now` (an Alarm) and answers which one it was and when the next is due. */
-export async function runBackup(env: Env, now: number): Promise<BackupRun> {
+/** The run ledger's part of a run's answer (BackupRun). */
+function manualFacts(state: BackupState): Pick<BackupRun, 'manual_job' | 'manual_end'> {
+  const job = state.job?.run_id;
+  return { ...(job === undefined ? {} : { manual_job: job }), ...(state.manual ? { manual_end: state.manual } : {}) };
+}
+
+/**
+ * Runs the backup's step due at `now` (an Alarm) and answers which one it was and when the next is due. `manual` is the
+ * queued backup_now run (ops-catalog.ts): with no job running, its job starts now.
+ */
+export async function runBackup(env: Env, now: number, manual: string | null = null): Promise<BackupRun> {
   const bucket = env.BACKUPS;
   if (!bucket) return { step: 'unbound', next: null };
   const state = (await readState(bucket)) ?? {
@@ -201,8 +255,10 @@ export async function runBackup(env: Env, now: number): Promise<BackupRun> {
     job: null,
   };
   if (!state.job) {
-    if (state.next_run > now) return { step: 'idle', next: state.next_run };
-    state.job = newJob(now);
+    // A queued manual job starts before a scheduled one that is due: that one stays due and starts once this ended.
+    if (manual !== null) state.job = newJob(now, manual);
+    else if (state.next_run > now) return { step: 'idle', next: state.next_run, ...manualFacts(state) };
+    else state.job = newJob(now, null);
   }
   const job = state.job;
   const step = !job.planned ? 'plan' : job.cursors.some((cursor) => !cursor.done) ? 'export' : 'finish';
@@ -219,14 +275,18 @@ export async function runBackup(env: Env, now: number): Promise<BackupRun> {
     if (job.errors >= MAX_ERRORS) {
       log({ failed: code, prefix: job.prefix });
       state.job = null;
-      state.failed_jobs += 1;
       state.status = 'failed';
       state.error_code = code;
-      state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      // A failed manual job leaves the schedule and the scheduled job's retries where they were.
+      if (job.run_id !== undefined) state.manual = { run_id: job.run_id, outcome: 'failed', code, finished_at: now, rows: 0, bytes: 0 };
+      else {
+        state.failed_jobs += 1;
+        state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      }
     }
   }
   await bucket.put(STATE, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
-  return { step, next: state.job ? now + STEP_MS : state.next_run };
+  return { step, next: state.job ? now + STEP_MS : state.next_run, ...manualFacts(state) };
 }
 
 /** Fixes the migration and the change mark in one batch, and opens every table. */
@@ -335,19 +395,28 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
     1,
   );
   const json = { httpMetadata: { contentType: 'application/json' } };
+  const manual = job.run_id !== undefined;
   // A finish that stored its manifest but failed after it runs again: the complete backup is never rewritten.
-  if (!stored.has(job.prefix + MANIFEST)) await bucket.put(job.prefix + MANIFEST, manifest, json);
+  if (!stored.has(job.prefix + MANIFEST))
+    await bucket.put(job.prefix + MANIFEST, manifest, manual ? { ...json, customMetadata: { trigger: MANUAL_TRIGGER } } : json);
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
+  const rows = tables.reduce((sum, table) => sum + table.rows, 0);
   state.job = null;
-  state.failed_jobs = 0;
   state.status = 'ok';
   state.error_code = '';
   state.last_backup_at = now;
   state.last_key = job.prefix;
-  state.next_run = nextRun(now, true);
-  log({ done: job.prefix, rows: tables.reduce((sum, table) => sum + table.rows, 0) });
+  // A manual job leaves the daily slot and the scheduled job's retries where they were: at once if the slot passed.
+  if (job.run_id !== undefined) {
+    const bytes = tables.reduce((sum, table) => sum + table.bytes, 0);
+    state.manual = { run_id: job.run_id, outcome: 'succeeded', code: '', finished_at: now, rows, bytes };
+  } else {
+    state.failed_jobs = 0;
+    state.next_run = nextRun(now, true);
+  }
+  log({ done: job.prefix, rows, ...(manual ? { trigger: MANUAL_TRIGGER } : {}) });
   try {
-    await applyRetention(bucket, job.prefix);
+    await applyRetention(bucket, job.prefix, manual);
   } catch (error) {
     // The backup is complete; the next one retries the cleanup.
     log({ retention_error: error instanceof Error ? error.name : 'unknown' });
@@ -355,16 +424,29 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
 }
 
 /**
- * Deletes every complete backup but the newest KEEP (`current` counts) and every incomplete prefix older than
- * `current`. Nothing newer than `current` is touched. One listing of the prefixes and a manifest check each, so the
- * cost does not grow with the parts the bucket holds.
+ * Deletes every complete scheduled backup but the newest KEEP, every manual one but the newest, and every incomplete
+ * prefix older than `current`, which takes the place of its kind (`manual`). Nothing newer than `current` is touched.
+ * One listing of the prefixes and a manifest check each (its custom metadata names a manual one), so the cost does not
+ * grow with the parts the bucket holds.
  */
-async function applyRetention(bucket: R2Bucket, current: string): Promise<void> {
+async function applyRetention(bucket: R2Bucket, current: string, manual: boolean): Promise<void> {
   const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/' });
   const older = listed.delimitedPrefixes.filter((prefix) => prefix < current).sort().reverse();
   const kept = new Set<string>();
-  for (const prefix of older)
-    if (kept.size < KEEP - 1 && (await bucket.head(prefix + MANIFEST)) !== null) kept.add(prefix);
+  let scheduled = manual ? 0 : 1;
+  let keptManual = manual;
+  for (const prefix of older) {
+    if (scheduled >= KEEP && keptManual) break;
+    const head = await bucket.head(prefix + MANIFEST);
+    if (head === null) continue;
+    if (head.customMetadata?.trigger === MANUAL_TRIGGER) {
+      if (!keptManual) kept.add(prefix);
+      keptManual = true;
+    } else if (scheduled < KEEP) {
+      kept.add(prefix);
+      scheduled += 1;
+    }
+  }
   for (const prefix of older) {
     if (kept.has(prefix)) continue;
     await deletePrefix(bucket, prefix);
