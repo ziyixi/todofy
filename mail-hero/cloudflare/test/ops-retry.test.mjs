@@ -1,11 +1,15 @@
 // retry_failed_deliveries (ops-retry.ts) on real SQLite running the production migrations (native-env.mjs TestD1):
 // which failed deliveries qualify, the one read before a run, the bounded pass and its plan, the owner's retry it
-// repeats, and its path through the coordinator's /ops/runs with the real ledger, job table and snapshot lease.
+// repeats, the signal it causes, and its path through the coordinator's /ops/runs with the real ledger, job table and
+// snapshot lease.
 // native-ops-runtime.test.mjs sends a retried event again in workerd. Synthetic data only.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { parse } from 'smol-toml'
 import { environment } from './native-env.mjs'
+import { alertSignals, alertSnapshot } from '../src/native/alerts.ts'
 import { changeDelivery, RETRY_ONCE_SET, RETRY_WINDOW_MS } from '../src/native/api-deliveries.ts'
 import { MAX_RETRIES_PER_RUN } from '../src/native/ops-catalog.ts'
 import { ELIGIBLE_SQL, RETRY_SQL, RETRY_TARGET_SQL, RETRYABLE_ERRORS, RETRYABLE_STATUS_GLOBS, retryFailedDeliveries, retryTarget } from '../src/native/ops-retry.ts'
@@ -194,6 +198,21 @@ test('the operation repeats the owner\'s retry: the same row as changeDelivery l
   assert.equal(w.row(op).payload_key, `payload/${op}.json`)
   assert.equal(w.sql.prepare('SELECT count(*) n FROM deliveries').get().n, 2, 'no event was created')
   assert.equal(w.sql.prepare('SELECT deliveries_failed n FROM app_counters').get().n, 0, 'the overview counters follow')
+})
+
+test('a retried event keeps its creation time: pending_stale holds while it waits, a signal the operation declares', async () => {
+  const w = world()
+  // Failed after its automatic window (seven days): an eligible event is old almost by construction.
+  const id = w.failed({ last_error: 'http_503', created_at: iso(-8 * DAY) })
+  const active = async () => alertSignals(await alertSnapshot(w.env, NOW), NOW).filter(signal => signal.active).map(signal => signal.code)
+  assert.deepEqual(await active(), ['delivery_failed'])
+  assert.deepEqual(await retryFailedDeliveries(w.env, NOW), [id])
+  assert.equal(w.row(id).created_at, iso(-8 * DAY), 'the same event, created when it was')
+  assert.deepEqual(await active(), ['pending_stale'], 'the run itself turns it on, until the event is sent')
+  const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'))
+  const declared = manifest.operations.find(op => op.id === 'retry_failed_deliveries').expected_signals.map(signal => ({ ...signal }))
+  assert.deepEqual(declared, [{ source: 'mail-hero', code: 'pending_stale' }],
+    'app.toml declares it: the signal belongs to the run (docs/service-catalog.md)')
 })
 
 /** MailCoordinator on a SQLite Durable Object storage, with `w`'s D1; `hold` makes the pass's statement wait. */

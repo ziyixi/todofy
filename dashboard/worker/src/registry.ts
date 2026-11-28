@@ -594,7 +594,7 @@ const OPERATIONS: readonly OperationDef[] = [
     per_utc_day: 4,
     via: null,
     cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
-    expected_signals: [],
+    expected_signals: [{ source: 'mail-hero', code: 'pending_stale' }],
   },
   {
     entry: 'todofy',
