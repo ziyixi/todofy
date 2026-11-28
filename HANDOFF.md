@@ -143,7 +143,21 @@ private commits on `claude/ops-p1-rules` that mark the undeclared operations `pl
 its rule, describe the delivery in parts and make the policy's documents and generator inputs of the private
 release graph (so a policy change alone publishes Home): `claude/ops-06p-private-pin` moves to that branch's tip
 before this branch's CI can pass (a policy without the marks is refused).
-Tests: `//dashboard:check` (bundle 167.3 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
+The guardrails ([design §14](dashboard/docs/design.md#14-guardrails), `worker/src/guardrails/`) are the write paths of
+`/ops` and `/ops-owner` on the inbox, each one SQLite transaction with its audit row, judged from the policy, the rule
+Home finds for the item and HomeState's own tables, never from a call's arguments: the round's lease in the policy's
+local windows (DST-safe, single holder, server-random token stored hashed), agent missing by missed slots, the fix
+runs' item locks and CI-failure count, the rule's T1 operation on the item's own object or its T2 proposal, runtime
+plan options only as the rule names them (Home's own operations for any app's item through the rule, so the machine's
+`target_mismatch` stays), attempts per item and rule across a close and a reopen, the agent's and the owner's caps,
+the opposite-operation block, server-made plan ids and fingerprints over the item's condition, one-time decision
+tokens from the owner's item read, approval only after the proposing round ended, Home-only requests answered with
+Home's path, request ids, tightening-only commands, switches only down through a connection (up waits for the passkey
+of a later release) and the policy's automatic read-only triggers. HomeState creates their tables (backup schema 3,
+the tokens left out of the backup), projects their items (`ops_out_of_window`, `ops_cap_exhausted`, `agent_missing`)
+and prunes them; nothing calls the write paths until `OpsAgentApi`, which adds most of the facade to the bundle. The
+inbox's audit now records a verification only for a taken `verified` or `verify_failed`.
+Tests: `//dashboard:check` (bundle 170.8 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
 `//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
 `@private//ops:check`.
 

@@ -18,11 +18,13 @@ outbound calls are unchanged. There is no cron of its own, no secret and no bind
 creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
-  `attention_occurrences`, `ops_items` and `ops_audit`, with each row's rowid (schema version 2; a version-1 backup
-  restores with the inbox empty). A table added later is backed up without a change to the backup;
-  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today). Left out as well: SQLite's own
-  tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The
-  Alarm is not data: a restored store sets its own.
+  `attention_occurrences`, `ops_items`, `ops_audit` and the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
+  `ops_fix_locks`, with each row's rowid (schema version 3; a version-1 backup restores with the inbox empty, a
+  version-2 one with the guardrails' tables empty). A table added later is backed up without a change to the backup;
+  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out: the guardrails' one-time decision tokens
+  (`ops_tokens`), which a restore must not bring back and which never make a store non-empty. Left out as well:
+  SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's
+  own state. The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
