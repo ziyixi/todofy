@@ -897,6 +897,32 @@ describe('the audit and the brief', () => {
     expect(audit(h)).toHaveLength(count);
   });
 
+  it('refuses a missing or non-object argument as malformed, writing nothing', async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = newItem(h, 'synthetic_backup_late');
+    const count = audit(h).length;
+    const later = ROUND + MINUTE;
+    const answers = [
+      await h.guard.checkin('ops', null as never, later),
+      await h.guard.checkin('ops', {} as never, later),
+      await h.guard.checkin('ops', { action: 'begin' } as never, later),
+      await h.guard.run('ops', null as never, later),
+      await h.guard.update('ops', null as never, later),
+      await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: null as never }, later),
+      await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: 'start' as never }, later),
+      await h.guard.fixReport('ops', null as never, later),
+      await h.guard.decide('home', null as never, later),
+      await h.guard.decide('ops_owner', { request_id: request(1), item_id: item.id, etag: item.etag, decision: null as never }, later),
+      await h.guard.decide('ops_owner', { request_id: request(2), item_id: item.id, etag: item.etag, decision: 5 as never }, later),
+      await h.guard.command('ops_owner', null as never, later),
+    ];
+    expect(answers.map((answer) => code(answer))).toEqual(answers.map(() => 'invalid_input'));
+    expect(audit(h)).toHaveLength(count);
+    expect(h.readRows('SELECT (SELECT count(*) FROM ops_rounds) AS rounds, (SELECT count(*) FROM ops_requests) AS requests')).toEqual([{ rounds: 1, requests: 0 }]);
+    expect(fresh(h, item.number).state).toBe('new');
+  });
+
   it("answers the changes in effect and the agent's health without a cap's or a window's value", async () => {
     const h = await ready();
     const lease = await checkIn(h);

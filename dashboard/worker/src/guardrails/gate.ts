@@ -3,7 +3,7 @@
  * (`/ops`) and of the owner through Duet (`/ops-owner`) on the inbox goes through here, and nothing it decides comes
  * from a call's arguments but bounded ids and codes. The connection (`via`) is the caller's binding's, never an
  * argument a role could claim. Each write runs in one SQLite transaction with its audit row, a refused one included
- * (one whose ids are malformed writes nothing: `invalid_input`).
+ * (one whose arguments are malformed, a missing or non-object one included, writes nothing: `invalid_input`).
  *
  * `/ops` (the agent): ops_checkin starts and ends a round under the lease (lease.ts); every other write carries the
  * lease and needs the agent mode `allow_t1`. ops_run runs the T1 operation of the rule that applies to the item, on the
@@ -176,6 +176,9 @@ export interface GuardDeps {
 
 const refused = (code: GuardCode, home = false): Refused => (home ? { ok: false, code, home_path: HOME_PATH } : { ok: false, code });
 
+/** Whether a call's argument is an object at all: JSON-parsed arguments may be null or a scalar anywhere. */
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
 function itemRef(item: Item): ItemRef {
   return { id: item.id, etag: item.etag, state: item.state };
 }
@@ -309,6 +312,8 @@ export class Guardrails {
   /** ops_checkin: starts a round inside an ops-round window, or ends the caller's. */
   async checkin(via: Via, input: CheckinInput, now: number): Promise<Outcome<{ lease_id: string; token?: string; expires_at?: number }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
+    const action: unknown = isObject(input) ? input.action : undefined;
+    if (action !== 'start' && action !== 'end') return refused('invalid_input');
     if (input.action === 'end') {
       // A round ends `ok` or with its own failure code, never as running or expired (Home's own states).
       if (!isId(input.lease_id) || !isSecret(input.token) || !isCode(input.outcome) || input.outcome === ROUND_RUNNING || input.outcome === ROUND_EXPIRED) {
@@ -354,6 +359,7 @@ export class Guardrails {
    */
   async run(via: Via, input: RunInput, now: number): Promise<Outcome<{ item: ItemRef; run_id: string; kind: 'run' | 'proposal' }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
+    if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
     if (number === null || !isId(input.lease_id) || !isSecret(input.token) || !isId(input.rule_id) || !isCode(input.op_id) || typeof input.etag !== 'string') {
       return refused('invalid_input');
@@ -456,10 +462,11 @@ export class Guardrails {
   /** ops_item_update: one event of the inbox's machine by the agent, with the rule's checks. */
   async update(via: Via, input: UpdateInput, now: number): Promise<Outcome<{ item: ItemRef }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
+    if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
-    const event = input.event as AgentEvent | undefined;
+    const event: AgentEvent | null = isObject(input.event) ? input.event : null;
     const kinds = ['start', 'fixed', 'harmless', 'escalate', 'verified', 'verify_failed'];
-    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || typeof input.etag !== 'string' || event === undefined
+    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || typeof input.etag !== 'string' || event === null
       || !kinds.includes(event.kind) || (input.rule_id !== undefined && !isId(input.rule_id))) {
       return refused('invalid_input');
     }
@@ -557,6 +564,7 @@ export class Guardrails {
    */
   async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
+    if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
     if (number === null || !isId(input.lock_id) || !isSecret(input.token) || typeof input.etag !== 'string'
       || !['merged', 'ci_failed', 'failed'].includes(input.result) || (input.commit !== undefined && !isId(input.commit))) {
@@ -669,10 +677,11 @@ export class Guardrails {
   /** ops_decide: approve, reject (with the owner's relayed note), shelve, close or "done" on one item. */
   async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef; run_id?: string }>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
+    if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
-    const decision = input.decision as OwnerDecision | undefined;
+    const decision: OwnerDecision | null = isObject(input.decision) ? input.decision : null;
     const kinds = ['approve', 'reject', 'shelve', 'close', 'owner_done'];
-    if (number === null || !isId(input.request_id) || typeof input.etag !== 'string' || decision === undefined || !kinds.includes(decision.kind)) {
+    if (number === null || !isId(input.request_id) || typeof input.etag !== 'string' || decision === null || !kinds.includes(decision.kind)) {
       return refused('invalid_input');
     }
     if (decision.kind === 'approve' && (!isId(decision.plan_id) || typeof decision.fingerprint !== 'string'
@@ -785,6 +794,7 @@ export class Guardrails {
   /** ops_command: the owner's tightening commands (command.ts). */
   async command(via: Via, input: CommandInput, now: number): Promise<Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }>> {
     if (via !== 'ops_owner') return refused('connection_not_allowed');
+    if (!isObject(input)) return refused('invalid_input');
     const command = parseCommand(input.command);
     if (command === null || !isId(input.request_id)) return refused('invalid_input');
     const digest = await digestOf({ tool: 'command', command });

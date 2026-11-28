@@ -450,11 +450,12 @@ rule marked `security` makes it one) and falls back to the code's name only wher
 
 What the ops agent and the owner through Duet may do is decided here, on the server (`worker/src/guardrails/`), never
 by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox goes
-through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed ids writes
-nothing). Nothing is taken from a call's arguments but bounded ids and codes: the connection (`ops`, `ops_owner`,
-`home`) is the caller's binding's, the rule is the one Home finds, the operation's object is the item's own, a plan's
-ids and fingerprints are Home's. Nothing calls the write paths yet; the release that adds `OpsAgentApi` does. HomeState
-projects the guardrails' own items in its digest and prunes their tables in its Alarm (`conditions.ts`).
+through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
+a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
+codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
+operation's object is the item's own, a plan's ids and fingerprints are Home's. Nothing calls the write paths yet; the
+release that adds `OpsAgentApi` does. HomeState projects the guardrails' own items in its digest and prunes their
+tables in its Alarm (`conditions.ts`).
 
 **Round and lease.** `ops_checkin` starts a round only inside an `ops_round` window of the policy (local times in its
 zone through Intl, so a daylight-saving change moves no slot; a window may reach into the next day), one holder at a
