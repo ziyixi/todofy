@@ -36,6 +36,8 @@ type Phase = 'idle' | 'begin' | 'waiting' | 'export' | 'inventory' | 'copy' | 'j
   'manifest' | 'commit' | 'marker' | 'prune' | 'cleanup' | 'complete' | 'failed';
 interface Run {
   phase: Phase; next_at: number; error: string | null; manual_required?: boolean;
+  /** The backup_now run (ops-catalog.ts) this snapshot belongs to, set by startManual: a manual snapshot. */
+  op_run_id?: string;
   id?: string; prefix?: string; date?: string; max_bytes?: number;
   section?: 'control' | 'schema' | 'table'; tables?: string[]; table_index?: number; offset?: number;
   inventory_cursor?: string | null; object_cursor?: string; journal_cursor?: string | null; journal_done?: boolean;
@@ -44,6 +46,8 @@ interface Run {
   files?: number; bytes?: number; work?: number; source_hash?: string; marker?: NativeBackupMarker; prune_cursor?: unknown;
 }
 interface Progress { objects: NativeBackupObject[]; files: NativeBackupFile[]; deletions: Row[] }
+/** The end of a manual snapshot, reported once its final phase is saved (in the same synchronous step). */
+export interface ManualBackupEnd { opRunID: string; succeeded: boolean; error: string | null; files: number | null; bytes: number | null }
 const encode = (value: unknown): Uint8Array => new TextEncoder().encode(canonicalJSON(value));
 const fail = (code: string): never => { throw new Error(code); };
 
@@ -68,8 +72,9 @@ export class NativeBackupRunner {
   private copiedFiles = new Map<string, NativeBackupFile>();
   private deletions: Row[] = [];
   private progressDirty = false;
-  constructor(storage: DurableObjectStorage, env: Env, backup: BackupState) {
-    this.storage = storage; this.env = env; this.backup = backup;
+  private readonly manualEnded?: (end: ManualBackupEnd) => void;
+  constructor(storage: DurableObjectStorage, env: Env, backup: BackupState, manualEnded?: (end: ManualBackupEnd) => void) {
+    this.storage = storage; this.env = env; this.backup = backup; this.manualEnded = manualEnded;
     storage.sql.exec('CREATE TABLE IF NOT EXISTS native_backup_control(id INTEGER PRIMARY KEY,value TEXT NOT NULL)');
     if (!storage.sql.exec('SELECT id FROM native_backup_control WHERE id=1').toArray().length) {
       storage.sql.exec('INSERT INTO native_backup_control VALUES(1,?)', JSON.stringify({ phase: 'idle', next_at: Date.now(), error: null }));
@@ -114,6 +119,25 @@ export class NativeBackupRunner {
       if (!this.active(this.read())) { this.clearCopies(); this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0 }); }
     });
     return { version: 2, request_id: id, accepted: true, duplicate: false, ...this.status() };
+  }
+  /** For backup_now (ops-catalog.ts), read without changing anything: a snapshot is running or waiting for its lease
+   * (any trigger), or the runner stopped for the owner after a structural failure. */
+  manualState(): { active: boolean; manualRequired: boolean } {
+    const run = this.read();
+    return { active: this.active(run), manualRequired: run.phase === 'failed' && !!run.manual_required };
+  }
+  /** Starts the snapshot of the backup_now run `opRunID` as requestRun does, marked manual. Its caller found the runner
+   * neither active nor stopped for the owner (manualState) in the same transaction: this never clears that stop. */
+  startManual(opRunID: string): void {
+    const run = this.read();
+    if (this.active(run) || (run.phase === 'failed' && run.manual_required)) fail('native_backup_busy');
+    this.clearCopies(); this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, op_run_id: opRunID });
+  }
+  /** The backup_now run's snapshot while it is the current one: queued until it holds its lease, then running. */
+  manualProgress(opRunID: string): 'queued' | 'running' | null {
+    const run = this.read();
+    if (run.op_run_id !== opRunID || !this.active(run)) return null;
+    return run.phase === 'begin' ? 'queued' : 'running';
   }
   private clearCopies(): void {
     this.storage.sql.exec('DELETE FROM native_backup_copies');
@@ -174,6 +198,11 @@ export class NativeBackupRunner {
       run.work = work;
     }
     this.save(run); this.progressDirty = false;
+    if (run.op_run_id && ['complete', 'failed'].includes(run.phase)) {
+      const succeeded = run.phase === 'complete';
+      this.manualEnded?.({ opRunID: run.op_run_id, succeeded, error: succeeded ? null : run.error,
+        files: succeeded ? run.marker?.object_count ?? null : null, bytes: succeeded ? run.marker?.size_bytes ?? null : null });
+    }
     if (run.id && ['complete', 'failed'].includes(run.phase)) {
       await this.env.BACKUP_STORE!.delete([this.workKey(run, 0), this.workKey(run, 1)]);
     }
@@ -409,7 +438,8 @@ export class NativeBackupRunner {
       this.ready(run); if (await this.validate(run)) run.phase = 'manifest'; this.ready(run);
     } else if (run.phase === 'manifest') { await this.writeManifest(run); return { bytes, stop: true };
     } else if (run.phase === 'commit') { await this.backup.commitNativeVerified(run.marker!, run.source_hash!); run.phase = 'marker';
-    } else if (run.phase === 'marker') { await writeNativeVerifiedMarker(this.env, run.marker!); await this.backup.finalizeNativeMarker(run.id!); run.phase = 'prune';
+    } else if (run.phase === 'marker') {
+      await writeNativeVerifiedMarker(this.env, run.marker!, !!run.op_run_id); await this.backup.finalizeNativeMarker(run.id!); run.phase = 'prune';
     } else if (run.phase === 'prune') {
       const result = await pruneNativeBackupsStep(this.env, run.id!, run.prune_cursor); run.prune_cursor = result.cursor;
       if (result.done) { this.clearCopies(); run.phase = 'complete'; run.error = null; run.next_at = this.nextDaily(); }

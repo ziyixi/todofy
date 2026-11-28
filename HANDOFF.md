@@ -32,6 +32,11 @@ After it lands it needs an owner-confirmed Infra apply; then record the new iden
 (the generator accepts the two new audiences until Personal MCP's multi-audience release takes them and drops that
 allowance). `config/account-resources.toml` registers both buckets until the Home and Storage releases that bind them
 each remove their entry.
+`claude/ops-03-mailhero-op` adds `proto/ops/catalog/v1` (idempotent operation runs on an app's `Ops` entrypoint,
+capability `op_catalog`) and Mail Hero's first operation `backup_now`, a manual native snapshot kept apart from the
+scheduled rotation, and prunes Mail Hero's native backup request ledger to a 30-day window. Tests: `//mail-hero:check`,
+`//proto:check`, `//contracts:check`; it lands after the earlier branches of the stack, rebased with a green branch CI, and
+nothing calls it until Home's catalog registration (a later branch).
 
 ## Latest verified release
 

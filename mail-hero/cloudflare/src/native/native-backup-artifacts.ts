@@ -50,8 +50,9 @@ export async function reserveNativeBackup(env: Env, id: string, date: string, es
 }
 
 /** Only the native runner calls this after its durable lease commit. This is a
- * completion index for listing and rotation. */
-export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMarker): Promise<void> {
+ * completion index for listing and rotation. A manual snapshot (backup_now) is marked
+ * `trigger=manual`, so the rotation keeps it apart from the scheduled ones. */
+export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMarker, manual = false): Promise<void> {
   if (!validNativeMarker(marker)) fail('native_backup_marker_invalid');
   const store = bucket(env), manifest = await store.head(marker.key);
   if (!manifest || manifest.customMetadata?.sha256 !== marker.sha256 ||
@@ -61,7 +62,8 @@ export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMa
     httpMetadata: { contentType: 'application/json' },
     customMetadata: { key: marker.key, backup_id: marker.backup_id, sha256: marker.sha256,
       manifest_sha256: marker.manifest_sha256, size_bytes: String(marker.size_bytes),
-      created_at: marker.created_at, verified_at: marker.verified_at, object_count: String(marker.object_count), proof: marker.proof },
+      created_at: marker.created_at, verified_at: marker.verified_at, object_count: String(marker.object_count), proof: marker.proof,
+      ...(manual ? { trigger: 'manual' } : {}) },
   });
   await store.delete(`pending-v2/${marker.backup_id}.json`);
 }

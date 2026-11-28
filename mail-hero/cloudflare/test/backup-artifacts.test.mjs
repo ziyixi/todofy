@@ -18,6 +18,21 @@ test('backup retention keeps seven distinct latest days and four ISO weeks, neve
   assert.ok(keep.size<=11)
 })
 
+test('a manual snapshot never takes a scheduled day or week; only the newest manual one is kept beside them', () => {
+  const marker = (day, hour, manual = false) => {
+    const date = new Date(Date.UTC(2026,10,day,hour)), id = crypto.randomUUID()
+    return { key: `snapshots-v2/${date.toISOString().slice(0,10)}/${id}/manifest.json`, uploaded: date,
+      customMetadata: {manifest_sha256:'a'.repeat(64),...(manual ? {trigger:'manual'} : {})} }
+  }
+  const scheduled = Array.from({length:40}, (_, index) => marker(28-index, 4))
+  const newest = marker(28, 15, true), older = marker(26, 15, true)
+  const keep = retainedBackupKeys([...scheduled, newest, older])
+  assert.deepEqual([...keep].sort(), [...retainedBackupKeys(scheduled), newest.key].sort())
+  assert.equal(keep.has(scheduled[0].key), true, 'the scheduled snapshot of the manual one\'s day keeps its place')
+  assert.equal(keep.has(older.key), false)
+  assert.ok(keep.size <= 12)
+})
+
 test('new backup upload refuses excessive completed count or aggregate reserved storage', async () => {
   const id=crypto.randomUUID(),input={backup_id:id,sha256:'a'.repeat(64),manifest_sha256:'b'.repeat(64),size_bytes:8*1024**3}
   for(const objects of [Array.from({length:14},()=>({size:1})),Array.from({length:10},()=>({size:8*1024**3}))]) {

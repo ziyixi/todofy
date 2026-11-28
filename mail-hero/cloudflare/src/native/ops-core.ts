@@ -1,5 +1,5 @@
-/** contracts/ops-v1 for Mail Hero (proto/ops/v1/ops.proto): what the `Ops` entrypoint (ops.ts) runs. Kept free of
- * `cloudflare:workers` so Node tests import it directly.
+/** contracts/ops-v1 for Mail Hero (proto/ops/v1/ops.proto): what the `Ops` entrypoint (ops.ts) runs, and the Worker's
+ * side of its ops.catalog.v1 runs (ops-catalog.ts). Kept free of `cloudflare:workers` so Node tests import it directly.
  *
  * Every answer is a generated message written by the wire codec (`toWire`), which checks the contract's rules
  * before a byte leaves: names are codes, metrics and counters numbers, the URL a plain https one. Inputs are read
@@ -11,6 +11,7 @@ import {
   Health, OpsStatusSchema, Severity, SeveritySchema, SignalSchema, StartCanaryResult_State, StartCanaryResultSchema, type Signal,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fieldRules, formatMatches, fromWire, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { Env } from './types.ts';
 import { alertSignals, alertSnapshot } from './alerts.ts';
@@ -19,11 +20,14 @@ import { coordinatorRequest } from './capacity.ts';
 import { canaryActionID, requestDelivery } from './pipeline.ts';
 import { HttpError } from './security.ts';
 import { isCode, opsError, parseGuardInput, timestamp } from './ops-guard.ts';
+import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 
 type Row = Record<string, any>;
 type SeverityName = wire.Signal['severity'];
-export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard'] as const;
+export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
 const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
+/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
+export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
 const SEVERITY = wireEnum(SeveritySchema, Severity);
 const RANK: Record<SeverityName, number> = { critical: 0, warning: 1, info: 2 };
 /** The contract's bounds (proto/ops/v1/ops.proto), read where they are stated. */
@@ -57,11 +61,12 @@ function numbers(value: Record<string, unknown>, max: number): Record<string, nu
   }
   return out;
 }
-/** Rejects only with an ops-v1 ErrorCode; a bug or provider error (which may carry SQL or URLs) is `unavailable`. */
-export async function opsCall<T>(operation: () => Promise<T>): Promise<T> {
+/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or provider error (which may carry SQL
+ * or URLs) is `unavailable`. */
+export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
   try { return await operation(); }
   catch (error) {
-    const code = error instanceof Error && ERROR_CODES.includes(error.message) ? error.message as wire.ErrorCode : 'unavailable';
+    const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
     throw new Error(code);
   }
 }
@@ -254,4 +259,25 @@ export async function canaryDelivery(env: Env, eventID: unknown): Promise<wire.C
   let row: Row | null;
   try { row = await env.DB.prepare(CANARY_DELIVERY_SQL).bind(eventId).first<Row>(); } catch { return opsError('unavailable'); }
   return canaryDeliveryState(row, env, Date.now());
+}
+
+/** runOp(): read strictly here, before any binding is touched, and again by the coordinator, which keeps the run
+ * ledger and starts the operation (ops-catalog.ts). No D1 statement here; the coordinator makes at most one read
+ * (backup_now's last complete backup). */
+export async function opsRunOp(env: Env, input: unknown): Promise<catalog.OpRun> {
+  parseRunOpInput(input);
+  let response: Response;
+  try { response = await coordinatorRequest(env, '/ops/runs', input); } catch { return opsError('unavailable'); }
+  if (response.status === 400) opsError('invalid_input');
+  if (!response.ok) opsError('unavailable');
+  return response.json();
+}
+/** getOpRun(runId): the coordinator's ledger only (no D1); `not_found` for a run this app has none of. */
+export async function opsGetOpRun(env: Env, runId: unknown): Promise<catalog.OpRun> {
+  const id = parseRunId(runId);
+  let response: Response;
+  try { response = await coordinatorRequest(env, `/ops/run?run_id=${encodeURIComponent(id)}`); } catch { return opsError('unavailable'); }
+  if (response.status === 404) throw new Error('not_found');
+  if (!response.ok) opsError('unavailable');
+  return response.json();
 }

@@ -8,10 +8,14 @@ export function isNativeBackupKey(key: unknown): key is string {
   return !!match && UUID.test(match[2]);
 }
 
+/** Scheduled snapshots keep 7 distinct UTC days and 4 ISO weeks. A manual one (`trigger=manual` on its verified
+ * marker: the backup_now operation) never takes one of those places; only the newest manual snapshot is kept beside them. */
 export function retainedBackupKeys(objects:Array<{key:string;uploaded:Date;customMetadata?:Record<string,string>}>):Set<string> {
   const sorted=objects.filter(o=>(LEGACY_KEY.test(o.key) || (isNativeBackupKey(o.key) && o.key.endsWith('/manifest.json'))) && HASH.test(o.customMetadata?.manifest_sha256 ?? '')).sort((a,b)=>b.uploaded.getTime()-a.uploaded.getTime());
   const keep=new Set<string>(),days=new Set<string>(),weeks=new Set<string>();
+  let manual=false;
   for(const item of sorted) {
+    if(item.customMetadata?.trigger==='manual') {if(!manual) {manual=true;keep.add(item.key)} continue}
     const date=new Date(item.uploaded),day=date.toISOString().slice(0,10);
     // ISO week identity uses the Thursday belonging to this week.
     date.setUTCHours(0,0,0,0);date.setUTCDate(date.getUTCDate()+4-(date.getUTCDay() || 7));

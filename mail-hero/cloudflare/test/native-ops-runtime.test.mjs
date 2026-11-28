@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { buildWorker, startRuntime } from './runtime-harness.mjs'
 import * as opsProto from '@ziyixi/proto/ops/v1/ops_pb'
+import * as catalogProto from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb'
 import { fromWire } from '@ziyixi/proto/wire-json'
 import { buildPayload, syntheticCanaryMail } from '../src/native/pipeline.ts'
 import { STATUS_MAX_D1_STATEMENTS } from '../src/native/ops-core.ts'
@@ -101,14 +102,14 @@ async function waitFor(read, predicate, label, timeout = 15000) {
   assert.fail(`${label}: ${JSON.stringify(value)}`)
 }
 
-async function runtime(t, bindings = {}) {
+async function runtime(t, bindings = {}, buckets = []) {
   const calls = [], responses = []
   const { mf, db, close } = await startRuntime({
     prefix: 'mail-hero-ops-',
     d1Worker: 'mail-hero',
     workers: [
       { name: 'mail-hero', script: await script(),
-        d1Databases: { DB: 'ops-test' }, r2Buckets: ['MAIL_STORE'],
+        d1Databases: { DB: 'ops-test' }, r2Buckets: ['MAIL_STORE', ...buckets],
         durableObjects: { COORDINATOR: { className: 'ProbeCoordinator', useSQLite: true } },
         bindings: { RECEIVE_ADDRESS: INBOX, DEV_AUTH_BYPASS: 'true', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
           ACCESS_AUDIENCE: 'synthetic', ACCESS_OWNER: 'owner@example.org', CREDENTIAL_KEY: 'a'.repeat(64), WEBHOOK_ALLOWED_HOSTS: 'consumer.example.org',
@@ -145,8 +146,8 @@ async function runtime(t, bindings = {}) {
     const result = await response.json()
     const statements = await request('/__test/ops-log')
     if (result.error) return { error: result.error, statements }
-    // The contract's rules, strictly (the producer's view): it throws on anything ops-v1 refuses.
-    fromWire(opsProto[`${def}Schema`], result.ok, { strict: true })
+    // The contract's rules, strictly (the producer's view): it throws on anything ops-v1 (or ops.catalog.v1) refuses.
+    fromWire(opsProto[`${def}Schema`] ?? catalogProto[`${def}Schema`], result.ok, { strict: true })
     const text = JSON.stringify(result.ok)
     for (const secret of SECRETS) assert.ok(!text.includes(secret), `${method} output leaks ${secret}: ${text}`)
     return { value: result.ok, statements }
@@ -247,6 +248,32 @@ test('workerd Ops: status and setGuard over the service binding, bounded and con
   assert.equal(backup.value.modes.backup_active, true)
   assert.ok(backup.value.signals.some(signal => signal.code === 'backup_active' && signal.severity === 'info'))
   await request('/__test/coordinator/backup/cancel', { method: 'POST', headers, body: JSON.stringify({ backup_id: begun.backup_id }) })
+})
+
+test('workerd Ops: op_catalog over the service binding: refusals, idempotency, not_found and a backup_now to its end', { timeout: 120000 }, async t => {
+  const { db, ops, receive } = await runtime(t, {}, ['BACKUP_STORE'])
+  await receive()
+  await waitFor(() => db.prepare('SELECT parse_state FROM messages LIMIT 1').first(), row => row?.parse_state === 'ready', 'mail parsed')
+  assert.ok((await ops('status', 'OpsStatus')).value.capabilities.includes('op_catalog'))
+  const input = { run_id: 'op-2026-11-28-3f9c1a2b', op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' }
+  const unknown = await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000001', op: 'reboot' })
+  assert.deepEqual([unknown.value.state, unknown.value.code], ['refused', 'unknown_op'])
+  assert.deepEqual((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000001', op: 'reboot' })).value, unknown.value, 'idempotent per run_id')
+  assert.equal((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000001' })).value.code, 'run_id_reused')
+  for (const bad of [{ ...input, run_id: 'bad id' }, { ...input, via: 'mallory' }, { ...input, reason: 'Free text' }, { ...input, subject: 'x' }, { run_id: input.run_id }]) {
+    assert.equal((await ops('runOp', 'OpRun', bad)).error, 'invalid_input', JSON.stringify(bad))
+  }
+  assert.equal((await ops('getOpRun', 'OpRun', 'op-2026-11-28-99999999')).error, 'not_found')
+  assert.equal((await ops('getOpRun', 'OpRun', 'not a run')).error, 'invalid_input')
+
+  const started = await ops('runOp', 'OpRun', input)
+  assert.equal(started.value.state, 'queued')
+  assert.deepEqual(started.statements, [], 'the entrypoint reads no D1; the coordinator makes its one read')
+  const done = await waitFor(() => ops('getOpRun', 'OpRun', input.run_id), result => result.value?.state === 'succeeded', 'backup_now succeeds', 60000)
+  assert.deepEqual(done.statements, [], 'getOpRun reads the coordinator\'s ledger only')
+  assert.ok(done.value.counters.files > 1 && done.value.counters.bytes > 0, JSON.stringify(done.value))
+  assert.ok((await ops('status', 'OpsStatus')).value.last_backup_at, 'a complete backup')
+  assert.equal((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000002' })).value.code, 'daily_cap')
 })
 
 test('workerd Ops: canary queued once per run, delivered with the golden marker, held runs create nothing', { timeout: 120000 }, async t => {

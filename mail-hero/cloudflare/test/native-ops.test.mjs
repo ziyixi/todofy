@@ -106,7 +106,7 @@ test('status: ok with every counter and the modes when nothing is wrong', () => 
     'ingest_limit_messages', 'ingest_today_bytes', 'ingest_today_messages', 'jobs_failed', 'jobs_pending', 'logical_bytes', 'oldest_pending_age_seconds',
     'parse_failed', 'paused_waiting', 'policy_error'])
   assert.equal(value.last_backup_at, iso(-HOUR)); assert.equal(value.ui_url, 'https://mail.example.org/')
-  assert.deepEqual(value.capabilities, ['canary_producer', 'guard'])
+  assert.deepEqual(value.capabilities, ['canary_producer', 'guard', 'op_catalog'])
 })
 
 test('status: alert signals with since, ops signals, severity order and health', () => {

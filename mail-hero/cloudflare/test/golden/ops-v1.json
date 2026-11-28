@@ -40,7 +40,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/degraded": {
@@ -159,7 +160,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/every-signal": {
@@ -310,7 +312,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/maintenance": {
@@ -360,7 +363,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/unavailable": {
@@ -391,7 +395,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/unavailable-shed": {
@@ -426,7 +431,8 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/no-capacity-no-host": {
@@ -467,7 +473,8 @@
     "ui_url": null,
     "capabilities": [
       "canary_producer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "guard/normal": {

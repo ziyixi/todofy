@@ -7,8 +7,10 @@ route. Each application owns its storage, tests and release.
 
 ## 2. Mail Hero
 
-Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `coordinator.ts` and `pipeline.ts`.
-The guard and last completed deferrable-job times live in MailCoordinator SQLite, outside D1 and backups.
+Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
+`native-backup-runner.ts` and `pipeline.ts`.
+The guard, the last completed deferrable-job times and the operation runs live in MailCoordinator SQLite, outside D1
+and backups.
 Losing the object state yields a normal guard and jobs that may run now.
 
 ### 2.4 Status and query budget
@@ -24,7 +26,7 @@ Losing the object state yields a normal guard and jobs that may run now.
 Counters: `jobs_pending`, `jobs_failed`, `parse_failed`, `delivery_failed`, `policy_error`, `blocked_waiting`,
 `paused_waiting`, `oldest_pending_age_seconds`, `capacity_used_bytes`, `capacity_limit_bytes`, `logical_bytes`,
 `ingest_today_messages`, `ingest_today_bytes`, `ingest_limit_messages`, `ingest_limit_bytes`.
-`last_backup_at` is the last complete backup. Capabilities are `canary_producer` and `guard`.
+`last_backup_at` is the last complete backup. Capabilities are `canary_producer`, `guard` and `op_catalog`.
 A failed snapshot produces `status_unavailable`, empty counters and only deployment-derived modes.
 
 ### 2.5 Guard: keep or defer
@@ -53,6 +55,26 @@ it returns the effective paused/pending state, rather than treating a held deliv
 Canary cleanup uses the indexed live-canary range, at most one message per pass, and the normal content-deletion
 path. It removes content after seven days only when no delivery remains pending, retrying or sending.
 Golden fixtures, real-binding tests and CPU/read-bound checks live in Mail Hero's `:check` closure.
+
+### 2.7 Operation runs
+
+`runOp` reads its input strictly in the Worker, then the coordinator records the run in `ops_runs` (its own SQLite)
+and answers it; `getOpRun` reads that ledger only. A finished run is kept 30 days (pruned on the next new run) and a
+repeated `run_id` within them answers the recorded run; at most 1,000 runs fit that window, beyond which `runOp`
+rejects with `unavailable`.
+
+`backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
+write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
+received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
+scheduled snapshots' 7 days and 4 weeks; only the newest manual snapshot is kept beside them. Refusals, checked in
+this order: `invalid_argument` (a target or until), `maintenance`, `backup_unconfigured` (no backup bucket),
+`manual_required` (the runner stopped after a structural failure; the operation never clears that stop, only the
+owner's explicit request does), `daily_cap` (a run already started this UTC day, a failed one included), `busy`
+(another snapshot runs or waits for its lease), `recent_backup` (a complete backup finished within
+`RECENT_BACKUP_MS` of `ops-catalog.ts`). Only a run that passes every other rule makes the coordinator's one D1 read
+(`app_settings.last_backup_at`). An accepted run is `queued` until the snapshot holds its lease and `running` until it
+ends; the runner records `succeeded` (counters `files` and `bytes` of the verified snapshot) or `failed` (its error
+code) with its final phase, in the same synchronous step.
 
 ## 3. Todofy
 
