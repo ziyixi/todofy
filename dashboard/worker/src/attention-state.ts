@@ -5,6 +5,8 @@ import { iso } from './time.ts';
 import type { AttentionOccurrence } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 
 export const ATTENTION_ROW_LIMIT = 256;
+/** The `state` document holding the last occurrence number handed out (a restore moves it on: restore.ts). */
+export const ATTENTION_SEQUENCE_KEY = 'attention_sequence';
 export const ATTENTION_SCHEMA = `CREATE TABLE IF NOT EXISTS attention_occurrences (
   key TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, source TEXT NOT NULL, code TEXT NOT NULL,
   target TEXT NOT NULL, signature TEXT NOT NULL, etag TEXT NOT NULL, dismissed_at INTEGER,
@@ -134,7 +136,7 @@ export class AttentionState {
 
   /** Current projected episodes only; disposition changes never advance the creation cursor. */
   poll(after: number): { attention: AttentionOccurrence[]; head_seq: number } {
-    const head = Number(this.readRows<{ doc: string }>("SELECT doc FROM state WHERE key='attention_sequence'")[0]?.doc ?? 0);
+    const head = Number(this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key=?', ATTENTION_SEQUENCE_KEY)[0]?.doc ?? 0);
     if (!Number.isInteger(after) || after < 0 || after > head) throw new Error('invalid_input');
     const attention = [...this.current.values()].flatMap((item): AttentionOccurrence[] => {
       const row = this.rows.get(attentionKey(item));
@@ -146,8 +148,8 @@ export class AttentionState {
 
   private nextSequence(now: number): number {
     const result = this.storage.sql.exec<{ doc: string }>(`INSERT INTO state (key,doc,updated_at)
-      VALUES('attention_sequence','1',?) ON CONFLICT(key) DO UPDATE SET
-      doc=CAST(CAST(doc AS INTEGER)+1 AS TEXT),updated_at=excluded.updated_at RETURNING doc`, now).toArray()[0];
+      VALUES(?,'1',?) ON CONFLICT(key) DO UPDATE SET
+      doc=CAST(CAST(doc AS INTEGER)+1 AS TEXT),updated_at=excluded.updated_at RETURNING doc`, ATTENTION_SEQUENCE_KEY, now).toArray()[0];
     const sequence = Number(result?.doc);
     if (!Number.isInteger(sequence) || sequence < 1 || sequence > 2_147_483_647) throw new Error('attention_sequence_limit');
     return sequence;

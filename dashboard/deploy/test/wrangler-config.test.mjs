@@ -17,7 +17,7 @@ const config = JSON.parse(JSON.stringify(wrangler.experimental_readRawConfig({ c
 const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 // Every key the Worker "home" uses; a new one must be added here on purpose (and checked below).
 const KEYS = ['name', 'account_id', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'routes', 'observability',
-  'assets', 'durable_objects', 'migrations', 'services', 'triggers', 'vars']
+  'assets', 'durable_objects', 'migrations', 'r2_buckets', 'services', 'triggers', 'vars']
 
 test('the top level is the production Worker, with only known keys', () => {
   assert.deepEqual(Object.keys(config).sort(), [...KEYS].sort())
@@ -33,9 +33,11 @@ test('entry and assets resolve from the dashboard root', () => {
   assert.deepEqual(config.assets, { directory: 'web/dist', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' })
 })
 
-test('the Durable Object, the Ops service bindings and the one cron (no TaskInbox: Home creates no task)', () => {
+test('the Durable Object, its backup bucket, the Ops service bindings and the one cron (no TaskInbox: Home creates no task)', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'HOME', class_name: 'HomeState' }] })
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['HomeState'] }])
+  // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
+  assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }])
   assert.deepEqual(config.services, [
     { binding: 'MAIL_HERO', service: 'mail-hero', entrypoint: 'Ops' },
     { binding: 'TODOFY', service: 'todofy', entrypoint: 'Ops' },

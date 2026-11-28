@@ -2,7 +2,8 @@
  * HomeState: the one SQLite-backed Durable Object ("home-v1") that does all real work
  * (docs/design.md §3–§5, docs/design-v2.md §4–§6): status polling, the public_http probes, the GraphQL usage
  * query and Worker discovery, guard, canary, digest, and the v2 views assembled from its tables. The
- * fetch and scheduled handlers only call these RPC methods.
+ * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up and restores them
+ * (docs/backup.md).
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows; a v2 view reads at most VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
@@ -32,6 +33,9 @@ import {
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour } from './config.ts';
 import { candidates, configurationDrift, finalizeItems, itemKey, type Candidate } from './digest.ts';
+import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
+import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
+import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
 import {
@@ -168,7 +172,8 @@ function statusDue(doc: { readonly checked_at: number | null }, now: number): bo
   return doc.checked_at === null || now - doc.checked_at >= STATUS_REFRESH_MS || now < doc.checked_at;
 }
 
-const SCHEMA = [
+/** HomeState's tables, created at every start (the backup copies each one: backup.ts). */
+export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     doc TEXT NOT NULL CHECK (length(doc) <= 65536),
@@ -222,6 +227,7 @@ export type SwitchQuotaPlanOutcome = { readonly ok: true; readonly body: string;
 export type WebsiteSyncOutcome = { readonly ok: true; readonly request: WebsiteSyncRequestResult } | { readonly ok: false; readonly code: 'request_id_reused' };
 export type AttentionMutationOutcome = { readonly ok: true; readonly item: AttentionItem }
   | { readonly ok: false; readonly code: 'request_id_reused' | 'attention_changed' };
+export type RestoreBackupOutcome = { readonly ok: true; readonly status: BackupStatus } | { readonly ok: false; readonly code: RestoreRefusal };
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -323,6 +329,7 @@ export class HomeState extends DurableObject<Env> {
   /** Private MCP read: the same cached Home projection, with immutable episode creation cursors. */
   readHome(after: number, at: number | null = null): Promise<ReadHomeResponse> {
     return this.serialize(() => {
+      this.refuseWhileRestoring();
       if (!Number.isInteger(after) || after < 0 || after > 2_147_483_647) throw new Error('invalid_input');
       const home = this.buildView('home', at ?? Date.now(), false) as HomeView;
       const response: ReadHomeResponse = {
@@ -337,6 +344,7 @@ export class HomeState extends DurableObject<Env> {
   /** Private service-binding read: current cached Usage projection (never triggers GraphQL). */
   readUsage(at: number | null = null): Promise<ReadUsageResponse> {
     return this.serialize(() => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now();
       this.readCache = new Map();
       try {
@@ -353,9 +361,17 @@ export class HomeState extends DurableObject<Env> {
     });
   }
 
-  /** One cron tick at `scheduledTime` (§5): status and probes, usage, guard, canary, digest, cleanup. */
+  /**
+   * One cron tick at `scheduledTime` (§5): status and probes, usage, guard, canary, digest, cleanup. It arms a lost
+   * Alarm again (the backup's or a restore's), never calls R2 itself, and does nothing while a restore is unfinished.
+   */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.scheduleAlarm();
+      if (restoreUnfinished(this.ctx.storage)) {
+        console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
+        return { ran: false };
+      }
       const now = scheduledTime;
       const meta = this.doc<MetaDoc>('meta') ?? NO_META;
       if (meta.last_tick_scheduled !== null && Math.abs(now - meta.last_tick_scheduled) < TICK_DEDUP_MS) {
@@ -414,6 +430,8 @@ export class HomeState extends DurableObject<Env> {
    * under the loopback dev bypass, http.ts authenticate); null, always in production, reads Date.now().
    */
   async view(view: ViewId, refresh: boolean, ifNoneMatch: string | null, at: number | null = null): Promise<ViewBody> {
+    // Building a view records attention occurrences: none while a restore fills the tables.
+    this.refuseWhileRestoring();
     const refreshed = refresh && (view === 'home' || view === 'cloudflare') ? await this.serialize(() => this.refreshScope(view, at ?? Date.now())) : false;
     const now = at ?? Date.now();
     this.rowsRead = 0;
@@ -446,6 +464,7 @@ export class HomeState extends DurableObject<Env> {
    */
   startCanary(at: number | null = null, requestId: string | null = null): Promise<StartCanaryOutcome> {
     return this.serialize(async (): Promise<StartCanaryOutcome> => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now();
       const replay = this.replay(requestId, 'run_canary', now);
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
@@ -475,6 +494,7 @@ export class HomeState extends DurableObject<Env> {
    */
   setGuardOverride(app: OpsApp, level: GuardLevel, at: number | null = null, requestId: string | null = null): Promise<GuardOverrideOutcome> {
     return this.serialize(async (): Promise<GuardOverrideOutcome> => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now();
       const inputKey = JSON.stringify([app, level]);
       const replay = this.replay(requestId, 'override_guard', now, inputKey);
@@ -504,6 +524,7 @@ export class HomeState extends DurableObject<Env> {
     billingAnchorDay: number | null = null,
   ): Promise<SwitchQuotaPlanOutcome> {
     return this.serialize(async (): Promise<SwitchQuotaPlanOutcome> => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now();
       const inputKey = JSON.stringify([plan, billingAnchorDay]);
       const replay = this.replay(requestId, 'switch_quota_plan', now, inputKey);
@@ -556,6 +577,7 @@ export class HomeState extends DurableObject<Env> {
   /** Persist uncertainty before dispatch: loss of the external response can never cause a second POST. */
   requestWebsiteSync(requestId: string, at: number | null = null): Promise<WebsiteSyncOutcome> {
     return this.serialize(async () => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now();
       const replay = this.replay(requestId, 'website_sync', now);
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
@@ -580,6 +602,7 @@ export class HomeState extends DurableObject<Env> {
   /** The change is published only by the next scheduled digest (its key includes the dispositions), never here. */
   private changeAttention(name: string, etag: string, requestId: string, dismiss: boolean, at: number | null): Promise<AttentionMutationOutcome> {
     return this.serialize((): AttentionMutationOutcome => {
+      this.refuseWhileRestoring();
       const now = at ?? Date.now(), method = dismiss ? 'dismiss_attention' : 'restore_attention';
       const inputKey = JSON.stringify([name, etag]);
       const replay = this.replay(requestId, method, now, inputKey);
@@ -592,6 +615,66 @@ export class HomeState extends DurableObject<Env> {
       this.remember(requestId, method, item, now, inputKey);
       return { ok: true, item };
     });
+  }
+
+  // ---- backup and restore (backup.ts, restore.ts; docs/backup.md) -------------------------------
+
+  /** GetBackupStatus: the daily job and the last restore, from the object's own state; answers while a restore runs. */
+  backupStatus(): BackupStatus {
+    return backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS);
+  }
+
+  /**
+   * RestoreBackup: starts (or resumes) the restore of `backup` (empty: the newest) into this store, only while it holds
+   * no row; the Alarm then runs it a step at a time. Serialized: no tick or write runs while it reads the manifest.
+   */
+  restoreBackup(backup: string): Promise<RestoreBackupOutcome> {
+    return this.serialize(async (): Promise<RestoreBackupOutcome> => {
+      const started = await startRestore(this.ctx.storage, this.env.HOME_BACKUPS, backup, Date.now());
+      if (!started.ok) return started;
+      await this.ctx.storage.setAlarm(Date.now());
+      return { ok: true, status: this.backupStatus() };
+    });
+  }
+
+  /**
+   * The Alarm runs only the backup and a restore, one bounded step per invocation, through the serialized chain, so it
+   * never interleaves with a tick or a write; it arms itself for the next step or the next daily job. An object the
+   * Worker no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
+   */
+  override async alarm(): Promise<void> {
+    if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    await this.serialize(async () => {
+      if (restoreUnfinished(this.ctx.storage)) {
+        // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
+        const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
+        if (next !== null) {
+          await this.ctx.storage.setAlarm(next);
+          return;
+        }
+      } else {
+        await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
+      }
+      await this.scheduleAlarm();
+    });
+  }
+
+  /** Arms the Alarm for the next backup or restore step, the only work it does; without one, disarms it. */
+  private async scheduleAlarm(): Promise<void> {
+    const restore = restoreState(this.ctx.storage);
+    const due = restore?.phase === 'running' ? Date.now()
+      : restore?.phase === 'failed' ? Infinity
+      : backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due;
+    if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
+  private refuseWhileRestoring(): void {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error(RESTORE_RUNNING);
   }
 
   // ---- the tick's steps -------------------------------------------------------------------------
@@ -864,6 +947,7 @@ export class HomeState extends DurableObject<Env> {
       lastTickAt,
       apps: perApp((app) => this.statusDoc(app)),
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
+      backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
     });
   }
 

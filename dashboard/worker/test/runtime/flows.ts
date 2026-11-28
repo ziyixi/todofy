@@ -155,7 +155,7 @@ async function answerOf<T>(name: ViewId | 'registry', response: Response): Promi
 }
 
 export async function startFlows(
-  options: { bindings?: Record<string, string>; usage?: SyntheticUsage; persist?: string; inspectorPort?: number; desired?: DesiredState } = {},
+  options: { bindings?: Record<string, string>; usage?: SyntheticUsage; persist?: string; inspectorPort?: number; desired?: DesiredState; backups?: boolean } = {},
 ): Promise<FlowHarness> {
   const analytics: Analytics = { answer: options.usage ?? {}, requests: [] };
   const cloudflare: CloudflareApi = { tweaks: {}, requests: [] };
@@ -165,6 +165,7 @@ export async function startFlows(
     bindings: { DEV_AUTH_BYPASS: 'true', DEV_NOW: new Date(NOW).toISOString(), ...options.bindings },
     ...(options.persist === undefined ? {} : { persist: options.persist }),
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
+    ...(options.backups === undefined ? {} : { backups: options.backups }),
     async outbound(request) {
       outboundLog.push(request.url);
       if (request.url === GRAPHQL) {

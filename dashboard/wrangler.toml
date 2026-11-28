@@ -41,6 +41,11 @@ class_name = "HomeState"
 tag = "v1"
 new_sqlite_classes = ["HomeState"]
 
+# HomeState's own daily backup (docs/backup.md), which a restore also reads. "Infra apply" creates the bucket.
+[[r2_buckets]]
+binding = "HOME_BACKUPS"
+bucket_name = "home-backups"
+
 # contracts/ops-v1: each app's named WorkerEntrypoint "Ops" (same account only).
 [[services]]
 binding = "MAIL_HERO"

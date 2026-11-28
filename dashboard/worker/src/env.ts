@@ -36,6 +36,11 @@ export interface Env {
   /** The links app's Ops entrypoint: its database and its daily backup; no link content and no guard. */
   readonly LINKS: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
+  /**
+   * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and
+   * the owner's restore call use it. Absent in tests without a bucket: no backup runs.
+   */
+  readonly HOME_BACKUPS?: R2Bucket;
   readonly ASSETS: Fetcher;
 
   // vars (committed in ../wrangler.toml; BUILD_SHA and CANARY_ENABLED added at deploy by deploy/deploy-vars.mjs)

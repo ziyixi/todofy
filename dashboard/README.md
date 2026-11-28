@@ -21,14 +21,14 @@ bazel build //dashboard
 ## 后台与边界
 
 有界的 HomeState 作业汇集 Ops、共享用量、公开探针、配置差异和合成 canary，并整理成当前告警，显示在提醒条，
-也供个人 MCP 读取；Home 不在 Tasks 建任务。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
+也供个人 MCP 读取；Home 不在 Tasks 建任务。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
 Email Routing 或 MIME 收件已验证。没有私有内容进入 Home 或通知。
 
 服务/流/资源来自现有清单与 Wrangler 配置。前端不维护主机名副本。降载只调用应用声明支持的能力，并保留自动
 到期；它不会停收件或替应用修改业务开关。
 
 - [当前视图和 API](docs/design-v2.md)、[存储/后台边界](docs/design.md)
-- [设置与运维](docs/setup.md)、[额度口径](docs/limits.md)、[验收记录](docs/verification.md)
+- [设置与运维](docs/setup.md)、[备份与恢复](docs/backup.md)、[额度口径](docs/limits.md)、[验收记录](docs/verification.md)
 - [根 CI/CD](../docs/ci-cd.md)、[服务清单](../docs/service-catalog.md)
 
 发布使用已检查的完整产物，在依赖服务就绪后上传；必须核对同一 main SHA 的 Personal cloud reconcile。

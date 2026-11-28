@@ -593,6 +593,10 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   canary_limit: '今天的手动运行次数已用完',
   attention_changed: '这项提醒已发生变化，请刷新后重新查看',
   refresh_required: '请刷新页面后选择要操作的服务',
+  restore_running: '正在从备份恢复，完成后再试',
+  store_not_empty: '只能恢复到没有数据的 Home 存储',
+  backup_not_found: '找不到这份完整备份',
+  backup_unsupported: '当前版本无法恢复这份备份',
   unavailable: '服务暂时不可用',
   internal: '服务出错了，请稍后刷新页面',
 }

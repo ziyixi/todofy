@@ -42,6 +42,12 @@ keeps automatic backups off and leaves the daily schedule where it was; its last
 contract text), needs the owner's approval before landing, as do three choices: only the newest manual snapshot is
 kept, a failed run counts toward the once-a-day limit, and `getOpRun` rejects with `not_found`, which is not an ops.v1
 `ErrorCode`, so Home's catalog client must accept it.
+`claude/ops-04-home-backup` (on `claude/ops-03-mailhero-op`) binds `home-backups` as `HOME_BACKUPS` and gives
+HomeState its first Alarm: a daily backup of every table in Personal MCP's format, Home's own
+`backup_stale`/`backup_failed` conditions, and `GetBackupStatus`/`RestoreBackup` into an empty store only
+([backup](dashboard/docs/backup.md)). Rebased onto the infra branch, whose apply creates the bucket, it dropped
+`home-backups` from `config/account-resources.toml` and the infra test's ahead-of-binding set and regenerated the
+inventory; `//dashboard:check`, `//proto:check` and `//.github/scripts:check` pass.
 
 ## Latest verified release
 

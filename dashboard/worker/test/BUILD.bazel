@@ -94,6 +94,8 @@ copied_source_files(
     srcs = [
         "attention-rollup.test.ts",
         "attention-state.test.ts",
+        "backup.test.ts",
+        "backup-fixture.ts",
         "canary.test.ts",
         "cloudflare-workers.ts",
         "config.test.ts",
@@ -120,6 +122,7 @@ copied_source_files(
         "fixtures/private-catalog.json",
         "raw.d.ts",
         "registry.test.ts",
+        "restore.test.ts",
         "usage.test.ts",
         "v2-fixtures.ts",
         "views.test.ts",
@@ -184,6 +187,20 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:attention-state",
+        "//dashboard/worker/src:module_group_18",
+    ],
+)
+
+proto_vitest_test(
+    name = "backup_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":backup.test.ts"],
+    deps = [
+        "//dashboard/worker/src:backup",
         "//dashboard/worker/src:module_group_18",
     ],
 )
@@ -607,6 +624,28 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "restore_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":wire-conformance.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":restore.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:restore",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "usage_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -754,6 +793,23 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/attention.test.ts"],
     deps = COMMON_TEST_DEPS_2,
+)
+
+workerd_vitest_test(
+    name = "runtime_backup_test",
+    data = COMMON_TEST_DATA_4,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/backup.test.ts"],
+    deps = [
+        "//proto/dashboard/mcp/v1:ts",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//proto/website/sync/v1:ts",
+    ],
 )
 
 workerd_vitest_test(

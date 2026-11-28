@@ -157,6 +157,16 @@ describe('digest items', () => {
     expect(items({ lastTickAt: null }).map(itemKey)).toEqual(['dashboard:tick_stale']);
   });
 
+  it("reports Home's own backup: stale (critical) and a failed last job (warning), nothing without its bucket", () => {
+    const day = 86_400_000;
+    expect(items({ backup: null })).toEqual([]);
+    expect(items({ backup: { status: 'ok', last_backup_at: NOW - day, last_key: 'backups/2026-09-28T054700Z/', since: NOW - 9 * day } })).toEqual([]);
+    expect(items({ backup: { status: 'failed', last_backup_at: NOW - 4 * day, last_key: 'backups/2026-09-25T054700Z/', since: NOW - 9 * day } })).toEqual([
+      { source: 'dashboard', code: 'backup_stale', severity: 'critical', since: '2026-09-29T14:00:00.000Z', metrics: { age_seconds: 4 * 86_400, has_backup: 1 } },
+      { source: 'dashboard', code: 'backup_failed', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: {} },
+    ]);
+  });
+
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },

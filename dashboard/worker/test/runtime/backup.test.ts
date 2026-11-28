@@ -1,0 +1,198 @@
+/**
+ * HomeState's backup (src/backup.ts) and restore (src/restore.ts) through the real Worker in workerd, with its bucket
+ * bound: a tick arms the Alarm, which backs every table up to the local bucket on the wall clock; GetBackupStatus reports
+ * it; a restore into a store with rows is refused; the backup's objects restore into an empty Home (another environment,
+ * as after a disaster), which refuses every other call until it is done, verifies every table, moves its attention
+ * sequence past the backup's and backs itself up at once; and an object the Worker does not route to keeps its Alarm
+ * off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the wall clock, so these
+ * tests wait for it. Synthetic data only.
+ */
+import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import { parseStatus } from '@ziyixi/proto/rpc-status';
+import type { Miniflare } from 'miniflare';
+import { afterEach, expect, it } from 'vitest';
+import { expectWire } from '../wire-conformance.ts';
+import { answerProbes, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
+import { fixture } from './harness.ts';
+
+const STATUS = '/api/v1/backupStatus';
+const RESTORE = '/api/v1/backupStatus:restoreBackup';
+const HOUR = 3_600_000;
+// The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
+// Node suite): bump the schema version with any change of the tables below.
+const FORMAT = 'home-backup-v1';
+const SCHEMA_VERSION = 1;
+const LATEST = 'latest.json';
+const MANIFEST = 'manifest.json';
+const ATTENTION_SEQUENCE_GAP = 1_000_000;
+const harnesses: FlowHarness[] = [];
+afterEach(async () => {
+  await Promise.all(harnesses.splice(0).map((harness) => harness.dispose()));
+});
+
+interface Manifest {
+  format: string;
+  schema_version: number;
+  created_at: string;
+  tables: { name: string; columns: string[]; rows: number; parts: { key: string; rows: number; sha256: string }[] }[];
+  excluded: { tables: string[] };
+}
+
+/** The bucket of HomeState's binding, as Miniflare gives it to the test. */
+type Bucket = Awaited<ReturnType<Miniflare['getR2Bucket']>>;
+
+async function start(): Promise<{ home: FlowHarness; bucket: Bucket }> {
+  const home = await startFlows({ backups: true });
+  harnesses.push(home);
+  answerProbes(home);
+  return { home, bucket: await home.mf.getR2Bucket('HOME_BACKUPS', 'home') };
+}
+
+async function backupStatus(home: FlowHarness): Promise<BackupStatus> {
+  const response = await home.fetch(STATUS);
+  expect(response.status).toBe(200);
+  return JSON.parse(expectWire(BackupStatusSchema, await response.text())) as BackupStatus;
+}
+
+/** Waits, on the wall clock the Alarm runs on, until the backup status satisfies `ready`. */
+async function until(home: FlowHarness, ready: (status: BackupStatus) => boolean): Promise<BackupStatus> {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const status = await backupStatus(home);
+    if (ready(status)) return status;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('the Alarm did not get there');
+}
+
+async function reason(response: Response): Promise<string | undefined> {
+  return parseStatus(response.status, await response.json())?.reason;
+}
+
+async function json(bucket: Bucket, key: string): Promise<unknown> {
+  const object = await bucket.get(key);
+  if (!object) throw new Error(`Missing ${key}`);
+  return object.json();
+}
+
+/** A backup's rows by table, every part checked against its SHA-256 and row count. */
+async function backupRows(bucket: Bucket, prefix: string): Promise<{ manifest: Manifest; rows: Record<string, unknown[][]> }> {
+  const manifest = await json(bucket, `${prefix}${MANIFEST}`) as Manifest;
+  const rows: Record<string, unknown[][]> = {};
+  for (const table of manifest.tables) {
+    rows[table.name] = [];
+    for (const part of table.parts) {
+      const object = await bucket.get(part.key);
+      if (!object) throw new Error(`Missing ${part.key}`);
+      const data = new Uint8Array(await object.arrayBuffer());
+      expect(createHash('sha256').update(data).digest('hex'), part.key).toBe(part.sha256);
+      expect(object.customMetadata?.sha256).toBe(part.sha256);
+      const lines = gunzipSync(data).toString('utf8').split('\n').filter(Boolean);
+      expect(lines).toHaveLength(part.rows);
+      rows[table.name]?.push(...lines.map((line) => JSON.parse(line) as unknown[]));
+    }
+    expect(rows[table.name]?.length, table.name).toBe(table.rows);
+  }
+  return { manifest, rows };
+}
+
+/** The attention sequence's head in a backup's `state` rows ([rowid, key, doc, updated_at]), 0 without one. */
+function sequenceHead(state: unknown[][] | undefined): number {
+  return Number(state?.find((row) => row[1] === 'attention_sequence')?.[2] ?? 0);
+}
+
+it('backs HomeState up from its Alarm and restores the newest backup into an empty Home, which then backs itself up', async () => {
+  const source = await start();
+  // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
+  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', job: 'never', last_backup_at: null, last_backup: '', restore: null });
+  // A degraded app, so the tick records attention occurrences.
+  await source.home.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') as OpsStatus });
+  await source.home.tick(NOW - HOUR);
+  const backed = await until(source.home, (status) => status.job === 'ok');
+  expect(backed.last_backup).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
+  expect(await json(source.bucket, LATEST)).toEqual({ key: backed.last_backup });
+  const { manifest, rows } = await backupRows(source.bucket, backed.last_backup);
+  expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: [] } });
+  // HomeState's tables, all of them.
+  expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
+    ['attention_occurrences', ['rowid', 'key', 'name', 'source', 'code', 'target', 'signature', 'etag', 'dismissed_at', 'occurrence_seq']],
+    ['canary_runs', ['rowid', 'run_id', 'kind', 'day', 'phase', 'outcome', 'stage', 'code', 'event_id', 'created_at', 'queued_at', 'delivered_at',
+      'completed_at', 'finished_at', 'deadline_at', 'doc']],
+    ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
+    ['item_since', ['rowid', 'key', 'since']],
+    ['state', ['rowid', 'key', 'doc', 'updated_at']],
+    ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],
+  ]);
+  const head = sequenceHead(rows.state);
+  expect(head).toBeGreaterThan(0);
+  // A store with rows is never a restore's target.
+  const refused = await source.home.post(RESTORE, { backup: '' });
+  expect(refused.status).toBe(400);
+  expect(await reason(refused)).toBe('STORE_NOT_EMPTY');
+
+  // A new, empty Home whose bucket holds the backup's objects, but one part (the restore stops at it).
+  const target = await start();
+  const missing = manifest.tables.find((table) => table.name === 'state')?.parts[0]?.key ?? '';
+  for (const { key } of (await source.bucket.list()).objects) {
+    const object = await source.bucket.get(key);
+    if (!object || key === missing) continue;
+    await target.bucket.put(key, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
+  }
+  const started = await target.home.post(RESTORE, { backup: '' });
+  expect(started.status).toBe(200);
+  const running = JSON.parse(expectWire(BackupStatusSchema, await started.text())) as BackupStatus;
+  expect(running.restore).toMatchObject({ backup: backed.last_backup, phase: 'running', error_code: '' });
+  const stopped = await until(target.home, (status) => status.restore?.error_code === 'part_missing');
+  expect(stopped.restore).toMatchObject({ phase: 'running', finished_at: null });
+  // Until it is done every other call is refused (the private read too: test/restore.test.ts), and a tick calls nothing.
+  for (const path of [PATHS.home, PATHS.ops]) expect(await reason(await target.home.fetch(path))).toBe('RESTORE_RUNNING');
+  expect(await reason(await target.home.post(PATHS.refreshHome, {}))).toBe('RESTORE_RUNNING');
+  expect(await reason(await target.home.post(RESTORE, { backup: 'backups/2020-01-01T000000Z/' }))).toBe('RESTORE_RUNNING');
+  await target.home.called();
+  await target.home.tick(NOW);
+  expect(await target.home.called()).toEqual([]);
+
+  // The part is back; repeating the call resumes at once.
+  const object = await source.bucket.get(missing);
+  if (!object) throw new Error('missing part');
+  await target.bucket.put(missing, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
+  expect((await target.home.post(RESTORE, { backup: '' })).status).toBe(200);
+  const done = await until(target.home, (status) => status.restore?.phase === 'done');
+  expect(done.restore?.error_code).toBe('');
+  expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
+  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, expected_row_count: table.rows, restored_row_count: table.rows })));
+
+  // The restored Home backs itself up at once: the same rows, but its attention sequence moved past the backup's.
+  const again = await until(target.home, (status) => status.job === 'ok');
+  const restored = await backupRows(target.bucket, again.last_backup);
+  expect(sequenceHead(restored.rows.state)).toBe(head + ATTENTION_SEQUENCE_GAP);
+  const others = (state: unknown[][] | undefined) => state?.filter((row) => row[1] !== 'attention_sequence');
+  expect({ ...restored.rows, state: others(restored.rows.state) }).toEqual({ ...rows, state: others(rows.state) });
+  // A cursor the lost Home may have handed out after its backup is behind the restored head, never ahead of it.
+  const namespace = await target.home.mf.getDurableObjectNamespace('HOME', 'home');
+  const stub = namespace.get(namespace.idFromName('home-v1')) as unknown as { readHome(after: number, at: number): Promise<ReadHomeResponse> };
+  const read = await stub.readHome(head + 5, NOW);
+  expect(read.head_seq).toBeGreaterThanOrEqual(head + ATTENTION_SEQUENCE_GAP);
+  for (const occurrence of read.attention) expect(occurrence.occurrence_seq).toBeGreaterThan(head + 5);
+  expect((await target.home.view('home')).status).toBe(200);
+}, 120_000);
+
+it('keeps the Alarm of an object the Worker does not route to off', async () => {
+  const { home, bucket } = await start();
+  const namespace = await home.mf.getDurableObjectNamespace('HOME', 'home');
+  const retired = namespace.get(namespace.idFromName('home-v0')) as unknown as {
+    tick(at: number): Promise<{ ran: boolean }>;
+    backupStatus(): Promise<BackupStatus>;
+  };
+  // Its tick arms the Alarm (no backup state yet: due at once); the Alarm finds the object retired and stops.
+  expect(await retired.tick(NOW)).toEqual({ ran: true });
+  for (let attempt = 0; attempt < 15; attempt++) {
+    expect((await retired.backupStatus()).job).toBe('never');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  expect((await bucket.list()).objects).toEqual([]);
+}, 60_000);

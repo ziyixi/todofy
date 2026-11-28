@@ -10,10 +10,6 @@ entry = "self-hosted"
 management = "external"
 # Declared in infra/storage.tf ahead of the release that binds each; that release removes its entry here.
 [[r2]]
-name = "home-backups"
-entry = "home"
-management = "bootstrap"
-[[r2]]
 name = "storage-backups"
 entry = "storage"
 management = "bootstrap"
