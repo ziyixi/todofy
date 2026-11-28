@@ -270,6 +270,11 @@ describe('the fix runs', () => {
     if (lock === undefined) throw new Error('no lock');
     const report = (token: string, now: number) => h.guard.fixReport('ops', { lock_id: lock.lock_id, token, item_id: item.id, etag: item.etag, result: 'merged' }, now);
     expect(code(await report('b'.repeat(64), FIX + MINUTE))).toBe('lock_invalid');
+    // Under the lock, an older etag is refused and changes nothing.
+    expect(code(await h.guard.fixReport('ops', { lock_id: lock.lock_id, token: lock.token, item_id: item.id, etag: 'i1-old', result: 'merged' }, FIX + MINUTE)))
+      .toBe('item_changed');
+    expect(fresh(h, item.number).state).toBe('approved_pending_fix');
+    expect(h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: item.number }]);
     expect(code(await report(lock.token, FIX + 95 * MINUTE))).toBe('lock_invalid');
   });
 
@@ -427,6 +432,14 @@ describe('the rule that applies to the item', () => {
       draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 } }), 'R-mail-hero-47');
     const back = await h.guard.decide('ops_owner', { request_id: request(1), item_id: item.id, etag: item.etag, decision: { kind: 'reject' } }, ROUND + 2 * MINUTE);
     expect(code(back)).toBe('ok');
+    // The owner's decision changed the etag: a write with the one before it is refused, the agent's and the owner's alike.
+    expect(code(await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, rule_id: 'R-mail-hero-47', event: { kind: 'escalate', plan: draft() } },
+      ROUND + 3 * MINUTE))).toBe('item_changed');
+    for (const [via, n] of [['ops_owner', 7], ['home', 8]] as const) {
+      expect(code(await h.guard.decide(via, { request_id: request(n), item_id: item.id, etag: item.etag, decision: { kind: 'shelve', until: ROUND + DAY } },
+        ROUND + 3 * MINUTE))).toBe('item_changed');
+    }
+    expect(fresh(h, item.number).state).toBe('in_progress');
     const rejected = fresh(h, item.number);
     expect(code(await h.guard.update('ops', { ...lease, item_id: rejected.id, etag: rejected.etag, event: { kind: 'fixed' } }, ROUND + 3 * MINUTE))).toBe('no_run');
     const again = await escalate(h, lease, rejected, draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 } }), 'R-mail-hero-47',
@@ -1003,17 +1016,20 @@ describe('every refusal code', () => {
 });
 
 /** Every code the guardrails answer: all but the inbox's own `actor_not_allowed`, which no connection reaches. */
-const ALL_CODES: readonly GuardCode[] = [
+const ALL_CODES = [
   'connection_not_allowed', 'agent_off', 'agent_read_only', 'switch_off', 'switch_read_only', 'out_of_window', 'lease_held', 'slot_used', 'lease_invalid',
   'lease_expired', 'lock_invalid', 'op_unknown', 'not_available', 'home_only', 'target_missing', 'no_run', 'owner_question', 'attempts_exhausted',
   'cap_exhausted', 'opposite_op', 'token_invalid', 'token_expired', 'token_used', 'proposal_open', 'verification_missing', 'passkey_required',
   'security_home_only', 'not_whitelisted', 'not_yet_available', 'change_not_found', 'request_conflict', 'rule_mismatch', 'plan_incomplete', 'plan_changed',
   'plan_not_found', 'not_approvable', 'policy_draft', 'policy_unavailable', 'condition_present', 'op_not_allowed', 'target_mismatch', 'invalid_transition', 'invalid_input',
   'item_not_found', 'item_changed',
-];
+] as const satisfies readonly GuardCode[];
+/** Compiles only while ALL_CODES lists every GuardCode but `actor_not_allowed`. */
+const EVERY_CODE_LISTED: [Exclude<GuardCode, (typeof ALL_CODES)[number] | 'actor_not_allowed'>] extends [never] ? true : false = true;
 
 afterAll(() => {
   // One test above answers each code for its own reason.
+  expect(EVERY_CODE_LISTED).toBe(true);
   expect(ALL_CODES.filter((entry) => !OBSERVED.has(entry))).toEqual([]);
 });
 
