@@ -38,8 +38,8 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   a row fail the job, which starts again an hour later (three times), then at the next 06:13.
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
-  waiting for its restore, which holds only its own cursor-signing key) writes no backup, so `latest.json` keeps naming
-  real data. There is no R2 lifecycle rule.
+  waiting for its restore, which holds only its own cursor-signing key and perhaps refused operation runs, which are no
+  data) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
   first job while there is none) and `backup_failed` (warning: the last job failed), with `backup_age_seconds` and the
   last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus) answers the job, the last complete backup and the
@@ -51,16 +51,18 @@ and keep downloads outside the repository.
 ## Restore
 
 A restore runs inside the object (`worker/src/restore.ts`), from its own bucket, and only into an empty StorageState:
-no row in any table a backup holds, its own cursor-signing key aside. The owner starts it with one call; the Alarm then
-loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is read, checked
-against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the cursor moves, in
-one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail the restore; the
-same call resumes it.
+no row in any table a backup holds, its own cursor-signing key aside. An operation run Ops refused before the restore
+(Dropbox is not connected yet) is no data either: the restore's start deletes it. The owner starts it with one call;
+the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
+read, checked against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the
+cursor moves, in one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail
+the restore; the same call resumes it.
 
 Until it is done, StorageState answers every other request 503 `RESTORE_RUNNING`: the console, the Dropbox callback
 and every application request, before the key is even checked (a half-restored key list would refuse some callers
-wrongly). The Ops status reports maintenance. The last step writes the verification (each table's rows against the
-manifest) to the status and lets the store back itself up at once.
+wrongly). The Ops status reports maintenance, and Ops answers no operation run (`unavailable`): a run recorded
+meanwhile would be a row the verification does not expect. The last step writes the verification (each table's rows
+against the manifest) to the status and lets the store back itself up at once.
 
 ### The owner call
 

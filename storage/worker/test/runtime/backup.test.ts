@@ -1,8 +1,8 @@
 /**
  * StorageState's backup (src/backup.ts) and restore (src/restore.ts) through the real Worker in workerd, with its bucket
  * bound. A backup made by the same code on node:sqlite (test/backup-fixture.ts) is put in the bucket of a new, empty
- * Storage; RestoreBackup loads it from the Alarm, every other request is refused until it is done, a missing part stops
- * it and the same call resumes it; then the restored store backs itself up from its Alarm while the owner's object scan
+ * Storage, where Ops already refused an operation run; RestoreBackup loads it from the Alarm, every other request is
+ * refused until it is done (Ops answers no run), a missing part stops it and the same call resumes it; then the restored store backs itself up from its Alarm while the owner's object scan
  * runs from the same Alarm, and the scan sets the namespace totals. A store with rows is never a restore's target, and an
  * object the Worker does not route to stays quiet. Synthetic data only.
  */
@@ -95,6 +95,9 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     throw new Error('the Alarm did not get there');
   };
   expect(await status()).toEqual({ name: 'backupStatus', state: 'never' });
+  // Ops refuses a run while Dropbox is not connected; the refused run is no data, so the store is still empty.
+  const run = (suffix: string) => ({ run_id: `op-2026-11-28-${suffix}`, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' });
+  expect(await current.ops('runOp', run('00000001'))).toMatchObject({ ok: { state: 'refused', code: 'not_configured' } });
   const started = await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' });
   expect(started.status).toBe(200);
   expect(await started.json<Status>()).toMatchObject({ restore: { backup: PREFIX, state: 'running' } });
@@ -112,6 +115,10 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     expect(await reason(response)).toBe('RESTORE_RUNNING');
   }
   expect(await current.ops('status')).toMatchObject({ ok: { health: 'down', modes: { maintenance: true } } });
+  // Ops answers no run, so the restored run ledger stays as the backup holds it and the verification below adds up.
+  expect(await current.ops('runOp', run('00000002'))).toEqual({ error: 'unavailable' });
+  expect(await current.ops('runOp', run('00000001'))).toEqual({ error: 'unavailable' });
+  expect(await current.ops('getOpRun', 'op-2026-11-20-synthetic')).toEqual({ error: 'unavailable' });
 
   // The part is back; repeating the call resumes it.
   const part = memory.objects.get(held);

@@ -11,6 +11,7 @@ import {
   SCHEMA_VERSION, SECRET_METADATA_KEYS, STEP_BYTES, backupOps, backupStatus, encodeValue, nextRun, rowLine, runBackup, storeIsEmpty, storeTables,
   timestamp,
 } from '../src/backup.ts';
+import { OpRunStore } from '../src/op-runs.ts';
 import { MemoryBucket, backupJob, backupRows, backupStep as step, closeStores, dump, json, partLines, seed, stateStore, type Manifest, type Step } from './backup-fixture.ts';
 
 const DAY = 86_400_000;
@@ -57,6 +58,9 @@ describe('the daily job', () => {
   it("takes every table by its primary key, and writes nothing for a new store that holds only its own key", async () => {
     const store = stateStore();
     const bucket = new MemoryBucket();
+    // Ops refuses a run on a new object too (here an operation it has no host for): a refused run is no data.
+    const run = (runId: string, runs: OpRunStore) => runs.run({ run_id: runId, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' }, SLOT);
+    expect(run('op-2026-11-28-00000001', new OpRunStore(store.storage, {}))).toMatchObject({ state: 'refused', code: 'unknown_op' });
     expect(EXCLUDED_TABLES).toEqual([]);
     expect(SECRET_METADATA_KEYS).toEqual(['connection', 'pending', 'cursor_key']);
     expect(storeTables(store.storage.sql).map((table) => [table.name, table.key])).toEqual([
@@ -70,8 +74,13 @@ describe('the daily job', () => {
     const empty = await step(store, bucket, SLOT);
     expect(empty.state).toMatchObject({ status: 'never', since: null, job: null, next_run: nextRun(SLOT) });
     expect(bucket.objects.size).toBe(0);
-    // A pending Dropbox authorization is no data either.
+    // A pending Dropbox authorization is no data either; a started operation run is.
     store.store.set('pending', { state: 'synthetic' });
+    expect(storeIsEmpty(store.storage.sql)).toBe(true);
+    const started = new OpRunStore(store.storage, { scan_sizes: { refusal: () => null, start: () => 'synthetic-ref', progress: () => ({ state: 'running' }) } });
+    expect(run('op-2026-11-28-00000002', started)).toMatchObject({ state: 'running' });
+    expect(storeIsEmpty(store.storage.sql)).toBe(false);
+    store.database.exec('DELETE FROM op_runs WHERE outcome IS NULL');
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
     store.store.set('app_key', 'syntheticappkey');
     expect(storeIsEmpty(store.storage.sql)).toBe(false);

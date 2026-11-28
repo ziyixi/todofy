@@ -20,8 +20,8 @@
  * anyway). A table added later is backed up without a change here; it needs a primary key.
  *
  * A job starts daily at 06:13 UTC, and at once when the object has no backup state yet (the first job after the release
- * that bound the bucket, or after a restore). A store without rows (a new object waiting for its restore) writes no
- * backup, so latest.json keeps naming real data. Each step reads synchronously, the tables with the fewest rows first,
+ * that bound the bucket, or after a restore). A store without rows (a new object waiting for its restore; NO_DATA_ROWS
+ * do not count) writes no backup, so latest.json keeps naming real data. Each step reads synchronously, the tables with the fewest rows first,
  * until STEP_BYTES: a store that fits is one consistent snapshot (StorageState's tables fit one step), and a larger one
  * reads the next rows of its biggest tables, by primary key, in later steps. A cursor moves only after its part is
  * stored, so a failed step repeats from there and overwrites the same keys. MAX_ERRORS failed steps in a row fail the
@@ -66,6 +66,12 @@ export const SECRET_METADATA_KEYS: readonly string[] = ['connection', 'pending',
 const ROW_FILTERS: Readonly<Record<string, string>> = {
   metadata: `key NOT IN (${SECRET_METADATA_KEYS.map((key) => `'${key}'`).join(',')})`,
 };
+/**
+ * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
+ * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
+ * before it loads; a backup still holds them, so a manifest's row counts stay what they were.
+ */
+const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'refused'" };
 
 export type BackupStorage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
 export interface BackupPart {
@@ -157,9 +163,19 @@ export function storeTables(sql: SqlStorage): StoreTable[] {
     });
 }
 
-/** No row in any table a backup holds: a new object (its own cursor-signing key aside), which a restore may fill. */
+/** No row in any table a backup holds but NO_DATA_ROWS: a new object (its own cursor-signing key aside), which a restore
+ * may fill. */
 export function storeIsEmpty(sql: SqlStorage): boolean {
-  return storeTables(sql).every((table) => !sql.exec(`SELECT 1 FROM "${table.name}" WHERE ${rowFilter(table.name)} LIMIT 1`).toArray().length);
+  return storeTables(sql).every((table) => !sql.exec(`SELECT 1 FROM "${table.name}"
+    WHERE ${rowFilter(table.name)} AND NOT (${NO_DATA_ROWS[table.name] ?? 'FALSE'}) LIMIT 1`).toArray().length);
+}
+
+/** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
+export function deleteNoDataRows(sql: SqlStorage): void {
+  for (const table of storeTables(sql)) {
+    const rows = NO_DATA_ROWS[table.name];
+    if (rows !== undefined) sql.exec(`DELETE FROM "${table.name}" WHERE ${rows}`);
+  }
 }
 
 /** A value as the parts hold it: text, numbers and NULL as they are, a blob as {"blob": "<base64>"}. */

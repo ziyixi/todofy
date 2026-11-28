@@ -211,10 +211,11 @@ own SQLite and KV, never Dropbox:
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
 `backup_age_seconds`. The one operation, `scan_sizes` (no target, no until), starts the object scan, or joins a
-running one, at most once a UTC day; it is refused with `not_configured` while Dropbox is disconnected and
-`restore_running` during a restore. Its run reads `running` until the scan ends, then `succeeded` with the scan's
-objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case (`run_lost` when a reconnect or
-a newer scan replaced it). Runs are idempotent per run_id for 30 days, refusals for a day.
+running one, at most once a UTC day; it is refused with `not_configured` while Dropbox is disconnected. Its run reads
+`running` until the scan ends, then `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with
+the scan's reason in lower case (`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per
+run_id for 30 days, refusals for a day. While a restore is unfinished, `runOp` and `getOpRun` reject with
+`unavailable` and leave the run ledger as the restore fills it.
 
 ## Development
 

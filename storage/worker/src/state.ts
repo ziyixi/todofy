@@ -13,7 +13,7 @@ import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
 import { digest, hex } from './keys.ts';
 import { list, readContent, stat, writeContent } from './objects.ts';
-import { OpRunStore, parseRunOpInput, type OpHost } from './op-runs.ts';
+import { OpRunStore, opsError, parseRunOpInput, type OpHost } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
@@ -228,7 +228,6 @@ export class StorageState extends DurableObject<Env> {
     return {
       refusal: (request, startedToday) => {
         if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
-        if (restoreUnfinished(this.ctx.storage)) return 'restore_running';
         if (this.store.connection() === null) return 'not_configured';
         return startedToday > 0 ? 'daily_cap' : null;
       },
@@ -256,16 +255,23 @@ export class StorageState extends DurableObject<Env> {
     });
   }
 
-  /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started scan arms the Alarm. */
+  /**
+   * ops.catalog.v1 runOp(input): the ledger records or answers the run; a started scan arms the Alarm. While a restore
+   * is unfinished it rejects with `unavailable` and leaves the ledger alone: `op_runs` is a table the restore fills and
+   * then counts against the backup's manifest.
+   */
   async runOp(input: unknown): Promise<catalog.OpRun> {
     parseRunOpInput(input);
+    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
     const run = this.runs.run(input, Date.now());
     if (run.state === 'running' || run.state === 'queued') await this.arm(Date.now());
     return run;
   }
 
-  /** ops.catalog.v1 getOpRun(runId): null when this app has no such run. */
+  /** ops.catalog.v1 getOpRun(runId): null when this app has no such run; `unavailable` while a restore is unfinished,
+   * as runOp, since a read records an ended run's outcome. */
   getOpRun(runId: string): catalog.OpRun | null {
+    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
     return this.runs.read(runId, Date.now());
   }
 

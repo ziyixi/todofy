@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_KEY, LATEST, MANIFEST, SECRET_METADATA_KEYS } from '../src/backup.ts';
+import { OpRunStore } from '../src/op-runs.ts';
 import { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, restoreProgress, restoreState, restoreStep, restoreUnfinished, startRestore } from '../src/restore.ts';
 import { MemoryBucket, backupJob, closeStores, dump, json, seed, stateStore, type Manifest, type StateStore } from './backup-fixture.ts';
 
@@ -42,7 +43,11 @@ describe('a restore', () => {
     const { source, bucket } = await backedUp();
     const target = stateStore();
     const own = target.store.get('cursor_key');
+    // An operation run Ops refused on the new object is no data: the restore starts, and its start deletes the row.
+    new OpRunStore(target.storage, {}).run({ run_id: 'op-2026-11-28-00000001', op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' }, SLOT);
+    expect(target.database.prepare("SELECT count(*) AS n FROM op_runs WHERE outcome = 'refused'").get()).toEqual({ n: 1 });
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
+    expect(target.database.prepare('SELECT count(*) AS n FROM op_runs').get()).toEqual({ n: 0 });
     expect(restoreUnfinished(target.storage)).toBe(true);
     const state = restoreState(target.storage);
     expect(state).toMatchObject({ backup: PREFIX, phase: 'running', backup_created_at: expect.any(Number) as number });
