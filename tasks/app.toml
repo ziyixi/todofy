@@ -1,6 +1,8 @@
 version = 1
 id = "tasks"
 target = "cloudflare"
+# Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
+operations_test = "tasks/worker/test/op-runs.test.ts"
 
 [[workers]]
 config = "tasks/wrangler.toml"
@@ -37,3 +39,15 @@ worker = "tasks"
 name = "tasks"
 paths = [""]
 session = "168h"
+
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
+# worker/src/op-runs.ts and backup-runner.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3g).
+[[operations]]
+id = "backup_now"
+title = "立即备份"
+description = "立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每周轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }

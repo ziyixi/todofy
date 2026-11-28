@@ -1,11 +1,15 @@
 /**
  * Tasks' ops.catalog.v1 (src/op-runs.ts) and backup_now's side of it (src/backup-runner.ts) in Node, on node:sqlite with
- * the jobs object's key-value storage as a Map: the ledger's idempotency, refusals, retention and the end of a run; and
- * backup_now's refusals, start and progress at fixed clocks. The workerd suites
+ * the jobs object's key-value storage as a Map: tasks/app.toml's `[[operations]]` (tools/service-catalog) against the
+ * operation table the code runs and the capability op_catalog; the ledger's idempotency, refusals, retention and the
+ * end of a run; and backup_now's refusals, start and progress at fixed clocks. The workerd suites
  * (test/runtime/ops-catalog.test.ts, backup-runner.test.ts) run the real entrypoint and the manual job on real D1 and
  * R2. Synthetic facts only.
  */
+import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { URL as NodeURL } from 'node:url';
+import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import {
   backupNowHost,
@@ -19,7 +23,9 @@ import {
 } from '../src/backup-runner.ts';
 import type { Env } from '../src/env.ts';
 import {
+  OPERATION_TABLE,
   OpRunStore,
+  OPS_CAPABILITIES,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
   type OpHost,
@@ -29,6 +35,49 @@ import {
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+
+describe('the operations app.toml declares', () => {
+  interface Declared {
+    readonly id: string;
+    readonly method: string;
+    readonly tier: string;
+    readonly undo: string;
+    readonly until_max_hours?: number;
+    readonly target?: string;
+    readonly per_utc_day?: number;
+    readonly via?: readonly string[];
+  }
+  const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as {
+    operations_test: string;
+    operations: Declared[];
+    entries: { status: { type: string; guard?: boolean } }[];
+  };
+
+  // backup-runner.ts refuses a target and an until itself (below, and test/runtime/ops-catalog.test.ts through the real
+  // entrypoint).
+  it('are exactly the ones this code runs, with the facts it holds (capability op_catalog, no guard)', () => {
+    expect(manifest.operations_test).toBe('tasks/worker/test/op-runs.test.ts');
+    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
+      Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
+    );
+    expect(OPS_CAPABILITIES).toContain('op_catalog');
+    expect(OPS_CAPABILITIES).not.toContain('guard');
+    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1', guard: false }]);
+    for (const op of manifest.operations) {
+      expect(
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
+        op.id,
+      ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
+    }
+  });
+});
 
 /** The jobs object's SQLite on node:sqlite. */
 function sqlite() {

@@ -145,7 +145,10 @@ proto_vitest_test(
 proto_vitest_test(
     name = "op-runs_test",
     config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
+    data = COMMON_TEST_DATA + [
+        "//tasks:public_config",
+        "//tasks/worker:node_modules/smol-toml",
+    ],
     project = "tasks/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
