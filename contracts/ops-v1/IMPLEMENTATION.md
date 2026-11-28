@@ -86,25 +86,27 @@ code) with its final phase, in the same synchronous step.
 `retry_failed_deliveries` is the owner's retry of a delivery (`api-deliveries.ts` `RETRY_ONCE_SET`: the same event ID,
 frozen payload and target revision, one attempt due now, never a new event) for at most `MAX_RETRIES_PER_RUN` (20)
 failed deliveries, chosen and set pending by one D1 statement (`ops-retry.ts` `RETRY_SQL`) that walks the
-`messages_unsettled_idx` range the `delivery_failed` signal counts over, oldest mail first. A delivery qualifies only
-when it is real mail's last event, nothing of that message is delivered or in flight, the message is parsed, needs no
-review and has no policy error, the event was created within the owner's 30-day retry window and still has its
-payload, its revision is the default target's current one (forward mode, sending not paused, the target neither paused
-nor archived, the revision unblocked or due for its automatic recheck) and its last error is one a retry may fix
-(`RETRYABLE_ERRORS`: `retry_window_expired`, `result_unknown`, `network_error`, `timeout`, `http_408`, `http_429`, 5xx,
-and the route class `http_404`, `http_405`, 3xx). Structural, authentication and policy failures (other 4xx, 401/403,
-an invalid target or credential, `payload_integrity`, an event that was never built) stay failed for the owner. It runs
-inside `runOp`, which answers `succeeded` (counter `retried`) or `failed` (`retry_unavailable`: the statement may still
-have committed, and the next repair pass schedules any event it left without a job); the coordinator schedules each
-retried event's job at once, which then waits for the target's and the global rate. A retried event keeps its creation
-time, so `pending_stale` is on while retried events wait to be sent: `app.toml` declares it as the operation's expected
-signal. Nothing pauses; while the statement runs, a snapshot's cut waits for it, as for Alarm work. Refusals, checked
-in this order: `invalid_argument`, `maintenance`, `force_send_paused` (`FORCE_SEND_PAUSED`), `daily_cap` (four runs
-started this UTC day, failed ones included), `backup_active` (a snapshot holds the write lease), `busy` (another run's
-statement is in flight); then, after the one D1 read (`RETRY_TARGET_SQL`), `send_paused` (the owner's pause),
-`forwarding_off`, `endpoint_paused` (paused or archived), `endpoint_blocked` (blocked with no recheck due) and
-`nothing_to_retry`. A run whose object restarted while its statement was in flight reads `failed` with `run_lost` and
-is never run again under its `run_id`.
+`messages_unsettled_idx` range the `delivery_failed` signal counts over, the next attempt due first, then the oldest
+mail. Each run gives an event at most one attempt, and a retry that fails again sets its next attempt after its
+backoff, behind the events not retried since: failures that keep failing never hold every place. A delivery qualifies
+only when it is real mail's last event, nothing of that message is delivered or in flight, the message is parsed, needs
+no review and has no policy error, the event was created within the owner's 30-day retry window (past the automatic
+seven days or 48 attempts) and still has its payload, its revision is the default target's current one (forward mode,
+sending not paused, the target neither paused nor archived, the revision unblocked or due for its automatic recheck)
+and its last error is one a retry may fix (`RETRYABLE_ERRORS`: `retry_window_expired`, `result_unknown`,
+`network_error`, `timeout`, `http_408`, `http_429`, 5xx, and the route class `http_404`, `http_405`, 3xx). Structural,
+authentication and policy failures (other 4xx, 401/403, an invalid target or credential, `payload_integrity`, an event
+that was never built) stay failed for the owner. It runs inside `runOp`, which answers `succeeded` (counter `retried`)
+or `failed` (`retry_unavailable`: the statement may still have committed, and the next repair pass schedules any event
+it left without a job); the coordinator schedules each retried event's job at once, which then waits for the target's
+and the global rate. A retried event keeps its creation time, so `pending_stale` is on while retried events wait to be
+sent: `app.toml` declares it as the operation's expected signal. Nothing pauses; while the statement runs, a snapshot's
+cut waits for it, as for Alarm work. Refusals, checked in this order: `invalid_argument`, `maintenance`,
+`force_send_paused` (`FORCE_SEND_PAUSED`), `daily_cap` (four runs started this UTC day, failed ones included),
+`backup_active` (a snapshot holds the write lease), `busy` (another run's statement is in flight); then, after the one
+D1 read (`RETRY_TARGET_SQL`), `send_paused` (the owner's pause), `forwarding_off`, `endpoint_paused` (paused or
+archived), `endpoint_blocked` (blocked with no recheck due) and `nothing_to_retry`. A run whose object restarted while
+its statement was in flight reads `failed` with `run_lost` and is never run again under its `run_id`.
 
 ## 3. Todofy
 

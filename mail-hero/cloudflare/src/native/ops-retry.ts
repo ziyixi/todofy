@@ -16,7 +16,10 @@
  * - its last error one a retry may fix (RETRYABLE_ERRORS and RETRYABLE_STATUS_GLOBS). Anything else is structural,
  *   an authentication or a policy failure (a consumer's 4xx refusal of these exact bytes, 401/403, an invalid target
  *   or credential, a payload that fails its hash, an event that was never built) and stays failed for the owner.
- * Oldest mail first. */
+ * The event whose next attempt fell due first goes first, then the oldest mail. A retry that fails again sets its next
+ * attempt after its backoff (pipeline.ts deliverJob), so it goes behind every event not retried since: 20 events that
+ * keep failing never hold the run's places while others wait. Each run gives an event at most one attempt; the window
+ * is the owner's, past the automatic seven days or 48 attempts. */
 import type { Env } from './types.ts';
 import { RETRY_ONCE_SET, RETRY_WINDOW_MS } from './api-deliveries.ts';
 import { MAX_RETRIES_PER_RUN, type RetryFacts, type RetryTarget } from './ops-catalog.ts';
@@ -32,9 +35,8 @@ export const RETRYABLE_STATUS_GLOBS = ['http_5[0-9][0-9]', 'http_3[0-9][0-9]'] a
 const retryableSQL = (column: string) => `(${column} IN(${RETRYABLE_ERRORS.map(code => `'${code}'`).join(',')})` +
   RETRYABLE_STATUS_GLOBS.map(glob => ` OR ${column} GLOB '${glob}'`).join('') + ')';
 
-/** The qualifying deliveries' event IDs, oldest mail first. Binds: the time (ISO, a due recheck), the window's start
- * (ISO). */
-export const ELIGIBLE_SQL = `SELECT d.event_id FROM messages m INDEXED BY messages_unsettled_idx
+/** The qualifying deliveries, in no order. Binds: the time (ISO, a due recheck), the window's start (ISO). */
+const ELIGIBLE = `FROM messages m INDEXED BY messages_unsettled_idx
   JOIN deliveries d ON d.message_id=m.id JOIN app_settings s ON s.id=1 JOIN webhook_endpoints e ON e.id=s.current_endpoint_id
   JOIN endpoint_revisions r ON r.id=e.current_revision_id
   WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL
@@ -44,12 +46,15 @@ export const ELIGIBLE_SQL = `SELECT d.event_id FROM messages m INDEXED BY messag
     AND d.endpoint_revision_id=r.id AND d.state='failed' AND d.payload_key IS NOT NULL AND d.created_at>=?
     AND ${retryableSQL('d.last_error')}
     AND d.generation=(SELECT max(x.generation) FROM deliveries x WHERE x.message_id=m.id)
-    AND NOT EXISTS(SELECT 1 FROM deliveries x WHERE x.message_id=m.id AND x.state IN('delivered','pending','retry_wait','sending'))
-  ORDER BY m.received_at,m.id`;
-/** runOp's one read: the owner's pause, the default target and its holds, and whether any delivery qualifies. Binds:
- * ELIGIBLE_SQL's. */
+    AND NOT EXISTS(SELECT 1 FROM deliveries x WHERE x.message_id=m.id AND x.state IN('delivered','pending','retry_wait','sending'))`;
+/** The qualifying deliveries' event IDs, the next attempt due first, then the oldest mail. The sort reads the whole
+ * unsettled range, as the delivery_failed count does on every status read. Binds: ELIGIBLE's. */
+export const ELIGIBLE_SQL = `SELECT d.event_id ${ELIGIBLE}
+  ORDER BY d.next_attempt_at,m.received_at,m.id`;
+/** runOp's one read: the owner's pause, the default target and its holds, and whether any delivery qualifies (in no
+ * order, so the walk stops at the first). Binds: ELIGIBLE's. */
 export const RETRY_TARGET_SQL = `SELECT s.mode,s.send_paused,s.current_endpoint_id,e.paused,e.archived_at,r.blocked_reason,r.blocked_until,
-  EXISTS(${ELIGIBLE_SQL} LIMIT 1) eligible
+  EXISTS(SELECT 1 ${ELIGIBLE}) eligible
   FROM app_settings s LEFT JOIN webhook_endpoints e ON e.id=s.current_endpoint_id LEFT JOIN endpoint_revisions r ON r.id=e.current_revision_id WHERE s.id=1`;
 /** The pass: one statement, which picks and sets its deliveries pending at once (a delivery that changed in between is
  * no longer picked, ELIGIBLE_SQL's state included), each found by its event ID. Binds: the time it is due, then

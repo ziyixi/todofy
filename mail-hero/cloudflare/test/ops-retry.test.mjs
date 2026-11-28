@@ -8,8 +8,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'smol-toml'
-import { environment } from './native-env.mjs'
+import { endpoint, environment, message, session } from './native-env.mjs'
+import { idOf, sendMessage } from './owner-api.mjs'
 import { alertSignals, alertSnapshot } from '../src/native/alerts.ts'
+import { runJob } from '../src/native/pipeline.ts'
 import { changeDelivery, RETRY_ONCE_SET, RETRY_WINDOW_MS } from '../src/native/api-deliveries.ts'
 import { MAX_RETRIES_PER_RUN } from '../src/native/ops-catalog.ts'
 import { ELIGIBLE_SQL, RETRY_SQL, RETRY_TARGET_SQL, RETRYABLE_ERRORS, RETRYABLE_STATUS_GLOBS, retryFailedDeliveries, retryTarget } from '../src/native/ops-retry.ts'
@@ -164,10 +166,10 @@ test('the default target decides: forward mode, sending not paused, the target l
   assert.deepEqual(await retryTarget(none.env, NOW), { sendPaused: false, forwarding: false, endpointPaused: false, endpointBlocked: false, eligible: false })
 })
 
-test('a pass sets at most MAX_RETRIES_PER_RUN pending, oldest mail first, in one statement that walks the unsettled index', async () => {
+test('a pass sets at most MAX_RETRIES_PER_RUN pending, the next attempt due first, then the oldest mail, in one statement', async () => {
   const w = world()
   const ids = Array.from({ length: MAX_RETRIES_PER_RUN + 5 }, () => w.failed())
-  // Received in this order; created newest first, so the order is the mail's, not the events'.
+  // Received in this order, all due at the same time; created newest first, so the order is the mail's, not the events'.
   for (const [index, id] of ids.entries()) w.sql.prepare('UPDATE deliveries SET created_at=? WHERE event_id=?').run(iso(-HOUR - index * SECOND), id)
   const statements = []
   const prepare = w.env.DB.prepare.bind(w.env.DB)
@@ -177,14 +179,82 @@ test('a pass sets at most MAX_RETRIES_PER_RUN pending, oldest mail first, in one
   assert.equal(first.length, MAX_RETRIES_PER_RUN)
   assert.deepEqual(sorted(first), sorted(ids.slice(0, MAX_RETRIES_PER_RUN)))
   assert.deepEqual(sorted(await retryFailedDeliveries(w.env, NOW)), sorted(ids.slice(MAX_RETRIES_PER_RUN)), 'the next run takes the rest')
-  // The plan: the one scan is of unsettled mail through its partial index, in its order (no sort); each message's
-  // events are searched by message, and the rows to set by event ID.
+  // The attempt that fell due first goes first, whatever the mail's age (the fixture's next attempt is its creation).
+  const order = world()
+  const olderMail = order.failed({ created_at: iso(-2 * DAY) }), dueFirst = order.failed({ created_at: iso(-3 * DAY) })
+  assert.deepEqual(order.sql.prepare(ELIGIBLE_SQL).all(iso(0), iso(-RETRY_WINDOW_MS)).map(row => row.event_id), [dueFirst, olderMail])
+  // The plan: the one scan is of unsettled mail through its partial index, sorted once for the order; each message's
+  // events are searched by message, and the rows to set by event ID. runOp's read stops at the first qualifying one.
   const plan = w.sql.prepare(`EXPLAIN QUERY PLAN ${RETRY_SQL}`).all(iso(0), iso(0), iso(-RETRY_WINDOW_MS), MAX_RETRIES_PER_RUN).map(row => row.detail)
   const text = plan.join('\n')
   assert.deepEqual(plan.filter(line => /^SCAN /.test(line)).map(line => line.replace('COVERING ', '')), ['SCAN m USING INDEX messages_unsettled_idx'], text)
   assert.ok(plan.some(line => /^SEARCH deliveries USING (COVERING )?INDEX sqlite_autoindex_deliveries_1 \(event_id=\?\)$/.test(line)), text)
   assert.ok(plan.some(line => /^SEARCH d USING (COVERING )?INDEX \S+ \(message_id=\?/.test(line)), text)
-  assert.ok(!/TEMP B-TREE/.test(text), text)
+  assert.deepEqual(plan.filter(line => /TEMP B-TREE/.test(line)), ['USE TEMP B-TREE FOR ORDER BY'], text)
+  const read = w.sql.prepare(`EXPLAIN QUERY PLAN ${RETRY_TARGET_SQL}`).all(iso(0), iso(-RETRY_WINDOW_MS)).map(row => row.detail)
+  assert.deepEqual(read.filter(line => /^SCAN /.test(line)).map(line => line.replace('COVERING ', '')), ['SCAN m USING INDEX messages_unsettled_idx'], read.join('\n'))
+  assert.ok(!read.some(line => /TEMP B-TREE/.test(line)), read.join('\n'))
+})
+
+test('the batch rotates: events a run retried that fail again go behind those not retried yet', async () => {
+  const w = world()
+  const ids = Array.from({ length: MAX_RETRIES_PER_RUN + 5 }, () => w.failed({ last_error: 'http_503' }))
+  const first = await retryFailedDeliveries(w.env, NOW)
+  assert.deepEqual(sorted(first), sorted(ids.slice(0, MAX_RETRIES_PER_RUN)), 'the oldest mail first, all due alike')
+  // deliverJob's answer to a single attempt that fails again (pipeline.ts): failed, its next attempt after its backoff.
+  const failAgain = (eventIDs, at) => {
+    for (const id of eventIDs) {
+      w.sql.prepare("UPDATE deliveries SET state='failed',last_error='http_500',attempt_count=attempt_count+1,next_attempt_at=? WHERE event_id=?").run(iso(at + 6 * HOUR), id)
+    }
+  }
+  failAgain(first, 0)
+  const second = await retryFailedDeliveries(w.env, NOW + 6 * HOUR)
+  assert.equal(second.length, MAX_RETRIES_PER_RUN)
+  for (const id of ids.slice(MAX_RETRIES_PER_RUN)) assert.ok(second.includes(id), 'the events the first run left are taken now')
+  failAgain(second, 6 * HOUR)
+  const third = await retryFailedDeliveries(w.env, NOW + 12 * HOUR)
+  for (const id of first.filter(id => !second.includes(id))) assert.ok(third.includes(id), 'then those retried longest ago')
+  assert.equal(new Set([...first, ...second, ...third]).size, ids.length, 'every event gets its turn')
+})
+
+/** Mail Hero with a real default target (its credential encrypted) for deliverJob (pipeline.ts): `failed()` sends new
+ * mail to it and leaves the event failed after its automatic attempts, `attempt(id, status)` runs the event's job with
+ * the consumer answering `status`. */
+async function pipeline(t) {
+  const env = environment(), api = await session(env), target = await endpoint(api)
+  await env.DB.prepare("UPDATE app_settings SET mode='forward',current_endpoint_id=? WHERE id=1").bind(target.id).run()
+  const failed = async () => {
+    const sent = await sendMessage(api, await message(env), target.id)
+    assert.equal(sent.status, 200, JSON.stringify(sent.data))
+    const id = idOf(sent.data.delivery.name)
+    await env.DB.prepare("UPDATE deliveries SET state='failed',last_error='http_503',attempt_count=48 WHERE event_id=?").bind(id).run()
+    return id
+  }
+  const attempt = async (id, status) => {
+    // Only the persisted pacing clocks move; the backoff and the cooldowns are production's.
+    await env.DB.batch([env.DB.prepare('UPDATE webhook_endpoints SET next_send_at=NULL'), env.DB.prepare('UPDATE app_settings SET next_send_at=NULL')])
+    let calls = 0
+    const fetch = t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response(null, { status }) })
+    try { return { next: await runJob(env, { type: 'deliver', eventID: id }), calls } } finally { fetch.mock.restore() }
+  }
+  const row = id => env.DB.prepare('SELECT * FROM deliveries WHERE event_id=?').bind(id).first()
+  const revision = () => env.DB.prepare('SELECT * FROM endpoint_revisions WHERE id=?').bind(target.current_revision_id).first()
+  const eligible = time => env.DB.sqlite.prepare(ELIGIBLE_SQL).all(new Date(time).toISOString(), new Date(time - RETRY_WINDOW_MS).toISOString()).map(r => r.event_id)
+  return { env, api, target, failed, attempt, row, revision, eligible }
+}
+
+test('deliverJob\'s answer to a retried event that fails again: failed, its next attempt after its backoff, behind the others', async t => {
+  const p = await pipeline(t)
+  const again = await p.failed()
+  assert.deepEqual(await retryFailedDeliveries(p.env, Date.now()), [again])
+  const answer = await p.attempt(again, 503)
+  assert.deepEqual([answer.calls, answer.next], [1, null], 'one attempt, then over')
+  const after = await p.row(again)
+  assert.deepEqual([after.state, after.retry_mode, after.last_error, after.attempt_count], ['failed', 'once', 'http_503', 49])
+  assert.ok(Date.parse(after.next_attempt_at) > Date.now() + 4 * HOUR, 'its next attempt is after its backoff')
+  // Newer mail failed and not retried yet goes first.
+  const waiting = await p.failed()
+  assert.deepEqual(p.eligible(Date.now()), [waiting, again])
 })
 
 test('the operation repeats the owner\'s retry: the same row as changeDelivery leaves, no new event', async () => {
