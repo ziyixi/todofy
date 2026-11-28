@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
-import { GEMINI_ITEM, degradedApps, guardShed, healthy, oneWarning, status, todofyUnreachable, withLinkOnly, type Scenario } from '../test/fixtures'
+import { degradedApps, guardShed, healthy, oneWarning, status, todofyUnreachable, withLinkOnly, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve } from '../test/harness'
 
 async function showOps(scenario: Scenario) {
@@ -152,10 +152,9 @@ describe('操作与记录', () => {
     expect(within(within(region('应用详情')).getByRole('region', { name: 'Todofy' })).getByText(/上次下发降载设置失败：超时/)).toBeInTheDocument()
   })
 
-  it('has no 运维摘要 card: Home creates no daily task, and the items stay on the attention strip', async () => {
-    const scenario = oneWarning()
-    scenario.ops = { ...scenario.ops, digest: { ...scenario.ops.digest, items: [{ ...GEMINI_ITEM, since: '2026-09-29T03:20:00.000Z' }] } }
-    await showOps(scenario)
+  it('has no 运维摘要 card: Home creates no daily task, and the warning stays on the attention strip', async () => {
+    // The strip renders the shell's attention items; the page no longer reads ops.digest.
+    await showOps(oneWarning())
     expect(screen.queryByRole('region', { name: '运维摘要' })).toBeNull()
     expect(screen.queryByRole('list', { name: '摘要项目' })).toBeNull()
     expect(within(screen.getByRole('list', { name: '需关注的项目' })).getAllByText(/模型预算超过 80%/).length).toBeGreaterThan(0)

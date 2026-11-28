@@ -303,7 +303,7 @@ export const BREAKDOWN_UNCLASSIFIED = 'unknown';
 /**
  * Response size budgets (bytes of the JSON body) of a normal day (test/views.test.ts: the mockup day, and the
  * Cloudflare view with 20 Workers). Reminder controls add opaque identities to the complete attention set;
- * the outbound digest's 20-item cap does not limit the page. VIEW_BODY_MAX is the regression budget for the
+ * the ops view digest's 20-item cap does not limit the page. VIEW_BODY_MAX is the regression budget for the
  * representative bad-day tests (six sources with 16 signals each, current and dismissed reminders, plus history).
  * It is not a platform limit or proof of every possible combination. HomeState logs `over_budget` separately.
  */

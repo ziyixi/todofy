@@ -17,7 +17,12 @@ on 2026-12-02) builds the operations automation: each branch is one release and 
 `claude/ops-01-digest` stops Home's daily digest task in Tasks: Home drops its `TASK_INBOX` binding, the
 `ops-digest` flow and the 运维摘要 card, keeps building the digest's items for the attention strip, the views and the
 personal MCP, and serves the retired task fields neutrally (the proto is unchanged; Tasks is unchanged). Tests:
-`//dashboard:check`, `//.github/scripts:check`, `//contracts:check`, `//mail-hero:check`, `//tasks:check`.
+`//dashboard:check`, `//.github/scripts:check`, `//contracts:check` and `//mail-hero:check` pass (its
+`native-backup-runner-runtime_test` only when rerun alone, after a loopback reset under parallel load), as does
+`//tasks:check` on main's own fix of that clock-dependent test (`2a25db1a`).
+Follow-ups: a later release makes comment-only edits where the daily task is still described (`ops_view.proto`,
+`home_view.proto`, `attention.proto`, Mail Hero's `settings.proto`, `proto/tools/gen_wire_ts.py`,
+`tasks/worker/src/inbox.ts`), and Tasks retires its `home` source once Home runs without the binding.
 
 ## Latest verified release
 
