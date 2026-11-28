@@ -179,9 +179,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 - `counters`: numbers only, at most 32 keys; a counter the app could not read is left out.
 - `last_backup_at`: the app's last complete backup, or null.
 - `ui_url`: `https://<owner UI host>/`, or null when the Worker does not know its host.
-- `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`, `op_catalog`; Todofy
-  `canary_consumer`, `guard`; Watch `guard`. `op_catalog`: the same `Ops` entrypoint also answers
-  `ops.catalog.v1` (operation runs, below). The dashboard checks them before
+- `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`; Todofy
+  `canary_consumer`, `guard`; Watch `guard`. The dashboard checks them before
   using a feature. Fleet and Newsletter monitoring, recall and the links app expose no capabilities and never accept a
   quota guard mutation.
 
@@ -266,23 +265,6 @@ failure), `ok` (the summary call answered and the result passed Todofy's validat
 `failed` (`completed_at`, `error_code` from Todofy's vocabulary, e.g. `llm_quota`,
 `llm_budget_exhausted`). A canary never reaches Tasks, reports, the attention list or the reminder.
 
-## Operation runs (`ops.catalog.v1`)
-
-An app with capability `op_catalog` also implements `OpCatalogService` of
-[`proto/ops/catalog/v1/op_catalog.proto`](../../proto/ops/catalog/v1/op_catalog.proto) on its `Ops` entrypoint, with the
-same wire codec and content rule: `runOp(input)` (`RunOpInput` → `OpRun`) starts a run of one of the app's own
-operations, `getOpRun(runId)` (positional) reads it later. A run is idempotent per `run_id`: the same input answers the
-same run, a refused one included; another input is `refused` with `run_id_reused` and the recorded run is unchanged.
-`state` is `queued`, `running`, `succeeded`, `failed` or `refused` (never started; `code` says why, for example
-`unknown_op`). Both methods reject with the `ErrorCode`s above; `getOpRun` also with `not_found` when the app has no
-such run (it never started one, or it forgot it after its retention).
-
-| App | Operations | Writes |
-| --- | --- | --- |
-| Mail Hero | `backup_now` (no target, no until) | its run ledger (coordinator SQLite) and one native backup snapshot |
-
-Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
-
 ## Daily canary, end to end (for the dashboard)
 
 1. `TODOFY.status()`; skip the run (report `canary_skipped`) unless `capabilities` has `canary_consumer`.
@@ -320,4 +302,4 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 | Guard `until` ahead of now | ≤ 36 h |
 | Signals / metrics per signal or item / modes / counters / capabilities | ≤ 16 / 12 / 12 / 32 / 16 |
 | `status()` polling | ≥ 10 min apart |
-| D1 statements per call | `status()` Mail Hero ≤ 6, Todofy ≤ 5; `canaryDelivery`/`canaryResult` 1; `setGuard` 0; `startCanary` ≤ 2 reads, plus the synthetic delivery's writes when queued; Mail Hero `runOp` ≤ 1 read, `getOpRun` 0 |
+| D1 statements per call | `status()` Mail Hero ≤ 6, Todofy ≤ 5; `canaryDelivery`/`canaryResult` 1; `setGuard` 0; `startCanary` ≤ 2 reads, plus the synthetic delivery's writes when queued |

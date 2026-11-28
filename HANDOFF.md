@@ -36,7 +36,11 @@ each remove their entry.
 capability `op_catalog`) and Mail Hero's first operation `backup_now`, a manual native snapshot kept apart from the
 scheduled rotation, and prunes Mail Hero's native backup request ledger to a 30-day window. Tests: `//mail-hero:check`,
 `//proto:check`, `//contracts:check`; it lands after the earlier branches of the stack, rebased with a green branch CI, and
-nothing calls it until Home's catalog registration (a later branch).
+nothing calls it until Home's catalog registration (a later branch). `backup_now` is refused while the deployment switch
+keeps automatic backups off and leaves the daily schedule where it was; its last commit, `docs(rules): …` (the ops-v1
+contract text), needs the owner's approval before landing, as do three choices: only the newest manual snapshot is
+kept, a failed run counts toward the once-a-day limit, and `getOpRun` rejects with `not_found`, which is not an ops.v1
+`ErrorCode`, so Home's catalog client must accept it.
 
 ## Latest verified release
 
