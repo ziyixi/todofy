@@ -52,6 +52,7 @@ type Runtime = Awaited<ReturnType<typeof start>>;
 
 interface Manifest {
   format: string;
+  trigger: string;
   started_at: string;
   created_at: string;
   schema_version: number;
@@ -101,10 +102,11 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(1);
+  expect(SCHEMA_VERSION).toBe(2);
   expect(await rt.call('fresh', 'tables')).toEqual([
     ['deliveries', ['rowid', 'subscription_id', 'event_id', 'body', 'state', 'attempts', 'next_at', 'accepted_at', 'error_code']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
+    ['op_runs', ['rowid', 'run_id', 'input', 'op', 'day', 'started_at', 'outcome', 'code', 'finished_at', 'counters']],
     ['own_changes', ['rowid', 'task_id', 'etag']],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
     ['subscriptions', ['rowid', 'id', 'owner', 'url', 'secret', 'expires_at', 'verified_at', 'name', 'arguments']],
@@ -158,7 +160,8 @@ it('backs up every table and KV key in bounded steps, then restores them row for
 
   const manifest = await json<Manifest>(rt.bucket, `${prefix}${MANIFEST}`);
   expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: new Date(SLOT).toISOString().replace('.000', ''),
-    excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore'] } });
+    trigger: 'scheduled', excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore'] } });
+  expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(manifest.tables.map(table => table.name)).toEqual(Object.keys(source).filter(name =>
     !['delivery_totals', 'sqlite_sequence', 'kv'].includes(name)));
   for (const table of manifest.tables) {

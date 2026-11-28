@@ -1,11 +1,14 @@
 /**
- * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts drives the backup
- * and the restore step by step at fixed clocks through the real BACKUPS bucket. Bundled into workerd; synthetic rows
- * only. `/<object name>` with {method, args} calls one of the methods below on that object.
+ * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts and ops.test.ts
+ * drive the backup and the restore step by step at fixed clocks through the real BACKUPS bucket. Bundled into workerd
+ * with the real Ops entrypoint, which reaches the `owner` object; synthetic rows only. `/<object name>` with
+ * {method, args} calls one of the methods below (or the store's own) on that object.
  */
 import { SubscriptionStore } from '../../src/store.ts';
-import { BACKUP_KEY, backupStatus, runBackup, storeTables } from '../../src/backup.ts';
+import { BACKUP_KEY, backupStatus, storeTables } from '../../src/backup.ts';
 import { restoreState, restoreStep, startRestore } from '../../src/restore.ts';
+
+export { Ops } from '../../src/ops.ts';
 
 /** R2 calls to let through, then to fail, by method: a stand-in for a flaky bucket. */
 const failures = { put: 0, putAfter: 0, get: 0, getAfter: 0 };
@@ -129,8 +132,9 @@ export class TestStore extends SubscriptionStore {
     return out;
   }
 
+  /** One step of the backup, as the Alarm runs it (a manual job's end recorded in the run ledger). */
   async backupStep(now: number) {
-    await runBackup(this.ctx.storage, flaky(this.env.BACKUPS as R2Bucket), now);
+    await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket));
     return { state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null, due: backupStatus(this.ctx.storage, this.env.BACKUPS).due };
   }
 

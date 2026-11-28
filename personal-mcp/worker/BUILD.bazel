@@ -42,6 +42,7 @@ proto_package(
     deps = [
         "//personal-mcp/worker/src:lib",
         "//proto/dashboard/mcp/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/tasks/ui/v1:ts",

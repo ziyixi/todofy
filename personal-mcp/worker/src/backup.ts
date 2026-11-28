@@ -9,12 +9,13 @@
  *   latest.json                                           {"key": "backups/<job start>/"}, after the manifest
  *
  * `<job start>` is the UTC second the job started (`2026-10-28T052300Z`). The manifest (personal-mcp-backup-v1) holds
- * the schema version, each table's CREATE statement and columns (and an AUTOINCREMENT table's sequence), and each
- * part's rows, bytes and SHA-256.
+ * the schema version, what started the job (`trigger`), each table's CREATE statement and columns (and an AUTOINCREMENT
+ * table's sequence), and each part's rows, bytes and SHA-256.
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and DERIVED_TABLES, which a restore rebuilds; every
  * KV key but STATE_KEYS, which describe the backup and the restore themselves. A table added later is backed up
- * without a change here.
+ * without a change here. The operation run ledger (`op_runs`, op-runs.ts) is backed up too, but a refused run is no data
+ * (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it loads.
  *
  * A job starts daily at 05:23 UTC, and at once when the object has no backup state yet (the first job after the release
  * that bound the bucket, or after a restore). A store without rows (a new object waiting for its restore) writes no
@@ -24,18 +25,31 @@
  * only after its part is stored, so a failed step repeats from there and overwrites the same keys. MAX_ERRORS failed
  * steps in a row fail the job, which starts again FAILED_RETRY_MS later, or at the next 05:23 after MAX_FAILED_JOBS
  * failed jobs in a row. A job never touches another backup; after its manifest, all but the newest KEEP complete
- * backups are deleted with every incomplete prefix older than it.
+ * backups are deleted with every incomplete prefix older than it. A scheduled job is stored as it starts, before its
+ * first step awaits R2, so a manual start meanwhile finds it running.
+ *
+ * A manual backup (the ops.catalog.v1 operation backup_now, op-runs.ts) is the same job, started at once for its run:
+ * its manifest says `"trigger": "manual"`, and so does the manifest object's R2 metadata, which the retention reads in
+ * its one listing. It never takes one of the KEEP places: only the newest complete manual backup is kept beside them.
+ * Nor does it move the daily schedule: it ends with next_run and failed_jobs as they were (a scheduled job that fell
+ * due meanwhile starts once it ends), and sets the outcome (status, the last backup) as any job does. Nothing in the
+ * store pauses while a job runs: each step holds the object only for its synchronous read.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 
 export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
-/** The store's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). */
-export const SCHEMA_VERSION = 1;
+/**
+ * The store's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables).
+ * 2: the operation run ledger `op_runs` (op-runs.ts).
+ */
+export const SCHEMA_VERSION = 2;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
-/** Complete backups kept, the new one included. */
+/** Complete scheduled backups kept, the new one included; beside them, the newest complete manual one. */
 export const KEEP = 30;
+/** The manifest object's R2 metadata key (and the manifest's field) that says what started the job. */
+export const TRIGGER = 'trigger';
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
 export const STEP_BYTES = 4 << 20;
 const HOUR_MS = 3_600_000;
@@ -56,6 +70,12 @@ export const RESTORE_KEY = 'restore';
 export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
+/**
+ * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
+ * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
+ * before it loads; a backup still holds them, so a manifest's row counts are what its tables held.
+ */
+const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'refused'" };
 
 export type BackupStorage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
 export interface BackupPart {
@@ -85,6 +105,8 @@ interface KvCursor {
   parts: BackupPart[];
 }
 interface Job {
+  /** The backup_now run (op-runs.ts) of a manual job; absent for a scheduled one. */
+  manual?: string;
   prefix: string;
   started_at: number;
   next_at: number;
@@ -98,7 +120,7 @@ export interface BackupState {
   since: number | null;
   /** When the next job may start (ms); 0 at once. */
   next_run: number;
-  /** Failed jobs since the last complete one. */
+  /** Failed scheduled jobs since the last complete scheduled one: a manual job leaves it, as it leaves next_run. */
   failed_jobs: number;
   status: 'never' | 'ok' | 'failed';
   last_backup_at: number | null;
@@ -144,9 +166,18 @@ export function storeTables(sql: SqlStorage): StoreTable[] {
     });
 }
 
-/** No row in any table a backup holds: a new object, which a restore may fill. */
+/** No row in any table a backup holds but NO_DATA_ROWS: a new object, which a restore may fill. */
 export function storeIsEmpty(sql: SqlStorage): boolean {
-  return storeTables(sql).every(table => !sql.exec(`SELECT 1 FROM "${table.name}" LIMIT 1`).toArray().length);
+  return storeTables(sql).every(table =>
+    !sql.exec(`SELECT 1 FROM "${table.name}" WHERE NOT (${NO_DATA_ROWS[table.name] ?? 'FALSE'}) LIMIT 1`).toArray().length);
+}
+
+/** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
+export function deleteNoDataRows(sql: SqlStorage): void {
+  for (const table of storeTables(sql)) {
+    const rows = NO_DATA_ROWS[table.name];
+    if (rows !== undefined) sql.exec(`DELETE FROM "${table.name}" WHERE ${rows}`);
+  }
 }
 
 /** A value as the parts hold it: text, numbers and NULL as they are, a blob as {"blob": "<base64>"}. */
@@ -169,9 +200,9 @@ function newState(): BackupState {
   return { since: null, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', job: null };
 }
 
-function newJob(now: number): Job {
-  return { prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`, started_at: now, next_at: now, errors: 0,
-    tables: null, kv: { last: null, done: false, parts: [] } };
+function newJob(now: number, manual?: string): Job {
+  return { ...(manual === undefined ? {} : { manual }), prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
+    started_at: now, next_at: now, errors: 0, tables: null, kv: { last: null, done: false, parts: [] } };
 }
 
 /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */
@@ -202,8 +233,56 @@ export function backupOps(facts: BackupFacts | null, now: number) {
   return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
 }
 
-/** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
-export async function runBackup(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> {
+/** What backup_now (op-runs.ts) decides by, read at the moment of the decision. */
+export interface ManualFacts {
+  /** The BACKUPS bucket is bound: the deployment's only backup switch. */
+  configured: boolean;
+  /** No row a backup would hold (storeIsEmpty): a job would write nothing. */
+  empty: boolean;
+  /** A job, scheduled or manual, is running. */
+  active: boolean;
+  /** When the last complete backup finished (ms), or null. */
+  lastComplete: number | null;
+}
+/** How a manual job ended, reported in the step that stores its end: counters `rows`, `parts` and `bytes` of its backup. */
+export interface ManualEnd {
+  runId: string;
+  succeeded: boolean;
+  code: string | null;
+  counters: Record<string, number>;
+}
+
+export function manualFacts(storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts {
+  const state = storage.kv.get<BackupState>(BACKUP_KEY);
+  return { configured: bucket !== undefined, empty: storeIsEmpty(storage.sql), active: !!state?.job,
+    lastComplete: state?.last_backup_at ?? null };
+}
+
+/**
+ * Starts the manual job of the backup_now run `runId` at once. Its caller (op-runs.ts) found no job running and the
+ * store not empty in the same synchronous transaction, and arms the Alarm.
+ */
+export function startManual(storage: BackupStorage, runId: string, now: number): void {
+  const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
+  if (state.job) throw new Error('backup_busy');
+  state.since ??= now;
+  state.job = newJob(now, runId);
+  storage.kv.put(BACKUP_KEY, state);
+}
+
+/** The manual job of `runId` while it is the current job: queued until its first step plans the tables, then running. */
+export function manualProgress(storage: BackupStorage, runId: string): 'queued' | 'running' | null {
+  const job = storage.kv.get<BackupState>(BACKUP_KEY)?.job;
+  if (job?.manual !== runId) return null;
+  return job.tables === null ? 'queued' : 'running';
+}
+
+/**
+ * Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due; `ended` records a manual job's
+ * end in the transaction that stores it.
+ */
+export async function runBackup(storage: BackupStorage, bucket: R2Bucket | undefined, now: number,
+  ended?: (end: ManualEnd) => void): Promise<void> {
   if (!bucket) return;
   const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
   if (!state.job) {
@@ -215,13 +294,16 @@ export async function runBackup(storage: BackupStorage, bucket: R2Bucket | undef
     }
     state.since ??= now;
     state.job = newJob(now);
+    // Stored before the step awaits R2: a manual start meanwhile finds this job running, and never overwrites it.
+    storage.kv.put(BACKUP_KEY, state);
   }
   const job = state.job;
   if (job.next_at > now) return;
   const step = job.tables?.every(table => table.done) && job.kv.done ? 'finish' : 'export';
+  let end: ManualEnd | null = null;
   try {
     if (step === 'export') await exportStep(storage, bucket, job);
-    else await finish(bucket, state, job, now);
+    else end = await finish(bucket, state, job, now);
     job.errors = 0;
     job.next_at = now + CONTINUE_MS;
   } catch (error) {
@@ -230,15 +312,20 @@ export async function runBackup(storage: BackupStorage, bucket: R2Bucket | undef
     job.next_at = now + ERROR_RETRY_MS;
     log({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors });
     if (job.errors >= MAX_ERRORS) {
-      log({ failed: 'storage_error', prefix: job.prefix });
+      log({ failed: 'storage_error', prefix: job.prefix, trigger: job.manual === undefined ? 'scheduled' : 'manual' });
       state.job = null;
-      state.failed_jobs += 1;
       state.status = 'failed';
       state.error_code = 'storage_error';
-      state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      if (job.manual === undefined) {
+        state.failed_jobs += 1;
+        state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      } else end = { runId: job.manual, succeeded: false, code: 'storage_error', counters: {} };
     }
   }
-  storage.kv.put(BACKUP_KEY, state);
+  storage.transactionSync(() => {
+    storage.kv.put(BACKUP_KEY, state);
+    if (end) ended?.(end);
+  });
 }
 
 /**
@@ -312,8 +399,9 @@ async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promis
 
 const total = (parts: BackupPart[], field: 'rows' | 'bytes') => parts.reduce((sum, part) => sum + part[field], 0);
 
-/** Writes the manifest (it marks the backup complete) and latest.json, then applies retention. */
-async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<void> {
+/** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
+async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<ManualEnd | null> {
+  const trigger = job.manual === undefined ? 'scheduled' : 'manual';
   const tables = [...job.tables ?? []].sort((a, b) => (a.name < b.name ? -1 : 1)).map(table => ({
     name: table.name, sql: table.sql, columns: table.columns, max_rowid: table.max_rowid, sequence: table.sequence,
     rows: total(table.parts, 'rows'), bytes: total(table.parts, 'bytes'), parts: table.parts,
@@ -323,6 +411,7 @@ async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: numbe
     started_at: timestamp(job.started_at),
     created_at: timestamp(now),
     schema_version: SCHEMA_VERSION,
+    [TRIGGER]: trigger,
     // Rows with rowid <= max_rowid when the job planned; nothing newer. `sequence` is an AUTOINCREMENT table's
     // sqlite_sequence then, which a restore does not go below.
     tables,
@@ -330,45 +419,59 @@ async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: numbe
     excluded: { tables: DERIVED_TABLES, kv: STATE_KEYS },
   };
   const json = { httpMetadata: { contentType: 'application/json' } };
-  await bucket.put(job.prefix + MANIFEST, JSON.stringify(manifest, null, 1), json);
+  await bucket.put(job.prefix + MANIFEST, JSON.stringify(manifest, null, 1), { ...json, customMetadata: { [TRIGGER]: trigger } });
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
   state.job = null;
-  state.failed_jobs = 0;
   state.status = 'ok';
   state.error_code = '';
   state.last_backup_at = now;
   state.last_key = job.prefix;
-  state.next_run = nextRun(now, true);
-  log({ done: job.prefix, rows: tables.reduce((sum, table) => sum + table.rows, 0) + manifest.kv.rows });
+  if (job.manual === undefined) {
+    state.failed_jobs = 0;
+    state.next_run = nextRun(now, true);
+  }
+  const rows = tables.reduce((sum, table) => sum + table.rows, 0) + manifest.kv.rows;
+  const parts = [...tables.map(table => table.parts), job.kv.parts];
+  log({ done: job.prefix, rows, trigger });
   try {
-    await applyRetention(bucket, job.prefix);
+    await applyRetention(bucket, job.prefix, job.manual !== undefined);
   } catch (error) {
     // The backup is complete; the next one retries the cleanup.
     log({ retention_error: error instanceof Error ? error.name : 'unknown' });
   }
+  return job.manual === undefined ? null : { runId: job.manual, succeeded: true, code: null, counters: {
+    rows, parts: parts.reduce((sum, list) => sum + list.length, 0), bytes: parts.reduce((sum, list) => sum + total(list, 'bytes'), 0) } };
 }
 
 /**
- * Every complete backup but the newest KEEP (`current` counts) and every incomplete one older than `current`. One listing
- * of the backups finds both, so the cleanup costs a few R2 calls (subrequests) however many backups there are.
+ * After the backup `current` (a manual one when `manual`): every complete scheduled backup but the newest KEEP (`current`
+ * counts when it is one), every complete manual backup but the newest (`current` when it is one), and every incomplete
+ * one older than `current`. A manifest without the manual metadata is a scheduled backup's (older ones, and one the
+ * restore tool uploaded). One listing of the backups, with the manifests' metadata, finds them all, so the cleanup costs
+ * a few R2 calls (subrequests) however many backups there are.
  */
-async function applyRetention(bucket: R2Bucket, current: string): Promise<void> {
+async function applyRetention(bucket: R2Bucket, current: string, manual: boolean): Promise<void> {
   const keys = new Map<string, string[]>();
   const complete = new Set<string>();
+  const manuals = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; ; page++) {
     if (page === MAX_LIST_PAGES) throw new Error('Too many objects under the backups');
-    const listed = await bucket.list({ prefix: BACKUP_ROOT, limit: 1000, ...(cursor ? { cursor } : {}) });
-    for (const { key } of listed.objects) {
+    const listed = await bucket.list({ prefix: BACKUP_ROOT, limit: 1000, include: ['customMetadata'], ...(cursor ? { cursor } : {}) });
+    for (const { key, customMetadata } of listed.objects) {
       const prefix = key.slice(0, key.indexOf('/', BACKUP_ROOT.length) + 1);
       if (!prefix || prefix >= current) continue;
       keys.set(prefix, [...keys.get(prefix) ?? [], key]);
-      if (key === prefix + MANIFEST) complete.add(prefix);
+      if (key !== prefix + MANIFEST) continue;
+      complete.add(prefix);
+      if (customMetadata?.[TRIGGER] === 'manual') manuals.add(prefix);
     }
     if (!listed.truncated) break;
     cursor = listed.cursor;
   }
-  const kept = new Set([...complete].sort().reverse().slice(0, KEEP - 1));
+  const newest = (prefixes: string[], count: number) => prefixes.sort().reverse().slice(0, count);
+  const kept = new Set([...newest([...complete].filter(prefix => !manuals.has(prefix)), manual ? KEEP : KEEP - 1),
+    ...newest([...manuals], manual ? 0 : 1)]);
   const doomed = [...keys].filter(([prefix]) => !kept.has(prefix));
   const deleted = doomed.flatMap(([, objects]) => objects);
   for (let index = 0; index < deleted.length; index += 1000) await bucket.delete(deleted.slice(index, index + 1000));

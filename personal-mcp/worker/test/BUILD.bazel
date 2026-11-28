@@ -119,6 +119,27 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "ops_test",
+    config = "//personal-mcp/worker:test_config",
+    data = [
+        "//personal-mcp/worker:node_modules/vitest",
+        "//personal-mcp/worker:package_json",
+    ],
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:backup",
+        "//personal-mcp/worker/src:module_group_15",
+        "//personal-mcp/worker/src:op-runs",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "tasks_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -225,6 +246,18 @@ workerd_vitest_test(
         "//proto/tasks/ui/v1:ts",
         "//proto/todofy/mail/v1:ts",
         "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops_test",
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops.test.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
 )

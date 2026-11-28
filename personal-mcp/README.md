@@ -32,7 +32,8 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall 和 Home，并使用声明的访问权限。MCP 不保存
 源应用正文、SDK context，也不运行服务端模型。协议复用官方 MCP SDK 与 Standard Webhooks。
 
-日备份和恢复不重放业务副作用。正常发布走同一 green SHA 的 main Actions，在来源入口就绪后发布。扩展工具目录
+日备份和恢复不重放业务副作用。Home 可经 Ops 入口请求一次立即备份（`backup_now`，每个 UTC 日最多一次，
+单独保留最新一份，不暂停工具调用和投递），见[备份与恢复](docs/backup.md)。正常发布走同一 green SHA 的 main Actions，在来源入口就绪后发布。扩展工具目录
 后刷新现有私人插件，保留 App/OAuth 身份。连接路径与实际验收分别见：
 
 - [连接](docs/connection.md)、[验收](docs/verification.md)

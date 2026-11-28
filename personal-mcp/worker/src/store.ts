@@ -8,9 +8,11 @@ import { STORE_OBJECT, type Env } from './env.ts';
 import { postSigned, validateCallback, verifyCallback } from './webhook.ts';
 import { buildOpsStatus } from './ops.ts';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { WorkStore, type WorkAttention } from './work-store.ts';
 import { WorkWatchSource } from './watch-events.ts';
-import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
+import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, startManual } from './backup.ts';
+import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 
 type Subscription = {
@@ -37,6 +39,8 @@ const SOURCE_INTERVAL_MS = 60_000;
 export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
   private readonly workWatches: WorkWatchSource;
+  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job. */
+  private readonly runs: OpRunStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -78,6 +82,11 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     `);
     this.work = new WorkStore(ctx.storage, attention => { this.queueWorkNotice(attention); });
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
+    this.runs = new OpRunStore(ctx.storage, {
+      facts: () => manualFacts(ctx.storage, this.env.BACKUPS),
+      start: (runId, now) => { startManual(ctx.storage, runId, now); },
+      progress: runId => manualProgress(ctx.storage, runId),
+    });
     void ctx.blockConcurrencyWhile(async () => { await ctx.storage.delete('last_event_request'); });
   }
 
@@ -305,6 +314,31 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return buildOpsStatus(status);
   }
 
+  /**
+   * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops: the ledger records or answers the run, and a started backup_now
+   * arms the Alarm. While a restore is unfinished it rejects with `unavailable` before the ledger is read or written:
+   * `op_runs` is a table the restore fills and then counts against the backup's manifest.
+   */
+  async runOp(input: unknown): Promise<catalog.OpRun> {
+    parseRunOpInput(input);
+    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    const run = this.runs.run(input, Date.now());
+    if (run.state === 'queued' || run.state === 'running') await this.schedulePending();
+    return run;
+  }
+
+  /** ops.catalog.v1 getOpRun(runId): null when this store has no such run; `unavailable` while a restore is unfinished,
+   * as runOp, since a read may record a lost run's end. */
+  getOpRun(runId: string): catalog.OpRun | null {
+    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    return this.runs.read(runId, Date.now());
+  }
+
+  /** One step of the backup due at `now` (backup.ts); a manual job's end goes into the run ledger with it. */
+  protected runBackupStep(now: number, bucket = this.env.BACKUPS): Promise<void> {
+    return runBackup(this.ctx.storage, bucket, now, end => { this.runs.finishBackupNow(end, now); });
+  }
+
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
   private serving(): boolean {
     return this.ctx.id.equals(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT));
@@ -385,7 +419,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         WHERE subscription_id=? AND event_id=?`, state, attempts, Date.now() + (delay ?? 0), accepted ? Date.now() : null,
       code || null, sub.id, delivery.event_id);
     }
-    await runBackup(this.ctx.storage, this.env.BACKUPS, Date.now());
+    await this.runBackupStep(Date.now());
     await this.schedulePending();
   }
 

@@ -1,11 +1,28 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
-import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { ErrorCode, ErrorCodeSchema, GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { toWire } from '@ziyixi/proto/wire-json';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
+import { parseRunId, parseRunOpInput } from './op-runs.ts';
 import type { SubscriptionStore } from './store.ts';
+
+/** What the status names while the store answers it: ops.catalog.v1 operation runs (op-runs.ts). No guard. */
+export const PERSONAL_MCP_CAPABILITIES = ['op_catalog'] as const;
+const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
+/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
+export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
+
+/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or a store error is `unavailable`. */
+export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
+  try { return await operation(); }
+  catch (error) {
+    const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
+    throw new Error(code);
+  }
+}
 
 type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
 /** Signals come critical first, then by code (ops-v1). */
@@ -46,18 +63,42 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
   return toWire(OpsStatusSchema, create(OpsStatusSchema, {
     version: 'ops-v1', app: 'personal-mcp', generatedAt: new Date(now).toISOString(),
     health: !status || maintenance ? Health.DOWN : signals.length ? Health.DEGRADED : Health.OK,
-    modes: { maintenance }, guard: { level: GuardLevel.NORMAL }, capabilities: [], counters,
+    modes: { maintenance }, guard: { level: GuardLevel.NORMAL }, capabilities: status ? [...PERSONAL_MCP_CAPABILITIES] : [], counters,
     signals, ...(backup.lastBackupAt ? { lastBackupAt: backup.lastBackupAt } : {}),
   }));
 }
 
-/** Home reads this private binding; it does not trigger tool calls or source refreshes. */
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
+function store(env: Env): DurableObjectStub<SubscriptionStore> {
+  return env.SUBSCRIPTIONS.get(env.SUBSCRIPTIONS.idFromName(STORE_OBJECT));
+}
+
+/**
+ * Home reads this private binding; it does not trigger tool calls or source refreshes. Its methods are the generated
+ * OpsService of ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts
+ * (proto/ops/catalog/v1; wire JSON in and out), whose runs SubscriptionStore keeps (op-runs.ts): an input is read
+ * strictly here before the store is reached. There is no deferrable background work: setGuard is refused.
+ */
+export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
     try {
-      return await this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).getOpsStatus();
+      return await store(this.env).getOpsStatus();
     } catch { return buildOpsStatus(); }
   }
 
   setGuard(): Promise<wire.GuardState> { return Promise.reject(new Error('invalid_input')); }
+
+  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      parseRunOpInput(input);
+      return await store(this.env).runOp(input);
+    });
+  }
+
+  getOpRun(runId: string): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      const run = await store(this.env).getOpRun(parseRunId(runId));
+      if (run === null) throw new Error('not_found');
+      return run;
+    }, OP_CATALOG_ERROR_CODES);
+  }
 }

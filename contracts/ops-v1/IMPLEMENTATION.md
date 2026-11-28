@@ -193,6 +193,18 @@ Counters: `active_subscriptions`, `pending_deliveries`, `accepted_deliveries`, `
 Backup stale means three days without completion. An unfinished restore sets maintenance/down; backup and restore
 signals are app-only. There is no guard capability. No subscription content is returned.
 
+With capability `op_catalog` it runs `backup_now` (no target, no until) from `op-runs.ts`. Its ledger, `op_runs`, is
+a SubscriptionStore table the daily backup holds; a refused run is no data there (it never makes a store non-empty,
+and a restore's start deletes it). A started run is kept 30 days and a refused one a day, at most 1,000 of each.
+`OPERATION_TABLE` holds its facts (T1, idempotent, no target or until, once a UTC day, any caller). It starts the
+daily job's own steps at once, marked manual (the manifest's `trigger`, also its R2 metadata), and nothing pauses
+while they run; only the newest manual backup is kept beside the 30 scheduled ones, and the daily schedule stays
+where it was. Refusals, in this order: `invalid_argument`, `backup_unconfigured`, `store_empty`, `daily_cap` (a
+failed run included), `busy`, `recent_backup` (a complete backup within 20 hours). A run is `queued` until the job's
+first step, `running` until it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed`
+(`storage_error`), recorded in the step that stores the job's end. While a restore is unfinished, `runOp` and
+`getOpRun` reject with `unavailable` and write nothing.
+
 ## 3i. Links
 
 Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and the

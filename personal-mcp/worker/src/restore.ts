@@ -1,7 +1,8 @@
 /**
  * The restore of a backup (backup.ts; docs/backup.md) into this object, from its own BACKUPS bucket. The owner starts it
- * (store.ts, `POST /owner/restore`) and only into an empty store: a new object or a fresh namespace. Until it is done,
- * the object refuses every other request and pauses its own work and its backup.
+ * (store.ts, `POST /owner/restore`) and only into an empty store: a new object or a fresh namespace, which may hold
+ * operation runs Ops refused (no data: the start deletes them). Until it is done, the object refuses every other
+ * request, Ops answers no operation run (`unavailable`), and it pauses its own work and its backup.
  *
  * One bounded step per Alarm, a second apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES of rows. Each
  * part is read from R2 and checked against the manifest's SHA-256 and row count, then its rows go in with their rowids,
@@ -16,8 +17,8 @@
  * replays from its cursor unless Watch no longer accepts it (watch-events.ts). Then the store backs itself up at once.
  */
 import {
-  BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, MANIFEST, RESTORE_KEY, rowLine, SCHEMA_VERSION, sha256Hex, storeIsEmpty,
-  storeTables, type BackupStorage,
+  BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, deleteNoDataRows, MANIFEST, RESTORE_KEY, rowLine, SCHEMA_VERSION, sha256Hex,
+  storeIsEmpty, storeTables, type BackupStorage,
 } from './backup.ts';
 import { RESTORED } from './events.ts';
 
@@ -157,7 +158,11 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
   const state: RestoreState = { backup, phase: 'running', started_at: now, finished_at: null,
     backup_created_at: String(manifest.created_at), schema_version: manifest.schema_version, families,
     next: { family: 0, part: 0 }, loaded: {}, errors: 0, error_code: '', verification: null };
-  storage.kv.put(RESTORE_KEY, state);
+  // Rows that are no data (refused operation runs) would collide with the backup's own rowids.
+  storage.transactionSync(() => {
+    deleteNoDataRows(storage.sql);
+    storage.kv.put(RESTORE_KEY, state);
+  });
   log({ started: backup, parts: families.reduce((sum, family) => sum + family.parts.length, 0) });
   return { status: 202, restore: restoreView(state) };
 }
