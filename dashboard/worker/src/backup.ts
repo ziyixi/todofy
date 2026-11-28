@@ -26,7 +26,8 @@
  * failed jobs in a row. A job never touches another backup; after its manifest, all but the newest KEEP complete
  * backups are deleted with every incomplete prefix older than it.
  *
- * Only the Alarm calls R2; the tick never does. Logs carry keys, counts and codes only, never row content.
+ * Only the Alarm and the owner's RestoreBackup (latest.json and the manifest: restore.ts) call R2; the tick never does.
+ * Logs carry keys, counts and codes only, never row content.
  */
 import type { OpsSeverity } from './api-types.ts';
 
@@ -107,6 +108,8 @@ export interface BackupFacts {
   last_backup_at: number | null;
   last_key: string;
   since: number | null;
+  /** Failed jobs since the last complete one, a retry job running included. */
+  failed_jobs: number;
 }
 /** One of Home's own conditions about its backup (digest.ts adds the source). */
 export interface BackupCondition {
@@ -178,16 +181,19 @@ function newJob(now: number): Job {
 export function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefined): { facts: BackupFacts | null; due: number } {
   if (!bucket) return { facts: null, due: Infinity };
   const state = storage.kv.get<BackupState>(BACKUP_KEY);
-  if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 };
+  if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0 }, due: 0 };
   return {
-    facts: { status: state.job ? 'running' : state.status, last_backup_at: state.last_backup_at, last_key: state.last_key, since: state.since },
+    facts: { status: state.job ? 'running' : state.status, last_backup_at: state.last_backup_at, last_key: state.last_key, since: state.since,
+      failed_jobs: state.failed_jobs },
     due: state.job ? state.job.next_at : state.next_run,
   };
 }
 
 /**
- * Home's own conditions (digest.ts, source `dashboard`): backup_stale (critical) and backup_failed (warning, the last
- * job failed), as Personal MCP's Ops reports its own. Nothing without the binding.
+ * Home's own conditions (digest.ts, source `dashboard`): backup_stale (critical) and backup_failed (warning), as Personal
+ * MCP's Ops reports its own. Nothing without the binding. backup_failed holds from a failed job until a job completes,
+ * through the retry jobs too (Personal MCP's clears while one runs): a reminder that closed and opened again around each
+ * retry would take a new attention occurrence number every time.
  */
 export function backupConditions(facts: BackupFacts | null, now: number): BackupCondition[] {
   const out: BackupCondition[] = [];
@@ -196,7 +202,7 @@ export function backupConditions(facts: BackupFacts | null, now: number): Backup
   const since = last ?? facts?.since ?? null;
   if (since !== null && now - since > BACKUP_STALE_MS) out.push({ code: 'backup_stale', severity: 'critical',
     metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
-  if (facts?.status === 'failed') out.push({ code: 'backup_failed', severity: 'warning', metrics: {} });
+  if ((facts?.failed_jobs ?? 0) > 0) out.push({ code: 'backup_failed', severity: 'warning', metrics: {} });
   return out;
 }
 

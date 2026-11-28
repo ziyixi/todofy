@@ -38,16 +38,20 @@ describe('values and clock', () => {
   it("reports a stale backup and a failed job as Home's own conditions, and nothing without the bucket", () => {
     const now = SLOT + DAY;
     expect(backupConditions(null, now)).toEqual([]);
-    expect(backupConditions({ status: 'never', last_backup_at: null, last_key: '', since: null }, now)).toEqual([]);
-    expect(backupConditions({ status: 'ok', last_backup_at: SLOT, last_key: PREFIX, since: SLOT - 30 * DAY }, now)).toEqual([]);
-    expect(backupConditions({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: PREFIX, since: 0 }, now)).toEqual([
+    expect(backupConditions({ status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0 }, now)).toEqual([]);
+    expect(backupConditions({ status: 'ok', last_backup_at: SLOT, last_key: PREFIX, since: SLOT - 30 * DAY, failed_jobs: 0 }, now)).toEqual([]);
+    expect(backupConditions({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: PREFIX, since: 0, failed_jobs: 1 }, now)).toEqual([
       { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
       { code: 'backup_failed', severity: 'warning', metrics: {} },
     ]);
     // Before the first complete backup, counted from the first job.
-    expect(backupConditions({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY }, now)).toEqual([]);
-    expect(backupConditions({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now)).toEqual([
+    expect(backupConditions({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY, failed_jobs: 0 }, now)).toEqual([]);
+    expect(backupConditions({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY, failed_jobs: 3 }, now)).toEqual([
       { code: 'backup_stale', severity: 'critical', metrics: { has_backup: 0 } },
+      { code: 'backup_failed', severity: 'warning', metrics: {} },
+    ]);
+    // A retry job after a failed one keeps backup_failed while it runs: only a complete job ends it.
+    expect(backupConditions({ status: 'running', last_backup_at: SLOT, last_key: PREFIX, since: SLOT, failed_jobs: 1 }, now)).toEqual([
       { code: 'backup_failed', severity: 'warning', metrics: {} },
     ]);
   });
@@ -77,7 +81,7 @@ describe('the daily job', () => {
     seed(store.database);
     const source = dump(store.database);
     // No backup state yet: due at once.
-    expect(backupStatus(store.storage, bucket.bucket)).toEqual({ facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 });
+    expect(backupStatus(store.storage, bucket.bucket)).toEqual({ facts: { status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0 }, due: 0 });
 
     const first = await step(store, bucket, SLOT);
     expect(first.due).toBe(SLOT + CONTINUE_MS);
@@ -153,16 +157,27 @@ describe('the daily job', () => {
     for (let index = 0; index < 3; index++) last = await step(other, broken, SLOT + index * ERROR_RETRY_MS);
     expect(last?.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
     expect(last?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + FAILED_RETRY_MS);
-    expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, SLOT + DAY)).toEqual([{ code: 'backup_failed', severity: 'warning', metrics: {} }]);
+    const failedJob = [{ code: 'backup_failed', severity: 'warning', metrics: {} }];
+    expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, SLOT + DAY)).toEqual(failedJob);
     // After MAX_FAILED_JOBS failed jobs in a row, the next try is the next daily slot.
     let at = last?.due ?? 0;
     for (let job = 1; job < MAX_FAILED_JOBS; job++) {
       if (job > 1) at = last?.due ?? 0;
-      for (let index = 0; index < 3; index++) last = await step(other, broken, at + index * ERROR_RETRY_MS);
+      for (let index = 0; index < 3; index++) {
+        last = await step(other, broken, at + index * ERROR_RETRY_MS);
+        // The retry job runs, and backup_failed stays.
+        if (index === 0) expect(backupStatus(other.storage, broken.bucket).facts).toMatchObject({ status: 'running', failed_jobs: job });
+        expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, last.at)).toEqual(failedJob);
+      }
     }
     expect(last?.state).toMatchObject({ status: 'failed', failed_jobs: MAX_FAILED_JOBS });
     expect(last?.due).toBe(nextRun(at + 2 * ERROR_RETRY_MS));
     expect(broken.objects.size).toBe(0);
+    // A complete job ends it.
+    broken.fail('put', 0);
+    const recovered = await backupJob(other, broken, last?.due ?? 0);
+    expect(recovered.at(-1)?.state).toMatchObject({ status: 'ok', failed_jobs: 0 });
+    expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, recovered.at(-1)?.at ?? 0)).toEqual([]);
   });
 
   it('keeps the newest complete backups and deletes older ones and incomplete leftovers, in a few R2 calls', async () => {
