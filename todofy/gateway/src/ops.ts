@@ -13,14 +13,17 @@
  *
  * Its ops-v1 methods are the generated OpsService and CanaryConsumerService of proto/ops/v1 (ops_wire.ts, types
  * only): wire JSON in and out, read and written by the core. Todofy implements no OpsDigestService since 2026-10-21:
- * Home creates the daily reminder in Tasks itself.
+ * Home creates the daily reminder in Tasks itself. With capability `op_catalog` it also answers OpCatalogService of
+ * proto/ops/catalog/v1 (op_catalog_wire.ts): the core keeps the run ledger and does the work
+ * (worker/todofy/runtime/op_catalog.py); getOpRun rejects `not_found` for a run the core does not hold.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import { coordinator, type Coordinator, type OpsAnswer } from './coordinator.ts';
 import type { Env } from './env.ts';
 
-function fail(code: ops.ErrorCode): Error {
+function fail(code: ops.ErrorCode | 'not_found'): Error {
   return new Error(code);
 }
 
@@ -35,7 +38,10 @@ function json(value: unknown): string {
   }
 }
 
-export class Ops extends WorkerEntrypoint<Env> implements ops.OpsService, ops.CanaryConsumerService {
+export class Ops
+  extends WorkerEntrypoint<Env>
+  implements ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService
+{
   /** One TodofyCore RPC call: its value, `new Error(code)` for its error, `unavailable` when the call itself fails. */
   private async call<T>(method: (core: DurableObjectStub<Coordinator>) => Promise<OpsAnswer<T>>): Promise<T> {
     let answer: OpsAnswer<T>;
@@ -60,5 +66,15 @@ export class Ops extends WorkerEntrypoint<Env> implements ops.OpsService, ops.Ca
   async canaryResult(eventId: string): Promise<ops.CanaryResult> {
     if (typeof eventId !== 'string') throw fail('invalid_input');
     return await this.call((core) => core.ops_canary_result(eventId));
+  }
+
+  async runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
+    const text = json(input);
+    return await this.call((core) => core.ops_run_op(text));
+  }
+
+  async getOpRun(runId: string): Promise<catalog.OpRun> {
+    if (typeof runId !== 'string') throw fail('invalid_input');
+    return await this.call((core) => core.ops_get_op_run(runId));
   }
 }

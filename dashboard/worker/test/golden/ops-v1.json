@@ -770,7 +770,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/tasks-ok.json": {
@@ -874,7 +875,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/todofy-ok.json": {
@@ -911,7 +913,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/watch-degraded.json": {

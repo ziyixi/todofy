@@ -121,6 +121,9 @@ REMINDER_ERROR_CODES: dict[Code, CodeInfo] = {
     Code.TODO_CLIENT_UNAVAILABLE: CodeInfo(legacy=True),
 }
 
+# A summary step's model failures (runtime/model.py's verdicts): unlike an unreadable body or a step the object kept
+# losing, a later attempt may succeed. Home's retry_stuck_events (core/op_catalog.py) retries only these.
+MODEL_FAILURE_CODES = frozenset({Code.SUMMARY_FAILED, Code.LLM_QUOTA, Code.LLM_REQUEST_REJECTED})
 TERMINAL_STATES = frozenset({EventState.COMPLETE, EventState.IGNORED})
 # These need the owner at once; any other non-terminal row only once it is
 # older than ATTENTION_AGE_SECONDS, i.e. it has outlived the automatic retries.

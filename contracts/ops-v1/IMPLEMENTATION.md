@@ -113,17 +113,18 @@ due) and `nothing_to_retry`. A run whose object restarted while its statement wa
 
 ## 3. Todofy
 
-Sources: `todofy/gateway/src/ops.ts`, `worker/todofy/runtime/ops.py`, `core/ops.py` and `runtime/coordinator.py`.
-The gateway forwards the generated services to TodofyCore. The object stores only the guard and last completed
-job times; structured RPC inputs cross as JSON text, and the core returns a value or a bounded error code.
-Todofy creates no Tasks tasks and implements no `reportOps`/digest service.
+Sources: `todofy/gateway/src/ops.ts`, `worker/todofy/runtime/ops.py`, `core/ops.py`, `core/op_catalog.py`,
+`runtime/op_catalog.py` and `runtime/coordinator.py`.
+The gateway forwards the generated services to TodofyCore. The object stores only the guard, last completed job times
+and the operation runs; structured RPC inputs cross as JSON text, and the core returns a value or a bounded error
+code. Todofy creates no Tasks tasks and implements no `reportOps`/digest service.
 
 `status()` runs one batch of five bounded D1 reads: `ACTIVE_COUNTS`, `ATTENTION_COUNT`, `RECEIVED_SINCE`,
 `OLDEST_DUE` and `mailbox.PENDING_BETWEEN`. Object storage supplies usage, backup and guard facts.
 Counters: `active_events`, `attention_events`, `received_24h`, `oldest_due_age_seconds`, `carryover_open`,
 `gemini_used_tokens`, `gemini_reserved_tokens`, `gemini_token_budget`, `gemini_calls` and `backup_age_seconds`.
-The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer` and `guard`; modes are
-`maintenance`, `processing_paused` and `backup_active`.
+The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer`, `guard` and `op_catalog`;
+modes are `maintenance`, `processing_paused` and `backup_active`.
 
 `todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new weekly backup until the last
 complete backup is 7.5 days old, and retention/metrics-rollup
@@ -136,6 +137,30 @@ failures retry up to three attempts. Its summary never enters reports or the mai
 from real-mail counts, owner lists, attention and analytics. `canaryResult` uses one primary-key read; unknown or
 non-canary IDs return `not_seen`. Pauses and retry waits remain `processing` with the waiting code. The result is
 keyed by event ID, including after restore.
+
+With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (`worker/todofy/core/op_catalog.py` has the
+rules, `runtime/op_catalog.py` the ledger and the alarm's step). The core reads the input strictly with the generated
+Python code of `proto/ops/catalog/v1` and writes every OpRun with it; the gateway passes JSON text, as for setGuard.
+The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no weekly backup holds it and a restore
+into a new database leaves it (a run accepted before reads `failed`/`maintenance`). A started run is kept 30 days and
+a refused one a day, at most 1,000 of each; a repeated `run_id` answers the recorded run, another input with it
+`run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.
+
+`todofy/app.toml` declares `retry_stuck_events` as `core/op_catalog.py`'s `OPERATION_TABLE` holds it (T1,
+idempotent, no target or until, three runs a UTC day, any caller, a model spend cap per run);
+`tests/unit/test_op_catalog_declared.py` compares the two. A run takes at most ten real mails in `failed_summary`
+with a model failure code (`summary_failed`, `llm_quota`, `llm_request_rejected`), oldest first, in one indexed read
+(`ledger.STUCK`), and gives each one more summary attempt: the alarm's usual step, in an invocation no due mail
+needs, so intake and new mail go on and nothing pauses. A failed attempt puts the mail back in `failed_summary` with
+the new code (no new round of automatic retries); a mail that is no longer stuck when its turn comes is skipped. Each
+attempt is accounted at Model Router's estimate; the run starts none once its account reaches the cap (`spend_cap`)
+or an attempt's cost was not reported, an attempt the object lost midway included (`cost_unknown`). The day's token
+budget holds as for every summary (`llm_budget_exhausted`, the mail untouched). Refusals, checked in this order:
+`unknown_op`, `invalid_argument` (a target or until), `maintenance`, `processing_paused`, `daily_cap` (failed runs
+count), `busy`, `llm_budget_exhausted`, `nothing_stuck`; only a run that passes every other rule makes the D1 read.
+An accepted run is `queued` until its first mail's turn and `running` until every mail had its turn (`succeeded`) or
+a rule stopped it (`failed`, also `maintenance`/`processing_paused` when a deployment switched one on meanwhile and
+`run_expired` after 12 hours). Counters: `events`, `completed`, `failed`, `skipped`, `spent_microusd`.
 
 Unit/golden tests and real workerd scenarios in `//todofy:check` preserve these exclusions, guard bounds and bytes.
 

@@ -41,6 +41,7 @@ proto_package(
     name = "proto_types_package",
     deps = [
         "//proto/common/errors/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/todofy/mail/v1:ts",
         "//proto/todofy/ui/v1:ts",

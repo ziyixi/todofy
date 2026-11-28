@@ -26,6 +26,7 @@
   "ui_url": "https://todofy.example.com/",
   "capabilities": [
     "canary_consumer",
-    "guard"
+    "guard",
+    "op_catalog"
   ]
 }

@@ -8,7 +8,8 @@ above them won. The version alone is not enough: a writer one version behind
 would still match the row that another writer has just moved to that version.
 """
 
-from . import DUE, Query
+from ..vocab import MODEL_FAILURE_CODES, EventState
+from . import DUE, REAL_MAIL, Query, sql_list
 
 EVENT = Query("SELECT * FROM mail_events WHERE source_id = ? AND event_id = ?", "sqlite_autoindex_mail_events_1")
 
@@ -67,6 +68,15 @@ NEXT_DUE = Query(
 NEXT_WAKE = Query(f"SELECT min(next_attempt_at) AS at FROM mail_events WHERE {DUE}", "mail_events_due")
 # Only one step runs at a time, so at most one row is ever caught mid-call.
 INTERRUPTED = Query("SELECT * FROM mail_events WHERE state = 'summarizing' LIMIT 10", "mail_events_due")
+
+# The events retry_stuck_events may take (runtime/op_catalog.py): real mail whose automatic retries stopped after a
+# model failure, oldest first. Bind the source and the page size.
+STUCK = Query(
+    f"SELECT event_id FROM mail_events WHERE source_id = ? AND state = '{EventState.FAILED_SUMMARY}'"
+    f" AND last_error_code IN ({sql_list(sorted(MODEL_FAILURE_CODES))}) AND {REAL_MAIL}"
+    " ORDER BY created_at, event_id LIMIT ?",
+    "mail_events_by_state",
+)
 
 OWNER_ACTION = Query(
     "SELECT request_hash, result_ref, http_status FROM owner_actions WHERE owner = ? AND action_request_id = ?",

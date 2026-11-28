@@ -74,6 +74,7 @@ py_library(
         ":metrics",
         ":model",
         ":model_settings",
+        ":op_catalog",
         ":ops",
         ":owner_ui",
         ":package",
@@ -84,6 +85,7 @@ py_library(
         "//todofy/worker/todofy/core:contract",
         "//todofy/worker/todofy/core:metrics",
         "//todofy/worker/todofy/core:model_input",
+        "//todofy/worker/todofy/core:op_catalog",
         "//todofy/worker/todofy/core:ops",
         "//todofy/worker/todofy/core:package",
         "//todofy/worker/todofy/core:prompts",
@@ -205,6 +207,23 @@ py_library(
 )
 
 py_library(
+    name = "op_catalog",
+    srcs = ["op_catalog.py"],
+    imports = ["../.."],
+    deps = [
+        ":config",
+        ":interop",
+        ":ledger",
+        ":ops",
+        ":package",
+        "//todofy/worker/todofy/core:op_catalog",
+        "//todofy/worker/todofy/core:ops",
+        "//todofy/worker/todofy/core/sql:ledger",
+        "//todofy/worker/todofy/core/sql:package",
+    ],
+)
+
+py_library(
     name = "ops",
     srcs = ["ops.py"],
     imports = ["../.."],
@@ -301,6 +320,7 @@ py_library(
         ":metrics",
         ":model",
         ":model_settings",
+        ":op_catalog",
         ":ops",
         ":owner_ui",
         ":package",

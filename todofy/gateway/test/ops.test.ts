@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { CanaryResultSchema, GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
@@ -11,6 +12,19 @@ import { Ops } from '../src/ops.ts';
 import { fakes, type CoreReply } from './helpers.ts';
 
 const EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710016';
+// ops.catalog.v1 on the same entrypoint: a synthetic run as the core answers it.
+const RUN_ID = 'op-2026-01-02-0a1b2c3d';
+const RUN_INPUT = { run_id: RUN_ID, op: 'retry_stuck_events', target: null, until: null, reason: 'synthetic', via: 'agent' } as const;
+const RUN = {
+  run_id: RUN_ID,
+  op: 'retry_stuck_events',
+  state: 'queued',
+  code: null,
+  started_at: '2026-01-02T03:04:05Z',
+  finished_at: null,
+  effect_until: null,
+  counters: { events: 2, completed: 0, failed: 0, skipped: 0, spent_microusd: 0 },
+} as const;
 
 function entrypoint(reply: CoreReply) {
   const { env, core } = fakes({}, reply);
@@ -59,11 +73,29 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     expect(core[0]?.args).toEqual([EVENT_ID]);
   });
 
+  it('passes runOp input on as JSON text and getOpRun by run ID, returning the core\'s OpRun', async () => {
+    const { ops, core } = entrypoint(() => ({ ok: RUN }));
+    const run = await ops.runOp(RUN_INPUT);
+    expect(run).toEqual(RUN);
+    expect(valid(OpRunSchema, run)).toBe(true);
+    expect(await ops.getOpRun(RUN_ID)).toEqual(RUN);
+    expect(core.map((call) => call.method)).toEqual(['ops_run_op', 'ops_get_op_run']);
+    expect(JSON.parse(core[0]?.args[0] as string)).toEqual(RUN_INPUT);
+    expect(core[1]?.args).toEqual([RUN_ID]);
+  });
+
   it.each(['invalid_input', 'busy', 'unavailable'])('rejects with the core error code %s', async (code) => {
     const { ops } = entrypoint(() => ({ error: code }));
     expect(await rejection(ops.status())).toBe(code);
     expect(await rejection(ops.setGuard({ level: 'normal', reason: 'ok', until: null }))).toBe(code);
     expect(await rejection(ops.canaryResult(EVENT_ID))).toBe(code);
+    expect(await rejection(ops.runOp(RUN_INPUT))).toBe(code);
+    expect(await rejection(ops.getOpRun(RUN_ID))).toBe(code);
+  });
+
+  it("rejects getOpRun with the core's not_found for a run it does not hold", async () => {
+    const { ops } = entrypoint(() => ({ error: 'not_found' }));
+    expect(await rejection(ops.getOpRun(RUN_ID))).toBe('not_found');
   });
 
   it('rejects unavailable when the core call itself fails', async () => {
@@ -72,6 +104,7 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     });
     expect(await rejection(ops.status())).toBe('unavailable');
     expect(await rejection(ops.canaryResult(EVENT_ID))).toBe('unavailable');
+    expect(await rejection(ops.runOp(RUN_INPUT))).toBe('unavailable');
   });
 
   it('refuses what it cannot pass on without waking the core', async () => {
@@ -83,6 +116,8 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic['self'] = cyclic;
     expect(await rejection(ops.setGuard(cyclic as never))).toBe('invalid_input');
+    expect(await rejection(ops.runOp(undefined as never))).toBe('invalid_input');
+    expect(await rejection(ops.getOpRun(7 as unknown as string))).toBe('invalid_input');
     expect(core).toEqual([]);
   });
 });
@@ -90,7 +125,7 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
 describe('the entrypoints other Workers bind', () => {
   it('are Ops and Mail: no ops digest on Ops, and none of the entrypoints retired on 2026-10-21', () => {
     const methods = Object.getOwnPropertyNames(Ops.prototype).filter((name) => name !== 'constructor' && name !== 'call');
-    expect(methods.sort()).toEqual(['canaryResult', 'setGuard', 'status']);
+    expect(methods.sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'setGuard', 'status']);
     const named = Object.keys(entrypoints).filter((name) => name !== 'default');
     expect(named.sort()).toEqual(['Mail', 'Ops']);
   });

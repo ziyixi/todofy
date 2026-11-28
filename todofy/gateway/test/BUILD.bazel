@@ -208,6 +208,7 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
         "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",

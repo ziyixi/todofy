@@ -15,6 +15,7 @@ COORDINATOR binding, which calls these methods over JS RPC after its own checks
     setup()                                the core's facts for the setup page -> dict
     ops_status() / ops_set_guard(json) /   the gateway's ``Ops`` entrypoint (contracts/ops-v1):
     ops_canary_result(id)                      {"ok": value} or {"error": OpsErrorCode}
+    ops_run_op(json) / ops_get_op_run(id)  its ops.catalog.v1 runs (runtime/op_catalog.py), answered the same way
 
 ``fetch`` answers 404: the object has no HTTP routes.
 
@@ -29,8 +30,11 @@ A canary event (contracts/ops-v1) takes the same summary step and then ends:
 it never reaches the reports or the attention list.
 An ops guard (``shed``) defers only the weekly backup, retention and the
 metrics rollup, each within its own bound (runtime/ops.py).
-DO SQLite holds only counters and schedule times that may be lost: every
-time then defaults to "due now" and the ledger stays in D1.
+An invocation with no due mail makes the next step of Home's retry_stuck_events run instead
+(runtime/op_catalog.py): one more summary attempt of an event whose automatic retries stopped.
+DO SQLite holds only counters, schedule times and the op run ledger, which may be
+lost: every time then defaults to "due now", a run reads not_found and the ledger
+stays in D1.
 """
 
 import hashlib
@@ -45,6 +49,7 @@ from pyodide.ffi import JsException
 from workers import DurableObject, Response
 
 from todofy.core import model_input, prompts
+from todofy.core import op_catalog as catalog_rules
 from todofy.core import ops as ops_rules
 from todofy.core.api_errors import ApiError
 from todofy.core.backoff import (
@@ -63,7 +68,19 @@ from todofy.core.metrics import Step, StepPoint
 from todofy.core.render import clean_summary, content_notice
 from todofy.core.sql import views
 from todofy.core.vocab import Code, EventState, Reconcile, allowed_actions
-from todofy.runtime import api, backup, ledger, mail, metrics, model, model_settings, ops, reports, retention
+from todofy.runtime import (
+    api,
+    backup,
+    ledger,
+    mail,
+    metrics,
+    model,
+    model_settings,
+    op_catalog,
+    ops,
+    reports,
+    retention,
+)
 from todofy.runtime.config import flag, integer, source_id
 from todofy.runtime.http import NO_CONTENT, Result, failed, not_found, ok
 from todofy.runtime.interop import now_ms, now_s, read_capped, sha256_hex
@@ -154,6 +171,7 @@ class TodofyCore(DurableObject):
             *backup.DO_SCHEMA,
             *metrics.DO_SCHEMA,
             *ops.DO_SCHEMA,
+            *op_catalog.DO_SCHEMA,
         ):
             self.sql.exec(statement)
         self.running = False
@@ -227,8 +245,9 @@ class TodofyCore(DurableObject):
         return api.setup(self.env)
 
     # ---- ops-v1 (the gateway's Ops entrypoint; contracts/ops-v1) ------------------------------
-    # Each returns {"ok": value} or {"error": OpsErrorCode} and never raises. They also work in
-    # maintenance mode: status reports it, setGuard writes only object storage.
+    # Each returns {"ok": value} or {"error": OpsErrorCode} and never raises (getOpRun's not_found, a run the ledger
+    # does not hold, is ops.catalog.v1's). They also work in maintenance mode: status reports it, setGuard writes only
+    # object storage, runOp refuses `maintenance` and getOpRun reads object storage only.
 
     @staticmethod
     def _ops_error(code: ops_rules.OpsError) -> dict[str, Any]:
@@ -270,6 +289,38 @@ class TodofyCore(DurableObject):
         except Exception as exc:
             _log(ops="canary_result_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
+
+    async def ops_run_op(self, input_json: str) -> dict[str, Any]:
+        """ops.catalog.v1 runOp: the run of this run_id, new (refused or accepted) or recorded."""
+        try:
+            request = catalog_rules.run_input(ops_rules.loads(input_json))
+            run = await op_catalog.run(self, request, now_ms())
+            if run["state"] == catalog_rules.QUEUED:
+                await self.wake()
+        except ops_rules.InvalidInput:
+            return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
+        except Exception as exc:
+            # D1 or storage failed, or the ledger is full (op_catalog.LedgerFull).
+            _log(ops="run_op_failed", error=type(exc).__name__)
+            return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
+        _log(ops="run_op", op=run["op"], state=run["state"], code=run["code"])
+        return {"ok": run}
+
+    async def ops_get_op_run(self, run_id: str) -> dict[str, Any]:
+        """ops.catalog.v1 getOpRun: the run's current state, or ``not_found`` when the ledger has none."""
+        try:
+            run = op_catalog.read(self, catalog_rules.run_id(run_id), now_ms())
+        except ops_rules.InvalidInput:
+            return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
+        except Exception as exc:
+            _log(ops="get_op_run_failed", error=type(exc).__name__)
+            return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
+        return {"error": "not_found"} if run is None else {"ok": run}
+
+    def summary_fits_budget(self, now: int) -> bool:
+        """Whether the UTC day's token budget still holds the smallest summary reservation."""
+        usage = self._usage(now)
+        return usage["reserved_tokens"] + usage["used_tokens"] + OUTPUT_TOKEN_ALLOWANCE <= self._token_budget()
 
     def usage_facts(self, now: int) -> dict[str, int]:
         """The Gemini budget as numbers, for ops status()."""
@@ -583,6 +634,7 @@ class TodofyCore(DurableObject):
     async def _run(self) -> None:
         storage, env = self.ctx.storage, self.env
         if flag(env, "MAINTENANCE_MODE"):
+            op_catalog.hold(self, now_ms())
             await storage.setAlarm(now_ms() + DAY * 1000)
             return
         now = now_s()
@@ -596,8 +648,11 @@ class TodofyCore(DurableObject):
             await storage.setAlarm(resume_at)
             return
         worked = False
-        if not flag(env, "PROCESSING_PAUSED"):
-            worked = await self._step(now)
+        if flag(env, "PROCESSING_PAUSED"):
+            op_catalog.hold(self, now_ms())
+        else:
+            # Due mail first: a run's attempts take only invocations that mail did not need.
+            worked = await self._step(now) or await op_catalog.step(self, now_ms())
         await self._ticks()
         await storage.setAlarm(await self._next_alarm_ms(worked))
 
@@ -627,7 +682,11 @@ class TodofyCore(DurableObject):
     def _retry_at(self, attempts: int, retry_after: float = 0.0) -> int:
         return _after(postpone_delay(attempts, retry_after, self._backoff_base()))
 
-    async def _summarize(self, row: EventRow, now: int) -> None:
+    async def _summarize(self, row: EventRow, now: int, attempt: op_catalog.Attempt | None = None) -> None:
+        """One summary step of ``row``: a due event's, or with ``attempt`` an event's one attempt within a run of Home's
+        retry_stuck_events (runtime/op_catalog.py), told each moment of it. Such an attempt differs only where the row
+        goes: a budget that holds no summary leaves the row as it was and ends the run, and a failure puts the row
+        back in failed_summary at once, so a run never starts another round of automatic retries."""
         db = self.env.DB
         event = self._stored_event(row)
         # The column, or the payload for a row restored from a backup taken without it.
@@ -638,10 +697,15 @@ class TodofyCore(DurableObject):
             # Imported rows may carry a body the current contract rejects; retrying cannot help either.
             code = Code.MAIL_NEEDS_REVIEW if event else Code.INVALID_SAVED_EVENT
             await ledger.transition(db, row, stuck, actor=WORKER, now=now, code=code, next_attempt_at=0)
+            if attempt is not None:
+                attempt.end("failed")
             return
         content, preface = model_input.summary_content(event), content_notice(event)
         reserved = math.ceil(len((prompts.SUMMARY_EMAIL + preface + content).encode()) / 2) + OUTPUT_TOKEN_ALLOWANCE
         if not self.reserve_tokens(reserved, now):
+            if attempt is not None:
+                attempt.no_budget()
+                return
             tomorrow = now - now % DAY + DAY
             await ledger.transition(
                 db,
@@ -657,6 +721,9 @@ class TodofyCore(DurableObject):
         # spent before the request goes out, all of it if the call dies midway, the real
         # count after an answer. llm_inflight covers an eviction (_settle_interrupted_summaries).
         used = 0
+        if attempt is not None:
+            # Stored before the row can move: a later step tells by the row's version whether the call may have run.
+            attempt.begin(row.event_id, row.version)
         self.sql.exec(
             "INSERT OR REPLACE INTO llm_inflight (event_id, day, reserved) VALUES (?, ?, ?)",
             row.event_id,
@@ -666,6 +733,8 @@ class TodofyCore(DurableObject):
         try:
             running = await ledger.transition(db, row, EventState.SUMMARIZING, actor=WORKER, now=now)
             if running is None:
+                if attempt is not None:
+                    attempt.end("skipped")
                 return
             used, started = reserved, now_ms()
             selected = (await model_settings.get(self.env)).email_model
@@ -682,18 +751,22 @@ class TodofyCore(DurableObject):
         finally:
             self.sql.exec("DELETE FROM llm_inflight WHERE event_id = ?", row.event_id)
             self.settle_tokens(reserved, used, now)
+        if attempt is not None:
+            # Before the row's last write, so the run keeps what the call cost even if that write fails.
+            attempt.charge(result.cost_microusd)
         # Recorded after the ledger commit, so a metrics failure can never sit between the
         # spent Gemini call and its result (record_step never raises either).
         point = metrics.gemini_point(Step.CANARY if canary else Step.SUMMARY, result, now_ms() - started)
         done = now_s()
         verdict = result.verdict
+        moved: EventRow | None = None
         if canary:
             await self._finish_canary(running, result, done)
         elif verdict.ok:
             summary = clean_summary(_utf8_prefix(result.text, MAX_SUMMARY_BYTES), event)
             # Mail is content until the owner converts it to a task from Tasks' Mail view.
             # The terminal CAS stores its summary atomically; no Tasks call is made.
-            await ledger.transition(
+            moved = await ledger.transition(
                 db,
                 running,
                 EventState.COMPLETE,
@@ -706,14 +779,16 @@ class TodofyCore(DurableObject):
             )
         else:
             code, attempts = verdict.code or Code.SUMMARY_FAILED, running.attempt_count
-            if summary_gives_up(attempts, code, done - row.created_at):
+            if attempt is not None or summary_gives_up(attempts, code, done - row.created_at):
                 to, next_at = EventState.FAILED_SUMMARY, 0
             else:
                 to, next_at = EventState.PENDING, self._retry_at(attempts, verdict.retry_after)
-            await ledger.transition(
+            moved = await ledger.transition(
                 db, running, to, actor=WORKER, now=done, code=code, attempt_count=attempts + 1, next_attempt_at=next_at
             )
         self.record_step(point, now)
+        if attempt is not None:
+            attempt.end("skipped" if moved is None else "completed" if verdict.ok else "failed")
 
     async def _finish_canary(self, running: EventRow, result: model.ModelResult, done: int) -> None:
         """A canary's summary step ends it: ``complete`` when Gemini answered, else retried or ``ignored``. Its
