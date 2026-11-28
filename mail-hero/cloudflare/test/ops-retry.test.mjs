@@ -243,7 +243,8 @@ test('coordinator: runOp retries and schedules each event at once; getOpRun read
   assert.deepEqual([held.body.state, held.body.code], ['refused', 'backup_active'])
   assert.equal(c.jobs().length, 2)
   // Maintenance and the deployment's hold on sending refuse too, before any D1 statement.
-  for (const [env, code] of [[{ MAINTENANCE_MODE: 'true' }, 'maintenance'], [{ FORCE_SEND_PAUSED: 'true' }, 'send_paused'], [{ FORCE_SEND_PAUSED: '1' }, 'send_paused']]) {
+  for (const [env, code] of [[{ MAINTENANCE_MODE: 'true' }, 'maintenance'], [{ FORCE_SEND_PAUSED: 'true' }, 'force_send_paused'],
+    [{ FORCE_SEND_PAUSED: '1' }, 'force_send_paused']]) {
     const other = world()
     other.failed()
     other.env.DB.prepare = () => { throw new Error('no D1 statement expected') }

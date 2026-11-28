@@ -98,11 +98,11 @@ inside `runOp`, which answers `succeeded` (counter `retried`) or `failed` (`retr
 have committed, and the next repair pass schedules any event it left without a job); the coordinator schedules each
 retried event's job at once, which then waits for the target's and the global rate. Nothing pauses; while the
 statement runs, a snapshot's cut waits for it, as for Alarm work. Refusals, checked in this order: `invalid_argument`,
-`maintenance`, `send_paused` (`FORCE_SEND_PAUSED`), `daily_cap` (four runs started this UTC day, failed ones included),
-`backup_active` (a snapshot holds the write lease), `busy` (another run's statement is in flight); then, after the one
-D1 read (`RETRY_TARGET_SQL`), `send_paused` (the owner's pause), `forwarding_off`, `endpoint_paused` (paused or
-archived), `endpoint_blocked` (blocked with no recheck due) and `nothing_to_retry`. A run whose object restarted while
-its statement was in flight reads `failed` with `run_lost` and is never run again under its `run_id`.
+`maintenance`, `force_send_paused` (`FORCE_SEND_PAUSED`), `daily_cap` (four runs started this UTC day, failed ones
+included), `backup_active` (a snapshot holds the write lease), `busy` (another run's statement is in flight); then,
+after the one D1 read (`RETRY_TARGET_SQL`), `send_paused` (the owner's pause), `forwarding_off`, `endpoint_paused`
+(paused or archived), `endpoint_blocked` (blocked with no recheck due) and `nothing_to_retry`. A run whose object
+restarted while its statement was in flight reads `failed` with `run_lost` and is never run again under its `run_id`.
 
 ## 3. Todofy
 

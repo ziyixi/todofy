@@ -35,7 +35,8 @@
  * runs inside runOp: the answer is `succeeded` (counter `retried`) or `failed` (`retry_unavailable`), and while it
  * writes, a snapshot's cut waits for it (`writing`). It is refused (never started) with
  * - `invalid_argument` when the input names a target or an until;
- * - `maintenance` in maintenance mode; `send_paused` while the deployment variable FORCE_SEND_PAUSED holds sending;
+ * - `maintenance` in maintenance mode; `force_send_paused` while the deployment variable FORCE_SEND_PAUSED holds
+ *   sending (each hold is refused with the name of its ops-v1 signal, so the code says which one to lift);
  * - `daily_cap` when its OPERATION_TABLE count of runs already started this UTC day, a failed one included;
  * - `backup_active` while a snapshot holds Mail Hero's write lease; `busy` while another of its runs writes;
  * - after its one D1 read (retryTarget): `send_paused` (the owner's pause), `forwarding_off` (archive mode or no
@@ -154,7 +155,7 @@ export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts:
   target: RetryTarget | null): string | null {
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (facts.maintenance) return 'maintenance';
-  if (facts.forceSendPaused) return 'send_paused';
+  if (facts.forceSendPaused) return 'force_send_paused';
   if (startedToday >= OPERATION_TABLE.retry_failed_deliveries.perUtcDay) return 'daily_cap';
   if (facts.backupActive) return 'backup_active';
   if (busy) return 'busy';

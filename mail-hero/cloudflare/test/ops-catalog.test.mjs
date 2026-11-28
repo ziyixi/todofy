@@ -222,7 +222,7 @@ test('retry_failed_deliveries refusals, in order: the local rules before its one
   assert.equal(refusal(local, held, { target: 'x' }, cap, true), 'invalid_argument')
   assert.equal(refusal(local, held, { until: iso(HOUR) }, cap, true), 'invalid_argument')
   assert.equal(refusal(local, held, {}, cap, true), 'maintenance')
-  assert.equal(refusal({ forceSendPaused: true, backupActive: true }, held, {}, cap, true), 'send_paused')
+  assert.equal(refusal({ forceSendPaused: true, backupActive: true }, held, {}, cap, true), 'force_send_paused', 'the deployment\'s hold')
   assert.equal(refusal({ backupActive: true }, held, {}, cap, true), 'daily_cap')
   assert.equal(refusal({ backupActive: true }, held, {}, cap - 1, true), 'backup_active')
   assert.equal(refusal({}, held, {}, 0, true), 'busy')
@@ -259,7 +259,7 @@ test('retry_failed_deliveries: a refusal before the read reads nothing; one afte
     ['invalid_argument', {}, {}, retryInput({ target: 'namespace-1' }), 0],
     ['invalid_argument', {}, {}, retryInput({ until: iso(HOUR) }), 0],
     ['maintenance', { maintenance: true }, {}, retryInput(), 0],
-    ['send_paused', { forceSendPaused: true }, {}, retryInput(), 0],
+    ['force_send_paused', { forceSendPaused: true }, {}, retryInput(), 0],
     ['backup_active', { backupActive: true }, {}, retryInput(), 0],
     ['send_paused', {}, { sendPaused: true }, retryInput(), 1],
     ['forwarding_off', {}, { forwarding: false }, retryInput(), 1],
