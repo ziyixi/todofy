@@ -196,6 +196,17 @@ describe('agent missing', () => {
     expect(h.guard.briefFacts(ROUND + 2 * DAY + 2 * MINUTE).health).toMatchObject({ agent_missing: false, last_round: { result: 'ok' } });
   });
 
+  it("counts the first round's own slot when no round has ended normally yet", async () => {
+    const h = await ready();
+    const missing = (now: number) => guardConditions(h.guard.switches, h.readRows, h.state, now).some((entry) => entry.code === AGENT_MISSING_CODE);
+    await end(h, await checkIn(h, ROUND + MINUTE), ROUND + 2 * MINUTE, 'synthetic_failure');
+    // The fixture needs two missed slots in a row: the failed first one and the next.
+    const deadline = (slot: number) => slot + (35 + 17) * MINUTE;
+    expect(missing(deadline(ROUND))).toBe(false);
+    expect(missing(deadline(NEXT_ROUND) - 1)).toBe(false);
+    expect(missing(deadline(NEXT_ROUND))).toBe(true);
+  });
+
   it('is not judged while the agent is off or without a policy, and starts again when the mode changes', async () => {
     const h = await ready();
     await end(h, await checkIn(h), ROUND + MINUTE);

@@ -8,8 +8,9 @@
  *   other `/ops` write of the round carries the lease's id and token.
  * - Agent missing counts scheduled slots, not hours: a slot is missed when no round that checked in inside its window
  *   ended normally by the window's close plus the lease maximum. Only the slots whose window opened after the last
- *   normally ended round checked in count, so the next normal end clears it; before the first round ever checked in
- *   (or since the agent mode last changed) nothing is judged. Fix runs never count.
+ *   normally ended round checked in count, so the next normal end clears it; before any did, the first round's own
+ *   slot and those after it count. Before the first round ever checked in nothing is judged, and since the agent mode
+ *   last changed only the later slots count. Fix runs never count.
  * - A fix run takes no lease: ops_fix_list locks each approved item it hands out, for the policy's lock maximum, with
  *   its own id and token. Its report is taken while the lock holds, whatever the window or the agent mode by then;
  *   CI failures count per approval across runs.
@@ -63,17 +64,20 @@ type FixLockRow = FixLock & Record<string, SqlStorageValue>;
 
 /**
  * The slots missed in a row at `now` (null: not judged): those whose `ops_round` window opened after the last normally
- * ended round checked in (or, before any, the first round; and never before `since`, the agent mode's last change) and
- * whose deadline (window close plus the lease maximum) passed. A function, so that HomeState's digest reads it without
- * the rest of the class.
+ * ended round checked in (or, before any, from the first round's own slot on; and never before `since`, the agent
+ * mode's last change) and whose deadline (window close plus the lease maximum) passed. A function, so that HomeState's
+ * digest reads it without the rest of the class.
  */
 export function missedSlots(readRows: ReadRows, policy: PolicySection, now: number, since: number | null): number | null {
-  const first = readRows<{ started_at: number }>("SELECT started_at FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1")[0]
-    ?? readRows<{ started_at: number }>('SELECT started_at FROM ops_rounds ORDER BY started_at LIMIT 1')[0];
-  if (first === undefined) return null;
-  const base = Math.max(first.started_at, since ?? -Infinity);
+  const window = policy.windows.ops_round;
+  const ok = readRows<{ started_at: number }>("SELECT started_at FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1")[0];
+  // Before any normal end the first round's slot counts too: start just before its window opened.
+  const first = ok === undefined ? readRows<{ slot: number }>('SELECT slot FROM ops_rounds ORDER BY started_at LIMIT 1')[0] : undefined;
+  const start = ok?.started_at ?? (first === undefined ? undefined : first.slot - window.open_before_minutes * MINUTE_MS - 1);
+  if (start === undefined) return null;
+  const base = Math.max(start, since ?? -Infinity);
   const grace = policy.lease.max_minutes * MINUTE_MS;
-  return slotsBetween(policy.windows.ops_round, policy.time_zone, base, now).filter((slot) => slot.closes + grace <= now).length;
+  return slotsBetween(window, policy.time_zone, base, now).filter((slot) => slot.closes + grace <= now).length;
 }
 
 export class Leases {

@@ -464,8 +464,8 @@ out at the policy's lease maximum, and a round that did not end normally by then
 `/ops` write carries the lease and needs the agent mode `allow_t1`; read-only takes only check-ins. A check-in outside
 the windows is refused, opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the
 policy's automatic triggers name it. Agent missing counts the slots missed since the last normally ended round checked
-in (or since the first round, or the agent mode's last change; nothing before any round) and opens `agent_missing` at
-the policy's number, while the agent is not off.
+in (before any, from the first round's own slot on; never before the agent mode's last change; nothing before any
+round) and opens `agent_missing` at the policy's number, while the agent is not off.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it
 hands out the approved code changes not locked, with their files, at most the day's merges left less the locks out,
