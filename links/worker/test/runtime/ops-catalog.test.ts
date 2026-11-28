@@ -40,6 +40,11 @@ function value(answer: OpsAnswer, schema: typeof OpsStatusSchema | typeof OpRunS
   return answer.ok;
 }
 const opRun = async (harness: Harness, method: 'runOp' | 'getOpRun', arg: unknown) => value(await harness.ops(method, arg), OpRunSchema) as catalog.OpRun;
+/**
+ * Whether two runs started on the same UTC day by the object's own clock (their started_at): the daily limit counts that
+ * day, so a test that crosses 00:00 UTC expects the next rule's refusal instead.
+ */
+const sameDay = (a: catalog.OpRun, b: catalog.OpRun) => a.started_at.slice(0, 10) === b.started_at.slice(0, 10);
 const status = async (harness: Harness) => value(await harness.ops('status'), OpsStatusSchema) as wire.OpsStatus;
 
 async function bucket(harness: Harness): Promise<R2Bucket> {
@@ -77,7 +82,9 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   expect(again).toMatchObject({ run_id: queued.run_id, started_at: queued.started_at, finished_at: null });
   expect(['queued', 'running']).toContain(again.state);
   expect(await opRun(h, 'runOp', input('00000001', { via: 'owner_home' }))).toMatchObject({ state: 'refused', code: 'run_id_reused' });
-  expect(await opRun(h, 'runOp', input('00000002'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+  // Past 00:00 UTC since the run was queued, the open run refuses it.
+  const capped = await opRun(h, 'runOp', input('00000002'));
+  expect(capped).toMatchObject({ state: 'refused', code: sameDay(capped, queued) ? 'daily_cap' : 'busy' });
   expect(await h.ops('runOp', input('00000003', { via: 'someone' }))).toEqual({ error: 'invalid_input' });
   expect(await h.ops('runOp', input('00000003', { reason: 'free text' }))).toEqual({ error: 'invalid_input' });
   expect(await h.ops('getOpRun', `op-${day}-99999999`)).toEqual({ error: 'not_found' });
@@ -114,7 +121,9 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   const after = await status(h);
   expect(after).toMatchObject({ health: 'ok', signals: [], counters: { database_ready: 1 }, capabilities: ['op_catalog'] });
   expect(Date.parse(after.last_backup_at ?? '')).toBe(done.last_backup_at);
-  expect(await opRun(h, 'runOp', input('00000004'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+  // Past 00:00 UTC since the run was queued, the backup it just made refuses it.
+  const later = await opRun(h, 'runOp', input('00000004'));
+  expect(later).toMatchObject({ state: 'refused', code: sameDay(later, queued) ? 'daily_cap' : 'recent_backup' });
   // Nothing of the links in the Worker's log lines.
   expect(h.logs.join('\n')).not.toMatch(/alpha|beta|gamma|example\.com/);
 }, 120_000);
