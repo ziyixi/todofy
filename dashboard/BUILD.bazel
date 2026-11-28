@@ -56,7 +56,10 @@ worker_artifact(
     ],
     bundle_visibility = ["//dashboard:__subpackages__"],
     tool = "//dashboard/worker:wrangler",
-    tools = [":private_catalog_cli"],
+    tools = [
+        ":ops_policy_cli",
+        ":private_catalog_cli",
+    ],
     visibility = ["//visibility:public"],
     web = "//dashboard/web:bundle",
 )
@@ -74,6 +77,25 @@ js_run_binary(
     args = [
         "deploy/private-catalog.mjs",
         "tools/private-catalog.mjs",
+    ],
+    chdir = package_name(),
+    tool = "//dashboard/worker:bundle_node",
+    visibility = ["//dashboard:__subpackages__"],
+)
+
+# The compiled ops policy is checked the same way: Home's own parser and registry, plain Node, no value printed.
+js_run_binary(
+    name = "ops_policy_cli",
+    srcs = [
+        "//dashboard/deploy:source_ops_policy_mjs",
+        "//dashboard/worker:proto_types_link",
+        "//dashboard/worker/src:lib",
+        "//tools/cloud-config:worker-secrets",
+    ],
+    outs = ["tools/ops-policy.mjs"],
+    args = [
+        "deploy/ops-policy.mjs",
+        "tools/ops-policy.mjs",
     ],
     chdir = package_name(),
     tool = "//dashboard/worker:bundle_node",

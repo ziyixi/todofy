@@ -158,14 +158,32 @@ class PrivateCatalogue(unittest.TestCase):
         )
         self.assertIn(
             'generate --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT"',
-            sequence[-1]["run"],
+            sequence[-2]["run"],
         )
+        # The compiled ops policy, only when asked, from the revision the catalogue step just compared with the gitlink.
+        policy = sequence[-1]
+        self.assertNotIn("if", policy)
+        self.assertEqual(
+            policy["run"],
+            'if [ -n "$OPS_POLICY_OUTPUT" ]; then\n'
+            '  python3 "$OPS_POLICY_SOURCE/private/ops/generate.py" generate --output "$OPS_POLICY_OUTPUT"\n'
+            "fi\n",
+        )
+        self.assertEqual(
+            policy["env"],
+            {
+                "OPS_POLICY_SOURCE": "${{ inputs.source-root }}",
+                "OPS_POLICY_OUTPUT": "${{ inputs.ops-policy-file }}",
+            },
+        )
+        self.assertEqual(action["inputs"]["ops-policy-file"]["default"], "")
         text = str(action)
         for forbidden in (
             "upload-artifact",
             "actions/cache",
             "secret set",
             "PRIVATE_CATALOG:",
+            "OPS_POLICY:",
             "GITHUB_TOKEN",
         ):
             self.assertNotIn(forbidden, text)

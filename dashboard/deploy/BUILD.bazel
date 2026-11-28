@@ -54,6 +54,21 @@ tsx.tsx_test(
 )
 
 tsx.tsx_test(
+    name = "ops-policy_test",
+    args = [
+        "--test",
+        "test/ops-policy.test.mjs",
+    ],
+    chdir = "dashboard/deploy",
+    data = [
+        "test/ops-policy.test.mjs",
+        "//dashboard:ops_policy_cli",
+        "//dashboard/worker/test:ops_policy_fixture",
+        "//dashboard/worker/test:private_catalog_fixture",
+    ],
+)
+
+tsx.tsx_test(
     name = "private-catalog_test",
     args = [
         "--test",
@@ -73,6 +88,7 @@ test_suite(
         ":bundle-size_test",
         ":bundle_budget_test",
         ":deploy-vars_test",
+        ":ops-policy_test",
         ":private-catalog_test",
         ":wrangler-config_test",
     ],
@@ -103,6 +119,11 @@ js_library(
 js_library(
     name = "source_private_catalog_mjs",
     srcs = ["private-catalog.mjs"],
+)
+
+js_library(
+    name = "source_ops_policy_mjs",
+    srcs = ["ops-policy.mjs"],
 )
 
 js_library(

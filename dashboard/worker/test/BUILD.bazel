@@ -89,6 +89,12 @@ js_library(
     srcs = ["fixtures/private-catalog.json"],
 )
 
+# The synthetic compiled ops policy the release step's check runs against (//dashboard/deploy:ops-policy_test).
+js_library(
+    name = "ops_policy_fixture",
+    srcs = ["fixtures/ops-policy.json"],
+)
+
 copied_source_files(
     name = "types_srcs",
     srcs = [
