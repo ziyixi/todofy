@@ -47,7 +47,7 @@ session = "24h"
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md "Model Router"): the daily copy's steps, now.
 id = "backup_now"
 title = "立即备份"
-description = "立即把请求记录和保留期内的输入/输出另存一份手动备份，只保留最新一份、不占每日副本，也不改动每日计划；期间调用照常，不暂停任何功能。维护模式、每个 UTC 日已有一次、备份进行中或 20 小时内已有完整备份时拒绝。"
+description = "立即把请求记录和保留期内的输入/输出另存一份手动备份，只保留最新一份、不占每日副本，也不改动每日计划，到期的每日备份等它结束后继续；期间调用照常。维护模式、每个 UTC 日已有一次、备份进行中或 20 小时内已有完整备份时拒绝。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"
