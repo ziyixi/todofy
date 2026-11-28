@@ -79,9 +79,10 @@ machine; it never reads or changes a release, admission or Kubernetes object.
 - Authority: the prefix's own Access application at the edge, then the operations bearer `PLATFORM_OPS_TOKEN`
   before any request byte is read, then an Ed25519 signature of the request's other fields (sorted, compact wire
   JSON) by a key from `PLATFORM_OPS_PUBLIC_KEYS` (`{"<key_id>": "<unpadded base64url raw public key>"}`, at most
-  four). A body not already in that canonical form (for example `expires_at` with a `.000` fraction) is
-  `INVALID_ARGUMENT`, not a bad signature. The release bearer is refused on this prefix and the operations bearer on
-  release paths. The VPS holds public keys only.
+  four). The daemon decodes the body and encodes it again: a body whose field values the codec would rewrite (for
+  example `expires_at` with a `.000` fraction) is `INVALID_ARGUMENT`, not a bad signature. Key order and whitespace
+  in the body do not matter; the signature covers the canonical bytes. The release bearer is refused on this prefix
+  and the operations bearer on release paths. The VPS holds public keys only.
 - Freshness: `expires_at` is in the future and at most ten minutes ahead. A nonce is spent once (`ops_nonces`);
   the same nonce with the same signed fields answers the operation it started, and the operation's id is its nonce.
 - Execution: one worker runs accepted operations in order, and a request while one is open is refused `busy`. A
