@@ -1062,7 +1062,7 @@ describe('properties', () => {
         for (const hhmm of window.at) {
           const instant = zonedInstant(zone, date, Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)));
           const local = localDate(zone, instant);
-          // A wall time a change skips lands just after the gap, on the same date.
+          // A wall time a change skips moves forward by the gap, on the same date.
           expect(local, `${zone} ${hhmm}`).toEqual(date);
           if (wall(zone, instant) !== hhmm) expect(wall(zone, instant - HOUR) < hhmm && hhmm < wall(zone, instant), `${zone} ${hhmm} gap`).toBe(true);
         }

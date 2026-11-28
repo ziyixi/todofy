@@ -1,8 +1,9 @@
 /**
  * The ops policy's local times (docs/design.md §14): its check-in windows, the slots a round is expected at and the
  * day its caps count in, in the policy's IANA time zone through Intl, so a daylight-saving change moves no slot and
- * no day boundary. A wall time a change skips (spring forward) is the first instant after the gap; one it repeats
- * (fall back) is its first occurrence. Pure: every function takes the instant it judges.
+ * no day boundary. A wall time a change skips (spring forward) moves forward by the gap, with the offset before it
+ * (02:30 becomes 03:30); one it repeats (fall back) is its first occurrence. Pure: every function takes the instant it
+ * judges.
  */
 import type { CheckInWindow, PolicySection } from '../ops-policy.ts';
 import { DAY_MS, MINUTE_MS, startOfUtcDay } from '../time.ts';
