@@ -260,7 +260,6 @@ export class StorageState extends DurableObject<Env> {
   private manifestRefusal(request: Parameters<OpHost['refusal']>[0]): string | null {
     if (request.via !== 'owner_home') return 'owner_home_only';
     if (parseTarget(request.target) === null || request.until !== undefined) return 'invalid_argument';
-    if (restoreUnfinished(this.ctx.storage)) return 'restore_running';
     if (this.store.connection() === null) return 'not_configured';
     return this.cleanup.active() === null ? null : 'busy';
   }
