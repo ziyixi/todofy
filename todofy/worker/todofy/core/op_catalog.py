@@ -12,16 +12,19 @@ automatic retries stopped after a model failure (``failed_summary`` with a code 
 the least recently written first (mail a run just tried goes behind the rest, so mail that keeps failing never holds
 newer mail back), and gives each one more summary attempt: the alarm's usual step, one event an invocation and only when
 no due mail waits, so intake and new mail go on. An attempt that fails puts the event back where it was
-(``failed_summary``, the new code), so a run never starts another round of automatic retries. Nothing pauses.
+(``failed_summary``, the new code), and so does the next alarm's recovery for an attempt the object lost midway
+(``summary_failed``): a run never starts another round of automatic retries. Nothing pauses.
 
 Model spend is capped per run at OPERATION_TABLE's ``model_microusd``: each attempt is accounted at Model Router's
 estimate (model.py's ``cost_microusd``), and the run starts no attempt once its account reaches the cap (it ends
 ``spend_cap``) or once an attempt's cost was not reported, an attempt the object lost midway included (it ends
-``cost_unknown``): so it spends at most the cap plus the one attempt that reached it. Its attempts also spend from
-the UTC day's Gemini token budget, but only while the day's use of it (every summary and report, reserved and used)
-stays within TOKEN_SHARE_PERCENT of it: the rest is left for new mail and reports, so a run never holds up real
-processing (a fallback model's tokens can overshoot the share by about one attempt). An attempt the share does not
-hold ends the run ``llm_budget_exhausted``, its event untouched.
+``cost_unknown``): so it spends at most the cap plus the one attempt that reached it. An unreported cost on the last
+event's attempt stops nothing more, so that run ends ``succeeded`` (every event had its turn) and only
+``cost_unknown_attempts`` tells it apart. Its attempts also spend from the UTC day's Gemini token budget, but only while
+the day's use of it (every summary and report, reserved and used) stays within TOKEN_SHARE_PERCENT of it: the rest is
+left for new mail and reports, so a run never holds up real processing (a fallback model's tokens can overshoot the
+share by about one attempt). An attempt the share does not hold ends the run ``llm_budget_exhausted``, its event
+untouched.
 
 A run is refused (never started) with ``unknown_op``; ``invalid_argument`` (a target or an until); ``maintenance`` or
 ``processing_paused`` (the deployment switches: the alarm then summarizes nothing); ``daily_cap`` (``per_utc_day`` runs
@@ -30,8 +33,10 @@ share of the day's token budget holds no summary); ``nothing_stuck`` (no such ev
 until its first event's turn, ``running`` until every event had its attempt (``succeeded``) or a rule above stopped it
 (``failed``: ``spend_cap``, ``cost_unknown``, ``llm_budget_exhausted``; ``maintenance`` or ``processing_paused`` when a
 deployment turned a switch on meanwhile; ``run_expired`` after RUN_EXPIRY_MS). Counters: ``events`` it took,
-``completed``, ``failed`` (attempted, still failing), ``skipped`` (no longer stuck when its turn came) and
-``spent_microusd``; on a stopped run the rest were not attempted.
+``completed``, ``failed`` (attempted, still failing), ``skipped`` (no longer stuck when its turn came),
+``spent_microusd`` (the estimates Model Router reported) and ``cost_unknown_attempts`` (attempts whose cost it did not
+report, or that the object lost after their call may have run; ``spent_microusd`` leaves them out); on a stopped run the
+rest were not attempted.
 """
 
 import json
@@ -183,9 +188,10 @@ def retryable(state: str, code: str, *, canary: bool) -> bool:
 
 @dataclass(slots=True)
 class Work:
-    """An accepted run's progress, kept with its ledger row. ``current`` is the event whose attempt began (its ledger
-    version then in ``current_version``) and ``charged`` whether that attempt's cost is already in ``spent``: a step
-    that finds ``current`` set knows the attempt before it was lost midway."""
+    """An accepted run's progress, kept with its ledger row. ``unpriced`` counts the attempts whose cost is unknown
+    (``spent`` leaves them out). ``current`` is the event whose attempt began (its ledger version then in
+    ``current_version``) and ``charged`` whether that attempt's cost is already in ``spent``: a step that finds
+    ``current`` set knows the attempt before it was lost midway."""
 
     events: list[str] = field(default_factory=list)
     position: int = 0
@@ -193,7 +199,7 @@ class Work:
     failed: int = 0
     skipped: int = 0
     spent: int = 0
-    cost_unknown: bool = False
+    unpriced: int = 0
     current: str | None = None
     current_version: int = 0
     charged: bool = False
@@ -214,6 +220,7 @@ class Work:
             "failed": self.failed,
             "skipped": self.skipped,
             "spent_microusd": self.spent,
+            "cost_unknown_attempts": self.unpriced,
         }
 
     def begin(self, event_id: str, version: int) -> None:
@@ -222,7 +229,7 @@ class Work:
     def charge(self, cost: int | None) -> None:
         """The attempt's model call returned: its estimate, or None when Model Router reported none."""
         if cost is None:
-            self.cost_unknown = True
+            self.unpriced += 1
         else:
             self.spent += max(cost, 0)
         self.charged = True
@@ -245,7 +252,7 @@ def lost(work: Work, state: str | None, version: int | None) -> None:
         work.current, work.current_version, work.charged = None, 0, False
         return
     if not work.charged:
-        work.cost_unknown = True
+        work.unpriced += 1
     work.end("completed" if state == EventState.COMPLETE else "failed" if state is not None else "skipped")
 
 
@@ -253,7 +260,7 @@ def verdict(work: Work, cap: int) -> tuple[str, str | None] | None:
     """How the run ends now, (``succeeded`` | ``failed``, code), or None while it has an attempt to make."""
     if work.position >= len(work.events):
         return SUCCEEDED, None
-    if work.cost_unknown:
+    if work.unpriced:
         return FAILED, "cost_unknown"
     if work.spent >= cap:
         return FAILED, "spend_cap"

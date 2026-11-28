@@ -122,7 +122,14 @@ def test_a_run_retries_the_stuck_mail_once_and_accounts_its_cost(stack: OpsStack
 
     done = wait_run(stack, run_id)
     assert (done["state"], done["code"]) == ("succeeded", None), done
-    assert done["counters"] == {"events": 2, "completed": 2, "failed": 0, "skipped": 0, "spent_microusd": 200}
+    assert done["counters"] == {
+        "events": 2,
+        "completed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "spent_microusd": 200,
+        "cost_unknown_attempts": 0,
+    }
     assert done["finished_at"] is not None
     for event_id in (first, second):
         assert row(stack, event_id) == {
@@ -152,6 +159,8 @@ def test_a_failed_attempt_returns_the_event_to_where_it_was(stack: OpsStack, fre
     done = wait_run(stack, run_id)
 
     assert (done["state"], done["counters"]["failed"], done["counters"]["completed"]) == ("succeeded", 1, 0)
+    # The failures reported no cost estimate.
+    assert (done["counters"]["spent_microusd"], done["counters"]["cost_unknown_attempts"]) == (0, 1)
     assert row(stack, event_id) == {
         "state": "failed_summary",
         "last_error_code": "summary_failed",

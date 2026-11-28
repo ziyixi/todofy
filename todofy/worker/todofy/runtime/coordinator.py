@@ -644,7 +644,8 @@ class TodofyCore(DurableObject):
         now = now_s()
         await self._arm_watchdog()
         self._settle_interrupted_summaries()
-        await ledger.recover_interrupted(env.DB, now)
+        # A run's attempt the object lost goes back where the run found it (runtime/op_catalog.py).
+        await ledger.recover_interrupted(env.DB, now, op_catalog.current_event(self))
         may_start = ops.backup_defer_until(self.sql, now) is None
         resume_at = await backup.run(env, self.sql, now, may_start=may_start)
         if resume_at is not None:

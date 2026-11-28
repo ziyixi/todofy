@@ -214,6 +214,14 @@ def hold(core: Any, now_ms: int) -> None:
         runs.stop(row, now_ms, switches(core.env))
 
 
+def current_event(core: Any) -> str | None:
+    """The event whose attempt the unfinished run began and has not ended, for the alarm's recovery of a summary the
+    object lost midway (ledger.recover_interrupted): it goes back to failed_summary, not into the automatic retries,
+    and the run's next step settles the attempt."""
+    row = OpRuns(core.sql).open_run()
+    return None if row is None else rules.Work.of(row.work).current
+
+
 class Attempt:
     """One event's attempt within a run: the coordinator's summary step reports each moment of it (coordinator.py
     ``_summarize``), and each report is stored at once, before the next await."""

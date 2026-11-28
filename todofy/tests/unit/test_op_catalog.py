@@ -126,13 +126,21 @@ def test_a_runs_work_ends_succeeded_or_where_its_cap_or_an_unknown_cost_stops_it
     work.end("skipped")
     # The cap reached with the last event: every event had its turn.
     assert rules.verdict(work, CAP) == (rules.SUCCEEDED, None)
-    assert work.counters() == {"events": 3, "completed": 1, "failed": 1, "skipped": 1, "spent_microusd": CAP}
+    assert work.counters() == {
+        "events": 3,
+        "completed": 1,
+        "failed": 1,
+        "skipped": 1,
+        "spent_microusd": CAP,
+        "cost_unknown_attempts": 0,
+    }
 
     unknown = rules.Work(events=["e1", "e2"])
     unknown.begin("e1", 1)
     unknown.charge(None)
     unknown.end("completed")
     assert rules.verdict(unknown, CAP) == (rules.FAILED, "cost_unknown")
+    assert (unknown.counters()["spent_microusd"], unknown.counters()["cost_unknown_attempts"]) == (0, 1)
     assert rules.Work.of(unknown.text()) == unknown
     assert rules.Work.of(None) == rules.Work()
 
@@ -141,15 +149,15 @@ def test_a_runs_work_ends_succeeded_or_where_its_cap_or_an_unknown_cost_stops_it
     ("charged", "state", "version", "after"),
     [
         # The row never moved: no call was made, and the event takes its turn again.
-        (False, "failed_summary", 5, {"position": 0, "cost_unknown": False, "failed": 0}),
+        (False, "failed_summary", 5, {"position": 0, "unpriced": 0, "failed": 0}),
         # It moved: the call may have run, its cost unknown; the event counts as the ledger left it.
-        (False, "failed_summary", 7, {"position": 1, "cost_unknown": True, "failed": 1}),
-        (False, "pending", 7, {"position": 1, "cost_unknown": True, "failed": 1}),
-        (False, "complete", 8, {"position": 1, "cost_unknown": True, "completed": 1}),
+        (False, "failed_summary", 7, {"position": 1, "unpriced": 1, "failed": 1}),
+        (False, "pending", 7, {"position": 1, "unpriced": 1, "failed": 1}),
+        (False, "complete", 8, {"position": 1, "unpriced": 1, "completed": 1}),
         # The call returned and was charged; only the row's last write was lost.
-        (True, "summarizing", 6, {"position": 1, "cost_unknown": False, "spent": 40, "failed": 1}),
-        (True, "complete", 7, {"position": 1, "cost_unknown": False, "spent": 40, "completed": 1}),
-        (False, None, None, {"position": 1, "cost_unknown": True, "skipped": 1}),
+        (True, "summarizing", 6, {"position": 1, "unpriced": 0, "spent": 40, "failed": 1}),
+        (True, "complete", 7, {"position": 1, "unpriced": 0, "spent": 40, "completed": 1}),
+        (False, None, None, {"position": 1, "unpriced": 1, "skipped": 1}),
     ],
 )
 def test_an_attempt_lost_midway_is_settled_from_the_ledger(
@@ -303,12 +311,26 @@ def test_a_run_takes_stuck_mail_and_completes_it_with_the_usual_step(host: Host)
 
     accepted = host.run_op()["ok"]
     assert (accepted["state"], accepted["code"], accepted["finished_at"]) == ("queued", None, None)
-    assert accepted["counters"] == {"events": 2, "completed": 0, "failed": 0, "skipped": 0, "spent_microusd": 0}
+    assert accepted["counters"] == {
+        "events": 2,
+        "completed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "spent_microusd": 0,
+        "cost_unknown_attempts": 0,
+    }
     assert host.core.ctx.storage.alarm == NOW_MS  # woken
 
     done = host.drain()
     assert (done["state"], done["code"]) == ("succeeded", None)
-    assert done["counters"] == {"events": 2, "completed": 2, "failed": 0, "skipped": 0, "spent_microusd": 400}
+    assert done["counters"] == {
+        "events": 2,
+        "completed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "spent_microusd": 400,
+        "cost_unknown_attempts": 0,
+    }
     for event_id in (uuid(1), uuid(2)):
         row = host.event(event_id)
         assert (row["state"], row["attempt_count"], row["payload"]) == ("complete", 0, None)
@@ -331,8 +353,16 @@ def test_a_failed_attempt_puts_the_event_back_without_another_round_of_retries(h
     assert host.run_op()["ok"]["state"] == "queued"
     done = host.drain()
 
-    # Model Router reported no estimate for the failures, so nothing more would be attempted.
-    assert (done["state"], done["counters"]["failed"]) == ("succeeded", 1)
+    # Model Router reported no estimate for the failures: nothing more would be attempted, and the counters say so.
+    assert done["state"] == "succeeded"
+    assert done["counters"] == {
+        "events": 1,
+        "completed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "spent_microusd": 0,
+        "cost_unknown_attempts": 1,
+    }
     row = host.event(uuid(1))
     assert (row["state"], row["last_error_code"], row["attempt_count"], row["next_attempt_at"]) == (
         "failed_summary",
@@ -356,7 +386,14 @@ def test_the_spend_cap_and_an_unreported_cost_stop_a_run(host: Host):
     host.run_op()
     capped = host.drain()
     assert (capped["state"], capped["code"]) == ("failed", "spend_cap")
-    assert capped["counters"] == {"events": 3, "completed": 2, "failed": 0, "skipped": 0, "spent_microusd": CAP + 10}
+    assert capped["counters"] == {
+        "events": 3,
+        "completed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "spent_microusd": CAP + 10,
+        "cost_unknown_attempts": 0,
+    }
     assert host.event(uuid(3))["state"] == "failed_summary" and len(host.gemini.calls()) == 2
 
     # A later run takes what is still stuck; an estimate Model Router does not report stops it after that attempt.
@@ -406,7 +443,14 @@ def test_an_event_no_longer_stuck_when_its_turn_comes_is_skipped(host: Host):
     host.db.sql("UPDATE mail_events SET state = 'ignored', payload = NULL, version = 2 WHERE event_id = ?", uuid(1))
     host.gemini.queue_generate(text_reply("合成摘要", cost=5))
     done = host.drain()
-    assert done["counters"] == {"events": 2, "completed": 1, "failed": 0, "skipped": 1, "spent_microusd": 5}
+    assert done["counters"] == {
+        "events": 2,
+        "completed": 1,
+        "failed": 0,
+        "skipped": 1,
+        "spent_microusd": 5,
+        "cost_unknown_attempts": 0,
+    }
 
 
 def test_a_share_of_the_budget_that_holds_no_summary_refuses_a_run_or_ends_it_with_the_event_untouched(host: Host):
@@ -454,11 +498,14 @@ def test_runs_spend_only_their_share_of_the_days_tokens_and_leave_the_rest_to_ne
     assert host.event(uuid(99))["state"] == "complete"
 
 
-def test_an_attempt_the_object_lost_after_its_call_is_settled_by_the_next_step(host: Host):
+def test_an_attempt_the_object_lost_after_its_call_goes_back_and_is_settled_by_the_next_alarm(host: Host):
     from todofy.runtime import ledger
 
-    host.stuck(uuid(1))
-    host.stuck(uuid(2))
+    # A young mail Model Router refused: in the automatic retries, a transient failure is retried for days.
+    host.stuck(uuid(1), code="llm_request_rejected", created_at=NOW - 2 * DAY)
+    host.stuck(uuid(2), created_at=NOW - DAY)
+    host.core.sql.exec("UPDATE control SET next_report = ?, next_maintenance = ? WHERE id = 1", NOW + DAY, NOW + DAY)
+    host.core.sql.exec("UPDATE metric_flush SET next_at = ? WHERE id = 1", NOW + DAY)
     host.run_op()
     # The first attempt began and moved the row, then the object was evicted mid-call.
     original = host.core._summarize
@@ -473,12 +520,32 @@ def test_an_attempt_the_object_lost_after_its_call_is_settled_by_the_next_step(h
         host.step()
     host.core._summarize = original
     assert host.get()["ok"]["state"] == "running"
-    # The next alarm settles the row first (ledger.recover_interrupted), then the run.
-    asyncio.run(ledger.recover_interrupted(host.db, NOW))
-    lost = host.drain()
+    # The next alarms put the row back where the run found it (ledger.recover_interrupted), never into the automatic
+    # retries, and settle the run: nothing is summarized again.
+    for _ in range(2):
+        host.gemini.queue_generate(error_reply(503))
+    for _ in range(2):
+        asyncio.run(host.core._run())
+    assert host.gemini.calls() == []
+    row = host.event(uuid(1))
+    assert (row["state"], row["last_error_code"], row["attempt_count"], row["next_attempt_at"], row["crashes"]) == (
+        "failed_summary",
+        "summary_failed",
+        12,
+        0,
+        1,
+    )
+    lost = host.get()["ok"]
     assert (lost["state"], lost["code"]) == ("failed", "cost_unknown")
-    assert lost["counters"] == {"events": 2, "completed": 0, "failed": 1, "skipped": 0, "spent_microusd": 0}
-    assert host.event(uuid(2))["version"] == 1 and host.gemini.calls() == []
+    assert lost["counters"] == {
+        "events": 2,
+        "completed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "spent_microusd": 0,
+        "cost_unknown_attempts": 1,
+    }
+    assert host.event(uuid(2))["version"] == 1
 
 
 def test_an_attempt_that_never_moved_its_event_is_made_again(host: Host):
