@@ -15,6 +15,7 @@ proto_library(
         "@googleapis//:google_api_field_info_proto",
         "@googleapis//:google_api_resource_proto",
         "@protobuf//:empty_proto",
+        "@protobuf//:field_mask_proto",
         "@protobuf//:timestamp_proto",
     ],
 )

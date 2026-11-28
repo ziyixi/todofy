@@ -4,9 +4,9 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it, vi } from 'vitest';
 import type { Dropbox } from '../src/dropbox.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
-import { addPage, runScan, SCAN_MAX_PAGES, SCAN_PAGES_PER_RUN, SCAN_STALE_MS, startScan, storedScan, type Scan } from '../src/scan.ts';
+import { addPage, beginScan, runScan, SCAN_MAX_PAGES, SCAN_PAGES_PER_RUN, SCAN_STALE_MS, startScan, storedScan, type Scan } from '../src/scan.ts';
 import type { Store } from '../src/store.ts';
-import { setupConnected, sqliteStore } from './sqlite.ts';
+import { ownerParts, setupConnected, sqliteStore } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-03T12:00:00Z');
 const RECENT = '2026-11-01T08:00:00Z';
@@ -193,24 +193,24 @@ describe('object scan runs', () => {
 });
 
 describe('owner scan API', () => {
-  function context(store: Store, scheduleScan = vi.fn(() => Promise.resolve())): OwnerContext {
+  function context(store: Store, scheduled = vi.fn()): OwnerContext {
     return {
       store, dropbox: {} as Dropbox, redirectUri: 'https://storage.example.test/api/dropbox/callback', flushUsage: vi.fn(), buildSha: 'synthetic',
-      stateSizeBytes: () => 0, scheduleScan,
+      stateSizeBytes: () => 0, ...ownerParts(store), beginScan: () => Promise.resolve(beginScan(store, scheduled).scan),
     };
   }
 
-  it('starts a scan once while connected and schedules its first run', async () => {
+  it('starts a scan once while connected and records its start for its first run', async () => {
     const { store } = sqliteStore();
-    const scheduleScan = vi.fn(() => Promise.resolve());
-    await expect(handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduleScan))).rejects.toMatchObject({ reason: 'NOT_CONFIGURED' });
-    await expect(handlers.startObjectScan({ name: 'scan' } as never, context(store, scheduleScan))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    const scheduled = vi.fn();
+    await expect(handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduled))).rejects.toMatchObject({ reason: 'NOT_CONFIGURED' });
+    await expect(handlers.startObjectScan({ name: 'scan' } as never, context(store, scheduled))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
     setupConnected(store);
-    const started = toWire(ObjectScanSchema, await handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduleScan)) as ObjectScan) as Record<string, unknown>;
+    const started = toWire(ObjectScanSchema, await handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduled)) as ObjectScan) as Record<string, unknown>;
     expect(started).toMatchObject({ name: 'objectScan', state: 'running' });
-    await handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduleScan));
-    expect(scheduleScan).toHaveBeenCalledOnce();
-    expect(scheduleScan).toHaveBeenCalledWith(Date.parse(started.start_time as string));
+    await handlers.startObjectScan({ name: 'objectScan' } as never, context(store, scheduled));
+    expect(scheduled).toHaveBeenCalledOnce();
+    expect(scheduled).toHaveBeenCalledWith(expect.objectContaining({ id: storedScan(store)?.id, start: Date.parse(started.start_time as string) }));
   });
 
   it('answers namespaces in name order with their eight largest folders', async () => {

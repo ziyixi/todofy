@@ -38,4 +38,16 @@ enum ErrorReason {
   ERROR_REASON_UPLOAD_HASH_MISMATCH = 13;
   // Dropbox has no space left for a write; retrying cannot succeed until the owner frees space.
   ERROR_REASON_INSUFFICIENT_SPACE = 14;
+  // Every namespace's bytes together reached the owner's quota: writes into a tier-B namespace are refused until
+  // the owner raises the quota (up to its fixed maximum) or the bytes go down; tier-A namespaces keep writing.
+  ERROR_REASON_QUOTA_EXCEEDED = 15;
+  // A restore from a backup is running or did not finish (storage/docs/backup.md): every request but
+  // GetBackupStatus and RestoreBackup waits until it is done.
+  ERROR_REASON_RESTORE_RUNNING = 16;
+  // RestoreBackup into a store that holds rows.
+  ERROR_REASON_STORE_NOT_EMPTY = 17;
+  // No complete backup by that name, none yet, or no backup bucket is bound.
+  ERROR_REASON_BACKUP_NOT_FOUND = 18;
+  // The backup's format, schema version or tables are not ones this release can restore.
+  ERROR_REASON_BACKUP_UNSUPPORTED = 19;
 }

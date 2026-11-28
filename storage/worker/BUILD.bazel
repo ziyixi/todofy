@@ -38,7 +38,10 @@ ts_project(
     no_emit = True,
     resolve_json_module = True,
     tsconfig = {"compilerOptions": {"noEmit": True}, "include": [], "exclude": []},
-    deps = [":edge_auth_types_link", ":proto_types_link", ":node_modules/@cloudflare/workers-types", ":node_modules/@types/node", ":node_modules/esbuild", ":node_modules/miniflare", ":node_modules/vitest", "//storage/worker/src:lib"],
+    deps = [
+        ":edge_auth_types_link", ":proto_types_link", ":node_modules/@cloudflare/workers-types", ":node_modules/@types/node", ":node_modules/esbuild",
+        ":node_modules/miniflare", ":node_modules/vitest", "//storage/worker/src:lib",
+    ],
 )
 wrangler.wrangler_binary(name = "wrangler")
 js_library(name = "application_sources", srcs = ["package.json", "tsconfig.json", "//storage/worker/src:application_sources_srcs"])

@@ -38,6 +38,8 @@ section{border:1px solid var(--border);border-radius:12px;background:var(--surfa
 .tiles dd.value small{font-size:.85rem;font-weight:500;color:var(--muted);margin-left:4px}.tiles dd.value.idle{color:var(--faint)}
 .meter{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:2px 0 8px}
 .meter>span{display:block;height:100%;border-radius:3px;background:var(--accent)}.meter.warn>span{background:var(--warn-bar)}.meter.bad>span{background:var(--bad-bar)}
+.quota{margin:10px 0 16px;padding:12px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}.quota p{font-size:.9rem}
+.quota form{margin-top:8px}.quota input{width:9em}.seg.tier{margin-top:8px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--fg-2)}
 .legend li{display:flex;align-items:center;gap:6px}.key{display:inline-block;width:10px;height:10px;border-radius:2px}
 #trend svg{display:block;width:100%;height:auto;margin-top:8px}.axis{font-size:11px;fill:var(--muted)}.grid{stroke:var(--line)}.base{stroke:var(--axis)}
@@ -143,6 +145,7 @@ BATCH_NOT_COMMITTED:['warn','批量写入未提交','没有写入任何对象，
 UPLOAD_HASH_MISMATCH:['warn','上传内容与清单哈希不符','该批没有提交。'],
 UPLOAD_LENGTH_MISMATCH:['warn','上传长度与声明不符','该次写入没有提交。'],
 UPLOAD_TOO_LARGE:['warn','对象超过 32 MiB 上限','拆分后再写入。'],
+QUOTA_EXCEEDED:['bad','备份额度已满','B 档命名空间的写入返回 507；调高额度（最多 500 GB）或减少占用后自动恢复，A 档照常写入。'],
 WRITE_PRECONDITION_REQUIRED:['warn','写入缺少条件','写入必须带 If-None-Match 或 If-Match。'],
 READ_ONLY:['warn','只读密钥尝试写入','确认调用方使用了正确的密钥。'],
 CURSOR_INVALID:['warn','列表续页无效','从第一页重新列出。'],
@@ -152,7 +155,7 @@ SCAN_PAGE_LIMIT:['warn','超过 1,000 页的扫描上限','约一百万个对象
 function reason(code,status){if(code==='UNAVAILABLE'&&status&&status!==429)return{tone:'warn',title:'Dropbox 暂不可用',hint:REASONS.UNAVAILABLE[2]};
 if(code==='UNAVAILABLE'&&status===429)return{tone:'warn',title:'被 Dropbox 限流',hint:REASONS.UNAVAILABLE[2]};
 const r=REASONS[code];return r?{tone:r[0],title:r[1],hint:r[2]}:{tone:'warn',title:'请求失败（'+code+'）',hint:''};}
-const ERRORS={UNAUTHORIZED:'登录已过期，请刷新页面。',NOT_CONFIGURED:'尚未连接 Dropbox。',CSRF_FAILED:'页面已过期，请刷新后重试。',BAD_REQUEST:'输入无效，请检查后重试。',
+const ERRORS={UNAUTHORIZED:'登录已过期，请刷新页面。',RESTORE_RUNNING:'正在从备份恢复，完成后再刷新。',NOT_CONFIGURED:'尚未连接 Dropbox。',CSRF_FAILED:'页面已过期，请刷新后重试。',BAD_REQUEST:'输入无效，请检查后重试。',
 CLIENT_LIMIT:'已达到 64 个密钥的上限，请先撤销不再使用的密钥。',NOT_FOUND:'密钥不存在或已经撤销。',
 CONNECTION_INVALID:'Dropbox 已连接或授权已变化，请刷新页面查看当前状态。',REVISION_CONFLICT:'状态已变化，请刷新后重试。',
 UNAVAILABLE:'服务暂时不可用，请稍后重试。',INTERNAL:'服务内部错误，请稍后重试。',REQUEST_FAILED:'请求失败，请刷新页面后重试。'};
@@ -170,6 +173,7 @@ const daysAgo=(rows,n)=>rows.filter((r)=>r.day===utcDay(n));
 const today=()=>daysAgo(usage(),0);
 function namespaces(){const m=new Map();const of=(n)=>{if(!m.has(n))m.set(n,{name:n,keys:[]});return m.get(n);};
 for(const c of clients())of(c.namespace).keys.push(c);for(const r of usage())of(r.namespace);for(const n of state.object_scan?.namespaces??[])of(n.namespace);
+for(const n of state.quota?.namespaces??[])of(n.name.slice('namespaces/'.length));
 return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name));}
 
 function overall(){const s=state.settings??{};
@@ -245,6 +249,20 @@ return h('div',{class:'objects'},h('p',{text:num(n.object_count)+' 个对象 · 
 h('ul',{class:'folders','aria-label':'按顶层目录'},(n.folders??[]).map((f)=>{const size=Number(f.total_bytes??0);return h('li',{},f.folder?h('code',{text:f.folder}):h('span',{class:'root',text:'根目录'}),
 h('span',{class:'bar','aria-hidden':'true'},h('span',{style:'width:'+(total?Math.max(1,size/total*100):0).toFixed(1)+'%'})),
 h('span',{class:'size',text:bytes(size)+(f.recent_bytes?' · 7 天 +'+bytes(f.recent_bytes):'')}));})));}
+const GB=1e9;const gb=(n)=>(Number(n??0)/GB).toLocaleString('zh-CN',{maximumFractionDigits:2})+' GB';
+const quotaOf=(name)=>(state.quota?.namespaces??[]).find((n)=>n.name==='namespaces/'+name);
+function quotaBlock(){const q=state.quota;if(!q)return null;const limit=Number(q.limit_bytes??0),used=Number(q.used_bytes??0),max=Number(q.max_limit_bytes??0);
+const f=limit>0?used/limit:1,input=h('input',{type:'number',min:0,max:max/GB,step:'any',value:String(limit/GB)});
+return h('div',{class:'quota'},h('p',{},h('strong',{text:'备份额度 '}),gb(used)+' / '+gb(limit)+'（'+percent(f)+'）',' ',
+q.state==='exceeded'?mark('bad','已满：B 档写入被拒绝'):q.state==='warning'?mark('warn','已用 80% 以上'):null),meter(Math.min(1,f),q.state==='exceeded'?'bad':q.state==='warning'?'warn':''),
+h('form',{class:'connect',onsubmit:(e)=>{e.preventDefault();perform(e.submitter,async()=>{
+await api('quota?update_mask=limit_bytes',{method:'PATCH',body:JSON.stringify({name:'quota',limit_bytes:Math.round(Number(input.value)*GB)})});await load();status('额度上限已更新。');});}},
+h('label',{},'上限（GB，最多 '+gb(max)+'）',input),h('button',{text:'保存'})),
+h('p',{class:'note',text:'每次写入计入所在命名空间，扫描完成后按扫描结果校正。达到上限后，B 档命名空间的写入返回 507 QUOTA_EXCEEDED，A 档照常写入。Recall 的归档用自己的 Dropbox 连接，不计在这里；设上限时请为它留出空间。'}));}
+function tierControl(name){const tier=quotaOf(name)?.tier??'b';
+return h('div',{class:'seg tier',role:'radiogroup','aria-label':'档位'},['a','b'].map((v)=>h('label',{},h('input',{type:'radio',name:'tier-'+name,value:v,checked:tier===v,
+onchange:()=>perform(null,async()=>{await api('namespaces/'+name+'?update_mask=tier',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,tier:v})});
+await load();status('“'+name+'”已设为 '+v.toUpperCase()+' 档。');})}),h('span',{text:v==='a'?'A 档：满额照常写入':'B 档：满额拒绝写入'}))));}
 function renderNamespaces(){const box=byId('namespaces');box.hidden=false;const list=namespaces();
 const cards=list.map((n)=>{const rw=n.keys.filter((k)=>k.access==='read_write').length,ro=n.keys.length-rw;const rows=usage().filter((r)=>r.namespace===n.name);
 const last=n.keys.map((k)=>k.last_use_time).filter(Boolean).sort().pop(),t=daysAgo(rows,0);
@@ -252,8 +270,8 @@ const week=sum(rows,'request_count',(r)=>r.day>=utcDay(6));
 return h('article',{class:'card'},h('header',{},h('code',{text:n.name}),h('span',{class:'muted',text:last?'最近活动 '+ago(last):'近期无活动'})),
 h('p',{text:n.keys.length?n.keys.length+' 个密钥（'+[rw?rw+' 读写':null,ro?ro+' 只读':null].filter(Boolean).join(' · ')+'）':'没有有效密钥'}),
 h('p',{text:'本 UTC 日 '+num(sum(t,'request_count'))+' 次 · 写入 '+num(sum(t,'object_count',isWrite))+' 个 / '+bytes(sum(t,'upload_bytes'))+' · 近 7 天 '+num(week)+' 次'}),
-objectsBlock(n.name));});
-fill('namespaces',h('div',{class:'head'},h('h2',{text:'命名空间'}),scanButton()),scanSummary(),cards.length?h('div',{class:'cards'},cards):h('p',{class:'empty',text:'还没有应用密钥。'}));}
+h('p',{text:'计入额度 '+gb(quotaOf(n.name)?.used_bytes)}),tierControl(n.name),objectsBlock(n.name));});
+fill('namespaces',h('div',{class:'head'},h('h2',{text:'命名空间'}),scanButton()),scanSummary(),quotaBlock(),cards.length?h('div',{class:'cards'},cards):h('p',{class:'empty',text:'还没有应用密钥。'}));}
 
 function confirmBox(text,label,action,onCancel){const cancel=h('button',{type:'button',class:'quiet',text:'取消',onclick:onCancel});
 const box=h('div',{class:'confirm',role:'group',onkeydown:(e)=>{if(e.key==='Escape')cancel.click();}},h('span',{text}),
@@ -264,6 +282,8 @@ const fact=(k,v)=>facts.push(h('div',{},h('dt',{text:k}),h('dd',{},v)));
 fact('状态',s.connected?mark('ok','已连接'):mark('unknown','未连接'));
 fact('App key',s.app_key?h('code',{text:s.app_key}):'—');fact('应用文件夹','应用/Todofy Shared Storage');
 if(s.connected){fact('连接时间',when(s.connect_time));fact('最近成功',when(s.last_success_time));}
+const b=state.backup_status;const BACKUP={never:['unknown','尚未备份'],running:['unknown','正在备份'],succeeded:['ok','正常'],failed:['warn','上次失败']};
+fact('状态备份',!b||b.state==='unconfigured'?'未配置':h('span',{},mark(...(BACKUP[b.state]??['unknown',b.state])),b.last_backup_time?h('span',{class:'muted',text:' · 最近 '+when(b.last_backup_time)}):null));
 const r=s.last_provider_error?reason(s.last_provider_error):null;
 fact('最近错误',r?h('span',{},mark(r.tone,r.title),h('span',{class:'muted',text:' · '+when(s.last_provider_error_time)})):'无');
 const reauthorize=state.space?.state==='scope_missing'?h('div',{class:'notice calm'},h('p',{},h('strong',{text:'显示 Dropbox 空间需要重新授权'})),

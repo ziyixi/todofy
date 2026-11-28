@@ -61,6 +61,22 @@ After review, the inbox shares the strip's recovery rule, `verified` waits for r
 its approval, runtime plans act on their item's app and agent text refuses invisible characters. Open: the owner
 confirms the 165 KiB budget; after the release, the Worker log shows no `{"event":"items","outcome":"exception"}`
 after the first tick.
+`claude/ops-16-storage-backup` (on `claude/ops-05-home-items`) binds `storage-backups` as `STORAGE_BACKUPS`:
+StorageState backs itself up daily in Personal MCP's format, without the Dropbox connection, a pending authorization or
+the cursor-signing key, and restores into an empty store only ([backup](storage/docs/backup.md)); one Alarm runs the
+backup, a restore and the object scan, one job per invocation. It adds the quota (500 GB unless the owner lowers it;
+tier-B writes refused with `QUOTA_EXCEEDED` at the limit, tier A writing on; running totals per write, reconciled by each
+scan) and the `Ops` entrypoint (ops-v1 status and the ops.catalog.v1 operation `scan_sizes`), which nothing binds until
+Home's catalog registration. Tests: `//storage:check`, `//proto:check`, `//contracts:check`, `//dashboard:check`,
+`//.github/scripts:check`, `//infra:check`. Rebased onto `claude/ops-05-home-items`, its copy of the ops.catalog.v1
+proto commit dropped out, and as for Home's backup it removed `storage-backups` from `config/account-resources.toml`
+and the infra test's ahead-of-binding set (now empty), kept one `storage-backups` registry line, labelled the bucket
+`storage (STORAGE_BACKUPS)` in `infra/storage.tf` and regenerated the inventory. It releases only once the infra
+branch's apply has created the bucket (a deploy without it fails).
+Its last commit, `docs(rules): …` (the ops-v1 and storage-objects-v1 contract text, including new contract text:
+Storage's `scan_sizes` row in the ops.catalog.v1 operation table), needs the owner's approval. It builds on the rules
+commit of `claude/ops-03-mailhero-op` (the shared `capabilities` line with its `op_catalog` explanation, and that
+operation table): dropping that commit means reworking this one and the rules commit of `claude/ops-16b-storage-cleanup`.
 
 ## Latest verified release
 

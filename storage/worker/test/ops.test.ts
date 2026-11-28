@@ -1,0 +1,164 @@
+/**
+ * Storage's Ops (src/ops-status.ts, src/op-runs.ts) and its Alarm's scheduler (src/schedule.ts) in Node: the ops-v1
+ * status for each signal, read back strictly with the contract's rules; the op ledger's idempotency, refusals and the
+ * end of a run; and which job one Alarm runs. The workerd suite (test/runtime/ops.test.ts) calls the real entrypoint
+ * through a service binding. Synthetic facts only.
+ */
+import { DatabaseSync } from 'node:sqlite';
+import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { fromWire } from '@ziyixi/proto/wire-json';
+import { describe, expect, it } from 'vitest';
+import { OpRunStore, REFUSED_RETENTION_MS, RUN_RETENTION_MS, type OpHost, type Progress } from '../src/op-runs.ts';
+import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, type StatusFacts } from '../src/ops-status.ts';
+import { MAX_QUOTA_BYTES } from '../src/quota.ts';
+import { dueJob, nextAlarm } from '../src/schedule.ts';
+
+const NOW = Date.parse('2026-11-28T12:00:00Z');
+const HOUR = 3_600_000;
+
+const facts = (change: Partial<StatusFacts> = {}): StatusFacts => ({
+  restoring: false, backup: { status: 'ok', last_backup_at: NOW - HOUR, last_key: 'backups/2026-11-28T061300Z/', since: NOW - 10 * HOUR },
+  connected: true, providerError: null, lastSuccess: NOW - 60_000, lastWriteSuccess: NOW - 60_000,
+  quota: { limit: MAX_QUOTA_BYTES, used: 1000, tierBytes: { a: 400, b: 600 }, namespaces: 2, state: 'ok', reconciled: NOW - HOUR },
+  uiUrl: 'https://storage.example.test/', ...change,
+});
+
+/** The status read back strictly, as Home reads it. */
+function status(value?: StatusFacts): wire.OpsStatus {
+  const answer = buildOpsStatus(value, NOW);
+  fromWire(OpsStatusSchema, answer as never, { strict: true });
+  return answer;
+}
+const codes = (answer: wire.OpsStatus) => answer.signals.map((signal) => [signal.code, signal.severity]);
+
+describe('the ops-v1 status', () => {
+  it('reports a healthy store with its byte counters and the op_catalog capability', () => {
+    expect(status(facts())).toMatchObject({
+      version: 'ops-v1', app: 'storage', health: 'ok', modes: { maintenance: false }, guard: { level: 'normal' }, capabilities: ['op_catalog'],
+      counters: { total_bytes: 1000, tier_a_bytes: 400, tier_b_bytes: 600, namespace_count: 2, quota_limit_bytes: MAX_QUOTA_BYTES, backup_age_seconds: 3600 },
+      signals: [], last_backup_at: '2026-11-28T11:00:00.000Z', ui_url: 'https://storage.example.test/',
+    });
+    expect(status()).toMatchObject({ health: 'down', capabilities: [], counters: {}, signals: [{ code: 'status_unavailable', severity: 'critical' }] });
+  });
+
+  it('raises the quota, provider, scan, backup and restore signals, critical first', () => {
+    const quota = facts().quota;
+    expect(codes(status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES * 0.8, state: 'warning' } })))).toEqual([['quota_warning', 'warning']]);
+    const exceeded = status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
+    expect(exceeded.signals).toEqual([{ code: 'quota_exceeded', severity: 'critical', metrics: { used_bytes: MAX_QUOTA_BYTES, limit_bytes: MAX_QUOTA_BYTES } }]);
+    expect(exceeded.health).toBe('degraded');
+    // A provider error counts while it still occurs; a full Dropbox until a write succeeds after it.
+    const error = (reason: string, time = NOW - 30_000) => ({ providerError: { reason, time } });
+    expect(codes(status(facts(error('CONNECTION_INVALID'))))).toEqual([['provider_connection_invalid', 'critical']]);
+    expect(codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastSuccess: NOW, lastWriteSuccess: NOW - HOUR })))).toEqual([['provider_insufficient_space', 'critical']]);
+    expect(codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastWriteSuccess: NOW })))).toEqual([]);
+    expect(codes(status(facts(error('PROVIDER_RESPONSE_INVALID'))))).toEqual([['provider_error', 'warning']]);
+    expect(codes(status(facts(error('CONNECTION_INVALID', NOW - HOUR))))).toEqual([]);
+    const unavailable = status(facts(error('UNAVAILABLE')));
+    expect(unavailable).toMatchObject({ health: 'ok', signals: [{ code: 'provider_unavailable', severity: 'info', metrics: { age_seconds: 30 } }] });
+    expect(codes(status(facts({ connected: false, ...error('CONNECTION_INVALID') })))).toEqual([['provider_not_connected', 'warning']]);
+    // No scan set the totals for a week, or ever.
+    expect(status(facts({ quota: { ...quota, reconciled: NOW - SCAN_STALE_SIGNAL_MS - HOUR } })).signals)
+      .toEqual([{ code: 'scan_stale', severity: 'warning', metrics: { age_hours: 7 * 24 + 1, has_scan: 1 } }]);
+    expect(status(facts({ quota: { ...quota, reconciled: 0 } })).signals).toEqual([{ code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } }]);
+    expect(codes(status(facts({ connected: false, quota: { ...quota, reconciled: 0 } })))).toEqual([['provider_not_connected', 'warning']]);
+    expect(codes(status(facts({ backup: { status: 'failed', last_backup_at: NOW - 80 * HOUR, last_key: '', since: 0 } })))).toEqual([['backup_stale', 'critical'], ['backup_failed', 'warning']]);
+    const restoring = status(facts({ restoring: true, quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
+    expect(restoring).toMatchObject({ health: 'down', modes: { maintenance: true } });
+    expect(codes(restoring)).toEqual([['maintenance_mode', 'critical'], ['quota_exceeded', 'critical']]);
+  });
+});
+
+/** A ledger on node:sqlite with one operation whose refusal and progress the test sets. */
+function ledger() {
+  const database = new DatabaseSync(':memory:');
+  const sql = {
+    exec(query: string, ...bindings: unknown[]) {
+      const statement = database.prepare(query);
+      const rows = statement.columns().length === 0 ? (statement.run(...bindings as never[]), []) : statement.all(...bindings as never[]);
+      return { toArray: () => rows, one: () => rows[0] };
+    },
+  } as unknown as SqlStorage;
+  const host = { refusal: null as string | null, progress: { state: 'running' } as Progress, started: [] as string[] };
+  const operation: OpHost = {
+    refusal: (_request, startedToday) => host.refusal ?? (startedToday > 0 ? 'daily_cap' : null),
+    start: (request) => { host.started.push(request.runId); return 'ref-' + request.runId; },
+    progress: () => host.progress,
+  };
+  const store = new OpRunStore({ sql, transactionSync: (closure) => closure() }, { scan_sizes: operation });
+  return { store, host, database };
+}
+const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id: runId, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent', ...extra });
+
+describe('the op ledger', () => {
+  it('starts a run once per run_id, answers it again for the same input and refuses another input', () => {
+    const { store, host } = ledger();
+    expect(store.run(input('op-2026-11-28-0001'), NOW)).toEqual({ run_id: 'op-2026-11-28-0001', op: 'scan_sizes', state: 'running', code: null,
+      started_at: '2026-11-28T12:00:00.000Z', finished_at: null, effect_until: null, counters: {} });
+    expect(store.run(input('op-2026-11-28-0001'), NOW + 1000)).toMatchObject({ state: 'running', started_at: '2026-11-28T12:00:00.000Z' });
+    expect(store.run(input('op-2026-11-28-0001', { reason: 'owner_question' }), NOW)).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+    expect(host.started).toEqual(['op-2026-11-28-0001']);
+    // The end is recorded the first time it is read, with its counters.
+    host.progress = { state: 'succeeded', counters: { objects: 12, bytes: 3400 } };
+    expect(store.read('op-2026-11-28-0001', NOW + HOUR)).toMatchObject({ state: 'succeeded', code: null, finished_at: '2026-11-28T13:00:00.000Z', counters: { objects: 12, bytes: 3400 } });
+    host.progress = { state: 'failed', code: 'run_lost' };
+    expect(store.read('op-2026-11-28-0001', NOW + 2 * HOUR)).toMatchObject({ state: 'succeeded', finished_at: '2026-11-28T13:00:00.000Z' });
+    expect(store.read('op-2026-11-28-9999', NOW)).toBeNull();
+  });
+
+  it('refuses an unknown operation, the second run of a UTC day and what its operation refuses, without starting it', () => {
+    const { store, host } = ledger();
+    expect(store.run(input('op-2026-11-28-0002', { op: 'delete_everything' }), NOW)).toMatchObject({ state: 'refused', code: 'unknown_op', finished_at: '2026-11-28T12:00:00.000Z' });
+    host.refusal = 'not_configured';
+    expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({ state: 'refused', code: 'not_configured' });
+    host.refusal = null;
+    expect(store.run(input('op-2026-11-28-0004'), NOW)).toMatchObject({ state: 'running' });
+    expect(store.run(input('op-2026-11-28-0005'), NOW + HOUR)).toMatchObject({ state: 'refused', code: 'daily_cap' });
+    expect(store.run(input('op-2026-11-29-0006'), NOW + 24 * HOUR)).toMatchObject({ state: 'running' });
+    expect(host.started).toEqual(['op-2026-11-28-0004', 'op-2026-11-29-0006']);
+    // A failed run's code is the operation's own when it is a Code.
+    host.progress = { state: 'failed', code: 'CONNECTION INVALID' };
+    expect(store.read('op-2026-11-28-0004', NOW + 2 * HOUR)).toMatchObject({ state: 'failed', code: 'failed' });
+    expect(() => store.run({ ...input('x'), via: 'anyone' }, NOW)).toThrow('invalid_input');
+  });
+
+  it('forgets a refused run after a day and an ended run after 30 days', () => {
+    const { store, host, database } = ledger();
+    host.refusal = 'not_configured';
+    store.run(input('op-2026-11-28-0007'), NOW);
+    host.refusal = null;
+    store.run(input('op-2026-11-28-0008'), NOW);
+    host.progress = { state: 'succeeded' };
+    store.read('op-2026-11-28-0008', NOW);
+    store.run(input('op-2026-11-29-0009'), NOW + REFUSED_RETENTION_MS + 1);
+    expect((database.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id)).toEqual(['op-2026-11-28-0008', 'op-2026-11-29-0009']);
+    store.run(input('op-2026-12-29-0010'), NOW + RUN_RETENTION_MS + 1);
+    expect(store.read('op-2026-11-28-0008', NOW + RUN_RETENTION_MS + 1)).toBeNull();
+  });
+});
+
+describe('the Alarm scheduler', () => {
+  it('runs the job due first, a tie in restore, backup, scan order, and arms for the earliest next one', () => {
+    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1 }, NOW)).toBeNull();
+    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
+    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW }, NOW)).toBe('backup');
+    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity }, NOW)).toBe('restore');
+    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000 }, NOW)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity }, NOW + 1000)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity }, NOW)).toBeNull();
+  });
+
+  it('interleaves a running scan and a backup job a run at a time, so neither starves the other', () => {
+    const dues = { restore: Infinity, backup: NOW, scan: NOW };
+    const ran: string[] = [];
+    for (let at = NOW; ran.length < 6; at += 1000) {
+      const job = dueJob(dues, at);
+      if (job === null) continue;
+      ran.push(job);
+      dues[job] = at + 1000;
+    }
+    expect(ran).toEqual(['backup', 'scan', 'backup', 'scan', 'backup', 'scan']);
+  });
+});

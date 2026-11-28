@@ -4,8 +4,10 @@ Storage gives applications a namespace-scoped HTTP interface to a separate Dropb
 The owner console connects Dropbox and creates independently revocable read-only or read/write keys.
 Each key selects a fixed namespace on the server. File data lives in Dropbox; the native SQLite Durable Object
 holds the connection state, key hashes, a cursor-signing key, the last provider error reason, request counters, the
-cached Dropbox space and the newest object scan. Storage uses no D1, R2 or cron trigger; counters are written
-periodically from memory (below), and the only alarm runs an owner-started object scan.
+cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
+operation runs of its [Ops entrypoint](#ops). Storage uses no D1 and no cron trigger; counters are written periodically
+from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md), and its one alarm runs that backup,
+a restore and the object scan, one job per invocation.
 
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
 and `account_info.read` only to show the account's space ([below](#dropbox-space)). The callback is
@@ -43,9 +45,14 @@ after 24 hours; a continuation from the retired page cache, or one whose cursor 
 `CURSOR_INVALID`: list again from the first page.
 Provider JSON remains bounded at 512 KiB. [Dropbox documents the approximate limit and continuation rules](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1687-L1771).
 
-Each object is at most 32 MiB. Uploads require Content-Length and enforce the actual stream length.
+Each object is at most 32 MiB. Uploads require Content-Length and enforce the actual stream length. Once every
+namespace's bytes together reach the [quota](#quota), a write into a tier-B namespace returns 507 `QUOTA_EXCEEDED`
+before it reads the body; like `INSUFFICIENT_SPACE`, no retry succeeds until the owner raises the quota or the bytes go
+down, and tier-A namespaces keep writing.
 `If-None-Match: *` creates an absent object. `If-Match: "revision"` replaces that exact revision; the unquoted
-original revision is also accepted. Blind writes, weak validators, lists and wildcard If-Match are refused.
+original revision is also accepted. A replacement first reads the current revision's metadata, so its namespace's
+bytes grow by the difference; another current revision, an absent object or a folder there is 409 `REVISION_CONFLICT`
+without an upload, the answer Dropbox's revision-matched upload would give. Blind writes, weak validators, lists and wildcard If-Match are refused.
 The provider uses `strict_conflict: true` and `autorename: false`. Conflicts return 409 `ABORTED`.
 Explicit provider rate limits and recognized namespace write contention return 429 `UNAVAILABLE` with Retry-After;
 an absent delay becomes one second. The gateway does not repeat uploads. The caller can bound retries of those
@@ -157,7 +164,8 @@ its continuation, so an interrupted run repeats at most one page. A rate limit, 
 stalls or cannot be read waits for its Retry-After, up to five minutes, or 30 seconds, at most three times in a row;
 any other refusal ends the scan with its reason, and a continuation Dropbox reset ends it with `CURSOR_INVALID`.
 Listing refusals are not recorded as provider errors. A scan stops after 1,000 pages, about a million objects. Nothing
-is written, moved or deleted, and nothing repeats a scan on a schedule.
+is written, moved or deleted, and nothing repeats a scan on a schedule: the owner starts one, or Home through the Ops
+operation `scan_sizes`, at most once a UTC day. A successful scan sets the namespace totals of the quota.
 
 The overview carries the newest scan. Per namespace it counts the objects, their bytes and those whose current
 revision Dropbox wrote in the seven days before the scan started (`server_modified`), with the eight largest top-level
@@ -166,6 +174,47 @@ each a scan meets; any others count only in the totals above them. Starting whil
 running scan that has not moved for ten minutes can be started again. Totals of a running or failed scan are partial.
 A new or removed connection forgets the scan, and a running one stops, since its totals describe that connection's App
 folder. The console does not poll; 刷新 shows progress.
+
+## Quota
+
+Storage counts every namespace's bytes and holds their sum to a quota: 500 GB (500 * 10^9 bytes) unless the owner
+lowers it in the console, never more without a code change. Each successful write adds its bytes to its namespace: a
+create its size, a replacement the difference to the revision it replaced, a batch the objects it created (not those it
+reused). A successful object scan sets every total again from what Dropbox lists, plus what was written while it ran,
+so a total errs high by at most the writes the scan also listed; a namespace the scan did not list keeps only those
+writes, unless the scan met 64 namespaces, as many as it keeps. Each namespace has a tier the owner sets in the console:
+A for data nothing can produce again, B for the rest (the default). At 80% of the quota the Ops status warns; at 100%
+every write into a tier-B namespace is refused with 507 `QUOTA_EXCEEDED`, which is not Dropbox's own
+`INSUFFICIENT_SPACE`, while tier-A namespaces keep writing.
+
+Recall's Dropbox archive is a separate connection Storage never sees or touches, so it is not in these totals: Home
+adds Recall's reported bytes beside Storage's, and the owner sets the quota leaving room for it. The totals live in
+StorageState (`namespaces`), are part of its backup and survive a reconnect; the next scan corrects them.
+
+## Ops
+
+The named entrypoint `Ops` (`worker/src/ops.ts`) answers [ops-v1](../contracts/ops-v1/README.md) `status()` and, with
+capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding only (Home's binding is a later
+release). Storage has no deferrable background work, so `setGuard` is refused. The status reads only StorageState's
+own SQLite and KV, never Dropbox:
+
+| Signal | Severity | When |
+| --- | --- | --- |
+| `maintenance_mode` | critical | A restore is unfinished: every request is refused |
+| `backup_stale`, `backup_failed` | critical, warning | No complete backup for 3 days; the last backup job failed |
+| `provider_not_connected` | warning | Dropbox is not connected |
+| `provider_connection_invalid`, `provider_insufficient_space` | critical | The newest provider error, while it still occurs |
+| `provider_error`, `provider_unavailable` | warning, info | Another provider error, or a rate limit or outage, while it still occurs |
+| `quota_warning`, `quota_exceeded` | warning, critical | The namespaces' bytes reached 80%, or all, of the quota |
+| `scan_stale` | warning | Connected, and no object scan set the totals for a week (or ever) |
+
+A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
+Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
+`backup_age_seconds`. The one operation, `scan_sizes` (no target, no until), starts the object scan, or joins a
+running one, at most once a UTC day; it is refused with `not_configured` while Dropbox is disconnected and
+`restore_running` during a restore. Its run reads `running` until the scan ends, then `succeeded` with the scan's
+objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case (`run_lost` when a reconnect or
+a newer scan replaced it). Runs are idempotent per run_id for 30 days, refusals for a day.
 
 ## Development
 

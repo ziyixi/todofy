@@ -10,5 +10,6 @@
   "recall": ["maintenance"],
   "tasks": ["maintenance"],
   "personal-mcp": ["maintenance"],
-  "links": ["maintenance"]
+  "links": ["maintenance"],
+  "storage": ["maintenance"]
 }

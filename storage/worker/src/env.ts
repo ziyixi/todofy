@@ -13,6 +13,8 @@ export const MACHINE_AUTHORIZATION = /^Bearer sto_[A-Za-z0-9_-]{43}$/;
 
 export interface Env {
   readonly STORAGE: DurableObjectNamespace;
+  /** The private bucket `storage-backups` of StorageState's own daily backup (backup.ts); absent, nothing is backed up. */
+  readonly STORAGE_BACKUPS?: R2Bucket;
   readonly PUBLIC_HOST?: string;
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;

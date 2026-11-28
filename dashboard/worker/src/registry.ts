@@ -394,8 +394,7 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'watch-backups', kind: 'r2', name: 'Watch 备份', entry: 'watch', match: 'watch-backups' },
   // Home's own daily backups (dashboard/wrangler.toml HOME_BACKUPS), created by "Infra apply" before Home bound it.
   { id: 'home-backups', kind: 'r2', name: 'Home 备份', entry: 'home', match: 'home-backups' },
-  // Storage's own backups, created by "Infra apply" ahead of the release that binds them;
-  // config/account-resources.toml registers the bucket until that binding does.
+  // StorageState's own daily backups (storage/wrangler.toml STORAGE_BACKUPS), created by "Infra apply" before Storage bound it.
   { id: 'storage-backups', kind: 'r2', name: 'Storage 备份', entry: 'storage', match: 'storage-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },

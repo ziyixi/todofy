@@ -6,29 +6,41 @@ load("//tools/bazel/audit:sources.bzl", "source_audit_files", SOURCE_AUDIT_EXCLU
 package(default_visibility = ["//storage:__subpackages__"])
 exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//storage:__subpackages__"])
 copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
-copied_source_files(name = "runtime_types_srcs", srcs = glob(["runtime/*.ts"]))
+copied_source_files(name = "runtime_types_srcs", srcs = glob(["runtime/*.ts"]) + ["backup-fixture.ts"])
 copied_source_files(name = "lint_sources", srcs = glob(["*.ts", "runtime/*.ts"]))
 js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
 js_library(name = "runtime_helpers", srcs = ["runtime/harness.ts", "runtime/tsconfig.json"], types = ["runtime/harness.ts"])
 js_library(name = "runtime_metadata", srcs = ["runtime/harness.ts"])
-js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = ["//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:store"])
+js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
+    "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",
+    "//storage/worker/src:store",
+])
+js_library(name = "backup_fixture", srcs = ["backup-fixture.ts"], deps = [
+    "//storage/worker/src:backup", "//storage/worker/src:op_runs", "//storage/worker/src:quota", "//storage/worker/src:store",
+])
 workspace_link(name = "unit_edge_auth_link", src = "//packages/edge-auth:pkg", project = "storage/worker")
 proto_vitest_test(
     name = "unit_test",
     config = "//storage/worker:test_config",
-    tests = [":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts"],
+    tests = [
+        ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
+        ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts",
+    ],
     deps = ["//storage/worker/src:lib"],
-    data = [":sqlite_helper", ":unit_edge_auth_link", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:node_modules/vitest", "//storage/worker:package_json"],
+    data = [
+        ":backup_fixture", ":sqlite_helper", ":unit_edge_auth_link", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:node_modules/vitest",
+        "//storage/worker:package_json",
+    ],
     project = "storage/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
 )
 workerd_vitest_test(
     name = "runtime_test",
-    tests = [":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts"],
+    tests = [":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts", ":runtime/backup.test.ts", ":runtime/ops.test.ts"],
     project = "storage/worker",
     runner = vitest.vitest_test,
-    data = ["//contracts/storage-objects-v1:js_fixtures"],
+    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures"],
     tags = ["workerd", "exclusive"],
 )
 test_suite(name = "check", tests = [":unit_test", ":runtime_test"])

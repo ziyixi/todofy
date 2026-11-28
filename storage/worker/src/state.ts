@@ -1,16 +1,25 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { Code } from '@ziyixi/proto/rpc-status';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { WireJsonError } from '@ziyixi/proto/wire-json';
+import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
-import { Dropbox } from './dropbox.ts';
-import { DOMAIN, MACHINE_AUTHORIZATION, type Env } from './env.ts';
+import { Dropbox, type ProviderError } from './dropbox.ts';
+import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
 import { digest, hex } from './keys.ts';
 import { list, readContent, stat, writeContent } from './objects.ts';
+import { OpRunStore, parseRunOpInput, type OpHost } from './op-runs.ts';
+import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
-import { runScan } from './scan.ts';
+import { Quota } from './quota.ts';
+import { restoreState, restoreStep, restoreUnfinished, startRestore, type StartedRestore } from './restore.ts';
+import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
+import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
 
@@ -21,6 +30,10 @@ const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext
 });
 
 const CONTENT_OPERATIONS: Readonly<Record<string, Operation>> = { GET: 'get', HEAD: 'head', PUT: 'put', POST: 'batch_create' };
+/** The KV key of the running object scan's next run (the Alarm's scan job). */
+const SCAN_DUE_KEY = 'scan_due';
+/** The owner routes that answer while a restore is unfinished: its status and the call that resumes it. */
+const RESTORE_PATHS: ReadonlySet<string> = new Set(['/api/v1/backupStatus', '/api/v1/backupStatus:restoreBackup']);
 
 /** The counted operation of an application request; unknown paths and methods fail before counting. */
 function operationOf(request: Request, path: string): Operation {
@@ -39,9 +52,16 @@ function contentLength(headers: Headers): number {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
+/** What every request is refused with while a restore is unfinished (restore.ts). */
+function restoreRunning(): never {
+  throw failure(Code.UNAVAILABLE, 'RESTORE_RUNNING');
+}
+
 export class StorageState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly dropbox: Dropbox;
+  private readonly quota: Quota;
+  private readonly runs: OpRunStore;
   private readonly usage = new Usage();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private cursorSecret = '';
@@ -50,17 +70,22 @@ export class StorageState extends DurableObject<Env> {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
     this.dropbox = new Dropbox(this.store, env);
-    void ctx.blockConcurrencyWhile(() => {
+    this.quota = new Quota(ctx.storage.sql, this.store);
+    this.runs = new OpRunStore(ctx.storage, { scan_sizes: this.scanSizes() });
+    void ctx.blockConcurrencyWhile(async () => {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
-      return Promise.resolve();
+      // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too.
+      if (this.routed() && await ctx.storage.getAlarm() === null) await this.arm(Date.now());
     });
   }
 
   private async machine(request: Request): Promise<Response> {
     const authorization = request.headers.get('authorization') ?? '';
     if (!MACHINE_AUTHORIZATION.test(authorization)) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
+    // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
+    if (restoreUnfinished(this.ctx.storage)) restoreRunning();
     const client = this.store.authenticate(await digest(authorization.slice('Bearer '.length)));
     if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     const operation = operationOf(request, new URL(request.url).pathname);
@@ -85,10 +110,17 @@ export class StorageState extends DurableObject<Env> {
         return { response, amounts: { downloadBytes: contentLength(response.headers) } };
       }
       case 'head': return { response: await readContent(request, client, this.dropbox) };
-      // A successful write consumed exactly its declared Content-Length.
-      case 'put': return { response: await writeContent(request, client, this.dropbox), amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
+      // A successful write consumed exactly its declared Content-Length, and adds its bytes to the namespace's total.
+      case 'put': {
+        if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
+        const written = await writeContent(request, client, this.dropbox);
+        this.quota.add(client.namespace, written.addedBytes);
+        return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
+      }
       case 'batch_create': {
+        if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
         const result = await batchCreate(request, client, this.dropbox);
+        this.quota.add(client.namespace, result.createdBytes);
         return { response: result.response, amounts: { objects: result.objectCount, uploadBytes: contentLength(request.headers) } };
       }
       case 'stat':
@@ -120,10 +152,129 @@ export class StorageState extends DurableObject<Env> {
     this.dropbox.flushRepeatedFailure();
   }
 
-  /** The only alarm: the owner's object scan, one bounded run at a time. */
+  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup and the object scan -----------------------------
+
+  /** Whether the Worker routes to this object; one it no longer does (left behind by a restore into a new object,
+   * docs/backup.md) keeps its data and stays quiet. */
+  private routed(): boolean {
+    return this.ctx.id.equals(this.env.STORAGE.idFromName(STATE_NAME));
+  }
+
+  /** When each job is due. While a restore is unfinished only it is: at once while it runs, never once it failed. */
+  private dues(): Dues {
+    if (restoreUnfinished(this.ctx.storage)) {
+      return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity };
+    }
+    return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue() };
+  }
+
+  /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
+  private scanDue(): number {
+    const due = this.ctx.storage.kv.get<number>(SCAN_DUE_KEY);
+    if (typeof due === 'number') return due;
+    return storedScan(this.store)?.state === 'running' ? 0 : Infinity;
+  }
+
+  /** Arms the Alarm for the job due first, never before `notBefore`; without one, disarms it. */
+  private async arm(notBefore: number): Promise<void> {
+    const at = nextAlarm(this.dues(), notBefore);
+    if (at === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(at);
+  }
+
+  /** One job per invocation, the one due first, then the Alarm for the next one. */
   override async alarm(): Promise<void> {
+    if (!this.routed()) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    const now = Date.now();
+    if (restoreUnfinished(this.ctx.storage)) {
+      // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
+      const next = await restoreStep(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
+      if (next !== null) {
+        await this.ctx.storage.setAlarm(next);
+        return;
+      }
+    } else {
+      const job = dueJob(this.dues(), now);
+      if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
+      else if (job === 'scan') await this.runScanJob();
+    }
+    await this.arm(now + CONTINUE_MS);
+  }
+
+  /** One bounded run of the object scan; a successful scan sets the namespace totals (quota.ts). */
+  private async runScanJob(): Promise<void> {
     const next = await runScan(this.store, this.dropbox);
-    if (next !== null) await this.ctx.storage.setAlarm(next);
+    if (next === null) this.ctx.storage.kv.delete(SCAN_DUE_KEY);
+    else this.ctx.storage.kv.put(SCAN_DUE_KEY, next);
+    this.quota.reconcile(storedScan(this.store), Date.now(), (write) => { this.ctx.storage.transactionSync(write); });
+  }
+
+  /** Starts the object scan, or answers the running one; a new one is due at once. Synchronous, so it can run inside
+   * the op ledger's transaction; the caller arms the Alarm. */
+  private startScanJob(now: number): { readonly scan: Scan; readonly started: boolean } {
+    return beginScan(this.store, (scan) => {
+      this.quota.scanStarted(scan.id);
+      this.ctx.storage.kv.put(SCAN_DUE_KEY, scan.start);
+    }, now);
+  }
+
+  // ---- ops-v1 and ops.catalog.v1 (ops.ts): RPC from the Worker's Ops entrypoint ------------------------------------
+
+  /** scan_sizes (T1): the object scan, at most once per UTC day; it joins a scan that is already running. */
+  private scanSizes(): OpHost {
+    return {
+      refusal: (request, startedToday) => {
+        if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
+        if (restoreUnfinished(this.ctx.storage)) return 'restore_running';
+        if (this.store.connection() === null) return 'not_configured';
+        return startedToday > 0 ? 'daily_cap' : null;
+      },
+      start: (_request, now) => this.startScanJob(now).scan.id,
+      progress: (ref, now) => {
+        const scan = storedScan(this.store);
+        // A reconnect forgets the scan and a newer one replaces it: this run's scan is gone.
+        if (scan?.id !== ref) return { state: 'failed', code: 'run_lost' };
+        if (scan.state === 'running') return now - scan.update >= SCAN_STALE_MS ? { state: 'failed', code: 'scan_stalled' } : { state: 'running' };
+        const counters = { objects: scan.objects, bytes: scan.bytes, pages: scan.pages, namespaces: scan.namespaces.length };
+        return scan.state === 'succeeded' ? { state: 'succeeded', counters } : { state: 'failed', code: scan.reason.toLowerCase(), counters };
+      },
+    };
+  }
+
+  /** ops-v1 status(): StorageState's own facts, read from its SQLite without a provider call. */
+  opsStatus(): wire.OpsStatus {
+    const connected = this.store.connection() !== null;
+    const time = (key: string) => { const value = this.store.get(key); return typeof value === 'number' ? value : 0; };
+    return buildOpsStatus({
+      restoring: restoreUnfinished(this.ctx.storage), backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).facts, connected,
+      providerError: this.store.get('provider_error') as ProviderError | null, lastSuccess: time('last_success'),
+      lastWriteSuccess: time('last_write_success'), quota: this.quota.facts(),
+      uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
+    });
+  }
+
+  /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started scan arms the Alarm. */
+  async runOp(input: unknown): Promise<catalog.OpRun> {
+    parseRunOpInput(input);
+    const run = this.runs.run(input, Date.now());
+    if (run.state === 'running' || run.state === 'queued') await this.arm(Date.now());
+    return run;
+  }
+
+  /** ops.catalog.v1 getOpRun(runId): null when this app has no such run. */
+  getOpRun(runId: string): catalog.OpRun | null {
+    return this.runs.read(runId, Date.now());
+  }
+
+  // ---- HTTP ------------------------------------------------------------------------------------------------------
+
+  private async restoreBackup(backup: string): Promise<StartedRestore> {
+    const started = await startRestore(this.ctx.storage, this.env.STORAGE_BACKUPS, backup, Date.now());
+    if (started.ok) await this.ctx.storage.setAlarm(Date.now());
+    return started;
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -131,14 +282,22 @@ export class StorageState extends DurableObject<Env> {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/storage/v1/')) return await this.machine(request);
+      if (restoreUnfinished(this.ctx.storage) && !RESTORE_PATHS.has(url.pathname)) restoreRunning();
       if (url.pathname === '/api/dropbox/callback' && request.method === 'GET') {
         await this.dropbox.callback(url.searchParams);
         return new Response(null, { status: 303, headers: { location: '/' } });
       }
       const result = await ownerApi.handle(request, {
-        store: this.store, dropbox: this.dropbox, redirectUri: url.origin + '/api/dropbox/callback',
+        store: this.store, dropbox: this.dropbox, quota: this.quota, redirectUri: url.origin + '/api/dropbox/callback',
         flushUsage: () => { this.flushUsage(); }, buildSha: this.env.BUILD_SHA ?? 'dev',
-        stateSizeBytes: () => this.ctx.storage.sql.databaseSize, scheduleScan: (time) => this.ctx.storage.setAlarm(time),
+        stateSizeBytes: () => this.ctx.storage.sql.databaseSize,
+        beginScan: async () => {
+          const begun = this.startScanJob(Date.now());
+          if (begun.started) await this.arm(Date.now());
+          return begun.scan;
+        },
+        backup: { storage: this.ctx.storage, bucket: this.env.STORAGE_BACKUPS },
+        restoreBackup: (backup) => this.restoreBackup(backup),
       }, id);
       return result?.response ?? errorResponse(failure(Code.NOT_FOUND, 'NOT_FOUND'), id, request.method === 'HEAD');
     } catch (error) {
