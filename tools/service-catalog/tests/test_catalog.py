@@ -425,13 +425,13 @@ guard = false
         t2 = self.OPERATION.replace('tier = "T1"', 'tier = "T2"').replace('cost = { model_microusd = 0 }\n', '')
         self.assertEqual(catalog.load_catalog(self.operations_fixture(t2)).operations[0]["cost"],
                          {"source_requests": None, "storage_requests": None, "model_microusd": None})
-        full = t2.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 48\n'
+        full = t2.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 33\n'
                           'target = "folder"\nper_utc_day = 2\nvia = ["owner_home", "agent"]\n'
                           'cost = { storage_requests = 40, model_microusd = 0 }\n'
                           'expected_signals = [{ source = "demo", code = "sync_active" }, { source = "dashboard", code = "sync_late" }]')
         row = catalog.load_catalog(self.operations_fixture(full)).operations[0]
         self.assertEqual({key: row[key] for key in ("tier", "undo", "until_max_hours", "target", "per_utc_day", "via", "cost")},
-                         {"tier": "T2", "undo": "expires", "until_max_hours": 48, "target": "folder", "per_utc_day": 2,
+                         {"tier": "T2", "undo": "expires", "until_max_hours": 33, "target": "folder", "per_utc_day": 2,
                           "via": ["agent", "owner_home"], "cost": {"source_requests": None, "storage_requests": 40, "model_microusd": 0}})
         self.assertEqual(row["expected_signals"], [{"source": "demo", "code": "sync_active"}, {"source": "dashboard", "code": "sync_late"}])
 

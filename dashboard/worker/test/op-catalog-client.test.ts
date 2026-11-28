@@ -49,7 +49,7 @@ const call = (env: Bindings, fields: Record<string, unknown> = {}, status: { cap
 /** A synthetic declaration for the rules fitsDeclaration holds. */
 const declared = (fields: Partial<OperationDef> = {}): OperationDef => ({
   entry: 'mail-hero', id: 'synthetic_pause', title: '合成暂停', description: '合成的操作', method: 'run_op', tier: 'T2', undo: 'expires',
-  until_max_hours: 48, target: 'folder', per_utc_day: null, via: ['owner_mcp', 'owner_home'],
+  until_max_hours: 33, target: 'folder', per_utc_day: null, via: ['owner_mcp', 'owner_home'],
   cost: { source_requests: 0, storage_requests: null, model_microusd: 0 }, expected_signals: [], ...fields,
 });
 
@@ -104,8 +104,8 @@ describe('what the client sends', () => {
     const fits = (fields: Record<string, unknown>, operation = declared()) =>
       fitsDeclaration(operation, { ...(input({ op: 'synthetic_pause', target: 'notes', until: new Date(NOW + HOUR).toISOString(), via: 'owner_home' }) as object), ...fields } as never, NOW);
     expect(fits({})).toBe(true);
-    expect(fits({ until: new Date(NOW + 48 * HOUR).toISOString() })).toBe(true);
-    expect(fits({ until: new Date(NOW + 48 * HOUR + 1000).toISOString() })).toBe(false);
+    expect(fits({ until: new Date(NOW + 33 * HOUR).toISOString() })).toBe(true);
+    expect(fits({ until: new Date(NOW + 33 * HOUR + 1000).toISOString() })).toBe(false);
     expect(fits({ until: new Date(NOW).toISOString() })).toBe(false);
     expect(fits({ until: null })).toBe(false);
     expect(fits({ target: null })).toBe(false);
