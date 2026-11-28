@@ -132,19 +132,19 @@ store non-empty, and a restore's first step clears it). A started run is kept 30
 1,000 of each, as Mail Hero's (2.7). `watch/app.toml` declares `backup_now` as `OPERATION_TABLE` holds it (T1,
 idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts` compares the two. An accepted run
 queues the daily backup's job marked manual, which holds no write; the next alarm step starts it, before a scheduled
-job that is due. From then on it is the daily job: the scheduler and every write wait (`BACKUP_RUNNING`) while it
-copies, usually seconds. Its manifest says `"trigger": "manual"`, so it never takes one of the 30 scheduled places;
-only the newest manual backup is kept beside them. It leaves the daily slot and a failed job's retries (`next_run`,
-`failed_jobs`) where they were, and ends like a scheduled job: a success is the newest backup, a failure raises
-`backup_failed`, which stays up while later jobs run until one succeeds. Refusals, in this order: `invalid_argument`,
-`backup_unconfigured` (no `BACKUPS` binding, the only backup switch), `store_empty`, `daily_cap` (a run already
-started this UTC day, a failed one included), `busy` (a job runs, a manual one waits, or the scheduled one is due),
-`recent_backup` (a complete backup within 20 hours). A run is `queued` until the alarm starts its job, `running` until
-it ends, then `succeeded` (counters `rows`, `parts`, `bytes`, `evidence_objects`, `evidence_missing`) or `failed` (the
-job's code), recorded in the transaction that ends the job; a run whose job is gone reads `failed` (`run_lost`, or
-`backup_unconfigured` without the binding). While a restore is unfinished, `runOp` and `getOpRun` reject with
-`unavailable` and write nothing. Unit tests on node:sqlite, real-binding tests through the entrypoint and the Alarm,
-the row meter and the CPU test cover it.
+job that is due. From then on it is the daily job: the scheduler and every owner and WatchApi write wait
+(`BACKUP_RUNNING`) while it copies, usually seconds. Its manifest says `"trigger": "manual"`, so it never takes one of
+the 30 scheduled places; only the newest manual backup is kept beside them. It leaves the daily slot and a failed
+job's retries (`next_run`, `failed_jobs`) where they were, and ends like a scheduled job: a success is the newest
+backup, a failure raises `backup_failed`, which stays up while later jobs run until one succeeds. Refusals, in this
+order: `invalid_argument`, `backup_unconfigured` (no `BACKUPS` binding, the only backup switch), `store_empty`,
+`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a job runs, a manual one waits, or
+the scheduled one is due), `recent_backup` (a complete backup within 20 hours). A run is `queued` until the alarm
+starts its job, `running` until it ends, then `succeeded` (counters `rows`, `parts`, `bytes`, `evidence_objects`,
+`evidence_missing`) or `failed` (the job's code), recorded in the transaction that ends the job; a run whose job is
+gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). While a restore is unfinished, `runOp`
+and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding tests through the
+entrypoint and the Alarm, the row meter and the CPU test cover it.
 
 ## 3d. Mailsort
 

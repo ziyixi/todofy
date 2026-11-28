@@ -62,8 +62,8 @@ later, or at the next daily slot after three failed jobs in a row.
 Home's `backup_now` (ops.catalog.v1 on the `Ops` entrypoint, `worker/src/op-runs.ts`; declared in `app.toml`) runs the
 same job for one run, marked manual. The run queues it in the backup state, which holds no write; the next alarm
 step (a second later) starts it before a scheduled job that is due. From then on it is the daily job exactly: the
-scheduler and every write wait while it copies (`BACKUP_RUNNING`), usually a few seconds. Its manifest says
-`"trigger": "manual"`.
+scheduler and every owner and WatchApi write wait while it copies (`BACKUP_RUNNING`), usually a few seconds; Home's
+`setGuard` and the run ledger's own rows still go through. Its manifest says `"trigger": "manual"`.
 
 - It never takes one of the 30 scheduled places: retention keeps the newest complete manual backup beside them and
   deletes older manual ones. It becomes `latest.json` like any complete backup, and restores the same way.
