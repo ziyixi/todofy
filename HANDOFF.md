@@ -120,6 +120,26 @@ releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manife
 `docs(rules): …` (the ops-v1 contract's operation runs say what `app.toml` declares and what Home's client calls;
 `docs/architecture.md` adds the declared operations to the catalog's inventory), needs the owner's approval.
 
+`claude/ops-06-home-guardrails` (on `claude/ops-06a-op-catalog`) builds Home's server-side guardrails for the ops agent,
+one slice after another; this paragraph grows with each. The policy: Home reads the ops agent's compiled policy as the
+optional Worker secret `OPS_POLICY` ([design §13](dashboard/docs/design.md#13-ops-policy)). `worker/src/ops-policy.ts`
+accepts only the private generator's exact serialization with a matching SHA-256, closed shapes with generic bounds,
+and a policy that agrees with the registry: a declared operation has the app's tier, undo and timed bound, `shed` is
+the guard, an undeclared one is marked `planned`. Without a valid policy the agent mode is off, the owner's command
+switch read-only, the inbox deletes, records and approves nothing, and Home keeps its own critical
+`ops_policy_invalid` item open; a draft caps the agent at read-only and decides approvals only on Home's self-test
+items (`ops_selftest`, from a later slice). The inbox's retention, attempt window, shelving bound and per-rule
+harmless validity, and the brief's thresholds, speak lists and security class (by the item's rules, the name pattern
+only where none covers it) come from the policy; the public constants are gone. The inbox also projects the strip's
+observed reasons; `readHome`'s golden test is unchanged. The Home release compiles the policy with the private
+catalogue action from the same checked revision and checks it with Home's bundled parser before the deploy
+(`deploy/ops-policy.mjs`), and the private check's plan job runs that check as the pull request gate. It needs the
+private commit that marks the undeclared operations `planned` and adds `ops_policy_invalid` with its rule:
+`claude/ops-06p-private-pin` moves to it before this branch's CI can pass (a policy without the marks is refused).
+Tests: `//dashboard:check` (bundle 166.5 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
+`//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
+`@private//ops:check`.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

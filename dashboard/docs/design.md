@@ -24,6 +24,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
+| `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
 | `web/` | Chinese owner UI, generated client and same-origin transport |
 | `proto/dashboard/ui/v1`, `proto/dashboard/mcp/v1` | Owner API and private cached-read contract |
@@ -65,7 +66,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
-| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept 180 days |
+| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
 
 HomeState's Alarm backs every table up daily into `home-backups` and runs a restore, one bounded step per invocation
 through the same serialized chain; it arms itself, and a tick arms a lost one. The KV holds only the backup's and a
@@ -299,20 +300,23 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 | `ops_audit` | One row per write through a connection, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
 | `brief_reads` (`state`) | Only the brief's last read time |
 
-**Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences.
-A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
+**Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
+and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
+item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
+invalid (§13). A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
 last sighting, at most hourly (rows written are a daily quota). A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
-between; a harmless one when its signature changed or its 30 days ended; its attempts stay. An absent condition counts
+between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
 as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
 when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
-item while the expectation holds. At capacity the oldest recovered item closed more than the 7-day attempt window ago
-makes room, so a recurrence keeps its attempts; without one a condition waits. A failed projection writes nothing and
-the digest goes on.
+item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
+makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A failed
+projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
-`plan_changed`, `not_approvable`, `target_mismatch`, `condition_present`, `invalid_input`). The agent writes through
+`plan_changed`, `not_approvable`, `target_mismatch`, `condition_present`, `invalid_input`, and the policy's
+`rule_mismatch`, `policy_unavailable`, `policy_draft` of §13). The agent writes through
 `ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end) are actor `system`, never a
 connection, and leave no audit row (the item's times record them). `verified` needs the condition to have recovered,
 or the closed item would hide a persisting condition until its signature changed. A failed verification voids the
@@ -320,7 +324,7 @@ approval it used: one approval, one run. A runtime operation of a plan acts on t
 
 ```
 new ──start──▶ in_progress ─┬─fixed──────────────▶ fixed_pending_verify ─verified──▶ closed
-                            ├─harmless (reason)──▶ harmless (30 days)
+                            ├─harmless (reason)──▶ harmless (its rule's validity)
                             └─escalate (plan)────▶ needs_owner
 fixed_pending_verify ─verify_failed─▶ in_progress
 needs_owner ─approve (runtime operation)─▶ in_progress
@@ -344,11 +348,14 @@ ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health
-and headline facts, and `speak`. A light read speaks (`critical`) only for an item that opened or became critical in the
-window and is still open and critical, or for a missing agent, a stale Home tick or a brief unread for 26 hours; a full
-read reports when an unshelved item needs the owner or any listed reason holds, and stays silent when the agent only
-did its routine work. Items about Access, credentials, tokens, permissions or auth gaps appear only as a count with a
-pointer to Home, and the brief carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept
+and headline facts, and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read
+`critical`, a full one `report`): `new_critical` for an item that opened or became critical in the window and is still
+open and critical, `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons;
+it stays silent when the agent only did its routine work. The tick and unread thresholds are the policy's too. Without
+a valid policy a full read speaks for every reason and a light one only for `new_critical`, a stale tick is the
+digest's own `tick_stale` threshold and an unread brief is not judged. Items of the security class (by their rule's
+`security`, by the code's name where no rule covers it: Access, credentials, tokens, permissions, auth gaps) appear only
+as a count with a pointer to Home, and the brief carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept
 only as codes, ids and numbers, and the oldest activity, then the changes, then the least urgent items give way,
 counted.
 
@@ -382,3 +389,41 @@ and is read with the contract's consumer rules (a newer `state` is kept, free te
 outcome is ops-client's closed codes. Nothing calls the client yet, so a tick's outbound calls are unchanged; the
 workerd suite calls it over real service bindings through the harness's `catalogClient` worker and shows a tick
 never does.
+
+## 13. Ops policy
+
+The ops agent's policy lives in the private submodule; Home reads only its compiled form, the Worker secret
+`OPS_POLICY` (`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
+The release compiles it on the protected runner from the selected source's exact private gitlink (the private
+catalogue action, `ops-policy-file`), and Home's own parser and registry, bundled into the checked archive
+(`deploy/ops-policy.mjs`), check it before the deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
+of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
+the release instead of reaching Home.
+
+**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`, `version`), at
+most 60 KiB, exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
+of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
+time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
+design's own limits and floors are the generator's to enforce, not Home's.
+
+**Cross-check.** The policy must agree with the registry, its private registration included: an operation the apps
+declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound, and `shed` is the guard (`set_guard`); an
+operation no app declares yet must be marked `planned` (Home offers it only once one does); rules name registry
+entries as apps and sources, but for Home's own sources (`dashboard`, `cloudflare`, `*`), which only Home's rules use;
+every operation a rule, a plan, the owner's commands or the Home-only list names is a policy operation, of tier T1 for
+a T1 rule and T2 for a proposal or a runtime plan. Any disagreement makes the policy invalid.
+
+**Effective state.** HomeState reads the secret once per instance, before its first serialized call. Without a valid
+policy (missing or refused) the agent mode is `off` and the owner's command switch at most `read_only`; the inbox
+deletes nothing, records no attempt or expectation, and refuses a harmless verdict, a shelving and an approval
+(`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
+which reaches the owner as the brief's `new_critical` and recovers once a valid policy is read. A `draft` policy caps
+the agent at `read_only`; the owner's tightening commands work as their switch allows; an approval is decided only on
+Home's synthetic self-test items (`ops_selftest`, created by a later release), any other is `policy_draft`.
+
+**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
+per harmless rule, how long its verdict holds (a harmless verdict needs a harmless rule of the item's signal,
+`rule_mismatch` otherwise); the brief's stale-tick and unread thresholds, its speak lists, and the security class of an
+item, which comes from its rules (any rule marked `security` makes it one) and falls back to the code's name only
+where no rule covers it. The digest's `tick_stale` and the strip keep their public thresholds.
