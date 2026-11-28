@@ -60,7 +60,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 | 接口 | 作用 |
 | --- | --- |
 | `GET /native/status` | 当前phase、安全错误码、下次时间、是否需要人工重试 |
-| `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID去重 |
+| `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID在30天内去重，更早的请求记录自动清理 |
 | `GET /artifacts/list-v2` | 已完成副本清单 |
 | `GET /artifacts/list-v2-objects`、`GET/HEAD /artifacts/object` | 已鉴权下载，精确路径、no-store/nosniff |
 

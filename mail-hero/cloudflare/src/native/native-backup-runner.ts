@@ -27,6 +27,10 @@ const COPY_GROUP = 6;
 // with this much left, and each spends at most one D1 query.
 const STEP_SUBREQUESTS = COPY_GROUP * 4;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// A request ID is deduplicated for this long; older ones are pruned, so the cap below bounds one window, not the
+// object's lifetime.
+const REQUEST_WINDOW_MS = 30 * 86_400_000;
+const MAX_REQUESTS = 1000;
 type Row = Record<string, any>;
 type Phase = 'idle' | 'begin' | 'waiting' | 'export' | 'inventory' | 'copy' | 'journal' | 'validate' |
   'manifest' | 'commit' | 'marker' | 'prune' | 'cleanup' | 'complete' | 'failed';
@@ -100,11 +104,12 @@ export class NativeBackupRunner {
   }
   requestRun(id: string): Row {
     if (!UUID.test(id)) fail('native_backup_request_invalid');
+    this.storage.sql.exec('DELETE FROM native_backup_requests WHERE created<?', Date.now() - REQUEST_WINDOW_MS);
     if (this.storage.sql.exec('SELECT id FROM native_backup_requests WHERE id=?', id).toArray().length) {
       return { version: 2, request_id: id, accepted: true, duplicate: true, ...this.status() };
     }
     this.storage.transactionSync(() => {
-      if (this.storage.sql.exec<{ n: number }>('SELECT count(*) n FROM native_backup_requests').one().n >= 1000) fail('native_backup_request_limit');
+      if (this.storage.sql.exec<{ n: number }>('SELECT count(*) n FROM native_backup_requests').one().n >= MAX_REQUESTS) fail('native_backup_request_limit');
       this.storage.sql.exec('INSERT INTO native_backup_requests VALUES(?,?)', id, Date.now());
       if (!this.active(this.read())) { this.clearCopies(); this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0 }); }
     });
