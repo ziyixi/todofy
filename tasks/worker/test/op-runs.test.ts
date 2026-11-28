@@ -28,6 +28,7 @@ import {
   OPS_CAPABILITIES,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
+  type LedgerStorage,
   type OpHost,
   type Progress,
 } from '../src/op-runs.ts';
@@ -218,11 +219,16 @@ describe('the op ledger', () => {
   });
 });
 
-/** The jobs object's ledger with backup_now's real host over a Map, as jobs.ts builds it. */
-function backupNow(env: Pick<Env, 'BACKUPS'> = { BACKUPS: {} as R2Bucket }) {
-  const kv = new Kv();
-  const { storage } = sqlite();
-  return { kv, store: new OpRunStore(storage, { backup_now: backupNowHost(env, kv) }) };
+/**
+ * The jobs object's ledger with backup_now's real host over a Map, as jobs.ts builds it; with `object`, over that
+ * one's storage (the same object under a later release).
+ */
+function backupNow(
+  env: Pick<Env, 'BACKUPS'> = { BACKUPS: {} as R2Bucket },
+  object: { kv: Kv; storage: LedgerStorage } = { kv: new Kv(), storage: sqlite().storage },
+) {
+  const { kv, storage } = object;
+  return { kv, storage, store: new OpRunStore(storage, { backup_now: backupNowHost(env, kv) }) };
 }
 /** The weekly backup's state after a failed job: the last complete backup two days old, a retry due in six hours. */
 function weekly(change: Partial<BackupState> = {}): BackupState {
@@ -350,5 +356,25 @@ describe('backup_now', () => {
     // The object lost its storage while the run was queued: it never reads running forever.
     kv.values.clear();
     expect(store.read('op-2026-11-30-0304', NOW + 2 * DAY + HOUR)).toMatchObject({ state: 'failed', code: 'run_lost' });
+  });
+
+  it('ends a stored manual job backup_unconfigured once a release removed the bucket, and never reads it running', () => {
+    const bound = backupNow();
+    bound.kv.state = weekly();
+    const run = 'op-2026-11-28-0401';
+    expect(bound.store.run(input(run), NOW)).toMatchObject({ state: 'queued' });
+    // The next release, without the binding, reads it before its Alarm drops the job.
+    const unbound = backupNow({}, bound);
+    expect(unbound.store.read(run, NOW + 60_000)).toMatchObject({
+      state: 'failed',
+      code: 'backup_unconfigured',
+      finished_at: '2026-11-28T12:01:00.000Z',
+    });
+    // Recorded: a release with the binding again reads the same.
+    expect(bound.store.read(run, NOW + HOUR)).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+    // Another run's stored job is not this run's: without an end of its own the run is lost, as with the binding.
+    const kv = new Kv();
+    kv.state = startManualBackup(weekly(), 'op-2026-11-28-0402', NOW);
+    expect(backupNowHost({}, kv).progress('op-2026-11-28-0403')).toEqual({ state: 'failed', code: 'run_lost' });
   });
 });

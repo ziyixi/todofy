@@ -387,6 +387,30 @@ test('a weekly job is stored before its first step reads D1, so a backup_now mea
   expect(seen).toEqual(['backups/2026-11-22T100000Z/', 'busy']);
 });
 
+test('without the binding a stored manual job ends its run backup_unconfigured, and a weekly job waits for it', async () => {
+  const at = SUNDAY + 35 * DAY;
+  const run = 'op-2026-11-29-00000004';
+  const unbound = { DB: harness.db } as unknown as Env;
+  const store = new Store();
+  store.values.set('backup', startManualBackup(undefined, run, at));
+  // A release removed the binding while the job was stored: its next Alarm ends the run and drops the job.
+  expect(await runBackup(unbound, store, at + 1000)).toBe(Infinity);
+  expect(store.state).toMatchObject({ status: 'never', next_run: 0, failed_jobs: 0, job: null });
+  expect(manualProgress(store.state, run)).toEqual({
+    state: 'failed',
+    code: 'backup_unconfigured',
+    finishedAt: at + 1000,
+  });
+  // A weekly job stays stored without the binding and goes on once it is back.
+  expect(await runBackup(env(), store, at + 2000)).toBe(at + 2000 + CONTINUE_MS); // the plan
+  const prefix = 'backups/2026-11-29T100002Z/';
+  expect(store.state.job?.prefix).toBe(prefix);
+  expect(await runBackup(unbound, store, at + 3000)).toBe(Infinity);
+  expect(store.state.job).toMatchObject({ prefix, planned: true, errors: 0 });
+  await finish(store, at + 4000);
+  expect(store.state).toMatchObject({ status: 'ok', last_key: prefix, last_backup_at: at + 4000, job: null });
+});
+
 test("the jobs object runs the first backup from Home's status, Ops reports it, and it restores", async () => {
   const jobs = await harness.mf.getWorker('tasks-jobs');
   const before = (await (await jobs.fetch('https://jobs.internal/')).json()) as { backup: unknown };

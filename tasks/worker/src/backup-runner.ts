@@ -29,8 +29,9 @@
  * object's Alarm; a weekly job due meanwhile runs right after it. A manual backup that completes counts as the last
  * complete backup (backup_stale and backup_failed clear); one that fails sets the status failed (backup_failed) with
  * its code, as a weekly job does. Either way the weekly schedule and its retries (next_run, failed_jobs) stay as they
- * were. A job is stored before its first step reads D1, so a backup_now arriving while that step waits finds it
- * running.
+ * were. Without the binding a stored manual job ends its run `backup_unconfigured` and is dropped at the next Alarm,
+ * while a weekly job waits for the binding. A job is stored before its first step reads D1, so a backup_now arriving
+ * while that step waits finds it running.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -223,7 +224,18 @@ export function backupOps(facts: BackupFacts | null, now: number) {
 /** Runs the backup's step due at `now` and answers when the next one is due (Infinity without the binding). */
 export async function runBackup(env: Env, store: BackupStore, now: number): Promise<number> {
   const bucket = env.BACKUPS;
-  if (!bucket) return Infinity;
+  if (!bucket) {
+    // No backup without the binding: a stored manual job ends its run (a weekly one waits for the binding to return).
+    const stored = await store.get<BackupState>(STATE_KEY);
+    const job = stored?.job;
+    if (stored && job?.run_id !== undefined) {
+      log({ failed: 'backup_unconfigured', prefix: job.prefix });
+      stored.job = null;
+      stored.manual = { ...manualRun(job.run_id), outcome: 'failed', code: 'backup_unconfigured', finished_at: now };
+      await store.put(STATE_KEY, stored);
+    }
+    return Infinity;
+  }
   const state = (await store.get<BackupState>(STATE_KEY)) ?? newState(now);
   if (!state.job) {
     if (state.next_run > now) return state.next_run;
@@ -457,7 +469,11 @@ export function manualProgress(state: BackupState | undefined, runId: string): P
   };
 }
 
-/** backup_now's side of the run ledger (op-runs.ts) over the object's synchronous storage, inside its transaction. */
+/**
+ * backup_now's side of the run ledger (op-runs.ts) over the object's synchronous storage, inside its transaction.
+ * Without the binding a stored manual job runs no further step (runBackup drops it at the next Alarm), so its run
+ * reads failed with `backup_unconfigured` at once.
+ */
 export function backupNowHost(env: Pick<Env, 'BACKUPS'>, store: SyncBackupStore): OpHost {
   const state = () => store.get(STATE_KEY) as BackupState | undefined;
   return {
@@ -465,7 +481,11 @@ export function backupNowHost(env: Pick<Env, 'BACKUPS'>, store: SyncBackupStore)
     start: (request, now) => {
       store.put(STATE_KEY, startManualBackup(state(), request.runId, now));
     },
-    progress: (runId) => manualProgress(state(), runId),
+    progress: (runId) => {
+      const current = state();
+      if (!env.BACKUPS && current?.job?.run_id === runId) return { state: 'failed', code: 'backup_unconfigured' };
+      return manualProgress(current, runId);
+    },
   };
 }
 

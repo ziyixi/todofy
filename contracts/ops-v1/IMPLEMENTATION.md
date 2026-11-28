@@ -180,7 +180,8 @@ and raises `backup_failed`; neither moves the weekly schedule or its retries. Re
 job is stored before its first D1 read, so one that just started counts), `recent_backup` (a complete backup within
 `RECENT_BACKUP_MS`, 20 hours, of `backup-runner.ts`). A run is `queued` until its job planned and `running` until it
 ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it
-ended, or at the latest when the next run starts.
+ended, or at the latest when the next run starts. Without the `BACKUPS` binding a stored manual job's run reads
+`failed` (`backup_unconfigured`) and the next Alarm drops the job.
 
 ## 3h. Personal MCP
 

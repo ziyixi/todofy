@@ -61,8 +61,10 @@ object's Alarm, marked manual:
   UTC day (a failed one included), `busy` while a weekly or manual job runs, and `recent_backup` when a complete
   backup finished less than 20 hours ago (`RECENT_BACKUP_MS`).
 - A run reads `queued` until its job planned, `running` until it ends, then `succeeded` with the counters `tables`,
-  `rows` and `bytes`, or `failed`. The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state,
-  not D1: no backup holds it, a restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
+  `rows` and `bytes`, or `failed`. A release that removes the bucket's binding while a manual job is stored ends its
+  run `failed` (`backup_unconfigured`), and the next Alarm drops the job; a weekly job waits for the binding instead.
+  The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state, not D1: no backup holds it, a
+  restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
 
 ## Recent mistake: Time Travel (within 7 days)
 
