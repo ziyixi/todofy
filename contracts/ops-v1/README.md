@@ -56,7 +56,7 @@ next to its unchanged default handlers:
 | mailsort | `mailsort` | `mailsort/worker/src/index.ts` | in the Worker; state in the `MailsortState` object (its own SQLite only) |
 | the links app | `links` | `links/worker/src/index.ts` | in the Worker: one D1 read and its backup's `state.json` (its own bucket) |
 | Fleet | `fleet` | `fleet/worker/src/index.ts` (`Ops`) | read-only receipt projection in `FleetState` SQLite |
-| Newsletter | `fleet` | `fleet/worker/src/index.ts` (`NewsletterOps`) | independently observed VPS process/release metadata; no VPS command surface |
+| Newsletter | `fleet` | `fleet/worker/src/index.ts` (`NewsletterOps`) | independently observed VPS process/release metadata; no command surface here: its operations go only through the deployment daemon's signed `platform.ops.v1` method |
 | Codex gateway | `fleet` | `fleet/worker/src/index.ts` (`CodexGatewayOps`) | independent VPS observation |
 | Recall | `recall` | `recall/worker/src/index.ts` | RecallState SQLite |
 | Tasks | `tasks` | `tasks/worker/src/index.ts` | bounded D1 reads and TaskJobs backup facts |
@@ -299,8 +299,9 @@ A T1 operation keeps this contract's conditions: it ends by itself or is harmles
 parsing, webhook intake, delivery or its retries, or real processing (as a shed never does), though while it runs it
 may make parsing, delivery or owner writes wait within the bound its declaration states, intake going on, as
 `backup_now`'s write lease of at most 30 minutes does; it has no business side effect (as the canary has none); and it
-changes no mode a deployment variable sets; Newsletter still has no VPS command surface. An operation that would break
-one of them is T2, and so is one whose effect is to pause intake, delivery or processing, even one that expires. Home
+changes no mode a deployment variable sets; Newsletter's operations go only through the deployment daemon's signed
+`platform.ops.v1` method, never through Fleet's `NewsletterOps`. An operation that would break one of them is T2, and
+so is one whose effect is to pause intake, delivery or processing, even one that expires. Home
 runs a T1 operation for the ops agent only under the policy's rule for the item, and a T2 one only once the owner
 approved it (through `/ops-owner` with the option's fingerprint and a one-time token, or on Home), never on the
 agent's word ([dashboard design §14](../../dashboard/docs/design.md#14-guardrails)); the app still performs every run
