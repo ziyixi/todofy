@@ -15,11 +15,12 @@ const failures = { put: 0, putAfter: 0, get: 0, getAfter: 0 };
 /** R2 calls made, each a subrequest of its invocation. */
 let calls = 0;
 
-function flaky(bucket: R2Bucket, onGet?: () => void): R2Bucket {
+function flaky(bucket: R2Bucket, onGet?: () => void, onPut?: () => void): R2Bucket {
   const counted = <T extends unknown[], R>(call: (...args: T) => R) => (...args: T): R => { calls++; return call(...args); };
   const wrap = (method: 'put' | 'get') => (...args: unknown[]) => {
     calls++;
     if (method === 'get') onGet?.();
+    else onPut?.();
     const after = method === 'put' ? 'putAfter' : 'getAfter';
     if (failures[method] > 0 && failures[after]-- <= 0) {
       failures[method]--;
@@ -136,6 +137,19 @@ export class TestStore extends SubscriptionStore {
   async backupStep(now: number) {
     await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket));
     return { state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null, due: backupStatus(this.ctx.storage, this.env.BACKUPS).due };
+  }
+
+  /**
+   * One step of the backup with Ops' runOp(`input`) arriving as the step's first R2 put starts: the ledger's write is
+   * synchronous, so it lands between the step's awaits, as a real request does.
+   */
+  async backupStepRacing(now: number, input: unknown) {
+    const racing: Promise<unknown>[] = [];
+    await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket, undefined, () => {
+      if (racing.length === 0) racing.push(this.runOp(input));
+    }));
+    const [run = null] = await Promise.all(racing);
+    return { run, state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null, due: backupStatus(this.ctx.storage, this.env.BACKUPS).due };
   }
 
   /** With `racing`, another request writes to the store while the manifest is read. */
