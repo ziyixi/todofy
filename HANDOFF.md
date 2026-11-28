@@ -57,6 +57,10 @@ configuration check on the Cloudflare page reports no `config_drift`.
 state machine, the audit, the Alarm's 180-day retention and a pure brief builder, with no new API yet; the backup
 schema becomes version 2, a restore skips 10,000 item numbers, and the bundle budget rises to 165 KiB. Tests:
 `//dashboard:check` passes, with a golden test that pins `readHome` and its attention occurrences byte for byte.
+After review, the inbox shares the strip's recovery rule, `verified` waits for recovery, a failed verification voids
+its approval, runtime plans act on their item's app and agent text refuses invisible characters. Open: the owner
+confirms the 165 KiB budget; after the release, the Worker log shows no `{"event":"items","outcome":"exception"}`
+after the first tick.
 
 ## Latest verified release
 

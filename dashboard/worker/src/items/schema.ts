@@ -20,7 +20,7 @@ export type Via = (typeof VIAS)[number];
 export const PLAN_TYPES = ['runtime_op', 'code_change', 'owner_only'] as const;
 export type PlanType = (typeof PLAN_TYPES)[number];
 
-/** Rows `ops_items` keeps; at capacity the oldest recovered closed item makes room (store.ts). */
+/** Rows `ops_items` keeps; at capacity a recovered item closed before the attempt window makes room (store.ts). */
 export const ITEMS_MAX = 1024;
 /** Closed items and audit rows are kept this long (pruned by the Alarm), and no stored future time is further away. */
 export const RETENTION_MS = 180 * DAY_MS;
@@ -63,6 +63,7 @@ export const ITEM_SCHEMA = [
     active INTEGER NOT NULL CHECK (active IN (0,1)),
     first_seen INTEGER NOT NULL,
     opened_at INTEGER NOT NULL,
+    critical_at INTEGER,
     last_seen INTEGER NOT NULL,
     state_at INTEGER NOT NULL,
     attempts TEXT NOT NULL,
@@ -172,6 +173,8 @@ export interface Item {
   readonly first_seen: number;
   /** The item's creation, or its last reopen. */
   readonly opened_at: number;
+  /** When its severity became critical (at its creation or later); null while it is not critical. */
+  readonly critical_at: number | null;
   readonly last_seen: number;
   /** When the item entered its state. */
   readonly state_at: number;
@@ -248,8 +251,12 @@ function codeMap<T>(value: unknown, max: number, valid: (entry: unknown) => entr
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const isScalar = (value: unknown): value is Scalar => isNumber(value) || typeof value === 'boolean' || isCode(value) || isId(value);
-/** Control characters, lone surrogates, line separators and bidirectional overrides. */
-const UNSAFE = /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+/**
+ * Characters a reader may not see, or that change how the text around them reads: control and format characters
+ * (zero-width ones, bidirectional controls and Unicode tags among them), private-use and unassigned code points, lone
+ * surrogates, and the line and paragraph separators.
+ */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u{2028}\u{2029}]/u;
 
 /** Plain text of 1 to `max` characters (code points), none of them UNSAFE but, with `multiline`, a newline. */
 export function isText(value: unknown, max: number, multiline = false): value is string {

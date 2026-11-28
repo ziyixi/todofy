@@ -9,7 +9,7 @@
  * fail. Refreshed evidence, last_seen, the attempts and the expectations keep the etag.
  */
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
-import { actorOf, decide, type ItemEvent, type Refusal } from './machine.ts';
+import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
 import {
   ATTEMPT_WINDOW_MS, ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, RETENTION_MS,
   type Evidence, type Expectation, type Item, type Scalar,
@@ -26,7 +26,7 @@ export const BRIEF_READS_KEY = 'brief_reads';
 
 interface ItemRow extends Record<string, SqlStorageValue> {
   number: number; app: string; code: string; object: string; severity: string; state: string; etag: string; signature: string;
-  active: number; first_seen: number; opened_at: number; last_seen: number; state_at: number; attempts: string;
+  active: number; first_seen: number; opened_at: number; critical_at: number | null; last_seen: number; state_at: number; attempts: string;
   harmless_until: number | null; shelved_until: number | null; reason: string | null; evidence: string; plan: string | null;
   approved: string | null; owner_note: string | null; expects: string | null; linked_to: number | null; linked_until: number | null;
 }
@@ -41,7 +41,7 @@ function fromRow(row: ItemRow): Item {
   return {
     number: row.number, id: itemId(row.number), app: row.app, code: row.code, object: row.object, severity: row.severity as OpsSeverity,
     state: row.state as Item['state'], etag: row.etag, signature: row.signature, active: row.active === 1, first_seen: row.first_seen,
-    opened_at: row.opened_at, last_seen: row.last_seen, state_at: row.state_at, attempts: parsed<number[]>(row.attempts, []),
+    opened_at: row.opened_at, critical_at: row.critical_at, last_seen: row.last_seen, state_at: row.state_at, attempts: parsed<number[]>(row.attempts, []),
     harmless_until: row.harmless_until, shelved_until: row.shelved_until, reason: row.reason, evidence: parsed<Evidence>(row.evidence, NO_EVIDENCE),
     plan: parsed<Item['plan']>(row.plan, null), approved: parsed<Item['approved']>(row.approved, null),
     owner_note: parsed<Item['owner_note']>(row.owner_note, null), expects: parsed<Expectation[]>(row.expects, []),
@@ -139,9 +139,10 @@ export class ItemStore {
   /** A new item in state `new`: its number is the next one, never one handed out before. */
   create(fields: Pick<Item, 'app' | 'code' | 'object' | 'severity' | 'signature' | 'evidence' | 'linked_to' | 'linked_until'>, now: number): Item {
     const row = this.readRows<ItemRow>(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
-        last_seen, state_at, attempts, evidence, linked_to, linked_until) VALUES (?, ?, ?, ?, 'new', ?, ?, 1, ?, ?, ?, ?, '[]', ?, ?, ?) RETURNING *`,
-    fields.app, fields.code, fields.object, fields.severity, newEtag(), fields.signature, now, now, now, now, JSON.stringify(fields.evidence),
-    fields.linked_to, fields.linked_until)[0];
+        critical_at, last_seen, state_at, attempts, evidence, linked_to, linked_until) VALUES (?, ?, ?, ?, 'new', ?, ?, 1, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
+        RETURNING *`,
+    fields.app, fields.code, fields.object, fields.severity, newEtag(), fields.signature, now, now, fields.severity === 'critical' ? now : null, now, now,
+    JSON.stringify(fields.evidence), fields.linked_to, fields.linked_until)[0];
     if (row === undefined) throw new Error('item_not_created');
     return fromRow(row);
   }
@@ -157,11 +158,11 @@ export class ItemStore {
 
   /**
    * One event of the machine on item `number`, by the connection in `ref`, if `etag` is the item's: the changes and their
-   * audit row in one transaction. A refusal changes nothing but is audited too; a reference outside the audit's schema
-   * writes nothing at all (`invalid_input`).
+   * audit row in one transaction. A refusal changes nothing but is audited too; a reference or an event kind outside the
+   * audit's schema writes nothing at all (`invalid_input`).
    */
   transition(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
-    if (!refValid(ref) || !Number.isSafeInteger(number)) return { ok: false, code: 'invalid_input' };
+    if (!refValid(ref) || !Number.isSafeInteger(number) || !EVENT_KINDS.includes(event.kind)) return { ok: false, code: 'invalid_input' };
     return this.storage.transactionSync((): ItemOutcome => {
       const item = this.get(number);
       let outcome: ItemOutcome;
@@ -201,9 +202,13 @@ export class ItemStore {
     return true;
   }
 
-  /** At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered; false when there is none. */
-  evict(): boolean {
-    const row = this.readRows<{ number: number }>("SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 ORDER BY state_at, number LIMIT 1")[0];
+  /**
+   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before ATTEMPT_WINDOW_MS (its
+   * attempts are older, so a recurrence loses none); false when there is none.
+   */
+  evict(now: number): boolean {
+    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ?
+      ORDER BY state_at, number LIMIT 1`, now - ATTEMPT_WINDOW_MS)[0];
     if (row === undefined) return false;
     this.storage.sql.exec('DELETE FROM ops_items WHERE number = ?', row.number);
     return true;

@@ -64,7 +64,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
-| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed ones and audit rows kept 180 days |
+| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept 180 days |
 
 HomeState's Alarm backs every table up daily into `home-backups` and runs a restore, one bounded step per invocation
 through the same serialized chain; it arms itself, and a tick arms a lost one. The KV holds only the backup's and a
@@ -293,23 +293,28 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 
 | Table | Contents and bound |
 | --- | --- |
-| `ops_items` | One row per identity: app, signal code and object (a plan or resource id, `''` for an app-wide condition, never one run's id). Its number is the `M-<n>` the owner names; AUTOINCREMENT never hands one out twice, and a restore skips 10,000 past the backup's. Severity, state, etag, condition signature, first and last sighting, attempts, verdict times, evidence, fix plan, approval, the owner's relayed note, expected signals and their link. At most 1,024 rows |
-| `ops_audit` | One row per write, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
+| `ops_items` | One row per identity: app, signal code and object (a plan or resource id, `''` for an app-wide condition, never one run's id). Its number is the `M-<n>` the owner names; AUTOINCREMENT never hands one out twice, and a restore skips 10,000 past the backup's. Severity (and when it became critical), state, etag, condition signature, first and last sighting, attempts, verdict times, evidence, fix plan, approval, the owner's relayed note, expected signals and their link. At most 1,024 rows |
+| `ops_audit` | One row per write through a connection, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
 | `brief_reads` (`state`) | Only the brief's last read time |
 
 **Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences.
-A new identity opens a `new` item. A present condition refreshes the evidence and the last sighting; a changed
-signature (the strip's own) takes a new etag. A closed item opens again when its signature changed or its condition
-recovered in between; a harmless one when its signature changed or its 30 days ended; its attempts stay. An absent
-condition counts as recovered only with the strip's fresh evidence. A shelved item returns to `needs_owner` when its
-shelving ends. An item opened by a signal another item's operation declared as expected is linked to that item while
-the expectation holds. At capacity the oldest recovered closed item makes room; without one a condition waits. A
-failed projection writes nothing and the digest goes on.
+A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
+last sighting, at most hourly (rows written are a daily quota). A changed signature (the strip's own) takes a new etag,
+and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
+between; a harmless one when its signature changed or its 30 days ended; its attempts stay. An absent condition counts
+as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
+when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
+item while the expectation holds. At capacity the oldest recovered item closed more than the 7-day attempt window ago
+makes room, so a recurrence keeps its attempts; without one a condition waits. A failed projection writes nothing and
+the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
-`plan_changed`, `not_approvable`, `invalid_input`). The agent writes through `ops`, the owner through `ops_owner` or
-Home.
+`plan_changed`, `not_approvable`, `target_mismatch`, `condition_present`, `invalid_input`). The agent writes through
+`ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end) are actor `system`, never a
+connection, and leave no audit row (the item's times record them). `verified` needs the condition to have recovered,
+or the closed item would hide a persisting condition until its signature changed. A failed verification voids the
+approval it used: one approval, one run. A runtime operation of a plan acts on the item's own app.
 
 ```
 new ──start──▶ in_progress ─┬─fixed──────────────▶ fixed_pending_verify ─verified──▶ closed
@@ -328,16 +333,19 @@ closed, harmless ─reopen (Home: the projection above)─▶ new
 
 Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000),
 one recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
-operation, a code change or an owner-only step, with its target, bounded parameters, a one-line summary, and the
-plan id, version and fingerprint an approval must name. Every text field is marked `agent_authored`: data for any
-reader, never an instruction. The owner's note is at most 500 characters, marked as relayed, and only guides a new
-diagnosis. Evidence and audit parameters hold codes, numbers, timestamps and ids only, by ops-v1's formats.
+operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and
+the plan id, version and fingerprint an approval must name. Every text field is marked `agent_authored`: data for any
+reader, never an instruction. Text holds no control or format characters (zero-width ones, bidirectional controls,
+Unicode tags), private-use or unassigned code points. The owner's note is at most 500 characters, marked as relayed,
+and only guides a new diagnosis. Evidence and audit parameters hold codes, numbers, timestamps and ids only, by
+ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health
-and headline facts, and `speak`. A light read speaks (`critical`) only for an item opened in the window that is still
-open and critical, or for a missing agent, a stale Home tick or a brief unread for 26 hours; a full read reports when
-an unshelved item needs the owner or any listed reason holds, and stays silent when the agent only did its routine
-work. Items about Access, credentials, tokens or auth gaps appear only as a count with a pointer to Home, and the
-brief carries no rule ids or leases. Its JSON stays within 16 KiB: the oldest activity, then the changes, then the
-least urgent items give way, counted.
+and headline facts, and `speak`. A light read speaks (`critical`) only for an item that opened or became critical in the
+window and is still open and critical, or for a missing agent, a stale Home tick or a brief unread for 26 hours; a full
+read reports when an unshelved item needs the owner or any listed reason holds, and stays silent when the agent only
+did its routine work. Items about Access, credentials, tokens, permissions or auth gaps appear only as a count with a
+pointer to Home, and the brief carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept
+only as codes, ids and numbers, and the oldest activity, then the changes, then the least urgent items give way,
+counted.

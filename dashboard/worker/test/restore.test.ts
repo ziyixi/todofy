@@ -132,6 +132,25 @@ describe('a restore', () => {
     expect(next).toEqual({ number: ITEM_NUMBER_GAP + 1 });
   });
 
+  it('restores a version-1 backup, made before the inbox, with the inbox empty and its numbers past the gap', async () => {
+    const { source, bucket } = await backedUp(5);
+    const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
+    const inbox = ['ops_items', 'ops_audit'];
+    await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 1, tables: manifest.tables.filter((table) => !inbox.includes(table.name)) }));
+    const target = homeStore();
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    const state = restoreState(target.storage);
+    expect(state).toMatchObject({ phase: 'done', schema_version: 1, error_code: '' });
+    expect(state?.verification?.map((table) => table.name).filter((name) => inbox.includes(name))).toEqual([]);
+    const restored = dump(target.database);
+    const expected = dump(source.database);
+    expect(restored.ops_items).toEqual([]);
+    expect(restored.ops_audit).toEqual([]);
+    expect(restored.canary_runs).toEqual(expected.canary_runs);
+    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({ seq: ITEM_NUMBER_GAP });
+  });
+
   it('repeats a failed step without duplicates, fails after three, refuses another backup, and resumes', async () => {
     const { source, bucket } = await backedUp(50);
     const expected = dump(source.database);

@@ -2,13 +2,13 @@
  * The incident inbox's state machine, the diagram of docs/design.md §11 edge for edge: an item changes state only by
  * an event of EDGES, from that edge's state, by that edge's actor. Anything else is refused with a code and changes
  * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
- * owner through Duet's `/ops-owner` or Home's pages; Home itself opens a closed or harmless item again when its
- * condition changes and returns a shelved item when the shelving ends (project.ts). Pure: `decide` answers the changes
- * and the store writes them (store.ts).
+ * owner through Duet's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a closed or
+ * harmless item again when its condition changes and returns a shelved item when the shelving ends (project.ts). Pure:
+ * `decide` answers the changes and the store writes them (store.ts).
  */
 import { checkNote, checkPlan, HARMLESS_MS, isCode, RETENTION_MS, type Approval, type FixPlan, type Item, type ItemState, type OwnerNote, type Via } from './schema.ts';
 
-export type Actor = 'agent' | 'owner' | 'home';
+export type Actor = 'agent' | 'owner' | 'system';
 
 /** An event's payload as a caller sends it; `decide` checks it. */
 export type ItemEvent =
@@ -43,6 +43,7 @@ export const EDGES: readonly Edge[] = [
   // With a reason, HARMLESS_MS and the signature it was judged on (a change opens the item again).
   { event: 'harmless', from: 'in_progress', to: 'harmless', actor: 'agent' },
   { event: 'escalate', from: 'in_progress', to: 'needs_owner', actor: 'agent' },
+  // Only once Home saw the condition recover; a failed verification voids the approval used (one approval, one run).
   { event: 'verified', from: 'fixed_pending_verify', to: 'closed', actor: 'agent' },
   { event: 'verify_failed', from: 'fixed_pending_verify', to: 'in_progress', actor: 'agent' },
   // The approved option decides: a runtime operation runs and the agent verifies it, a code change waits for the fix run.
@@ -56,10 +57,12 @@ export const EDGES: readonly Edge[] = [
   { event: 'reject', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
   { event: 'shelve', from: 'needs_owner', to: 'shelved', actor: 'owner' },
   { event: 'close', from: 'needs_owner', to: 'closed', actor: 'owner' },
-  { event: 'unshelve', from: 'shelved', to: 'needs_owner', actor: 'home' },
-  { event: 'reopen', from: 'closed', to: 'new', actor: 'home' },
-  { event: 'reopen', from: 'harmless', to: 'new', actor: 'home' },
+  { event: 'unshelve', from: 'shelved', to: 'needs_owner', actor: 'system' },
+  { event: 'reopen', from: 'closed', to: 'new', actor: 'system' },
+  { event: 'reopen', from: 'harmless', to: 'new', actor: 'system' },
 ];
+/** The events EDGES knows; any other kind is `invalid_input`. */
+export const EVENT_KINDS: readonly EventKind[] = Array.from(new Set(EDGES.map((edge) => edge.event)));
 
 /** Why an event changed nothing (`item_not_found`, `item_changed` and `invalid_input` for a reference come from the store). */
 export type Refusal =
@@ -69,7 +72,9 @@ export type Refusal =
   | 'plan_incomplete'
   | 'plan_not_found'
   | 'plan_changed'
-  | 'not_approvable';
+  | 'not_approvable'
+  | 'target_mismatch'
+  | 'condition_present';
 
 /** The fields an event sets; every other field keeps its value. */
 export interface ItemChanges {
@@ -95,6 +100,7 @@ const refuse = (code: Refusal): Decision => ({ ok: false, code });
 
 /** The changes `event` by `actor` makes to `item` at `now`, or why it makes none. */
 export function decide(item: Item, event: ItemEvent, actor: Actor, now: number): Decision {
+  if (!EVENT_KINDS.includes(event.kind)) return refuse('invalid_input');
   const edges = EDGES.filter((edge) => edge.event === event.kind);
   if (!edges.some((edge) => edge.actor === actor)) return refuse('actor_not_allowed');
   const edge = edges.find((entry) => entry.from === item.state);
@@ -103,11 +109,14 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number):
   switch (event.kind) {
     case 'start':
     case 'fixed':
-    case 'verified':
-    case 'verify_failed':
     case 'fix_merged':
     case 'owner_done':
       return { ok: true, changes: base };
+    case 'verified':
+      // A closed item whose condition persists would stay closed until its signature changed (project.ts).
+      return item.active ? refuse('condition_present') : { ok: true, changes: base };
+    case 'verify_failed':
+      return { ok: true, changes: { ...base, approved: null } };
     case 'harmless':
       if (!isCode(event.reason)) return refuse('invalid_input');
       return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + HARMLESS_MS } };
@@ -117,7 +126,11 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number):
     case 'escalate':
     case 'fix_failed': {
       const plan = checkPlan(event.plan);
-      return plan === null ? refuse('plan_incomplete') : { ok: true, changes: { ...base, plan, approved: null } };
+      if (plan === null) return refuse('plan_incomplete');
+      // A runtime operation acts on the item's own app, never on one the agent names.
+      const options = [plan.recommendation, ...plan.alternatives];
+      if (options.some((option) => option.type === 'runtime_op' && option.target !== item.app)) return refuse('target_mismatch');
+      return { ok: true, changes: { ...base, plan, approved: null } };
     }
     case 'approve': {
       const option = item.plan === null ? undefined : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);

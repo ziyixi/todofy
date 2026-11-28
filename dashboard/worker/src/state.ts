@@ -974,26 +974,21 @@ export class HomeState extends DurableObject<Env> {
     const firstSeen = this.syncSince(list.map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
-    this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    this.projectInbox(now, lastTickAt, list, rawItems);
+    const { resolved } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
+    this.projectInbox(now, rawItems, resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
   }
 
   /**
-   * The inbox's items from the digest's conditions (items/project.ts), an absent one recovered by the strip's own rule
-   * (attentionResolved). It writes nothing the strip or readHome read; a failure writes nothing and the digest goes on.
+   * The inbox's items from the digest's conditions (items/project.ts), an absent one recovered by the strip's own
+   * `resolved` (projectAttention's, with the same present conditions). It writes nothing the strip or readHome read; a
+   * failure writes nothing and the digest goes on.
    */
-  private projectInbox(now: number, tickAt: number | null, list: readonly Candidate[], items: readonly OpsReportItem[]): void {
-    const active = new Set(list.map(itemKey));
-    let evaluation: EvalInput | undefined;
-    const resolved = (app: string, code: string): boolean => {
-      evaluation ??= this.evalInput(now);
-      return this.attentionResolved({ source: app, code, target: targetOf(app, code, this.registry) }, now, tickAt, active, evaluation);
-    };
+  private projectInbox(now: number, items: readonly OpsReportItem[], resolved: (condition: AttentionCondition) => boolean): void {
     try {
-      const result = projectItems(this.inbox, items, now, resolved);
+      const result = projectItems(this.inbox, items, now, (app, code) => resolved({ source: app, code, target: targetOf(app, code, this.registry) }));
       if (result.created + result.reopened + result.unavailable > 0) console.log(JSON.stringify({ event: 'items', ...result }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
@@ -1088,8 +1083,11 @@ export class HomeState extends DurableObject<Env> {
     return finalizeItems(list, since, now, ATTENTION_ROW_LIMIT);
   }
 
-  /** Build all raw explanations first; filtering sooner would recreate a dismissed item as "observed". */
-  private projectAttention(now: number, options: AttentionOptions = {}): { attention: Attention; badges: Badges } {
+  /**
+   * Build all raw explanations first; filtering sooner would recreate a dismissed item as "observed". Answers the
+   * strip's `resolved` too, the recovery rule the inbox shares (projectInbox).
+   */
+  private projectAttention(now: number, options: AttentionOptions = {}): { attention: Attention; badges: Badges; resolved: (condition: AttentionCondition) => boolean } {
     const { lastTickAt, neverRan = false } = options;
     const tickAt = lastTickAt === undefined ? (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at : lastTickAt;
     const list = options.candidates ?? this.digestCandidates(now, tickAt);
@@ -1102,7 +1100,8 @@ export class HomeState extends DurableObject<Env> {
       }),
       statuses: evaluation.statuses, ...(neverRan ? {} : { evaluation }) }, this.registry);
     const active = new Set([...list.map(itemKey), ...raw.attention.items.map(itemKey)]);
-    return this.attentionState.project(raw.attention, now, (condition) => this.attentionResolved(condition, now, tickAt, active, evaluation));
+    const resolved = (condition: AttentionCondition): boolean => this.attentionResolved(condition, now, tickAt, active, evaluation);
+    return { ...this.attentionState.project(raw.attention, now, resolved), resolved };
   }
 
   /** The digest items the owner has not dismissed: what the Ops view's digest lists. */

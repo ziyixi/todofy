@@ -127,7 +127,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
     ['item_since', ['rowid', 'key', 'since']],
     ['ops_audit', ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify']],
     ['ops_items', ['rowid', 'number', 'app', 'code', 'object', 'severity', 'state', 'etag', 'signature', 'active', 'first_seen', 'opened_at',
-      'last_seen', 'state_at', 'attempts', 'harmless_until', 'shelved_until', 'reason', 'evidence', 'plan', 'approved', 'owner_note', 'expects',
+      'critical_at', 'last_seen', 'state_at', 'attempts', 'harmless_until', 'shelved_until', 'reason', 'evidence', 'plan', 'approved', 'owner_note', 'expects',
       'linked_to', 'linked_until']],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
     ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],

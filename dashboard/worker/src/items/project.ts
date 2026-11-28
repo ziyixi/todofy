@@ -4,22 +4,28 @@
  * HomeState runs it where it rebuilds the digest (runDigest: ticks, refreshes and the owner writes that rebuild it), never
  * while a view is built, and it changes nothing the strip, its occurrences or readHome answer.
  *
- * - A new identity is a `new` item. At ITEMS_MAX rows the oldest recovered closed item makes room; without one the
- *   condition waits for a later run (counted `unavailable`).
- * - A present condition refreshes the item's evidence and last_seen and marks it active; a changed signature (the
- *   strip's own: attention-state.ts) is written with a new etag. A closed item opens again when its signature changed or
- *   its condition had recovered since; a harmless one when its signature changed or its verdict expired. The attempts
- *   stay with the item.
- * - An absent condition is marked recovered only when `resolved` says so (fresh evidence, the strip's rule): an
- *   unavailable source is not recovery.
+ * - A new identity is a `new` item. At ITEMS_MAX rows the oldest recovered item closed before the attempt window makes
+ *   room; without one the condition waits for a later run (counted `unavailable`).
+ * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
+ *   attention-state.ts) is written with a new etag, and a rise to critical sets critical_at (the brief's new critical
+ *   item). Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item
+ *   opens again when its signature changed or its condition had recovered since; a harmless one when its signature
+ *   changed or its verdict expired. The attempts stay with the item.
+ * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state.ts
+ *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
+import type { OpsSeverity } from '../api-types.ts';
 import { signature } from '../attention-state.ts';
+import { HOUR_MS } from '../time.ts';
 import { decide, type ItemEvent } from './machine.ts';
 import { checkEvidence, ITEMS_MAX, NO_EVIDENCE, type Evidence, type Item } from './schema.ts';
-import { newEtag, type ItemStore } from './store.ts';
+import { newEtag, type ItemStore, type ItemUpdate } from './store.ts';
+
+/** A present condition with nothing new writes its sighting at most this often: rows written are a daily quota. */
+export const SEEN_STEP_MS = HOUR_MS;
 
 export interface Projection {
   readonly created: number;
@@ -37,9 +43,15 @@ export function evidenceOf(condition: OpsReportItem): Evidence {
   return checkEvidence({ codes: [], metrics: condition.metrics, times: { since: condition.since }, ids: {} }) ?? NO_EVIDENCE;
 }
 
-/** Home's own event on an item (actor `home`), written with a new etag; the item unchanged when the machine refuses it. */
+/** When an item of `severity` became critical: kept while it stays critical, `now` on a rise, null below critical. */
+function criticalAt(item: Item, severity: OpsSeverity, now: number): number | null {
+  if (severity !== 'critical') return null;
+  return item.severity === 'critical' ? item.critical_at : now;
+}
+
+/** Home's own event on an item (actor `system`), written with a new etag; the item unchanged when the machine refuses it. */
 function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Item {
-  const decision = decide(item, event, 'home', now);
+  const decision = decide(item, event, 'system', now);
   return decision.ok ? store.update(item, { ...decision.changes, etag: newEtag() }) : item;
 }
 
@@ -66,7 +78,7 @@ export function projectItems(store: ItemStore, conditions: readonly OpsReportIte
       if (item === null) {
         size ??= store.count();
         if (size >= ITEMS_MAX) {
-          if (!store.evict()) {
+          if (!store.evict(now)) {
             unavailable++;
             continue;
           }
@@ -84,12 +96,17 @@ export function projectItems(store: ItemStore, conditions: readonly OpsReportIte
         item = apply(store, item, { kind: 'reopen' }, now);
         reopened++;
       }
-      store.update(item, {
-        evidence, last_seen: now, active: true,
+      const update: ItemUpdate = {
+        ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
+        ...(item.active ? {} : { active: true }),
         ...(reopen ? link(item.number, app, code) : {}),
         // A reopen took a new etag already.
-        ...(changed ? { signature: wanted, severity: condition.severity, ...(reopen ? {} : { etag: newEtag() }) } : {}),
-      });
+        ...(changed ? {
+          signature: wanted, severity: condition.severity, critical_at: criticalAt(item, condition.severity, now),
+          ...(reopen ? {} : { etag: newEtag() }),
+        } : {}),
+      };
+      if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS) store.update(item, { ...update, last_seen: now });
     }
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     for (const item of store.active()) {

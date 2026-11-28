@@ -3,19 +3,20 @@
  * a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its time
  * (store.ts briefRead). Its `speak` says whether Duet says anything at all:
  *
- * - light: `critical` only for an item opened in the window that is still open and critical (not one an operation's
- *   expected signal opened), or a critical health reason; else `none`.
+ * - light: `critical` only for an item that opened or became critical in the window and is still open and critical (not
+ *   one an operation's expected signal opened), or a critical health reason; else `none`.
  * - full: `report` for any unshelved item that needs the owner, or any other reason; `none` when the agent only did its
  *   own routine work.
  *
  * The brief enters claude.ai's conversation history, so it carries no security detail: no rule ids, leases, margins of
  * the guardrails or exact grant times, and an item about Access, credentials, tokens or an auth gap appears only as a
- * count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the oldest activity, then the last changes, then
+ * count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed
+ * formats (codes, ids, finite numbers; anything else is left out), and the oldest activity, then the last changes, then
  * the least urgent items needing the owner give way, counted, until it fits.
  */
 import { iso, isoOrNull, MINUTE_MS, HOUR_MS, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
-import { itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import { isCode, isId, isSource, itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
@@ -144,8 +145,12 @@ export interface ChangeEntry {
   readonly undo: string;
 }
 
-/** Codes of the security class: Access, credentials, tokens and auth gaps. */
-const SECURITY = /(^|_)(access|auth|oauth|jwt|credential|credentials|token|tokens|secret|secrets|passkey|webauthn|cert|certificate)(_|$)/;
+/** Codes of the security class, by their words: Access, credentials, tokens, permissions and auth gaps. */
+const SECURITY = new RegExp(`(^|_)(${[
+  'access', 'auth', 'oauth', 'jwt', 'sso', 'credential', 'credentials', 'token', 'tokens', 'secret', 'secrets', 'passkey', 'webauthn',
+  'cert', 'certificate', 'unauthorized', 'unauthenticated', 'forbidden', 'permission', 'permissions', '401', '403', 'api_key', 'apikey',
+  'reauth', 'login', 'password', 'passwords', 'mfa', '2fa', 'totp',
+].join('|')})(_|$)`);
 
 export function isSecurityCode(code: string): boolean {
   return SECURITY.test(code);
@@ -170,7 +175,8 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   const { now, items, health, headline } = input;
   const found = new Set<SpeakReason>();
   if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
-  if (items.some((item) => item.severity === 'critical' && OPEN.includes(item.state) && item.opened_at >= since
+  // New in the window: opened (or reopened) there, or risen to critical there.
+  if (items.some((item) => item.severity === 'critical' && OPEN.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
     && !(item.linked_until !== null && item.linked_until > now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
@@ -206,7 +212,32 @@ function fit(brief: Brief): Brief {
   return out;
 }
 
-export function buildBrief(input: BriefInput): Brief {
+const isCount = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
+const isTime = (value: number | null): boolean => value === null || Number.isSafeInteger(value);
+
+/** The caller's facts in their closed formats only: an entry outside them is left out (a fact: null), so the brief stays bounded. */
+function bounded(input: BriefInput): BriefInput {
+  const { health, headline } = input;
+  const usage = headline.usage;
+  return {
+    ...input,
+    activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
+    changes: input.changes.filter((change) => isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until)),
+    health: {
+      ...health,
+      last_round: health.last_round !== null && isCode(health.last_round.result) ? health.last_round : null,
+      renewal_due: health.renewal_due.filter(isCode),
+    },
+    headline: {
+      usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
+      backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
+      private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
+    },
+  };
+}
+
+export function buildBrief(facts: BriefInput): Brief {
+  const input = bounded(facts);
   const { now, health, headline } = input;
   const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
   const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);

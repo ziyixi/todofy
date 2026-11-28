@@ -1,6 +1,7 @@
 /**
  * The inbox's state machine (src/items/machine.ts) against the diagram of docs/design.md §11: every edge, every state an event is
  * refused in, every actor it is refused for, and the payload checks, the complete fix plan before needs_owner among them.
+ * Text escapes below are synthetic invisible characters: tags, zero-width and format marks, private-use and unassigned.
  */
 import { describe, expect, it } from 'vitest';
 import { actorOf, decide, EDGES, type Actor, type EventKind, type ItemEvent } from '../src/items/machine.ts';
@@ -26,8 +27,9 @@ const EVENTS: Readonly<Record<EventKind, ItemEvent>> = {
   reopen: { kind: 'reopen' },
 };
 
-/** An item in `state` as the machine finds it there: with a plan, its shelving ended. */
-const at = (state: ItemState, overrides: Partial<Item> = {}): Item => item({ state, plan: plan(), shelved_until: NOW - 1, ...overrides });
+/** An item in `state` as the machine finds it there: with a plan, its shelving ended, its condition recovered. */
+const at = (state: ItemState, overrides: Partial<Item> = {}): Item => item({ state, plan: plan(), shelved_until: NOW - 1, active: false, ...overrides });
+const APPROVAL = { plan_id: 'p-1', version: 1, fingerprint: '0000000000000001', type: 'runtime_op' as const, at: NOW - DAY };
 
 describe('the diagram', () => {
   it('has exactly the edges of the diagram', () => {
@@ -46,9 +48,9 @@ describe('the diagram', () => {
       'needs_owner -reject/owner-> in_progress',
       'needs_owner -shelve/owner-> shelved',
       'needs_owner -close/owner-> closed',
-      'shelved -unshelve/home-> needs_owner',
-      'closed -reopen/home-> new',
-      'harmless -reopen/home-> new',
+      'shelved -unshelve/system-> needs_owner',
+      'closed -reopen/system-> new',
+      'harmless -reopen/system-> new',
     ]);
   });
 
@@ -63,10 +65,10 @@ describe('the diagram', () => {
   });
 
   it('refuses every event in every other state, and for every other actor', () => {
-    const actors: Actor[] = ['agent', 'owner', 'home'];
+    const actors: Actor[] = ['agent', 'owner', 'system'];
     for (const [kind, event] of Object.entries(EVENTS) as [EventKind, ItemEvent][]) {
       const edges = EDGES.filter((edge) => edge.event === kind);
-      const actor = edges[0]?.actor ?? 'home';
+      const actor = edges[0]?.actor ?? 'system';
       for (const state of ITEM_STATES) {
         if (edges.some((edge) => edge.from === state)) continue;
         expect(decide(at(state), event, actor, NOW), `${kind} in ${state}`).toEqual({ ok: false, code: 'invalid_transition' });
@@ -77,8 +79,14 @@ describe('the diagram', () => {
     }
   });
 
-  it('maps a connection to its actor: the agent on /ops, the owner on /ops-owner and Home', () => {
+  it('maps a connection to its actor: the agent on /ops, the owner on /ops-owner and Home; never Home itself', () => {
     expect([actorOf('ops'), actorOf('ops_owner'), actorOf('home')]).toEqual(['agent', 'owner', 'owner']);
+  });
+
+  it('refuses an event kind it does not know as invalid input', () => {
+    for (const kind of ['explode', 'toString', '']) {
+      expect(decide(at('new'), { kind } as unknown as ItemEvent, 'agent', NOW), kind).toEqual({ ok: false, code: 'invalid_input' });
+    }
   });
 });
 
@@ -105,6 +113,9 @@ describe('needs_owner takes a complete fix plan', () => {
       { ...plan(), conclusion: text('   ') },
       { ...plan(), root_cause: text('r'.repeat(2001)) },
       { ...plan(), consequence: text('bidi \u202e override') },
+      ...['tag \u{E0041}\u{E0042} hidden', 'zero\u{200B}width', 'mark\u{200F}', 'bom\u{FEFF}', 'soft\u{AD}hyphen', 'arabic\u{61C}mark', 'private\u{E000}use', 'unassigned\u{378}']
+        .map((value) => ({ ...plan(), conclusion: text(value) })),
+      { ...plan(), recommendation: option('runtime_op', 1, { summary: text('Run it.\u{E0049}\u{E0047}\u{E004E}') }) },
       { ...plan(), alternatives: [option('code_change', 2), option('owner_only', 3), option('runtime_op', 4)] },
       { ...plan(), alternatives: [option('code_change', 1)] },
       { ...plan(), alternatives: [option('code_change', 2, { fingerprint: '0000000000000001' })] },
@@ -121,6 +132,20 @@ describe('needs_owner takes a complete fix plan', () => {
     }
     // 160 characters of CJK are within the bound: characters, not bytes.
     expect(decide(item({ state: 'in_progress' }), { kind: 'escalate', plan: plan({ conclusion: text('备'.repeat(160)) }) }, 'agent', NOW).ok).toBe(true);
+  });
+});
+
+describe('a runtime operation acts on its own item', () => {
+  it("refuses a plan whose runtime operation targets another app; another kind may name any app", () => {
+    for (const changed of [plan({ recommendation: option('runtime_op', 1, { target: 'watch' }) }),
+      plan({ alternatives: [option('code_change', 2), option('runtime_op', 3, { target: 'dashboard' })] })]) {
+      for (const [kind, from] of [['escalate', 'in_progress'], ['fix_failed', 'approved_pending_fix']] as const) {
+        expect(decide(at(from), { kind, plan: changed }, 'agent', NOW), `${kind} ${JSON.stringify(changed.recommendation)}`).toEqual({ ok: false, code: 'target_mismatch' });
+      }
+    }
+    const elsewhere = plan({ alternatives: [option('code_change', 2, { target: 'watch' }), option('owner_only', 3, { target: 'cloudflare' })] });
+    expect(decide(at('in_progress'), { kind: 'escalate', plan: elsewhere }, 'agent', NOW).ok).toBe(true);
+    expect(decide(at('in_progress', { app: 'watch' }), { kind: 'escalate', plan: plan({ recommendation: option('runtime_op', 1, { target: 'watch' }) }) }, 'agent', NOW).ok).toBe(true);
   });
 });
 
@@ -143,7 +168,7 @@ describe("the owner's decisions", () => {
     expect(decide(at('needs_owner'), { kind: 'reject', note: '再查查，我觉得是上游限流' }, 'owner', NOW)).toEqual({ ok: true,
       changes: { state: 'in_progress', state_at: NOW, approved: null, owner_note: { text: '再查查，我觉得是上游限流', at: NOW, relayed: true } } });
     expect(decide(at('needs_owner'), { kind: 'reject', note: '查'.repeat(NOTE_MAX) }, 'owner', NOW).ok).toBe(true);
-    for (const note of ['查'.repeat(NOTE_MAX + 1), '', 'tab\there']) {
+    for (const note of ['查'.repeat(NOTE_MAX + 1), '', 'tab\there', 'zero\u{200B}width', 'tag\u{E0041}']) {
       expect(decide(at('needs_owner'), { kind: 'reject', note }, 'owner', NOW)).toEqual({ ok: false, code: 'invalid_input' });
     }
   });
@@ -159,6 +184,18 @@ describe("the owner's decisions", () => {
 });
 
 describe("the agent's verdicts and Home's own events", () => {
+  it('verifies only once Home saw the condition recover', () => {
+    expect(decide(at('fixed_pending_verify', { active: true }), EVENTS.verified, 'agent', NOW)).toEqual({ ok: false, code: 'condition_present' });
+    expect(decide(at('fixed_pending_verify'), EVENTS.verified, 'agent', NOW)).toEqual({ ok: true, changes: { state: 'closed', state_at: NOW } });
+  });
+
+  it('voids the approval a failed verification used: one approval, one run', () => {
+    expect(decide(at('fixed_pending_verify', { approved: APPROVAL }), EVENTS.verify_failed, 'agent', NOW)).toEqual({ ok: true,
+      changes: { state: 'in_progress', state_at: NOW, approved: null } });
+    // The approval stays on the item that was fixed and verified, as a record.
+    expect(decide(at('in_progress', { approved: APPROVAL }), EVENTS.fixed, 'agent', NOW)).toEqual({ ok: true, changes: { state: 'fixed_pending_verify', state_at: NOW } });
+  });
+
   it('confirms harmless with a reason for HARMLESS_MS', () => {
     expect(decide(at('in_progress'), EVENTS.harmless, 'agent', NOW)).toEqual({ ok: true,
       changes: { state: 'harmless', state_at: NOW, reason: 'expected_backfill', harmless_until: NOW + HARMLESS_MS } });
@@ -166,15 +203,15 @@ describe("the agent's verdicts and Home's own events", () => {
   });
 
   it('returns a shelved item only once its shelving ended', () => {
-    expect(decide(at('shelved', { shelved_until: NOW + 1 }), EVENTS.unshelve, 'home', NOW)).toEqual({ ok: false, code: 'invalid_transition' });
-    expect(decide(at('shelved', { shelved_until: NOW }), EVENTS.unshelve, 'home', NOW)).toEqual({ ok: true,
+    expect(decide(at('shelved', { shelved_until: NOW + 1 }), EVENTS.unshelve, 'system', NOW)).toEqual({ ok: false, code: 'invalid_transition' });
+    expect(decide(at('shelved', { shelved_until: NOW }), EVENTS.unshelve, 'system', NOW)).toEqual({ ok: true,
       changes: { state: 'needs_owner', state_at: NOW, shelved_until: null } });
   });
 
   it('reopens a closed or harmless item as new: a new episode, without the old verdict or approval', () => {
     for (const state of ['closed', 'harmless'] as const) {
-      const old = at(state, { reason: 'not_worth_fixing', harmless_until: NOW + DAY, approved: { plan_id: 'p-1', version: 1, fingerprint: '0000000000000001', type: 'runtime_op', at: NOW - DAY } });
-      expect(decide(old, EVENTS.reopen, 'home', NOW)).toEqual({ ok: true, changes: { state: 'new', state_at: NOW, opened_at: NOW, approved: null,
+      const old = at(state, { reason: 'not_worth_fixing', harmless_until: NOW + DAY, approved: APPROVAL });
+      expect(decide(old, EVENTS.reopen, 'system', NOW)).toEqual({ ok: true, changes: { state: 'new', state_at: NOW, opened_at: NOW, approved: null,
         harmless_until: null, shelved_until: null, reason: null } });
     }
   });

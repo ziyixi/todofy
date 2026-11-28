@@ -37,7 +37,7 @@ export function item(overrides: Partial<Item> = {}): Item {
   const number = overrides.number ?? 1;
   return {
     number, id: itemId(number), app: 'mail-hero', code: 'backup_stale', object: '', severity: 'critical', state: 'new', etag: 'i1-a',
-    signature: '["critical",null,[],null]', active: true, first_seen: NOW - DAY, opened_at: NOW - DAY, last_seen: NOW, state_at: NOW - DAY,
+    signature: '["critical",null,[],null]', active: true, first_seen: NOW - DAY, opened_at: NOW - DAY, critical_at: null, last_seen: NOW, state_at: NOW - DAY,
     attempts: [], harmless_until: null, shelved_until: null, reason: null, evidence: NO_EVIDENCE, plan: null, approved: null, owner_note: null,
     expects: [], linked_to: null, linked_until: null,
     ...overrides,
