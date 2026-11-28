@@ -316,6 +316,18 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_op_catalog",
+    srcs = ["test_op_catalog.py"],
+    imports = ["."],
+    modules = ["test_op_catalog"],
+    deps = [
+        ":support",
+        "//proto:python_runtime",
+        "//proto/ops/catalog/v1:python",
+    ],
+)
+
+unittest_test(
     name = "test_storage_objects",
     srcs = ["test_storage_objects.py"],
     data = ["//contracts/storage-objects-v1:fixtures"],
@@ -336,6 +348,7 @@ test_suite(
         ":test_gen_py",
         ":test_generators",
         ":test_mail_received",
+        ":test_op_catalog",
         ":test_ops",
         ":test_platform_runtime",
         ":test_profile_breaking",

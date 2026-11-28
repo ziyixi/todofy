@@ -18,6 +18,11 @@ alias(
     actual = "//proto/ts:ops_catalog_v1_ts",
 )
 
+alias(
+    name = "python",
+    actual = "//proto/python/src/ziyixi_proto:ops_catalog_v1_py",
+)
+
 exports_files(["op_catalog.proto"])
 
 source_audit_files()

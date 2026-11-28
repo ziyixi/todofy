@@ -47,8 +47,8 @@ SCALARS = {
 TIMESTAMP = ".google.protobuf.Timestamp"
 FIELD_MASK = ".google.protobuf.FieldMask"
 # The proto packages generated for Python: True when the package ships in the wheel (todofy-core imports
-# todofy.report.v1, ops.v1, mailhero.webhook.v1, todofy.ui.v1 and todofy.mail.v1, and pywrangler vendors the wheel;
-# Newsletter answers newsletter.ui.v1),
+# todofy.report.v1, ops.v1, ops.catalog.v1, mailhero.webhook.v1, todofy.ui.v1 and todofy.mail.v1, and pywrangler
+# vendors the wheel; Newsletter answers newsletter.ui.v1),
 # False when only proto/'s own Python tests use it (python/build_backend.py leaves it out of the wheel: TEST_ONLY_PACKAGES).
 # Every other package is TypeScript only. .github/scripts/test_proto.py keeps this, the wheel and the apps' imports in
 # step.
@@ -56,6 +56,7 @@ PYTHON_PACKAGES = {
     "modelrouter.inference.v1": True,
     "todofy.report.v1": True,
     "ops.v1": True,
+    "ops.catalog.v1": True,
     "mailhero.webhook.v1": True,
     "todofy.ui.v1": True,
     "todofy.mail.v1": True,
