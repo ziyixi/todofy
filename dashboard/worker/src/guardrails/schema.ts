@@ -146,6 +146,8 @@ export type GuardRefusal =
   | 'attempts_exhausted'
   | 'cap_exhausted'
   | 'opposite_op'
+  // A verification before Home read the item's condition again after its run (verify.ts).
+  | 'verify_pending'
   // The owner's approval.
   | 'token_invalid'
   | 'token_expired'

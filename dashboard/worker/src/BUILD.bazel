@@ -476,6 +476,7 @@ ts_source_library(
         ":guardrails/schema",
         ":guardrails/switches",
         ":guardrails/tokens",
+        ":guardrails/verify",
         ":guardrails/windows",
         ":items/audit",
         ":items/brief",

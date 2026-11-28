@@ -21,7 +21,9 @@
  *
  * A request only Home or the owner may make, a cap used up and an `/ops` check-in outside its windows lower the
  * switch concerned when the policy says so, and open Home's own items (switches.ts, conditions). Nothing here calls an
- * app: an accepted run waits `queued` in the ledger for the dispatcher of a later release.
+ * app: an accepted run waits `queued` in the ledger for the operation queue (../op-queue.ts), which runs it from
+ * HomeState's Alarm; the agent's view of an item lists its runs with their verification (verify.ts), and a verification
+ * waits until Home read the item's condition again after its run (`verify_pending`).
  */
 import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
 import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
@@ -38,15 +40,16 @@ import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
 import { agentMissing } from './conditions.ts';
 import { fingerprintHolds, hoursOf, optionOf, sealPlan } from './fingerprint.ts';
 import { Requests } from './idempotency.ts';
-import { inEffect, Ledger, type LedgerRow } from './ledger.ts';
+import { effectEnd, inEffect, Ledger, type LedgerRow } from './ledger.ts';
 import { asOf, Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
 import {
   appOfSource, attemptsAllowed, citesRule, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, opAppOf, OWNER_QUESTION, ruleOf, runtimeOps, sourceOf,
   targetOf, touchesGuarded, type Offered,
 } from './rules.ts';
-import { HOME_PATH, type GuardRefusal } from './schema.ts';
+import { HOME_PATH, type GuardRefusal, type RunState } from './schema.ts';
 import { SWITCH_ORDER, Switches, type DocStore, type SwitchName } from './switches.ts';
 import { DecisionTokens, isSecret, newId, newSecret, sha256 } from './tokens.ts';
+import { CLEARED, observedAfter, runVerdict, type RunVerdict, type VerifySpec } from './verify.ts';
 import { capDayStart, slotAt } from './windows.ts';
 
 export type GuardCode = GuardRefusal | Refusal | 'item_not_found' | 'item_changed';
@@ -146,13 +149,33 @@ export type OwnerItemView =
       readonly token: { readonly token: string; readonly expires_at: number } | null;
     };
 
+/** One of an item's runs as the agent reads it: how the queue (../op-queue.ts) left it, and its verification (verify.ts). */
+export interface AgentRunView {
+  readonly run_id: string;
+  /** The app it ran in, as an item source (Home's own: `dashboard`). */
+  readonly app: string;
+  readonly op: string;
+  readonly state: RunState;
+  readonly code: string | null;
+  readonly at: number;
+  readonly finished_at: number | null;
+  readonly effect_until: number | null;
+  readonly counters: Readonly<Record<string, number>>;
+  readonly verify: RunVerdict;
+}
+
 /** The agent's view of an item (`/ops`'s ops_item_get): its evidence, the rule that applies and the owner's note. */
 export interface AgentItemView {
   readonly item: Item;
   readonly rule: PolicyRule | null;
   /** The automatic attempts left under the rule within the attempt window. */
   readonly attempts_left: number;
+  /** Its newest runs (ITEM_RUNS_MAX), newest first. */
+  readonly runs: readonly AgentRunView[];
 }
+
+/** The runs of an item the agent's view lists. */
+export const ITEM_RUNS_MAX = 4;
 
 /** Whether the latest verification of what a cleanup would delete is green; none exists yet. */
 export type Verification = (app: string, op: string, target: string | null) => 'green' | 'red' | 'missing';
@@ -200,6 +223,7 @@ async function digestOf(value: unknown): Promise<string> {
 export class Guardrails {
   private readonly storage: ItemStorage;
   private readonly readRows: ReadRows;
+  private readonly docs: DocStore;
   private readonly inbox: ItemStore;
   private readonly state: () => PolicyState;
   private readonly registry: RegistryDef;
@@ -213,6 +237,7 @@ export class Guardrails {
   constructor(deps: GuardDeps) {
     this.storage = deps.storage;
     this.readRows = deps.readRows;
+    this.docs = deps.docs;
     this.inbox = deps.inbox;
     this.state = deps.policy;
     this.registry = deps.registry;
@@ -283,12 +308,23 @@ export class Guardrails {
     });
   }
 
-  /** Records expected signals of `op` (and the rule's) on `item` until `until`. */
-  private expect(item: Item, op: Offered, rule: PolicyRule | null, until: number, now: number): void {
+  /** Records expected signals of `op` (and the rule's) on `item` until `until`, as run `runId`'s (their time follows its end). */
+  private expect(item: Item, op: Offered, rule: PolicyRule | null, until: number, now: number, runId: string): void {
     const own = rule?.disposition.kind === 't1_op' ? rule.disposition.expected_signals : [];
     const signals = [...op.def.expected_signals, ...own].map((signal) => ({ app: signal.source, code: signal.code }));
     const unique = [...new Map(signals.map((signal) => [`${signal.app}:${signal.code}`, signal])).values()];
-    if (unique.length > 0) this.inbox.expect(item.number, unique, until, now);
+    if (unique.length > 0) this.inbox.expect(item.number, unique, until, now, runId);
+  }
+
+  /** How a `verify` of `run`'s rule judges it (a rule without one, an owner's approval's: `cleared`). */
+  private verifyOf(policy: OpsPolicy, run: LedgerRow): VerifySpec {
+    const what = policy.rules.find((rule) => rule.id === run.rule_id)?.disposition;
+    return what?.kind === 't1_op' ? what.verify : CLEARED;
+  }
+
+  /** `run`'s verdict on `item` (verify.ts): its rule's verify, on the condition as Home read it after the run ended. */
+  private verdict(policy: OpsPolicy, run: LedgerRow, item: Item): RunVerdict {
+    return runVerdict(run, item, this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, run.finished_at ?? run.at));
   }
 
   /** The lease or lock that wrote the item's current plan (the audit's last plan write), or null. */
@@ -426,7 +462,7 @@ export class Guardrails {
       this.ledger.record({
         run_id: runId, at: now, via, lease_id: input.lease_id, request_id: null, item: item.number, rule_id: rule.id, kind, app, op: input.op_id,
         tier: op.policy.tier, undo: op.def.undo, target, until, params: until === null ? {} : { until }, undo_of: null,
-        state: kind === 'run' ? 'queued' : 'proposed',
+        state: kind === 'run' ? 'queued' : 'proposed', baseline: item.evidence.metrics,
       });
       this.audit(ref, item.number, input.op_id, { run_id: runId, ...(until === null ? {} : { until }) }, 'ok', now);
       this.inbox.recordAttempt(item.number, now);
@@ -440,7 +476,7 @@ export class Guardrails {
       const moved = this.inbox.step(current.number, current.etag, event, ref, now, { runtime_ops: allowed });
       // The checks above are the machine's own: a refusal here is a bug, and undoes the run's records too.
       if (!moved.ok) throw new Error('guard_inconsistent');
-      if (kind === 'run') this.expect(moved.item, op, rule, until ?? now + EXPECT_UNTIMED_MS, now);
+      if (kind === 'run') this.expect(moved.item, op, rule, until ?? now + EXPECT_UNTIMED_MS, now, runId);
       return { ok: true, item: itemRef(moved.item), run_id: runId, kind };
     });
   }
@@ -490,6 +526,10 @@ export class Guardrails {
       }
       // Only an approved runtime operation, which Home ran, is fixed this way; the agent's own runs are ops_run's.
       if (event.kind === 'fixed' && item.approved?.type !== 'runtime_op') return this.refuse(ref, number, event.kind, now, 'no_run');
+      // A verification waits for the item's last run to end and for Home to read its condition again (verify.ts).
+      const last = item.state === 'fixed_pending_verify' && (event.kind === 'verified' || event.kind === 'verify_failed')
+        ? this.ledger.runsOf(item.number, 1)[0] : undefined;
+      if (last !== undefined && this.verdict(policy, last, item) === 'pending') return this.refuse(ref, number, event.kind, now, 'verify_pending');
       let machine: ItemEvent;
       switch (event.kind) {
         case 'escalate':
@@ -613,7 +653,11 @@ export class Guardrails {
     if (item === null) return refused('item_not_found');
     const rule = ruleOf(policy, item, this.inbox.openCodes(item));
     const used = rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
-    return { ok: true, item, rule, attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0) };
+    const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
+      run_id: run.run_id, app: sourceOf(run.app), op: run.op, state: run.state, code: run.code, at: run.at, finished_at: run.finished_at,
+      effect_until: run.effect_until, counters: run.counters, verify: this.verdict(policy, run, item),
+    }));
+    return { ok: true, item, rule, attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0), runs };
   }
 
   /**
@@ -784,10 +828,10 @@ export class Guardrails {
     this.ledger.record({
       run_id: runId, at: now, via, lease_id: null, request_id: ref.request_id ?? null, item: number, rule_id: rule?.id ?? null, kind: 'run', app: run.offered.policy.app,
       op: run.offered.policy.op, tier: run.offered.policy.tier, undo: run.offered.def.undo, target: run.target, until: run.until,
-      params: run.until === null ? {} : { until: run.until }, undo_of: null, state: 'queued',
+      params: run.until === null ? {} : { until: run.until }, undo_of: null, state: 'queued', baseline: item.evidence.metrics,
     });
     this.audit(approval, number, run.offered.policy.op, { run_id: runId }, 'ok', now);
-    this.expect(outcome.item, run.offered, null, run.until ?? now + EXPECT_UNTIMED_MS, now);
+    this.expect(outcome.item, run.offered, null, run.until ?? now + EXPECT_UNTIMED_MS, now, runId);
     return { ok: true, item: itemRef(outcome.item), run_id: runId };
   }
 
@@ -892,6 +936,9 @@ export class Guardrails {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, null, 'undo', now, 'home_only', true);
     }
+    // Only the guard's shed has an undo the queue can run (its override removed); ops.catalog.v1 has none yet.
+    const def = this.registry.operations.find((operation) => operation.entry === change.app && operation.id === change.op);
+    if (def?.method !== 'set_guard') return this.refuse(ref, null, 'undo', now, 'not_yet_available');
     const runId = newId('op');
     this.ledger.record({
       run_id: runId, at: now, via: 'ops_owner', lease_id: null, request_id: requestId, item: change.item, rule_id: null, kind: 'undo', app: change.app,
@@ -924,7 +971,7 @@ export class Guardrails {
   briefFacts(now: number): { changes: ActiveChange[]; health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'> } {
     const rows: LedgerRow[] = this.ledger.inEffect(now, ITEMS_MAX);
     const changes: ActiveChange[] = rows.map((row) => ({
-      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? row.until : null, undo: row.via === 'home' ? 'home' : row.undo,
+      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? effectEnd(row) : null, undo: row.via === 'home' ? 'home' : row.undo,
     }));
     for (const [name, stored] of Object.entries(this.switches.stored())) {
       if (stored.via !== 'home') changes.push({ id: `switch-${name}`, app: HOME_SOURCE, op: `${name}_${stored.value}`, until: null, undo: 'home' });

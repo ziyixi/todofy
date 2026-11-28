@@ -55,6 +55,18 @@ function fresh(h: Harness, number: number): Item {
   return item;
 }
 
+/**
+ * As the operation queue (src/op-queue.ts) and the next tick would leave it: every run under way ended `succeeded` at
+ * `at`, and Home read Mail Hero's condition again a minute later.
+ */
+function settle(h: Harness, at: number): void {
+  for (const { run_id } of h.readRows<{ run_id: string }>("SELECT run_id FROM ops_runs WHERE state IN ('queued','sent','running')")) {
+    h.guard.ledger.dispatch(run_id, { state: 'succeeded', next_at: null, calls: 1, sends: 1, code: null, started_at: at, finished_at: at, effect_until: null, counters: {} });
+  }
+  h.docs.putDoc('meta', { last_tick_at: at + MINUTE, last_tick_scheduled: at + MINUTE, last_refresh_at: null }, at + MINUTE);
+  h.docs.putDoc('status:mail-hero', { checked_at: at + MINUTE, ok: true, error: null, consecutive_failures: 0, status: null, status_at: at + MINUTE }, at + MINUTE);
+}
+
 /** Escalates `item` with `plan` in round `lease` (starting it first when new). */
 async function escalate(h: Harness, lease: LeaseRef, item: Item, plan: unknown, rule?: string, now = ROUND + MINUTE): Promise<Item> {
   let current = item;
@@ -329,11 +341,74 @@ describe('the rule that applies to the item', () => {
       tier: 'T1', undo: 'idempotent', target: null, until: null, state: 'queued' }]);
     const after = fresh(h, item.number);
     expect(after.attempts).toEqual([ROUND + MINUTE]);
-    // Mail Hero's declaration expects backup_active while the run lasts.
-    expect(after.expects).toEqual([{ app: 'mail-hero', code: 'backup_active', until: ROUND + MINUTE + DAY }]);
+    // Mail Hero's declaration expects backup_active while the run lasts: the run's (the queue moves its time to the run's end).
+    const runId = h.readRows<{ run_id: string }>('SELECT run_id FROM ops_runs')[0]?.run_id;
+    expect(after.expects).toEqual([{ app: 'mail-hero', code: 'backup_active', until: ROUND + MINUTE + DAY, run_id: runId }]);
+    expect(h.readRows('SELECT next_at, baseline FROM ops_runs')).toEqual([{ next_at: ROUND + MINUTE, baseline: '{}' }]);
     expect(audit(h).slice(-3).map((row) => [row.op, row.result, row.rule_id])).toEqual([
       ['backup_now', 'ok', 'R-mail-hero-41'], ['start', 'ok', 'R-mail-hero-41'], ['fixed', 'ok', 'R-mail-hero-41'],
     ]);
+  });
+
+  it("lists the item's runs with their verification, which waits until Home read the condition again after the run", async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = newItem(h, 'synthetic_backup_late', { metrics: { age_hours: 80 } });
+    expect(code(await run(h, lease, item, 'R-mail-hero-41', 'backup_now'))).toBe('ok');
+    const runId = h.readRows<{ run_id: string }>('SELECT run_id FROM ops_runs')[0]?.run_id ?? '';
+    expect(h.readRows('SELECT baseline FROM ops_runs')).toEqual([{ baseline: '{"age_hours":80}' }]);
+    const runs = (now: number) => {
+      const view = h.guard.agentItem('ops', item.id, now);
+      if (!view.ok) throw new Error(view.code);
+      return view.runs.map((entry) => [entry.run_id, entry.app, entry.op, entry.state, entry.verify]);
+    };
+    expect(runs(ROUND + 2 * MINUTE)).toEqual([[runId, 'mail-hero', 'backup_now', 'queued', 'pending']]);
+    const next = await checkIn(h, NEXT_ROUND);
+    const verify = async (kind: 'verified' | 'verify_failed', now: number) => {
+      const current = fresh(h, item.number);
+      return code(await h.guard.update('ops', { ...next, item_id: current.id, etag: current.etag, event: { kind } }, now));
+    };
+    // Not ended: neither verdict is taken.
+    expect(await verify('verify_failed', NEXT_ROUND + MINUTE)).toBe('verify_pending');
+    expect(await verify('verified', NEXT_ROUND + MINUTE)).toBe('verify_pending');
+    // Ended (as the queue writes it), but Home has not read the condition since.
+    h.guard.ledger.dispatch(runId, {
+      state: 'succeeded', next_at: null, calls: 2, sends: 1, code: null, started_at: ROUND + 2 * MINUTE, finished_at: ROUND + 20 * MINUTE, effect_until: null,
+      counters: { files: 3 },
+    });
+    expect(runs(NEXT_ROUND + MINUTE)).toEqual([[runId, 'mail-hero', 'backup_now', 'succeeded', 'pending']]);
+    h.docs.putDoc('meta', { last_tick_at: ROUND + 30 * MINUTE, last_tick_scheduled: ROUND + 30 * MINUTE, last_refresh_at: null }, ROUND + 30 * MINUTE);
+    expect(runs(NEXT_ROUND + MINUTE)).toEqual([[runId, 'mail-hero', 'backup_now', 'succeeded', 'pending']]);
+    // A tick after the end and Mail Hero's status after it: the condition is still present.
+    h.docs.putDoc('status:mail-hero', { checked_at: ROUND + 30 * MINUTE, ok: true, error: null, consecutive_failures: 0, status: null, status_at: ROUND + 30 * MINUTE },
+      ROUND + 30 * MINUTE);
+    expect(runs(NEXT_ROUND + MINUTE)).toEqual([[runId, 'mail-hero', 'backup_now', 'succeeded', 'failed']]);
+    expect(await verify('verified', NEXT_ROUND + MINUTE)).toBe('condition_present');
+    // Gone: verified.
+    h.items.update(fresh(h, item.number), { active: false });
+    expect(runs(NEXT_ROUND + 2 * MINUTE)).toEqual([[runId, 'mail-hero', 'backup_now', 'succeeded', 'passed']]);
+    expect(await verify('verified', NEXT_ROUND + 2 * MINUTE)).toBe('ok');
+    const view = h.guard.agentItem('ops', item.id, NEXT_ROUND + 3 * MINUTE);
+    expect(view.ok && view.runs[0]).toMatchObject({ code: null, finished_at: ROUND + 20 * MINUTE, effect_until: null, counters: { files: 3 } });
+  });
+
+  it('judges a run that failed, was refused or lost as failed at once, and lets the verification fail', async () => {
+    for (const state of ['failed', 'refused', 'lost'] as const) {
+      const h = await ready();
+      const lease = await checkIn(h);
+      const item = newItem(h, 'synthetic_backup_late');
+      await run(h, lease, item, 'R-mail-hero-41', 'backup_now');
+      const runId = h.readRows<{ run_id: string }>('SELECT run_id FROM ops_runs')[0]?.run_id ?? '';
+      h.guard.ledger.dispatch(runId, { state, next_at: null, calls: 1, sends: 1, code: 'busy', started_at: null, finished_at: ROUND + 2 * MINUTE, effect_until: null,
+        counters: {} });
+      const view = h.guard.agentItem('ops', item.id, ROUND + 3 * MINUTE);
+      expect(view.ok && view.runs.map((entry) => [entry.state, entry.code, entry.verify]), state).toEqual([[state, 'busy', 'run_failed']]);
+      const next = await checkIn(h, NEXT_ROUND);
+      const current = fresh(h, item.number);
+      expect(code(await h.guard.update('ops', { ...next, item_id: current.id, etag: current.etag, event: { kind: 'verify_failed' } }, NEXT_ROUND + MINUTE)), state)
+        .toBe('ok');
+      closeStores();
+    }
   });
 
   it("takes a timed operation's end from the rule, within the operation's bound, and acts on the item's own object", async () => {
@@ -477,7 +552,8 @@ describe('attempts, caps and the opposite-operation block', () => {
     const lease = await checkIn(h);
     const item = newItem(h, 'synthetic_backup_late');
     expect(code(await run(h, lease, item, 'R-mail-hero-41', 'backup_now'))).toBe('ok');
-    // It recovered and closed; the condition comes back and the item opens again.
+    // It ran and recovered, and closed; the condition comes back and the item opens again.
+    settle(h, ROUND + MINUTE);
     h.items.update(fresh(h, item.number), { active: false });
     const verifying = fresh(h, item.number);
     expect(code(await h.guard.update('ops', { ...lease, item_id: verifying.id, etag: verifying.etag, event: { kind: 'verified' } }, ROUND + 2 * MINUTE))).toBe('ok');
@@ -790,15 +866,23 @@ describe("the owner's commands", () => {
     expect(code(await command(h, 5, { kind: 'tighten', app: 'mail-hero', op: 'drop_everything', hours: 1 }))).toBe('op_unknown');
   });
 
-  it('undoes a change made through a connection, never one made on Home', async () => {
+  it('undoes a change made through a connection, never one made on Home, and only a shed so far', async () => {
     const h = await ready();
-    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 }))).toBe('ok');
+    const lease = await checkIn(h);
+    expect(code(await run(h, lease, newItem(h, 'synthetic_load'), 'R-mail-hero-44', 'shed', ROUND))).toBe('ok');
     const [change] = h.guard.briefFacts(ROUND).changes;
     const undone = await command(h, 2, { kind: 'undo', change_id: change?.id ?? '' }, ROUND + MINUTE);
     expect(undone).toMatchObject({ ok: true, applied: 'undo' });
     expect(h.guard.briefFacts(ROUND + MINUTE).changes).toEqual([]);
-    expect(h.readRows("SELECT kind, undo_of FROM ops_runs WHERE kind = 'undo'")).toEqual([{ kind: 'undo', undo_of: change?.id }]);
+    expect(h.readRows("SELECT kind, undo_of, state, next_at FROM ops_runs WHERE kind = 'undo'")).toEqual([
+      { kind: 'undo', undo_of: change?.id, state: 'queued', next_at: ROUND + MINUTE },
+    ]);
     expect(code(await command(h, 3, { kind: 'undo', change_id: change?.id ?? '' }, ROUND + 2 * MINUTE))).toBe('change_not_found');
+    // An ops.catalog.v1 pause has no undo the queue can run yet: it stays in effect, and says so.
+    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 }, ROUND + 2 * MINUTE))).toBe('ok');
+    const [pause] = h.guard.briefFacts(ROUND + 2 * MINUTE).changes;
+    expect(code(await command(h, 5, { kind: 'undo', change_id: pause?.id ?? '' }, ROUND + 3 * MINUTE))).toBe('not_yet_available');
+    expect(h.guard.briefFacts(ROUND + 3 * MINUTE).changes.map((entry) => entry.op)).toEqual(['synthetic_hold']);
     h.store.storage.sql.exec(`INSERT INTO ops_runs (run_id, at, via, request_id, kind, app, op, tier, undo, until, params, state)
       VALUES ('op-home-made', ?, 'home', ?, 'run', 'mail-hero', 'shed', 'T1', 'expires', ?, '{}', 'queued')`, ROUND, request(90), ROUND + HOUR);
     expect(await command(h, 4, { kind: 'undo', change_id: 'op-home-made' }, ROUND + 3 * MINUTE)).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
@@ -1033,7 +1117,7 @@ const ALL_CODES = [
   'cap_exhausted', 'opposite_op', 'token_invalid', 'token_expired', 'token_used', 'proposal_open', 'verification_missing', 'passkey_required',
   'security_home_only', 'not_whitelisted', 'not_yet_available', 'change_not_found', 'request_conflict', 'rule_mismatch', 'plan_incomplete', 'plan_changed',
   'plan_not_found', 'not_approvable', 'policy_draft', 'policy_unavailable', 'condition_present', 'op_not_allowed', 'target_mismatch', 'invalid_transition', 'invalid_input',
-  'item_not_found', 'item_changed',
+  'item_not_found', 'item_changed', 'verify_pending',
 ] as const satisfies readonly GuardCode[];
 /** Compiles only while ALL_CODES lists every GuardCode but `actor_not_allowed`. */
 const EVERY_CODE_LISTED: [Exclude<GuardCode, (typeof ALL_CODES)[number] | 'actor_not_allowed'>] extends [never] ? true : false = true;
