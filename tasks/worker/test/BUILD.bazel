@@ -143,6 +143,21 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "op-runs_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":op-runs.test.ts"],
+    deps = [
+        "//tasks/worker/src:backup-runner",
+        "//tasks/worker/src:env",
+        "//tasks/worker/src:op-runs",
+    ],
+)
+
+proto_vitest_test(
     name = "ops_test",
     config = "//tasks/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -151,10 +166,12 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":ops.test.ts"],
     deps = [
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//tasks/worker/src:env",
         "//tasks/worker/src:gtd",
         "//tasks/worker/src:jobs",
+        "//tasks/worker/src:op-runs",
         "//tasks/worker/src:ops",
     ],
 )

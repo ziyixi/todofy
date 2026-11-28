@@ -2,13 +2,19 @@
  * TaskJobs, Tasks' scheduled work: a SQLite Durable Object (binding JOBS, one object `jobs-v1`) that arms its own
  * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then one step of the weekly backup
  * (backup-runner.ts), and sleeps until the next one: a second later while a backup runs. The GTD day and the review are
- * decided from D1; the object keeps only what it can lose: the time it first ran and the backup's state. Home's
- * Ops.status() calls status(), which arms the Alarm when none is set or brings it forward to a backup due sooner, so a
- * lost Alarm comes back at the next tick and a newly bound bucket gets its first backup then.
+ * decided from D1; the object keeps only what it can lose: the time it first ran, the backup's state and the run ledger.
+ * Home's Ops.status() calls status(), which arms the Alarm when none is set or brings it forward to a backup due sooner,
+ * so a lost Alarm comes back at the next tick and a newly bound bucket gets its first backup then.
+ *
+ * It also hosts ops.catalog.v1 (op-runs.ts) for Ops.runOp and Ops.getOpRun: the run ledger in its SQLite (`op_runs`)
+ * and the one operation, backup_now, which starts a manual backup job (backup-runner.ts) and arms the Alarm at once.
+ * The ledger and the backup's state are this object's, not D1's: no backup holds them and a restore leaves them alone.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { backupStatus, runBackup, type BackupFacts } from './backup-runner.ts';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { backupNowHost, backupStatus, runBackup, type BackupFacts } from './backup-runner.ts';
 import type { Env } from './env.ts';
+import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
 
 export const JOBS_OBJECT = 'jobs-v1';
@@ -19,6 +25,29 @@ export interface JobsStatus {
   backup: BackupFacts | null;
 }
 export class TaskJobs extends DurableObject<Env> {
+  private readonly runs: OpRunStore;
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const hosts: Record<OperationId, OpHost> = { backup_now: backupNowHost(env, ctx.storage.kv) };
+    this.runs = new OpRunStore(ctx.storage, hosts);
+  }
+
+  /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started backup arms the Alarm at once. */
+  async runOp(input: unknown): Promise<catalog.OpRun> {
+    const now = Date.now();
+    const run = this.runs.run(input, now);
+    if (run.state === 'queued' || run.state === 'running') {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (alarm === null || alarm > now) await this.ctx.storage.setAlarm(now);
+    }
+    return run;
+  }
+
+  /** ops.catalog.v1 getOpRun(runId): null when this object has no such run. */
+  getOpRun(runId: string): catalog.OpRun | null {
+    return this.runs.read(runId, Date.now());
+  }
+
   /** Arms the Alarm when none is set or a backup is due sooner; Home's tick calls it through Ops.status(). */
   async status(): Promise<JobsStatus> {
     const now = Date.now();

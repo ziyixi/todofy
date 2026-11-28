@@ -604,8 +604,9 @@ test(
 );
 
 /**
- * What other Workers call: Home's Ops.status() as an isolate's very first request, and reads through a TasksApi
- * binding: a search of 20 tasks with full 16,000-character descriptions (the Personal MCP's) and a page of 100. And a
+ * What other Workers call: Home's Ops.status() as an isolate's very first request, its operation runs (backup_now,
+ * refused here without the bucket, which records the run in the jobs object's ledger, and a read of a run), and reads
+ * through a TasksApi binding: a search of 20 tasks with full 16,000-character descriptions (the Personal MCP's) and a page of 100. And a
  * mail conversion, which reads a 64 KiB summary from Todofy's Mail entry, cuts it to 16,000 UTF-16
  * units, creates the task and marks the mail; and TaskInbox's largest create, a task of 16,000 units with 30 subtasks
  * of as many.
@@ -664,6 +665,18 @@ test(
           const answer = (await (await ops.fetch('https://tasks.internal/status')).json()) as { health: string };
           expect(answer.health).toBe('ok');
         };
+        let runs = 0;
+        const runId = () => `op-2026-11-28-${String(runs).padStart(8, '0')}`;
+        const runOp = async () => {
+          runs++;
+          const body = { run_id: runId(), op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
+          const response = await ops.fetch('https://tasks.internal/runOp', { method: 'POST', body: JSON.stringify(body) });
+          expect(await response.json()).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
+        };
+        const getOpRun = async () => {
+          const response = await ops.fetch(`https://tasks.internal/getOpRun?run_id=${runId()}`);
+          expect(await response.json()).toMatchObject({ run_id: runId(), state: 'refused' });
+        };
         const list = async (query: string, count: number) => {
           const response = await binding.fetch(`https://tasks.internal/api/tasks/v1/tasks?${query}`);
           expect(response.status, (await response.clone().text()).slice(0, 200)).toBe(200);
@@ -672,6 +685,8 @@ test(
         return [
           await meter.measure(FIRST_OPS_STATUS, status, 1),
           await meter.measure("Home's Ops.status()", status, 7),
+          await meter.measure("Home's Ops.runOp(backup_now)", runOp, 7),
+          await meter.measure("Home's Ops.getOpRun()", getOpRun, 7),
           await meter.measure(
             'a footer search: 20 tasks with full 16,000-character descriptions',
             () => list('view=search&query=footer-synthetic&page_size=20&include_description=true', 20),

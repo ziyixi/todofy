@@ -2,7 +2,7 @@
 
 Tasks' D1 holds the only copy of every task, project and completion. Two copies protect it: D1 Time Travel
 (7 days on Workers Free) for a recent mistake, and Tasks' own weekly backup in its private R2 bucket `tasks-backups`
-for older points and a lost database.
+for older points and a lost database. Home can also ask for one manual backup a day ([below](#manual-backup-backup_now)).
 
 ## What the weekly backup holds
 
@@ -42,6 +42,27 @@ Until Tasks backed itself up, Todofy's weekly job copied Tasks' D1 into `todofy-
 within six weeks; until then `download --bucket todofy-backups --backup backups/<job start>` restores one the same
 way.
 
+## Manual backup (`backup_now`)
+
+Home reaches the operation `backup_now` (`tasks/app.toml` `[[operations]]`) through Tasks' Ops entrypoint, which
+answers ops.catalog.v1 (`worker/src/op-runs.ts`). It starts the same job as the weekly backup, at once from the jobs
+object's Alarm, marked manual:
+
+- It writes under `manual/<job start>/` with the same parts and manifest, then `latest.json` names it. Only the newest
+  manual backup is kept: once it completes, every other `manual/` prefix is deleted, and each weekly job also deletes
+  the parts of a manual job that failed. A manual backup never takes one of the six weekly places and never moves the
+  weekly schedule: a weekly job that falls due meanwhile runs right after it.
+- Nothing pauses: owner edits, Plan, Focus, Mail and TaskInbox go on, and an edit made meanwhile may or may not be in
+  the copy. A complete manual backup counts as the last backup, so `backup_stale` and `backup_failed` clear; a failed
+  one is reported on its run only (`storage_error`), and the weekly job's state stays as it was.
+- It is refused (never started, and not counted) with `invalid_argument` for a target or an until,
+  `backup_unconfigured` without the bucket (then Tasks makes no backup at all), `daily_cap` once a run started this
+  UTC day (a failed one included), `busy` while a weekly or manual job runs, and `recent_backup` when a complete
+  backup finished less than 20 hours ago (`RECENT_BACKUP_MS`).
+- A run reads `queued` until its job planned, `running` until it ends, then `succeeded` with the counters `tables`,
+  `rows` and `bytes`, or `failed`. The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state,
+  not D1: no backup holds it, a restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
+
 ## Recent mistake: Time Travel (within 7 days)
 
 From `tasks/worker`, find the time just before the mistake and restore the database in place:
@@ -63,7 +84,8 @@ afterwards.
 2. From `tasks/worker`, create the new database: `npx wrangler d1 create tasks-restore`. It prints the new id.
 3. From `tasks/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part with
    `wrangler r2 object get` and checks each against the manifest; `--backup backups/<job start>` picks an older
-   one (the R2 dashboard lists the prefixes):
+   one, and `--backup manual/<job start>` the manual one (the R2 dashboard lists the prefixes). A backup made after
+   the mistake, weekly or manual, holds it too: pick one from before it by its prefix:
    ```sh
    node tools/backup-restore.ts download --out "$PRIV/restore" --remote
    ```

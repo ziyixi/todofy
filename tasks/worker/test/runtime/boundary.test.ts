@@ -37,9 +37,15 @@ test('Home sees database readiness without activity warnings or a public machine
     expect(status.app).toBe('tasks');
     expect(status.health).toBe('ok');
     expect(status.signals).toEqual([]);
-    expect(status.capabilities).toEqual([]);
+    expect(status.capabilities).toEqual(['op_catalog']);
     expect(status.counters.database_ready).toBe(1);
     expect((await client.fetch('https://tasks-ops.internal/guard')).status).toBe(400);
+    // Without the backup bucket there is no backup at all: backup_now is refused, and the refusal is recorded.
+    const input = { run_id: 'op-2026-11-28-0000a001', op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
+    const refused = await client.fetch('https://tasks-ops.internal/runOp', { method: 'POST', body: JSON.stringify(input) });
+    expect(await refused.json()).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
+    const read = await client.fetch(`https://tasks-ops.internal/getOpRun?run_id=${input.run_id}`);
+    expect(await read.json()).toMatchObject({ run_id: input.run_id, state: 'refused', code: 'backup_unconfigured' });
     expect((await harness.fetch('/api/tasks/ops')).status).toBe(404);
     await harness.db.prepare('DROP TABLE changes').run();
     const failed = (await (await client.fetch('https://tasks-ops.internal/')).json()) as {

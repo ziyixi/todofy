@@ -10,7 +10,7 @@ outside the approved scope.
 | Component | Owns | Interface |
 | --- | --- | --- |
 | Tasks web | Navigation, draft forms, selection and rendered views | Generated `TasksUiService` client, same-origin owner requests |
-| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, create-only `TaskInbox` (`tasks.inbox.v1`), read-only `Ops`; the `TaskJobs` Durable Object for its scheduled jobs and its weekly backup into the private R2 bucket `tasks-backups` |
+| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, create-only `TaskInbox` (`tasks.inbox.v1`), `Ops` (the ops-v1 status, and ops.catalog.v1's one operation `backup_now`); the `TaskJobs` Durable Object for its scheduled jobs, its weekly backup into the private R2 bucket `tasks-backups` and the operation runs |
 | Todofy | Mail: the ledger, the summaries and the mail awaiting a decision | Its private Mail entry (`todofy.mail.v1`), which Tasks binds as `MAIL` (read-write) |
 | Shared planning UI | Plan, Focus and the optional Mail shortcut editor | Caller-supplied typed transport and navigation callbacks |
 
@@ -219,7 +219,9 @@ statistics; selecting a day opens editable Focus records. Plan's weekly review s
 ([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
 Every Sunday at 10:00 UTC, and at once when the object has no backup state yet, it copies every table into the bucket
 `tasks-backups` (`backup-runner.ts`), one bounded step a second: the plan, then pages of each table into gzip parts,
-then the manifest and `latest.json`; it keeps the newest six ([backup](backup.md)).
+then the manifest and `latest.json`; it keeps the newest six ([backup](backup.md)). Home's operation `backup_now`
+(`op-runs.ts`) starts the same job at once under `manual/`, at most once a UTC day; only the newest manual backup is
+kept beside the six, and the weekly schedule stays as it was ([manual backup](backup.md#manual-backup-backup_now)).
 
 `TaskInbox` (`inbox.ts`) creates one task with up to 30 subtasks per call in one D1 batch with its receipt, at most 20
 a day per source, in the project `task_inbox_routes` names for the source while it is live, else the Inbox. It has
@@ -358,7 +360,8 @@ these row counts.
 
 The weekly backup (`backup-runner.ts`) runs in the `TaskJobs` object, whose Alarm invocations get 30 s of CPU: rowid
 pages below each table's max rowid at plan time, each bounded to half a MiB of row JSON, at most 30 D1 statements a
-step. It has no HTTP route or binding method. [backup.md](backup.md) has the restore.
+step. It has no HTTP route; the only binding method that starts one is Ops' `runOp` (`backup_now`).
+[backup.md](backup.md) has the restore.
 
 D1 batches atomically store each write with its request receipt; updates carry masks and current etags.
 Resource references are checked again by database triggers. A task family is limited to 32 hierarchy levels;

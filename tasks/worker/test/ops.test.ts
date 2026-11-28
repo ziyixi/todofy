@@ -1,3 +1,4 @@
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Env } from '../src/env.ts';
 import type { DayRow } from '../src/gtd.ts';
@@ -35,6 +36,10 @@ interface FakeOpsOptions {
   review?: { first: number | null; done: number | null };
   jobsStatus?: JobsStatus | Error;
   dbError?: boolean;
+  /** The jobs object's runOp and getOpRun (jobs.ts); each call's argument is recorded in `calls`. */
+  runOp?: (input: unknown) => Promise<catalog.OpRun>;
+  getOpRun?: (runId: string) => Promise<catalog.OpRun | null>;
+  calls?: unknown[];
 }
 
 function makeOps(options: FakeOpsOptions = {}): Ops {
@@ -51,6 +56,14 @@ function makeOps(options: FakeOpsOptions = {}): Ops {
               backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
             },
           );
+        },
+        runOp: (input: unknown) => {
+          options.calls?.push(input);
+          return options.runOp?.(input) ?? Promise.reject(new Error('no runOp'));
+        },
+        getOpRun: (runId: string) => {
+          options.calls?.push(runId);
+          return options.getOpRun?.(runId) ?? Promise.reject(new Error('no getOpRun'));
         },
       }),
     },
@@ -148,4 +161,48 @@ test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_inpu
   expect(status.signals).toEqual([{ code: 'status_unavailable', severity: 'critical', metrics: {} }]);
 
   await expect(downOps.setGuard()).rejects.toThrow('invalid_input');
+});
+
+const RUN_ID = 'op-2026-11-28-3f9c1a2b';
+const RUN_INPUT = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' } as const;
+const QUEUED: catalog.OpRun = {
+  run_id: RUN_ID,
+  op: 'backup_now',
+  state: 'queued',
+  code: null,
+  started_at: '2030-04-15T12:00:00.000Z',
+  finished_at: null,
+  effect_until: null,
+  counters: {},
+};
+
+test('Ops reports op_catalog and forwards runOp and getOpRun to the jobs object, read strictly first', async () => {
+  const calls: unknown[] = [];
+  const ops = makeOps({
+    calls,
+    runOp: () => Promise.resolve(QUEUED),
+    getOpRun: (runId) => Promise.resolve(runId === RUN_ID ? QUEUED : null),
+  });
+  expect((await ops.status()).capabilities).toEqual(['op_catalog']);
+  expect((await makeOps({ dbError: true }).status()).capabilities).toEqual(['op_catalog']);
+  expect(await ops.runOp(RUN_INPUT)).toEqual(QUEUED);
+  expect(await ops.getOpRun(RUN_ID)).toEqual(QUEUED);
+  // A run the object has none of is not_found; an input the contract refuses never reaches the object.
+  await expect(ops.getOpRun('op-2026-11-28-00000000')).rejects.toThrow('not_found');
+  expect(calls).toEqual([RUN_INPUT, RUN_ID, 'op-2026-11-28-00000000']);
+  await expect(ops.runOp({ ...RUN_INPUT, reason: 'Free text' })).rejects.toThrow('invalid_input');
+  await expect(ops.runOp({ ...RUN_INPUT, op: undefined } as never)).rejects.toThrow('invalid_input');
+  await expect(ops.getOpRun('NOT A RUN')).rejects.toThrow('invalid_input');
+  expect(calls).toHaveLength(3);
+});
+
+test("Ops rejects runOp and getOpRun with ops-v1's codes only: the object's own reason crosses, anything else is unavailable", async () => {
+  const failing = makeOps({
+    runOp: () => Promise.reject(new Error('busy')),
+    getOpRun: () => Promise.reject(new Error('SQLITE_BUSY: synthetic')),
+  });
+  await expect(failing.runOp(RUN_INPUT)).rejects.toThrow('busy');
+  await expect(failing.getOpRun(RUN_ID)).rejects.toThrow('unavailable');
+  const unavailable = makeOps({ runOp: () => Promise.reject(new Error('Durable Object reset')) });
+  await expect(unavailable.runOp(RUN_INPUT)).rejects.toThrow('unavailable');
 });
