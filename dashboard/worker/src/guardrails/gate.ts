@@ -802,7 +802,7 @@ export class Guardrails {
         this.forbidden('mcp_command', now);
         return this.refuse(ref, null, op, now, 'home_only', true);
       }
-      // Stored even at the value in effect: a stored value the policy caps for now must not come back later.
+      // Stored whenever it differs from the stored value, even at the value in effect: one the policy caps for now must not come back later.
       this.switches.lower(command.switch, command.to, state, 'ops_owner', 'command', now);
       this.audit(ref, null, op, { [command.switch]: command.to }, 'ok', now);
       return { ok: true, applied: command.switch };

@@ -99,18 +99,20 @@ export class Switches {
 
   /**
    * Stores `name` as the lower of `to` and its value now (stored, or the policy's default), so lowering never raises
-   * it; answers the value stored. Without a valid policy there is no default: `to` is kept only below read-only.
+   * it; answers that value. Without a valid policy there is no default: `to` is kept only below read-only. Nothing is
+   * stored when it equals the stored value: when, through which connection and why the switch last changed stay, and
+   * the agent-missing count starts again only on a change.
    */
   lower(name: SwitchName, to: SwitchValue, state: PolicyState, via: Via | 'system', reason: string, now: number): SwitchValue {
     const doc = this.stored();
     const defaults = state.policy?.policy.defaults;
-    const current = doc[name]?.value ?? (defaults === undefined ? 'read_only' : defaults[name]);
-    const value = lowerOf(name, current, to);
-    this.docs.putDoc(SWITCHES_KEY, { ...doc, [name]: { value, at: now, via, reason } }, now);
+    const stored = doc[name]?.value;
+    const value = lowerOf(name, stored ?? (defaults === undefined ? 'read_only' : defaults[name]), to);
+    if (value !== stored) this.docs.putDoc(SWITCHES_KEY, { ...doc, [name]: { value, at: now, via, reason } }, now);
     return value;
   }
 
-  /** Lowers `name` to read-only for `trigger` when the policy lists it for that switch; answers whether it did. */
+  /** Lowers `name` to read-only for `trigger` when the policy lists it for that switch; answers whether it lists it. */
   trigger(name: SwitchName, trigger: ReadOnlyTrigger, state: PolicyState, now: number): boolean {
     const listed = state.policy?.policy.auto_read_only[name].includes(trigger) ?? false;
     if (listed) this.lower(name, 'read_only', state, 'system', trigger, now);

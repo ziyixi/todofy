@@ -837,6 +837,34 @@ describe('the switches', () => {
   });
 });
 
+describe('a switch that would not change', () => {
+  it("keeps when, through which connection and why it last changed, and the agent-missing count", async () => {
+    const h = await harness();
+    setSwitches(h, 'read_only', 'allow');
+    await end(h, await checkIn(h), ROUND + MINUTE);
+    const later = ROUND + 5 * DAY;
+    const missing = () => guardConditions(h.guard.switches, h.readRows, h.state, later).some((entry) => entry.code === AGENT_MISSING_CODE);
+    expect(missing()).toBe(true);
+    expect(code(await h.guard.command('ops_owner', { request_id: request(1), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } }, later)))
+      .toBe('ok');
+    expect(switches(h).agent_mode).toEqual({ value: 'read_only', at: ROUND - 30 * DAY, via: 'home', reason: 'synthetic' });
+    expect(h.guard.switches.agentModeChangedAt()).toBe(ROUND - 30 * DAY);
+    expect(missing()).toBe(true);
+    // A second trigger keeps the first one's time and reason.
+    const t = await harness();
+    setSwitches(t, 'allow_t1', 'allow');
+    expect(t.guard.switches.trigger('agent_mode', 'out_of_window', t.state, ROUND)).toBe(true);
+    expect(t.guard.switches.trigger('agent_mode', 'cap_exhausted', t.state, ROUND + MINUTE)).toBe(true);
+    expect(switches(t).agent_mode).toEqual({ value: 'read_only', at: ROUND, via: 'system', reason: 'out_of_window' });
+    // A command at the value in effect is still stored when the stored value is above it (here a draft caps the mode).
+    const capped = await harness((value) => { value.status = 'draft'; });
+    setSwitches(capped, 'allow_t1', 'allow');
+    expect(code(await capped.guard.command('ops_owner', { request_id: request(1), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } }, ROUND)))
+      .toBe('ok');
+    expect(switches(capped).agent_mode).toMatchObject({ value: 'read_only', at: ROUND, via: 'ops_owner' });
+  });
+});
+
 // ---- 4.2 #11: the audit, and the brief's facts --------------------------------------------------------------
 
 describe('the audit and the brief', () => {

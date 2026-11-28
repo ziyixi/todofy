@@ -504,11 +504,12 @@ nothing records yet (`verification_missing`). Closing a critical item through `/
 Every `/ops-owner` write carries a request id: the same id answers its first result again, another request with it is
 `request_conflict`.
 
-**Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only), one of
-the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the
-policy's pause cap, the undo of a change made through a connection (one made on Home is undone there), and an owner's
-question with the owner's words as a relayed note; a usage window is not available yet. Nothing raises a switch
-through a connection: up is Home's, with the passkey of a later release.
+**Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
+already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger), one of the
+policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the policy's
+pause cap, the undo of a change made through a connection (one made on Home is undone there), and an owner's question
+with the owner's words as a relayed note; a usage window is not available yet. Nothing raises a switch through a
+connection: up is Home's, with the passkey of a later release.
 
 **Brief's facts.** The changes in effect (timed runs not yet ended, manual ones, switches lowered through a
 connection or by Home's triggers) with their end and undo, the last round's result, whether one runs, whether the
