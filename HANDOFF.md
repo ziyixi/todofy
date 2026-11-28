@@ -664,9 +664,9 @@ resource would leave the expiry in force. Tests: `//infra:check`, `//.github/scr
 Model Router release that keeps its backups in code is live, then needs an owner-confirmed Infra apply (one in-place
 update, no destructive confirmation). That release must also restate the retention as kept in code wherever Model
 Router says its bucket expires backups: the backup comment in `model-router/wrangler.toml` and the retention sentences
-in `model-router/docs/backup.md`, `docs/design.md` and `docs/verification.md`. On rebasing onto it, extend
-`test_only_the_router_body_bucket_expires_objects` to require that Model Router's backup code keeps its own copies, so
-this branch cannot land without it.
+in `model-router/docs/backup.md`, `model-router/docs/design.md` and `model-router/docs/verification.md`. On rebasing
+onto it, extend `test_only_the_router_body_bucket_expires_objects` to require that Model Router's backup code keeps
+its own copies, so this branch cannot land without it.
 
 ## Latest verified release
 
