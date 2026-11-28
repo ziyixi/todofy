@@ -251,7 +251,12 @@ test('workerd Ops: status and setGuard over the service binding, bounded and con
 })
 
 test('workerd Ops: op_catalog over the service binding: refusals, idempotency, not_found and a backup_now to its end', { timeout: 120000 }, async t => {
-  const { db, ops, receive } = await runtime(t, {}, ['BACKUP_STORE'])
+  const { db, ops, request, receive } = await runtime(t, { NATIVE_BACKUP_ENABLED: 'true' }, ['BACKUP_STORE'])
+  // Automatic backups are on (backup_now is refused otherwise); the daily snapshot is held a day ahead, so the one
+  // snapshot below is the operation's own.
+  const [control] = await request('/__probe/sql', { method: 'POST', body: JSON.stringify({ sql: 'SELECT value FROM native_backup_control WHERE id=1' }) })
+  await request('/__probe/sql', { method: 'POST', body: JSON.stringify({ sql: 'UPDATE native_backup_control SET value=? WHERE id=1',
+    values: [JSON.stringify({ ...JSON.parse(control.value), next_at: Date.now() + 86_400_000 })] }) })
   await receive()
   await waitFor(() => db.prepare('SELECT parse_state FROM messages LIMIT 1').first(), row => row?.parse_state === 'ready', 'mail parsed')
   assert.ok((await ops('status', 'OpsStatus')).value.capabilities.includes('op_catalog'))

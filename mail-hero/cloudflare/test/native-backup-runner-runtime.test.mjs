@@ -594,11 +594,12 @@ test('the platform Alarm finishes a native backup and arms the next day without 
 });
 
 // ops.catalog.v1 backup_now through the coordinator's ledger routes (ops-catalog.ts), driven tick by tick like the
-// tests above. Automatic backups are off, so every snapshot here is the operation's own.
+// tests above. Automatic backups are on (the operation is refused otherwise), and each test starts backup_now before
+// its first tick, so the snapshot it runs is the operation's own.
 const backupNow = (runID = 'op-2026-11-28-3f9c1a2b') => ({ run_id: runID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
 
 test('backup_now: a manual snapshot reads queued, running and succeeded with its counters, and is kept apart from the rotation', { timeout: 120000 }, async () => {
-  const h = await harness({ NATIVE_BACKUP_ENABLED: 'false' });
+  const h = await harness();
   try {
     await seed(h);
     const queued = await h.call('/ops/runs', backupNow());
@@ -621,7 +622,7 @@ test('backup_now: a manual snapshot reads queued, running and succeeded with its
 });
 
 test('backup_now: a structural failure reads failed with its code; the runner\'s stop then refuses manual_required and stays', { timeout: 120000 }, async () => {
-  const h = await harness({ NATIVE_BACKUP_ENABLED: 'false' });
+  const h = await harness();
   try {
     await seed(h, { missingAttachment: true });
     const queued = await h.call('/ops/runs', backupNow());

@@ -68,9 +68,10 @@ write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wa
 received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
 scheduled snapshots' 7 days and 4 weeks; only the newest manual snapshot is kept beside them. Refusals, checked in
 this order: `invalid_argument` (a target or until), `maintenance`, `backup_unconfigured` (no backup bucket),
-`manual_required` (the runner stopped after a structural failure; the operation never clears that stop, only the
-owner's explicit request does), `daily_cap` (a run already started this UTC day, a failed one included), `busy`
-(another snapshot runs or waits for its lease), `recent_backup` (a complete backup finished within
+`backup_disabled` (the deployment switch `NATIVE_BACKUP_ENABLED` keeps automatic backups off; the owner's explicit
+request still runs one), `manual_required` (the runner stopped after a structural failure; the operation never clears
+that stop, only the owner's explicit request does), `daily_cap` (a run already started this UTC day, a failed one
+included), `busy` (another snapshot runs or waits for its lease), `recent_backup` (a complete backup finished within
 `RECENT_BACKUP_MS` of `ops-catalog.ts`). Only a run that passes every other rule makes the coordinator's one D1 read
 (`app_settings.last_backup_at`). An accepted run is `queued` until the snapshot holds its lease and `running` until it
 ends; the runner records `succeeded` (counters `files` and `bytes` of the verified snapshot) or `failed` (its error

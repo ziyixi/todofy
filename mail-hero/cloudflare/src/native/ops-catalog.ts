@@ -14,6 +14,8 @@
  * snapshot is kept beside them (backup-retention.ts). It is refused (never started) with
  * - `invalid_argument` when the input names a target or an until;
  * - `maintenance` in maintenance mode, `backup_unconfigured` without a backup bucket;
+ * - `backup_disabled` while the deployment switch `NATIVE_BACKUP_ENABLED` keeps automatic backups off: an upper bound
+ *   the operation never passes (the owner's explicit request still runs one);
  * - `manual_required` while the runner waits for the owner after a structural failure: this path never clears that
  *   stop, only the owner's explicit request does;
  * - `daily_cap` when a backup_now run already started this UTC day;
@@ -59,9 +61,9 @@ export function parseRunId(runId: unknown): string {
 
 /** What backup_now reads and starts in the coordinator (coordinator.ts wires it to the native backup runner). */
 export interface BackupNowHost {
-  /** At the moment of the decision: maintenance mode, a bound backup bucket, a backup running or waiting for its
-   * lease (any trigger), and the runner's stop after a structural failure. */
-  facts(): { maintenance: boolean; configured: boolean; active: boolean; manualRequired: boolean };
+  /** At the moment of the decision: maintenance mode, a bound backup bucket, automatic backups switched on, a backup
+   * running or waiting for its lease (any trigger), and the runner's stop after a structural failure. */
+  facts(): { maintenance: boolean; configured: boolean; enabled: boolean; active: boolean; manualRequired: boolean };
   /** When the last complete backup finished (epoch ms), or null; may read D1. */
   lastComplete(): Promise<number | null>;
   /** Starts this run's snapshot; called inside the ledger's transaction, once every check passed. */
@@ -80,6 +82,7 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (facts.maintenance) return 'maintenance';
   if (!facts.configured) return 'backup_unconfigured';
+  if (!facts.enabled) return 'backup_disabled';
   if (facts.manualRequired) return 'manual_required';
   if (startedToday > 0) return 'daily_cap';
   if (facts.active) return 'busy';

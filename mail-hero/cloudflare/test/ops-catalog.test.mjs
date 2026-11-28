@@ -35,7 +35,7 @@ function storage() {
 /** A backup_now host with settable facts that records what the store asked of it. */
 function host(facts = {}) {
   const calls = { lastComplete: 0, started: [] }
-  const value = { facts: { maintenance: false, configured: true, active: false, manualRequired: false, ...facts }, lastComplete: null, progress: new Map(), calls,
+  const value = { facts: { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false, ...facts }, lastComplete: null, progress: new Map(), calls,
     host: { facts: () => value.facts, lastComplete: async () => { calls.lastComplete++; return value.lastComplete },
       start: runId => { calls.started.push(runId); value.progress.set(runId, 'queued') }, progress: runId => value.progress.get(runId) ?? null } }
   return value
@@ -61,13 +61,14 @@ test('runOp input: the contract\'s rules strictly, every field present, codes on
 })
 
 test('backup_now refusals, in order', () => {
-  const facts = { maintenance: false, configured: true, active: false, manualRequired: false }
+  const facts = { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false }
   const refusal = (overrides = {}, request = {}, started = 0, last = null) => backupNowRefusal(request, { ...facts, ...overrides }, started, last, NOW)
   assert.equal(refusal(), null)
   assert.equal(refusal({}, { target: 'x' }), 'invalid_argument')
   assert.equal(refusal({}, { until: iso(HOUR) }), 'invalid_argument')
-  assert.equal(refusal({ maintenance: true, configured: false, manualRequired: true }), 'maintenance')
-  assert.equal(refusal({ configured: false, manualRequired: true }), 'backup_unconfigured')
+  assert.equal(refusal({ maintenance: true, configured: false, enabled: false, manualRequired: true }), 'maintenance')
+  assert.equal(refusal({ configured: false, enabled: false, manualRequired: true }), 'backup_unconfigured')
+  assert.equal(refusal({ enabled: false, manualRequired: true, active: true }, {}, 1), 'backup_disabled')
   assert.equal(refusal({ manualRequired: true, active: true }, {}, 1), 'manual_required')
   assert.equal(refusal({ active: true }, {}, 1), 'daily_cap')
   assert.equal(refusal({ active: true }, {}, 0, NOW - HOUR), 'busy')
@@ -124,6 +125,7 @@ test('every refusal is a recorded run that never starts anything, answered again
     ['invalid_argument', {}, input({ until: iso(HOUR) })],
     ['maintenance', { maintenance: true }, input()],
     ['backup_unconfigured', { configured: false }, input()],
+    ['backup_disabled', { enabled: false }, input()],
     ['manual_required', { manualRequired: true }, input()],
     ['busy', { active: true }, input()],
   ]
@@ -133,7 +135,7 @@ test('every refusal is a recorded run that never starts anything, answered again
     assert.deepEqual(refused, { run_id: request.run_id, op: request.op, state: 'refused', code, started_at: iso(0), finished_at: iso(0), effect_until: null, counters: {} }, code)
     assert.deepEqual(l.calls.started, [], `${code}: nothing started`)
     assert.equal(l.calls.lastComplete, 0, `${code}: no D1 read for a run another rule refuses`)
-    l.facts = { maintenance: false, configured: true, active: false, manualRequired: false }
+    l.facts = { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false }
     assert.deepEqual(await l.store.run(request, NOW + HOUR), refused, `${code}: the same input answers the same refused run`)
     assert.deepEqual(l.calls.started, [])
   }
@@ -200,7 +202,7 @@ function coordinator({ env = {}, settings = {} } = {}) {
   transactionSync(callback) { db.exec('BEGIN'); try { const value = callback(); db.exec('COMMIT'); return value } catch (error) { db.exec('ROLLBACK'); throw error } },
   setAlarm: async value => { alarm = value }, getAlarm: async () => alarm }
   const DB = { prepare(sql) { return { bind() { return this }, async first() { statements.push(sql); return { last_backup_at: null, ...settings } } } } }
-  const object = new MailCoordinator({ storage }, { DB, BACKUP_STORE: {}, MAIL_STORE: {}, ...env })
+  const object = new MailCoordinator({ storage }, { DB, BACKUP_STORE: {}, MAIL_STORE: {}, NATIVE_BACKUP_ENABLED: 'true', ...env })
   const call = async (path, value) => {
     const response = await object.fetch(new Request(`https://coordinator${path}`, { method: value === undefined ? 'GET' : 'POST',
       headers: { 'Content-Type': 'application/json' }, body: value === undefined ? undefined : JSON.stringify(value) }))
@@ -241,7 +243,7 @@ test('coordinator: a runner stopped for the owner stays stopped; a scheduled sna
   assert.equal(running.control().phase, 'copy'); assert.equal(running.control().op_run_id, undefined)
 })
 
-test('coordinator: recent_backup from D1\'s last_backup_at, maintenance and a missing backup bucket refuse', async () => {
+test('coordinator: recent_backup from D1\'s last_backup_at, maintenance, a missing backup bucket and automatic backups off refuse', async () => {
   const recent = coordinator({ settings: { last_backup_at: new Date(Date.now() - 2 * HOUR).toISOString() } })
   assert.equal((await recent.call('/ops/runs', input())).body.code, 'recent_backup')
   assert.equal(recent.control().phase, 'idle')
@@ -249,4 +251,12 @@ test('coordinator: recent_backup from D1\'s last_backup_at, maintenance and a mi
   assert.equal((await old.call('/ops/runs', input())).body.state, 'queued')
   assert.equal((await coordinator({ env: { MAINTENANCE_MODE: 'true' } }).call('/ops/runs', input())).body.code, 'maintenance')
   assert.equal((await coordinator({ env: { BACKUP_STORE: undefined } }).call('/ops/runs', input())).body.code, 'backup_unconfigured')
+  // The deployment switch is the upper bound: off (or unset), the operation starts nothing; the owner's request still can.
+  for (const value of ['false', undefined]) {
+    const off = coordinator({ env: { NATIVE_BACKUP_ENABLED: value } })
+    assert.equal(valid((await off.call('/ops/runs', input())).body).code, 'backup_disabled', String(value))
+    assert.deepEqual([off.control().phase, off.statements], ['idle', []], 'nothing started, nothing read from D1')
+    assert.equal((await off.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() })).status, 202)
+    assert.equal(off.control().phase, 'begin')
+  }
 })

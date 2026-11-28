@@ -60,7 +60,7 @@ export class MailCoordinator {
       facts:()=>{
         const runner=this.nativeBackup.manualState();
         return {maintenance:this.env.MAINTENANCE_MODE==='true',configured:!!this.env.BACKUP_STORE,
-          active:runner.active || this.backup.paused(),manualRequired:runner.manualRequired};
+          enabled:this.env.NATIVE_BACKUP_ENABLED==='true',active:runner.active || this.backup.paused(),manualRequired:runner.manualRequired};
       },
       lastComplete:()=>this.lastCompleteBackupAt(),
       start:runID=>this.nativeBackup.startManual(runID),
