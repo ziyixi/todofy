@@ -28,6 +28,9 @@
  * scheduled job that is due (which stays due and starts once the manual one ended). Its manifest carries the custom
  * metadata `trigger: manual`, so it never takes one of the KEEP places; its end, success or failure, leaves next_run and
  * failed_jobs as they were, and state.json keeps it (`manual`) for the run ledger.
+ *
+ * Ops reports a failed job until a complete backup ends: a job that starts after it (manual, the retry or the daily one)
+ * keeps `backup_failed` while it runs, so backup_now's check that the condition cleared passes only on a success.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { BACKUP_TABLES, backupPage, changeMark, planBackup, type ChangeMark } from './backup.ts';
@@ -123,6 +126,7 @@ export interface BackupState {
 }
 /** What Ops reports (ops.ts): none of it without the binding. */
 export interface BackupFacts {
+  /** The last job that ended; `running` while a job runs after none failed (a failure stays until a success). */
   status: 'never' | 'ok' | 'failed' | 'running';
   /** When the newest complete backup finished (ms). */
   last_backup_at: number | null;
@@ -183,7 +187,9 @@ export async function backupFacts(env: Env): Promise<BackupFacts | null> {
     return { status: 'failed', last_backup_at: null, since: null };
   }
   if (!state) return { status: 'never', last_backup_at: null, since: null };
-  return { status: state.job ? 'running' : state.status, last_backup_at: state.last_backup_at, since: state.since };
+  // A job that started after a failed one does not hide it: only its success clears it.
+  const status = state.job && state.status !== 'failed' ? 'running' : state.status;
+  return { status, last_backup_at: state.last_backup_at, since: state.since };
 }
 
 /**
@@ -199,7 +205,8 @@ export async function backupNowState(bucket: R2Bucket, now: number): Promise<Bac
 
 /**
  * Ops' view of the backup (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, and the
- * signals backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
+ * signals backup_stale (critical) and backup_failed (warning: the last job that ended failed, also while a later one
+ * runs). Nothing without the binding.
  */
 export function backupOps(facts: BackupFacts | null, now: number) {
   const counters: Record<string, number> = {};

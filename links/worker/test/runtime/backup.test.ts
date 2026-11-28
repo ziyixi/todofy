@@ -277,8 +277,12 @@ describe('a daily job', () => {
     expect((await state()).next_run).toBe(later + FAILED_RETRY_MS);
     expect(await backupFacts(env())).toMatchObject({ status: 'failed', last_backup_at: null });
     expect(await step(env(), later + FAILED_RETRY_MS - 1)).toBe('idle');
+    // The retry runs: the failure stays until it succeeded.
+    expect(await step(env(), later + FAILED_RETRY_MS)).toBe('plan');
+    expect(await backupFacts(env())).toMatchObject({ status: 'failed' });
     expect(await finish(later + FAILED_RETRY_MS)).toBeGreaterThan(2);
     expect(await state()).toMatchObject({ status: 'ok', failed_jobs: 0 });
+    expect(await backupFacts(env())).toMatchObject({ status: 'ok' });
   });
 
   it('never writes a manifest over a part that differs from its record', async () => {
@@ -360,8 +364,10 @@ describe('a manual job (backup_now)', () => {
     const start = SLOT + HOUR;
     expect(await runBackup(env(), start, RUN)).toEqual({ step: 'plan', next: start + STEP_MS, manual_job: RUN });
     expect((await state()).job).toMatchObject({ prefix: 'backups/2026-10-28T062500Z/', run_id: RUN });
-    // The run stays queued in the ledger until the job ends: each step reports it, whatever the Alarm passes.
+    // The run stays queued in the ledger until the job ends: each step reports it, whatever the Alarm passes. Ops still
+    // reports the failure: the job has not succeeded yet.
     expect(await runBackup(env(), start, RUN)).toMatchObject({ step: 'export', manual_job: RUN });
+    expect(await backupFacts(env())).toMatchObject({ status: 'failed' });
     await finish(start, env(), RUN);
     const done = await state();
     const manifest = await json<Manifest>(`${done.last_key}${MANIFEST}`);
@@ -413,6 +419,9 @@ describe('a manual job (backup_now)', () => {
     expect(await state()).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 0, next_run: SLOT + DAY, job: null, manual: ended });
     expect(await state()).toMatchObject({ last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/' });
     expect(await bucket.head(LATEST)).toBeNull();
+    // The daily job that starts next keeps reporting it until it succeeded.
+    expect(await step(env(), SLOT + DAY)).toBe('plan');
+    expect(await backupFacts(env())).toMatchObject({ status: 'failed' });
   });
 
   it(`keeps the newest manual backup beside the newest ${String(KEEP)} scheduled ones`, async () => {

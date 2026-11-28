@@ -211,8 +211,9 @@ run starts the daily backup's job marked manual (`backup-runner.ts`), before a s
 are the daily job's, five minutes apart; redirects and owner edits go on, so nothing pauses. Its manifest carries the
 custom metadata `trigger: manual`, so it never takes one of the 30 scheduled places; only the newest manual backup is
 kept beside them. It leaves the daily slot and a failed job's retries (`next_run`, `failed_jobs`) where they were, and
-ends like a scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. The Alarm and
-`runOp` run one at a time in the object. Refusals, checked in this order: `invalid_argument` (a target or until),
+ends like a scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that
+runs after a failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. The Alarm
+and `runOp` run one at a time in the object. Refusals, checked in this order: `invalid_argument` (a target or until),
 `backup_unconfigured` (no bucket), `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a
 job runs or is due now: a scheduled one, a queued manual one, or no `state.json` yet), `recent_backup` (a complete
 backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance mode, restore mode or automatic-backup

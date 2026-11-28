@@ -86,8 +86,9 @@ most 1,000 of each), idempotent per `run_id`, and brings the Alarm forward to no
 before a scheduled job that is due (which starts once the manual one ended). It is the daily job's own steps, five
 minutes apart: redirects and owner edits go on, nothing pauses. A manual job leaves the daily slot and a failed
 job's retries where they were; it ends like a scheduled one (`status`, `last_backup_at`, `backup_failed` and
-`backup_stale` follow it) and `state.json` keeps its end (`manual`), from which the Alarm records the run `succeeded`
-(counters `rows` and `bytes`) or `failed` (the job's error code). `getOpRun` reads the ledger alone.
+`backup_stale` follow its end: a success clears both, a failure raises `backup_failed`, which stays while the job
+runs) and `state.json` keeps its end (`manual`), from which the Alarm records the run `succeeded` (counters `rows` and
+`bytes`) or `failed` (the job's error code). `getOpRun` reads the ledger alone.
 
 It starts at most once per UTC day (a failed run counts) and is refused without the bucket (`backup_unconfigured`),
 after a run this UTC day (`daily_cap`), while a job runs or is due now (`busy`: a scheduled one, a queued manual one,
@@ -100,9 +101,10 @@ that keeps automatic backups off: the bucket's binding is the only one.
 
 The 短链接 tile is the app's Ops answer (`worker/src/ops.ts`, contracts/ops-v1): `backup_age_seconds` and
 `last_backup_at` once a backup is complete, `backup_stale` (critical: no complete backup for 3 days, or 3 days after
-the first step while there is none) and `backup_failed` (warning: the last job failed, or the bucket did not answer
-for `state.json`). Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (above). Beside it Home
-probes `/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.
+the first step while there is none) and `backup_failed` (warning: the last job that ended failed, or the bucket did
+not answer for `state.json`; a later job, manual, retry or daily, keeps it while it runs, until a complete backup).
+Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (above). Beside it Home probes
+`/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.
 
 Owner edits continue while a job runs, so the copy is a fuzzy snapshot: an edit made meanwhile may or may not be in
 it. The restore tool warns when the manifest's two change marks differ. The bucket holds every link, private ones

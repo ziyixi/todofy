@@ -1,9 +1,9 @@
 /**
  * ops.catalog.v1 through the links app's Ops entrypoint in workerd (src/ops.ts, src/backup-alarm.ts, src/ops-catalog.ts),
  * as Home's binding calls it, at the real clock on real D1 and R2: backup_now queued, its manual job run by the
- * LinksBackup object's Alarm to its end and read back with getOpRun, the status clearing backup_failed and
- * backup_stale while the schedule stays where it was, idempotency, and every refusal of the entrypoint. Synthetic links
- * only.
+ * LinksBackup object's Alarm to its end and read back with getOpRun, the status keeping backup_failed while the job runs
+ * and clearing it and backup_stale once it succeeded, the schedule staying where it was, idempotency, and every refusal
+ * of the entrypoint. Synthetic links only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -88,8 +88,10 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   expect(run.step).toBe('plan');
   expect(await opRun(h, 'getOpRun', queued.run_id)).toMatchObject({ state: 'running', finished_at: null });
   expect((await readState(h)).job).toMatchObject({ run_id: queued.run_id, prefix: expect.stringMatching(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/) as unknown });
+  // A job that runs does not clear the failure (Home's check that the condition is gone): only its success does.
   for (let runs = 3; run.step !== 'finish'; runs++) {
     expect(runs).toBeLessThan(20);
+    expect((await status(h)).signals.map((signal) => signal.code), run.step).toEqual(['backup_stale', 'backup_failed']);
     await h.arm(true);
     run = await h.alarmRun(runs);
   }
