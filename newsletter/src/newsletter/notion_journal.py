@@ -334,7 +334,11 @@ class NotionJournal:
     def unknown_writes(
         self, limit: int
     ) -> list[tuple[types.Payload, types.Payload | None]]:
-        """Oldest uncertain creates (version None) and appends, up to limit."""
+        """Oldest uncertain creates (version None) and appends, up to limit.
+
+        Appends of a quarantined entity are left out: the consumer's conflict
+        recovery reads them and clears the quarantine itself.
+        """
         creates = self.rows(
             "SELECT * FROM notion_entities WHERE create_state='unknown' "
             "ORDER BY rowid LIMIT ?",
@@ -343,7 +347,7 @@ class NotionJournal:
         appends = self.rows(
             "SELECT v.* FROM notion_versions v JOIN notion_entities e "
             "ON e.key=v.entity_key WHERE v.state='unknown' AND e.page_id!='' "
-            "ORDER BY v.seq LIMIT ?",
+            "AND e.create_state!='conflict' ORDER BY v.seq LIMIT ?",
             (limit,),
         )
         writes: list[tuple[types.Payload, types.Payload | None]] = [

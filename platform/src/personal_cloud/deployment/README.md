@@ -79,20 +79,31 @@ machine; it never reads or changes a release, admission or Kubernetes object.
 - Authority: the prefix's own Access application at the edge, then the operations bearer `PLATFORM_OPS_TOKEN`
   before any request byte is read, then an Ed25519 signature of the request's other fields (sorted, compact wire
   JSON) by a key from `PLATFORM_OPS_PUBLIC_KEYS` (`{"<key_id>": "<unpadded base64url raw public key>"}`, at most
-  four). The release bearer is refused on this prefix and the operations bearer on release paths. The VPS holds
-  public keys only.
+  four). A body not already in that canonical form (for example `expires_at` with a `.000` fraction) is
+  `INVALID_ARGUMENT`, not a bad signature. The release bearer is refused on this prefix and the operations bearer on
+  release paths. The VPS holds public keys only.
 - Freshness: `expires_at` is in the future and at most ten minutes ahead. A nonce is spent once (`ops_nonces`);
   the same nonce with the same signed fields answers the operation it started, and the operation's id is its nonce.
 - Execution: one worker runs accepted operations in order, and a request while one is open is refused `busy`. A
   restart never starts an interrupted operation again (`interrupted`). `newsletter_notion_reconcile` and
   `newsletter_notion_retry` call Newsletter's `/internal/ops/notion/reconcile` and `/internal/ops/notion/retry` with
   `NEWSLETTER_OPS_TOKEN`; Newsletter decides what to change ([Notion](../../../../newsletter/docs/notion.md)).
-  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only.
+  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. A receipt the ledger could not
+  write is written again before the next operation is claimed, without calling Newsletter again.
 - Retention: spent nonces one day after they expire and finished receipts for 90 days, pruned on the next request,
   in the release ledger's SQLite file.
 - The channel is off until `PLATFORM_OPS_TOKEN` is set. Then every operations setting must be valid, and both
   operations tokens distinct from each other and from the release, send and monitor credentials, or startup fails.
   The daemon's manifest references the three settings as optional Secret keys.
+- Enabling: the owner adds `PLATFORM_OPS_TOKEN` and `PLATFORM_OPS_PUBLIC_KEYS` to the existing `platform-settings`
+  Secret and `NEWSLETTER_OPS_TOKEN` to `newsletter-settings` by hand; `tools/vps-bootstrap` does not carry them, so
+  they are added again after a restore. Pods read the keys when they start: restart Newsletter, then
+  `platform-runtime`. Check the values first (each token 24 to 512 characters without whitespace, the keys as
+  above): with `PLATFORM_OPS_TOKEN` set, an invalid or missing setting stops the whole daemon, release and status
+  APIs included. To recover, remove `PLATFORM_OPS_TOKEN` from `platform-settings` and restart `platform-runtime`; it
+  starts with the channel off.
+- Shutdown: the worker stops claiming, the release controller closes first, then the worker is joined. An operation
+  still running is recorded `interrupted` on the next start.
 
 `tests/deployment/test_ops_commands.py` covers signatures, expiry, replay, the whitelist, receipts, restart and the
 separation of the two bearers with generated keys and a fake Newsletter. It does not prove the Access application,

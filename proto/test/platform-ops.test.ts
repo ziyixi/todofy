@@ -27,6 +27,17 @@ describe('platform operations wire profile', () => {
     expect(JSON.stringify(sorted(signedFields))).toBe(SIGNED);
   });
 
+  test('a plain request with a whole-second expiry is already the canonical body the daemon accepts', () => {
+    const plain: wire.RunOperationRequest = { ...REQUEST, op_id: 'newsletter_notion_retry', expires_at: '2026-11-28T12:05:00Z' };
+    const { signature, ...signedFields } = plain;
+    expect(signature).toBe('A'.repeat(86));
+    expect(JSON.stringify(sorted(signedFields))).toBe(SIGNED);
+    const read = (value: unknown) => toWire(service.RunOperationRequestSchema, fromWire(service.RunOperationRequestSchema, value, { strict: true }).message);
+    expect(read(plain)).toEqual(plain);
+    // Date.toISOString() writes a ".000Z" fraction, which the codec rewrites: the daemon refuses such a body.
+    expect(read(REQUEST)).not.toEqual(REQUEST);
+  });
+
   test('only whitelisted operations with bounded scalar parameters are read', () => {
     for (const invalid of [
       { ...REQUEST, op_id: 'newsletter_send' },

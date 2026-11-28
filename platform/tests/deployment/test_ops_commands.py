@@ -229,6 +229,24 @@ class Signature(Rig):
                 self.refused(case, "UNAUTHENTICATED", "SIGNATURE_INVALID")
         self.assertEqual(self.receipts(), 0)
 
+    def test_a_body_the_codec_would_rewrite_is_invalid_not_a_bad_signature(self):
+        body = signed(self.key)
+        zero_fraction = {**body, "expires_at": "2026-11-28T12:05:00.000Z"}
+        # Signed over the canonical bytes, then sent in a form the codec rewrites.
+        self.refused(zero_fraction, "INVALID_ARGUMENT", "BAD_REQUEST")
+        # Signed over the bytes as sent.
+        unsigned = {
+            key: value for key, value in zero_fraction.items() if key != "signature"
+        }
+        as_sent = json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
+        self.refused(
+            {**zero_fraction, "signature": encode(self.key.sign(as_sent))},
+            "INVALID_ARGUMENT",
+            "BAD_REQUEST",
+        )
+        self.assertEqual(self.receipts(), 0)
+        self.assertEqual(self.post(body)[0], 200)
+
     def test_expired_and_too_far_ahead_requests_are_refused(self):
         for expires in (
             NOW,
@@ -402,6 +420,27 @@ class Receipts(Rig):
             self.assertTrue(self.ops.step())
             self.assertEqual(self.get(nonce)[1]["code"], "newsletter_unavailable")
 
+    def test_a_receipt_that_could_not_be_written_is_written_before_the_next_claim(self):
+        finish = self.ops.ledger.finish
+        failures = [sqlite3.OperationalError("synthetic busy ledger")]
+
+        def flaky(*args):
+            if failures:
+                raise failures.pop()
+            finish(*args)
+
+        self.ops.ledger.finish = flaky
+        self.post(signed(self.key))
+        with self.assertRaises(sqlite3.OperationalError):
+            self.ops.step()
+        self.assertEqual(self.get(NONCE)[1]["state"], "running")
+        self.assertTrue(self.ops.step())
+        self.assertFalse(self.ops.step())
+        self.assertEqual(len(self.seen), 1)
+        _, value = self.get(NONCE)
+        self.assertEqual((value["state"], value["counters"]), ("succeeded", COUNTS))
+        self.assertEqual(self.post(signed(self.key, nonce=OTHER))[1]["state"], "queued")
+
     def test_restart_marks_interrupted_operations_and_never_starts_them_again(self):
         self.post(signed(self.key))
         self.ops.ledger.claim()
@@ -470,6 +509,22 @@ class Authority(Rig):
             response = client.delete("/api/ops/v1/operations/" + NONCE, headers=ops)
             self.assertEqual(response.status_code, 405)
         self.ops.close.assert_called_once_with()
+
+    def test_shutdown_closes_the_release_controller_before_the_operations_worker(self):
+        closed = []
+        controller = Mock(
+            close=Mock(
+                side_effect=lambda: closed.append(("release", self.ops.stop.is_set()))
+            )
+        )
+        self.ops.close = Mock(side_effect=lambda: closed.append(("operations", True)))
+        service = Service(Cache(Mock()), ("newsletter",))
+        with TestClient(
+            create_app(service, Router(controller, RELEASE_TOKEN), self.ops)
+        ):
+            pass
+        # The operations worker stops claiming before the release controller closes.
+        self.assertEqual(closed, [("release", True), ("operations", True)])
 
 
 class Startup(unittest.TestCase):

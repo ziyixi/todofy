@@ -261,12 +261,16 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
             yield
         finally:
             try:
+                # The release controller closes first, as before the operations channel existed; the
+                # operations worker only stops claiming meanwhile (a restart records what it interrupts).
                 if ops is not None:
-                    await run_in_threadpool(ops.close)
+                    ops.stop.set()
+                if router is not None:
+                    await run_in_threadpool(router.close)
             finally:
                 try:
-                    if router is not None:
-                        await run_in_threadpool(router.close)
+                    if ops is not None:
+                        await run_in_threadpool(ops.close)
                 finally:
                     close = getattr(service.cache.reader, "close", None)
                     if close is not None:

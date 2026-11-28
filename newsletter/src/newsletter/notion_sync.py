@@ -165,6 +165,9 @@ class NotionSync:
     # starts no new read after this many seconds; the rest stay for the next.
     OPS_BATCH = 16
     OPS_BUDGET_SECONDS = 120.0
+    # The forced retry still leaves a younger write unknown: a timed-out write
+    # can land at Notion after an absent read.
+    OPS_RETRY_MIN_AGE_SECONDS = 1_800.0
 
     def __init__(
         self,
@@ -402,11 +405,12 @@ class NotionSync:
         Each create or append whose outcome is unknown is read back by its
         stable sync key, as the consumer does: a write the read shows landed is
         acknowledged. With ``retry_absent`` (the owner's forced retry) a write
-        the read shows absent goes back to the consumer at once instead of
-        after UNKNOWN_RETRY_AFTER_SECONDS; without it nothing is reset. Only
-        the consumer writes to Notion, after reading the page again. Conflicts
-        stay as they are. Delivery, packets and workflow attempts are never
-        read or changed. Answers counts only.
+        the read shows absent, unknown for at least OPS_RETRY_MIN_AGE_SECONDS,
+        goes back to the consumer at once instead of after
+        UNKNOWN_RETRY_AFTER_SECONDS; without it nothing is reset. Only the
+        consumer writes to Notion, after reading the page again. Conflicts and
+        quarantined entities stay as they are. Delivery, packets and workflow
+        attempts are never read or changed. Answers counts only.
         """
         counts = dict.fromkeys(
             (
@@ -445,7 +449,14 @@ class NotionSync:
                         j.clear_error(entity["key"])
                         continue
                     counts["absent"] += 1
-                    if retry_absent:
+                    receipt = entity if version is None else version
+                    unknown_since = float(receipt.get("unknown_since") or 0.0)
+                    if (
+                        retry_absent
+                        and unknown_since > 0
+                        and (j.clock() - unknown_since)
+                        >= self.OPS_RETRY_MIN_AGE_SECONDS
+                    ):
                         if version is None:
                             j.reset_unknown_create(entity["key"])
                         else:

@@ -1409,6 +1409,13 @@ def settled(**counts):
     }
 
 
+def ops_clock(rig):
+    """A journal clock a test moves past the forced retry's minimum age."""
+    now = [1_000.0]
+    rig.journal.clock = lambda: now[0]
+    return now
+
+
 async def unknown_append(rig, *, landed):
     projection = projected()
     rig.journal.enqueue("material", projection)
@@ -1424,7 +1431,9 @@ async def unknown_append(rig, *, landed):
 async def test_ops_read_back_acknowledges_only_what_the_page_shows(
     rig, landed, retry_absent
 ):
+    now = ops_clock(rig)
     projection = await unknown_append(rig, landed=landed)
+    now[0] += notion_sync.NotionSync.OPS_RETRY_MIN_AGE_SECONDS
     before = len(rig.api.calls)
     result = await rig.sync.settle_unknown(retry_absent=retry_absent)
     # The operation only reads; any write stays with the consumer.
@@ -1448,7 +1457,9 @@ async def test_ops_read_back_acknowledges_only_what_the_page_shows(
 async def test_ops_forced_retry_lets_the_consumer_append_once_without_waiting(
     rig,
 ):
+    now = ops_clock(rig)
     projection = await unknown_append(rig, landed=False)
+    now[0] += notion_sync.NotionSync.OPS_RETRY_MIN_AGE_SECONDS
     await rig.sync.settle_unknown(retry_absent=True)
     # No rig.due(): the retried entity is due at once.
     await rig.drain()
@@ -1459,10 +1470,12 @@ async def test_ops_forced_retry_lets_the_consumer_append_once_without_waiting(
 
 @pytest.mark.parametrize("landed", [False, True])
 async def test_ops_unknown_create_is_read_by_its_sync_key(rig, landed):
+    now = ops_clock(rig)
     rig.journal.enqueue("material", projected())
     rig.api.fail("create", landed=landed)
     assert await rig.sync.step()
     assert rig.journal.entity(KEY)["create_state"] == "unknown"
+    now[0] += notion_sync.NotionSync.OPS_RETRY_MIN_AGE_SECONDS
     before = len(rig.api.calls)
     result = await rig.sync.settle_unknown(retry_absent=True)
     assert [name for name, _ in rig.api.calls[before:]] == ["lookup"]
@@ -1476,6 +1489,55 @@ async def test_ops_unknown_create_is_read_by_its_sync_key(rig, landed):
         assert rig.journal.entity(KEY)["create_state"] == "ready"
     assert rig.api.count("create") == (1 if landed else 2)
     assert len(rig.api.pages) == 1
+
+
+@pytest.mark.parametrize("create", [False, True])
+async def test_ops_forced_retry_leaves_a_younger_write_unknown(rig, create):
+    now = ops_clock(rig)
+    if create:
+        rig.journal.enqueue("material", projected())
+        rig.api.fail("create", landed=False)
+        assert await rig.sync.step()
+    else:
+        await unknown_append(rig, landed=False)
+    now[0] += notion_sync.NotionSync.OPS_RETRY_MIN_AGE_SECONDS - 1.0
+    entity, versions = rig.journal.entity(KEY), rig.versions()
+    assert await rig.sync.settle_unknown(retry_absent=True) == settled(
+        checked=1, absent=1, remaining=1
+    )
+    assert (rig.journal.entity(KEY), rig.versions()) == (entity, versions)
+    now[0] += 1.0
+    assert await rig.sync.settle_unknown(retry_absent=True) == settled(
+        checked=1, absent=1, retried=1
+    )
+
+
+@pytest.mark.parametrize("retry_absent", [False, True])
+@pytest.mark.parametrize("landed", [False, True])
+async def test_ops_leave_a_quarantined_entity_to_the_consumer(
+    rig, landed, retry_absent
+):
+    now = ops_clock(rig)
+    await unknown_append(rig, landed=landed)
+    rig.page()["blocks"].append(paragraph("Synthetic concurrent edit"))
+    rig.due()
+    assert await rig.sync.step()
+    assert rig.journal.entity(KEY)["create_state"] == "conflict"
+    rig.page()["blocks"].pop()  # The edit is undone.
+    now[0] += notion_sync.NotionSync.OPS_RETRY_MIN_AGE_SECONDS
+    entity, versions = rig.journal.entity(KEY), rig.versions()
+    before = len(rig.api.calls)
+    result = await rig.sync.settle_unknown(retry_absent=retry_absent)
+    assert result == settled(remaining=1)
+    assert rig.api.calls[before:] == []
+    assert (rig.journal.entity(KEY), rig.versions()) == (entity, versions)
+    if landed:
+        # The consumer's own conflict recovery reads the page and resumes.
+        rig.due()
+        await rig.drain()
+        assert rig.journal.entity(KEY)["create_state"] == "ready"
+        assert rig.versions()[0]["state"] == "done"
+    assert rig.api.count("append") == 1
 
 
 @pytest.mark.parametrize("retry_absent", [False, True])

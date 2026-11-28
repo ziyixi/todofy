@@ -322,6 +322,8 @@ class OpsCommands:
         self.wake = threading.Event()
         self.thread = None
         self.worker_error = None
+        # (operation_id, state, code, counters) of an outcome whose receipt is not written yet.
+        self.unfinished = None
 
     @staticmethod
     def handles(target: str) -> bool:
@@ -377,6 +379,14 @@ class OpsCommands:
                     CommonReason.BAD_REQUEST,
                     "The operations request is invalid.",
                 ) from None
+            if binding.rpc == "RunOperation" and to_wire(request) != body:
+                # The signature covers the decoded request's canonical form, so a body the codec would rewrite
+                # (a timestamp with a zero fraction, for example) is refused here, not as a bad signature.
+                raise _error(
+                    "INVALID_ARGUMENT",
+                    CommonReason.BAD_REQUEST,
+                    "The operations request is not in canonical wire form.",
+                )
             operation = {"RunOperation": self.run, "GetOperation": self.get}[
                 binding.rpc
             ]
@@ -448,25 +458,28 @@ class OpsCommands:
     def step(self) -> bool:
         if self.stop.is_set():
             return False
-        row = self.ledger.claim()
-        if row is None:
-            return False
-        try:
-            counters = self.newsletter.call(OPERATIONS[row["op_id"]])
-        except OperationFailed as failure:
-            self.ledger.finish(row["operation_id"], "failed", str(failure), {})
-            return True
-        except Exception:  # noqa: BLE001 — record a safe code; never log provider exceptions.
-            self.ledger.finish(row["operation_id"], "failed", "internal", {})
-            return True
-        unavailable = counters.get("unavailable", 0) > 0
-        self.ledger.finish(
-            row["operation_id"],
-            "failed" if unavailable else "succeeded",
-            "notion_unavailable" if unavailable else "",
-            counters,
-        )
+        if self.unfinished is None:
+            row = self.ledger.claim()
+            if row is None:
+                return False
+            self.unfinished = (row["operation_id"], *self.outcome(row["op_id"]))
+        # A receipt that could not be written is written before another operation is claimed; the application
+        # is not called again for it.
+        self.ledger.finish(*self.unfinished)
+        self.unfinished = None
         return True
+
+    def outcome(self, op_id):
+        """(state, code, counters) of one application call."""
+        try:
+            counters = self.newsletter.call(OPERATIONS[op_id])
+        except OperationFailed as failure:
+            return "failed", str(failure), {}
+        except Exception:  # noqa: BLE001 — record a safe code; never log provider exceptions.
+            return "failed", "internal", {}
+        if counters.get("unavailable", 0) > 0:
+            return "failed", "notion_unavailable", counters
+        return "succeeded", "", counters
 
     def start(self):
         if self.thread is not None:

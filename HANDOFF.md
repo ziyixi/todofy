@@ -406,8 +406,9 @@ before the daemon serves the path.
 receipts in the release ledger, off until its settings exist) and Newsletter's two Notion operations routes with their
 own token; release logic is unchanged. Tests: `//proto:check`, `//platform:tests` and `//newsletter:tests`
 (container-tagged tests left to CI). Before it lands: the `/api/ops/v1/` Access application and tunnel route
-(`claude/ops-12-infra-b` and its Infra apply) and the owner's approval of its last `docs(rules)` commit; after it lands,
-installing the operations settings on the VPS enables the channel.
+(`claude/ops-12-infra-b` and its Infra apply) and the owner's approval of its `docs(rules)` commit; after it lands, the
+owner adds the operations settings to the VPS Secrets by hand and restarts the pods (deployment README, "Operations
+channel"); whether `tools/vps-bootstrap` should carry them is open.
 
 ## Latest verified release
 

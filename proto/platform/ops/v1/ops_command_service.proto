@@ -10,7 +10,9 @@
 // fields in canonical JSON: the wire JSON profile's encoding of the message without `signature`, with every
 // object's keys sorted and no whitespace (RFC 8785 for these ASCII-only values), for example
 // {"expires_at":"2026-11-28T12:05:00Z","key_id":"home_1","nonce":"…","op_id":"newsletter_notion_reconcile","params":{}}.
-// The daemon re-encodes the decoded request to obtain these bytes, so a signer encodes with the wire codec too.
+// The daemon re-encodes the decoded request to obtain these bytes and refuses (INVALID_ARGUMENT) a body that is not
+// already in that form, so a signer sends exactly the fields it signed. A signer without the wire codec writes
+// expires_at in whole seconds, YYYY-MM-DDTHH:MM:SSZ: Date.toISOString()'s ".000Z" is not the canonical form.
 //
 // Freshness. expires_at is in the future and at most ten minutes ahead of the daemon's clock. A nonce is used
 // once: the same nonce with the same signed fields answers the operation it started (a retry after a lost
