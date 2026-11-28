@@ -31,6 +31,7 @@ copied_source_files(
         "ops-status.ts",
         "pages.ts",
         "resolve.ts",
+        "serial.ts",
         "store.ts",
         "targets.ts",
     ],
@@ -67,6 +68,11 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "serial",
+    srcs = [":serial.ts"],
+)
+
+ts_source_library(
     name = "module_group_1",
     srcs = [
         ":backup-alarm.ts",
@@ -76,6 +82,7 @@ ts_source_library(
     ],
     deps = [
         ":backup",
+        ":serial",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
@@ -261,6 +268,7 @@ js_library(
         ":ops-status",
         ":pages",
         ":resolve",
+        ":serial",
         ":store",
         ":targets",
     ],

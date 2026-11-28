@@ -190,7 +190,8 @@ Worker, launcher, configuration and migrations in one archive.
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and
   `OpsStatus/links-degraded.json`.
 - `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability,
-  backup_now's refusals and the run ledger on node:sqlite.
+  backup_now's refusals and the run ledger on node:sqlite, and the order the backup's object runs its Alarm and
+  `runOp` in (`src/serial.ts`).
 - `tools/test/*.test.mjs`: the restore tool on node:sqlite (download, config, SQL, verify) with stand-ins for wrangler.
 - `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (CSRF renewal, retries), the page against a fake API
   served by the same shared transcoder, and the no-external-request rules.

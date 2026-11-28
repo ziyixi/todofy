@@ -2,9 +2,11 @@
  * ops.catalog.v1, the links app's side, in Node: links/app.toml's `[[operations]]` (tools/service-catalog) against the
  * operation table the code runs and the capability its status reports; backup_now's refusals and their order; the run
  * ledger (src/ops-catalog.ts) on node:sqlite: idempotency, the states a run goes through as the Alarm reports its job,
- * the daily limit, pruning and its bounds; and the error mapping of the Ops entrypoint. Every run it answers is read back
- * strictly with the contract's rules (proto/ops/catalog/v1/op_catalog.proto). test/runtime/ops-catalog.test.ts runs
- * backup_now through the real entrypoint and the object's Alarm in workerd; test/runtime/backup.test.ts the manual job.
+ * the daily limit, pruning and its bounds; the error mapping of the Ops entrypoint; and the order the LinksBackup object
+ * runs its Alarm and runOp in (src/serial.ts), which keeps both limits under concurrency. Every run it answers is read
+ * back strictly with the contract's rules (proto/ops/catalog/v1/op_catalog.proto). test/runtime/ops-catalog.test.ts
+ * runs backup_now through the real entrypoint and the object's Alarm in workerd; test/runtime/backup.test.ts the manual
+ * job.
  */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -33,6 +35,7 @@ import {
   type BackupNowState,
 } from '../src/ops-catalog.ts';
 import { LINKS_CAPABILITIES } from '../src/ops-status.ts';
+import { serial } from '../src/serial.ts';
 
 const NOW = Date.parse('2026-10-28T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -348,5 +351,86 @@ describe('the ledger', () => {
     expect(busy.store.read(RUN_ID)).toBeNull();
     busy.state = { busy: true, lastComplete: null };
     expect((await run(busy)).code, 'a refusal is still recorded').toBe('busy');
+  });
+});
+
+/** Lets every callback that can run now run. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("the object's turn (serial)", () => {
+  it('runs each work once every one before it ended, a rejected one included', async () => {
+    const serially = serial();
+    const order: string[] = [];
+    const first = Promise.withResolvers<string>();
+    const a = serially(() => {
+      order.push('a');
+      return first.promise;
+    });
+    const b = serially(() => {
+      order.push('b');
+      return Promise.resolve('b');
+    });
+    await settled();
+    expect(order, 'b waits for a').toEqual(['a']);
+    first.resolve('a');
+    expect([await a, await b]).toEqual(['a', 'b']);
+
+    const failing = Promise.withResolvers<string>();
+    const c = serially(() => failing.promise);
+    const d = serially(() => {
+      order.push('d');
+      return Promise.resolve('d');
+    });
+    await settled();
+    expect(order, 'd waits for c').toEqual(['a', 'b']);
+    failing.reject(new Error('Synthetic failure'));
+    await expect(c, "c's caller sees its rejection").rejects.toThrow('Synthetic failure');
+    expect(await d, 'the next work still runs').toBe('d');
+  });
+
+  it("keeps runOp out while the Alarm's run waits for R2, so the Alarm that run sets never replaces runOp's", async () => {
+    const l = ledger();
+    const serially = serial();
+    const events: string[] = [];
+    const host: BackupNowHost = {
+      configured: true,
+      state: () => {
+        events.push('runOp reads state.json');
+        return l.host.state();
+      },
+      start: () => {
+        events.push('runOp arms the Alarm at now');
+        return l.host.start();
+      },
+    };
+    // The Alarm's run: no queued run when it starts, then it waits for state.json and sets its next Alarm.
+    const r2 = Promise.withResolvers<undefined>();
+    const alarm = serially(async () => {
+      const queued = l.store.queued();
+      await r2.promise;
+      l.store.settle(report({ step: 'idle', next: NOW + 6 * HOUR }), NOW);
+      events.push(`the Alarm's run sets its next Alarm (queued ${String(queued)})`);
+    });
+    const op = serially(() => l.store.run(input(), NOW, host));
+    await settled();
+    expect(events, 'runOp waits for the Alarm run').toEqual([]);
+    r2.resolve(undefined);
+    expect(valid(await op).state).toBe('queued');
+    await alarm;
+    // runOp's Alarm comes last: the queued run starts at the next run, not at the run's next slot.
+    expect(events).toEqual(["the Alarm's run sets its next Alarm (queued null)", 'runOp reads state.json', 'runOp arms the Alarm at now']);
+    expect(l.store.queued()).toBe(RUN_ID);
+  });
+
+  it('queues one of two runOps sent at once and refuses the other with daily_cap, reading state.json once', async () => {
+    const l = ledger();
+    const serially = serial();
+    const second = 'op-2026-10-28-00000010';
+    const [first, other] = await Promise.all([
+      serially(() => l.store.run(input(), NOW, l.host)),
+      serially(() => l.store.run(input({ run_id: second }), NOW, l.host)),
+    ]);
+    expect([valid(first).state, valid(other).state, other.code]).toEqual(['queued', 'refused', 'daily_cap']);
+    expect(l.calls).toEqual({ state: 1, start: 1 });
   });
 });

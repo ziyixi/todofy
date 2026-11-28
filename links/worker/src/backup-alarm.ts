@@ -11,35 +11,26 @@
  * brings the Alarm forward to now, so the first job starts at once.
  *
  * Ops.runOp() (backup_now) records a run here and brings the Alarm forward to now; the Alarm's run starts the run's job,
- * a manual one, and tells the ledger when it runs and when it ended. The Alarm and runOp run one at a time: both decide
- * on state.json, and while one waits for R2 another call could enter the object.
+ * a manual one, and tells the ledger when it runs and when it ended. The Alarm and runOp run one at a time (serial.ts):
+ * both decide on state.json, and while one waits for R2 another call could enter the object.
  */
 import { DurableObject } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { backupNowState, runBackup, STEP_MS } from './backup-runner.ts';
 import type { Env } from './env.ts';
 import { OpRunStore } from './ops-catalog.ts';
+import { serial } from './serial.ts';
 
 export const BACKUP_OBJECT = 'backup-v1';
 
 export class LinksBackup extends DurableObject<Env> {
   private readonly runs: OpRunStore;
-  /** The end of the last Alarm run or runOp call: the next one starts after it. */
-  private turn: Promise<void> = Promise.resolve();
+  /** Runs an Alarm run or a runOp call once every one before it ended. */
+  private readonly serially = serial();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.runs = new OpRunStore(ctx.storage);
-  }
-
-  /** Runs `work` once every Alarm run and runOp call before it ended. */
-  private serially<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.turn.then(work);
-    this.turn = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
   }
 
   /** Arms the Alarm at now when none is set, or when `due` and it is later; answers when it fires. */

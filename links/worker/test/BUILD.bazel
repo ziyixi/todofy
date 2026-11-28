@@ -120,6 +120,7 @@ proto_vitest_test(
     deps = [
         "//links/worker/src:ops-catalog",
         "//links/worker/src:ops-status",
+        "//links/worker/src:serial",
         "//proto/ops/catalog/v1:ts",
         "//proto/ts:wire-json",
     ],
