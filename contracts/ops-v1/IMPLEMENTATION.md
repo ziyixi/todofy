@@ -66,8 +66,9 @@ rejects with `unavailable`.
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
 received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
-scheduled snapshots' 7 days and 4 weeks; only the newest manual snapshot is kept beside them. Refusals, checked in
-this order: `invalid_argument` (a target or until), `maintenance`, `backup_unconfigured` (no backup bucket),
+scheduled snapshots' 7 days and 4 weeks; only the newest manual snapshot is kept beside them. It leaves the daily
+schedule where it was: once it ends, the scheduled snapshot is due when it was before (at once if that time passed
+while it ran), so a manual snapshot never replaces a day's scheduled one. Refusals, checked in this order: `invalid_argument` (a target or until), `maintenance`, `backup_unconfigured` (no backup bucket),
 `backup_disabled` (the deployment switch `NATIVE_BACKUP_ENABLED` keeps automatic backups off; the owner's explicit
 request still runs one), `manual_required` (the runner stopped after a structural failure; the operation never clears
 that stop, only the owner's explicit request does), `daily_cap` (a run already started this UTC day, a failed one

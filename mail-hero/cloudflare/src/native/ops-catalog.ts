@@ -11,7 +11,8 @@
  * (native-backup-runner.ts) marked manual. Like the daily one it holds Mail Hero's write lease for up to 30 minutes:
  * parsing, delivery, cleanup and owner writes wait while it copies, and new mail is still received and goes into the
  * next snapshot. A manual snapshot never takes a place of the scheduled ones in the rotation: only the newest manual
- * snapshot is kept beside them (backup-retention.ts). It is refused (never started) with
+ * snapshot is kept beside them (backup-retention.ts); nor does it move their daily schedule. It is refused (never
+ * started) with
  * - `invalid_argument` when the input names a target or an until;
  * - `maintenance` in maintenance mode, `backup_unconfigured` without a backup bucket;
  * - `backup_disabled` while the deployment switch `NATIVE_BACKUP_ENABLED` keeps automatic backups off: an upper bound

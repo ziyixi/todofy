@@ -38,6 +38,8 @@ interface Run {
   phase: Phase; next_at: number; error: string | null; manual_required?: boolean;
   /** The backup_now run (ops-catalog.ts) this snapshot belongs to, set by startManual: a manual snapshot. */
   op_run_id?: string;
+  /** A manual snapshot's: when the scheduled snapshot was due as it started, and is due again once it ends. */
+  scheduled_at?: number;
   id?: string; prefix?: string; date?: string; max_bytes?: number;
   section?: 'control' | 'schema' | 'table'; tables?: string[]; table_index?: number; offset?: number;
   inventory_cursor?: string | null; object_cursor?: string; journal_cursor?: string | null; journal_done?: boolean;
@@ -97,6 +99,9 @@ export class NativeBackupRunner {
     const schedule = this.env.NATIVE_BACKUP_AT_UTC ?? '04:17';
     return nextNativeBackupAt(Date.now(), /^([01]\d|2[0-3]):[0-5]\d$/.test(schedule) ? schedule : '04:17');
   }
+  /** When the next scheduled snapshot is due once this run ends: the next day's time, or for a manual snapshot the
+   * schedule it found (at once if that time passed while it ran), so it never takes the place of a day's scheduled one. */
+  private nextScheduled(run: Run): number { return run.scheduled_at ?? this.nextDaily(); }
   nextWake(): number | null {
     const run = this.read();
     if (run.phase === 'failed' && run.manual_required) return null;
@@ -126,12 +131,14 @@ export class NativeBackupRunner {
     const run = this.read();
     return { active: this.active(run), manualRequired: run.phase === 'failed' && !!run.manual_required };
   }
-  /** Starts the snapshot of the backup_now run `opRunID` as requestRun does, marked manual. Its caller found the runner
-   * neither active nor stopped for the owner (manualState) in the same transaction: this never clears that stop. */
+  /** Starts the snapshot of the backup_now run `opRunID` as requestRun does, marked manual, keeping the daily schedule
+   * where it was. Its caller found the runner neither active nor stopped for the owner (manualState) in the same
+   * transaction: this never clears that stop. */
   startManual(opRunID: string): void {
     const run = this.read();
     if (this.active(run) || (run.phase === 'failed' && run.manual_required)) fail('native_backup_busy');
-    this.clearCopies(); this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, op_run_id: opRunID });
+    this.clearCopies();
+    this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, op_run_id: opRunID, scheduled_at: run.next_at });
   }
   /** The backup_now run's snapshot while it is the current one: queued until it holds its lease, then running. */
   manualProgress(opRunID: string): 'queued' | 'running' | null {
@@ -442,10 +449,10 @@ export class NativeBackupRunner {
       await writeNativeVerifiedMarker(this.env, run.marker!, !!run.op_run_id); await this.backup.finalizeNativeMarker(run.id!); run.phase = 'prune';
     } else if (run.phase === 'prune') {
       const result = await pruneNativeBackupsStep(this.env, run.id!, run.prune_cursor); run.prune_cursor = result.cursor;
-      if (result.done) { this.clearCopies(); run.phase = 'complete'; run.error = null; run.next_at = this.nextDaily(); }
+      if (result.done) { this.clearCopies(); run.phase = 'complete'; run.error = null; run.next_at = this.nextScheduled(run); }
       return { bytes, stop: true };
     } else if (run.phase === 'cleanup') {
-      if (!run.id || await abandonNativeBackupStep(this.env, run.id, run.date!)) { this.clearCopies(); run.phase = 'failed'; run.next_at = this.nextDaily(); }
+      if (!run.id || await abandonNativeBackupStep(this.env, run.id, run.date!)) { this.clearCopies(); run.phase = 'failed'; run.next_at = this.nextScheduled(run); }
       return { bytes, stop: true };
     }
     return { bytes };
@@ -475,7 +482,7 @@ export class NativeBackupRunner {
       } else {
         if (run.id) await this.backup.cancelNative(run.id).catch(() => undefined);
         run.error = code; run.phase = run.id ? 'cleanup' : 'failed'; run.manual_required ||= known && code !== 'native_backup_lease_expired';
-        run.next_at = run.id ? Date.now() + 60_000 : this.nextDaily();
+        run.next_at = run.id ? Date.now() + 60_000 : this.nextScheduled(run);
       }
     }
     await this.checkpoint(run);

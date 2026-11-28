@@ -214,10 +214,13 @@ function coordinator({ env = {}, settings = {} } = {}) {
 
 test('coordinator: backup_now starts the runner\'s manual snapshot and reads its state from the ledger', async () => {
   const c = coordinator()
+  const scheduled = Date.now() + 5 * HOUR
+  c.db.prepare('UPDATE native_backup_control SET value=? WHERE id=1').run(JSON.stringify({ phase: 'complete', next_at: scheduled, error: null }))
   const started = await c.call('/ops/runs', input())
   assert.equal(started.status, 200); assert.equal(valid(started.body).state, 'queued')
   assert.deepEqual(c.statements, ['SELECT last_backup_at FROM app_settings WHERE id=1'], 'one D1 read')
   assert.deepEqual([c.control().phase, c.control().op_run_id], ['begin', input().run_id])
+  assert.equal(c.control().scheduled_at, scheduled, 'the daily schedule it found is kept for after the snapshot')
   assert.ok(c.alarm <= Date.now() + 1000, 'the Alarm is armed for the snapshot')
   assert.deepEqual((await c.call(`/ops/run?run_id=${input().run_id}`)).body, started.body)
   assert.deepEqual((await c.call('/ops/runs', input())).body, started.body, 'idempotent')

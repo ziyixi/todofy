@@ -43,7 +43,7 @@ shed guard 最长36小时，自动失效；仅推迟以下任务，距上次完�
 | 提醒、备份、canary 执行 | 保持 |
 | `raw_reconcile`、`lifecycle_retention`、`canary_cleanup` | 有界推迟，进行中的盘点仍续页 |
 
-`op_catalog` 能力：同一入口另有 `runOp`/`getOpRun`（[`ops.catalog.v1`](../../proto/ops/catalog/v1/op_catalog.proto)），运行记录存于协调器 SQLite（`ops_runs`，保留30天），同一 `run_id` 幂等。唯一操作 `backup_now`（立即备份，无 target/until）即每日原生快照，标记为手动：同样持有最长30分钟写入租约，期间暂停解析、投递、清理和管理写入，新邮件照常接收。手动快照不占定时快照的7日/4周保留位置，只另外保留最新一份。每个UTC日至多启动一次（`daily_cap`）；最近已有完整备份（`recent_backup`）、执行器等待人工重试（`manual_required`，操作从不清除此状态）、另一份快照进行中（`busy`）、维护模式、未配置备份桶，或部署变量 `NATIVE_BACKUP_ENABLED` 关闭自动备份时（`backup_disabled`：部署变量是它的上限，owner 的显式请求仍可执行）拒绝。规则与顺序见[实现参考 §2.7](../../contracts/ops-v1/IMPLEMENTATION.md#27-operation-runs)。
+`op_catalog` 能力：同一入口另有 `runOp`/`getOpRun`（[`ops.catalog.v1`](../../proto/ops/catalog/v1/op_catalog.proto)），运行记录存于协调器 SQLite（`ops_runs`，保留30天），同一 `run_id` 幂等。唯一操作 `backup_now`（立即备份，无 target/until）即每日原生快照，标记为手动：同样持有最长30分钟写入租约，期间暂停解析、投递、清理和管理写入，新邮件照常接收。手动快照不占定时快照的7日/4周保留位置，只另外保留最新一份；它也不改动每日计划，结束后定时快照按原时间执行（该时间已在其间经过时随即执行）。每个UTC日至多启动一次（`daily_cap`）；最近已有完整备份（`recent_backup`）、执行器等待人工重试（`manual_required`，操作从不清除此状态）、另一份快照进行中（`busy`）、维护模式、未配置备份桶，或部署变量 `NATIVE_BACKUP_ENABLED` 关闭自动备份时（`backup_disabled`：部署变量是它的上限，owner 的显式请求仍可执行）拒绝。规则与顺序见[实现参考 §2.7](../../contracts/ops-v1/IMPLEMENTATION.md#27-operation-runs)。
 
 canary 沿用连接测试路径和稳定 run_id，带合同标记。暂停、维护、阻断、无目标或容量不足时不静默排队；消费者必须声明支持，且不能产生真实任务等副作用。owner 的普通连接测试仍会实际 POST 目标。
 
