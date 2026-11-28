@@ -198,8 +198,9 @@ Keep the old database until the restored one has run for a while, then delete it
   status call (or the owner's next visit) that arms the Alarm.
 - The run ledger of manual backups lives in `LinksBackup`'s SQLite, not in D1, so it is in no backup: a restore into a
   new database keeps it as it is, and in another account it starts empty (`getOpRun` answers `not_found` for an older
-  run). The app has no restore mode: a `backup_now` while the steps above run copies the database the Worker still
-  binds, which only adds a newer copy.
+  run). The app has no restore mode: a `backup_now` while the steps above run backs up the database the Worker still
+  binds, moves `latest.json` to that copy and, being manual, deletes the older manual backup ([Retention](#retention)).
+  Download the backup you restore from first, with `--backup backups/<job start>` when it is not the newest.
 - The Worker, its secrets, the Custom Domain and the Access application are not data: `infra/` and `Links deploy`
   recreate them ([publication](../../docs/ci-cd.md#production-ordering-and-recovery)). In another account, pass that account's bucket with
   `download --bucket <name>` and restore into its own new database the same way.
