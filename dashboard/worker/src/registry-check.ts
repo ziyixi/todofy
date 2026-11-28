@@ -133,6 +133,7 @@ function operationProblems(operation: OperationDef, entry: EntryDef | undefined,
     add(operation.tier === 'T2' || operation.via.includes('agent'), `${where}: a T1 operation is the agent's to run`);
   }
   for (const [name, high] of Object.entries(OPERATION_BOUNDS.cost)) add(integer(operation.cost[name as keyof OperationDef['cost']], 0, high), `${where}: cost ${name}`);
+  add(operation.tier === 'T2' || operation.cost.model_microusd !== null, `${where}: a T1 operation declares its model spend cap`);
   add(operation.expected_signals.length <= OPERATION_BOUNDS.expectedSignals, `${where}: expected_signals`);
   for (const signal of operation.expected_signals) {
     add(signal.source === operation.entry || signal.source === HOME_SOURCE, `${where}: expected signal source ${signal.source}`);

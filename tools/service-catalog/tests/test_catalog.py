@@ -398,7 +398,7 @@ guard = false
                 catalog.load_catalog(root)
 
     OPERATION = ('\n[[operations]]\nid = "sync_now"\ntitle = "立即同步"\ndescription = "合成的操作：立即同步一次。"\n'
-                 'method = "run_op"\ntier = "T1"\nundo = "idempotent"\n')
+                 'method = "run_op"\ntier = "T1"\nundo = "idempotent"\ncost = { model_microusd = 0 }\n')
     TEST = 'operations_test = "demo/test/ops-catalog-manifest.test.ts"\n'
 
     def operations_fixture(self, operations, test=TEST, status='type = "none"'):
@@ -420,11 +420,15 @@ guard = false
         self.assertEqual(loaded.operations, [{
             "entry": "demo", "id": "sync_now", "title": "立即同步", "description": "合成的操作：立即同步一次。", "method": "run_op",
             "tier": "T1", "undo": "idempotent", "until_max_hours": None, "target": None, "per_utc_day": None, "via": None,
-            "cost": {"source_requests": None, "storage_requests": None, "model_microusd": None}, "expected_signals": []}])
-        full = self.OPERATION.replace('tier = "T1"\nundo = "idempotent"', 'tier = "T2"\nundo = "expires"\nuntil_max_hours = 48\n'
-                                      'target = "folder"\nper_utc_day = 2\nvia = ["owner_home", "agent"]\n'
-                                      'cost = { storage_requests = 40, model_microusd = 0 }\n'
-                                      'expected_signals = [{ source = "demo", code = "sync_active" }, { source = "dashboard", code = "sync_late" }]')
+            "cost": {"source_requests": None, "storage_requests": None, "model_microusd": 0}, "expected_signals": []}])
+        # A T2 operation may leave every cap out (the app's own work limits bound it).
+        t2 = self.OPERATION.replace('tier = "T1"', 'tier = "T2"').replace('cost = { model_microusd = 0 }\n', '')
+        self.assertEqual(catalog.load_catalog(self.operations_fixture(t2)).operations[0]["cost"],
+                         {"source_requests": None, "storage_requests": None, "model_microusd": None})
+        full = t2.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 48\n'
+                          'target = "folder"\nper_utc_day = 2\nvia = ["owner_home", "agent"]\n'
+                          'cost = { storage_requests = 40, model_microusd = 0 }\n'
+                          'expected_signals = [{ source = "demo", code = "sync_active" }, { source = "dashboard", code = "sync_late" }]')
         row = catalog.load_catalog(self.operations_fixture(full)).operations[0]
         self.assertEqual({key: row[key] for key in ("tier", "undo", "until_max_hours", "target", "per_utc_day", "via", "cost")},
                          {"tier": "T2", "undo": "expires", "until_max_hours": 48, "target": "folder", "per_utc_day": 2,
@@ -459,10 +463,13 @@ guard = false
             "via twice": op + 'via = ["agent", "agent"]\n',
             "via everyone": op + 'via = ["home", "agent", "owner_mcp", "owner_home"]\n',
             "T1 without the agent": op + 'via = ["owner_home"]\n',
-            "cost key": op + 'cost = { requests = 1 }\n',
-            "cost negative": op + 'cost = { source_requests = -1 }\n',
-            "cost high": op + 'cost = { model_microusd = 100000001 }\n',
-            "cost bool": op + 'cost = { storage_requests = false }\n',
+            "cost key": op.replace("cost = { model_microusd = 0 }", "cost = { requests = 1, model_microusd = 0 }"),
+            "cost negative": op.replace("cost = { model_microusd = 0 }", "cost = { source_requests = -1, model_microusd = 0 }"),
+            "cost high": op.replace("cost = { model_microusd = 0 }", "cost = { model_microusd = 100000001 }"),
+            "cost bool": op.replace("cost = { model_microusd = 0 }", "cost = { storage_requests = false, model_microusd = 0 }"),
+            "cost not a table": op.replace("cost = { model_microusd = 0 }", "cost = 0"),
+            "T1 without a model cap": op.replace("cost = { model_microusd = 0 }\n", ""),
+            "T1 cost without model": op.replace("cost = { model_microusd = 0 }", "cost = { source_requests = 0 }"),
             "signal source": op + 'expected_signals = [{ source = "other", code = "sync_active" }]\n',
             "signal source type": op + 'expected_signals = [{ source = ["demo"], code = "sync_active" }]\n',
             "signal code": op + 'expected_signals = [{ source = "demo", code = "Sync Active" }]\n',
@@ -495,7 +502,7 @@ guard = false
 
     def test_the_guard_is_the_operation_shed_of_every_guarded_entry(self):
         shed = ('\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
-                'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\n'
+                'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
                 'expected_signals = [{ source = "demo", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]\n')
         self.assertEqual([(op["entry"], op["id"], op["method"]) for op in self.guarded(shed).operations], [("demo", "shed", "set_guard")])
         self.assertEqual(self.guarded("", guard="false").operations, [])

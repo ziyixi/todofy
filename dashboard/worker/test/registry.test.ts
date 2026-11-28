@@ -436,6 +436,7 @@ describe('validateRegistry', () => {
       [{ via: ['home', 'agent', 'owner_mcp', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
       [{ via: ['owner_home'] }, 'operation mail-hero:synthetic_run: a T1 operation is the agent\'s to run'],
       [{ cost: { source_requests: -1, storage_requests: null, model_microusd: 0 } }, 'operation mail-hero:synthetic_run: cost source_requests'],
+      [{ cost: { source_requests: 0, storage_requests: null, model_microusd: null } }, 'operation mail-hero:synthetic_run: a T1 operation declares its model spend cap'],
       [{ expected_signals: [{ source: 'todofy', code: 'guard_shed' }] }, 'operation mail-hero:synthetic_run: expected signal source todofy'],
       [{ expected_signals: [{ source: 'mail-hero', code: 'not_placed' }] }, 'operation mail-hero:synthetic_run: expected signal not_placed is not one the registry places'],
       [{ expected_signals: [{ source: 'dashboard', code: 'a' }, { source: 'dashboard', code: 'a' }] }, 'operation mail-hero:synthetic_run: expected signal twice'],
@@ -447,6 +448,9 @@ describe('validateRegistry', () => {
     ];
     for (const [change, problem] of cases) expect(problems({ ...r, operations: [...r.operations, { ...base, ...change }] }), problem).toContain(problem);
     expect(problems({ ...r, operations: [...r.operations, base, base] })).toContain('operation mail-hero:synthetic_run: duplicate');
+    // Only a T2 operation, which waits for the owner's approval, may leave its model spend uncapped.
+    const uncapped = { source_requests: null, storage_requests: null, model_microusd: null };
+    expect(problems({ ...r, operations: [...r.operations, { ...base, tier: 'T2', cost: uncapped }] })).toEqual([]);
     // The guard both ways: a guarded entry without shed, and shed on an entry the registry does not guard.
     expect(problems({ ...r, operations: r.operations.filter((op) => op.entry !== 'watch') })).toContain('entry watch: a guarded entry declares the operation shed, and only a guarded one');
     expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'fleet', id: 'shed', method: 'set_guard', undo: 'expires', until_max_hours: 36, expected_signals: [] }] }))

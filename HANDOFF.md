@@ -100,8 +100,9 @@ private commit reaches the private `main` first, then this gitlink names that co
 `claude/ops-06a-op-catalog` (on `claude/ops-06p-private-pin`) adds the operation catalog as declarations and plumbing
 only: a closed `app.toml` `[[operations]]` table ([service catalog](docs/service-catalog.md#operations): id, Chinese
 title and description, `run_op` or `set_guard`, tier T1/T2, undo, timed bound, target kind, the app's own daily limit,
-accepted callers, per-run cost caps, expected signals), generated into Home's registry (`REGISTRY.operations`, not
-served by GetRegistry) and checked by the catalog and by Home's registry check. ops-v1's guard becomes the operation
+accepted callers, per-run cost caps (a T1 operation always states its model spend), expected signals), generated
+into Home's registry (`REGISTRY.operations`, not served by GetRegistry) and checked by the catalog and by Home's
+registry check. ops-v1's guard becomes the operation
 `shed` of Mail Hero, Todofy and Watch; Mail Hero declares `backup_now`, Storage `scan_sizes`, `cleanup_by_manifest`
 and `restore_trash` (its status stays `none`, so Home reaches them only once a later release binds it). Each app's
 own test (`operations_test`) holds the declaration equal to an operation table its code now reads (behaviour

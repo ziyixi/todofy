@@ -202,6 +202,8 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     cost = fields(op.get("cost", {}), set(COST_BOUNDS), set(), f"{field} cost")
     cost = {name: None if name not in cost else bounded(cost[name], 0, high, f"{field} cost {name}")
             for name, high in COST_BOUNDS.items()}
+    # T1 spends without an approval: it states its model spend (0 when it calls no model); one without a cap is T2.
+    require(op["tier"] == "T2" or cost["model_microusd"] is not None, f"{field} T1 model cap")
     signals = op.get("expected_signals", [])
     require(isinstance(signals, list) and len(signals) <= SIGNALS_MAX, f"{field} expected_signals")
     expected = []

@@ -171,7 +171,7 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
 | `per_utc_day` | Optional: the limit the application itself enforces (1 to 100); absent when it has none |
 | `via` | Optional: the callers the application accepts, from `RunOpInput.via` (`home`, `agent`, `owner_mcp`, `owner_home`), when it refuses the others. It mirrors the application's own refusal; absent: anyone |
-| `cost` | Optional per-run caps: `source_requests` (an outside data source), `storage_requests` (the application's own object or file store), `model_microusd` (model spend). 0 means none at all; an absent cap means the run is bounded by the application's own work limits, not by a count |
+| `cost` | Optional per-run caps: `source_requests` (an outside data source), `storage_requests` (the application's own object or file store), `model_microusd` (model spend). 0 means none at all; an absent cap means the run is bounded by the application's own work limits, not by a count. A `T1` operation always declares `model_microusd` (0 when it calls no model): one that calls a model without a cap is `T2` |
 | `expected_signals` | Optional, at most 8: signals the run itself causes, the application's own (`source` is its entry) or Home's (`dashboard`). They belong to the run and never open an item |
 
 The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
