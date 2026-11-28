@@ -108,6 +108,8 @@ own test (`operations_test`) holds the declaration equal to an operation table i
 unchanged; `smol-toml` is a new test-only dependency of both). Home's `op-catalog-client.ts` (runOp and getOpRun,
 `not_found` kept) has no caller yet: the tick's outbound calls are unchanged. The next branch adds the guardrails
 that call it, declares Home's own operations and compares the private policy's operations with the registry.
+ops.catalog.v1's `OpRun.state` (published by `claude/ops-03-mailhero-op`) keeps its open list, but Home's client keeps
+a newer state only when it is a code and answers free text there with `invalid_output`.
 Tests: `//tools/service-catalog:check`, `//dashboard:check` (bundle 160.3 of 165 KiB gzip), `//mail-hero:check`,
 `//storage:check`, `//proto:check`, `//contracts:check`, `//.github/scripts:check` and the generator checks. It
 releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manifests only). Its last commit,

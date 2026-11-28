@@ -144,10 +144,11 @@ message OpRun {
     (common.wire.v1.field).format = "Code"
   ];
   // queued (accepted, not started), running, succeeded, failed, or refused (never started: see code). A reader
-  // keeps a newer value as read.
+  // keeps a newer value as read, when it is a Code: free text is refused.
   string state = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
+      format: "Code"
       allowed: [
         "queued",
         "running",

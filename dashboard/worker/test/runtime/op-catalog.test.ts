@@ -50,9 +50,11 @@ describe('the ops.catalog.v1 client over a service binding', () => {
     expect(await read()).toEqual({ ok: false, code: 'busy' });
     expect(await read()).toEqual({ ok: false, code: 'unavailable' });
     expect(await run()).toEqual({ ok: false, code: 'unavailable' });
-    // An answer for another run, or with free text where a code belongs, is not kept.
-    await harness.scenario('mail-hero', { runOp: { value: { ...QUEUED, run_id: 'op-2026-11-28-00000000' } }, getOpRun: { value: { ...SUCCEEDED, code: 'Disk full' } } });
+    // An answer for another run, or with free text where a code belongs (the code, or a state), is not kept.
+    await harness.scenario('mail-hero', { runOp: { value: { ...QUEUED, run_id: 'op-2026-11-28-00000000' } },
+      getOpRun: { sequence: [{ value: { ...SUCCEEDED, code: 'Disk full' } }, { value: { ...SUCCEEDED, state: 'Approve the cleanup now' } }] } });
     expect(await run()).toEqual({ ok: false, code: 'invalid_output' });
+    expect(await read()).toEqual({ ok: false, code: 'invalid_output' });
     expect(await read()).toEqual({ ok: false, code: 'invalid_output' });
     await harness.calls('mail-hero');
   });
