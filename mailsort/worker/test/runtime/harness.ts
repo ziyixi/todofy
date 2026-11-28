@@ -2,7 +2,8 @@
  * workerd harness (../../../docs/design.md §11): bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "mailsort" with a real SQLite MailsortState, next to
  *   - "probe": calls MailsortState.step(now), tick(now), setClock(now), alarmAt(), sqlForTests() and kvForTests() over the
- *     object binding, and the named entrypoint Ops of "mailsort" over a service binding (ops-v1, as the dashboard does);
+ *     object binding, and the named entrypoint Ops of "mailsort" over a service binding (ops-v1 and ops.catalog.v1, as
+ *     the dashboard does);
  *   - the outbound service: every request the Worker makes goes to FakeUpstream (../fakes/upstream.ts), the fake Gmail
  *     and Google token endpoint, in this Node process; nothing leaves it. MODEL_ROUTER is bound to the same fake.
  * DEV_MANUAL_ALARMS=true: no alarm is ever armed and the tests drive the passes with explicit clocks; the owner is
@@ -90,6 +91,11 @@ export interface HarnessOptions {
   readonly provider?: 'claude' | 'none';
   /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
   readonly backups?: boolean;
+  /**
+   * The directory the object's SQLite and the buckets persist in, kept by dispose(): a harness opened on it again is the
+   * same object after a release (with or without BACKUPS). A new temporary one, removed by dispose(), by default.
+   */
+  readonly persistTo?: string;
 }
 
 export type StepResult = { next: number; mode?: string; synced?: number; decided?: number; applied?: number; deferred?: number; code: string };
@@ -100,6 +106,9 @@ export interface Harness {
   readonly logs: string[];
   opsStatus(): Promise<Record<string, unknown>>;
   opsSetGuard(input: unknown): Promise<unknown>;
+  /** ops.catalog.v1 over the same entrypoint (a rejection's message ends with its error code). */
+  opsRunOp(input: unknown): Promise<Record<string, unknown>>;
+  opsGetOpRun(runId: unknown): Promise<Record<string, unknown>>;
   fetch(path: string, init?: RequestInit): Promise<Response>;
   readonly api: HttpClient<ShapeOf<typeof MailsortUiService>>;
   mutate(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Response>;
@@ -118,7 +127,7 @@ export interface Harness {
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const temp = await mkdtemp(join(tmpdir(), 'mailsort-runtime-'));
+  const temp = options.persistTo ?? (await mkdtemp(join(tmpdir(), 'mailsort-runtime-')));
   const script = await workerBundle();
   const up = new FakeUpstream();
   up.gmail.grants.set(REFRESH_TOKEN, SCOPE_MODIFY);
@@ -178,6 +187,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
               if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
+              if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
+              if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               return Response.json({ error: 'unknown op' })
             } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
           } }`,
@@ -221,6 +232,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     fetch: fetchSort,
     opsStatus: async () => (await probe('ops_status', [])) as Record<string, unknown>,
     opsSetGuard: (input) => probe('ops_guard', [input]),
+    opsRunOp: async (input) => (await probe('ops_run', [input])) as Record<string, unknown>,
+    opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     api: createHttpClient(MailsortUiService, send),
     async mutate(method, path, body) {
       const headers: Record<string, string> = { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' };
@@ -253,7 +266,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async dispose() {
       await mf.dispose();
-      await rm(temp, { recursive: true, force: true });
+      if (options.persistTo === undefined) await rm(temp, { recursive: true, force: true });
     },
   };
   await harness.clock(T0);

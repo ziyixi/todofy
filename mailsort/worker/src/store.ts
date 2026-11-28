@@ -1,15 +1,16 @@
 /**
  * MailsortState's SQLite storage (../../docs/design.md §6): labels and their trusted domains, the pending queue,
  * decisions, the review queue, historical examples, the ledger of Gmail writes, the daily usage, the feedback queue,
- * the replay results and the AIP-155 request log, in the Durable Object's own database (no D1, no KV); backup.ts
- * copies every table to R2 daily.
+ * the replay results, the AIP-155 request log and Home's operation runs (op-runs.ts), in the Durable Object's own
+ * database (no D1, no KV); backup.ts copies every table to R2 daily.
  * Synchronous (the Durable Object's SQL API), so the writes of one `transactionSync` are atomic: the history cursor
  * advances in the same transaction that queues the mails it covers.
  *
  * Every table is bounded (limits.ts): LABELS_MAX labels, historical examples and trusted domains that only shrink;
  * decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender, summary, the sender's domain) and the
  * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and flow counters for
- * FLOW_KEPT_DAYS; request IDs for a day. `prune` runs once per UTC day in every mode, off included (pipeline.ts
+ * FLOW_KEPT_DAYS; request IDs for a day; operation runs for op-runs.ts's retention, at most MAX_RUNS started and
+ * MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts
  * retain). Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until
  * deleted, never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
  *
@@ -41,7 +42,8 @@ export function sharedMailbox(domain: string): boolean {
   return false;
 }
 
-export const SCHEMA_VERSION = 12;
+/** Bump with every schema change; `migrate` runs the steps above the stored version. 13: the run ledger `op_runs`. */
+export const SCHEMA_VERSION = 13;
 /** The provider workspace cap is the hard boundary; this is the app's additional actual-usage stop. */
 export const CLAUDE_MONTHLY_LIMIT_MICROS = 20_000_000;
 
@@ -66,6 +68,19 @@ export const SCHEMA_V12: readonly string[] = [
     usage_reported INTEGER NOT NULL DEFAULT 0,
     input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0
   )`,
+];
+
+/**
+ * Version 13: the ops.catalog.v1 run ledger (op-runs.ts), one row per run Home started or that was refused: codes, times
+ * and counts only. The daily backup holds it like every table; it is no record of the owner's (backup.ts SELF_FILLED).
+ */
+export const SCHEMA_V13: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS op_runs (
+    run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL,
+    outcome TEXT, code TEXT, finished_at INTEGER, counters TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`,
+  `CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`,
 ];
 
 export interface ClaudeUsageRow extends Record<string, SqlStorageValue> {
@@ -677,6 +692,7 @@ export class Store {
       if (version < 10) for (const statement of SCHEMA_V10) this.sql.exec(statement);
       if (version < 11) for (const statement of SCHEMA_V11) this.sql.exec(statement);
       if (version < 12) for (const statement of SCHEMA_V12) this.sql.exec(statement);
+      if (version < 13) for (const statement of SCHEMA_V13) this.sql.exec(statement);
       if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     });
   }

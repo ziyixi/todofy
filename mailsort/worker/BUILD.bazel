@@ -45,6 +45,7 @@ proto_package(
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:field-mask",
         "//proto/ts:http-client",

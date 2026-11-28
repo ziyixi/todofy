@@ -51,5 +51,7 @@
   },
   "last_backup_at": "2026-10-02T13:59:00Z",
   "ui_url": "https://sort.example.com/",
-  "capabilities": []
+  "capabilities": [
+    "op_catalog"
+  ]
 }

@@ -194,7 +194,7 @@ describe('the owner API', () => {
     const status = await h.opsStatus();
     const read = fromWire(OpsStatusSchema, status);
     expect(read.unrecognized).toEqual([]);
-    expect(status).toMatchObject({ version: 'ops-v1', app: 'mailsort', health: 'ok', ui_url: 'https://sort.example.com/', capabilities: [] });
+    expect(status).toMatchObject({ version: 'ops-v1', app: 'mailsort', health: 'ok', ui_url: 'https://sort.example.com/', capabilities: ['op_catalog'] });
     expect(Object.keys(status['counters'] as object)).toEqual(expect.arrayContaining(['decided_today', 'applied_today', 'unsure_today', 'review_pending', 'pending', 'claude_spent_usd', 'claude_monthly_limit_usd']));
     const text = JSON.stringify(status);
     for (const secret of ['Weekly', 'digest@', 'owner@example.com', 'Newsletters', 'Lunch']) expect(text).not.toContain(secret);

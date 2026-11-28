@@ -135,17 +135,17 @@ test("the frozen golden preserves the contract's Mailsort fixture bytes", () => 
   expect(JSON.stringify(golden['status/degraded'])).toBe(JSON.stringify(fixture('OpsStatus/mailsort-degraded.json')));
 });
 
-test('current status reports actual monthly Claude usage and no guard capability', () => {
+test('current status reports actual monthly Claude usage, operation runs and no guard capability', () => {
   const current = cases();
   expect(current['status/ok']).toMatchObject({
-    health: 'ok', capabilities: [], guard: { level: 'normal', deferred: [] },
+    health: 'ok', capabilities: ['op_catalog'], guard: { level: 'normal', deferred: [] },
     counters: { decided_today: 34, applied_today: 21, unsure_today: 6, review_pending: 1, pending: 1, gmail_calls_today: 120,
       claude_spent_usd: 0.669176, claude_monthly_limit_usd: 20, claude_input_tokens: 139_914, claude_output_tokens: 5_476, claude_thinking_tokens: 1_303, last_sync_minutes: 4 },
   });
   expect(current['status/forced-shadow']).toMatchObject({ modes: { live: false, mode_limited: true } });
   for (const [name, value] of Object.entries(current)) {
     if (!name.startsWith('status/')) continue;
-    expect(value, name).toMatchObject({ capabilities: [], guard: { level: 'normal', deferred: [] } });
+    expect(value, name).toMatchObject({ capabilities: ['op_catalog'], guard: { level: 'normal', deferred: [] } });
     expect(value, name).not.toHaveProperty('counters.neurons_today');
     expect(value, name).not.toHaveProperty('counters.neuron_budget');
   }

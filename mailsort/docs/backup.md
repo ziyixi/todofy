@@ -27,6 +27,7 @@ out:
 | `replay` | The retired replay evaluation's results |
 | `label_merge_jobs`, `label_merge_items`, `label_merge_hides` | The finished label consolidation's records |
 | `unread_batch` | The explicit unread batch and its progress |
+| `op_runs` | Home's operation runs (`backup_now`, ops.catalog.v1): codes, times and counts only |
 
 Not in the backup, by design:
 

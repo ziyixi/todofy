@@ -125,6 +125,10 @@ async function populate(h: Harness): Promise<void> {
     // A guard an older release stored: Ops' normal request clears it, but never while a restore loads it.
     `INSERT INTO meta (key, value) VALUES ('guard_reason', 'usage_80')`,
     `INSERT INTO codex_usage (day, requests, successes, failures, usage_reported, input_tokens, output_tokens) VALUES ('2026-09-30', 3, 2, 1, 1, 9007199254740991, -7)`,
+    // Home's operation runs (op-runs.ts): a manual backup that succeeded, and a refusal.
+    `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters) VALUES
+       ('op-2026-09-30-0000aaaa', '{"run_id":"op-2026-09-30-0000aaaa"}', 'backup_now', '2026-09-30', ${String(T0 - DAY_MS)}, 'succeeded', NULL, ${String(T0 - DAY_MS + 5000)}, '{"rows":1,"parts":1,"bytes":10}'),
+       ('op-2026-09-30-0000bbbb', '{}', 'backup_now', '2026-09-30', ${String(T0 - DAY_MS + 9000)}, 'refused', 'daily_cap', ${String(T0 - DAY_MS + 9000)}, NULL)`,
     // More counters than one part holds: a WITHOUT ROWID table read over several parts in key order.
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000)
      INSERT INTO flow (day, stage, outcome, label, n) SELECT printf('2025-%05d', i), 'claude', 'applied', 'p' || (i % 4 + 1), i FROM n`,

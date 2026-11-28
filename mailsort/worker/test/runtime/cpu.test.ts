@@ -6,10 +6,13 @@
  * - the fetch handler (10 ms per request): Access (an RS256 verification), CSRF, one call to the object and its answer
  *   passed through, for the heaviest answers (24 labels with their historical trusted domains, a page of 50 review
  *   items, a page of 50 ledger entries, the label report over 2,000 decisions, the status, 30 days of flow counters, the
- *   stored replay summary with REPLAY_CASES_MAX cases) and a settings update;
- * - MailsortState (30 s per invocation): those API calls, and the alarm path at its bounds: three history pages of 100
- *   records and DRAIN_MAX mails decided in one model request, with a live write each; the heaviest step of the daily
- *   backup of that store (2,000 examples with 4 KiB embeddings among it), and of its restore into the store emptied.
+ *   stored replay summary with REPLAY_CASES_MAX cases) and a settings update; and the Ops entrypoint's ops.catalog.v1
+ *   calls in the same Worker (runOp: a strict read and one call to the object; getOpRun), each an invocation of its own
+ *   with the same limit;
+ * - MailsortState (30 s per invocation): those API calls (and runOp's ledger), and the alarm path at its bounds: three
+ *   history pages of 100 records and DRAIN_MAX mails decided in one model request, with a live write each; the heaviest
+ *   step of the daily backup of that store (2,000 examples with 4 KiB embeddings among it), and of its restore into the
+ *   store emptied.
  *
  * No dev bypass: Access is verified as in production. Bounds are milliseconds of the reference machine.
  */
@@ -256,6 +259,7 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
   expect(await h.sql(`SELECT requests FROM claude_usage WHERE day = '2026-10-01'`)).toEqual([{ requests: 1 }]);
   await seedReplay(h);
 
+  let runs = 0;
   const api = [
     ...(await both(`GET labels (${String(LABELS_MAX)}, with their trusted domains)`, () => expectOk('/api/v2/labels'))),
     ...(await both('GET reviewItems (a page of 50)', () => expectOk('/api/v2/reviewItems'))),
@@ -267,6 +271,14 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
     ...(await both('PATCH settings (mask)', () =>
       expectOk(`/api/v2/settings?update_mask=run_write_limit&request_id=${op()}`, { method: 'PATCH', headers: mutationHeaders, body: JSON.stringify({ name: 'settings', run_write_limit: 10 }) }),
     )),
+    // ops.catalog.v1 through the Ops entrypoint, as Home calls it: a new run each time (the first scheduled backup is
+    // due, so each is refused busy and recorded, every check read).
+    ...(await both('Ops runOp backup_now', async () => {
+      await h.opsRunOp({ run_id: `op-2026-10-01-${String(++runs).padStart(8, '0')}`, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
+    })),
+    ...(await both('Ops getOpRun', async () => {
+      await h.opsGetOpRun('op-2026-10-01-00000001');
+    })),
   ];
   // Measured at its bound (read after the measurements, so their first run stays the isolate's first).
   const answer = await (await h.fetch('/api/v2/replayEvaluation', { headers })).json<{ cases: unknown[] }>();
@@ -321,6 +333,8 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
     console.log(`cpu backup (reference ms): step < ${OBJECT_BACKUP_BOUND_MS.toFixed(0)}`);
     expect(get(BACKUP).first, BACKUP).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
     expect(get(RESTORE).first, RESTORE).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
-    expect(reference.size).toBe(1 + 1 + 2 * 8 + 2);
+    // The cold request, the alarm pass, 8 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
+    // step and a restore step.
+    expect(reference.size).toBe(1 + 1 + 2 * 10 + 2);
   });
 });

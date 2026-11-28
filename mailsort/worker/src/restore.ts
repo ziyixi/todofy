@@ -4,8 +4,8 @@
  * backup from its own BACKUPS bucket and loads it in bounded Alarm steps a second apart (state.ts tick):
  *
  * 1. schema: every table of the store is dropped and the backup's tables and indexes are created from its manifest,
- *    in one transaction. The store held none of the owner's records when the restore started (backup.ts storeEmpty),
- *    or only what a failed restore loaded;
+ *    in one transaction. The store held none of the owner's records when the restore started (backup.ts storeEmpty;
+ *    the operation runs Home's backup_now had refused there are none), or only what a failed restore loaded;
  * 2. rows: at most RESTORE_STEP_PARTS parts (RESTORE_STEP_BYTES) per step, each read from R2 and checked against the
  *    manifest's SHA-256 and row count before it is inserted; the inserts and the cursor's move are one transaction,
  *    so a failed step repeats nothing. At most RESTORE_ROWS_PER_DAY SQLite rows are written per UTC day: the
@@ -16,7 +16,8 @@
  *    unread batch ends, and the Gmail history cursor is dropped, so intake resumes from the mailbox's current state
  *    and label changes made since the backup are never read as the owner's feedback. The daily backup then runs at once.
  *
- * Until it succeeds every other mutation is refused (RESTORE_ACTIVE) and neither the pipeline nor the backup runs.
+ * Until it succeeds every other mutation is refused (RESTORE_ACTIVE), Ops answers no operation run (`unavailable`:
+ * `op_runs` is a table it drops, loads and counts), and neither the pipeline nor the backup runs.
  * BACKUP_MAX_ERRORS failed steps in a row fail it; StartBackupRestore starts a failed one again from step 1. Its state
  * lives in the object's key-value storage (`restore`), which no step drops. Table names, counts and codes are logged.
  */

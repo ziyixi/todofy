@@ -10,6 +10,8 @@
  * then it arms the next alarm (soon while a backlog waits, a second while a backup or restore runs, else five
  * minutes). A pass error is caught, logged as a code and retried after ALARM_ERROR_RETRY_MS. Every API call and every
  * status() arms an alarm when none is set (the fallback for a lost one) or brings it forward to a backup due sooner.
+ * Home's backup_now (ops.catalog.v1, op-runs.ts) queues the daily backup's job for its run, which the next step starts:
+ * runOp brings the alarm forward the same way, and a pass that ends after it re-reads the backup's due time.
  * Only the object named MAILSORT_OBJECT works: after a switch to a new object (../../docs/backup.md), the former one's
  * alarm ends without a pass.
  *
@@ -20,13 +22,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { handlers, type ApiContext } from './api.ts';
-import { backupFacts, backupSchedule, runBackup, type Kv } from './backup.ts';
+import { backupFacts, backupSchedule, dropManual, manualFacts, manualProgress, queueManual, runBackup, type Kv } from './backup.ts';
 import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetch, type Env } from './env.ts';
 import type { AccessToken } from './gmail.ts';
 import { ALARM_ERROR_RETRY_MS, ALARM_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import { InvalidInput, LedgerFull, OpRunStore, parseRunId } from './op-runs.ts';
 import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
 import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
@@ -50,8 +54,13 @@ const api = new HttpTranscoder(MailsortUiService, handlers, {
   onUnexpected: () => new RpcError(REASONS.INTERNAL.code, 'INTERNAL', REASONS.INTERNAL.message),
 });
 
+/** An ops.catalog.v1 answer of MailsortState to Ops (ops.ts): the run, or the code Ops rejects with. */
+export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+
 export class MailsortState extends DurableObject<Env> {
   private readonly store: Store;
+  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job. */
+  private readonly runs: OpRunStore;
   private chain: Promise<unknown> = Promise.resolve();
   private passRunning = false;
   private mutationsInFlight = 0;
@@ -64,6 +73,22 @@ export class MailsortState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
+    this.runs = new OpRunStore(this.store, this.transact, {
+      facts: (now) => manualFacts(this.env.BACKUPS, this.kv, this.store, now),
+      start: (runId) => {
+        queueManual(this.kv, runId);
+      },
+      // Without the bucket no step starts a job: a run still waiting ends now (backup_unconfigured), never queued
+      // forever. A job already copying stays in the state and goes on when the binding is back, so its run reads
+      // running until that job ends.
+      progress: (runId) => {
+        const progress = manualProgress(this.kv, runId);
+        if (progress !== 'queued' || this.env.BACKUPS !== undefined) return progress;
+        dropManual(this.kv, runId);
+        return null;
+      },
+      lost: () => (this.env.BACKUPS === undefined ? 'backup_unconfigured' : 'run_lost'),
+    });
     // The sender hashes a migration to version 5 needs are computed first (hashing is asynchronous); the migration
     // itself is one transaction. An unfinished restore holds the backup's own schema: it migrates when it ends.
     void ctx.blockConcurrencyWhile(async () => {
@@ -145,7 +170,22 @@ export class MailsortState extends DurableObject<Env> {
       const backup = backupSchedule(bucket, this.kv);
       if (bucket !== undefined && (backup.running || backup.due <= now)) {
         // While a job runs the pipeline waits, so the copy holds one moment of it.
-        const after = backup.due <= now ? await runBackup({ store: this.store, kv: this.kv, bucket, object: MAILSORT_OBJECT }, now) : backup;
+        const after = backup.due <= now
+          ? await runBackup(
+              {
+                store: this.store,
+                kv: this.kv,
+                bucket,
+                object: MAILSORT_OBJECT,
+                transact: this.transact,
+                // A backup_now job's end goes into the run ledger with the state that ends it.
+                ended: (end) => {
+                  this.runs.finish(end, now);
+                },
+              },
+              now,
+            )
+          : backup;
         return { next: after.running ? after.due : Math.min(after.due, this.passAt), code: 'backup' };
       }
       if (this.passAt > now) return { next: Math.min(this.passAt, backup.due), code: 'waiting' };
@@ -233,6 +273,43 @@ export class MailsortState extends DurableObject<Env> {
 
   opsSetGuard(input: unknown): GuardOutcome {
     return this.transact(() => setGuard(this.store, input, !restoreUnfinished(this.kv)));
+  }
+
+  /**
+   * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops, which read the input strictly first: the ledger records or
+   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. While a restore
+   * is unfinished it answers `unavailable` before the ledger is read or written: `op_runs` is a table the restore drops,
+   * loads and then counts against the backup's manifest.
+   */
+  async opsRunOp(input: unknown): Promise<OpRunOutcome> {
+    if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
+    let run: catalog.OpRun;
+    try {
+      run = this.runs.run(input, this.now());
+    } catch (error) {
+      if (error instanceof InvalidInput) return { error: 'invalid_input' };
+      if (error instanceof LedgerFull) return { error: 'unavailable' };
+      throw error;
+    }
+    if (run.state === 'queued' || run.state === 'running') await this.ensureAlarm();
+    return { ok: run };
+  }
+
+  /**
+   * ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` while a restore is
+   * unfinished, as runOp (a read may record a lost run's end).
+   */
+  opsGetOpRun(runId: unknown): OpRunOutcome {
+    if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
+    let id: string;
+    try {
+      id = parseRunId(runId);
+    } catch (error) {
+      if (error instanceof InvalidInput) return { error: 'invalid_input' };
+      throw error;
+    }
+    const run = this.runs.read(id, this.now());
+    return run === null ? { error: 'not_found' } : { ok: run };
   }
 
   // ---- the owner API --------------------------------------------------------------------------------------------------
