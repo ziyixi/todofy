@@ -123,6 +123,31 @@ class Classification(unittest.TestCase):
         # The daemon's catch-all has no path.
         self.assertFalse(check({"ingress": [gateway, console, {**runtime, "path": "/.*"}, missing]}, app, "synthetic", apps))
 
+    def test_the_operations_path_is_pinned_to_its_own_application_before_the_catch_all(self):
+        """The daemon's operations path reaches the daemon's loopback port only with the operations application's
+        audience, after the other path rules and before the catch-all. Like each path rule, it may be absent."""
+        app, apps, gateway, console, runtime, missing = self.path_rules()
+        ops_app = {"domain": app["domain"] + "/api/ops/v1/*", "aud": "d" * 64}
+        apps = {**apps, "cloudflare_zero_trust_access_application.platform_ops": ops_app}
+        ops = {"hostname": app["domain"], "path": "/api/ops/v1/.*", "service": "http://127.0.0.1:18765",
+               "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [ops_app["aud"]]}}}
+
+        def check(rules, applications=apps):
+            return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications)
+
+        self.assertTrue(check([gateway, console, ops, runtime, missing]))
+        self.assertTrue(check([gateway, console, runtime, missing]))
+        for order in ([ops, gateway, console, runtime, missing], [gateway, ops, console, runtime, missing],
+                      [gateway, console, runtime, ops, missing], [gateway, console, ops, ops, runtime, missing]):
+            with self.subTest(order=[rule.get("path") for rule in order]):
+                self.assertFalse(check(order))
+        for changed in ({**ops, "origin_request": runtime["origin_request"]}, {**ops, "service": "http://127.0.0.1:18766"},
+                        {**ops, "path": "/api/.*"}, {**ops, "hostname": "other.example.invalid"}):
+            with self.subTest(changed=changed):
+                self.assertFalse(check([gateway, console, changed, runtime, missing]))
+        without = {address: value for address, value in apps.items() if not address.endswith(".platform_ops")}
+        self.assertFalse(check([gateway, console, ops, runtime, missing], without))
+
     def test_the_tunnel_repair_reads_the_console_application_from_the_plan(self):
         app, apps, gateway, console, runtime, missing = self.path_rules()
         tunnel_id = "a" * 8 + "-" + "b" * 4 + "-" + "c" * 4 + "-" + "d" * 4 + "-" + "e" * 12

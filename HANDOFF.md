@@ -394,6 +394,13 @@ Fleet (a comment only). Its last commit, `docs(rules): …` (the ops-v1 contract
 signal tables name the console; the console's rules and the architecture's Home section say what its `Ops` entrypoint
 and a declared `none` are), needs the owner's approval.
 
+`claude/ops-12-infra-b` (on `claude/ops-09-onboarding`) adds a path-scoped Access application for the deployment
+daemon's operations path with Home's own service token (handed off encrypted like the inference and operations agent
+tokens) and a Tunnel rule that requires that application's audience; the managed count is 65. Tests: `//infra:check`,
+`//.github/scripts:check`, `//tools/cloud-bootstrap:check`, `//tools/cloud-config:check` (the handoff test runs on
+Linux CI only under Bazel; it passed locally outside Bazel). After it lands it needs an owner-confirmed Infra apply
+before the daemon serves the path.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

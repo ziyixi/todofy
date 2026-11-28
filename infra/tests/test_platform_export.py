@@ -48,9 +48,11 @@ class EncryptedBootstrap(unittest.TestCase):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
     def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
-        """The inference gateway's and the operations agent's tokens, each with the application that admits it."""
+        """The inference gateway's, the operations agent's and Home's platform operations tokens, each with the
+        application that admits it."""
         for output_name, artifact in (("codex_gateway_bootstrap", "codex-gateway-bootstrap.cms"),
-                                      ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms")):
+                                      ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
+                                      ("platform_ops_bootstrap", "platform-ops-bootstrap.cms")):
             with self.subTest(output=output_name):
                 self.value = {"client_id": "synthetic-id-" + "d" * 32,
                               "client_secret": "synthetic-secret-" + "e" * 32,
@@ -69,9 +71,12 @@ class EncryptedBootstrap(unittest.TestCase):
     def test_machine_identity_handoff_requires_its_audience(self):
         self.value = {"client_id": "synthetic-id-" + "d" * 32, "client_secret": "synthetic-secret-" + "e" * 32,
                       "app_id": "00000000-0000-4000-8000-000000000000", "audience": "not-an-audience"}
-        with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
-            self.export("personal_mcp_ops_bootstrap")
-        self.assertFalse((self.root / "personal-mcp-ops-bootstrap.cms").exists())
+        for output_name, artifact in (("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
+                                      ("platform_ops_bootstrap", "platform-ops-bootstrap.cms")):
+            with self.subTest(output=output_name):
+                with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
+                    self.export(output_name)
+                self.assertFalse((self.root / artifact).exists())
 
     def test_unknown_output_is_refused_before_any_read(self):
         with patch.object(platform_export.subprocess, "run") as run, \

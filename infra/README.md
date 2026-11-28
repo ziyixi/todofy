@@ -32,6 +32,11 @@ route carries TCP to the local API with that application's audience required; Ku
 short-lived Actions identity. Existing runtime application, Tunnel and DNS identities remain unchanged.
 Introducing this hostname checks bounded DNS, Worker-domain and Access inventories before applying the saved plan.
 
+The deployment daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
+admits only Home's service token. Its Tunnel rule sends the path to the same loopback daemon, but only with that
+application's audience; the release API keeps its own application and credential. The token's credentials leave only
+through the encrypted one-time handoff, as the inference token's do.
+
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can
 also serve applications outside the repository, so changing their identity rules needs explicit review.

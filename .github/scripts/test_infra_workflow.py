@@ -92,6 +92,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.cms", self.code)
         self.assertIn("retention-days: 1", self.code)
         self.assertIn("if: vars.VPS_BOOTSTRAP_CERT != ''", self.code)
         for action in uses:
