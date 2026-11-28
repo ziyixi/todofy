@@ -14,6 +14,7 @@ unittest_test(
         "//storage:operations_test",
         "//tasks:operations_test",
         "//tools:repository_test_data",
+        "//watch:operations_test",
         "//tools/service-catalog:python_sources",
     ],
     imports = [
