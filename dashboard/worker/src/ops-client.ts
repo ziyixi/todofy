@@ -180,7 +180,7 @@ export const CALLED_METHODS = {
   'codex-gateway': ['status', 'setGuard'],
   'notion-publish': ['status', 'setGuard', 'getSyncStatus', 'requestSync', 'getSyncRequest'],
   mailsort: ['status', 'setGuard'],
-  recall: ['status', 'setGuard'],
+  recall: ['status', 'setGuard', 'runOp', 'getOpRun'],
   tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'personal-mcp': ['status', 'setGuard'],
   'model-router': ['status', 'setGuard', 'runOp', 'getOpRun'],

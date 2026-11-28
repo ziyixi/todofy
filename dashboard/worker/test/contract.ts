@@ -53,7 +53,7 @@ const SERVICES = {
   'codex-gateway': [ops.OpsService],
   'notion-publish': [ops.OpsService, WebsiteSyncService],
   mailsort: [ops.OpsService],
-  recall: [ops.OpsService],
+  recall: [ops.OpsService, catalog.OpCatalogService],
   tasks: [ops.OpsService, catalog.OpCatalogService],
   'personal-mcp': [ops.OpsService],
   'model-router': [ops.OpsService, catalog.OpCatalogService],

@@ -19,6 +19,8 @@ export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Ops
 export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Model Router's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** recall's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface RecallOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -39,8 +41,11 @@ export interface Env extends OpsPolicySecrets {
   readonly WEBSITE_SYNC: Service<WebsiteSyncEntrypoint>;
   /** mailsort's Ops entrypoint: status() and setGuard() (counts and codes of the Gmail sorting). */
   readonly MAILSORT: Service<WatchOpsEntrypoint>;
-  /** recall's Ops entrypoint: status() (counts and codes of the browsing record); its setGuard always refuses. */
-  readonly RECALL: Service<WatchOpsEntrypoint>;
+  /**
+   * recall's Ops entrypoint: status() (counts and codes of the browsing record) and its operation runs
+   * (archive_sync_now); its setGuard always refuses.
+   */
+  readonly RECALL: Service<RecallOpsEntrypoint>;
   /** Native Tasks health and its operation runs (backup_now); no user content and no operational guard. */
   readonly TASKS: Service<TasksOpsEntrypoint>;
   /** Personal MCP connection and delivery observations; no owner or business-content API. */
