@@ -82,11 +82,17 @@ deletion manifest in its namespace, and the ops.catalog.v1 operations `cleanup_b
 refused unless `via` is `owner_home`) move its entries into the namespace's trash after checking every considered root
 and entry, keep them 14 days (restorable until then) and only then delete them at exactly their trashed revision, while
 the owner has switched cleanup on for that namespace in the console (off by default; switching it off pauses a pending
-purge, and the batch waits in the trash); never by age. It also adds the
-`BackupObjects` entrypoint (create-only writes, stat and list into the namespace an allowlist pairs with the caller's
-binding props, counted in the quota; no delete), which nothing binds yet. Tests: `//storage:check` (its CPU test included),
-`//proto:check`, `//contracts:check`, `//dashboard:check`; `//.github/scripts:check` as on the branch below. Its last commit, `docs(rules): …` (Storage's README, AGENTS and the root AGENTS line no
-longer say Storage never deletes), needs the owner's approval.
+purge, and the batch waits in the trash); never by age. Storage does not check the design's condition that the latest
+restore verification is green: Home's rules must check it before approving `cleanup_by_manifest`, unless the owner
+confirms dropping it. It also adds the `BackupObjects` entrypoint (create-only writes, stat and list into the namespace
+an allowlist pairs with the caller's binding props, counted in the quota; no delete), which nothing binds yet: the
+branch that adds its first caller sets `BACKUP_OBJECT_CALLERS` and pins that binding's props in
+`.github/scripts/test_wrangler_configs.py`, as for `TaskInbox` and `Inference`. Tests: `//storage:check` (its CPU test
+included), `//proto:check`, `//contracts:check`, `//dashboard:check`, `//.github/scripts:check`, `//infra:check`.
+Its last commit, `docs(rules): …` (Storage's README, AGENTS and the root AGENTS line no longer say Storage never
+deletes; Storage's row of the ops-v1 operation table and its implementation notes add the two cleanup operations),
+needs the owner's approval. That commit holds the README's only description of the manifest cleanup, which the
+feature commit's README already refers to, so it cannot be reverted without the feature commit.
 
 ## Latest verified release
 
