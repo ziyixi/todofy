@@ -81,14 +81,17 @@ npx wrangler d1 time-travel restore DB --timestamp <RFC 3339 time> --config ../w
 `mkdir -m 700 ~/.local/share/tasks-restore && PRIV=$_`. The files written there hold task content; delete them
 afterwards.
 
-1. Do not edit in Tasks or Plan until step 7. Nothing else needs pausing: Watch's notifications retry their frozen
+1. Do not edit in Tasks or Plan until step 7. No other writer needs pausing: Watch's notifications retry their frozen
    requests, and the GTD day and the weekly review are idempotent. A task a machine
    writer creates before the switch is in the old database only.
 2. From `tasks/worker`, create the new database: `npx wrangler d1 create tasks-restore`. It prints the new id.
 3. From `tasks/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part with
    `wrangler r2 object get` and checks each against the manifest; `--backup backups/<job start>` picks an older
    one, and `--backup manual/<job start>` the manual one (the R2 dashboard lists the prefixes). A backup made after
-   the mistake, weekly or manual, holds it too: pick one from before it by its prefix:
+   the mistake, weekly or manual, holds it too: pick one from before it by its prefix. A `backup_now` that completes
+   meanwhile becomes `latest.json` and deletes every other `manual/` prefix, so run `download` right after choosing
+   and start no `backup_now` on Home until it ends; a part deleted meanwhile stops it with
+   `wrangler r2 object get failed`, and you then choose again:
    ```sh
    node tools/backup-restore.ts download --out "$PRIV/restore" --remote
    ```
