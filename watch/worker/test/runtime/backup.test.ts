@@ -468,6 +468,25 @@ describe('a manual backup (backup_now)', () => {
     for (const object of (await json<Manifest>(`${after.at(-1) ?? ''}manifest.json`)).evidence.objects) expect(await backups.head(`evidence/${object.key}`)).not.toBeNull();
   });
 
+  it('counts a manifest without a trigger (written before backup_now) as scheduled', async () => {
+    // The bucket as the first release with backup_now finds it: no scheduled manifest names its trigger.
+    for (const prefix of await prefixes()) {
+      const manifest = await json<Manifest>(`${prefix}manifest.json`);
+      if (manifest.trigger === 'manual') continue;
+      delete manifest.trigger;
+      await backups.put(`${prefix}manifest.json`, JSON.stringify(manifest));
+    }
+    const before = await prefixes();
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+    // The next scheduled backup retires the oldest of them, never the manual one: they fill the KEEP places.
+    await backupAll('a', (await state('a')).backup?.next_run ?? 0);
+    const after = await prefixes();
+    expect(after).toHaveLength(KEEP + 1);
+    expect(after).not.toContain(before[0]);
+    expect(after).toContain('backups/2026-12-01T172300Z/');
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+  });
+
   it('ends a manual run whose store emptied since it was queued: store_empty, nothing written', async () => {
     await call('empty', 'queue', 'op-2026-12-01-0000eeee', DAY_34);
     expect(await call<{ ran: boolean }>('empty', 'backup', DAY_34)).toMatchObject({ ran: false });
