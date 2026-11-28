@@ -272,7 +272,7 @@ await api('namespaces/'+name+'?update_mask=cleanup_enabled',{method:'PATCH',body
 await load();status('“'+name+'”的按清单清理已'+(checked?'开启':'关闭')+'。');});}}),' 允许按应用的删除清单清理（在 Home 上用通行密钥执行，先进回收站 14 天）');
 return h('div',{class:'cleanup'},toggle,batches.slice(0,3).map((b)=>{const s=BATCH[b.state]??['unknown',b.state];
 return h('p',{class:'muted'},mark(s[0],s[1]),' 清单 ',h('code',{text:b.manifest_id}),' · '+num(b.entry_count)+' 个对象 · '+bytes(b.total_bytes)+
-(b.state==='trashed'&&b.purge_time?' · '+when(b.purge_time)+' 永久删除':'')+(b.failure_reason?' · '+b.failure_reason:''));}));}
+(b.state==='trashed'&&b.purge_time?(on?' · '+when(b.purge_time)+' 永久删除':' · 清理已关闭，暂停永久删除'):'')+(b.failure_reason?' · '+b.failure_reason:''));}));}
 function renderNamespaces(){const box=byId('namespaces');box.hidden=false;const list=namespaces();
 const cards=list.map((n)=>{const rw=n.keys.filter((k)=>k.access==='read_write').length,ro=n.keys.length-rw;const rows=usage().filter((r)=>r.namespace===n.name);
 const last=n.keys.map((k)=>k.last_use_time).filter(Boolean).sort().pop(),t=daysAgo(rows,0);

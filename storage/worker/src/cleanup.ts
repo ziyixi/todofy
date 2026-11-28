@@ -14,8 +14,9 @@
  *             `.storage-trash/<manifest id>/<key>` (a create-only Dropbox move: never autorenamed, never over an object).
  *             A root or entry that changed undoes the moves made so far (undoing) and fails the run.
  *   trashed   the batch waits GRACE_MS; until then `restore_trash` (Home only, likewise) moves it back (restoring).
- *   purging   after the grace period each entry is deleted at exactly its trashed revision, and its bytes leave the
- *             namespace's quota total.
+ *   purging   after the grace period, while the namespace's cleanup is still switched on, each entry is deleted at
+ *             exactly its trashed revision, and its bytes leave the namespace's quota total. Switched off, the purge
+ *             pauses: the batch waits in the trash (a purging one goes back to trashed) until the owner switches it on.
  *
  * Every entry and step is recorded in StorageState's SQLite (`cleanup_batches`, `cleanup_entries`). Entries left in
  * the trash by an undo or a restore that could not finish (an object back at its key, say) are held and never purged.
@@ -63,6 +64,10 @@ export const PURGE_RETRY_MS = DAY;
 const ENTRY_RETENTION_MS = 30 * DAY;
 const BATCH_RETENTION_MS = 180 * DAY;
 const MANIFEST_ID = /^[a-z0-9][a-z0-9-]{7,63}$/;
+/** The namespaces whose cleanup the owner has switched on (quota.ts): only their trashed batches are purged. */
+const CLEANUP_ON = 'SELECT namespace FROM namespaces WHERE cleanup = 1';
+/** A trashed batch a purge may take, as SQL on cleanup_batches. */
+const PURGEABLE = `phase = 'trashed' AND namespace IN (${CLEANUP_ON})`;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 export type Phase = 'reading' | 'checking' | 'moving' | 'undoing' | 'trashed' | 'restoring' | 'restored' | 'purging' | 'purged' | 'failed' | 'held';
@@ -225,11 +230,12 @@ export class Cleanup {
       ...ACTIVE_PHASES).toArray()[0] ?? null;
   }
 
-  /** When the Alarm's cleanup job is due: the running batch's next step, else the earliest purge; Infinity without. */
+  /** When the Alarm's cleanup job is due: the running batch's next step, else the earliest purge in a namespace whose
+   * cleanup is switched on; Infinity without, so a paused purge never wakes the Alarm. */
   due(): number {
     const active = this.active();
     if (active !== null) return active.next_at;
-    const next = this.storage.sql.exec<{ at: number | null }>("SELECT min(purge_after) AS at FROM cleanup_batches WHERE phase = 'trashed'").one().at;
+    const next = this.storage.sql.exec<{ at: number | null }>(`SELECT min(purge_after) AS at FROM cleanup_batches WHERE ${PURGEABLE}`).one().at;
     return next ?? Infinity;
   }
 
@@ -264,12 +270,18 @@ export class Cleanup {
   async step(dropbox: Dropbox, quota: Pick<Quota, 'add'>, now: number): Promise<void> {
     let batch = this.active();
     if (batch === null) {
-      const purge = this.storage.sql.exec<BatchRow>("SELECT * FROM cleanup_batches WHERE phase = 'trashed' AND purge_after <= ? ORDER BY purge_after LIMIT 1", now).toArray()[0];
+      const purge = this.storage.sql.exec<BatchRow>(`SELECT * FROM cleanup_batches WHERE ${PURGEABLE} AND purge_after <= ? ORDER BY purge_after LIMIT 1`, now).toArray()[0];
       if (purge === undefined) return;
       batch = purge;
       this.update(batch, { phase: 'purging', next_at: now, errors: 0 });
     }
     if (batch.next_at > now) return;
+    if (batch.phase === 'purging' && this.storage.sql.exec(`${CLEANUP_ON} AND namespace = ?`, batch.namespace).toArray().length === 0) {
+      // Switched off since the purge began: what is left waits in the trash, and the purge goes on once it is on again.
+      log({ paused: batch.purged });
+      this.update(batch, { phase: 'trashed', errors: 0 });
+      return;
+    }
     try {
       switch (batch.phase) {
         case 'reading': await this.read(batch, dropbox, now); break;

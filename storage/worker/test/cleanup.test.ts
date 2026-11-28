@@ -2,15 +2,15 @@
  * Manifest cleanup (src/cleanup.ts) on StorageState's tables in node:sqlite (test/backup-fixture.ts) and a Dropbox in
  * memory: every refusal of the manifest's schema and bounds, every check before a move (roots, entries, the reserved
  * prefixes, an entry that is a root), the soft move into the namespace's trash in bounded steps, the undo after a change,
- * the grace period and the purge at exactly the trashed revision, restore_trash and the entries it holds, and the run
- * progress. Synthetic keys, revisions and hashes only.
+ * the grace period and the purge at exactly the trashed revision, a purge paused while cleanup is switched off,
+ * restore_trash and the entries it holds, and the run progress. Synthetic keys, revisions and hashes only.
  */
 import { createHash } from 'node:crypto';
 import { RpcError, Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  Cleanup, cleanupProgress, GRACE_MS, MANIFEST_FORMAT, MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_ERRORS, MOVES_PER_STEP, parseManifest, parseTarget, RETRY_MS,
-  STEP_MS, trashKey, trashRestoreProgress, type Manifest,
+  Cleanup, cleanupProgress, GRACE_MS, MANIFEST_FORMAT, MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_ERRORS, MOVES_PER_STEP, parseManifest, parseTarget,
+  PURGES_PER_STEP, RETRY_MS, STEP_MS, trashKey, trashRestoreProgress, type Manifest,
 } from '../src/cleanup.ts';
 import type { Dropbox } from '../src/dropbox.ts';
 import { closeStores, stateStore, type StateStore } from './backup-fixture.ts';
@@ -79,7 +79,7 @@ class MemoryDropbox {
 
 const path = (namespace: string, key: string) => '/namespaces/' + namespace + '/' + key;
 
-/** A namespace `quant` with a pointer, `count` unreachable packs and their manifest. */
+/** A namespace `quant` whose cleanup the owner switched on, with a pointer, `count` unreachable packs and their manifest. */
 function world(count = 3, change: (manifest: Manifest) => unknown = () => undefined) {
   const store = stateStore();
   const dropbox = new MemoryDropbox();
@@ -95,6 +95,7 @@ function world(count = 3, change: (manifest: Manifest) => unknown = () => undefi
   const changed = change(manifest);
   dropbox.put(path('quant', '.storage-cleanup/' + ID + '.json'), JSON.stringify(changed ?? manifest));
   store.quota.add('quant', 10_000);
+  store.quota.setCleanup('quant', true);
   const cleanup = new Cleanup(store.storage);
   return { store, dropbox, cleanup, manifest, entries };
 }
@@ -186,6 +187,35 @@ describe('a cleanup run', () => {
     for (const entry of state.entries) expect(state.dropbox.files.has(path('quant', trashKey(ID, entry.key)))).toBe(false);
     expect(state.store.quota.row('quant').bytes).toBe(10_000 - state.entries.reduce((sum, entry) => sum + entry.size_bytes, 0));
     expect(state.cleanup.due()).toBe(Infinity);
+  });
+
+  it('waits in the trash while cleanup is switched off, even past the grace period, and purges once it is on again', async () => {
+    const state = world(PURGES_PER_STEP + 2);
+    state.cleanup.start('quant', ID, 'op-2026-11-28-00000010', NOW);
+    await run(state, NOW);
+    const purgeAt = state.cleanup.batch('quant', ID)?.purge_after ?? 0;
+    const deletes = () => state.dropbox.calls.filter((call) => call === 'files/delete_v2').length;
+    expect(state.cleanup.due()).toBe(purgeAt);
+    // Switched off: the purge is not due (the Alarm has nothing to wake for), and a step past the grace period deletes nothing.
+    state.store.quota.setCleanup('quant', false);
+    expect(state.cleanup.due()).toBe(Infinity);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt + 1);
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'trashed', purged: 0 });
+    expect(deletes()).toBe(0);
+    // Switched on, the purge starts; switched off after its first step, the rest goes back to waiting in the trash.
+    state.store.quota.setCleanup('quant', true);
+    expect(state.cleanup.due()).toBe(purgeAt);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt + 1);
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'purging', purged: PURGES_PER_STEP });
+    state.store.quota.setCleanup('quant', false);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt + 1 + STEP_MS);
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'trashed', purged: PURGES_PER_STEP });
+    expect(state.cleanup.due()).toBe(Infinity);
+    expect(deletes()).toBe(PURGES_PER_STEP);
+    state.store.quota.setCleanup('quant', true);
+    await run(state, purgeAt + 10 * STEP_MS);
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'purged', purged: PURGES_PER_STEP + 2 });
+    expect(deletes()).toBe(PURGES_PER_STEP + 2);
   });
 
   it('fails with nothing moved when the manifest is missing, a root moved on or an entry changed', async () => {
