@@ -658,6 +658,12 @@ releases Storage, Mail Hero, Todofy, the five first-part apps (the library) and 
 `docs(rules): …`, needs the owner's approval. After the release, Todofy copies its newest existing backup at its next
 cron wake (within ten minutes); Mail Hero copies nothing while unbound.
 
+`claude/ops-18-infra-c` drops the seven-day expiry rule of Model Router's backup bucket by an in-place update that
+keeps only the multipart-upload abort: the pinned provider never deletes a lifecycle in Cloudflare, so removing the
+resource would leave the expiry in force. Tests: `//infra:check`, `//.github/scripts:check`. It lands only after the
+Model Router release that keeps its backups in code is live, then needs an owner-confirmed Infra apply (one in-place
+update, no destructive confirmation).
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

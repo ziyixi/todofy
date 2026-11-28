@@ -15,7 +15,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |
 | D1 databases and private R2 buckets | `storage.tf`; existence and identities, not application data |
-| Router request-body and backup expiry | `storage.tf`; seven days in each of the two Router buckets |
+| Router request-body expiry | `storage.tf`; seven days in the request-body bucket. The backup bucket's lifecycle only aborts unfinished uploads: Router keeps its backups in code |
 | Retired resource transitions | `retired.tf`, paired with the guard's explicit retirement list |
 
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.
