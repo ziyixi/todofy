@@ -67,10 +67,11 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
-| `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit, at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
+| `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
 
-HomeState's Alarm backs every table up daily into `home-backups` and runs a restore, one bounded step per invocation
-through the same serialized chain; it arms itself, and a tick arms a lost one. The KV holds only the backup's and a
+HomeState's Alarm backs every table up daily into `home-backups`, runs a restore and runs the operation queue (§15), one
+bounded step per invocation through the same serialized chain; it arms itself for whichever is due first, and a tick
+arms a lost one. The KV holds only the backup's and a
 restore's own state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused
 (`RESTORE_RUNNING`) and ticks do nothing. Details and hazards are in [backup](backup.md).
 
@@ -378,8 +379,14 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
 | Todofy, Watch | `shed` (T1, expires, 36 h) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only). Its status is still `none`: Home binds its Ops entrypoint in a later release |
+| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
-Home's own operations come with the guardrails that run them.
+Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
+binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
+canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `switch_quota_plan`
+SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
+(`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
+declarations and the generated registry equal to it.
 
 `op-catalog-client.ts` runs them: `runOp(env, app, input, status, now)` and `getOpRun(env, app, runId, status)` over
 the app's Ops binding, with `ops-client.ts`'s binding lookup, timeout, wire codec and error mapping. It decides
@@ -390,9 +397,9 @@ contract refuses or the declaration contradicts: a target without a target kind 
 operation that does not expire or beyond its bound, a caller the app refuses. An answer must be the run asked for
 and is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
-outcome is ops-client's closed codes. Nothing calls the client yet, so a tick's outbound calls are unchanged; the
-workerd suite calls it over real service bindings through the harness's `catalogClient` worker and shows a tick
-never does.
+outcome is ops-client's closed codes. Only the operation queue calls the client, from the Alarm (§15), so a tick's
+outbound calls are unchanged; the workerd suite also calls it over real service bindings through the harness's
+`catalogClient` worker and shows a tick never does.
 
 ## 13. Ops policy
 
@@ -454,8 +461,8 @@ through `gate.ts`, in one SQLite transaction with its audit row, a refused one i
 a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
 codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
 operation's object is the item's own, a plan's ids and fingerprints are Home's. Nothing calls the write paths yet; the
-release that adds `OpsAgentApi` does. HomeState projects the guardrails' own items in its digest and prunes their
-tables in its Alarm (`conditions.ts`).
+release that adds `OpsAgentApi` does. HomeState projects the guardrails' own items in its digest, prunes their
+tables in its Alarm (`conditions.ts`) and runs the runs they accept from it (§15).
 
 **Round and lease.** `ops_checkin` starts a round only inside an `ops_round` window of the policy (local times in its
 zone through Intl, so a daylight-saving change moves no slot; a window may reach into the next day), one holder at a
@@ -475,8 +482,8 @@ the window or the mode: merged (its commit recorded in the audit; the item waits
 the approval) or failed with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
-object, with the rule's end within the operation's bound, records an attempt and the operation's and the rule's
-expected signals, and the item waits for its verification; or submits the T2 proposal of its `t2_proposal` rule: the
+object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the
+operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2 proposal of its `t2_proposal` rule: the
 agent's text, with the rule's operation, target and end. A plan's runtime operations are those its rule names, an
 owner's question (`owner_question`) is diagnosed and planned only, and its runtime operations are approved only on
 Home. An operation the policy does not list is outside the catalog (`op_unknown`, a T3 request); one it lists as
@@ -508,10 +515,60 @@ first result again, another request with it is `request_conflict`.
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
 already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger), one of the
 policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the policy's
-pause cap, the undo of a change made through a connection (one made on Home is undone there), and an owner's question
-with the owner's words as a relayed note; a usage window is not available yet. Nothing raises a switch through a
-connection: up is Home's, with the passkey of a later release.
+pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an undo
+the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
+relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with
+the passkey of a later release.
 
-**Brief's facts.** The changes in effect (timed runs not yet ended, manual ones, switches lowered through a
-connection or by Home's triggers) with their end and undo, the last round's result, whether one runs, whether the
-agent acts (`allow_t1`) and whether it is missing; no cap's, window's or lease's value.
+**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, manual
+ones, neither failed, refused, undone nor lost before they were sent; switches lowered through a connection or by
+Home's triggers) with their end and undo, the last round's result, whether one runs, whether the agent acts
+(`allow_t1`) and whether it is missing; no cap's, window's or lease's value.
+
+**The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
+left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the
+item's condition again after it, a tick since and, for an app's item, that app's status too (operations run from the
+Alarm, and an item's condition changes only with Home's next read). `cleared` passes when the condition is gone,
+`decreased` too when its metric fell below the item's metric when the run was accepted; a run that failed, was refused
+or lost is `run_failed`. Until then `verified` and `verify_failed` are refused (`verify_pending`).
+
+## 15. Operation queue
+
+The runs and undos the guardrails accept wait `queued` in the ledger; `worker/src/op-queue.ts` runs them from HomeState's
+Alarm, never from the tick. An app's operation is an ops.catalog.v1 run (§12): `runOp` with Home's run id (`op-` and a
+UUID, ops.catalog.v1's `OpRunId`), then `getOpRun` on later Alarms, a minute after the first call and each time twice
+as long, at most 30 minutes apart and 24 calls in all, until the app's run ends. The row is written `sent` before the
+call leaves, so a lost answer (a timeout, an unreachable app, an unreadable answer) is read on the next Alarm and sent
+again, with the same run id and input, only when the app answers that it has no such run (at most three sends; the
+apps' runs are idempotent per run id); a run the app held and no longer knows is `lost`. `RunOpInput.via` is the
+connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`agent_rule`, `owner_approval`,
+`owner_command`, `owner_undo`), never a rule's id.
+
+ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
+through the guard's own setGuard path like the owner's OverrideGuard (an override the owner set on Home wins over the
+agent's shed and is refused, `override_active`; one the call did not apply is removed again); its undo removes it. An
+override the owner sets on Home replaces a queue's shed, which is then no longer a change in effect. Home's operations
+are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
+receipt) and a canary already created are read back; a refresh or a plan switch ends `lost` (`interrupted`) and never
+runs twice.
+
+Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
+when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
+accepted more than an hour ago (`dispatch_expired`),
+and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An app's refusal or
+failure ends a run with the app's code; a code outside ops-v1's `Code` is kept as `unknown_code`.
+
+Each ended run writes one audit row (`run_result`, by the run's own connection, lease or request id and rule; `ok` or
+the code), its counters and its times in the ledger, and moves its expected signals on the item to its end: the end of
+its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started. An undo
+that was refused or failed leaves its change in effect.
+
+**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun` and `setGuard`, and starts
+at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
+tick's own bound of 45 (Workers Free: 50 subrequests per invocation). The rest waits for the next Alarm. An Alarm runs
+the queue only when no backup step is due and no restore is unfinished: one invocation's calls are the one's or the
+other's bound, never both. A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a
+run waiting before the one armed, so no accepted run waits for the next day's backup. A restore ends every run the
+backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the
+queue over real service bindings through HomeState's probe (`test/stubs/home-queue-probe.js`, its wall-clock Alarm off)
+and measures an Alarm with a full queue against the tick's CPU bounds.

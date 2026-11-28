@@ -104,7 +104,7 @@ format, schema version, table or column this release does not have).
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
 
-### After a restore: three hazards
+### After a restore: four hazards
 
 - **Website sync receipts.** `website_sync_requests` holds a permanent receipt per request ID, so a repeated request
   never dispatches the website sync twice. The restore keeps the backup's receipts, but the receipts of requests made
@@ -120,6 +120,10 @@ format, schema version, table or column this release does not have).
 - **The item numbers.** The owner names inbox items by number (`M-<n>`), and the lost store may have opened items after
   the backup. The restore therefore moves the items' AUTOINCREMENT sequence 10,000 past the backup's (its sequence and
   its rows), even when the backup holds no item: a number the owner may have seen is never handed out again.
+- **The operation queue.** The ledger (`ops_runs`) may hold runs the backup caught unfinished (queued, sent or
+  running); the lost store may have sent or ended them after the backup. The restore ends each of them `lost`
+  (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
+  page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup

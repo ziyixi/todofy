@@ -158,7 +158,20 @@ requests answered with Home's path, request ids, tightening-only commands, switc
 the tokens left out of the backup), projects their items (`ops_out_of_window`, `ops_cap_exhausted`, `agent_missing`)
 and prunes them; nothing calls the write paths until `OpsAgentApi`, which adds most of the facade to the bundle. The
 inbox's audit now records a verification only for a taken `verified` or `verify_failed`.
-Tests: `//dashboard:check` (bundle 170.8 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
+The operation queue ([design §15](dashboard/docs/design.md#15-operation-queue), `worker/src/op-queue.ts`) runs the
+runs and undos the guardrails accept from HomeState's Alarm, never from the tick: an app's operation over
+ops.catalog.v1 (runOp with Home's run id, getOpRun on later Alarms with a growing interval and a bound, a lost answer
+sent again with the same input only when the app has no such run), the guard's shed as the app's override through
+setGuard (and its undo), and Home's own operations, which `dashboard/app.toml` now declares (method `home`:
+`refresh`, `canary_run`, `website_sync`, `switch_quota_plan`; `worker/test/home-operations.test.ts` holds them equal
+to `HOME_OPERATIONS`). Each ended run writes `run_result` to the audit, its counters and times to the ledger, and its
+expected signals' time on the item; the agent's item view lists the item's runs with their verification, which waits
+until Home read the item's condition again after the run (`verify_pending` before). One Alarm makes at most
+`queueOutboundPerAlarm()` calls, runs the queue only when no backup step is due and no restore is unfinished, and arms
+itself for the earliest due; a restore ends unfinished runs `lost`. Undo through a connection runs only for a shed so
+far. The workerd suite drives the queue through HomeState's probe (`test/stubs/home-queue-probe.js`) and measures an
+Alarm with a full queue.
+Tests: `//dashboard:check` (bundle 179.6 KiB gzip; the budget rises to 185 KiB, for the owner to confirm),
 `//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
 `@private//ops:check`.
 
