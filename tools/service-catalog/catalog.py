@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Public service metadata. No credentials, network calls or deployment commands.
 
-Python 3.11+. Wrangler owns hosts/resources; app.toml owns identity and presentation.
+Python 3.11+. Wrangler owns hosts/resources; app.toml owns identity, presentation and the declared operations.
 The generated literal regions remain readable by the independent infrastructure guards.
 """
 
@@ -101,6 +101,37 @@ def production_configs(root: Path) -> set[str]:
 
 PROBE_FIELDS = {"path", "expect", "content_type", "outside_access", "error_rate"}
 
+# An application's runtime operations (docs/service-catalog.md "Operations"): what Home may ask its Ops entrypoint to do,
+# with the facts the operations automation decides by. Each is the app's own code acting on its own state; the catalog
+# declares it, the app implements it and its own test (`operations_test`) compares the two.
+OPERATION_FIELDS = {"id", "title", "description", "method", "tier", "undo", "until_max_hours", "target", "per_utc_day", "via",
+                    "cost", "expected_signals"}
+OPERATION_REQUIRED = {"id", "title", "description", "method", "tier", "undo"}
+OPERATIONS_MAX = 32
+# ops.catalog.v1's `Code` (proto/ops/catalog/v1/op_catalog.proto): an operation id, a target kind. ops-v1's signal `Code`
+# and `Source` (proto/ops/v1/ops.proto) name an expected signal. Home's registry check reads the same formats from the
+# IDL.
+CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+# Who asks Home for a run: RunOpInput.via of ops.catalog.v1.
+VIA = ("home", "agent", "owner_mcp", "owner_home")
+# How Home reaches the operation: ops.catalog.v1 runOp, or ops-v1 setGuard (the guard's `shed`).
+METHODS = {"run_op", "set_guard"}
+# T3 (security settings, permanent deletion, spending beyond a cap, outside messages, credentials) never enters the
+# catalog: it stays in the owner's own session.
+TIERS = {"T1", "T2"}
+UNDO = {"idempotent", "expires", "manual"}
+# A timed effect ends while the app still keeps its run, whose `effect_until` Home reads (Mail Hero and Storage keep a
+# started run 30 days); the guard's own bound is ops-v1's (OPS_LIMITS.guardMaxAheadSeconds).
+UNTIL_MAX_HOURS = 30 * 24
+GUARD_MAX_HOURS = 36
+PER_UTC_DAY_MAX = 100
+# Per-run caps: requests to an outside data source, calls to the app's own object or file store, model spend.
+COST_BOUNDS = {"source_requests": 1_000_000, "storage_requests": 1_000_000, "model_microusd": 100_000_000}
+SIGNALS_MAX = 8
+TITLE_MAX, DESCRIPTION_MAX = 16, 160
+HOME_SOURCE = "dashboard"
+
 
 def probe(status: dict, host: str | None, field: str) -> dict:
     """A same-origin probe path becomes its URL on the entry's host (a public_http status, or an ops_v1 status's probe)."""
@@ -127,6 +158,97 @@ def primary_host(config: dict, field: str, zone: str) -> str | None:
     return configured or (hosts[0] if hosts else None)
 
 
+def chinese(value: object, limit: int, field: str) -> str:
+    """Text for people and agents alike: Chinese, one line, bounded (the same rules as every other catalog text)."""
+    value = text(value, field)
+    require(len(value) <= limit and re.search(r"[\u4e00-\u9fff]", value) is not None, field)
+    return value
+
+
+def bounded(value: object, low: int, high: int, field: str) -> int:
+    require(type(value) is int and low <= value <= high, field)
+    return value
+
+
+def operation(raw: object, app: str, entry: dict, field: str) -> dict:
+    """One `[[operations]]` row, normalized: every optional fact present (null when not declared)."""
+    op = fields(raw, OPERATION_FIELDS, OPERATION_REQUIRED, field)
+    require(isinstance(op["id"], str) and CODE.fullmatch(op["id"]) is not None, f"{field} id")
+    field = f"{field} {op['id']}"
+    title = chinese(op["title"], TITLE_MAX, f"{field} title")
+    description = chinese(op["description"], DESCRIPTION_MAX, f"{field} description")
+    require(isinstance(op["method"], str) and op["method"] in METHODS, f"{field} method")
+    require(isinstance(op["tier"], str) and op["tier"] in TIERS, f"{field} tier")
+    require(isinstance(op["undo"], str) and op["undo"] in UNDO, f"{field} undo")
+    # T1 runs without the owner's approval, so it must undo itself: harmless to repeat, or ending by itself.
+    require(op["tier"] == "T2" or op["undo"] != "manual", f"{field} T1 undo")
+    until = op.get("until_max_hours")
+    require((until is not None) == (op["undo"] == "expires"), f"{field} until_max_hours")
+    if until is not None:
+        bounded(until, 1, UNTIL_MAX_HOURS, f"{field} until_max_hours")
+    target = op.get("target")
+    if target is not None:
+        require(isinstance(target, str) and CODE.fullmatch(target) is not None and target != "none", f"{field} target")
+    per_day = op.get("per_utc_day")
+    if per_day is not None:
+        bounded(per_day, 1, PER_UTC_DAY_MAX, f"{field} per_utc_day")
+    via = op.get("via")
+    if via is not None:
+        require(isinstance(via, list) and bool(via) and all(isinstance(v, str) and v in VIA for v in via)
+                and len(via) < len(VIA) and len(set(via)) == len(via), f"{field} via")
+        # T1 is the agent's to run; a restriction that leaves it out makes the operation T2.
+        require(op["tier"] == "T2" or "agent" in via, f"{field} T1 via")
+        via = [v for v in VIA if v in via]
+    cost = fields(op.get("cost", {}), set(COST_BOUNDS), set(), f"{field} cost")
+    cost = {name: None if name not in cost else bounded(cost[name], 0, high, f"{field} cost {name}")
+            for name, high in COST_BOUNDS.items()}
+    signals = op.get("expected_signals", [])
+    require(isinstance(signals, list) and len(signals) <= SIGNALS_MAX, f"{field} expected_signals")
+    expected = []
+    for signal in signals:
+        signal = fields(signal, {"source", "code"}, {"source", "code"}, f"{field} expected signal")
+        # Signals the run itself causes: the app's own, or Home's (a shed's guard_shed).
+        require(isinstance(signal["source"], str) and signal["source"] in {entry["id"], HOME_SOURCE}
+                and isinstance(signal["code"], str) and CODE.fullmatch(signal["code"]) is not None, f"{field} expected signal")
+        require(signal not in expected, f"{field} expected signal")
+        expected.append({"source": signal["source"], "code": signal["code"]})
+    status = entry["status"]
+    if op["method"] == "set_guard":
+        # ops-v1's guard: Home's setGuard of the entry's binding, at most the contract's 36 hours ahead.
+        require(op["id"] == "shed" and op["tier"] == "T1" and op["undo"] == "expires" and until == GUARD_MAX_HOURS
+                and target is None and via is None and per_day is None, f"{field} guard")
+        require(status["type"] == "ops_v1" and status["guard"] is True, f"{field} guard status")
+    else:
+        # ops.catalog.v1 over the entry's Ops binding: an ops_v1 entry, or one Home does not bind yet.
+        require(status["type"] in {"ops_v1", "none"} and status.get("provider") is None, f"{field} Ops entry")
+    return {"entry": entry["id"], "id": op["id"], "title": title, "description": description, "method": op["method"],
+            "tier": op["tier"], "undo": op["undo"], "until_max_hours": until, "target": target, "per_utc_day": per_day,
+            "via": via, "cost": cost, "expected_signals": expected}
+
+
+def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
+    """The app's `[[operations]]`, on the one entry whose Ops entrypoint Home calls for it."""
+    raw = data.get("operations", [])
+    require(isinstance(raw, list) and len(raw) <= OPERATIONS_MAX, f"{app}.operations")
+    if not raw:
+        require("operations_test" not in data, f"{app}.operations_test")
+        return []
+    owners = [entry for entry in entries if entry["status"]["type"] in {"ops_v1", "none"}]
+    require(len(owners) == 1, f"{app}.operations entry")
+    rows = [operation(op, app, owners[0], f"{app}.operation") for op in raw]
+    require(len({row["id"] for row in rows}) == len(rows), f"{app}.operation ids")
+    # Only the app's own test can see its implementation (capabilities are runtime facts of status()): an app that
+    # offers an operation run names the test that compares this declaration with its code.
+    runs = any(row["method"] == "run_op" for row in rows)
+    test = data.get("operations_test")
+    require((test is not None) == runs, f"{app}.operations_test")
+    if test is not None:
+        require(isinstance(test, str) and re.fullmatch(r"[a-z0-9][a-z0-9/._-]*\.test\.(?:ts|mjs)", test) is not None
+                and PurePosixPath(test).parts[0] == app and all(p and not p.startswith(".") and p not in SKIP_DIRS
+                                                                for p in test.split("/")), f"{app}.operations_test")
+    return rows
+
+
 @dataclass
 class Catalog:
     root: Path
@@ -135,6 +257,7 @@ class Catalog:
     workers: list[dict]
     entries: list[dict]
     access: list[dict]
+    operations: list[dict]
 
     def worker_configs(self) -> dict[str, str]:
         return {worker["script"]: worker["config"] for worker in self.workers}
@@ -150,13 +273,14 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     images = image_repositories(profile)
     manifests = sorted(root.glob("*/app.toml"))
     require(bool(manifests), "manifests")
-    apps, configs, workers, entries, access = {}, {}, [], [], []
+    apps, configs, workers, entries, access, ops = {}, {}, [], [], [], []
     paths, positions, entry_positions = set(), set(), set()
     for manifest in manifests:
         require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
         app = manifest.parent.name
         identifier(app, "manifest directory")
-        data = fields(read_toml(manifest), {"version", "id", "target", "image", "workers", "entries", "access"},
+        data = fields(read_toml(manifest), {"version", "id", "target", "image", "workers", "entries", "access", "operations",
+                                            "operations_test"},
                       {"version", "id", "target", "entries"}, f"{app}.manifest")
         require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
         require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
@@ -173,6 +297,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             require("image" not in data and bool(data.get("workers")), f"{app}.workers")
         require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
         apps[app] = data
+        own = []
         for raw in data.get("workers", []):
             worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "identity_from", "release"},
                             {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
@@ -289,6 +414,8 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             entry["tile_metric"] = metric
             entry["status"] = status
             entries.append(entry)
+            own.append(entry)
+        ops.extend(operations(data, app, own))
         for raw in data.get("access", []):
             rule = fields(raw, {"key", "kind", "worker", "name", "paths", "session", "runtime_paths"},
                           {"key", "kind", "worker", "name", "paths", "session"}, f"{app}.access rule")
@@ -332,6 +459,10 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             require(worker["script"] == "home" or linked or monitored_service, "visible entry coverage")
     for rule in access:
         require(rule["key"] == rule["worker"], "owner Access identity")
+    # The guard is an operation too: every entry Home guards declares `shed`, and only those (operation() checks the
+    # other direction).
+    shed = {op["entry"] for op in ops if op["method"] == "set_guard"}
+    require(shed == {e["id"] for e in entries if e["status"]["type"] == "ops_v1" and e["status"]["guard"] is True}, "guard operation coverage")
     units = {}
     for worker in workers:
         require(units.setdefault(worker["release"], worker["app"]) == worker["app"], "release unit ownership")
@@ -339,7 +470,9 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         worker_secret_specs(root)
     except ProfileError as error:
         raise CatalogError(str(error)) from error
-    return Catalog(root, apps, configs, sorted(workers, key=lambda w: w["position"]), sorted(entries, key=lambda e: e["position"]), access)
+    position = {entry["id"]: entry["position"] for entry in entries}
+    return Catalog(root, apps, configs, sorted(workers, key=lambda w: w["position"]), sorted(entries, key=lambda e: e["position"]), access,
+                   sorted(ops, key=lambda op: position[op["entry"]]))
 
 
 def ts(value: object) -> str:
@@ -364,6 +497,12 @@ def entries_region(catalog: Catalog) -> str:
             lines.append(f"    {key}: {value},\n")
         rows.append("  {\n" + "".join(lines) + "  },")
     return "\n".join(rows)
+
+
+def operations_region(catalog: Catalog) -> str:
+    keys = ("entry", "id", "title", "description", "method", "tier", "undo", "until_max_hours", "target", "per_utc_day", "via",
+            "cost", "expected_signals")
+    return "\n".join("  {\n" + "".join(f"    {key}: {ts(op[key])},\n" for key in keys) + "  }," for op in catalog.operations)
 
 
 def workers_region(catalog: Catalog) -> str:
@@ -400,6 +539,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     registry = (catalog.root / registry_path).read_text()
     registry = replace_region(registry, "entries", entries_region(catalog), "  //")
     registry = replace_region(registry, "workers", workers_region(catalog), "  //")
+    registry = replace_region(registry, "operations", operations_region(catalog), "  //")
     return {registry_path: registry, "infra/access.tf": access_file(catalog)}
 
 
@@ -420,7 +560,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.check:
             for path in stale:
                 (REPO / path).write_text(outputs[path])
-        print(f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers; generated regions current.")
+        print(f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, {len(catalog.operations)} operations; "
+              "generated regions current.")
         return 0
     except CatalogError as error:
         print(str(error), file=sys.stderr)

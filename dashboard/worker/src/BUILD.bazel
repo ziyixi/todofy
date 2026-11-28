@@ -488,6 +488,8 @@ ts_source_library(
         ":idl",
         ":registry",
         ":registry-types",
+        "//contracts:ops-v1/runtime",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],

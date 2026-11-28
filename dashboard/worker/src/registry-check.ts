@@ -4,13 +4,30 @@
  * contract's own `Code` format (the IDL through ops-client.ts), and the UI has no business importing that.
  */
 import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK } from './api-types.ts';
-import type { EntryDef, PublicProbe, RegistryDef } from './registry-types.ts';
+import type { EntryDef, OperationDef, PublicProbe, RegistryDef } from './registry-types.ts';
 import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
+import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
-import { formatMatches } from '@ziyixi/proto/wire-json';
+import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
+import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { OWNER_ZONE, PLATFORM_SIGNALS, outboundPerRefresh, outboundPerTick, stageScripts } from './registry.ts';
 
 const isOpsCode = (value: string): boolean => formatMatches(file_ops_v1_ops, 'Code', value);
+/** ops.catalog.v1's `Code`: an operation id, a target kind. */
+const isCatalogCode = (value: string): boolean => formatMatches(file_ops_catalog_v1_op_catalog, 'Code', value);
+/** RunOpInput.via's values, from the IDL. */
+const VIA: ReadonlySet<string> = new Set(fieldRules(RunOpInputSchema.field.via).allowed);
+/** The bounds tools/service-catalog/catalog.py applies to `[[operations]]`, checked again on what it generated. */
+export const OPERATION_BOUNDS = {
+  title: 16,
+  description: 160,
+  untilMaxHours: 30 * 24,
+  perUtcDay: 100,
+  cost: { source_requests: 1_000_000, storage_requests: 1_000_000, model_microusd: 100_000_000 },
+  expectedSignals: 8,
+} as const;
+/** Home's own item source, the one other source a run's expected signals may name. */
+const HOME_SOURCE = 'dashboard';
 
 const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const RESOURCE_ID = /^[a-z][a-z0-9-]{0,47}$/;
@@ -90,6 +107,50 @@ function probeProblems(where: string, entry: EntryDef, probe: PublicProbe, scrip
     add(probe.outside_access === undefined, `${where}: outside_access is only for an Access-protected host`);
   }
   if (probe.error_rate === true) add(scripts > 0, `${where}: error_rate needs a worker`);
+  return problems;
+}
+
+/** An operation's problems; `placed`: the signal codes the registry places for its entry. */
+function operationProblems(operation: OperationDef, entry: EntryDef | undefined, placed: ReadonlySet<string>): string[] {
+  const where = `operation ${operation.entry}:${operation.id}`;
+  const problems: string[] = [];
+  const add = (condition: boolean, problem: string): void => {
+    if (!condition) problems.push(problem);
+  };
+  const integer = (value: number | null, low: number, high: number): boolean => value === null || (Number.isInteger(value) && value >= low && value <= high);
+  add(entry !== undefined, `${where}: unknown entry`);
+  add(isCatalogCode(operation.id), `${where}: id pattern`);
+  add(operation.title.length >= 1 && operation.title.length <= OPERATION_BOUNDS.title, `${where}: title length`);
+  add(operation.description.length >= 1 && operation.description.length <= OPERATION_BOUNDS.description, `${where}: description length`);
+  add((operation.until_max_hours !== null) === (operation.undo === 'expires'), `${where}: until_max_hours exactly when it expires`);
+  add(integer(operation.until_max_hours, 1, OPERATION_BOUNDS.untilMaxHours), `${where}: until_max_hours`);
+  add(operation.tier === 'T2' || operation.undo !== 'manual', `${where}: a T1 operation undoes itself`);
+  add(operation.target === null || (isCatalogCode(operation.target) && operation.target !== 'none'), `${where}: target kind`);
+  add(integer(operation.per_utc_day, 1, OPERATION_BOUNDS.perUtcDay), `${where}: per_utc_day`);
+  if (operation.via !== null) {
+    add(operation.via.length > 0 && operation.via.length < VIA.size && new Set(operation.via).size === operation.via.length
+      && operation.via.every((via) => VIA.has(via)), `${where}: via`);
+    add(operation.tier === 'T2' || operation.via.includes('agent'), `${where}: a T1 operation is the agent's to run`);
+  }
+  for (const [name, high] of Object.entries(OPERATION_BOUNDS.cost)) add(integer(operation.cost[name as keyof OperationDef['cost']], 0, high), `${where}: cost ${name}`);
+  add(operation.expected_signals.length <= OPERATION_BOUNDS.expectedSignals, `${where}: expected_signals`);
+  for (const signal of operation.expected_signals) {
+    add(signal.source === operation.entry || signal.source === HOME_SOURCE, `${where}: expected signal source ${signal.source}`);
+    add(isOpsCode(signal.code), `${where}: expected signal code ${signal.code}`);
+    if (signal.source === operation.entry) add(placed.has(signal.code), `${where}: expected signal ${signal.code} is not one the registry places`);
+  }
+  const keys = operation.expected_signals.map((signal) => `${signal.source}:${signal.code}`);
+  add(new Set(keys).size === keys.length, `${where}: expected signal twice`);
+  const status = entry?.status;
+  if (operation.method === 'set_guard') {
+    // ops-v1's guard: the entry's setGuard, at most the contract's bound ahead.
+    add(operation.id === 'shed' && operation.tier === 'T1' && operation.undo === 'expires' && operation.target === null
+      && operation.via === null && operation.per_utc_day === null, `${where}: the guard is the T1 operation shed`);
+    add(operation.until_max_hours !== null && operation.until_max_hours * 3600 === OPS_LIMITS.guardMaxAheadSeconds, `${where}: the guard's bound is ops-v1's`);
+    add(status?.type === 'ops_v1' && status.guard, `${where}: set_guard needs a guarded ops_v1 entry`);
+  } else {
+    add(status?.type === 'none' || (status?.type === 'ops_v1' && status.provider === undefined), `${where}: run_op needs the entry's own Ops binding (or none yet)`);
+  }
   return problems;
 }
 
@@ -285,6 +346,19 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
   }
   for (const entry of registry.entries) {
     for (const code of entry.app_only_signals) add(claimed.get(entry.id)?.has(code) !== true, `entry ${entry.id}: ${code} is both app-only and claimed`);
+  }
+
+  // Operations (app.toml `[[operations]]`): each on an entry Home reaches it through, and the guard on every guarded entry.
+  for (const key of duplicates(registry.operations.map((op) => `${op.entry}:${op.id}`))) problems.push(`operation ${key}: duplicate`);
+  for (const operation of registry.operations) {
+    const entry = entries.get(operation.entry);
+    const placed = new Set([...(claimed.get(operation.entry) ?? []), ...(entry?.app_only_signals ?? []), ...PLATFORM_SIGNALS]);
+    problems.push(...operationProblems(operation, entry, placed));
+  }
+  for (const entry of registry.entries) {
+    const guarded = entry.status.type === 'ops_v1' && entry.status.guard;
+    const shed = registry.operations.some((op) => op.entry === entry.id && op.method === 'set_guard');
+    add(guarded === shed, `entry ${entry.id}: a guarded entry declares the operation shed, and only a guarded one`);
   }
 
   // Budgets (Workers Free: 50 subrequests per invocation).

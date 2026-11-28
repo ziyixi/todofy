@@ -2,13 +2,15 @@ import inventory from '../src/account-inventory.json';
 import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
 import opsReadme from '../../../contracts/ops-v1/README.md?raw';
 import { describe, expect, it } from 'vitest';
+import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { MAX_OUTBOUND_PER_TICK, VIEW_BODY_BUDGET } from '../src/api-types.ts';
-import type { EntryDef, FlowDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
+import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
 import { ICON_KEYS } from '../src/idl.ts';
 import {
   REGISTRY,
   entryOfScript,
   flowsOfScript,
+  operationOf,
   outboundPerRefresh,
   outboundPerTick,
   registryBody,
@@ -185,6 +187,23 @@ describe('the registry', () => {
     expect(resourceByMatch('do', 'aa1c7803e2a846c191102824560a9fac')).toMatchObject({
       id: 'personal-mcp-subscriptions', kind: 'do', entry: 'personal-mcp', script: 'personal-mcp',
     });
+  });
+
+  it('declares the guard as the operation shed of exactly the guarded entries, within ops-v1\'s bound', () => {
+    const guarded = REGISTRY.entries.filter((e) => e.status.type === 'ops_v1' && e.status.guard).map((e) => e.id);
+    expect(guarded).toEqual(['mail-hero', 'todofy', 'watch']);
+    const shed = REGISTRY.operations.filter((op) => op.method === 'set_guard');
+    expect(shed.map((op) => op.entry)).toEqual(guarded);
+    for (const op of shed) {
+      expect(op).toMatchObject({
+        id: 'shed', tier: 'T1', undo: 'expires', until_max_hours: OPS_LIMITS.guardMaxAheadSeconds / 3600, target: null, per_utc_day: null, via: null,
+        cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+        expected_signals: [{ source: op.entry, code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+      });
+    }
+    expect(operationOf('mail-hero', 'shed')).toBe(shed[0]);
+    expect(operationOf('fleet', 'shed')).toBeUndefined();
+    expect(operationOf('mail-hero', 'unknown')).toBeUndefined();
   });
 
   it('keeps the tick within the Workers Free subrequest budget', () => {
@@ -393,6 +412,45 @@ describe('validateRegistry', () => {
     expect(found).toContain('resource mail-hero-db: D1 UUID');
     expect(found).toContain('resource home-state: script must be a worker of its entry');
     expect(found).toContain('resource mail-hero-backup: a TODO placeholder says where the identifier comes from');
+  });
+
+  it('checks operations: entries, codes, tiers, bounds, who may ask and the signals a run causes', () => {
+    const r = copy();
+    const base: Mutable<OperationDef> = {
+      entry: 'mail-hero', id: 'synthetic_run', title: '合成操作', description: '合成的操作', method: 'run_op', tier: 'T1', undo: 'idempotent',
+      until_max_hours: null, target: null, per_utc_day: null, via: null, cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+      expected_signals: [{ source: 'mail-hero', code: 'backup_active' }, { source: 'dashboard', code: 'guard_shed' }],
+    };
+    expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);
+    const cases: [Partial<Mutable<OperationDef>>, string][] = [
+      [{ entry: 'nowhere' }, 'operation nowhere:synthetic_run: unknown entry'],
+      [{ id: 'Synthetic-Run' }, 'operation mail-hero:Synthetic-Run: id pattern'],
+      [{ title: '' }, 'operation mail-hero:synthetic_run: title length'],
+      [{ description: '长'.repeat(161) }, 'operation mail-hero:synthetic_run: description length'],
+      [{ undo: 'expires' }, 'operation mail-hero:synthetic_run: until_max_hours exactly when it expires'],
+      [{ undo: 'expires', until_max_hours: 721 }, 'operation mail-hero:synthetic_run: until_max_hours'],
+      [{ undo: 'manual' }, 'operation mail-hero:synthetic_run: a T1 operation undoes itself'],
+      [{ target: 'none' }, 'operation mail-hero:synthetic_run: target kind'],
+      [{ per_utc_day: 0 }, 'operation mail-hero:synthetic_run: per_utc_day'],
+      [{ via: ['owner_home', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
+      [{ via: ['home', 'agent', 'owner_mcp', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
+      [{ via: ['owner_home'] }, 'operation mail-hero:synthetic_run: a T1 operation is the agent\'s to run'],
+      [{ cost: { source_requests: -1, storage_requests: null, model_microusd: 0 } }, 'operation mail-hero:synthetic_run: cost source_requests'],
+      [{ expected_signals: [{ source: 'todofy', code: 'guard_shed' }] }, 'operation mail-hero:synthetic_run: expected signal source todofy'],
+      [{ expected_signals: [{ source: 'mail-hero', code: 'not_placed' }] }, 'operation mail-hero:synthetic_run: expected signal not_placed is not one the registry places'],
+      [{ expected_signals: [{ source: 'dashboard', code: 'a' }, { source: 'dashboard', code: 'a' }] }, 'operation mail-hero:synthetic_run: expected signal twice'],
+      [{ entry: 'website' }, 'operation website:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      [{ entry: 'newsletter' }, 'operation newsletter:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      [{ method: 'set_guard' }, 'operation mail-hero:synthetic_run: the guard is the T1 operation shed'],
+      [{ method: 'set_guard', id: 'shed', undo: 'expires', until_max_hours: 48, expected_signals: [] }, 'operation mail-hero:shed: the guard\'s bound is ops-v1\'s'],
+      [{ method: 'set_guard', id: 'shed', entry: 'fleet', undo: 'expires', until_max_hours: 36, expected_signals: [] }, 'operation fleet:shed: set_guard needs a guarded ops_v1 entry'],
+    ];
+    for (const [change, problem] of cases) expect(problems({ ...r, operations: [...r.operations, { ...base, ...change }] }), problem).toContain(problem);
+    expect(problems({ ...r, operations: [...r.operations, base, base] })).toContain('operation mail-hero:synthetic_run: duplicate');
+    // The guard both ways: a guarded entry without shed, and shed on an entry the registry does not guard.
+    expect(problems({ ...r, operations: r.operations.filter((op) => op.entry !== 'watch') })).toContain('entry watch: a guarded entry declares the operation shed, and only a guarded one');
+    expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'fleet', id: 'shed', method: 'set_guard', undo: 'expires', until_max_hours: 36, expected_signals: [] }] }))
+      .toContain('entry fleet: a guarded entry declares the operation shed, and only a guarded one');
   });
 
   it('enforces the per-tick outbound budget', () => {

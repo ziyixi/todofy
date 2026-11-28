@@ -25,7 +25,7 @@
  * cannot stay off the dashboard.
  */
 import { DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
-import type { EntryDef, FlowDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
+import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
 /** Every registry host is this zone or one of its subdomains. */
@@ -545,6 +545,60 @@ const FLOWS: readonly FlowDef[] = [
   },
 ];
 
+/**
+ * The operations the apps declare (app.toml `[[operations]]`, docs/service-catalog.md "Operations"), in entry order.
+ * Home answers an operation that is not here as not offered (op-catalog-client.ts).
+ */
+const OPERATIONS: readonly OperationDef[] = [
+  // BEGIN service-catalog operations
+  {
+    entry: 'mail-hero',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后原件对账、保留期清理和金丝雀清理（各自距上次完整执行最长 48 小时）；收件、解析、投递及其重试照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'mail-hero', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  {
+    entry: 'todofy',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后每周备份（最长到上次完整备份满 7.5 天）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'todofy', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  {
+    entry: 'watch',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后定时检查（每个监视最长到上次检查满一天）和每日清扫（直到到期）；手动检查、待确认变化、通知 Tasks 和管理操作照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'watch', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  // END service-catalog operations
+];
+
 export const REGISTRY: RegistryDef = {
   entry_groups: ENTRY_GROUPS,
   flow_groups: FLOW_GROUPS,
@@ -552,6 +606,7 @@ export const REGISTRY: RegistryDef = {
   workers: WORKERS,
   resources: RESOURCES,
   flows: FLOWS,
+  operations: OPERATIONS,
 };
 
 /**
@@ -564,6 +619,11 @@ export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard
 
 export function entryById(id: string, registry: RegistryDef = REGISTRY): EntryDef | undefined {
   return registry.entries.find((entry) => entry.id === id);
+}
+
+/** The operation `id` the registry declares for `entry`, or undefined (not offered). */
+export function operationOf(entry: string, id: string, registry: RegistryDef = REGISTRY): OperationDef | undefined {
+  return registry.operations.find((operation) => operation.entry === entry && operation.id === id);
 }
 
 /** Script name → entry id, for the Worker table and the quota breakdowns; unknown → undefined (未登记). */
