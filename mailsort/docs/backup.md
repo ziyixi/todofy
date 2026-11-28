@@ -113,8 +113,9 @@ path today; use a daily backup.
 ### Into an empty store
 
 A restore loads a backup into an empty store only: no labels, decisions, ledger or other records. A new object fills
-`meta`, `pending`, `usage` and `requests` by itself before its setup (history registration and counters); the restore
-replaces them. It never loads over a store that holds the owner's records.
+`meta`, `pending`, `usage`, `requests` and `op_runs` by itself before its setup (history registration, counters, and
+the `backup_now` runs Home had refused there); the restore replaces them. It never loads over a store that holds the
+owner's records.
 
 `PRIV` is a private directory outside the repository, for example an owner-controlled isolated recovery location.
 The files written there hold the owner's mail metadata; delete them afterwards.
@@ -135,13 +136,14 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    its namespace, a fresh deploy already gives an empty `mailsort-v1`. Until the restore starts, the new object only
    registers Gmail history: classification waits for the priority labels the backup holds. Do not run the priority
    setup in the new object: its labels would make the store non-empty.
-3. Only when `mailsort-backups` lacks that backup (a new account, a deleted bucket, or a copy older than the newest
-   30): put the download back,
+3. Only when `mailsort-backups` lacks that backup (a new account, a deleted bucket, a scheduled copy older than the
+   newest 30, or a manual copy older than the newest manual one): put the download back,
    ```sh
    node tools/backup-restore.ts upload --in "$PRIV/restore" --bucket mailsort-backups --remote
    ```
    Do it after step 2: from then on no object runs a backup job, so no retention can delete the copy before the restore
-   has read it (the former object's next daily job would delete a copy older than the newest 30).
+   has read it (the former object's next daily job would delete a copy older than the newest 30; an uploaded copy
+   counts as scheduled).
 4. Start the restore. On `https://sort.ziyixi.science/`, signed in through Access, open the browser console and run
    ```js
    await (await fetch('/api/v2/backupRestore:start', {
