@@ -10,14 +10,17 @@
  * - `blobState(path)`: why R2 has no blob a consumer asked for (the Worker answers every blob R2 has by itself);
  * - `dropboxCallback(search)`: the end of a Dropbox connection (backup.ts), after Access;
  * - `fetch(request)`: the owner API (api.ts) through the shared transcoder, after Access, Origin and CSRF;
- * - `opsStatus()`: ops-v1 for Home (ops.ts, ops-status.ts).
+ * - `opsStatus()`: ops-v1 for Home (ops.ts, ops-status.ts);
+ * - `runOp(input)`, `getOpRun(runId)`: ops.catalog.v1 for Home (ops.ts read the input), the run ledger of
+ *   ops-catalog.ts, whose one operation, archive_sync_now, the alarm's next pass begins.
  *
  * Uploads, alarm runs and the Dropbox connection's changes go one at a time (they await R2 or Dropbox between their
  * reads and their transactions). The alarm runs once a day (ALARM_HOUR_UTC), a minute later again while work is left
  * (retention.ts, backup.ts), and about an hour after a change while Dropbox is connected (ARCHIVE_INTERVAL_MS: the
- * archive's pass, then the retention window's step); every call arms one when none is set. Every call but ops-v1's
- * status and the token digests ends by charging the rows it read and wrote to the day's usage (Store.chargeRows),
- * which the daily budgets read.
+ * archive's pass, then the retention window's step), and at once for an accepted archive_sync_now; every call arms one
+ * when none is set. Every call but ops-v1's status and the token digests ends by charging the rows it read and wrote
+ * to the day's usage (Store.chargeRows), which the daily budgets read. runOp and getOpRun never await between their
+ * reads and their writes, so they do not wait for an alarm pass to end.
  *
  * Tests and local development: with DEV_MANUAL_ALARMS=true the object never arms an alarm and reads a clock the tests
  * set (`setClock`); `step(now)` runs one alarm pass at that clock. `sqlForTests`, `takeRowMeter` and `failNextCommit`
@@ -25,13 +28,28 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
+import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { RECALL_HOST } from '../../shared/denylist.ts';
 import { machineError, type MachineAnswer } from './answers.ts';
 import { handlers, type ApiContext } from './api.ts';
-import { archivePass, connected, disconnect, finishConnect, readArchive, type AccessSession, type BackupContext, type ConnectOutcome, type PassResult } from './backup.ts';
+import {
+  archivePass,
+  connected,
+  disconnect,
+  dropboxAllows,
+  finishConnect,
+  passFailure,
+  readArchive,
+  skipBackoff,
+  syncFacts,
+  type AccessSession,
+  type BackupContext,
+  type ConnectOutcome,
+  type PassResult,
+} from './backup.ts';
 import { scannedSeq } from './archive.ts';
 import { documentIdOfPath } from './blobs.ts';
 import { dropboxEndpoints } from './dropbox.ts';
@@ -39,6 +57,7 @@ import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
 import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import { OpRunStore, parseRunId, type RunAnswer } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
 import { demoteStep, indexOverBudget, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
@@ -78,6 +97,8 @@ export interface StepResult {
 
 export class RecallState extends DurableObject<Env> {
   private readonly store: Store;
+  /** The run ledger of ops.catalog.v1 (ops-catalog.ts). */
+  private readonly runs: OpRunStore;
   private readonly searches = new SearchCache();
   /** Uploads and alarm passes, one at a time. */
   private chain: Promise<unknown> = Promise.resolve();
@@ -89,6 +110,7 @@ export class RecallState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
+    this.runs = new OpRunStore(this.store);
     void ctx.blockConcurrencyWhile(() => {
       this.store.migrate();
       return Promise.resolve();
@@ -171,7 +193,9 @@ export class RecallState extends DurableObject<Env> {
    * One alarm pass at `now`: a purge step, the small tables' cleanup, an index budget step, the archive's pass to
    * Dropbox, then a retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
-   * run.
+   * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
+   * backoff (never a wait Dropbox asked for), and is settled by how the pass ended; one accepted while the pass ran
+   * brings the next alarm to now.
    */
   step(now: number): Promise<StepResult> {
     return this.serially(async () => {
@@ -189,7 +213,13 @@ export class RecallState extends DurableObject<Env> {
           return more;
         });
         const deferred = !allowed && (this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined || indexOverBudget(this.store));
+        this.transact(() => {
+          if (this.runs.begin(dropboxAllows(this.store, now))) skipBackoff(this.store);
+        });
         const archive = await archivePass(this.backup(now));
+        this.transact(() => {
+          this.runs.settle(archive.state, passFailure(this.store, now), now);
+        });
         this.charge();
         // After the pass, so that what it just confirmed counts; within the same maintenance allowance.
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
@@ -199,10 +229,13 @@ export class RecallState extends DurableObject<Env> {
         else if (archive.state === 'retry') next = Math.min(next, archive.at);
         // A change committed while the pass ran (a deletion's tombstone) waits for the next hourly pass at most.
         else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store)) next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
+        // An archive_sync_now run accepted while this pass ran: the next pass begins it at once, unless Dropbox asked to wait.
+        if (this.runs.queued() && dropboxAllows(this.store, now)) next = Math.min(next, now + WAKE_MS);
         result = { next, purging, demoting, retaining, deferred, archive: archive.state, code: 'ok' };
       } catch {
         this.transact(() => {
           this.store.pushError('alarm_failed');
+          this.runs.fail('alarm_failed', now);
         });
         result = { next: now + ALARM_BACKLOG_MS, purging: false, demoting: false, retaining: false, deferred: false, archive: 'idle', code: 'alarm_failed' };
       }
@@ -318,6 +351,30 @@ export class RecallState extends DurableObject<Env> {
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
     return recallStatus(this.store, publicHost(this.env), this.now());
+  }
+
+  /**
+   * runOp (ops.ts read the input strictly): the run ledger's answer (ops-catalog.ts) from a few meta rows and indexed
+   * ledger reads, in one transaction; a queued run brings the alarm forward, whose pass begins it. Its rows count
+   * toward the day's usage.
+   */
+  async runOp(input: unknown): Promise<catalogWire.OpRun> {
+    const now = this.now();
+    let answer: RunAnswer;
+    try {
+      answer = this.transact(() => this.runs.run(input, now, syncFacts(this.store)));
+    } finally {
+      this.charge();
+    }
+    if (answer.queued) await this.wake();
+    return answer.run;
+  }
+
+  /** getOpRun: the run's current state from the ledger, or null (ops.ts answers `not_found`). */
+  getOpRun(runId: string): catalogWire.OpRun | null {
+    const run = this.runs.read(parseRunId(runId));
+    this.charge();
+    return run;
   }
 
   // ---- the owner API --------------------------------------------------------------------------------------------------

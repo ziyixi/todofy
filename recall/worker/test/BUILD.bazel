@@ -81,6 +81,7 @@ copied_source_files(
         "feed.test.ts",
         "golden/ops-v1.json",
         "jwt.ts",
+        "ops-catalog.test.ts",
         "ops-golden.test.ts",
         "retention.test.ts",
         "screenshot.test.ts",
@@ -249,6 +250,38 @@ proto_vitest_test(
         "//proto/ts:wire-json",
         "//recall/worker/src:blobs",
         "//recall/worker/src:feed",
+        "//recall/worker/src:store",
+    ],
+)
+
+workspace_link(
+    name = "ops-catalog_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "recall/worker",
+)
+
+proto_vitest_test(
+    name = "ops-catalog_test",
+    config = "//recall/worker:test_config",
+    data = [
+        ":ops-catalog_test_edge_auth_link",
+        ":sqlite.ts",
+        "//recall:config",
+        "//recall/worker:node_modules/smol-toml",
+        "//recall/worker:node_modules/vitest",
+        "//recall/worker:package_json",
+    ],
+    project = "recall/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-catalog.test.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:wire-json",
+        "//recall/worker/src:backup",
+        "//recall/worker/src:limits",
+        "//recall/worker/src:ops-catalog",
+        "//recall/worker/src:ops-status",
         "//recall/worker/src:store",
     ],
 )
@@ -520,6 +553,15 @@ workerd_vitest_test(
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
     ],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops_catalog_test",
+    data = COMMON_TEST_DATA_2,
+    project = "recall/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-catalog.test.ts"],
+    deps = COMMON_TEST_DEPS,
 )
 
 workerd_vitest_test(

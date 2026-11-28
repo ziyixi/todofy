@@ -9,7 +9,7 @@ import { writeIndexRow } from '../src/fts.ts';
 import { DAY, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
 import { deletePage, purgeStep, retentionStep } from '../src/retention.ts';
 import { readRetention, writeSettings } from '../src/settings.ts';
-import { hostKey, utcDay, type Store } from '../src/store.ts';
+import { hostKey, SCHEMA_VERSION, utcDay, type Store } from '../src/store.ts';
 import { memoryStore } from './sqlite.ts';
 
 const NOW = Date.parse('2027-12-01T04:00:00Z');
@@ -126,7 +126,7 @@ describe('schema 3', () => {
     expect(() => {
       store.migrate();
     }).not.toThrow();
-    expect([store.getMeta('schema_version'), archived(store, id)]).toEqual(['6', NOW]);
+    expect([store.getMeta('schema_version'), archived(store, id)]).toEqual([String(SCHEMA_VERSION), NOW]);
   });
 });
 

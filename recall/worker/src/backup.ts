@@ -24,6 +24,10 @@
  * archive_blobs for this target with Dropbox's content hash (a blob whose path held another file is recorded without
  * one), a day written since its last change, and state.json's seq. A text retention moved out of Cloudflare has no R2
  * object: a pass skips its blob (the archive that confirmed it holds it; a new target gets its line without it).
+ *
+ * Home's archive_sync_now (ops-catalog.ts) reads the archive's state here (syncFacts) and starts the next pass at once:
+ * it skips recall's own backoff (skipBackoff), never a wait Dropbox asked for (dropboxAllows), and reads how its pass
+ * ended (passFailure).
  */
 import { constantTimeEqual } from '@ziyixi/edge-auth';
 import { create } from '@ziyixi/proto/protobuf';
@@ -76,6 +80,8 @@ const KEY = {
   upload: 'archive_upload_ms',
   error: 'archive_error',
   retry: 'archive_retry_ms',
+  /** Present while the wait until `retry` is one Dropbox asked for (Retry-After), not recall's own backoff. */
+  asked: 'archive_retry_asked',
   failures: 'archive_failures',
 } as const;
 
@@ -196,7 +202,7 @@ function resetTarget(store: Store, target: string): void {
 
 /** Forgets the connection (the App key and what was written stay, for the same target again). */
 function forget(store: Store): void {
-  store.deleteMeta(KEY.refresh, KEY.name, KEY.connected, KEY.pending, KEY.retry, KEY.failures);
+  store.deleteMeta(KEY.refresh, KEY.name, KEY.connected, KEY.pending, KEY.retry, KEY.asked, KEY.failures);
 }
 
 /**
@@ -236,7 +242,7 @@ export async function finishConnect(ctx: BackupContext, search: string): Promise
     store.setMeta(KEY.refresh, exchanged.refreshToken);
     store.setMeta(KEY.name, name);
     store.setMeta(KEY.connected, String(ctx.now));
-    store.deleteMeta(KEY.error, KEY.retry, KEY.failures);
+    store.deleteMeta(KEY.error, KEY.retry, KEY.asked, KEY.failures);
   });
   ctx.session.token = exchanged.access.token;
   ctx.session.expiresAt = Date.now() + exchanged.access.expiresInMs;
@@ -396,6 +402,8 @@ function failed(ctx: BackupContext, error: unknown): PassResult {
     else {
       store.setMeta(KEY.failures, String(failures));
       store.setMeta(KEY.retry, String(at));
+      if (asked === null) store.deleteMeta(KEY.asked);
+      else store.setMeta(KEY.asked, '1');
     }
   });
   console.log(JSON.stringify({ event: 'archive', code }));
@@ -473,7 +481,7 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
     }
     const left = warnings[warnings.length - 1] ?? null;
     ctx.transact(() => {
-      store.deleteMeta(KEY.retry, KEY.failures);
+      store.deleteMeta(KEY.retry, KEY.asked, KEY.failures);
       if (left === null) store.deleteMeta(KEY.error);
       else store.setMeta(KEY.error, JSON.stringify({ code: left, ms: ctx.now }));
     });
@@ -539,4 +547,45 @@ export async function readArchive(ctx: BackupContext, blob: DayBlob): Promise<Ui
   if (bytes === null) throw new DropboxError('archive_missing');
   if (bytes.length !== blob.size || await sha256Hex(bytes) !== blob.sha256) throw new DropboxError('archive_corrupt');
   return bytes;
+}
+
+// ---- Home's archive_sync_now (ops-catalog.ts) ---------------------------------------------------------------------------
+
+/** What archive_sync_now decides by, from a few meta rows (no scan of the changes). */
+export interface SyncFacts {
+  /** Dropbox is connected: the switch of every pass, automatic or not. */
+  readonly connected: boolean;
+  /**
+   * The archive is writing a backlog: a pass that did not fail scanned changes it has not finished writing (a pass is
+   * running now, or the last one left work and the next comes within a minute, or a new target is written again).
+   */
+  readonly backlog: boolean;
+  /** A change waits for Dropbox, or the target has no state.json of this store yet. */
+  readonly pending: boolean;
+}
+
+export function syncFacts(store: Store): SyncFacts {
+  const isConnected = connected(store);
+  const synced = syncedSeq(store);
+  return {
+    connected: isConnected,
+    backlog: isConnected && store.getMeta(KEY.failures) === null && synced < scannedSeq(store),
+    pending: isConnected && (!stateWritten(store) || synced < store.headSeq()),
+  };
+}
+
+/** Whether a pass at `now` may call Dropbox: false while a wait Dropbox asked for (Retry-After) is ahead. */
+export function dropboxAllows(store: Store, now: number): boolean {
+  return store.getMeta(KEY.asked) === null || Number(store.getMeta(KEY.retry) ?? '0') <= now;
+}
+
+/** Ends recall's own backoff after failures (inside the caller's transaction), so that the next pass tries at once. */
+export function skipBackoff(store: Store): void {
+  if (store.getMeta(KEY.asked) === null) store.deleteMeta(KEY.retry);
+}
+
+/** The code a pass at `now` that did not finish recorded (its failure, `dropbox_refused` included), or null. */
+export function passFailure(store: Store, now: number): string | null {
+  const error = readError(store);
+  return error !== null && error.ms === now ? error.code : null;
 }

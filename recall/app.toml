@@ -1,6 +1,8 @@
 version = 1
 id = "recall"
 target = "cloudflare"
+# Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
+operations_test = "recall/worker/test/ops-catalog.test.ts"
 
 [[workers]]
 config = "recall/wrangler.toml"
@@ -45,3 +47,15 @@ worker = "recall"
 name = "recall"
 paths = [""]
 session = "24h"
+
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
+[[operations]]
+# ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 3e): the archive's next pass, now.
+id = "archive_sync_now"
+title = "立即同步归档"
+description = "立即开始一次归档同步，把尚未写入 Dropbox 的变更分批写完；跳过自身的失败退避，但遵守 Dropbox 要求的等待。采集、搜索和编辑照常，不暂停任何功能，不删除或移动 Dropbox 文件。每个 UTC 日最多一次；未连接、已在补写积压或没有待写变更时拒绝。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }

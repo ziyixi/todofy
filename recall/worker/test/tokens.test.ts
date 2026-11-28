@@ -29,7 +29,7 @@ import { documentSkip, fromNewerBuild, planDocument, planVisit, skipKnownTexts, 
 import { DAY, HOUR, ITEM_CLOCK_LEEWAY_MS, MINUTE, SECOND, VISIT_MAX_MS } from '../src/limits.ts';
 import { checkBearer, forgetHeldDigests } from '../src/machine.ts';
 import { ownerPatterns, readDenylist } from '../src/settings.ts';
-import { hostKey } from '../src/store.ts';
+import { hostKey, SCHEMA_VERSION } from '../src/store.ts';
 import { addNamedToken, deleteNamedToken, deleteToken, heldDigests, namedTokens, newToken, pruneTokens, secretDigests, storeToken, tokenDigest, tokenMessage, tokenRoute, type RouteDigests } from '../src/tokens.ts';
 import { memoryStore } from './sqlite.ts';
 
@@ -192,7 +192,7 @@ describe('schema 6 device upgrade', () => {
     const feedId = store.getMeta('feed_id');
     store.migrate();
     store.migrate();
-    expect(store.getMeta('schema_version')).toBe('6');
+    expect(store.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
     expect(store.getMeta('feed_id')).toBe(feedId);
     expect(store.getMeta('token_ingest')).toBe('synthetic-existing-digest');
     expect(store.one(`SELECT label, mobile, first_seen_ms, last_seen_ms FROM devices`)).toEqual({ label: 'Desktop', mobile: 0, first_seen_ms: 10, last_seen_ms: 20 });

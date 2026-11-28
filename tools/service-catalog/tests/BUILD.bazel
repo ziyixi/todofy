@@ -12,6 +12,7 @@ unittest_test(
         "//mail-hero:operations_test",
         "//model-router:operations_test",
         "//personal-mcp:operations_test",
+        "//recall:operations_test",
         "//storage:operations_test",
         "//tasks:operations_test",
         "//tools:repository_test_data",

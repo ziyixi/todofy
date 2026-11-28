@@ -75,5 +75,7 @@
   },
   "last_backup_at": null,
   "ui_url": "https://recall.example.com/",
-  "capabilities": []
+  "capabilities": [
+    "op_catalog"
+  ]
 }

@@ -95,6 +95,13 @@ js_library(
     visibility = ["//recall:__subpackages__"],
 )
 
+# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
+filegroup(
+    name = "operations_test",
+    srcs = ["//recall/worker/test:ops-catalog.test.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
+)
+
 source_audit_files(
     patterns = [
         "*",

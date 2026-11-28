@@ -708,7 +708,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/recall-ok.json": {
     "version": "ops-v1",
@@ -734,7 +736,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/status-unavailable.json": {
     "version": "ops-v1",
