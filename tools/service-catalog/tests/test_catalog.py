@@ -500,6 +500,18 @@ guard = false
         with self.assertRaisesRegex(catalog.CatalogError, "operations entry"):
             catalog.load_catalog(self.operations_fixture(self.OPERATION, status=status))
 
+    def test_homes_own_operations_are_its_own_entrys_only(self):
+        home = self.OPERATION.replace('method = "run_op"', 'method = "home"')
+        loaded = catalog.load_catalog(self.operations_fixture(home, status='type = "self"'))
+        self.assertEqual([(op["entry"], op["id"], op["method"]) for op in loaded.operations], [("demo", "sync_now", "home")])
+        # Home's own operations name the test that holds them equal to its code, as an operation run does.
+        with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
+            catalog.load_catalog(self.operations_fixture(home, "", status='type = "self"'))
+        # Only on the entry whose status is Home's own; an app's run never on it.
+        for operations, status in ((home, 'type = "none"'), (self.OPERATION, 'type = "self"')):
+            with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "entry"):
+                catalog.load_catalog(self.operations_fixture(operations, status=status))
+
     def test_the_guard_is_the_operation_shed_of_every_guarded_entry(self):
         shed = ('\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
                 'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
@@ -530,6 +542,12 @@ guard = false
                 if op["method"] == "set_guard":
                     self.assertEqual((op["until_max_hours"], op["expected_signals"]), (36, [
                         {"source": op["entry"], "code": "guard_shed"}, {"source": "dashboard", "code": "guard_shed"}]))
+                elif op["method"] == "home":
+                    # Home's own: its test compares the manifest with the table its code runs.
+                    self.assertEqual(op["entry"], "home")
+                    source = (catalog.REPO / loaded.apps["dashboard"]["operations_test"]).read_text(encoding="utf-8")
+                    self.assertIn("app.toml", source)
+                    self.assertIn("HOME_OPERATIONS", source)
                 else:
                     # An entry's id need not be its app's directory (website's notion-publish).
                     app = next(data for data in loaded.apps.values() if any(entry["id"] == op["entry"] for entry in data["entries"]))
