@@ -16,16 +16,19 @@ was (``failed_summary``, the new code), so a run never starts another round of a
 Model spend is capped per run at OPERATION_TABLE's ``model_microusd``: each attempt is accounted at Model Router's
 estimate (model.py's ``cost_microusd``), and the run starts no attempt once its account reaches the cap (it ends
 ``spend_cap``) or once an attempt's cost was not reported, an attempt the object lost midway included (it ends
-``cost_unknown``): so it spends at most the cap plus the one attempt that reached it. The day's token budget holds
-as for any summary (``llm_budget_exhausted``).
+``cost_unknown``): so it spends at most the cap plus the one attempt that reached it. Its attempts also spend from
+the UTC day's Gemini token budget, but only while the day's use of it (every summary and report, reserved and used)
+stays within TOKEN_SHARE_PERCENT of it: the rest is left for new mail and reports, so a run never holds up real
+processing (a fallback model's tokens can overshoot the share by about one attempt). An attempt the share does not
+hold ends the run ``llm_budget_exhausted``, its event untouched.
 
-A run is refused (never started) with ``unknown_op``; ``invalid_argument`` (a target or an until); ``maintenance``
-or ``processing_paused`` (the deployment switches: the alarm then summarizes nothing); ``daily_cap`` (``per_utc_day``
-runs started this UTC day, failed ones included); ``busy`` (a run is queued or running); ``llm_budget_exhausted``
-(the day's token budget holds no summary); ``nothing_stuck`` (no such event). An accepted run is ``queued`` until its
-first event's turn, ``running`` until every event had its attempt (``succeeded``) or a rule above stopped it
-(``failed``: ``spend_cap``, ``cost_unknown``, ``llm_budget_exhausted``; ``maintenance`` or ``processing_paused`` when
-a deployment turned a switch on meanwhile; ``run_expired`` after RUN_EXPIRY_MS). Counters: ``events`` it took,
+A run is refused (never started) with ``unknown_op``; ``invalid_argument`` (a target or an until); ``maintenance`` or
+``processing_paused`` (the deployment switches: the alarm then summarizes nothing); ``daily_cap`` (``per_utc_day`` runs
+started this UTC day, failed ones included); ``busy`` (a run is queued or running); ``llm_budget_exhausted`` (the run's
+share of the day's token budget holds no summary); ``nothing_stuck`` (no such event). An accepted run is ``queued``
+until its first event's turn, ``running`` until every event had its attempt (``succeeded``) or a rule above stopped it
+(``failed``: ``spend_cap``, ``cost_unknown``, ``llm_budget_exhausted``; ``maintenance`` or ``processing_paused`` when a
+deployment turned a switch on meanwhile; ``run_expired`` after RUN_EXPIRY_MS). Counters: ``events`` it took,
 ``completed``, ``failed`` (attempted, still failing), ``skipped`` (no longer stuck when its turn came) and
 ``spent_microusd``; on a stopped run the rest were not attempted.
 """
@@ -86,6 +89,9 @@ MAX_REFUSED = 1000
 # A run still unfinished this long after it started ends ``run_expired``, so a run whose steps keep failing (D1 down,
 # say) never holds ``busy`` for good. Its attempts wait only behind due mail and a backup's lease.
 RUN_EXPIRY_MS = 12 * 3_600_000
+# A run's attempts reserve Gemini tokens only while the UTC day's use of the token budget stays within this share of
+# it, so new mail and reports always keep the rest (an app constant, like the limits above).
+TOKEN_SHARE_PERCENT = 50
 
 QUEUED, RUNNING, SUCCEEDED, FAILED, REFUSED = "queued", "running", "succeeded", "failed", "refused"
 
@@ -124,6 +130,11 @@ def utc_day(ms: int) -> str:
     return datetime.fromtimestamp(ms // 1000, UTC).strftime("%Y-%m-%d")
 
 
+def run_token_limit(budget: int) -> int:
+    """How far a run's attempts may bring the day's use of a token budget of ``budget`` (reserved and used)."""
+    return budget * TOKEN_SHARE_PERCENT // 100
+
+
 # ---- refusals --------------------------------------------------------------------------
 
 
@@ -135,7 +146,7 @@ class Facts:
     processing_paused: bool
     started_today: int  # this UTC day's runs of the op that were not refused
     active: bool  # a run is queued or running
-    budget_fits: bool  # the day's token budget still holds one summary
+    budget_fits: bool  # the run's share of the day's token budget still holds one summary
 
 
 def refusal(request: pb.RunOpInput, facts: Facts, stuck: int | None) -> str | None:

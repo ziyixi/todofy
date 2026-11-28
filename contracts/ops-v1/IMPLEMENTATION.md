@@ -154,10 +154,13 @@ with a model failure code (`summary_failed`, `llm_quota`, `llm_request_rejected`
 needs, so intake and new mail go on and nothing pauses. A failed attempt puts the mail back in `failed_summary` with
 the new code (no new round of automatic retries); a mail that is no longer stuck when its turn comes is skipped. Each
 attempt is accounted at Model Router's estimate; the run starts none once its account reaches the cap (`spend_cap`)
-or an attempt's cost was not reported, an attempt the object lost midway included (`cost_unknown`). The day's token
-budget holds as for every summary (`llm_budget_exhausted`, the mail untouched). Refusals, checked in this order:
-`unknown_op`, `invalid_argument` (a target or until), `maintenance`, `processing_paused`, `daily_cap` (failed runs
-count), `busy`, `llm_budget_exhausted`, `nothing_stuck`; only a run that passes every other rule makes the D1 read.
+or an attempt's cost was not reported, an attempt the object lost midway included (`cost_unknown`). Its attempts
+spend from the UTC day's Gemini token budget only while the day's use of it, every summary and report counted, stays
+within half of it (`TOKEN_SHARE_PERCENT`): the rest is left for new mail and reports, and an attempt the share does
+not hold ends the run `llm_budget_exhausted`, the mail untouched. Refusals, checked in this order: `unknown_op`,
+`invalid_argument` (a target or until), `maintenance`, `processing_paused`, `daily_cap` (failed runs count), `busy`,
+`llm_budget_exhausted` (the share holds no summary), `nothing_stuck`; only a run that passes every other rule makes
+the D1 read.
 An accepted run is `queued` until its first mail's turn and `running` until every mail had its turn (`succeeded`) or
 a rule stopped it (`failed`, also `maintenance`/`processing_paused` when a deployment switched one on meanwhile and
 `run_expired` after 12 hours). Counters: `events`, `completed`, `failed`, `skipped`, `spent_microusd`.

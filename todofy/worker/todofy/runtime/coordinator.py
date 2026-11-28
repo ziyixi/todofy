@@ -317,10 +317,10 @@ class TodofyCore(DurableObject):
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
         return {"error": "not_found"} if run is None else {"ok": run}
 
-    def summary_fits_budget(self, now: int) -> bool:
-        """Whether the UTC day's token budget still holds the smallest summary reservation."""
+    def run_fits_budget(self, now: int) -> bool:
+        """Whether a run's share of the UTC day's token budget still holds the smallest summary reservation."""
         usage = self._usage(now)
-        return usage["reserved_tokens"] + usage["used_tokens"] + OUTPUT_TOKEN_ALLOWANCE <= self._token_budget()
+        return usage["reserved_tokens"] + usage["used_tokens"] + OUTPUT_TOKEN_ALLOWANCE <= self._run_token_limit()
 
     def usage_facts(self, now: int) -> dict[str, int]:
         """The Gemini budget as numbers, for ops status()."""
@@ -518,8 +518,9 @@ class TodofyCore(DurableObject):
 
     # ---- budgets (also used by reports.py) ------------------------------------------------
 
-    def reserve_tokens(self, tokens: int, now: int) -> bool:
-        """Reserve Gemini tokens for one call against the UTC day's budget."""
+    def reserve_tokens(self, tokens: int, now: int, limit: int | None = None) -> bool:
+        """Reserve Gemini tokens for one call against the UTC day's budget, or against ``limit``, a lower ceiling for
+        the day's use (a run's share, core/op_catalog.py TOKEN_SHARE_PERCENT)."""
         day = _day(now)
         self.sql.exec("INSERT INTO llm_usage (day) VALUES (?) ON CONFLICT DO NOTHING", day)
         self.sql.exec("DELETE FROM llm_usage WHERE day < ?", _day(now - USAGE_KEEP_DAYS * DAY))
@@ -529,7 +530,7 @@ class TodofyCore(DurableObject):
             tokens,
             day,
             tokens,
-            self._token_budget(),
+            self._token_budget() if limit is None else limit,
         )
         return cursor.rowsWritten > 0
 
@@ -608,6 +609,9 @@ class TodofyCore(DurableObject):
     def _token_budget(self) -> int:
         return integer(self.env, "GEMINI_DAILY_TOKEN_BUDGET", DEFAULT_TOKEN_BUDGET)
 
+    def _run_token_limit(self) -> int:
+        return catalog_rules.run_token_limit(self._token_budget())
+
     def _control(self) -> dict[str, int]:
         row = self.sql.exec("SELECT * FROM control WHERE id = 1").toArray()[0]
         return {name: int(getattr(row, name)) for name in TICK_COLUMNS}
@@ -684,9 +688,10 @@ class TodofyCore(DurableObject):
 
     async def _summarize(self, row: EventRow, now: int, attempt: op_catalog.Attempt | None = None) -> None:
         """One summary step of ``row``: a due event's, or with ``attempt`` an event's one attempt within a run of Home's
-        retry_stuck_events (runtime/op_catalog.py), told each moment of it. Such an attempt differs only where the row
-        goes: a budget that holds no summary leaves the row as it was and ends the run, and a failure puts the row
-        back in failed_summary at once, so a run never starts another round of automatic retries."""
+        retry_stuck_events (runtime/op_catalog.py), told each moment of it. Such an attempt reserves tokens only within
+        the run's share of the day's budget, and differs otherwise only where the row goes: a share that holds no
+        summary leaves the row as it was and ends the run, and a failure puts the row back in failed_summary at once,
+        so a run never starts another round of automatic retries."""
         db = self.env.DB
         event = self._stored_event(row)
         # The column, or the payload for a row restored from a backup taken without it.
@@ -702,7 +707,7 @@ class TodofyCore(DurableObject):
             return
         content, preface = model_input.summary_content(event), content_notice(event)
         reserved = math.ceil(len((prompts.SUMMARY_EMAIL + preface + content).encode()) / 2) + OUTPUT_TOKEN_ALLOWANCE
-        if not self.reserve_tokens(reserved, now):
+        if not self.reserve_tokens(reserved, now, None if attempt is None else self._run_token_limit()):
             if attempt is not None:
                 attempt.no_budget()
                 return

@@ -176,7 +176,7 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
             processing_paused=switch.processing_paused,
             started_today=runs.started_today(request.op, now_ms) if op_known else 0,
             active=_unfinished(runs, now_ms, switch),
-            budget_fits=core.summary_fits_budget(now_ms // 1000),
+            budget_fits=core.run_fits_budget(now_ms // 1000),
         )
 
     code = rules.refusal(request, facts(), None)
@@ -232,7 +232,8 @@ class Attempt:
         self.runs.save(self.run_id, self.work)
 
     def no_budget(self) -> None:
-        """The day's token budget holds no summary of the event: the run ends there, the event untouched."""
+        """The run's share of the day's token budget holds no summary of the event: the run ends there, the event
+        untouched."""
         self.work.current, self.work.charged = None, False
         self.runs.finish(self.run_id, rules.FAILED, "llm_budget_exhausted", self.work, clock_ms())
 

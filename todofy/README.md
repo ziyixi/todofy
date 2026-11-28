@@ -35,7 +35,8 @@ Do not bypass it with a bare Wrangler deploy.
 
 Home may run `retry_stuck_events` (ops.catalog.v1, declared in `app.toml`): one more summary attempt for at most ten
 mails whose automatic retries stopped after a model failure, within a model spend cap per run, when no due mail
-waits. A failed attempt leaves the mail where it was. See the
+waits. A failed attempt leaves the mail where it was. A run spends from the day's Gemini token budget only until the
+day has used half of it, so the rest stays for new mail. See the
 [adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
 
 A weekly backup copies D1 and keeps six completed snapshots. Restore into a new empty database, verify it, then change

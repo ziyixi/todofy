@@ -70,7 +70,7 @@ expected_signals = [{ source = "todofy", code = "guard_shed" }, { source = "dash
 # ops.catalog.v1 (worker/todofy/core/op_catalog.py and runtime/op_catalog.py; contracts/ops-v1 IMPLEMENTATION.md 3).
 id = "retry_stuck_events"
 title = "重试卡住的事件"
-description = "把已停止自动重试的模型失败邮件（最旧的至多 10 封）各重试一次摘要，只在没有待处理邮件时进行，失败的放回原处，不暂停任何功能；每次模型花费按 Model Router 估算到 0.2 美元即停。每个 UTC 日最多 3 次，维护、暂停处理或没有可重试的邮件时拒绝。"
+description = "把已停止自动重试的模型失败邮件（最旧的至多 10 封）各重试一次摘要，只在没有待处理邮件时进行，失败的放回原处，不暂停任何功能；模型花费按 Model Router 估算到 0.2 美元即停，当天 Gemini 预算用到一半即停、其余留给新邮件。每个 UTC 日最多 3 次，维护、暂停处理或无可重试邮件时拒绝。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"

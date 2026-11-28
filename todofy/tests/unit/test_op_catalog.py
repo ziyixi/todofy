@@ -221,11 +221,11 @@ class Host:
 
         return asyncio.run(op_catalog.step(self.core, self.clock["ms"]))
 
-    def drain(self, limit: int = 30) -> dict[str, Any]:
+    def drain(self, run_id: str = "op-2026-10-17-0000000a", limit: int = 30) -> dict[str, Any]:
         for _ in range(limit):
             if not self.step():
                 break
-        return self.get()["ok"]
+        return self.get(run_id)["ok"]
 
     def stuck(
         self,
@@ -234,9 +234,13 @@ class Host:
         code: str = "summary_failed",
         created_at: int = NOW - 3 * DAY,
         state: str = "failed_summary",
+        attempt_count: int = 12,
+        text: str | None = None,
         **columns: Any,
     ) -> None:
-        payload = json.dumps(PLAIN | {"event_id": event_id}, ensure_ascii=False)
+        sized = {} if text is None else {"text": text, "original_text_bytes": len(text.encode())}
+        message = PLAIN["message"] | sized
+        payload = json.dumps(PLAIN | {"event_id": event_id, "message": message}, ensure_ascii=False)
         self.db.insert(
             "mail_events",
             source_id=SOURCE,
@@ -245,7 +249,7 @@ class Host:
             payload=payload,
             state=state,
             last_error_code=code,
-            attempt_count=12,
+            attempt_count=attempt_count,
             created_at=created_at,
             updated_at=created_at,
             **columns,
@@ -378,20 +382,49 @@ def test_an_event_no_longer_stuck_when_its_turn_comes_is_skipped(host: Host):
     assert done["counters"] == {"events": 2, "completed": 1, "failed": 0, "skipped": 1, "spent_microusd": 5}
 
 
-def test_a_budget_that_holds_no_summary_refuses_a_run_or_ends_it_with_the_event_untouched(host: Host):
+def test_a_share_of_the_budget_that_holds_no_summary_refuses_a_run_or_ends_it_with_the_event_untouched(host: Host):
     host.stuck(uuid(1))
     host.core.env.GEMINI_DAILY_TOKEN_BUDGET = "100"
     refused = host.run_op()["ok"]
     assert (refused["state"], refused["code"], refused["counters"]) == ("refused", "llm_budget_exhausted", {})
 
-    # Enough for the check, not for this event's reservation: the run ends there.
-    host.core.env.GEMINI_DAILY_TOKEN_BUDGET = "4200"
+    # A share enough for the check, not for this event's reservation: the run ends there.
+    host.core.env.GEMINI_DAILY_TOKEN_BUDGET = str(4200 * 100 // rules.TOKEN_SHARE_PERCENT)
     host.run_op(run_id="op-2026-10-17-0000000b")
     for _ in range(3):
         host.step()
     ended = host.get("op-2026-10-17-0000000b")["ok"]
     assert (ended["state"], ended["code"], ended["counters"]["events"]) == ("failed", "llm_budget_exhausted", 1)
     assert host.event(uuid(1))["version"] == 1 and host.gemini.calls() == []
+
+
+def test_runs_spend_only_their_share_of_the_days_tokens_and_leave_the_rest_to_new_mail(host: Host):
+    # Large stuck mails whose summaries take many tokens but cost little: the spend cap never stops a run.
+    body = "synthetic body line\n" * 10_000
+    reply_tokens = 120_000
+    for n in range(1, 3 * rules.MAX_EVENTS + 1):
+        host.stuck(uuid(n), created_at=NOW - 5 * DAY + n, text=body)
+    for _ in range(3 * rules.MAX_EVENTS + 1):
+        host.gemini.queue_generate(text_reply("合成摘要", tokens=reply_tokens, cost=1))
+
+    outcomes = []
+    for n in range(PER_DAY):
+        run_id = f"op-2026-10-17-4000000{n}"
+        if host.run_op(run_id=run_id)["ok"]["state"] == "queued":
+            host.drain(run_id)
+        run = host.get(run_id)["ok"]
+        outcomes.append((run["state"], run["code"]))
+    assert outcomes[0] == ("succeeded", None)
+    assert {code for _, code in outcomes[1:]} == {"llm_budget_exhausted"}
+    # The runs took their share of the day's budget, overshooting it by one attempt at most, and no more.
+    share = rules.run_token_limit(int(host.core.env.GEMINI_DAILY_TOKEN_BUDGET))
+    usage = host.core._usage(NOW)
+    assert share - reply_tokens < usage["reserved_tokens"] + usage["used_tokens"] <= share + reply_tokens
+
+    # A new mail just as large still finds room in the day's budget.
+    host.stuck(uuid(99), state="pending", code="", attempt_count=0, created_at=NOW - 60, next_attempt_at=0, text=body)
+    assert asyncio.run(host.core._step(NOW))
+    assert host.event(uuid(99))["state"] == "complete"
 
 
 def test_an_attempt_the_object_lost_after_its_call_is_settled_by_the_next_step(host: Host):
