@@ -165,7 +165,7 @@ describe('closed shapes and generic bounds', () => {
       (value) => { listAt(value, 'policy', 'speak', 'full').push('synthetic_reason'); },
       (value) => { at(value, 'policy', 'speak').light = []; },
       (value) => { listAt(value, 'policy', 'home_only', 'guarded_paths').push('/absolute/path'); },
-      (value) => { listAt(value, 'policy', 'home_only', 'effects').push('Data Deletion'); },
+      (value) => { listAt(value, 'policy', 'home_only', 'effects').push('Synthetic Effect'); },
       (value) => { op(value, 0).op = 'Backup'; },
       (value) => { op(value, 0).app = 'Mail Hero'; },
       (value) => { op(value, 0).tier = 'T3'; },
@@ -400,5 +400,22 @@ describe('the compiled fixture', () => {
     expect(await compile(content())).toBe(POLICY_RAW);
     const value: Json = content();
     expect(typeof value).toBe('object');
+  });
+
+  it('names only synthetic triggers, Home-only changes and effects, and only synthetic operations in the owner lists', () => {
+    // Those names are the private policy's own: the public parser checks them as codes only, so none is ever copied here.
+    const value = content();
+    const names = [
+      ...listAt(value, 'policy', 'auto_read_only', 'agent_mode'), ...listAt(value, 'policy', 'auto_read_only', 'mcp_command'),
+      ...listAt(value, 'policy', 'home_only', 'changes'), ...listAt(value, 'policy', 'home_only', 'effects'),
+      ...listAt(value, 'ops').flatMap((_, index) => listAt(value, 'ops', index, 'effects')),
+    ];
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(name).toEqual(expect.stringMatching(/^synthetic_/));
+    for (const path of [['policy', 'ops_command', 'ops'], ['policy', 'home_only', 'ops']] as const) {
+      const refs = listAt(value, ...path);
+      expect(refs.length).toBeGreaterThan(0);
+      for (const index of refs.keys()) expect(at(value, ...path, index).op).toEqual(expect.stringMatching(/^synthetic_/));
+    }
   });
 });
