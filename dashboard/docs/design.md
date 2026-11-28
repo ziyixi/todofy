@@ -468,10 +468,10 @@ the policy's number, while the agent is not off.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it
 hands out the approved code changes not locked, with their files, at most the day's merges left less the locks out,
-each locked for the policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock
-whatever the window or the mode: merged (the item waits for its verification), a CI failure (counted per approval
-across runs; at the policy's last one the new diagnosis returns the item to the owner and voids the approval) or failed
-with a new plan.
+each locked for the policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock whatever
+the window or the mode: merged (its commit recorded in the audit; the item waits for its verification), a CI failure
+(counted per approval across runs; at the policy's last one the new diagnosis returns the item to the owner and voids
+the approval) or failed with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt and the operation's and the rule's
@@ -494,14 +494,15 @@ files (in any order) and of the item's condition signature, so other files void 
 read hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval
 names the option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits
 for the round that wrote the plan to end (`proposal_open`), checks the option against the rule that applies now, and
-records the approved operation's run. Through `/ops-owner` a Home-only operation, an owner's question's operation, a
-code change one of whose files an entry of the policy's guarded paths covers (`**` any number of segments, `*` any
-characters within one, a match covering what is under it) and a security item answer only Home's path (`home_only`,
-`security_home_only`, with `/#/ops`) and lower the command switch when the policy's triggers name such a request;
-Home's own approvals take the owner's passkey of a later release (`passkey_required`). A cleanup by manifest also
-needs the latest verification of its namespace green, which nothing records yet (`verification_missing`). Closing a
-critical item through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same
-id answers its first result again, another request with it is `request_conflict`.
+records the approved operation's run; the approval, the run and its audit carry that rule. Through `/ops-owner` a
+Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's
+guarded paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it)
+and a security item answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command
+switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
+release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
+nothing records yet (`verification_missing`). Closing a critical item through `/ops-owner` needs its condition gone.
+Every `/ops-owner` write carries a request id: the same id answers its first result again, another request with it is
+`request_conflict`.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only), one of
 the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the

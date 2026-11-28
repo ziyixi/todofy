@@ -246,11 +246,20 @@ describe('the fix runs', () => {
     const merged = await h.guard.fixReport('ops', { lock_id: lock.lock_id, token: lock.token, item_id: first.id, etag: first.etag, result: 'merged',
       commit: 'a'.repeat(40) }, FIX + HOUR);
     expect(merged).toMatchObject({ ok: true, item: { state: 'fixed_pending_verify' } });
+    // The audit records which commit fixed it.
+    expect(audit(h).filter((row) => row.op === 'fix_merged').map((row) => [row.result, JSON.parse(row.params) as unknown]))
+      .toEqual([['ok', { commit: 'a'.repeat(40) }]]);
     setSwitches(h, 'allow_t1', 'allow');
     // Today's merge is done: nothing more until the next cap day.
     expect(await h.guard.fixList('ops', FIX + 10 * MINUTE)).toEqual({ ok: true, fixes: [] });
     const tomorrow = await h.guard.fixList('ops', FIX + DAY);
     expect(tomorrow.ok && tomorrow.fixes.map((fix) => fix.item.id)).toEqual([second.id]);
+    // A merge reported without its commit records none.
+    const next = tomorrow.ok ? tomorrow.fixes[0]?.lock : undefined;
+    if (next === undefined) throw new Error('no lock');
+    expect(code(await h.guard.fixReport('ops', { lock_id: next.lock_id, token: next.token, item_id: second.id, etag: fresh(h, second.number).etag,
+      result: 'merged' }, FIX + DAY + MINUTE))).toBe('ok');
+    expect(audit(h).filter((row) => row.op === 'fix_merged').map((row) => JSON.parse(row.params) as unknown)).toEqual([{ commit: 'a'.repeat(40) }, {}]);
   });
 
   it('refuses a report without the lock, or after it ended', async () => {
@@ -584,9 +593,14 @@ describe("the owner's approval", () => {
     const { plan_id, fingerprint } = planOf(item).recommendation;
     const approved = await approve(h, item, plan_id, fingerprint, 1);
     expect(approved).toMatchObject({ ok: true, item: { state: 'in_progress' } });
-    expect(h.readRows("SELECT via, request_id, op, until FROM ops_runs WHERE kind = 'run'")).toEqual([
-      { via: 'ops_owner', request_id: request(1), op: 'synthetic_pause', until: ROUND + HOUR + 3 * HOUR },
+    expect(h.readRows("SELECT via, request_id, rule_id, op, until FROM ops_runs WHERE kind = 'run'")).toEqual([
+      { via: 'ops_owner', request_id: request(1), rule_id: 'R-mail-hero-47', op: 'synthetic_pause', until: ROUND + HOUR + 3 * HOUR },
     ]);
+    // The approval and its run record the rule the option was checked against; the attempts stay the agent's.
+    expect(audit(h).filter((row) => row.via === 'ops_owner').map((row) => [row.op, row.result, row.rule_id])).toEqual([
+      ['approve', 'ok', 'R-mail-hero-47'], ['synthetic_pause', 'ok', 'R-mail-hero-47'],
+    ]);
+    expect(h.guard.ledger.attempts(item.number, 'R-mail-hero-47', 0)).toBe(0);
     // The same request id answers the same again, and does nothing more.
     const again = await h.guard.decide('ops_owner', { request_id: request(1), item_id: item.id, etag: item.etag,
       decision: { kind: 'approve', plan_id, fingerprint, token: 'c'.repeat(64) } }, ROUND + 2 * HOUR);

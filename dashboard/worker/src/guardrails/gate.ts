@@ -99,7 +99,7 @@ export interface FixReportInput {
   readonly result: 'merged' | 'ci_failed' | 'failed';
   /** The new diagnosis when the fix gives up (always for `failed`, for `ci_failed` at the policy's last one). */
   readonly plan?: unknown;
-  /** The merged commit (an id). */
+  /** The merged commit (an id): the audit's `fix_merged` row records it. */
   readonly commit?: string;
 }
 export type OwnerDecision =
@@ -574,7 +574,7 @@ export class Guardrails {
       if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, 'fix_report', now, 'item_changed');
       if (input.result === 'merged') {
-        const merged = this.inbox.step(number, item.etag, { kind: 'fix_merged' }, ref, now);
+        const merged = this.inbox.step(number, item.etag, { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }) }, ref, now);
         if (merged.ok) this.leases.release(number);
         return merged.ok ? { ok: true, item: itemRef(merged.item) } : refused(merged.code);
       }
@@ -732,35 +732,38 @@ export class Guardrails {
     if (option === undefined) return this.refuse(ref, number, op, now, 'plan_not_found');
     if (option.fingerprint !== decision.fingerprint || !holds) return this.refuse(ref, number, op, now, 'plan_changed');
     if (!this.writerEnded(item, now)) return this.refuse(ref, number, op, now, 'proposal_open');
+    // The approval, its run and the run's audit record the rule the option is checked against (docs/design.md §14, Approval).
+    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    const approval: AuditRef = rule === null ? ref : { ...ref, rule_id: rule.id };
     let run: { offered: Offered; target: string | null; until: number | null } | null = null;
     if (option.type === 'runtime_op') {
       const app = appOfSource(option.target);
       const found = lookupOp(policy, this.registry, app, option.op);
-      if (!found.ok) return this.refuse(ref, number, op, now, found.code);
-      if (!this.allowedOps(policy, item).has(`${option.target}:${option.op}`)) return this.refuse(ref, number, op, now, 'rule_mismatch');
+      if (!found.ok) return this.refuse(approval, number, op, now, found.code);
+      if (!runtimeOps(policy, this.registry, item, rule).has(`${option.target}:${option.op}`)) return this.refuse(approval, number, op, now, 'rule_mismatch');
       const target = targetOf(found.op.def, item);
-      if (target === undefined) return this.refuse(ref, number, op, now, 'target_missing');
+      if (target === undefined) return this.refuse(approval, number, op, now, 'target_missing');
       if (VERIFIED_OPS.has(`${app}:${option.op}`) && this.verification(app, option.op, target) !== 'green') {
-        return this.refuse(ref, number, op, now, 'verification_missing');
+        return this.refuse(approval, number, op, now, 'verification_missing');
       }
       if (this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
-        return this.refuse(ref, number, op, now, 'opposite_op');
+        return this.refuse(approval, number, op, now, 'opposite_op');
       }
       const hours = hoursOf(option.params);
       const bound = found.op.def.until_max_hours;
       const until = found.op.def.undo === 'expires' && bound !== null ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS : null;
       run = { offered: found.op, target, until };
     }
-    const outcome = this.inbox.step(number, item.etag, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, ref, now);
+    const outcome = this.inbox.step(number, item.etag, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, approval, now);
     if (!outcome.ok) return refused(outcome.code);
     if (run === null) return { ok: true, item: itemRef(outcome.item) };
     const runId = newId('op');
     this.ledger.record({
-      run_id: runId, at: now, via, lease_id: null, request_id: ref.request_id ?? null, item: number, rule_id: null, kind: 'run', app: run.offered.policy.app,
+      run_id: runId, at: now, via, lease_id: null, request_id: ref.request_id ?? null, item: number, rule_id: rule?.id ?? null, kind: 'run', app: run.offered.policy.app,
       op: run.offered.policy.op, tier: run.offered.policy.tier, undo: run.offered.def.undo, target: run.target, until: run.until,
       params: run.until === null ? {} : { until: run.until }, undo_of: null, state: 'queued',
     });
-    this.audit(ref, number, run.offered.policy.op, { run_id: runId }, 'ok', now);
+    this.audit(approval, number, run.offered.policy.op, { run_id: runId }, 'ok', now);
     this.expect(outcome.item, run.offered, null, run.until ?? now + EXPECT_UNTIMED_MS, now);
     return { ok: true, item: itemRef(outcome.item), run_id: runId };
   }

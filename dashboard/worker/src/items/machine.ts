@@ -24,7 +24,7 @@ export type ItemEvent =
   | { readonly kind: 'verified' }
   | { readonly kind: 'verify_failed' }
   | { readonly kind: 'approve'; readonly plan_id: string; readonly fingerprint: string }
-  | { readonly kind: 'fix_merged' }
+  | { readonly kind: 'fix_merged'; readonly commit?: string }
   | { readonly kind: 'fix_failed'; readonly plan: unknown }
   | { readonly kind: 'owner_done' }
   | { readonly kind: 'reject'; readonly note?: string }

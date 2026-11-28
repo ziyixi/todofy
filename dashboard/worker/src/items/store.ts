@@ -81,6 +81,8 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
       return isId(event.plan_id) ? { plan_id: event.plan_id } : {};
     case 'shelve':
       return Number.isSafeInteger(event.until) ? { until: event.until } : {};
+    case 'fix_merged':
+      return isId(event.commit) ? { commit: event.commit } : {};
     case 'reject':
       return { note: event.note === undefined ? 0 : 1 };
     case 'escalate':
