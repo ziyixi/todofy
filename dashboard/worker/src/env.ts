@@ -21,6 +21,8 @@ export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, 
 export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** recall's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface RecallOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** mailsort's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -39,8 +41,8 @@ export interface Env extends OpsPolicySecrets {
   readonly NOTION_PUBLISH: Service<WatchOpsEntrypoint>;
   /** The relay's WebsiteSync entrypoint: the sync evidence each status poll reads, and the owner's sync requests. */
   readonly WEBSITE_SYNC: Service<WebsiteSyncEntrypoint>;
-  /** mailsort's Ops entrypoint: status() and setGuard() (counts and codes of the Gmail sorting). */
-  readonly MAILSORT: Service<WatchOpsEntrypoint>;
+  /** mailsort's Ops entrypoint: status(), setGuard() and its operation runs (counts and codes of the Gmail sorting). */
+  readonly MAILSORT: Service<MailsortOpsEntrypoint>;
   /**
    * recall's Ops entrypoint: status() (counts and codes of the browsing record) and its operation runs
    * (archive_sync_now); its setGuard always refuses.

@@ -133,6 +133,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'watch', method: 'setGuard', call: (env) => opsSetGuard(env, 'watch', guardInput), valid: guardShedWatch },
   { app: 'watch', method: 'runOp', call: (env) => runOp(env, 'watch', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
   { app: 'watch', method: 'getOpRun', call: (env) => getOpRun(env, 'watch', RUN_ID, catalogStatus), valid: runQueued },
+  { app: 'mailsort', method: 'runOp', call: (env) => runOp(env, 'mailsort', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'mailsort', method: 'getOpRun', call: (env) => getOpRun(env, 'mailsort', RUN_ID, catalogStatus), valid: runQueued },
 ];
 
 describe('only the methods of the services each app implements', () => {
@@ -174,6 +176,7 @@ describe('only the methods of the services each app implements', () => {
     expect([...CALLED_METHODS.tasks].sort()).toEqual(declaredMethods('tasks'));
     expect([...CALLED_METHODS['model-router']].sort()).toEqual(declaredMethods('model-router'));
     expect([...CALLED_METHODS.recall].sort()).toEqual(declaredMethods('recall'));
+    expect([...CALLED_METHODS.mailsort].sort()).toEqual(declaredMethods('mailsort'));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {

@@ -52,7 +52,7 @@ const SERVICES = {
   newsletter: [ops.OpsService],
   'codex-gateway': [ops.OpsService],
   'notion-publish': [ops.OpsService, WebsiteSyncService],
-  mailsort: [ops.OpsService],
+  mailsort: [ops.OpsService, catalog.OpCatalogService],
   recall: [ops.OpsService, catalog.OpCatalogService],
   tasks: [ops.OpsService, catalog.OpCatalogService],
   'personal-mcp': [ops.OpsService],
