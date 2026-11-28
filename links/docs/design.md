@@ -109,8 +109,9 @@ No purge runs from the backup's Alarm; a store nobody touches keeps its deleted 
 
 Every table is backed up daily into the private R2 bucket `links-backups` (`src/backup.ts`, `src/backup-runner.ts`):
 one bounded step per Alarm of the `LinksBackup` object (`src/backup-alarm.ts`), gzip NDJSON parts with their SHA-256 in a manifest, the
-newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`). What is
-copied, the restore into a new database and its rehearsal: [backup](backup.md).
+newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`), and can
+start a manual backup there (the ops.catalog.v1 operation `backup_now`, `src/ops-catalog.ts`), kept beside the 30. What
+is copied, the restore into a new database and its rehearsal: [backup](backup.md).
 
 D1 has no interactive transactions, so each write is one batch built from what the request read: every `UPDATE` is
 conditional on the etag it read, every derived row (the revision, the request log entry) is inserted only where the
@@ -182,11 +183,14 @@ Worker, launcher, configuration and migrations in one archive.
   enumeration answer, passthrough, previews, no SPA fallback, no write and no log), `access` (RS256 tokens of a synthetic
   issuer, the cookie on short links, keys unavailable), `api` (the whole owner API), `schema`, `budget` (rows written
   per action), `backup` (real D1 and R2: every table and column, the step budgets, a failed step repeated without
-  duplicates, a failed job, a part that changed, retention, the next run's time, the Ops entrypoint, and the first
-  backup run by the Alarm as soon as Home's status finds no state, a step every five minutes, then restored with
-  wrangler into a new D1 and compared row for row) and `cpu`.
+  duplicates, a failed job, a part that changed, retention, the next run's time, a manual job beside the scheduled
+  ones, the Ops entrypoint, and the first backup run by the Alarm as soon as Home's status finds no state, a step every
+  five minutes, then restored with wrangler into a new D1 and compared row for row), `ops-catalog` (backup_now through
+  the real entrypoint: queued, its job run by the Alarm to its end, and every refusal) and `cpu`.
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and
   `OpsStatus/links-degraded.json`.
+- `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability,
+  backup_now's refusals and the run ledger on node:sqlite.
 - `tools/test/*.test.mjs`: the restore tool on node:sqlite (download, config, SQL, verify) with stand-ins for wrangler.
 - `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (CSRF renewal, retries), the page against a fake API
   served by the same shared transcoder, and the no-external-request rules.
