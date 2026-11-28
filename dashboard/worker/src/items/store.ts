@@ -218,17 +218,31 @@ export class ItemStore {
 
   /**
    * Records the signals an operation on open item `number` is expected to cause until `until` (the operation catalog
-   * declares them): while they hold, the items those signals open are linked to this one (project.ts). False, writing
-   * nothing, for a closed or missing item, a value outside its bounds or without a policy.
+   * declares them, and its rule), as run `runId`'s: while they hold, the items those signals open are linked to this one
+   * (project.ts). False, writing nothing, for a closed or missing item, a value outside its bounds or without a policy.
    */
-  expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number): boolean {
+  expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number, runId?: string): boolean {
     const policy = this.policy();
     const item = this.get(number);
     const valid = policy !== null && signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
-      && Number.isSafeInteger(until) && until > now && until <= now + policy.closed_item_ms;
+      && Number.isSafeInteger(until) && until > now && until <= now + policy.closed_item_ms && (runId === undefined || isId(runId));
     if (item === null || item.state === 'closed' || !valid) return false;
-    this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until })) });
+    this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until, ...(runId === undefined ? {} : { run_id: runId }) })) });
     return true;
+  }
+
+  /**
+   * Moves the time of run `runId`'s expected signals on item `number` to `until` once the run ended (../op-queue.ts):
+   * the end of its effect as the app reports it, a while after an untimed one, or none (null) for a run that never
+   * started. Within the policy's bound; without a policy, or for an item without them, nothing is written.
+   */
+  retime(number: number, runId: string, until: number | null, now: number): void {
+    const policy = this.policy();
+    const item = policy === null ? null : this.get(number);
+    if (item === null || policy === null || !item.expects.some((expectation) => expectation.run_id === runId)) return;
+    const end = until === null || until <= now ? null : Math.min(until, now + policy.closed_item_ms);
+    const expects = item.expects.flatMap((expectation) => expectation.run_id !== runId ? [expectation] : end === null ? [] : [{ ...expectation, until: end }]);
+    this.update(item, { expects });
   }
 
   /**

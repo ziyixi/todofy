@@ -266,6 +266,28 @@ describe('projection from the digest', () => {
     expect(items.get(1)?.etag).not.toBe(item.etag);
   });
 
+  it("keeps a run's expected signals as its own, their time following the run's end", () => {
+    const { items } = inbox();
+    created(items, 'backup_stale');
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'backup_active' }, { app: 'dashboard', code: 'guard_shed' }], NOW + DAY, NOW, 'op-1')).toBe(true);
+    expect(items.get(1)?.expects).toEqual([
+      { app: 'mail-hero', code: 'backup_active', until: NOW + DAY, run_id: 'op-1' }, { app: 'dashboard', code: 'guard_shed', until: NOW + DAY, run_id: 'op-1' },
+    ]);
+    // Another run's end changes nothing; this run's moves both, within the retention; one that never started removes them.
+    const etag = items.get(1)?.etag;
+    items.retime(1, 'op-2', NOW + 60_000, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + DAY, NOW + DAY]);
+    items.retime(1, 'op-1', NOW + 3_600_000, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + 3_600_000, NOW + 3_600_000]);
+    items.retime(1, 'op-1', NOW + 400 * DAY, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + 190 * DAY, NOW + 190 * DAY]);
+    items.retime(1, 'op-1', null, NOW);
+    expect(items.get(1)?.expects).toEqual([]);
+    expect(items.get(1)?.etag).toBe(etag);
+    // A run id outside the closed format is refused.
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'backup_active' }], NOW + DAY, NOW, 'not an id')).toBe(false);
+  });
+
   it("links an item an operation's expected signal opens to that operation's item, while the expectation holds", () => {
     const { items } = inbox();
     const operation = created(items, 'backup_stale');

@@ -104,6 +104,13 @@ export function bundle(): Promise<string> {
   return bundled;
 }
 
+let queueProbe: Promise<string> | undefined;
+/** test/stubs/home-queue-probe.js: the real Worker, with HomeState's probe as its object, bundled once per test file. */
+function bundleQueueProbe(): Promise<string> {
+  queueProbe ??= bundleEntry('test/stubs/home-queue-probe.js');
+  return queueProbe;
+}
+
 let catalogProbe: Promise<string> | undefined;
 /** test/stubs/op-catalog-probe.js with the client it calls (src/op-catalog-client.ts), bundled once per test file. */
 function bundleCatalogProbe(): Promise<string> {
@@ -132,6 +139,23 @@ export interface HarnessOptions {
    * service bindings "home" has, which nothing in "home" calls yet (test/runtime/op-catalog.test.ts). Default: none.
    */
   readonly catalogClient?: boolean;
+  /**
+   * Runs "home" with HomeState's probe as its object (test/stubs/home-queue-probe.js, class HomeQueueProbe): the same
+   * Worker and object, whose wall-clock Alarm stays off, with methods to record ledger rows and to run one Alarm at a
+   * pinned instant (test/runtime/op-queue.test.ts, harness.queue()). Default: the release's Worker.
+   */
+  readonly queueProbe?: boolean;
+}
+
+/** HomeState's probe (test/stubs/home-queue-probe.js) over RPC. */
+export interface QueueProbe {
+  probeRecord(rows: readonly Record<string, unknown>[]): Promise<void>;
+  probeItem(fields: Record<string, unknown>, now: number): Promise<{ number: number; id: string; etag: string }>;
+  probeAlarm(now: number): Promise<void>;
+  probeArmed(): Promise<number | null>;
+  probeSelect<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): Promise<T[]>;
+  probeDoc<T = unknown>(key: string): Promise<T | null>;
+  probeKv(key: string, value: unknown): Promise<void>;
 }
 
 /** One call of Home's ops.catalog.v1 client (src/op-catalog-client.ts) through "op-catalog-probe". */
@@ -165,6 +189,8 @@ export interface Harness {
   calls(app: StubApp): Promise<{ app: StubApp; method: string; args: unknown[] }[]>;
   /** Home's ops.catalog.v1 client's result (needs `catalogClient`). */
   catalog(call: CatalogClientCall): Promise<unknown>;
+  /** HomeState's probe (needs `queueProbe`). */
+  queue(): Promise<QueueProbe>;
   /**
    * Redeploys "home" with these vars on top of the synthetic defaults (and the harness's own), keeping
    * its Durable Object storage: a config change such as CANARY_ENABLED=false between ticks. Every worker
@@ -178,7 +204,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
-  const scripts = { home: await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
+  const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
       host: '127.0.0.1',
@@ -192,7 +218,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           modules: true,
           script: scripts.home,
           compatibilityDate: '2026-09-08',
-          durableObjects: { HOME: { className: 'HomeState', useSQLite: true } },
+          durableObjects: { HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true } },
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
@@ -296,6 +322,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       if (probe === null) throw new Error('startHarness({ catalogClient: true }) adds the catalog client');
       const worker = await mf.getWorker('op-catalog-probe');
       return (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify(call) })).json();
+    },
+    async queue() {
+      if (options.queueProbe !== true) throw new Error('startHarness({ queueProbe: true }) runs the probe');
+      const namespace = await mf.getDurableObjectNamespace('HOME', 'home');
+      return namespace.get(namespace.idFromName('home-v1')) as unknown as QueueProbe;
     },
     async rebind(bindings) {
       await mf.setOptions(configure({ ...base, ...bindings }));

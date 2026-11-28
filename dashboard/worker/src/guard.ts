@@ -45,6 +45,8 @@ export interface GuardOverrideDoc {
   readonly level: GuardLevel;
   readonly until: number;
   readonly set_at: number;
+  /** The queue's run that set it (a shed through the guardrails: op-queue.ts); absent for the owner's OverrideGuard. */
+  readonly run_id?: string;
 }
 
 export interface DesiredGuard {

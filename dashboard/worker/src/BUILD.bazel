@@ -43,6 +43,7 @@ copied_source_files(
         "guardrails/schema.ts",
         "guardrails/switches.ts",
         "guardrails/tokens.ts",
+        "guardrails/verify.ts",
         "guardrails/windows.ts",
         "http.ts",
         "idl.ts",
@@ -56,6 +57,7 @@ copied_source_files(
         "limits.ts",
         "mcp.ts",
         "op-catalog-client.ts",
+        "op-queue.ts",
         "ops-client.ts",
         "ops-policy.ts",
         "probe.ts",
@@ -264,6 +266,7 @@ ts_source_library(
     deps = [
         ":attention-state",
         ":backup",
+        ":guardrails/ledger",
         ":items/schema",
         ":time",
         "//proto/dashboard/ui/v1:ts",
@@ -374,9 +377,22 @@ ts_source_library(
     name = "guardrails/ledger",
     srcs = [":guardrails/ledger.ts"],
     deps = [
+        ":guardrails/schema",
         ":items/audit",
         ":items/schema",
         ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/verify",
+    srcs = [":guardrails/verify.ts"],
+    deps = [
+        ":docs",
+        ":guardrails/ledger",
+        ":guardrails/switches",
+        ":items/schema",
+        ":registry-types",
     ],
 )
 
@@ -521,6 +537,8 @@ ts_source_library(
         ":digest.ts",
         ":env.ts",
         ":evaluate.ts",
+        ":op-catalog-client.ts",
+        ":op-queue.ts",
         ":ops-client.ts",
         ":state.ts",
         ":views.ts",
@@ -536,9 +554,11 @@ ts_source_library(
         ":drift",
         ":guard",
         ":guardrails/conditions",
+        ":guardrails/ledger",
         ":guardrails/schema",
         ":guardrails/switches",
         ":idl",
+        ":items/audit",
         ":items/project",
         ":items/schema",
         ":items/store",
@@ -561,17 +581,14 @@ ts_source_library(
     ],
 )
 
-ts_source_library(
+alias(
     name = "op-catalog-client",
-    srcs = [":op-catalog-client.ts"],
-    deps = [
-        ":api-types",
-        ":module_group_18",
-        ":registry",
-        ":registry-types",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-    ],
+    actual = ":module_group_18",
+)
+
+alias(
+    name = "op-queue",
+    actual = ":module_group_18",
 )
 
 alias(
@@ -715,6 +732,7 @@ js_library(
         ":guardrails/schema",
         ":guardrails/switches",
         ":guardrails/tokens",
+        ":guardrails/verify",
         ":guardrails/windows",
         ":http",
         ":idl",
@@ -729,6 +747,7 @@ js_library(
         ":mcp",
         ":module_group_18",
         ":op-catalog-client",
+        ":op-queue",
         ":ops-policy",
         ":probe",
         ":private-catalog",

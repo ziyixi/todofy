@@ -3,10 +3,13 @@
  * (docs/design.md §3–§5, docs/design-v2.md §4–§6): status polling, the public_http probes, the GraphQL usage
  * query and Worker discovery, guard, canary, digest, and the v2 views assembled from its tables. The
  * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up and restores them
- * (docs/backup.md). The incident inbox (items/) is projected from the digest's conditions in the same steps.
+ * (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails accepted, Home's own operations
+ * among them (homeOperations). The incident inbox (items/) is projected from the digest's conditions in the same steps.
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
- * writes a few dozen rows; a v2 view reads at most VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
+ * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
+ * within MAX_OUTBOUND_PER_ALARM) or one backup or restore step; a v2 view reads at most VIEW_ROWS_READ[view] rows
+ * (api-types.ts; tested in workerd).
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
@@ -76,6 +79,8 @@ import { observedConditions, projectItems, type InboxCondition } from './items/p
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
+import type { LedgerRow } from './guardrails/ledger.ts';
+import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { Switches } from './guardrails/switches.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
@@ -306,6 +311,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly inbox: ItemStore;
   /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
   private readonly guardSwitches: Switches;
+  /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
+  private readonly queue: OpQueue;
   /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
   private policyState: PolicyState | null = null;
   private policyBounds: InboxPolicy | null = null;
@@ -328,6 +335,15 @@ export class HomeState extends DurableObject<Env> {
     this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
       () => this.policyBounds);
     this.guardSwitches = new Switches({ doc: (key) => this.doc<unknown>(key), putDoc: (key, value, now) => { this.putDoc(key, value, now); } });
+    this.queue = new OpQueue({
+      storage: ctx.storage,
+      readRows: <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
+      registry: this.registry,
+      env,
+      inbox: this.inbox,
+      status: (app) => this.statusDoc(app).status,
+      home: this.homeOperations(),
+    });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -383,11 +399,13 @@ export class HomeState extends DurableObject<Env> {
 
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, guard, canary, digest, cleanup. It arms a lost
-   * Alarm again (the backup's or a restore's), never calls R2 itself, and does nothing while a restore is unfinished.
+   * Alarm again (the backup's, a restore's or the queue's), and one armed later than a run waiting in the queue, never
+   * runs the queue or calls R2 itself, and does nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
-      if ((await this.ctx.storage.getAlarm()) === null) await this.scheduleAlarm();
+      const armed = await this.ctx.storage.getAlarm();
+      if (armed === null || this.queue.nextDue() < armed) await this.scheduleAlarm();
       if (restoreUnfinished(this.ctx.storage)) {
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
         return { ran: false };
@@ -526,6 +544,9 @@ export class HomeState extends DurableObject<Env> {
       if (replay !== null) return { ok: true, guard: replay as GuardView };
       // A listed app whose status has been seen with the capability: otherwise no setGuard could carry the override.
       if (!this.canGuard(app) || this.statusDoc(app).status === null) return { ok: false, code: 'guard_unavailable' };
+      // A shed the queue set (op-queue.ts) that this override replaces is no longer a change in effect.
+      const replaced = this.doc<GuardOverrideDoc>(`guard_override:${app}`)?.run_id;
+      if (replaced !== undefined) this.queue.ledger.markUndone(replaced, now);
       this.putDoc(`guard_override:${app}`, ownerOverride(level, now), now);
       const calls = await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
       this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
@@ -600,21 +621,25 @@ export class HomeState extends DurableObject<Env> {
 
   /** Persist uncertainty before dispatch: loss of the external response can never cause a second POST. */
   requestWebsiteSync(requestId: string, at: number | null = null): Promise<WebsiteSyncOutcome> {
-    return this.serialize(async () => {
+    return this.serialize(() => {
       this.refuseWhileRestoring();
-      const now = at ?? Date.now();
-      const replay = this.replay(requestId, 'website_sync', now);
-      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
-      if (replay !== null && (replay as WebsiteSyncRequestResult).state !== 'unconfirmed') {
-        return { ok: true, request: replay as WebsiteSyncRequestResult };
-      }
-      if (replay === null) this.remember(requestId, 'website_sync', unconfirmedWebsiteRequest(requestId), now);
-      const result = await callWebsiteRequest(this.env, requestId, replay !== null);
-      const request = result.ok ? result.value : (replay as WebsiteSyncRequestResult | null) ?? unconfirmedWebsiteRequest(requestId, result.code);
-      this.remember(requestId, 'website_sync', request, now);
-      this.bumpRev(now);
-      return { ok: true, request };
+      return this.websiteRequest(requestId, at ?? Date.now());
     });
+  }
+
+  /** RequestWebsiteSync's work (also the queue's `website_sync`): sent once under its receipt, an unconfirmed one only read again. */
+  private async websiteRequest(requestId: string, now: number): Promise<WebsiteSyncOutcome> {
+    const replay = this.replay(requestId, 'website_sync', now);
+    if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
+    if (replay !== null && (replay as WebsiteSyncRequestResult).state !== 'unconfirmed') {
+      return { ok: true, request: replay as WebsiteSyncRequestResult };
+    }
+    if (replay === null) this.remember(requestId, 'website_sync', unconfirmedWebsiteRequest(requestId), now);
+    const result = await callWebsiteRequest(this.env, requestId, replay !== null);
+    const request = result.ok ? result.value : (replay as WebsiteSyncRequestResult | null) ?? unconfirmedWebsiteRequest(requestId, result.code);
+    this.remember(requestId, 'website_sync', request, now);
+    this.bumpRev(now);
+    return { ok: true, request };
   }
 
   dismissAttention(name: string, etag: string, requestId: string, at: number | null = null): Promise<AttentionMutationOutcome> {
@@ -662,39 +687,59 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * The Alarm runs only the backup and a restore, one bounded step per invocation, through the serialized chain, so it
-   * never interleaves with a tick or a write; it arms itself for the next step or the next daily job. An object the
-   * Worker no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
+   * The Alarm runs the backup, a restore and the operation queue, one bounded step per invocation, through the serialized
+   * chain, so it never interleaves with a tick or a write; it arms itself for the next step, the next daily job or the
+   * next run due, whichever comes first. An object the Worker no longer routes to (left behind by a restore into a new
+   * one, docs/backup.md) keeps its data and stays quiet.
    */
   override async alarm(): Promise<void> {
     if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
-    await this.serialize(async () => {
-      if (restoreUnfinished(this.ctx.storage)) {
-        // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
-        const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
-        if (next !== null) {
-          await this.ctx.storage.setAlarm(next);
-          return;
-        }
-      } else {
-        // The inbox's and the guardrails' retention run before each backup step (items/store.ts, guardrails/conditions.ts).
-        this.inbox.prune(Date.now());
-        pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, Date.now());
-        await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
-      }
-      await this.scheduleAlarm();
-    });
+    await this.runAlarm(Date.now());
   }
 
-  /** Arms the Alarm for the next backup or restore step, the only work it does; without one, disarms it. */
+  /** One Alarm at `now`, serialized (the workerd suite's probe runs it at pinned instants: test/stubs/home-queue-probe.js). */
+  protected runAlarm(now: number): Promise<void> {
+    return this.serialize(() => this.alarmStep(now));
+  }
+
+  /**
+   * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
+   * store being filled); else the retention, then a backup step when one is due, or else the queue's step, so an
+   * invocation's calls are the one's or the other's bound, never both.
+   */
+  private async alarmStep(now: number): Promise<void> {
+    if (restoreUnfinished(this.ctx.storage)) {
+      // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
+      const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      if (next !== null) {
+        await this.ctx.storage.setAlarm(next);
+        return;
+      }
+    } else {
+      // The inbox's and the guardrails' retention run before each step (items/store.ts, guardrails/conditions.ts).
+      this.inbox.prune(now);
+      pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
+      if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      else {
+        const step = await this.queue.step(now);
+        if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
+      }
+    }
+    await this.scheduleAlarm();
+  }
+
+  /**
+   * Arms the Alarm for the next backup or restore step or the next run due, the only work it does; without one,
+   * disarms it. While a restore is unfinished no run is due.
+   */
   private async scheduleAlarm(): Promise<void> {
     const restore = restoreState(this.ctx.storage);
     const due = restore?.phase === 'running' ? Date.now()
       : restore?.phase === 'failed' ? Infinity
-      : backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due;
+      : Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, this.queue.nextDue());
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -702,6 +747,135 @@ export class HomeState extends DurableObject<Env> {
   /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
   private refuseWhileRestoring(): void {
     if (restoreUnfinished(this.ctx.storage)) throw new Error(RESTORE_RUNNING);
+  }
+
+  // ---- what the queue runs in HomeState (op-queue.ts) ---------------------------------------------------------
+
+  /** Home's own operations and ops-v1's guard as the queue runs them, each through Home's existing code path. */
+  private homeOperations(): HomeOperations {
+    return {
+      start: (op, run, now) => this.startOperation(op, run, now),
+      resume: (op, run, now) => this.resumeOperation(op, run, now),
+      shed: (run, now) => this.shedRun(run, now),
+      unshed: (_run, of, now) => this.unshedRun(of, now),
+    };
+  }
+
+  private async startOperation(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome> {
+    switch (op) {
+      case 'refresh': {
+        // RefreshHomeView's own work and rates; nothing fetched means every status and probe was recent.
+        const fetched = await this.refreshScope('home', now);
+        return { state: 'succeeded', counters: { fetched: fetched ? 1 : 0 } };
+      }
+      case 'canary_run':
+        return this.startCanaryRun(run, now);
+      case 'website_sync':
+        return this.websiteRun(run, now);
+      case 'switch_quota_plan':
+        return this.switchPlanRun(now);
+    }
+  }
+
+  /** A start found unfinished: read back where that is safe, else it ended there and never starts twice. */
+  private async resumeOperation(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome> {
+    switch (op) {
+      case 'canary_run':
+        return this.canaryRunState(run);
+      case 'website_sync':
+        return this.websiteRun(run, now);
+      case 'refresh':
+      case 'switch_quota_plan':
+        return { state: 'lost', code: 'interrupted' };
+    }
+  }
+
+  /**
+   * A manual canary run of the queue's own (`canary-<run id>`): the owner's daily manual runs leave it out and it has its
+   * own daily count; one canary at a time, only while the canary is switched on. Its later steps happen on ticks.
+   */
+  private async startCanaryRun(run: LedgerRow, now: number): Promise<RunOutcome> {
+    const id = queueCanaryId(run.run_id);
+    if (this.runExists(id)) return this.canaryRunState(run);
+    if (!canaryEnabled(this.env)) return { state: 'refused', code: 'canary_disabled' };
+    if (this.activeRun() !== null) return { state: 'refused', code: 'canary_active' };
+    if (this.queueCanaries(utcDay(now)) >= HOME_OPERATIONS.canary_run.per_utc_day) return { state: 'refused', code: 'daily_cap' };
+    const stale = CANARY_APPS.filter((app) => statusDue(this.statusDoc(app), now));
+    if (stale.length > 0) await this.pollStatuses(now, stale);
+    const record = await this.advance(newRun(id, 'manual', now), now);
+    this.saveRun(record);
+    this.bumpRev(now);
+    return canaryOutcome(record);
+  }
+
+  private canaryRunState(run: LedgerRow): RunOutcome {
+    const row = this.rows<CanaryRow>('SELECT * FROM canary_runs WHERE run_id = ?', queueCanaryId(run.run_id))[0];
+    return row === undefined ? { state: 'lost', code: 'interrupted' } : canaryOutcome(fromRow(row));
+  }
+
+  /** The website relay's sync request with the run's own id: sent once, an unconfirmed one only read again. */
+  private async websiteRun(run: LedgerRow, now: number): Promise<RunOutcome> {
+    const answer = await this.websiteRequest(run.run_id.slice(QUEUE_RUN_PREFIX.length), now);
+    if (!answer.ok) return { state: 'refused', code: answer.code };
+    switch (answer.request.state) {
+      case 'accepted':
+        return { state: 'succeeded' };
+      case 'failed':
+        return { state: 'failed', code: answer.request.error_code ?? 'website_sync_failed' };
+      default:
+        return { state: 'running', code: answer.request.error_code ?? null };
+    }
+  }
+
+  /** SwitchQuotaPlan's work toward the other plan (the anchor day unchanged): the guard and the digest judged again. */
+  private async switchPlanRun(now: number): Promise<RunOutcome> {
+    const meta = this.doc<MetaDoc>('meta') ?? NO_META;
+    const plan: QuotaPlan = this.activePlan() === 'paid' ? 'free' : 'paid';
+    this.putDoc('meta', { ...meta, quota_plan: plan, rev: (meta.rev ?? 0) + 1 }, now);
+    await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
+    this.runDigest(now, meta.last_tick_at);
+    return { state: 'succeeded', counters: { paid: plan === 'paid' ? 1 : 0 } };
+  }
+
+  /**
+   * The guard's shed of `run` (`shed`): the app's override until the run's end (within ops-v1's bound), applied through
+   * the guard's own setGuard path, as the owner's OverrideGuard is. An override the owner set on Home wins over the
+   * agent's shed; the owner's own command replaces it. A shed the call did not apply is removed again, so Home keeps no
+   * shed the run reports as failed. Repeating it is harmless.
+   */
+  private async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
+    const app = run.app as OpsApp;
+    if (!this.canGuard(app) || this.statusDoc(app).status === null) return { state: 'refused', code: 'guard_unavailable' };
+    const key = `guard_override:${app}`;
+    const current = activeOverride(this.doc<GuardOverrideDoc>(key), now);
+    if (current !== null && current.run_id !== run.run_id) {
+      if (current.run_id === undefined && run.via === 'ops') return { state: 'refused', code: 'override_active' };
+      if (current.run_id !== undefined) this.queue.ledger.markUndone(current.run_id, now);
+    }
+    const until = Math.min(run.until ?? now, now + OPS_LIMITS.guardMaxAheadSeconds * 1000);
+    if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
+    const override: GuardOverrideDoc = { level: 'shed', until, set_at: current?.run_id === run.run_id ? current.set_at : now, run_id: run.run_id };
+    this.putDoc(key, override, now);
+    await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
+    this.bumpRev(now);
+    const applied = this.applied(app);
+    if (applied.last_call_at === now && applied.consecutive_failures > 0) {
+      this.deleteDoc(key);
+      return { state: 'failed', code: applied.last_error ?? 'guard_apply_failed' };
+    }
+    return { state: 'succeeded', started_at: override.set_at, effect_until: until };
+  }
+
+  /** The undo of the shed `of`: its override removed while it is still the app's, the guard applied again. */
+  private async unshedRun(of: LedgerRow | null, now: number): Promise<RunOutcome> {
+    if (of === null) return { state: 'succeeded', counters: { changed: 0 } };
+    const app = of.app as OpsApp;
+    const key = `guard_override:${app}`;
+    if (this.doc<GuardOverrideDoc>(key)?.run_id !== of.run_id) return { state: 'succeeded', counters: { changed: 0 } };
+    this.deleteDoc(key);
+    await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
+    this.bumpRev(now);
+    return { state: 'succeeded', counters: { changed: 1 } };
   }
 
   // ---- the tick's steps -------------------------------------------------------------------------
@@ -1449,8 +1623,15 @@ export class HomeState extends DurableObject<Env> {
     return row === undefined ? null : fromRow(row);
   }
 
+  /** The owner's manual runs of `day` (RunCanary): the queue's own canaries are counted apart (queueCanaries). */
   private manualCount(day: string): number {
-    const row = this.rows<{ n: number }>("SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual'", day)[0];
+    const row = this.rows<{ n: number }>(`SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id NOT GLOB '${QUEUE_CANARY_PREFIX}*'`, day)[0];
+    return row?.n ?? 0;
+  }
+
+  /** The queue's canary runs of `day` (`canary_run`). */
+  private queueCanaries(day: string): number {
+    const row = this.rows<{ n: number }>(`SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id GLOB '${QUEUE_CANARY_PREFIX}*'`, day)[0];
     return row?.n ?? 0;
   }
 
@@ -1513,6 +1694,24 @@ export class HomeState extends DurableObject<Env> {
     }
     return map;
   }
+}
+
+/** The guardrails' run ids (guardrails/tokens.ts newId): `op-` and a UUID, ops.catalog.v1's OpRunId and the website relay's request id. */
+const QUEUE_RUN_PREFIX = 'op-';
+/** The canary run of a queue run: `canary-op-<uuid>`, within ops-v1's RunId. */
+const QUEUE_CANARY_PREFIX = `canary-${QUEUE_RUN_PREFIX}`;
+function queueCanaryId(runId: string): string {
+  return `canary-${runId}`;
+}
+/** The apps whose fresh statuses a canary's start needs (canary.ts startPrecondition). */
+const CANARY_APPS: readonly OpsApp[] = ['mail-hero', 'todofy'];
+
+/** A canary run as the queue reports it: under way until done, then ok, failed (its code) or skipped (refused). */
+function canaryOutcome(run: CanaryRecord): RunOutcome {
+  if (run.phase !== 'done') return { state: 'running', started_at: run.created_at };
+  const times = { started_at: run.created_at, finished_at: run.finished_at };
+  if (run.outcome === 'ok') return { state: 'succeeded', ...times };
+  return { state: run.outcome === 'skipped' ? 'refused' : 'failed', code: run.code ?? 'canary_failed', ...times };
 }
 
 function fromRow(row: CanaryRow): CanaryRecord {

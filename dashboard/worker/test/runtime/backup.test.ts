@@ -133,7 +133,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
     ['ops_requests', ['rowid', 'request_id', 'at', 'digest', 'class', 'ok', 'result']],
     ['ops_rounds', ['rowid', 'lease_id', 'token_hash', 'slot', 'started_at', 'expires_at', 'ended_at', 'outcome']],
     ['ops_runs', ['rowid', 'run_id', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'kind', 'app', 'op', 'tier', 'undo', 'target', 'until', 'params',
-      'undo_of', 'undone_at', 'state']],
+      'undo_of', 'undone_at', 'state', 'baseline', 'next_at', 'calls', 'sends', 'code', 'started_at', 'finished_at', 'effect_until', 'counters']],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
     ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],
   ]);

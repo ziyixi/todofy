@@ -153,11 +153,15 @@ export interface Approval {
   readonly type: Exclude<PlanType, 'owner_only'>;
   readonly at: number;
 }
-/** A signal an operation on an item is expected to cause, until when (store.ts expect). */
+/**
+ * A signal an operation on an item is expected to cause, until when (store.ts expect), and the run it belongs to: its
+ * time follows the run's end (store.ts retime, ../op-queue.ts).
+ */
 export interface Expectation {
   readonly app: string;
   readonly code: string;
   readonly until: number;
+  readonly run_id?: string;
 }
 
 export interface Item {
