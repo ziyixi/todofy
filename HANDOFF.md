@@ -97,6 +97,22 @@ feature commit's README already refers to, so it cannot be reverted without the 
 `claude/ops-06p-private-pin` (on `claude/ops-16b-storage-cleanup`) only moves the `private` gitlink to the private
 submodule's ops agent inputs (draft; Home parses their compiled form in a later branch of this stack). Release: the
 private commit reaches the private `main` first, then this gitlink names that commit. Tests: `@private//:check`.
+`claude/ops-06a-op-catalog` (on `claude/ops-06p-private-pin`) adds the operation catalog as declarations and plumbing
+only: a closed `app.toml` `[[operations]]` table ([service catalog](docs/service-catalog.md#operations): id, Chinese
+title and description, `run_op` or `set_guard`, tier T1/T2, undo, timed bound, target kind, the app's own daily limit,
+accepted callers, per-run cost caps, expected signals), generated into Home's registry (`REGISTRY.operations`, not
+served by GetRegistry) and checked by the catalog and by Home's registry check. ops-v1's guard becomes the operation
+`shed` of Mail Hero, Todofy and Watch; Mail Hero declares `backup_now`, Storage `scan_sizes`, `cleanup_by_manifest`
+and `restore_trash` (its status stays `none`, so Home reaches them only once a later release binds it). Each app's
+own test (`operations_test`) holds the declaration equal to an operation table its code now reads (behaviour
+unchanged; `smol-toml` is a new test-only dependency of both). Home's `op-catalog-client.ts` (runOp and getOpRun,
+`not_found` kept) has no caller yet: the tick's outbound calls are unchanged. The next branch adds the guardrails
+that call it, declares Home's own operations and compares the private policy's operations with the registry.
+Tests: `//tools/service-catalog:check`, `//dashboard:check` (bundle 160.3 of 165 KiB gzip), `//mail-hero:check`,
+`//storage:check`, `//proto:check`, `//contracts:check`, `//.github/scripts:check` and the generator checks. It
+releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manifests only). Its last commit,
+`docs(rules): …` (the ops-v1 contract's operation runs say what `app.toml` declares and what Home's client calls;
+`docs/architecture.md` adds the declared operations to the catalog's inventory), needs the owner's approval.
 
 ## Latest verified release
 
