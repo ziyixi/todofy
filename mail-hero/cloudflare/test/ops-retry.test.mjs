@@ -131,6 +131,19 @@ test('which failed deliveries a retry may fix: real mail\'s last event to the cu
   assert.equal((await retryTarget(w.env, NOW)).eligible, false)
 })
 
+test('the set is a subset of the mail delivery_failed counts: mail whose last event is left for the owner keeps the count', async () => {
+  const w = world()
+  // An older event failed for a retryable reason; the last one the owner cancelled, or a structural error failed.
+  let message = w.mail()
+  w.event(message)
+  w.event(message, { generation: 2, state: 'cancelled', last_error: 'cancelled_by_owner' })
+  message = w.mail()
+  w.event(message)
+  w.event(message, { generation: 2, last_error: 'http_400' })
+  assert.equal((await alertSnapshot(w.env, NOW)).delivery_failed, 2)
+  assert.equal((await retryTarget(w.env, NOW)).eligible, false, 'a run answers nothing_to_retry')
+})
+
 test('the default target decides: forward mode, sending not paused, the target live, its revision unblocked or due for a recheck', async () => {
   const cases = [
     ['archive mode', "UPDATE app_settings SET mode='archive'", { forwarding: false }],

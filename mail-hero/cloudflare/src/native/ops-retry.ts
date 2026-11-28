@@ -7,8 +7,11 @@
  * - real mail (origin `cloudflare`), its content kept, its retention clock not started (the partial index
  *   messages_unsettled_idx, which the delivery_failed signal counts over), parsed, with no policy error and no review
  *   needed (needs_review stops automatic business);
- * - the message's last event (its highest generation), failed, with nothing of the message delivered or in flight:
- *   exactly the mail the delivery_failed signal counts, and never a second event of mail one of its events reached;
+ * - the message's last event (its highest generation), failed, with nothing of the message delivered or in flight,
+ *   never a second event of mail one of its events reached. This and the rules below make the set a subset of the
+ *   mail the delivery_failed signal counts: that count also holds mail whose last event the owner cancelled or a
+ *   structural error failed while an older one failed for a retryable reason. That mail stays for the owner, so the
+ *   count can stay above zero after a run and the next one answers nothing_to_retry;
  * - its frozen payload kept and the event created within RETRY_WINDOW_MS (the owner's retry window);
  * - its frozen revision the current revision of the default target, in forward mode, sending not paused, the target
  *   neither paused nor archived, the revision not blocked unless its automatic recheck is due (as the scheduler sees
