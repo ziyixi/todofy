@@ -76,7 +76,10 @@ export type FlowDef = Flow;
 export type StageDef = Stage;
 export type { CanaryDef };
 
-/** Who asks Home for an operation run: ops.catalog.v1 `RunOpInput.via` (op-catalog-client.ts holds the two equal). */
+/**
+ * Who asks Home for an operation run: ops.catalog.v1 `RunOpInput.via`'s values. A value the IDL adds stops
+ * op-catalog-client.ts compiling (`via.includes(input.via)`); registry-check.ts checks each declared one against the IDL.
+ */
 export type OpVia = 'home' | 'agent' | 'owner_mcp' | 'owner_home';
 
 /**

@@ -97,6 +97,7 @@ feature commit's README already refers to, so it cannot be reverted without the 
 `claude/ops-06p-private-pin` (on `claude/ops-16b-storage-cleanup`) only moves the `private` gitlink to the private
 submodule's ops agent inputs (draft; Home parses their compiled form in a later branch of this stack). Release: the
 private commit reaches the private `main` first, then this gitlink names that commit. Tests: `@private//:check`.
+
 `claude/ops-06a-op-catalog` (on `claude/ops-06p-private-pin`) adds the operation catalog as declarations and plumbing
 only: a closed `app.toml` `[[operations]]` table ([service catalog](docs/service-catalog.md#operations): id, Chinese
 title and description, `run_op` or `set_guard`, tier T1/T2, undo, timed bound, target kind, the app's own daily limit,

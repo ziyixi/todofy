@@ -531,7 +531,9 @@ guard = false
                     self.assertEqual((op["until_max_hours"], op["expected_signals"]), (36, [
                         {"source": op["entry"], "code": "guard_shed"}, {"source": "dashboard", "code": "guard_shed"}]))
                 else:
-                    test = loaded.apps[op["entry"]]["operations_test"]
+                    # An entry's id need not be its app's directory (website's notion-publish).
+                    app = next(data for data in loaded.apps.values() if any(entry["id"] == op["entry"] for entry in data["entries"]))
+                    test = app["operations_test"]
                     source = (catalog.REPO / test).read_text(encoding="utf-8")
                     self.assertIn("app.toml", source)
                     self.assertIn("op_catalog", source)

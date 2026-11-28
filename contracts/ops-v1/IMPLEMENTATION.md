@@ -65,7 +65,7 @@ day (both pruned on the next new run); a repeated `run_id` within that time answ
 started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 
-`mail-hero/app.toml` declares `backup_now` as `OPERATION_TABLE` of `ops-catalog.ts` holds it (T1, idempotent, no target
+`mail-hero/app.toml` declares `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, no target
 or until, once a UTC day, any caller); `test/ops-catalog.test.mjs` compares the two.
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
@@ -191,8 +191,8 @@ missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`
 With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm,
 and the T2 operations `cleanup_by_manifest` and `restore_trash` (target `<namespace>:<manifest id>`, refused with
 `owner_home_only` unless `via` is `owner_home`), which move an owning app's manifest entries into the namespace's trash
-and back (`storage/README.md` "Manifest cleanup"). `storage/app.toml` declares the three as `OPERATION_TABLE` of
-`op-runs.ts` holds them (state.ts hosts and reads it); `test/ops.test.ts` compares the two. No key, path, label or
+and back (`storage/README.md` "Manifest cleanup"). `storage/app.toml` declares the three as `op-runs.ts`'s
+`OPERATION_TABLE` holds them (state.ts hosts and reads it); `test/ops.test.ts` compares the two. No key, path, label or
 provider content is returned. Unit and real-binding runtime tests cover the adapter.
 
 ## Fleet, Newsletter and Codex gateway
