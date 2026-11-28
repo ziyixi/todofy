@@ -100,13 +100,16 @@ that was never built) stay failed for the owner. It runs inside `runOp`, which a
 or `failed` (`retry_unavailable`: the statement may still have committed, and the next repair pass schedules any event
 it left without a job); the coordinator schedules each retried event's job at once, which then waits for the target's
 and the global rate. A retried event keeps its creation time, so `pending_stale` is on while retried events wait to be
-sent: `app.toml` declares it as the operation's expected signal. Nothing pauses; while the statement runs, a snapshot's
-cut waits for it, as for Alarm work. Refusals, checked in this order: `invalid_argument`, `maintenance`,
-`force_send_paused` (`FORCE_SEND_PAUSED`), `daily_cap` (four runs started this UTC day, failed ones included),
-`backup_active` (a snapshot holds the write lease), `busy` (another run's statement is in flight); then, after the one
-D1 read (`RETRY_TARGET_SQL`), `send_paused` (the owner's pause), `forwarding_off`, `endpoint_paused` (paused or
-archived), `endpoint_blocked` (blocked with no recheck due) and `nothing_to_retry`. A run whose object restarted while
-its statement was in flight reads `failed` with `run_lost` and is never run again under its `run_id`.
+sent: `app.toml` declares it as the operation's expected signal. A retry is the owner's single attempt, with no route
+grace: a 404, 405 or redirect in answer blocks the revision at once until its automatic recheck six hours later
+(`ROUTE_BLOCK_COOLDOWN_MS`), and new mail to the target waits until then, where automatic events would first retry for
+30 minutes. Otherwise nothing pauses; while the statement runs, a snapshot's cut waits for it, as for Alarm work.
+Refusals, checked in this order: `invalid_argument`, `maintenance`, `force_send_paused` (`FORCE_SEND_PAUSED`),
+`daily_cap` (four runs started this UTC day, failed ones included), `backup_active` (a snapshot holds the write lease),
+`busy` (another run's statement is in flight); then, after the one D1 read (`RETRY_TARGET_SQL`), `send_paused` (the
+owner's pause), `forwarding_off`, `endpoint_paused` (paused or archived), `endpoint_blocked` (blocked with no recheck
+due) and `nothing_to_retry`. A run whose object restarted while its statement was in flight reads `failed` with
+`run_lost` and is never run again under its `run_id`.
 
 ## 3. Todofy
 

@@ -11,7 +11,7 @@ import { parse } from 'smol-toml'
 import { endpoint, environment, message, session } from './native-env.mjs'
 import { idOf, sendMessage } from './owner-api.mjs'
 import { alertSignals, alertSnapshot } from '../src/native/alerts.ts'
-import { runJob } from '../src/native/pipeline.ts'
+import { ROUTE_BLOCK_COOLDOWN_MS, runJob } from '../src/native/pipeline.ts'
 import { changeDelivery, RETRY_ONCE_SET, RETRY_WINDOW_MS } from '../src/native/api-deliveries.ts'
 import { MAX_RETRIES_PER_RUN } from '../src/native/ops-catalog.ts'
 import { ELIGIBLE_SQL, RETRY_SQL, RETRY_TARGET_SQL, RETRYABLE_ERRORS, RETRYABLE_STATUS_GLOBS, retryFailedDeliveries, retryTarget } from '../src/native/ops-retry.ts'
@@ -255,6 +255,24 @@ test('deliverJob\'s answer to a retried event that fails again: failed, its next
   // Newer mail failed and not retried yet goes first.
   const waiting = await p.failed()
   assert.deepEqual(p.eligible(Date.now()), [waiting, again])
+})
+
+test('a route answer to a retried event blocks the default target at once until its recheck, as the owner\'s retry does', async t => {
+  const p = await pipeline(t)
+  const id = await p.failed()
+  assert.deepEqual(await retryFailedDeliveries(p.env, Date.now()), [id])
+  // A single attempt has no route grace (pipeline.ts): a 404, 405 or redirect blocks the revision for its recheck.
+  const answer = await p.attempt(id, 405)
+  assert.deepEqual([answer.calls, answer.next, (await p.row(id)).state], [1, null, 'failed'])
+  const blocked = await p.revision()
+  assert.deepEqual([blocked.blocked_reason, blocked.blocked_rechecks], ['http_405', 1])
+  const until = Date.parse(blocked.blocked_until)
+  assert.ok(Math.abs(until - Date.now() - ROUTE_BLOCK_COOLDOWN_MS) < 60_000, 'six hours, then the automatic recheck')
+  // New mail to the target waits for the recheck, and the operation refuses until then.
+  const sent = await sendMessage(p.api, await message(p.env), p.target.id)
+  const later = idOf(sent.data.delivery.name), held = await p.attempt(later, 204)
+  assert.deepEqual([held.calls, held.next, (await p.row(later)).state], [0, until, 'pending'])
+  assert.equal((await retryTarget(p.env, Date.now())).endpointBlocked, true)
 })
 
 test('the operation repeats the owner\'s retry: the same row as changeDelivery leaves, no new event', async () => {

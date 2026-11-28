@@ -31,7 +31,9 @@
  * event ID, frozen payload and target revision and gets one more attempt, never a new event. Only real mail's
  * deliveries to the default target's current revision qualify, the last event of a message with nothing delivered or
  * in flight, created within the manual retry window and failed with a code a retry may fix (ops-retry.ts
- * RETRYABLE_ERRORS): structural, authentication and policy failures stay failed for the owner. Nothing pauses. It
+ * RETRYABLE_ERRORS): structural, authentication and policy failures stay failed for the owner. Nothing pauses, but a
+ * retry is the owner's single attempt, which has no route grace: a 404, 405 or redirect in answer blocks the default
+ * target's revision at once until its automatic recheck six hours later, and new mail to it waits (pipeline.ts). It
  * runs inside runOp: the answer is `succeeded` (counter `retried`) or `failed` (`retry_unavailable`), and while it
  * writes, a snapshot's cut waits for it (`writing`). It is refused (never started) with
  * - `invalid_argument` when the input names a target or an until;

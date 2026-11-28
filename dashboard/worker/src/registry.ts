@@ -585,7 +585,7 @@ const OPERATIONS: readonly OperationDef[] = [
     entry: 'mail-hero',
     id: 'retry_failed_deliveries',
     title: '重试失败投递',
-    description: '把当前目标上可重试的失败投递按原事件 ID、冻结请求和目标版本各重发一次：限 30 天内、尚无送达或在途事件的邮件，每次最多 20 封；结构性、认证和策略错误不重试，不暂停任何功能。每个 UTC 日最多 4 次；发送或目标暂停、目标阻断、备份中或无可重试时拒绝。',
+    description: '把当前目标上可重试的失败投递按原事件 ID、冻结请求和目标版本各重发一次：限 30 天内、尚无送达或在途事件的邮件，每次最多 20 封；结构性、认证和策略错误不重试；遇 404/405/3xx 如 owner 重试立即阻断目标 6 小时。每个 UTC 日最多 4 次；发送或目标暂停、目标阻断、备份中或无可重试时拒绝。',
     method: 'run_op',
     tier: 'T1',
     undo: 'idempotent',
