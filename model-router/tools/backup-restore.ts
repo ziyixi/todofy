@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-/** Restore request logs into an empty, migrated D1 and a newly created private body bucket. */
+/**
+ * Restore request logs into an empty, migrated D1 and a newly created private body bucket. `download` reads a daily
+ * copy (`--date YYYY-MM-DD`) or the manual one of backup_now (`--backup manual/YYYY-MM-DDTHHMMSSZ`), never both.
+ */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { bodyKey, hasRetainedBody, pageKey, type BackupComplete, type RequestRow } from '../worker/src/backup.ts';
+import { bodyKey, hasRetainedBody, MANUAL_PREFIX, pageKey, type BackupComplete, type RequestRow } from '../worker/src/backup.ts';
 
 const APP = resolve(import.meta.dirname, '..');
 const REPO = dirname(APP);
@@ -93,10 +96,21 @@ function privateDirectory(path: string): string {
   return directory;
 }
 
-function download(date: string, directory: string): void {
+/** The copy `download` reads: a daily one by its date, or a manual one by its prefix without the final slash. */
+export function backupPrefix(args: string[]): string {
+  if (args.includes('--date') === args.includes('--backup')) throw new RestoreError('usage_date_or_backup');
+  if (args.includes('--backup')) {
+    const prefix = `${option(args, '--backup')}/`;
+    if (!MANUAL_PREFIX.test(prefix)) throw new RestoreError('invalid_backup_prefix');
+    return prefix;
+  }
+  const date = option(args, '--date');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
     throw new RestoreError('invalid_backup_date');
-  const prefix = `daily/${date}/`;
+  return `daily/${date}/`;
+}
+
+function download(prefix: string, directory: string): void {
   function get(key: string, local: string): void {
     const path = resolve(directory, local);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -141,7 +155,7 @@ function restore(directory: string, config: string, bucket: string): void {
 
 function main(args: string[]): void {
   const command = args[0];
-  if (command === 'download') download(option(args, '--date'), privateDirectory(option(args, '--out')));
+  if (command === 'download') download(backupPrefix(args), privateDirectory(option(args, '--out')));
   else if (command === 'restore') restore(privateDirectory(option(args, '--in')), resolve(option(args, '--config')), option(args, '--bucket'));
   else throw new RestoreError('usage_download_or_restore');
 }

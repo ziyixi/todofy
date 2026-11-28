@@ -6,11 +6,11 @@ import { test, onTestFinished } from 'vitest';
 import { URL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import {
-  backupStep, bodyKey, newBackup, pageKey, BODIES_PER_STEP,
+  backupStep, bodyKey, manualPrefix, newBackup, pageKey, pruneManualStep, BODIES_PER_STEP, MANUAL_PREFIX, PRUNE_KEYS_PER_STEP,
   type BackupEnv, type BackupComplete, type RequestRow,
 } from '../src/backup.ts';
 import { Store } from '../src/store.ts';
-import { readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
+import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
 
 const SCHEMA = readFileSync(new URL('../../migrations/0001_router.sql', import.meta.url), 'utf8');
 const OPENAI_INDEX = readFileSync(new URL('../../migrations/0005_openai_started_index.sql', import.meta.url), 'utf8');
@@ -57,6 +57,24 @@ class Bucket {
   failPut = '';
   seed(key: string, value: string, httpMetadata = { contentType: 'application/json' }) {
     this.objects.set(key, { bytes: new TextEncoder().encode(value), httpMetadata, customMetadata: {} });
+  }
+  lists = 0;
+  deletes: string[][] = [];
+  failList = false;
+  /** R2's list: keys in order, at most `limit` (1,000 by default); with a delimiter, the common prefixes after `prefix`. */
+  list({ prefix = '', delimiter, limit = 1000 }: { prefix?: string; delimiter?: string; limit?: number } = {}) {
+    this.lists += 1;
+    if (this.failList) return Promise.reject(new Error('synthetic_list_failure'));
+    const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    if (!delimiter) return Promise.resolve({ objects: keys.slice(0, limit).map((key) => ({ key })), delimitedPrefixes: [] as string[] });
+    const prefixes = [...new Set(keys.map((key) => key.slice(prefix.length)).filter((rest) => rest.includes(delimiter))
+      .map((rest) => prefix + rest.slice(0, rest.indexOf(delimiter) + delimiter.length)))];
+    return Promise.resolve({ objects: [], delimitedPrefixes: prefixes.slice(0, limit) });
+  }
+  delete(keys: string[]) {
+    this.deletes.push(keys);
+    for (const key of keys) this.objects.delete(key);
+    return Promise.resolve();
   }
   get(key: string) {
     this.gets.push(key);
@@ -273,6 +291,77 @@ test('restore refuses missing pages and mismatched completion counts or body byt
   assert.throws(() => verifyFiles(backup, directory), /backup_body_bytes_mismatch/);
   rmSync(join(directory, pageKey('', 0)));
   assert.throws(() => readMetadata(directory));
+});
+
+test('a manual copy takes the same steps under manual/<start>/, never a daily prefix, and restores the same way', async () => {
+  const { db, source, backups, env } = environment();
+  onTestFinished(() => db.sql.close());
+  const saved = row(1);
+  db.insert(saved);
+  source.seed(saved.body_key, '{"input":"Synthetic manual input"}');
+  // A daily copy of the same day is complete already: the manual one still copies, beside it.
+  await finish(env);
+  const daily = structuredClone([...backups.objects]);
+  const started = NOW + 3 * 3_600_000 + 3 * 60_000 + 25_123;
+  const manual = newBackup(started, 'manual');
+  assert.equal(manual.prefix, 'manual/2026-10-28T075025Z/');
+  assert.equal(manualPrefix(started), manual.prefix);
+  assert.match(manual.prefix, MANUAL_PREFIX);
+  for (const wrong of ['manual/2026-10-28T07:50:25Z/', 'manual/2026-10-28/', 'daily/2026-10-28/', 'manual/2026-10-28T075025Z'])
+    assert.doesNotMatch(wrong, MANUAL_PREFIX);
+  const result = await finish(env, manual);
+  assert.deepEqual(result.counts, { requests: 1, bodies: 1, body_bytes: source.objects.get(saved.body_key)!.bytes.length });
+  assert.deepEqual(marker(backups, manual.prefix), { ...result.counts, started_ms: started, completed_ms: marker(backups, manual.prefix).completed_ms, page_count: 1 });
+  for (const [key, value] of daily) assert.deepEqual(backups.objects.get(key), value, `${key} is unchanged`);
+  const directory = localCopy(backups, manual.prefix);
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  const backup = readMetadata(directory);
+  verifyFiles(backup, directory);
+  assert.deepEqual(backup.bodyKeys, [saved.body_key]);
+});
+
+test('the cleanup deletes every manual copy but the kept ones, a bounded batch per step, and never a daily one', async () => {
+  const backups = new Bucket();
+  const kept = 'manual/2026-10-28T075025Z/';
+  const open = 'manual/2026-10-29T080000Z/';
+  backups.seed(`${kept}complete.json`, '{}');
+  backups.seed(`${open}requests/00000.ndjson.gz`, '');
+  backups.seed('daily/2026-10-27/complete.json', '{}');
+  backups.seed('manual/2026-10-20T010203Z/complete.json', '{}');
+  for (let index = 0; index < PRUNE_KEYS_PER_STEP + 5; index += 1)
+    backups.seed(`manual/2026-10-21T010203Z/bodies/requests/todofy/synthetic-${String(index).padStart(5, '0')}.json`, '{}');
+  const bucket = backups as unknown as R2Bucket;
+  let steps = 0;
+  while (await pruneManualStep(bucket, [kept, open])) {
+    steps += 1;
+    assert.ok(steps < 10);
+  }
+  // 1,005 + 1 objects in two copies: three deleting steps of at most 1,000 keys, then one that finds none.
+  assert.deepEqual(backups.deletes.map((keys) => keys.length), [1, PRUNE_KEYS_PER_STEP, 5]);
+  assert.equal(steps, 3);
+  assert.deepEqual([...backups.objects.keys()].sort(), ['daily/2026-10-27/complete.json', `${kept}complete.json`, `${open}requests/00000.ndjson.gz`]);
+  // Nothing to keep: every manual copy goes, the daily ones stay.
+  while (await pruneManualStep(bucket, []));
+  assert.deepEqual([...backups.objects.keys()], ['daily/2026-10-27/complete.json']);
+  const lists = backups.lists;
+  assert.equal(await pruneManualStep(bucket, []), false);
+  assert.equal(backups.lists - lists, 1, 'one list when there is nothing to delete');
+  backups.failList = true;
+  await assert.rejects(pruneManualStep(bucket, []), /synthetic_list_failure/);
+});
+
+test('the restore tool downloads a daily copy by date or the manual one by its prefix, never both', () => {
+  assert.equal(backupPrefix(['download', '--date', '2026-10-28', '--out', '/private/x']), 'daily/2026-10-28/');
+  assert.equal(backupPrefix(['download', '--backup', 'manual/2026-10-28T075025Z', '--out', '/private/x']), 'manual/2026-10-28T075025Z/');
+  for (const [args, code] of [
+    [['download', '--out', '/private/x'], /usage_date_or_backup/],
+    [['download', '--date', '2026-10-28', '--backup', 'manual/2026-10-28T075025Z'], /usage_date_or_backup/],
+    [['download', '--date', '2026-02-30'], /invalid_backup_date/],
+    [['download', '--backup', 'daily/2026-10-28'], /invalid_backup_prefix/],
+    [['download', '--backup', 'manual/2026-10-28T075025Z/'], /invalid_backup_prefix/],
+    [['download', '--backup', 'manual/../daily/2026-10-28'], /invalid_backup_prefix/],
+    [['download', '--backup', '--out'], /required_option_backup/],
+  ] as const) assert.throws(() => backupPrefix([...args]), code, args.join(' '));
 });
 
 test('openaiMonthlyCost uses the OpenAI partial index and preserves exact monthly spend totals', async () => {

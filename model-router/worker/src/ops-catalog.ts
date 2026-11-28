@@ -1,0 +1,381 @@
+/**
+ * ops.catalog.v1 for Model Router (proto/ops/catalog/v1/op_catalog.proto): the operation runs Home starts and reads on
+ * the `Ops` entrypoint (ops.ts) next to ops-v1, capability `op_catalog`. The ledger follows Mail Hero's
+ * (mail-hero/cloudflare/src/native/ops-catalog.ts) and Storage's (storage/worker/src/op-runs.ts), copied because apps
+ * never import each other. Kept free of `cloudflare:workers` so Node tests import it directly.
+ *
+ * Inputs are read strictly with the contract's rules (`fromWireArguments`) and every answer is written by the wire codec
+ * (`toWire`): codes, timestamps, counts and the run's own identifiers only. The run ledger is the RouterEngine object's
+ * SQLite (`op_runs`), beside the daily backup's cursor: not D1, so never in a backup, and a restore into a new D1 and
+ * body bucket leaves it as it was. A run is idempotent per run_id while it is kept (a started run 30 days, a refused one
+ * a day): the same input answers the same run (a refused one too), another input is refused with `run_id_reused`.
+ *
+ * The one operation, `backup_now` (no target, no until), copies the request log now with the daily backup's own bounded
+ * steps (backup.ts), under `manual/<start>/` instead of `daily/<date>/`. Its row holds the job's cursor while it runs, so
+ * the run and its job are written together. Inference goes on meanwhile and nothing pauses; as in the daily copy, a
+ * request that starts during it is left for the next copy. A manual copy is never one of the daily ones: once it ends,
+ * every other manual copy is deleted (only the newest complete one is kept beside them), and the daily job keeps its
+ * cron time and its cursor. While a manual job runs, a daily job that is due waits and continues once it ended. It is
+ * refused (never started) with
+ * - `invalid_argument` when the input names a target or an until;
+ * - `maintenance` in maintenance mode: a restore runs then (docs/backup.md), and a new manual copy would replace the
+ *   older one being restored from;
+ * - `daily_cap` when a backup_now run already started this UTC day (a failed one too);
+ * - `busy` while a backup_now job runs, or a daily job advanced less than STALLED_MS ago (one whose Alarm retries ended
+ *   is not running: a manual copy may then stand in for it);
+ * - `recent_backup` when a complete backup (daily or manual) finished less than RECENT_BACKUP_MS ago.
+ * There is no switch that keeps automatic backups off: the daily copy always runs. An accepted run is `queued` until the
+ * Alarm takes its first step, `running` until the job ends, then `succeeded` (counters `requests`, `bodies` and
+ * `body_bytes` of the copy, which is then the last complete backup Ops reports) or `failed` (a step's error code, or
+ * `storage_error`, after MANUAL_ATTEMPTS failed steps in a row).
+ */
+import { create } from '@ziyixi/proto/protobuf';
+import { OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
+import { newBackup, type BackupCounts, type BackupCursor } from './backup.ts';
+
+const DAY = 86_400_000;
+
+/**
+ * What this code holds of an operation, as model-router/app.toml `[[operations]]` declares it (docs/service-catalog.md
+ * "Operations"; test/ops-catalog.test.ts compares the two): its tier and undo kind, its target kind and the longest
+ * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone).
+ */
+export interface OperationFacts {
+  readonly tier: 'T1' | 'T2';
+  readonly undo: 'idempotent' | 'expires' | 'manual';
+  readonly target: string | null;
+  readonly untilMaxHours: number | null;
+  readonly perUtcDay: number | null;
+  readonly via: readonly catalog.RunOpInput['via'][] | null;
+}
+/** The operations Model Router runs; any other op is refused with `unknown_op`. */
+export const OPERATION_TABLE = {
+  backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+} as const satisfies Readonly<Record<string, OperationFacts>>;
+export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+export const MODEL_ROUTER_CAPABILITIES = ['op_catalog'] as const;
+
+/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
+export const RUN_RETENTION_MS = 30 * DAY;
+/** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
+export const REFUSED_RETENTION_MS = DAY;
+/**
+ * Safety bounds on the ledger within those windows, far above Home's use (backup_now starts at most once a day): one
+ * for started runs and one for refused runs, so a burst of refusals never blocks a run that may start.
+ */
+export const MAX_RUNS = 1000;
+export const MAX_REFUSED = 1000;
+/**
+ * backup_now is refused with `recent_backup` when a complete backup finished less than this long ago: shorter than the
+ * day between two daily copies, so a day whose daily copy failed or never ran can always be copied by hand, and the
+ * same window as the other apps' backup_now.
+ */
+export const RECENT_BACKUP_MS = 20 * 3_600_000;
+/**
+ * A daily job whose last step finished longer ago than this is not running: its steps are a second apart and the
+ * Alarm's own retries after a failed step end within a few minutes, so it waits for the next Alarm or the next day.
+ */
+export const STALLED_MS = 15 * 60_000;
+/** A manual job fails after this many failed steps in a row, the next tried MANUAL_RETRY_MS after the last. */
+export const MANUAL_ATTEMPTS = 5;
+export const MANUAL_RETRY_MS = 60_000;
+/** backup.ts's step errors, which a failed run reports as they are; any other error is `storage_error`. */
+export const STEP_ERRORS: readonly string[] = ['backup_invalid_body_key', 'backup_metadata_page_missing', 'backup_retained_body_missing'];
+
+const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
+/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
+export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
+
+/** What an ops-v1 method rejects with: the message crosses RPC intact (contracts/ops-v1). */
+export function opsError(code: 'invalid_input' | 'unavailable'): never {
+  throw new Error(code);
+}
+
+/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or a storage error is `unavailable`. */
+export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    throw new Error(error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable');
+  }
+}
+
+function read<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    if (error instanceof WireJsonError) opsError('invalid_input');
+    throw error;
+  }
+}
+/** runOp's input read strictly with the contract's rules; anything else is invalid_input. */
+export function parseRunOpInput(input: unknown): RunOpInput {
+  return read(() => fromWireArguments(OpCatalogService.method.runOp, [input]));
+}
+/** getOpRun's run id, read the same way. */
+export function parseRunId(runId: unknown): string {
+  return read(() => fromWireArguments(OpCatalogService.method.getOpRun, [runId])).runId;
+}
+
+/** The code a failed manual step leaves on its run. */
+export function stepErrorCode(error: unknown): string {
+  return error instanceof Error && STEP_ERRORS.includes(error.message) ? error.message : 'storage_error';
+}
+
+/** What backup_now decides by, read from RouterEngine's storage at the moment of the decision. */
+export interface BackupNowFacts {
+  readonly maintenance: boolean;
+  /** The daily job's cursor, when one exists (running, due, or stalled). */
+  readonly daily: Pick<BackupCursor, 'started_ms' | 'stepped_ms'> | null;
+  /** When the last complete backup (daily or manual) finished (epoch ms), or null before one. */
+  readonly lastComplete: number | null;
+}
+
+/** Whether a daily job advanced less than STALLED_MS ago (or started then and has not stepped yet). */
+export function dailyRunning(daily: BackupNowFacts['daily'], now: number): boolean {
+  return daily !== null && now - (daily.stepped_ms ?? daily.started_ms) < STALLED_MS;
+}
+
+/**
+ * Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs that were
+ * not refused, `open` says a backup_now job is queued or running.
+ */
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: BackupNowFacts,
+  startedToday: number,
+  open: boolean,
+  now: number,
+): string | null {
+  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
+  if (facts.maintenance) return 'maintenance';
+  if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
+  if (open || dailyRunning(facts.daily, now)) return 'busy';
+  if (facts.lastComplete !== null && now - facts.lastComplete < RECENT_BACKUP_MS) return 'recent_backup';
+  return null;
+}
+
+/** What backup_now reads and starts in the RouterEngine object (engine.ts). */
+export interface BackupNowHost {
+  /** The facts at the moment of the decision, from the object's own storage only. */
+  facts(): Promise<BackupNowFacts>;
+  /** Called once every check passed, before the run is recorded: arms the Alarm at once. A rejection records nothing. */
+  start(): Promise<void>;
+}
+
+/** The open backup_now job the Alarm steps next. */
+export interface ManualJob {
+  readonly runId: string;
+  readonly cursor: BackupCursor;
+  /** Failed steps in a row. */
+  readonly attempts: number;
+}
+/** A finished run whose cleanup (the other manual copies' deletion) is still to do. */
+export interface ManualCleanup {
+  readonly runId: string;
+  readonly attempts: number;
+}
+
+/** The Durable Object storage surface the ledger uses. */
+interface Storage {
+  readonly sql: SqlStorage;
+  transactionSync<T>(closure: () => T): T;
+}
+// A type, not an interface: SqlStorage's rows are records.
+type Row = {
+  run_id: string;
+  input: string;
+  op: string;
+  started_at: number;
+  /** 1 once the Alarm took a step of the run's job, 0 while it is queued. */
+  job: number;
+  outcome: string | null;
+  code: string | null;
+  finished_at: number | null;
+  counters: string | null;
+};
+const COLUMNS = 'run_id,input,op,started_at,job,outcome,code,finished_at,counters';
+const STARTED = "(outcome IS NULL OR outcome<>'refused')";
+const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+const iso = (time: number) => new Date(time).toISOString();
+/** The input's identity: its wire JSON as the codec writes it. */
+const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
+function answer(fields: {
+  runId: string;
+  op: string;
+  state: string;
+  code?: string | null;
+  startedAt: number;
+  finishedAt?: number | null;
+  counters?: Record<string, number>;
+}): catalog.OpRun {
+  return toWire(
+    OpRunSchema,
+    create(OpRunSchema, {
+      runId: fields.runId,
+      op: fields.op,
+      state: fields.state,
+      ...(fields.code ? { code: fields.code } : {}),
+      startedAt: iso(fields.startedAt),
+      ...(fields.finishedAt == null ? {} : { finishedAt: iso(fields.finishedAt) }),
+      counters: fields.counters ?? {},
+    }),
+  );
+}
+
+/**
+ * The run ledger in RouterEngine's SQLite, which also holds each backup_now run's job: its copy's prefix, and its
+ * cursor and failed attempts while it runs (the Alarm's steps write them), then its cleanup until the other manual
+ * copies are deleted. Every change of a run is one statement, so a run and its job never disagree.
+ */
+export class OpRunStore {
+  private readonly storage: Storage;
+  constructor(storage: Storage) {
+    this.storage = storage;
+    storage.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
+      started_at INTEGER NOT NULL,job INTEGER NOT NULL DEFAULT 0,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT,
+      prefix TEXT,cursor TEXT,attempts INTEGER NOT NULL DEFAULT 0,cleanup INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
+    storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs(op,day)');
+    storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs(started_at)');
+  }
+  private row(runId: string): Row | null {
+    return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
+  }
+  private count(where: string, ...bindings: unknown[]): number {
+    return this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM op_runs WHERE ${where}`, ...bindings).one().n;
+  }
+  /** The recorded run of this run_id: its state for the same input, `run_id_reused` for another; null when new. */
+  private known(request: RunOpInput, key: string, now: number): catalog.OpRun | null {
+    const row = this.row(request.runId);
+    if (!row) return null;
+    if (row.input === key) return this.view(row);
+    return answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
+  }
+  /** backup_now's refusal with this ledger's counts of the day's started runs and of an open one. */
+  private refusal(request: RunOpInput, facts: BackupNowFacts, now: number): string | null {
+    const started = this.count(`op=? AND day=? AND ${STARTED}`, request.op, day(now));
+    return backupNowRefusal(request, facts, started, this.count('outcome IS NULL') > 0, now);
+  }
+  /**
+   * runOp: the recorded run of this run_id, or a new run that is refused or started (with its job). Throws
+   * invalid_input; unavailable when the ledger holds as many runs of the new one's kind (started or refused) as it may;
+   * and the host's errors, before anything is recorded.
+   */
+  async run(input: unknown, now: number, host: BackupNowHost): Promise<catalog.OpRun> {
+    const request = parseRunOpInput(input);
+    const key = inputKey(request);
+    const recorded = this.known(request, key, now);
+    if (recorded) return recorded;
+    const facts = OPERATIONS.includes(request.op) ? await host.facts() : null;
+    let code = facts ? this.refusal(request, facts, now) : 'unknown_op';
+    if (code === null) await host.start();
+    return this.storage.transactionSync(() => {
+      // Another call may have recorded this run_id, or started a run, while the reads yielded.
+      const again = this.known(request, key, now);
+      if (again) return again;
+      if (code === null && facts) code = this.refusal(request, facts, now);
+      this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
+      this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?', now - RUN_RETENTION_MS);
+      if (this.count(code ? "outcome='refused'" : STARTED) >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
+      const job = code ? null : newBackup(now, 'manual');
+      this.storage.sql.exec(
+        'INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at,prefix,cursor) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        request.runId,
+        key,
+        request.op,
+        day(now),
+        now,
+        code ? 'refused' : null,
+        code,
+        code ? now : null,
+        job?.prefix ?? null,
+        job ? JSON.stringify(job) : null,
+      );
+      const row = this.row(request.runId);
+      return row ? this.view(row) : opsError('unavailable');
+    });
+  }
+  /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
+  read(runId: string): catalog.OpRun | null {
+    const row = this.row(runId);
+    return row ? this.view(row) : null;
+  }
+  /** The open backup_now job (at most one: a second is refused `busy`), or null. */
+  job(): ManualJob | null {
+    const row = this.storage.sql
+      .exec<{ run_id: string; cursor: string; attempts: number }>(
+        'SELECT run_id,cursor,attempts FROM op_runs WHERE outcome IS NULL AND cursor IS NOT NULL ORDER BY started_at LIMIT 1',
+      )
+      .toArray()[0];
+    return row ? { runId: row.run_id, cursor: JSON.parse(row.cursor) as BackupCursor, attempts: row.attempts } : null;
+  }
+  /** A step of the job succeeded and returned its next cursor: the run is running. */
+  advance(runId: string, cursor: BackupCursor): void {
+    this.storage.sql.exec('UPDATE op_runs SET job=1,cursor=?,attempts=0 WHERE run_id=? AND outcome IS NULL', JSON.stringify(cursor), runId);
+  }
+  /** A step of the job failed: the run is running and the same cursor is tried again. */
+  retry(runId: string, attempts: number): void {
+    this.storage.sql.exec('UPDATE op_runs SET job=1,attempts=? WHERE run_id=? AND outcome IS NULL', attempts, runId);
+  }
+  /** The job's copy is complete: the run succeeded with its counts, and its cleanup is due. */
+  succeed(runId: string, counts: BackupCounts, now: number): void {
+    this.end(runId, 'succeeded', null, now, JSON.stringify({ requests: counts.requests, bodies: counts.bodies, body_bytes: counts.body_bytes }));
+  }
+  /** The job stopped: the run failed with `code`, and its cleanup (its own parts) is due. */
+  fail(runId: string, code: string, now: number): void {
+    this.end(runId, 'failed', code, now, null);
+  }
+  private end(runId: string, outcome: string, code: string | null, now: number, counters: string | null): void {
+    this.storage.sql.exec(
+      'UPDATE op_runs SET job=1,outcome=?,code=?,finished_at=?,counters=?,cursor=NULL,attempts=0,cleanup=1 WHERE run_id=? AND outcome IS NULL',
+      outcome,
+      code,
+      now,
+      counters,
+      runId,
+    );
+  }
+  /** A finished run whose cleanup is still to do, or null. */
+  cleanup(): ManualCleanup | null {
+    const row = this.storage.sql
+      .exec<{ run_id: string; attempts: number }>('SELECT run_id,attempts FROM op_runs WHERE cleanup=1 ORDER BY started_at LIMIT 1')
+      .toArray()[0];
+    return row ? { runId: row.run_id, attempts: row.attempts } : null;
+  }
+  /** A cleanup step deleted objects; more may remain. */
+  cleanupStepped(runId: string): void {
+    this.storage.sql.exec('UPDATE op_runs SET attempts=0 WHERE run_id=? AND cleanup=1', runId);
+  }
+  /** The cleanup's step failed `attempts` times in a row (it stops after MANUAL_ATTEMPTS: the lifecycle expires the rest). */
+  cleanupFailed(runId: string, attempts: number): void {
+    if (attempts >= MANUAL_ATTEMPTS) this.cleaned(runId);
+    else this.storage.sql.exec('UPDATE op_runs SET attempts=? WHERE run_id=? AND cleanup=1', attempts, runId);
+  }
+  /** The cleanup of this run is over. */
+  cleaned(runId: string): void {
+    this.storage.sql.exec('UPDATE op_runs SET cleanup=0,attempts=0 WHERE run_id=?', runId);
+  }
+  /** The manual copies a cleanup keeps: the newest complete one, and an open job's. */
+  kept(): string[] {
+    const newest = this.storage.sql
+      .exec<{ prefix: string }>("SELECT prefix FROM op_runs WHERE outcome='succeeded' AND prefix IS NOT NULL ORDER BY started_at DESC LIMIT 1")
+      .toArray();
+    const open = this.storage.sql.exec<{ prefix: string }>('SELECT prefix FROM op_runs WHERE outcome IS NULL AND prefix IS NOT NULL').toArray();
+    return [...newest, ...open].map((row) => row.prefix);
+  }
+  private view(row: Row): catalog.OpRun {
+    const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
+    if (row.outcome === null) return answer({ ...base, state: row.job ? 'running' : 'queued' });
+    return answer({
+      ...base,
+      state: row.outcome,
+      code: row.code,
+      finishedAt: row.finished_at,
+      counters: row.counters ? (JSON.parse(row.counters) as Record<string, number>) : {},
+    });
+  }
+}

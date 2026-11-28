@@ -1,0 +1,144 @@
+/**
+ * ops.catalog.v1 in workerd, with real D1, R2 and the SQLite RouterEngine: backup_now through the Ops service binding
+ * as Home calls it, run by RouterEngine's Alarm to its end. The manual copy, its cleanup of the other manual copies,
+ * the cleared backup_stale, idempotency and the refusals; a daily job that advances keeps it out, a stalled one lets it
+ * run first and continues after it. test/ops-catalog.test.ts covers the ledger's rules in Node.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { gunzipSync } from 'node:zlib'
+import { startHarness, origin } from './runtime-harness.ts'
+import { manualPrefix, newBackup, type BackupComplete } from '../src/backup.ts'
+
+type Harness = Awaited<ReturnType<typeof startHarness>>
+interface Run { run_id: string; op: string; state: string; code: string | null; started_at: string; finished_at: string | null; counters: Record<string, number> }
+interface Status { capabilities: string[]; last_backup_at: string | null; signals: { code: string }[]; counters: Record<string, number> }
+
+const gemini = 'gemini-3.5-flash-lite'
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+const input = (runId: string, fields: Record<string, unknown> = {}) =>
+  ({ run_id: runId, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent', ...fields })
+
+/** Home's calls through the probe's Ops binding: the answer, or the rejection's code. */
+async function ops<T>(h: Harness, path: string, body?: unknown): Promise<{ status: number; body: T & { error?: string } }> {
+  const probe = await h.mf.getWorker('router-ops-probe')
+  const response = await probe.fetch(origin + path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
+  return { status: response.status, body: await response.json() as T & { error?: string } }
+}
+const status = async (h: Harness) => (await ops<Status>(h, '/')).body
+const runOp = async (h: Harness, value: unknown) => ops<Run>(h, '/run-op', value)
+const getOpRun = async (h: Harness, runId: unknown) => ops<Run>(h, '/op-run', { run_id: runId })
+async function hook(h: Harness, path: string, body: unknown): Promise<void> {
+  const response = await h.mf.dispatchFetch(origin + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  expect(response.status).toBe(204)
+}
+async function settled(h: Harness, runId: string): Promise<Run> {
+  await expect.poll(async () => (await getOpRun(h, runId)).body.state, { timeout: 20000, interval: 200 }).toMatch(/^(succeeded|failed)$/)
+  return (await getOpRun(h, runId)).body
+}
+async function keys(h: Harness, prefix: string): Promise<string[]> {
+  return (await h.backups.list({ prefix })).objects.map((object) => object.key).sort()
+}
+
+describe('backup_now through the Ops binding, run by the RouterEngine Alarm', () => {
+  let h: Harness
+  beforeAll(async () => { h = await startHarness() })
+  afterAll(async () => { await h.dispose() })
+
+  it('copies the request log under manual/, clears backup_stale and keeps only the newest manual copy', async () => {
+    const answer = await h.models.generate({ model: gemini, input: 'Synthetic manual backup input' })
+    // An older manual copy, and a daily one that the cleanup never touches.
+    for (const key of ['manual/2026-01-02T030405Z/complete.json', 'manual/2026-01-02T030405Z/requests/00000.ndjson.gz', 'daily/2026-01-02/complete.json'])
+      await h.backups.put(key, '{}')
+    await hook(h, '/__test/set-backup-time', { time: Date.now() - 27 * HOUR })
+    const before = await status(h)
+    expect(before.capabilities).toEqual(['op_catalog'])
+    expect(before.signals.map((signal) => signal.code)).toContain('backup_stale')
+
+    const runId = 'op-2026-10-14-1d2e3f40'
+    const queued = await runOp(h, input(runId))
+    expect(queued.status).toBe(200)
+    expect(queued.body).toMatchObject({ run_id: runId, op: 'backup_now', state: 'queued', code: null, finished_at: null, counters: {} })
+    const done = await settled(h, runId)
+    expect(done).toMatchObject({ state: 'succeeded', code: null, counters: { requests: 1, bodies: 1 } })
+    expect(done.counters.body_bytes).toBeGreaterThan(0)
+    expect(Object.keys(done.counters)).toEqual(['requests', 'bodies', 'body_bytes'])
+
+    const prefix = manualPrefix(Date.parse(done.started_at))
+    const marker = await h.backups.get(`${prefix}complete.json`)
+    expect(await marker?.json() as BackupComplete).toMatchObject({ requests: 1, bodies: 1, page_count: 1 })
+    const page = await h.backups.get(`${prefix}requests/00000.ndjson.gz`)
+    expect(new TextDecoder().decode(gunzipSync(new Uint8Array(await page!.arrayBuffer())))).toContain(answer.name.slice(9))
+    const copy = await h.backups.get(`${prefix}bodies/requests/console/${answer.name.slice(9)}.json`)
+    expect(await copy!.text()).toContain('Synthetic manual backup input')
+    // The cleanup runs after the run ended: the older manual copy goes, the daily ones stay.
+    await expect.poll(async () => (await keys(h, 'manual/')).every((key) => key.startsWith(prefix)), { timeout: 10000, interval: 200 }).toBe(true)
+    expect(await keys(h, 'daily/2026-01-02/')).toEqual(['daily/2026-01-02/complete.json'])
+    expect(await keys(h, `daily/${new Date().toISOString().slice(0, 10)}/`), 'no daily copy was started').toEqual([])
+
+    // The manual copy is the last complete backup Ops reports.
+    const after = await status(h)
+    expect(after.signals.map((signal) => signal.code)).not.toContain('backup_stale')
+    expect(Date.parse(after.last_backup_at!)).toBe(Date.parse(done.finished_at!))
+
+    // Idempotent per run_id; another input is refused and leaves the run as it was.
+    expect((await runOp(h, input(runId))).body).toEqual(done)
+    const reused = (await runOp(h, input(runId, { via: 'owner_home' }))).body
+    expect([reused.state, reused.code]).toEqual(['refused', 'run_id_reused'])
+    expect((await getOpRun(h, runId)).body).toEqual(done)
+    // Once a UTC day; past midnight the copy just made is still recent.
+    const next = (await runOp(h, input('op-2026-10-14-1d2e3f41'))).body
+    expect([next.state, next.code]).toEqual(['refused', next.started_at.slice(0, 10) === done.started_at.slice(0, 10) ? 'daily_cap' : 'recent_backup'])
+
+    expect(await getOpRun(h, 'op-2026-10-14-00000000')).toEqual({ status: 400, body: { error: 'not_found' } })
+    expect(await getOpRun(h, 'Not a run')).toEqual({ status: 400, body: { error: 'invalid_input' } })
+    expect(await runOp(h, input('op-2026-10-14-1d2e3f42', { reason: 'Free text' }))).toEqual({ status: 400, body: { error: 'invalid_input' } })
+    expect(JSON.stringify([done, after])).not.toContain('Synthetic manual backup input')
+  }, 45000)
+})
+
+describe('backup_now beside the daily job', () => {
+  let h: Harness
+  beforeAll(async () => { h = await startHarness() })
+  afterAll(async () => { await h.dispose() })
+
+  it('is refused after a recent backup and while a daily job advances; a stalled one lets it run first and continues after it', async () => {
+    await hook(h, '/__test/set-backup-time', { time: Date.now() - HOUR })
+    const recent = (await runOp(h, input('op-2026-10-14-2a3b4c50'))).body
+    expect([recent.state, recent.code]).toEqual(['refused', 'recent_backup'])
+
+    await hook(h, '/__test/set-backup-time', { time: Date.now() - 27 * HOUR })
+    const yesterday = Date.now() - DAY
+    await hook(h, '/__test/set-daily-cursor', { started: yesterday, stepped: Date.now() - 1000 })
+    const busy = (await runOp(h, input('op-2026-10-14-2a3b4c51'))).body
+    expect([busy.state, busy.code]).toEqual(['refused', 'busy'])
+
+    // The daily job's Alarm retries ended a while ago: the manual copy runs first, then the daily job continues.
+    await hook(h, '/__test/set-daily-cursor', { started: yesterday, stepped: Date.now() - 16 * MINUTE })
+    const runId = 'op-2026-10-14-2a3b4c52'
+    expect((await runOp(h, input(runId))).body.state).toBe('queued')
+    const done = await settled(h, runId)
+    expect(done).toMatchObject({ state: 'succeeded', counters: { requests: 0, bodies: 0, body_bytes: 0 } })
+    const daily = newBackup(yesterday).prefix
+    await expect.poll(async () => {
+      const marker = await h.backups.get(`${daily}complete.json`)
+      return marker ? await marker.json() as BackupComplete : null
+    }, { timeout: 15000, interval: 200 }).toMatchObject({ requests: 0, bodies: 0 })
+    const marker = await (await h.backups.get(`${daily}complete.json`))!.json() as BackupComplete
+    expect(marker.started_ms, 'the daily job kept its own start').toBe(yesterday)
+    expect(marker.completed_ms).toBeGreaterThanOrEqual(Date.parse(done.finished_at!))
+    expect(await keys(h, manualPrefix(Date.parse(done.started_at)))).toContain(`${manualPrefix(Date.parse(done.started_at))}complete.json`)
+  }, 45000)
+})
+
+it('is refused in maintenance, where a restore runs, and the refusal is read back', async () => {
+  const h = await startHarness({ maintenance: true })
+  try {
+    await hook(h, '/__test/set-backup-time', { time: Date.now() - 27 * HOUR })
+    const refused = (await runOp(h, input('op-2026-10-14-3b4c5d60'))).body
+    expect([refused.state, refused.code]).toEqual(['refused', 'maintenance'])
+    expect((await getOpRun(h, 'op-2026-10-14-3b4c5d60')).body).toEqual(refused)
+    expect(await keys(h, 'manual/')).toEqual([])
+  } finally { await h.dispose() }
+}, 30000)
