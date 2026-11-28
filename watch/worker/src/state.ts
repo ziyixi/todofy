@@ -95,9 +95,12 @@ export class WatchState extends DurableObject<Env> {
       start: (runId, now) => {
         queueManual(this.store, runId, now);
       },
-      // Without the bucket no step runs a job: a run still waiting ends now (backup_unconfigured), never queued forever.
+      // Without the bucket no step starts a job: a run still waiting ends now (backup_unconfigured), never queued
+      // forever. A job already copying stays in the state and goes on when the binding is back, so its run reads
+      // running until that job ends.
       progress: (runId) => {
-        if (this.env.BACKUPS !== undefined) return manualProgress(this.store, runId);
+        const progress = manualProgress(this.store, runId);
+        if (progress !== 'queued' || this.env.BACKUPS !== undefined) return progress;
         dropManual(this.store, runId);
         return null;
       },

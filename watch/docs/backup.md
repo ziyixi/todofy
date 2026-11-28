@@ -81,7 +81,8 @@ scheduler and every write wait while it copies (`BACKUP_RUNNING`), usually a few
 - The ledger `op_runs` is a table of the store, so a backup holds it. A refused run is no data: it never makes a store
   non-empty, and a restore's first step clears it. While a restore runs or after it failed, `runOp` and `getOpRun`
   answer `unavailable` and write nothing. A restored backup made by `backup_now` holds its own run without an end: it
-  reads `failed` (`run_lost`). Without the bucket binding a run still waiting reads `failed` (`backup_unconfigured`).
+  reads `failed` (`run_lost`). Without the bucket binding a run still waiting reads `failed` (`backup_unconfigured`);
+  a job already copying stays, and its run reads `running` until the job ends once the binding is back.
 
 ## Layout
 

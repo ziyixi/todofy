@@ -30,7 +30,8 @@
  * (counters `rows`, `parts`, `bytes`, `evidence_objects` and `evidence_missing` of its backup) or `failed` (the job's
  * failure code), recorded in the transaction that stores the job's end. A run whose job is gone without an end reads
  * `failed`: `run_lost` (a restore of the backup the run was making), or `backup_unconfigured` once the bucket's binding is
- * gone.
+ * gone, which drops a job still queued. A job already copying when the binding goes stays: its run reads `running` and
+ * ends with that job once the binding is back.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -134,7 +135,7 @@ export interface BackupNowHost {
   facts(now: number): BackupNowFacts;
   /** Queues the run's manual job, inside the ledger's transaction once every check passed. */
   start(runId: string, now: number): void;
-  /** The run's job while it waits or runs; null once it is neither. */
+  /** The run's job while it waits or runs; null once it is neither (a queued one is dropped without the bucket). */
   progress(runId: string): 'queued' | 'running' | null;
   /** Why a run without an end and without a job ended: `run_lost`, or `backup_unconfigured` without the bucket. */
   lost(): string;

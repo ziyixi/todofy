@@ -7,8 +7,13 @@
  * without the bucket, on an empty store, after a recent backup and past its daily run; accepted, it waits for the next
  * alarm step without holding a write, then copies the store with writes refused, ends succeeded with its counters and a
  * manual manifest, and leaves the daily slot; while a restore runs runOp and getOpRun answer unavailable and write
- * nothing, and the restored ledger reads the run the backup was making as lost.
+ * nothing, and the restored ledger reads the run the backup was making as lost; once the bucket's binding is gone a
+ * queued run ends backup_unconfigured, while a job already copying keeps its run running until it ends with the binding
+ * back.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -301,6 +306,62 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     expect(next).toBe(at + 1000);
     await h.run(next);
     expect(strict(await h.opsGetOpRun('op-2026-10-03-00000008')).state).toBe('succeeded');
+  });
+});
+
+describe('backup_now while the BACKUPS binding goes and comes back (manual alarms, one persistence)', () => {
+  const KETTLE = 'https://shop.example.org/kettle';
+
+  it('a queued run ends backup_unconfigured; a job already copying keeps its run running, then ends it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'watch-ops-binding-'));
+    let current = null as Harness | null;
+    // A release that drops or brings back the binding: the same object storage and buckets, BACKUPS bound or not.
+    const open = async (backups: boolean, now: number): Promise<Harness> => {
+      await current?.mf.dispose();
+      current = null;
+      const next = await startHarness({ evidence: true, backups, persistTo: dir });
+      current = next;
+      next.sites.html(KETTLE, page('Kettle', '<p>A synthetic kettle costs 30 coins today.</p>'));
+      await next.clock(now);
+      return next;
+    };
+    const backup = async (h: Harness) =>
+      JSON.parse((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`))[0]?.value ?? 'null') as {
+        last_key: string;
+        manual: string | null;
+        job: { manual?: string } | null;
+      } | null;
+    try {
+      let h = await open(true, T0);
+      await h.api.createWatch({ watchId: 'kettle', requestId: op(), watch: { displayName: 'kettle', uri: KETTLE, stability: { skipConfirmation: true } } });
+      await h.run(T0);
+      // Queued, then the binding goes: the run ends at its next read, and its queued job is dropped.
+      const queuedAt = T0 + 21 * HOUR;
+      await h.clock(queuedAt);
+      expect(strict(await h.opsRunOp(runInput('op-2026-10-01-0000c001'))).state).toBe('queued');
+      h = await open(false, queuedAt + 1000);
+      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000c001'))).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+      expect(await backup(h)).toMatchObject({ manual: null, job: null });
+      // The next UTC day, bound again: a run starts its job, and the binding goes while it copies.
+      const startedAt = Date.parse('2026-10-02T00:00:00Z');
+      h = await open(true, startedAt);
+      expect(strict(await h.opsRunOp(runInput('op-2026-10-02-0000c002'))).state).toBe('queued');
+      await h.step(startedAt);
+      expect((await backup(h))?.job?.manual).toBe('op-2026-10-02-0000c002');
+      h = await open(false, startedAt + 1000);
+      expect(strict(await h.opsGetOpRun('op-2026-10-02-0000c002'))).toMatchObject({ state: 'running', finished_at: null });
+      expect((await backup(h))?.job?.manual).toBe('op-2026-10-02-0000c002');
+      // The binding back: the job goes on where it stopped, and its run records how it ended.
+      h = await open(true, startedAt + 2000);
+      await h.run(startedAt + 2000);
+      const done = strict(await h.opsGetOpRun('op-2026-10-02-0000c002'));
+      expect(done.state).toBe('succeeded');
+      expect(done.counters.rows).toBeGreaterThan(0);
+      expect(await backup(h)).toMatchObject({ last_key: 'backups/2026-10-02T000000Z/', manual: null, job: null });
+    } finally {
+      await current?.mf.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
