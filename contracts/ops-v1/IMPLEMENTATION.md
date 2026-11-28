@@ -152,9 +152,30 @@ Sources: `mailsort/worker/src/ops.ts` and `ops-status.ts`, over MailsortState SQ
 Reads are bounded meta/usage records and indexed pending/review counts. A missing alarm is re-armed and a nearer
 backup deadline advances it.
 
-Capabilities are empty and the effective guard is always normal. Shed requests return `invalid_input`;
+The one capability is `op_catalog` and the effective guard is always normal. Shed requests return `invalid_input`;
 legacy normal requests clear stored guard fields when writes are allowed. No current provider work is deferred.
 Old Clef-era fixtures remain frozen compatibility inputs, not the current provider policy.
+
+With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` (no target, no
+until) from `op-runs.ts`. `runOp` and `getOpRun` read their input strictly in the Worker, then MailsortState records
+the run in `op_runs`, a table of its SQLite that the daily backup holds; it is no record of the owner's (a new object's
+refused runs never make it non-empty, and a restore drops it with every table). A started run is kept 30 days and a
+refused one a day, at most 1,000 of each, as Mail Hero's (2.7). `mailsort/app.toml` declares `backup_now` as
+`OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
+compares the two. An accepted run queues the daily backup's job marked manual; the next Alarm step starts it, before a
+scheduled job that is due. While it copies (a minute or so, at most 30 minutes) the pipeline waits as during the daily
+job: no Gmail sync, model request or label write; owner edits go on. Its manifest, and the manifest object's R2
+metadata, say `"trigger": "manual"`, so it never takes one of the 30 scheduled places; only the newest manual backup is
+kept beside them. It leaves the daily start and a failed job's retries (`next_run`, `failed_jobs`) where they were,
+and ends like a scheduled job: a success is the newest backup, a failure raises `backup_failed`, which stays up while
+later jobs run until one succeeds. Refusals, in this order: `invalid_argument`, `backup_unconfigured` (no `BACKUPS`
+binding, the only backup switch), `store_empty`, `daily_cap` (a run already started this UTC day, a failed one
+included), `busy` (a job runs, a manual one waits, or the scheduled one is due), `recent_backup` (a complete backup
+within 20 hours). A run is `queued` until the Alarm starts its job, `running` until it ends, then `succeeded`
+(counters `rows`, `parts`, `bytes`) or `failed` (the job's code), recorded in the transaction that ends the job; a run
+whose job is gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). While a restore is
+unfinished, `runOp` and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding
+tests through the entrypoint and the Alarm, the row meter and the CPU test cover it.
 
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,

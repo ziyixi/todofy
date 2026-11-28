@@ -47,7 +47,7 @@ no request or response content. The Router and gateway receive no Gmail authoriz
 | Saved base prompt and personal rules | Until replaced or app-data removal |
 | Owner request receipts | 1 day |
 | Latest unread batch IDs, state and scan progress, without content | Until next batch or app-data removal |
-| Daily backups of every table above (private R2 `mailsort-backups`) | The newest 30 complete; a row deleted or cleared in the store stays in older backups until they rotate out |
+| Daily backups of every table above (private R2 `mailsort-backups`), and the newest manual one Home asked for | The newest 30 complete scheduled ones and the newest manual one; a row deleted or cleared in the store stays in older backups until they rotate out |
 
 Off mode still prunes. Logs and Ops contain counts, timestamps and safe codes, never subjects, addresses, labels,
 body or credentials. The website privacy page is informational; it does not block this owner-only application's deployment.
@@ -201,7 +201,10 @@ Old examples, model stages and replay results are labelled history.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget
 warnings apply only while Claude is selected. It also reports the last backup's age and time, `backup_stale` (critical,
-3 days) and `backup_failed` (warning), app-only signals. It no longer declares the account Workers AI guard capability:
+3 days) and `backup_failed` (warning), app-only signals. With capability `op_catalog` it runs Home's `backup_now`
+(ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run, kept apart from the 30 scheduled copies, with the
+pipeline waiting while it copies ([backup](backup.md#manual-backups-backup_now)).
+It no longer declares the account Workers AI guard capability:
 shedding unrelated free-model usage cannot switch or stop Mailsort's model. The manual batch card consumes the fresh status after Start and reads status every 30 seconds only while
 its batch is active and visible. It cancels on hide/leave/completion and refreshes once on visible return.
 `ServiceStatus.gmail_write_resume_time` reports the next UTC midnight only when the effective daily write cap is
