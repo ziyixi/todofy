@@ -3,8 +3,8 @@
  * own key, the owner switches cleanup on in the console, and Home's Ops calls run cleanup_by_manifest and restore_trash
  * from the Alarm. Both are refused unless they come from Home's own page (`owner_home`), while cleanup is off, for a
  * target that is not one, for a manifest used before and while another batch runs; a root that moved on fails a run
- * with nothing moved. The grace period and the purge are in test/cleanup.test.ts (their clock is two weeks). Fake
- * Dropbox only.
+ * with nothing moved; a run waits for a running object scan. The grace period and the purge are in
+ * test/cleanup.test.ts (their clock is two weeks). Fake Dropbox only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -101,4 +101,46 @@ it('moves a published manifest into the trash for Home, refuses every other way,
   // Switched off again, no cleanup runs.
   expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', cleanup_enabled: false })).status).toBe(200);
   expect(await op('00000020', 'cleanup_by_manifest', 'owner_home', 'quant:manifest-' + day + '-c')).toMatchObject({ state: 'refused', code: 'cleanup_disabled' });
+}, 120_000);
+
+it('waits for a running object scan before any step, so a move or a purge never races its listing', async () => {
+  current = await harness();
+  await current.connect();
+  const quant = await current.client('quant');
+  const put = async (key: string, text: string) => {
+    const response = await current?.machine('content?key=' + key, quant.api_key, { method: 'PUT', body: bytes(text), headers: { 'content-length': String(bytes(text).byteLength), 'if-none-match': '*' } });
+    expect(response?.status, key).toBe(200);
+    return await response?.json<{ revision: string }>() ?? { revision: '' };
+  };
+  const head = await put('control/head.json', '{"packs":[]}');
+  const pack = await put('packs/old-0.bin', 'pack-0');
+  await put(`.storage-cleanup/${ID}.json`, JSON.stringify({ format: 'storage-cleanup-v1', manifest_id: ID, namespace: 'quant',
+    created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), roots: [{ namespace: 'quant', key: 'control/head.json', revision: head.revision }],
+    entries: [{ key: 'packs/old-0.bin', revision: pack.revision, size_bytes: 6, content_hash: HASH(bytes('pack-0')) }] }));
+  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', cleanup_enabled: true })).status).toBe(200);
+  // A scan of many small pages, which takes several Alarm invocations (40 pages each, a second apart).
+  const provider = current.provider;
+  provider.listPages = Array.from({ length: 125 }, (_, index) => ({
+    entries: [{ '.tag': 'file', ...provider.metadata(`/namespaces/quant/scanned/${String(index)}.bin`, { bytes: new Uint8Array(1), revision: 'rs' + String(index) }) }],
+    has_more: index < 124, cursor: 'synthetic-scan-' + String(index),
+  }));
+  const cleanupCalls = () => provider.calls.filter((call) => ['/2/files/download', '/2/files/get_metadata', '/2/files/move_v2'].includes(call.path)).length;
+  const before = cleanupCalls();
+  expect((await current.owner('objectScan:start', 'POST', {})).status).toBe(200);
+  const run = await op('00000021', 'cleanup_by_manifest', 'owner_home', 'quant:' + ID);
+  expect(run).toMatchObject({ state: 'running' });
+  let scanning = 0;
+  for (let attempt = 0; attempt < 150; attempt++) {
+    // The calls counted before the scan reads as running were all made while it ran: the cleanup made none, not even
+    // the read of its manifest.
+    const calls = cleanupCalls();
+    const overview = await (await current.owner('overview')).json<{ object_scan?: { state: string } }>();
+    if (overview.object_scan?.state !== 'running') break;
+    scanning++;
+    expect(calls).toBe(before);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  expect(scanning).toBeGreaterThan(0);
+  expect(await ended(run)).toMatchObject({ state: 'succeeded', counters: { entries: 1, moved: 1 } });
+  expect(provider.files.has(`/namespaces/quant/.storage-trash/${ID}/packs/old-0.bin`)).toBe(true);
 }, 120_000);

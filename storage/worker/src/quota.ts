@@ -1,9 +1,11 @@
 /**
  * The quota over every namespace's bytes (README "Quota"). Each namespace keeps a running total in StorageState's
- * SQLite: a create adds its bytes, a replacement the difference to the revision it replaced. A successful object scan
- * sets every total again from what Dropbox lists, plus what was written while it ran, so a total errs on the high side
- * by at most the writes the scan also listed. Once the sum reaches the limit, writes into a tier-B namespace are refused
- * with QUOTA_EXCEEDED, which is not Dropbox's INSUFFICIENT_SPACE, and tier-A namespaces keep writing.
+ * SQLite: a create adds its bytes, a replacement the difference to the revision it replaced, and a manifest cleanup's
+ * purge takes its entries' bytes out (cleanup.ts). A successful object scan sets every total again from what Dropbox
+ * lists, plus what was written while it ran, so a total is off by at most the writes the scan also listed: high for a
+ * create or a replacement that grew, low for one that shrank. A cleanup's moves and purges wait while a scan runs
+ * (state.ts), so they never race its listing. Once the sum reaches the limit, writes into a tier-B namespace are
+ * refused with QUOTA_EXCEEDED, which is not Dropbox's INSUFFICIENT_SPACE, and tier-A namespaces keep writing.
  *
  * The owner sets the limit, each namespace's tier (A or B, default B) and whether a namespace's manifest cleanup may run
  * (cleanup.ts; off by default) in the console. The limit is at most MAX_QUOTA_BYTES, 500 GB: a higher one takes a code

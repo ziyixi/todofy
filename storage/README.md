@@ -181,9 +181,11 @@ folder. The console does not poll; 刷新 shows progress.
 Storage counts every namespace's bytes and holds their sum to a quota: 500 GB (500 * 10^9 bytes) unless the owner
 lowers it in the console, never more without a code change. Each successful write adds its bytes to its namespace: a
 create its size, a replacement the difference to the revision it replaced, a batch the objects it created (not those it
-reused). A successful object scan sets every total again from what Dropbox lists, plus what was written while it ran,
-so a total errs high by at most the writes the scan also listed; a namespace the scan did not list keeps only those
-writes, unless the scan met 64 namespaces, as many as it keeps. Each namespace has a tier the owner sets in the console:
+reused); a manifest cleanup's purge takes its entries' bytes out. A successful object scan sets every total again from
+what Dropbox lists, plus what was written while it ran, so a total is off by at most the writes the scan also listed
+(high for a create or a replacement that grew, low for one that shrank); a namespace the scan did not list keeps only
+those writes, unless the scan met 64 namespaces, as many as it keeps. A cleanup's moves and purges wait while a scan
+runs, so they never race its listing. Each namespace has a tier the owner sets in the console:
 A for data nothing can produce again, B for the rest (the default). At 80% of the quota the Ops status warns; at 100%
 every write into a tier-B namespace is refused with 507 `QUOTA_EXCEEDED`, which is not Dropbox's own
 `INSUFFICIENT_SPACE`, while tier-A namespaces keep writing.

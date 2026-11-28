@@ -172,12 +172,18 @@ export class StorageState extends DurableObject<Env> {
     return this.ctx.id.equals(this.env.STORAGE.idFromName(STATE_NAME));
   }
 
-  /** When each job is due. While a restore is unfinished only it is: at once while it runs, never once it failed. */
+  /**
+   * When each job is due. While a restore is unfinished only it is: at once while it runs, never once it failed. While
+   * an object scan runs, a manifest cleanup waits: its moves during the listing could hide objects from the scan, and a
+   * purge's bytes would leave a namespace's total twice, by itself and by the listing (quota.ts).
+   */
   private dues(): Dues {
     if (restoreUnfinished(this.ctx.storage)) {
       return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity };
     }
-    return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(), cleanup: this.cleanup.due() };
+    const scanning = storedScan(this.store)?.state === 'running';
+    return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(),
+      cleanup: scanning ? Infinity : this.cleanup.due() };
   }
 
   /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
