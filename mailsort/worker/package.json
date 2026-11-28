@@ -27,6 +27,7 @@
     "esbuild": "catalog:",
     "eslint": "catalog:",
     "miniflare": "catalog:",
+    "smol-toml": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "vitest": "catalog:",

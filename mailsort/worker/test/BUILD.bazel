@@ -270,11 +270,14 @@ workspace_link(
     project = "mailsort/worker",
 )
 
+# The test mailsort/app.toml names as `operations_test` (//mailsort:operations_test).
 proto_vitest_test(
     name = "op-runs_test",
     config = "//mailsort/worker:test_config",
     data = [
         ":op-runs_test_model_router_client_link",
+        "//mailsort:config",
+        "//mailsort/worker:node_modules/smol-toml",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
     ],

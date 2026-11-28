@@ -1,14 +1,17 @@
 /**
- * Mailsort's ops.catalog.v1 (src/op-runs.ts) and its Ops entrypoint (src/ops.ts) in Node: backup_now's refusals in
- * their order; the ledger's idempotency, daily cap, retention, bounds and a job's end,
+ * Mailsort's ops.catalog.v1 (src/op-runs.ts) and its Ops entrypoint (src/ops.ts) in Node: mailsort/app.toml's
+ * `[[operations]]` (tools/service-catalog) against the operation table the code runs and the capabilities its status
+ * names; backup_now's refusals in their order; the ledger's idempotency, daily cap, retention, bounds and a job's end,
  * on real SQLite behind the SqlStorage surface Store uses; backup_now's queue in the backup state (src/backup.ts); and the
  * entrypoint's strict input and error codes. test/runtime/ops.test.ts runs backup_now through a real service binding in
  * workerd, and test/backup.test.ts the manual job itself. Synthetic values only.
  */
+import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
@@ -38,6 +41,7 @@ import {
   type BackupNowFacts,
 } from '../src/op-runs.ts';
 import { Ops } from '../src/ops.ts';
+import { MAILSORT_CAPABILITIES } from '../src/ops-status.ts';
 import type { OpRunOutcome } from '../src/state.ts';
 import { Store } from '../src/store.ts';
 
@@ -46,6 +50,9 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 const FACTS: BackupNowFacts = { configured: true, empty: false, active: false, lastComplete: NOW - 2 * DAY };
+
+/** A file next to this test (the Workers URL type is not Node's, so paths are strings). */
+const path = (relative: string): string => decodeURIComponent(new URL(relative, import.meta.url).pathname);
 
 /** A migrated Store on real SQLite, and a transaction over the same database (a savepoint). */
 function database(): { store: Store; transact: <T>(fn: () => T) => T; db: DatabaseSync } {
@@ -123,6 +130,44 @@ function valid(run: catalog.OpRun): catalog.OpRun {
   fromWire(OpRunSchema, run as never, { strict: true });
   return run;
 }
+
+describe('the operations mailsort/app.toml declares', () => {
+  interface Declared {
+    readonly id: string;
+    readonly method: string;
+    readonly tier: string;
+    readonly undo: string;
+    readonly until_max_hours?: number;
+    readonly target?: string;
+    readonly per_utc_day?: number;
+    readonly via?: readonly string[];
+    readonly cost?: Record<string, number>;
+    readonly expected_signals?: unknown[];
+  }
+  const manifest = parse(readFileSync(path('../../app.toml'), 'utf8')) as unknown as {
+    operations_test: string;
+    operations: Declared[];
+    entries: { status: { guard: boolean } }[];
+  };
+
+  it('are the ones this code runs, with the facts it enforces, and the capabilities its status names', () => {
+    expect(manifest.operations_test).toBe('mailsort/worker/test/op-runs.test.ts');
+    // No guard (the entry's status has guard = false, and setGuard refuses a shed): every operation is a run.
+    expect(manifest.entries.map((entry) => entry.status.guard)).toEqual([false]);
+    expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
+    expect(manifest.operations.filter((op) => op.method === 'run_op').map((op) => op.id)).toEqual([...OPERATIONS]);
+    expect([...MAILSORT_CAPABILITIES]).toEqual(['op_catalog']);
+    for (const op of manifest.operations) {
+      expect(
+        { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
+        op.id,
+      ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
+      // The backup reads the object and writes its own bucket: no outside source, no model, no signal of its own.
+      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
+      expect(op.expected_signals, op.id).toBeUndefined();
+    }
+  });
+});
 
 describe('backup_now', () => {
   it('refuses in its order: an argument, the bucket, an empty store, the daily cap, a job, a recent backup', () => {

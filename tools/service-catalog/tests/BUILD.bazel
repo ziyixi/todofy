@@ -10,6 +10,7 @@ unittest_test(
         "//dashboard:operations_test",
         "//links:operations_test",
         "//mail-hero:operations_test",
+        "//mailsort:operations_test",
         "//model-router:operations_test",
         "//personal-mcp:operations_test",
         "//recall:operations_test",

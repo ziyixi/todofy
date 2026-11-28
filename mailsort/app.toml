@@ -1,6 +1,8 @@
 version = 1
 id = "mailsort"
 target = "cloudflare"
+# Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
+operations_test = "mailsort/worker/test/op-runs.test.ts"
 
 [[workers]]
 config = "mailsort/wrangler.toml"
@@ -47,3 +49,16 @@ worker = "mailsort"
 name = "mailsort"
 paths = [""]
 session = "24h"
+
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard: the entry's
+# status has `guard = false`, so there is no `shed`.
+[[operations]]
+# ops.catalog.v1 (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md 3d): the daily backup's job for one run, marked manual.
+id = "backup_now"
+title = "立即备份"
+description = "立即把邮件分拣的全部表备份到 R2，只保留最新一份手动备份、不占定时轮转；复制期间（通常一分钟内，最长 30 分钟）分级流水线暂停，不读写 Gmail、不调模型，owner 的修改照常。每个 UTC 日最多一次，20 小时内已有完整备份、正在备份、定时备份已到期或尚无数据时拒绝。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }
