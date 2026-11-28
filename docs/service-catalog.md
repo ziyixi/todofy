@@ -177,11 +177,12 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
 entry, or one whose status is still `none` because Home does not bind it yet (Home then offers none of them); Home's own
 operations belong to its own entry. An application with a `run_op` operation names `operations_test`, a test of its own
-that reads its `app.toml` and compares the ids, tier, undo, until, target, daily limit and callers with the operation
-table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of `status()`,
-so only the application's own test can see them); the dashboard's compares its `home` operations with the table its
-operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero, Mailsort, Model
-Router, Storage, Tasks, Watch, recall, the links app and the dashboard have one; Todofy declares only `shed`.
+(a `.test.ts`/`.test.mjs` file, or a Python Worker's `test_*.py`) that reads its `app.toml` and compares the ids, tier,
+undo, until, target, daily limit, callers and model spend cap with the operation table its code runs, and the capability
+`op_catalog` its status reports (capabilities are runtime facts of `status()`, so only the application's own test can
+see them); the dashboard's compares its `home` operations with the table its operation queue runs. The catalog's test
+reads that file (its Bazel data lists each one). Mail Hero, Mailsort, Model Router, Storage, Tasks, Todofy, Watch,
+recall, the links app and the dashboard have one.
 
 ## Generated outputs and consumers
 

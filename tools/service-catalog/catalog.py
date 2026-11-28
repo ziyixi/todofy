@@ -249,7 +249,9 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
     test = data.get("operations_test")
     require((test is not None) == runs, f"{app}.operations_test")
     if test is not None:
-        require(isinstance(test, str) and re.fullmatch(r"[a-z0-9][a-z0-9/._-]*\.test\.(?:ts|mjs)", test) is not None
+        # A Worker's vitest file, or a pytest module of a Python Worker (Todofy's core).
+        name = r"[a-z0-9][a-z0-9/._-]*(?:\.test\.(?:ts|mjs)|/test_[a-z0-9_]+\.py)"
+        require(isinstance(test, str) and re.fullmatch(name, test) is not None
                 and PurePosixPath(test).parts[0] == app and all(p and not p.startswith(".") and p not in SKIP_DIRS
                                                                 for p in test.split("/")), f"{app}.operations_test")
     return rows

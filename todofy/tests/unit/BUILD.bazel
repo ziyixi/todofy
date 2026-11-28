@@ -572,6 +572,33 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_op_catalog_declared",
+    srcs = ["test_op_catalog_declared.py"],
+    config = "//todofy:pyproject.toml",
+    data = [
+        "conftest.py",
+        "//todofy:app.toml",
+        "//todofy:conftest.py",
+    ],
+    env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+    imports = [
+        "..",
+        "../..",
+        "../../worker",
+    ],
+    plugins = [
+        "xdist.plugin",
+        "xdist.looponfail",
+    ],
+    deps = [
+        "//todofy/worker/todofy/core:op_catalog",
+        "//todofy/worker/todofy/core:ops",
+        "//todofy/worker/todofy/core:package",
+        "@python_deps//pytest_xdist",
+    ],
+)
+
+pytest_test(
     name = "test_ops_contract",
     srcs = ["test_ops_contract.py"],
     config = "//todofy:pyproject.toml",
@@ -1015,6 +1042,7 @@ test_suite(
         ":test_model_settings",
         ":test_native_coordinator",
         ":test_op_catalog",
+        ":test_op_catalog_declared",
         ":test_ops_contract",
         ":test_ops_core",
         ":test_ops_golden",
