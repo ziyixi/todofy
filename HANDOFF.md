@@ -404,11 +404,12 @@ before the daemon serves the path.
 `claude/ops-13-vps` (on `claude/ops-12-infra-b`) adds the deployment daemon's signed operations method
 (`platform.ops.v1` under `/api/ops/v1/`: its own bearer, Ed25519 public keys only on the VPS, single-use nonces and
 receipts in the release ledger, off until its settings exist) and Newsletter's two Notion operations routes with their
-own token; release logic is unchanged. Tests: `//proto:check`, `//platform:tests` and `//newsletter:tests`
-(container-tagged tests left to CI). Before it lands: the `/api/ops/v1/` Access application and tunnel route
-(`claude/ops-12-infra-b` and its Infra apply) and the owner's approval of its `docs(rules)` commit; after it lands, the
-owner adds the operations settings to the VPS Secrets by hand and restarts the pods (deployment README, "Operations
-channel"); whether `tools/vps-bootstrap` should carry them is open.
+own token; release logic is unchanged. Tests: `//proto:check`, `//platform:tests`, `//newsletter:tests` and
+`//tools/vps-bootstrap:check` (container-tagged tests left to CI). Before it lands: the `/api/ops/v1/` Access
+application and tunnel route (`claude/ops-12-infra-b` and its Infra apply) and the owner's approval of its `docs(rules)`
+commit; after it lands, the owner adds the operations settings to the VPS Secrets by hand, keeps them in the private
+bootstrap input (which `tools/vps-bootstrap` now carries and checks) and restarts the pods (deployment README,
+"Operations channel").
 
 ## Latest verified release
 

@@ -57,7 +57,12 @@ def allowed_keys(root):
             "NEWSLETTER_SEND_TOKEN",
             "NEWSLETTER_TIME_ZONE",
         ],
-        "platform": ["PLATFORM_DEPLOY_TOKEN"],
+        # The operations channel's settings are optional (deployment/ops_commands.py).
+        "platform": [
+            "PLATFORM_DEPLOY_TOKEN",
+            "PLATFORM_OPS_PUBLIC_KEYS",
+            "PLATFORM_OPS_TOKEN",
+        ],
         "controlled": sorted(CONTROLLED),
     }
 

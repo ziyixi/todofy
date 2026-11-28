@@ -99,8 +99,9 @@ machine; it never reads or changes a release, admission or Kubernetes object.
   operations tokens distinct from each other and from the release, send and monitor credentials, or startup fails.
   The daemon's manifest references the three settings as optional Secret keys.
 - Enabling: the owner adds `PLATFORM_OPS_TOKEN` and `PLATFORM_OPS_PUBLIC_KEYS` to the existing `platform-settings`
-  Secret and `NEWSLETTER_OPS_TOKEN` to `newsletter-settings` by hand; `tools/vps-bootstrap` does not carry them, so
-  they are added again after a restore. Pods read the keys when they start: restart Newsletter, then
+  Secret and `NEWSLETTER_OPS_TOKEN` to `newsletter-settings` by hand, and keeps them in the private bootstrap input
+  (`platform_env`, `newsletter_env`): `tools/vps-bootstrap` carries them into the same Secrets on a rebuild and
+  refuses values the daemon or Newsletter would refuse. Pods read the keys when they start: restart Newsletter, then
   `platform-runtime`. Check the values first (each token 24 to 512 characters without whitespace, the keys as
   above): with `PLATFORM_OPS_TOKEN` set, an invalid or missing setting stops the whole daemon, release and status
   APIs included. To recover, remove `PLATFORM_OPS_TOKEN` from `platform-settings` and restart `platform-runtime`; it
