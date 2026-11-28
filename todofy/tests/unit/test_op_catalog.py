@@ -145,6 +145,17 @@ def test_a_runs_work_ends_succeeded_or_where_its_cap_or_an_unknown_cost_stops_it
     assert rules.Work.of(None) == rules.Work()
 
 
+def test_a_run_that_began_reads_running_even_once_its_first_attempt_is_cleared_to_be_made_again():
+    work = rules.Work(events=["e1", "e2"])
+    work.begin("e1", 5)
+    rules.lost(work, "failed_summary", 5)
+    assert (work.position, work.current, rules.active_state(work)) == (0, None, rules.RUNNING)
+    assert rules.active_state(rules.Work.of(work.text())) == rules.RUNNING
+    skipped = rules.Work(events=["e1", "e2"])
+    skipped.end("skipped")
+    assert rules.active_state(skipped) == rules.RUNNING
+
+
 @pytest.mark.parametrize(
     ("charged", "state", "version", "after"),
     [
@@ -557,9 +568,18 @@ def test_an_attempt_that_never_moved_its_event_is_made_again(host: Host):
         attempt.begin(row.event_id, row.version)
         raise RuntimeError("synthetic D1 failure before the row moved")
 
+    async def unreached(row: Any, now: int, attempt: Any = None) -> None:
+        raise RuntimeError("synthetic D1 failure before the attempt began")
+
     host.core._summarize = failing
     with pytest.raises(RuntimeError):
         host.step()
+    # The next step clears the lost attempt for the event's turn again, then fails before it begins: a run that began
+    # never reads queued again.
+    host.core._summarize = unreached
+    with pytest.raises(RuntimeError):
+        host.step()
+    assert host.get()["ok"]["state"] == "running"
     host.core._summarize = original
     host.gemini.queue_generate(text_reply("合成摘要", cost=3))
     done = host.drain()
@@ -635,6 +655,31 @@ def test_a_run_that_never_ends_expires(host: Host):
     assert (expired["state"], expired["code"]) == ("failed", "run_expired")
     host.clock["ms"] = NOW_MS + DAY * 1000
     assert host.run_op(run_id="op-2026-10-18-0000000b")["ok"]["state"] == "queued"
+
+
+def test_while_the_alarm_runs_only_its_step_ends_a_run_for_its_age(host: Host, monkeypatch: pytest.MonkeyPatch):
+    host.stuck(uuid(1))
+    host.run_op()
+    host.gemini.queue_generate(text_reply("合成摘要", cost=7))
+    answered = host.gemini.generate
+    seen: list[dict[str, Any]] = []
+
+    async def outlasting(call: Any) -> Any:
+        # The attempt's call outlasts the run's age; the calls made meanwhile leave the run to the alarm.
+        host.clock["ms"] = NOW_MS + rules.RUN_EXPIRY_MS
+        seen.append(await host.core.ops_get_op_run("op-2026-10-17-0000000a"))
+        seen.append(await host.core.ops_run_op(json.dumps(request(run_id="op-2026-10-17-0000000b"))))
+        return await answered(call)
+
+    monkeypatch.setattr(host.gemini, "generate", outlasting)
+    host.core.running = True  # as alarm() sets it around the step
+    assert host.step()
+    host.core.running = False
+    assert seen[0]["ok"]["state"] == "running"
+    assert (seen[1]["ok"]["state"], seen[1]["ok"]["code"]) == ("refused", "busy")
+    # The attempt ended on its open run, charged; once the alarm is done a read may end a run for its age again.
+    done = host.get()["ok"]
+    assert (done["state"], done["counters"]["completed"], done["counters"]["spent_microusd"]) == ("succeeded", 1, 7)
 
 
 def test_the_alarm_summarizes_due_mail_before_a_runs_next_attempt(host: Host, monkeypatch: pytest.MonkeyPatch):

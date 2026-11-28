@@ -191,7 +191,8 @@ class Work:
     """An accepted run's progress, kept with its ledger row. ``unpriced`` counts the attempts whose cost is unknown
     (``spent`` leaves them out). ``current`` is the event whose attempt began (its ledger version then in
     ``current_version``) and ``charged`` whether that attempt's cost is already in ``spent``: a step that finds
-    ``current`` set knows the attempt before it was lost midway."""
+    ``current`` set knows the attempt before it was lost midway. ``started``: an attempt began, so the run reads
+    ``running`` from then on, even after a first attempt lost before its event moved is cleared to be made again."""
 
     events: list[str] = field(default_factory=list)
     position: int = 0
@@ -203,6 +204,7 @@ class Work:
     current: str | None = None
     current_version: int = 0
     charged: bool = False
+    started: bool = False
 
     def text(self) -> str:
         return json.dumps(asdict(self), separators=(",", ":"))
@@ -224,7 +226,7 @@ class Work:
         }
 
     def begin(self, event_id: str, version: int) -> None:
-        self.current, self.current_version, self.charged = event_id, version, False
+        self.current, self.current_version, self.charged, self.started = event_id, version, False, True
 
     def charge(self, cost: int | None) -> None:
         """The attempt's model call returned: its estimate, or None when Model Router reported none."""
@@ -268,8 +270,9 @@ def verdict(work: Work, cap: int) -> tuple[str, str | None] | None:
 
 
 def active_state(work: Work) -> str:
-    """An unfinished run: queued until its first event's turn, then running."""
-    return QUEUED if work.position == 0 and work.current is None else RUNNING
+    """An unfinished run: queued until its first event's turn (its attempt began, or the event was skipped), then
+    running."""
+    return QUEUED if work.position == 0 and not work.started else RUNNING
 
 
 # ---- answers ---------------------------------------------------------------------------

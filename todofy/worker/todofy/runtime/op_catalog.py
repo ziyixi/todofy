@@ -6,7 +6,11 @@ A run's row is written when it is accepted or refused, at each moment of an atte
 work (the events it took and how far it got) lives in the same row, so a run and its work never disagree.
 
 The object runs one call at a time between awaits, so each sequence below without an await is atomic: runOp checks
-the ledger again after its one D1 read before it records the run.
+the ledger again after its one D1 read before it records the run. While the alarm runs, only its own step ends a run
+for its age (``run_expired``): a runOp or getOpRun then reads an expired run as it is (a new one is refused ``busy``),
+so no other call ends the run between an attempt's begin and its end, and every model call is charged to an open run.
+The switches are deployment variables, fixed for an object's life, and the alarm makes no attempt under one, so a
+switch may end a run at any call.
 
 D1 budget: runOp makes one indexed read (``ledger.STUCK``, at most MAX_EVENTS rows) only for a run every other rule
 lets start; getOpRun none; each step of a run one primary-key read plus the summary's own statements.
@@ -46,10 +50,10 @@ def _held(switch: ops_rules.Switches) -> str | None:
 
 
 class OpRuns:
-    """The run ledger in the object's SQLite."""
+    """The run ledger in the object's SQLite. ``expire``: whether this call may end an unfinished run for its age."""
 
-    def __init__(self, store: Any) -> None:
-        self.store = store
+    def __init__(self, store: Any, *, expire: bool = True) -> None:
+        self.store, self.expire = store, expire
 
     def row(self, run_id: str) -> Any | None:
         rows = self.store.exec(f"SELECT {COLUMNS} FROM op_runs WHERE run_id = ?", run_id).toArray()
@@ -135,7 +139,8 @@ class OpRuns:
 
     def stop(self, row: Any, now_ms: int, switch: ops_rules.Switches) -> bool:
         """End an unfinished run a switch or its age stops; whether it did."""
-        code = _held(switch) or ("run_expired" if now_ms - int(row.started_ms) >= rules.RUN_EXPIRY_MS else None)
+        expired = self.expire and now_ms - int(row.started_ms) >= rules.RUN_EXPIRY_MS
+        code = _held(switch) or ("run_expired" if expired else None)
         if code is None:
             return False
         self.finish(row.run_id, rules.FAILED, code, rules.Work.of(row.work), now_ms)
@@ -164,7 +169,7 @@ class OpRuns:
 async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
     """runOp: the recorded run of this run_id, or a new run that is refused or accepted (the caller wakes the alarm
     for an accepted one). Raises LedgerFull."""
-    env, runs, switch = core.env, OpRuns(core.sql), switches(core.env)
+    env, runs, switch = core.env, OpRuns(core.sql, expire=not core.running), switches(core.env)
     key = rules.input_key(request)
     if (known := runs.known(request, key, now_ms, switch)) is not None:
         return known
@@ -194,7 +199,7 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
 
 def read(core: Any, run_id: str, now_ms: int) -> dict[str, Any] | None:
     """getOpRun: the run's current state, or None when the ledger has none (never started, or pruned)."""
-    runs = OpRuns(core.sql)
+    runs = OpRuns(core.sql, expire=not core.running)
     row = runs.row(run_id)
     return None if row is None else runs.view(row, now_ms, switches(core.env))
 

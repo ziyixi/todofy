@@ -163,7 +163,8 @@ this order: `unknown_op`, `invalid_argument` (a target or until), `maintenance`,
 (failed runs count), `busy`, `llm_budget_exhausted` (the share holds no summary), `nothing_stuck`; only a run that
 passes every other rule makes the D1 read. An accepted run is `queued` until its first mail's turn and `running` until
 every mail had its turn (`succeeded`) or a rule stopped it (`failed`, also `maintenance`/`processing_paused` when a
-deployment switched one on meanwhile and `run_expired` after 12 hours). Counters: `events`, `completed`, `failed`,
+deployment switched one on meanwhile and `run_expired` after 12 hours; while the alarm runs, only its own step ends a
+run for its age, so every attempt's model call is charged to an open run). Counters: `events`, `completed`, `failed`,
 `skipped`, `spent_microusd` (the estimates Model Router reported) and `cost_unknown_attempts` (attempts whose cost is
 unknown, which `spent_microusd` leaves out; on the last mail's attempt it stops nothing, so that run still ends
 `succeeded`).
