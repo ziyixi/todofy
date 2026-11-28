@@ -31,6 +31,12 @@ copied_source_files(
         "env.ts",
         "evaluate.ts",
         "guard.ts",
+        "guardrails/conditions.ts",
+        "guardrails/lease.ts",
+        "guardrails/rules.ts",
+        "guardrails/schema.ts",
+        "guardrails/switches.ts",
+        "guardrails/windows.ts",
         "http.ts",
         "idl.ts",
         "index.ts",
@@ -239,7 +245,10 @@ ts_source_library(
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
-    deps = [":api-types"],
+    deps = [
+        ":api-types",
+        ":guardrails/schema",
+    ],
 )
 
 ts_source_library(
@@ -311,6 +320,68 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/schema",
+    srcs = [":guardrails/schema.ts"],
+    deps = [":items/schema"],
+)
+
+ts_source_library(
+    name = "guardrails/windows",
+    srcs = [":guardrails/windows.ts"],
+    deps = [
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/rules",
+    srcs = [":guardrails/rules.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":items/schema",
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/lease",
+    srcs = [":guardrails/lease.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":guardrails/windows",
+        ":items/audit",
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/switches",
+    srcs = [":guardrails/switches.ts"],
+    deps = [
+        ":items/schema",
+        ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/conditions",
+    srcs = [":guardrails/conditions.ts"],
+    deps = [
+        ":guardrails/lease",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/switches",
+        ":items/audit",
+        ":items/project",
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
     name = "ops-policy",
     srcs = [":ops-policy.ts"],
     deps = [
@@ -373,6 +444,9 @@ ts_source_library(
         ":docs",
         ":drift",
         ":guard",
+        ":guardrails/conditions",
+        ":guardrails/schema",
+        ":guardrails/switches",
         ":idl",
         ":items/project",
         ":items/schema",
@@ -538,6 +612,12 @@ js_library(
         ":drift",
         ":drift-desired_json",
         ":guard",
+        ":guardrails/conditions",
+        ":guardrails/lease",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/switches",
+        ":guardrails/windows",
         ":http",
         ":idl",
         ":index",

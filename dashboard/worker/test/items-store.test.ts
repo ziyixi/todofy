@@ -3,8 +3,9 @@
  * node:sqlite (test/backup-fixture.ts): transitions with their audit rows, the attempts' window across a close and a
  * reopen, the projection from the digest's candidates() and the strip's observed reasons, its capacity and the expected
  * signals of an operation, the retention, the brief's read time, what a missing policy leaves undone, and HomeState
- * running the projection in its ticks (a failed one changing nothing else, its own policy item among them) and the
- * retention in its Alarm. Synthetic statuses and synthetic policy bounds only (items-fixture.ts, the policy fixture).
+ * running the projection in its ticks (a failed one changing nothing else, its own items of the policy and of the
+ * guardrails among them) and the retention in its Alarm. Synthetic statuses and synthetic policy bounds only
+ * (items-fixture.ts, the policy fixture).
  */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
@@ -19,6 +20,8 @@ import { evidenceOf, observedConditions, projectItems, SEEN_STEP_MS } from '../s
 import { ITEMS_MAX, type InboxPolicy, type Item } from '../src/items/schema.ts';
 import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
+import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
+import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
 import { POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
 import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
@@ -451,6 +454,20 @@ describe('HomeState', () => {
     expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
   });
 
+  it("opens Home's own items of the guardrails from their state, and their absence is recovery", async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const store = homeStore();
+    store.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(INCIDENTS_KEY,
+      JSON.stringify({ out_of_window: { first_at: NOW, last_at: NOW, count: 2 } }), NOW);
+    await home(store, undefined, POLICY_RAW).tick(NOW);
+    const own = () => store.database.prepare('SELECT severity, state, active, evidence FROM ops_items WHERE app = ? AND code = ?').get('dashboard', OUT_OF_WINDOW_CODE);
+    expect(own()).toEqual({ severity: 'critical', state: 'new', active: 1, evidence: JSON.stringify({ codes: [], metrics: { calls: 2 }, times: {}, ids: {} }) });
+    // Cleared (on Home, in a later release): the next digest finds it recovered.
+    store.database.prepare('DELETE FROM state WHERE key = ?').run(INCIDENTS_KEY);
+    await home(store, undefined, POLICY_RAW).tick(NOW + 30 * 60_000);
+    expect(own()).toMatchObject({ state: 'new', active: 0 });
+  });
+
   it('logs a failed projection and goes on with the same digest and strip', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
     const logs: string[] = [];
@@ -479,9 +496,12 @@ describe('HomeState', () => {
     // The fixture keeps closed items 190 days and audit rows 210.
     items.update(old, { state: 'closed', state_at: NOW - 191 * DAY, active: false });
     items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 211 * DAY);
+    // An `/ops-owner` request id past its two days goes whatever the policy (guardrails/idempotency.ts).
+    store.database.prepare("INSERT INTO ops_requests (request_id, at, digest, class, ok, result) VALUES ('r-old', ?, 'd', 'other', 1, '{}')").run(NOW - 3 * DAY);
     const bucket = new MemoryBucket();
     await home(store, bucket).alarm();
     expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 1 });
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_requests').get()).toEqual({ n: 0 });
     await home(store, bucket, POLICY_RAW).alarm();
     expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 0 });
     expect(store.database.prepare('SELECT count(*) AS n FROM ops_audit').get()).toEqual({ n: 0 });

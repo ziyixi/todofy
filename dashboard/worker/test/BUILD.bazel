@@ -524,6 +524,8 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/conditions",
+        "//dashboard/worker/src:guardrails/switches",
         "//dashboard/worker/src:items/audit",
         "//dashboard/worker/src:items/project",
         "//dashboard/worker/src:items/schema",

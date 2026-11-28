@@ -75,7 +75,10 @@ import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
-import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, policyConditions, type PolicyState } from './ops-policy.ts';
+import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
+import { GUARD_SCHEMA } from './guardrails/schema.ts';
+import { Switches } from './guardrails/switches.ts';
+import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
@@ -218,6 +221,7 @@ export const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS item_since (key TEXT PRIMARY KEY, since INTEGER NOT NULL)',
   ATTENTION_SCHEMA,
   ...ITEM_SCHEMA,
+  ...GUARD_SCHEMA,
 ];
 
 /**
@@ -300,6 +304,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly attentionState: AttentionState;
   /** The incident inbox (items/store.ts); no view reads it. */
   private readonly inbox: ItemStore;
+  /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
+  private readonly guardSwitches: Switches;
   /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
   private policyState: PolicyState | null = null;
   private policyBounds: InboxPolicy | null = null;
@@ -321,6 +327,7 @@ export class HomeState extends DurableObject<Env> {
     this.attentionState = new AttentionState(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
     this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
       () => this.policyBounds);
+    this.guardSwitches = new Switches({ doc: (key) => this.doc<unknown>(key), putDoc: (key, value, now) => { this.putDoc(key, value, now); } });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -673,8 +680,9 @@ export class HomeState extends DurableObject<Env> {
           return;
         }
       } else {
-        // The inbox's retention runs before each backup step (items/store.ts prune).
+        // The inbox's and the guardrails' retention run before each backup step (items/store.ts, guardrails/conditions.ts).
         this.inbox.prune(Date.now());
+        pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, Date.now());
         await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
       }
       await this.scheduleAlarm();
@@ -981,21 +989,25 @@ export class HomeState extends DurableObject<Env> {
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...(this.policyState === null ? [] : policyConditions(this.policyState))], resolved);
+    const own = this.policyState === null ? [] : [...policyConditions(this.policyState), ...guardConditions(this.guardSwitches,
+      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings), this.policyState, now)];
+    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
   }
 
   /**
-   * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own policy condition
-   * (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's, with the same present
-   * conditions), the policy's once a valid policy is loaded. It writes nothing the strip or readHome read; a failure
-   * writes nothing and the digest goes on.
+   * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own conditions of its policy
+   * and its guardrails (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's,
+   * with the same present conditions), the policy's once a valid policy is loaded, the guardrails' by Home's own state
+   * (guardrails/conditions.ts). It writes nothing the strip or readHome read; a failure writes nothing and the digest
+   * goes on.
    */
   private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
     const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
       ? (this.policyState?.policy ?? null) !== null
+      : app === 'dashboard' && GUARD_CODES.includes(code) ? true
       : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     try {
       const result = projectItems(this.inbox, items, now, recovered);
