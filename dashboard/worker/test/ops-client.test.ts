@@ -94,7 +94,8 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
-// ops.catalog.v1 on Mail Hero's Ops entrypoint (src/op-catalog-client.ts): a status with the capability, one run.
+// ops.catalog.v1 on Mail Hero's and Tasks' Ops entrypoints (src/op-catalog-client.ts): a status with the capability,
+// one run.
 const RUN_ID = 'op-2026-09-29-3f9c1a2b';
 const catalogStatus = { capabilities: ['op_catalog'] };
 const runInput = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' } as const;
@@ -108,6 +109,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'newsletter', method: 'status', call: (env) => opsStatus(env, 'newsletter'), valid: newsletterOk },
   { app: 'recall', method: 'status', call: (env) => opsStatus(env, 'recall'), valid: recallOk },
   { app: 'tasks', method: 'status', call: (env) => opsStatus(env, 'tasks'), valid: tasksOk },
+  { app: 'tasks', method: 'runOp', call: (env) => runOp(env, 'tasks', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'tasks', method: 'getOpRun', call: (env) => getOpRun(env, 'tasks', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'model-router', method: 'status', call: (env) => opsStatus(env, 'model-router'), valid: { ...tasksOk, app: 'model-router', ui_url: 'https://models.example.com/' } },
   { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
   { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },

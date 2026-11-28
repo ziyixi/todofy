@@ -13,6 +13,8 @@ import type { HomeState } from './state.ts';
 export interface MailHeroOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService {}
 export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryConsumerService {}
 export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService {}
+/** Tasks' Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -35,8 +37,8 @@ export interface Env extends OpsPolicySecrets {
   readonly MAILSORT: Service<WatchOpsEntrypoint>;
   /** recall's Ops entrypoint: status() (counts and codes of the browsing record); its setGuard always refuses. */
   readonly RECALL: Service<WatchOpsEntrypoint>;
-  /** Native Tasks health; no user content and no operational guard. */
-  readonly TASKS: Service<WatchOpsEntrypoint>;
+  /** Native Tasks health and its operation runs (backup_now); no user content and no operational guard. */
+  readonly TASKS: Service<TasksOpsEntrypoint>;
   /** Personal MCP connection and delivery observations; no owner or business-content API. */
   readonly PERSONAL_MCP: Service<WatchOpsEntrypoint>;
   /** Unified inference health; no prompts, results or guard capability. */

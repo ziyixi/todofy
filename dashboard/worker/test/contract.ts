@@ -54,7 +54,7 @@ const SERVICES = {
   'notion-publish': [ops.OpsService, WebsiteSyncService],
   mailsort: [ops.OpsService],
   recall: [ops.OpsService],
-  tasks: [ops.OpsService],
+  tasks: [ops.OpsService, catalog.OpCatalogService],
   'personal-mcp': [ops.OpsService],
   'model-router': [ops.OpsService],
   links: [ops.OpsService],

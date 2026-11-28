@@ -181,7 +181,7 @@ export const CALLED_METHODS = {
   'notion-publish': ['status', 'setGuard', 'getSyncStatus', 'requestSync', 'getSyncRequest'],
   mailsort: ['status', 'setGuard'],
   recall: ['status', 'setGuard'],
-  tasks: ['status', 'setGuard'],
+  tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'personal-mcp': ['status', 'setGuard'],
   'model-router': ['status', 'setGuard'],
   links: ['status', 'setGuard'],
