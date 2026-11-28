@@ -7,11 +7,12 @@ Inputs are read strictly with the contract's rules (``from_wire``) and every ans
 ``run_id`` while the ledger keeps it (a started run RUN_RETENTION_MS, a refused one REFUSED_RETENTION_MS): the same
 input answers the same run, a refused one too; another input is refused with ``run_id_reused``.
 
-Todofy offers one operation, ``retry_stuck_events`` (no target, no until). Its run takes at most MAX_EVENTS events
-whose automatic retries stopped after a model failure (``failed_summary`` with a code of MODEL_FAILURE_CODES, real
-mail only), oldest first, and gives each one more summary attempt: the alarm's usual step, one event an invocation
-and only when no due mail waits, so intake and new mail go on. An attempt that fails puts the event back where it
-was (``failed_summary``, the new code), so a run never starts another round of automatic retries. Nothing pauses.
+Todofy offers one operation, ``retry_stuck_events`` (no target, no until). Its run takes at most MAX_EVENTS events whose
+automatic retries stopped after a model failure (``failed_summary`` with a code of MODEL_FAILURE_CODES, real mail only),
+the least recently written first (mail a run just tried goes behind the rest, so mail that keeps failing never holds
+newer mail back), and gives each one more summary attempt: the alarm's usual step, one event an invocation and only when
+no due mail waits, so intake and new mail go on. An attempt that fails puts the event back where it was
+(``failed_summary``, the new code), so a run never starts another round of automatic retries. Nothing pauses.
 
 Model spend is capped per run at OPERATION_TABLE's ``model_microusd``: each attempt is accounted at Model Router's
 estimate (model.py's ``cost_microusd``), and the run starts no attempt once its account reaches the cap (it ends

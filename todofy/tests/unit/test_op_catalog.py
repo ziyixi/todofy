@@ -291,7 +291,7 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
         yield Host(core, gemini, platform["clock"])
 
 
-def test_a_run_takes_the_oldest_stuck_mail_and_completes_it_with_the_usual_step(host: Host):
+def test_a_run_takes_stuck_mail_and_completes_it_with_the_usual_step(host: Host):
     host.stuck(uuid(1), created_at=NOW - 5 * DAY)
     host.stuck(uuid(2), code="llm_quota", created_at=NOW - 4 * DAY)
     host.stuck(uuid(3), code="mail_needs_review")  # not a model failure
@@ -370,6 +370,33 @@ def test_the_spend_cap_and_an_unreported_cost_stop_a_run(host: Host):
     final = host.get("op-2026-10-17-0000000b")["ok"]
     assert (final["state"], final["code"], final["counters"]["completed"]) == ("failed", "cost_unknown", 1)
     assert host.event(uuid(4))["state"] == "failed_summary"
+
+
+def test_mail_that_keeps_failing_goes_behind_mail_no_run_tried_yet(host: Host):
+    # More old mail than a run takes, which Model Router keeps refusing at no cost, and one newer mail it would answer.
+    for n in range(1, rules.MAX_EVENTS + 2):
+        host.stuck(uuid(n), code="llm_request_rejected", created_at=NOW - 6 * DAY + n)
+    host.stuck(uuid(50), created_at=NOW - 2 * DAY)
+    refused = error_reply(400) | {
+        "usage": types.SimpleNamespace(available=False, input_tokens=0, output_tokens=0, estimated_cost_microusd=0)
+    }
+    for _ in range(rules.MAX_EVENTS):
+        host.gemini.queue_generate(refused)
+    host.run_op()
+    first = host.drain()
+    assert (first["state"], first["counters"]["failed"]) == ("succeeded", rules.MAX_EVENTS)
+    assert host.event(uuid(50))["version"] == 1
+
+    # The next run takes the mail no run has tried, the old one left over and the newer one, before those just tried.
+    host.gemini.queue_generate(refused)
+    host.gemini.queue_generate(text_reply("合成摘要", cost=1))
+    for _ in range(rules.MAX_EVENTS - 2):
+        host.gemini.queue_generate(refused)
+    host.run_op(run_id="op-2026-10-17-0000000b")
+    second = host.drain("op-2026-10-17-0000000b")
+    assert (second["counters"]["completed"], second["counters"]["failed"]) == (1, rules.MAX_EVENTS - 1)
+    assert host.event(uuid(50))["state"] == "complete"
+    assert host.event(uuid(rules.MAX_EVENTS + 1))["attempt_count"] == 13
 
 
 def test_an_event_no_longer_stuck_when_its_turn_comes_is_skipped(host: Host):

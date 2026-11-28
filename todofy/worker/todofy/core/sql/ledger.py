@@ -70,12 +70,15 @@ NEXT_WAKE = Query(f"SELECT min(next_attempt_at) AS at FROM mail_events WHERE {DU
 INTERRUPTED = Query("SELECT * FROM mail_events WHERE state = 'summarizing' LIMIT 10", "mail_events_due")
 
 # The events retry_stuck_events may take (runtime/op_catalog.py): real mail whose automatic retries stopped after a
-# model failure, oldest first. Bind the source and the page size.
+# model failure, the least recently written first. A run's failed attempt writes its row, so mail that keeps failing
+# goes behind every row no run tried since, and never holds the rest back. Bind the source and the page size. The sort
+# sees only the index's range of this source's failed_summary rows.
 STUCK = Query(
     f"SELECT event_id FROM mail_events WHERE source_id = ? AND state = '{EventState.FAILED_SUMMARY}'"
     f" AND last_error_code IN ({sql_list(sorted(MODEL_FAILURE_CODES))}) AND {REAL_MAIL}"
-    " ORDER BY created_at, event_id LIMIT ?",
+    " ORDER BY updated_at, created_at, event_id LIMIT ?",
     "mail_events_by_state",
+    sort_allowed=True,
 )
 
 OWNER_ACTION = Query(
