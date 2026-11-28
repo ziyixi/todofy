@@ -203,6 +203,21 @@ describe('the op ledger', () => {
     expect(store.read('op-2026-11-28-0011', NOW + RUN_RETENTION_MS + 1)).toBeNull();
   });
 
+  it('settles an old run whose job is gone before it prunes, so a lost run goes 30 days after it started', () => {
+    const { store, host, ids } = ledger();
+    store.run(input('op-2026-11-28-0014'), NOW);
+    // Its job is still the current one: however old, the run stays and is not settled.
+    host.progress = 'running';
+    expect(store.run(input('op-2026-12-28-0015'), NOW + RUN_RETENTION_MS + 1)).toMatchObject({ state: 'refused', code: 'busy' });
+    expect(ids()).toEqual(['op-2026-11-28-0014', 'op-2026-12-28-0015']);
+    expect(store.read('op-2026-11-28-0014', NOW + RUN_RETENTION_MS + 1)).toMatchObject({ state: 'running' });
+    // Its job is gone without its end (a restore of the backup it was making), and nothing reads it again: the next new
+    // run records it lost and prunes it.
+    host.progress = null;
+    store.run(input('op-2026-12-28-0016'), NOW + RUN_RETENTION_MS + 2);
+    expect(ids()).toEqual(['op-2026-12-28-0015', 'op-2026-12-28-0016']);
+  });
+
   it('rejects a new run with unavailable once its kind fills the ledger, and a refusal flood never blocks a start', () => {
     const { store, host, database } = ledger();
     const insert = database.prepare('INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)');

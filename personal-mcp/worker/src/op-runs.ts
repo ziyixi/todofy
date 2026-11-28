@@ -50,7 +50,8 @@ export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
-/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
+/** A started run is kept this long after it started, its end settled first (a run whose job is gone reads run_lost);
+ * within it a repeated run_id answers the recorded run. */
 export const RUN_RETENTION_MS = 30 * DAY;
 /** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
 export const REFUSED_RETENTION_MS = DAY;
@@ -181,6 +182,10 @@ export class OpRunStore {
         request.op, day(now)).one().n;
       const code = OPERATIONS.includes(request.op) ? backupNowRefusal(request, this.backupNow.facts(), started, now) : 'unknown_op';
       this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
+      // An old run without an end is settled as it is read: the current job's run stays, a lost one (a manual backup's
+      // own run after a restore of it, which nothing may read again) is recorded failed and goes with the others.
+      for (const row of this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL AND started_at<?`,
+        now - RUN_RETENTION_MS).toArray()) this.view(row, now);
       this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND started_at<?', now - RUN_RETENTION_MS);
       const held = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM op_runs WHERE ${code ? "outcome='refused'" : STARTED}`).one().n;
       if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
