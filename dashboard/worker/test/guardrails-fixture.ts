@@ -166,9 +166,13 @@ export async function checkIn(h: Harness, now = ROUND): Promise<LeaseRef> {
 
 export const text = (value: string) => ({ text: value, agent_authored: true as const });
 
-/** A plan draft as the agent writes it: no ids, versions or fingerprints. */
+/** The files a synthetic code change touches: none of them under the fixture's guarded path. */
+export const FIX_SCOPE = ['synthetic/app/step.ts', 'synthetic/app/step.test.ts'];
+
+/** A plan draft as the agent writes it: no ids, versions or fingerprints; a code change (the default) names FIX_SCOPE. */
 export function draft(recommendation: JsonObject = {}, alternatives: JsonObject[] = []): Record<string, Json> {
-  const option = (fields: JsonObject): JsonObject => ({ type: 'code_change', op: '', target: 'mail-hero', params: {}, summary: text('Synthetic: change the step.'), ...fields });
+  const option = (fields: JsonObject): JsonObject => ({ type: 'code_change', op: '', target: 'mail-hero', params: {}, summary: text('Synthetic: change the step.'),
+    ...((fields.type ?? 'code_change') === 'code_change' ? { scope: FIX_SCOPE } : {}), ...fields });
   return {
     conclusion: text('合成：一个合成问题。'),
     root_cause: text('Synthetic: the step fails at its second call.'),

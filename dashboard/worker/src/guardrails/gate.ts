@@ -16,8 +16,8 @@
  * request id (idempotency.ts), and count towards the owner's caps. An approval names the option's id and fingerprint
  * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
  * condition, waits for the round that wrote the plan to end, and refuses what only Home takes (a Home-only operation,
- * an owner's question's operation, a security item: the passkey of a later release) with Home's path. ops_command takes
- * only tightening (command.ts).
+ * an owner's question's operation, a code change that touches a guarded path, a security item: the passkey of a later
+ * release) with Home's path. ops_command takes only tightening (command.ts).
  *
  * A request only Home or the owner may make, a cap used up and an `/ops` check-in outside its windows lower the
  * switch concerned when the policy says so, and open Home's own items (switches.ts, conditions). Nothing here calls an
@@ -42,7 +42,7 @@ import { inEffect, Ledger, type LedgerRow } from './ledger.ts';
 import { asOf, Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
 import {
   appOfSource, attemptsAllowed, citesRule, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, opAppOf, OWNER_QUESTION, ruleOf, runtimeOps, sourceOf,
-  targetOf, type Offered,
+  targetOf, touchesGuarded, type Offered,
 } from './rules.ts';
 import { HOME_PATH, type GuardRefusal } from './schema.ts';
 import { SWITCH_ORDER, Switches, type DocStore, type SwitchName } from './switches.ts';
@@ -119,10 +119,10 @@ export interface CommandInput {
   readonly command: unknown;
 }
 
-/** A fix plan handed to a fix run, with the item's lock. */
+/** A fix plan handed to a fix run, with the item's lock: the approved option and the files it may touch. */
 export interface FixAssignment {
   readonly item: ItemRef;
-  readonly approved: Pick<PlanOption, 'plan_id' | 'version' | 'fingerprint' | 'summary'>;
+  readonly approved: Pick<PlanOption, 'plan_id' | 'version' | 'fingerprint' | 'summary' | 'scope'>;
   readonly conclusion: FixPlan['conclusion'];
   readonly root_cause: FixPlan['root_cause'];
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
@@ -439,7 +439,7 @@ export class Guardrails {
     });
   }
 
-  /** A proposal's draft: the agent's text, with the recommendation's operation, target and parameters the rule's. */
+  /** A proposal's draft: the agent's text, with the recommendation's operation, target and parameters the rule's (and no files). */
   private proposalDraft(policy: OpsPolicy, rule: PolicyRule, plan: unknown): unknown {
     const what = rule.disposition;
     if (what.kind !== 't2_proposal' || typeof plan !== 'object' || plan === null) return null;
@@ -450,7 +450,7 @@ export class Guardrails {
     const found = lookupOp(policy, this.registry, app, what.op);
     const bound = found.ok ? found.op.def.until_max_hours : null;
     const params = bound === null ? {} : { hours: Math.min(what.hours ?? bound, bound) };
-    return { ...draft, recommendation: { ...recommendation, type: 'runtime_op', op: what.op, target: sourceOf(app), params } };
+    return { ...draft, recommendation: { ...recommendation, type: 'runtime_op', op: what.op, target: sourceOf(app), params, scope: [] } };
   }
 
   /** ops_item_update: one event of the inbox's machine by the agent, with the rule's checks. */
@@ -539,7 +539,7 @@ export class Guardrails {
         this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', {}, 'ok', now);
         fixes.push({
           item: itemRef(item),
-          approved: { plan_id: approved.plan_id, version: approved.version, fingerprint: approved.fingerprint, summary: approved.summary },
+          approved: { plan_id: approved.plan_id, version: approved.version, fingerprint: approved.fingerprint, summary: approved.summary, scope: approved.scope },
           conclusion: item.plan.conclusion,
           root_cause: item.plan.root_cause,
           lock: { lock_id: secret.lock_id, token: secret.token, expires_at: until },
@@ -644,8 +644,12 @@ export class Guardrails {
     return (policy === null ? null : securityOf(policy, item.app, item.code)) ?? isSecurityCode(item.code);
   }
 
-  /** Whether approving `option` of `item` is Home's only: a Home-only operation, or any operation of an owner's question. */
+  /**
+   * Whether approving `option` of `item` is Home's only: a Home-only operation, any operation of an owner's question, or
+   * a code change that touches a guarded path (or names no file, which a checked plan never does).
+   */
   private approvalHomeOnly(policy: OpsPolicy | null, item: Item, option: PlanOption): boolean {
+    if (option.type === 'code_change') return policy === null || option.scope.length === 0 || touchesGuarded(policy, option.scope);
     if (option.type !== 'runtime_op') return false;
     return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
   }

@@ -126,6 +126,14 @@ describe('needs_owner takes a complete fix plan', () => {
       { ...plan(), alternatives: [option('code_change', 2, { fingerprint: '0000000000000001' })] },
       { ...plan(), recommendation: option('runtime_op', 1, { op: '' }) },
       { ...plan(), recommendation: option('code_change', 1, { op: 'backup_now' }) },
+      // A code change names its files, distinct repository paths within their bounds; no other kind names any.
+      { ...plan(), recommendation: option('code_change', 1, { scope: [] }) },
+      { ...plan(), recommendation: { ...option('code_change', 1), scope: undefined } },
+      { ...plan(), recommendation: option('runtime_op', 1, { scope: ['synthetic/app/step.ts'] }) },
+      { ...plan(), alternatives: [option('owner_only', 2, { scope: ['synthetic/app/step.ts'] })] },
+      ...[['/synthetic/app/step.ts'], ['synthetic/../step.ts'], ['synthetic/./step.ts'], ['synthetic//step.ts'], ['synthetic/*.ts'], ['synthetic/a b.ts'],
+        ['synthetic/app/step.ts', 'synthetic/app/step.ts'], [`synthetic/${'s'.repeat(150)}.ts`], Array.from({ length: 17 }, (_, n) => `synthetic/f${String(n)}.ts`),
+        'synthetic/app/step.ts', [7]].map((scope) => ({ ...plan(), recommendation: option('code_change', 1, { scope: scope as never }) })),
       { ...plan(), recommendation: option('runtime_op', 1, { target: 'Mail Hero' }) },
       { ...plan(), recommendation: option('runtime_op', 1, { params: { note: 'free text here' } }) },
       { ...plan(), recommendation: option('runtime_op', 1, { version: 0 }) },
@@ -137,6 +145,10 @@ describe('needs_owner takes a complete fix plan', () => {
     }
     // 160 characters of CJK are within the bound: characters, not bytes.
     expect(judge(item({ state: 'in_progress' }), { kind: 'escalate', plan: plan({ conclusion: text('备'.repeat(160)) }) }, 'agent', NOW).ok).toBe(true);
+    // Sixteen files, one under a bracketed directory, are within a code change's bounds.
+    const files = [...Array.from({ length: 15 }, (_, n) => `synthetic/f${String(n)}.ts`), 'synthetic/app/[slug]/page.tsx'];
+    expect(judge(item({ state: 'in_progress' }), { kind: 'escalate', plan: plan({ recommendation: option('code_change', 1, { scope: files }) }) }, 'agent', NOW).ok)
+      .toBe(true);
   });
 });
 

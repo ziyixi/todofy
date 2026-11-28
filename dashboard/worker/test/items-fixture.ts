@@ -29,6 +29,7 @@ export function option(type: PlanType, n: number, overrides: Partial<PlanOption>
     op: type === 'runtime_op' ? 'backup_now' : '',
     target: 'mail-hero',
     params: type === 'runtime_op' ? { hours: 2, mode: 'pause', force: false } : {},
+    scope: type === 'code_change' ? ['synthetic/app/step.ts', 'synthetic/app/step.test.ts'] : [],
     summary: text(type === 'owner_only' ? 'Reconnect the synthetic provider in its console.' : 'Run the synthetic fix.'),
     plan_id: `p-${String(n)}`,
     version: 1,

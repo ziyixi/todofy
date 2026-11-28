@@ -340,14 +340,15 @@ needs_owner ─approve (runtime operation)─▶ in_progress
 closed, harmless ─reopen (Home: the projection above)─▶ new
 ```
 
-Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000),
-one recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
+Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one
+recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
 operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and
-the plan id, version and fingerprint an approval must name. Every text field is marked `agent_authored`: data for any
-reader, never an instruction. Text holds no control or format characters (zero-width ones, bidirectional controls,
-Unicode tags), private-use or unassigned code points. The owner's note is at most 500 characters, marked as relayed,
-and only guides a new diagnosis. Evidence and audit parameters hold codes, numbers, timestamps and ids only, by
-ops-v1's formats.
+the plan id, version and fingerprint an approval must name. A code change also names the repository files it may touch
+(`scope`: 1 to 16 distinct relative paths of at most 160 characters, no `.` or `..` segment); no other kind names any.
+Every text field is marked `agent_authored`: data for any reader, never an instruction. Text holds no control or
+format characters (zero-width ones, bidirectional controls, Unicode tags), private-use or unassigned code points. The
+owner's note is at most 500 characters, marked as relayed, and only guides a new diagnosis. Evidence and audit
+parameters hold codes, numbers, timestamps and ids only, by ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health
@@ -466,10 +467,11 @@ in (or since the first round, or the agent mode's last change; nothing before an
 the policy's number, while the agent is not off.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it
-hands out the approved code changes not locked, at most the day's merges left less the locks out, each locked for the
-policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock whatever the window or the
-mode: merged (the item waits for its verification), a CI failure (counted per approval across runs; at the policy's
-last one the new diagnosis returns the item to the owner and voids the approval) or failed with a new plan.
+hands out the approved code changes not locked, with their files, at most the day's merges left less the locks out,
+each locked for the policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock
+whatever the window or the mode: merged (the item waits for its verification), a CI failure (counted per approval
+across runs; at the policy's last one the new diagnosis returns the item to the owner and voids the approval) or failed
+with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt and the operation's and the rule's
@@ -487,17 +489,19 @@ none. The day is the policy's cap day, UTC or local. A cap used up refuses, open
 `ops_cap_exhausted` and lowers the switch concerned when the policy's triggers name it. Re-running an operation on an
 object the owner reversed within the policy's opposite-operation hours is `opposite_op`.
 
-**Approval.** Each option's fingerprint is the SHA-256 of its id, version, type, operation, target and parameters and
-of the item's condition signature. `/ops-owner`'s item read hands out a one-time token bound to the item's version,
-stored hashed, expiring with the policy; an approval names the option's id and fingerprint and spends the token, used
-or not. Home computes the fingerprint again, waits for the round that wrote the plan to end (`proposal_open`), checks
-the option against the rule that applies now, and records the approved operation's run. Through `/ops-owner` a
-Home-only operation, an owner's question's operation and a security item answer only Home's path (`home_only`,
+**Approval.** Each option's fingerprint is the SHA-256 of its id, version, type, operation, target, parameters and
+files (in any order) and of the item's condition signature, so other files void an approval too. `/ops-owner`'s item
+read hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval
+names the option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits
+for the round that wrote the plan to end (`proposal_open`), checks the option against the rule that applies now, and
+records the approved operation's run. Through `/ops-owner` a Home-only operation, an owner's question's operation, a
+code change one of whose files an entry of the policy's guarded paths covers (`**` any number of segments, `*` any
+characters within one, a match covering what is under it) and a security item answer only Home's path (`home_only`,
 `security_home_only`, with `/#/ops`) and lower the command switch when the policy's triggers name such a request;
 Home's own approvals take the owner's passkey of a later release (`passkey_required`). A cleanup by manifest also
 needs the latest verification of its namespace green, which nothing records yet (`verification_missing`). Closing a
-critical item through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id
-answers its first result again, another request with it is `request_conflict`.
+critical item through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same
+id answers its first result again, another request with it is `request_conflict`.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only), one of
 the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the

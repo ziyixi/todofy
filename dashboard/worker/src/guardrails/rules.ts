@@ -10,6 +10,10 @@
  *
  * An operation is offered when the policy lists it, it is not `planned`, and the registry declares it for its app
  * (app.toml `[[operations]]`); one the policy does not list at all is outside the catalog (a T3 request).
+ *
+ * A code change that touches a guarded path is approved only on Home: one of its files (its `scope`) that an entry of
+ * the policy's `guarded_paths` covers. An entry is a path pattern by segments: `**` matches any number of segments,
+ * `*` any characters within one; it covers the files it matches and everything under them.
  */
 import type { Item } from '../items/schema.ts';
 import { applicableRule, type OpsPolicy, type PolicyOp, type PolicyPlan, type PolicyRule } from '../ops-policy.ts';
@@ -42,6 +46,32 @@ export function lookupOp(policy: OpsPolicy, registry: RegistryDef, app: string, 
 /** Whether only Home, with the owner's passkey, may approve or run `app`'s `op`. */
 export function isHomeOnly(policy: OpsPolicy, app: string, op: string): boolean {
   return policy.policy.home_only.ops.some((entry) => entry.app === app && entry.op === op);
+}
+
+/** Whether one segment pattern (`*`: any characters) matches a path segment. */
+function segmentMatches(pattern: string, segment: string): boolean {
+  if (!pattern.includes('*')) return pattern === segment;
+  const parts = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'));
+  return new RegExp(`^${parts.join('.*')}$`).test(segment);
+}
+
+/** Whether the pattern's segments match the path's first segments (all of them, or a directory the rest is under). */
+function coversSegments(pattern: readonly string[], path: readonly string[]): boolean {
+  const [head, ...rest] = pattern;
+  if (head === undefined) return true;
+  if (head === '**') return coversSegments(rest, path) || (path.length > 0 && coversSegments(pattern, path.slice(1)));
+  const [first, ...after] = path;
+  return first !== undefined && segmentMatches(head, first) && coversSegments(rest, after);
+}
+
+/** Whether the guarded-path entry `pattern` covers the repository file `path`. */
+export function coversPath(pattern: string, path: string): boolean {
+  return coversSegments(pattern.split('/'), path.split('/'));
+}
+
+/** Whether a code change's `scope` touches a guarded path of the policy. */
+export function touchesGuarded(policy: OpsPolicy, scope: readonly string[]): boolean {
+  return scope.some((path) => policy.policy.home_only.guarded_paths.some((pattern) => coversPath(pattern, path)));
 }
 
 /** The app a rule's operation runs in: its `op_app`, or the rule's own app. */

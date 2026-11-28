@@ -150,10 +150,11 @@ local windows (DST-safe, single holder, server-random token stored hashed), agen
 runs' item locks and CI-failure count, the rule's T1 operation on the item's own object or its T2 proposal, runtime
 plan options only as the rule names them (Home's own operations for any app's item through the rule, so the machine's
 `target_mismatch` stays), attempts per item and rule across a close and a reopen, the agent's and the owner's caps,
-the opposite-operation block, server-made plan ids and fingerprints over the item's condition, one-time decision
-tokens from the owner's item read, approval only after the proposing round ended, Home-only requests answered with
-Home's path, request ids, tightening-only commands, switches only down through a connection (up waits for the passkey
-of a later release) and the policy's automatic read-only triggers. HomeState creates their tables (backup schema 3,
+the opposite-operation block, server-made plan ids and fingerprints over the item's condition and a code change's
+declared files (one that touches a guarded path is approved only on Home, and a fix run gets the files with its plan),
+one-time decision tokens from the owner's item read, approval only after the proposing round ended, Home-only
+requests answered with Home's path, request ids, tightening-only commands, switches only down through a connection
+(up waits for the passkey of a later release) and the policy's automatic read-only triggers. HomeState creates their tables (backup schema 3,
 the tokens left out of the backup), projects their items (`ops_out_of_window`, `ops_cap_exhausted`, `agent_missing`)
 and prunes them; nothing calls the write paths until `OpsAgentApi`, which adds most of the facade to the bundle. The
 inbox's audit now records a verification only for a taken `verified` or `verify_failed`.

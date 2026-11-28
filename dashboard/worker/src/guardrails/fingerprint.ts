@@ -1,25 +1,26 @@
 /**
  * Plan ids and fingerprints (docs/design.md §14): the agent writes a fix plan's text and options; Home gives every
  * option its id, version and fingerprint, never the caller. An option's id is server-random, its version one more
- * than the item's last plan's, and its fingerprint the SHA-256 of its id, version, type, operation, target and
- * parameters and of the item's condition signature. An approval names an id and its fingerprint, and Home computes the
- * fingerprint again from the stored option and the item's current signature: a new plan (new ids) or a changed
- * condition (another signature) voids what the owner saw.
+ * than the item's last plan's, and its fingerprint the SHA-256 of its id, version, type, operation, target,
+ * parameters and scope (a code change's files) and of the item's condition signature. An approval names an id and its
+ * fingerprint, and Home computes the fingerprint again from the stored option and the item's current signature: a new
+ * plan (new ids), another scope or a changed condition (another signature) voids what the owner saw.
  */
 import { checkPlan, type FixPlan, type Item, type PlanOption, type Scalar } from '../items/schema.ts';
 import { newId, sha256 } from './tokens.ts';
 
 /** The fingerprint's form: its first 32 hex digits (128 bits). */
 export const FINGERPRINT_DIGITS = 32;
-const FORMAT = 'ops-plan-v1';
+const FORMAT = 'ops-plan-v2';
 
 /** The option fields the fingerprint covers. */
-export type Fingerprinted = Pick<PlanOption, 'plan_id' | 'version' | 'type' | 'op' | 'target' | 'params'>;
+export type Fingerprinted = Pick<PlanOption, 'plan_id' | 'version' | 'type' | 'op' | 'target' | 'params' | 'scope'>;
 
-/** The fingerprint of `option` on an item whose condition signature is `signature`. */
+/** The fingerprint of `option` on an item whose condition signature is `signature`; the scope's order does not count. */
 export async function fingerprintOf(option: Fingerprinted, signature: string): Promise<string> {
   const params = Object.entries(option.params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  const text = JSON.stringify([FORMAT, option.plan_id, option.version, option.type, option.op, option.target, params, signature]);
+  const scope = [...option.scope].sort();
+  const text = JSON.stringify([FORMAT, option.plan_id, option.version, option.type, option.op, option.target, params, scope, signature]);
   return (await sha256(text)).slice(0, FINGERPRINT_DIGITS);
 }
 

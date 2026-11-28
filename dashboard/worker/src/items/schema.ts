@@ -33,6 +33,9 @@ export const ROOT_CAUSE_MAX = 2000;
 export const CONSEQUENCE_MAX = 500;
 export const SUMMARY_MAX = 500;
 export const ALTERNATIVES_MAX = 2;
+/** The files a code change may name, and each one's length. */
+export const SCOPE_MAX = 16;
+export const SCOPE_PATH_MAX = 160;
 /** The owner's note relayed by Duet. */
 export const NOTE_MAX = 500;
 /** As an ops-v1 report item's metrics; params, times, ids and codes have the same kind of bound. */
@@ -106,12 +109,16 @@ export interface AgentText {
 }
 /** A bounded scalar: a number, a boolean, or a code or id. */
 export type Scalar = number | boolean | string;
-/** One option of a fix plan. `op` is a catalog operation for runtime_op, '' otherwise; `target` the app it concerns. */
+/**
+ * One option of a fix plan. `op` is a catalog operation for runtime_op, '' otherwise; `target` the app it concerns;
+ * `scope` the repository files a code change may touch (at least one), none for the other kinds.
+ */
 export interface PlanOption {
   readonly type: PlanType;
   readonly op: string;
   readonly target: string;
   readonly params: Readonly<Record<string, Scalar>>;
+  readonly scope: readonly string[];
   readonly summary: AgentText;
   readonly plan_id: string;
   readonly version: number;
@@ -301,17 +308,35 @@ export function checkParams(value: unknown): Record<string, Scalar> | null {
   return codeMap(value, METRICS_MAX, isScalar);
 }
 
+/** A repository-relative file path: segments of letters, digits and `_.[]-`, none of them `.` or `..`. */
+const SCOPE_PATH = /^[A-Za-z0-9_.[\]-]+(\/[A-Za-z0-9_.[\]-]+)*$/;
+
+export function isScopePath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= SCOPE_PATH_MAX && SCOPE_PATH.test(value)
+    && value.split('/').every((segment) => segment !== '.' && segment !== '..');
+}
+
+/** An option's scope: distinct file paths, at most SCOPE_MAX; absent is none. */
+function checkScope(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > SCOPE_MAX || !value.every(isScopePath)) return null;
+  return new Set(value).size === value.length ? [...value] : null;
+}
+
 function checkOption(value: unknown): PlanOption | null {
-  const object = shaped(value, ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint']);
+  const object = shaped(value, ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint'], ['scope']);
   if (object === null) return null;
   const { type, op, target, plan_id, version, fingerprint } = object;
   const params = checkParams(object.params);
   const summary = agentText(object.summary, SUMMARY_MAX, true);
-  if (!PLAN_TYPES.includes(type as PlanType) || params === null || summary === null || !isSource(target) || !isId(plan_id)) return null;
+  const scope = checkScope(object.scope);
+  if (!PLAN_TYPES.includes(type as PlanType) || params === null || summary === null || scope === null || !isSource(target) || !isId(plan_id)) return null;
   if (typeof fingerprint !== 'string' || !FINGERPRINT.test(fingerprint) || !Number.isSafeInteger(version) || (version as number) < 1) return null;
   // A runtime operation names its catalog operation; the other kinds name none.
   if (type === 'runtime_op' ? !isCode(op) : op !== '') return null;
-  return { type: type as PlanType, op: op as string, target, params, summary, plan_id, version: version as number, fingerprint };
+  // A code change names the files it touches, and only a code change names any.
+  if ((type === 'code_change') !== (scope.length > 0)) return null;
+  return { type: type as PlanType, op: op as string, target, params, scope, summary, plan_id, version: version as number, fingerprint };
 }
 
 /** A complete fix plan, or null: every field present and in its bounds, every option's id distinct. */

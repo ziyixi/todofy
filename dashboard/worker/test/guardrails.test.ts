@@ -12,6 +12,7 @@ import { cappedUntil, parseCommand } from '../src/guardrails/command.ts';
 import { AGENT_MISSING_CODE, CAP_EXHAUSTED_CODE, guardConditions, OUT_OF_WINDOW_CODE, pruneGuardrails } from '../src/guardrails/conditions.ts';
 import { fingerprintOf, sealPlan } from '../src/guardrails/fingerprint.ts';
 import type { GuardCode, LeaseRef, Outcome } from '../src/guardrails/gate.ts';
+import { coversPath } from '../src/guardrails/rules.ts';
 import { HOME_PATH } from '../src/guardrails/schema.ts';
 import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
 import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
@@ -20,7 +21,8 @@ import type { FixPlan, Item } from '../src/items/schema.ts';
 import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import {
-  audit, checkIn, DAY, draft, FIX, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches, type Harness,
+  audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
+  type Harness,
 } from './guardrails-fixture.ts';
 import { at, type JsonObject } from './ops-policy-fixture.ts';
 
@@ -234,7 +236,7 @@ describe('the fix runs', () => {
     // One merge a day in the fixture: one plan, locked.
     expect(listed.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
     expect(listed.fixes[0]?.lock.expires_at).toBe(FIX + 95 * MINUTE);
-    expect(listed.fixes[0]?.approved.plan_id).toBe(planOf(first).recommendation.plan_id);
+    expect(listed.fixes[0]?.approved).toMatchObject({ plan_id: planOf(first).recommendation.plan_id, scope: FIX_SCOPE });
     // The lock is out: nothing more today.
     expect(await h.guard.fixList('ops', FIX + MINUTE)).toEqual({ ok: true, fixes: [] });
     const lock = listed.fixes[0]?.lock;
@@ -380,6 +382,9 @@ describe('the rule that applies to the item', () => {
     const current = fresh(h, item.number);
     expect(code(await h.guard.update('ops', { ...lease, item_id: current.id, etag: current.etag, rule_id: 'R-mail-hero-43',
       event: { kind: 'escalate', plan: own } }, ROUND + MINUTE))).toBe('plan_incomplete');
+    // A code change that names no file is not a plan either.
+    expect(code(await h.guard.update('ops', { ...lease, item_id: current.id, etag: current.etag, rule_id: 'R-mail-hero-43',
+      event: { kind: 'escalate', plan: draft({ scope: [] }) } }, ROUND + MINUTE))).toBe('plan_incomplete');
     const escalated = await escalate(h, lease, current, draft({}, [{ type: 'owner_only' }]), 'R-mail-hero-43');
     const plan = planOf(escalated);
     expect(plan.recommendation.plan_id).toMatch(/^p-[0-9a-f-]{36}$/);
@@ -627,6 +632,26 @@ describe("the owner's approval", () => {
     const home = await h.guard.decide('home', { request_id: request(2), item_id: drift.id, etag: drift.etag, decision: { kind: 'approve', plan_id, fingerprint } },
       ROUND + HOUR);
     expect(home).toEqual({ ok: false, code: 'passkey_required' });
+  });
+
+  it('keeps a code change that touches a guarded path to Home, and voids an approval whose files changed', async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } }),
+      draft({ scope: ['synthetic/app/step.ts', 'synthetic/guarded/deep/step.ts'] }, [{}]), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const touching = planOf(item).recommendation;
+    const plain = planOf(item).alternatives[0];
+    if (plain === undefined) throw new Error('no synthetic alternative');
+    expect(await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR)).toMatchObject({ ok: true, approvable: [{ home_only: true }, { home_only: false }] });
+    expect(await approve(h, item, touching.plan_id, touching.fingerprint, 1)).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
+    expect(switches(h).mcp_command).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+    expect(await h.guard.decide('home', { request_id: request(2), item_id: item.id, etag: item.etag,
+      decision: { kind: 'approve', plan_id: touching.plan_id, fingerprint: touching.fingerprint } }, ROUND + HOUR)).toEqual({ ok: false, code: 'passkey_required' });
+    // As the owner raised the switch again on Home: other files under the same id and fingerprint are not what the owner saw.
+    setSwitches(h, 'allow_t1', 'allow');
+    h.items.update(fresh(h, item.number), { plan: { ...planOf(item), alternatives: [{ ...plain, scope: ['synthetic/app/other.ts'] }] } });
+    expect(code(await approve(h, item, plain.plan_id, plain.fingerprint, 3))).toBe('plan_changed');
   });
 
   it('keeps a security item to Home', async () => {
@@ -986,14 +1011,18 @@ describe('properties', () => {
   });
 
   it('changes the fingerprint with any of its fields and with the condition', async () => {
-    const option = { plan_id: 'p-1', version: 1, type: 'runtime_op' as const, op: 'synthetic_pause', target: 'mail-hero', params: { hours: 2 } };
+    const option = { plan_id: 'p-1', version: 1, type: 'runtime_op' as const, op: 'synthetic_pause', target: 'mail-hero', params: { hours: 2 }, scope: [] };
     const base = await fingerprintOf(option, 'sig');
     expect(base).toMatch(/^[0-9a-f]{32}$/);
     expect(await fingerprintOf({ ...option, params: { hours: 2 } }, 'sig')).toBe(base);
+    const change = { ...option, type: 'code_change' as const, op: '', params: {}, scope: ['synthetic/a.ts', 'synthetic/b.ts'] };
+    // The scope's order does not count.
+    expect(await fingerprintOf({ ...change, scope: ['synthetic/b.ts', 'synthetic/a.ts'] }, 'sig')).toBe(await fingerprintOf(change, 'sig'));
     const variants = [
       fingerprintOf({ ...option, plan_id: 'p-2' }, 'sig'), fingerprintOf({ ...option, version: 2 }, 'sig'), fingerprintOf({ ...option, op: 'shed' }, 'sig'),
       fingerprintOf({ ...option, target: 'todofy' }, 'sig'), fingerprintOf({ ...option, params: { hours: 3 } }, 'sig'), fingerprintOf(option, 'sig2'),
-      fingerprintOf({ ...option, type: 'code_change' }, 'sig'),
+      fingerprintOf({ ...option, type: 'code_change' }, 'sig'), fingerprintOf(change, 'sig'), fingerprintOf({ ...change, scope: ['synthetic/a.ts'] }, 'sig'),
+      fingerprintOf({ ...change, scope: ['synthetic/a.ts', 'synthetic/c.ts'] }, 'sig'),
     ];
     const prints = await Promise.all(variants);
     expect(new Set([base, ...prints]).size).toBe(prints.length + 1);
@@ -1003,6 +1032,21 @@ describe('properties', () => {
     expect(first?.recommendation.version).toBe(1);
     expect(second?.recommendation.version).toBe(2);
     expect(second?.recommendation.plan_id).not.toBe(first?.recommendation.plan_id);
+  });
+
+  it('covers a guarded path by segments: a double star any number of them, a star within one, and everything under a match', () => {
+    const cases: [string, string, boolean][] = [
+      ['synthetic/guarded/**', 'synthetic/guarded/a.ts', true], ['synthetic/guarded/**', 'synthetic/guarded/x/y/z.ts', true],
+      ['synthetic/guarded/**', 'synthetic/guardedx/a.ts', false], ['synthetic/guarded/**', 'synthetic/a.ts', false],
+      ['**/SYNTH.md', 'SYNTH.md', true], ['**/SYNTH.md', 'a/b/SYNTH.md', true], ['**/SYNTH.md', 'a/SYNTH.mdx', false], ['**/SYNTH.md', 'a/XSYNTH.md', false],
+      ['synthetic/*.synth', 'synthetic/a.synth', true], ['synthetic/*.synth', 'synthetic/a/b.synth', false], ['synthetic/*.synth', 'synthetic/a.synthx', false],
+      ['**/synth-*.*', 'a/b/synth-1.ts', true], ['**/synth-*.*', 'a/b/synth.ts', false],
+      ['synthetic/one.ts', 'synthetic/one.ts', true], ['synthetic/one.ts', 'synthetic/one.tsx', false], ['synthetic/o.e.ts', 'synthetic/oxe.ts', false],
+      // An entry without a pattern covers a directory's files too.
+      ['synthetic/dir', 'synthetic/dir/a.ts', true], ['synthetic/dir', 'synthetic/directory/a.ts', false],
+      ['synthetic/**/deep/*', 'synthetic/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/y/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/a.ts', false],
+    ];
+    for (const [pattern, path, covered] of cases) expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
   });
 
   it('keeps every switch at or below where it was through any sequence of connection commands', async () => {
