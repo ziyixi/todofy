@@ -121,22 +121,29 @@ releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manife
 `docs/architecture.md` adds the declared operations to the catalog's inventory), needs the owner's approval.
 
 `claude/ops-06-home-guardrails` (on `claude/ops-06a-op-catalog`) builds Home's server-side guardrails for the ops agent,
-one slice after another; this paragraph grows with each. The policy: Home reads the ops agent's compiled policy as the
-optional Worker secret `OPS_POLICY` ([design §13](dashboard/docs/design.md#13-ops-policy)). `worker/src/ops-policy.ts`
+one slice after another; this paragraph grows with each. The policy: Home reads the ops agent's compiled policy
+(`OPS_POLICY`, [design §13](dashboard/docs/design.md#13-ops-policy)) as the optional Worker secrets `OPS_POLICY_00` to
+`OPS_POLICY_14`: Cloudflare caps each variable at 5 KB, so the release writes the text in parts of at most 4 KiB,
+always all fifteen (the unused ones a single space), and Home's secrets-file writers refuse any value over 5 KB before
+wrangler. `worker/src/ops-policy.ts`
 accepts only the private generator's exact serialization with a matching SHA-256, closed shapes with generic bounds,
 and a policy that agrees with the registry: a declared operation has the app's tier, undo and timed bound, `shed` is
 the guard, an undeclared one is marked `planned`. Without a valid policy the agent mode is off, the owner's command
 switch read-only, the inbox deletes, records and approves nothing, and Home keeps its own critical
 `ops_policy_invalid` item open; a draft caps the agent at read-only and decides approvals only on Home's self-test
-items (`ops_selftest`, from a later slice). The inbox's retention, attempt window, shelving bound and per-rule
-harmless validity, and the brief's thresholds, speak lists and security class (by the item's rules, the name pattern
-only where none covers it) come from the policy; the public constants are gone. The inbox also projects the strip's
+items (`dashboard`/`ops_selftest`, from a later slice). The inbox's retention, attempt window, shelving bound and
+per-rule harmless validity, and the brief's thresholds, speak lists and security class (by the item's rules, the name
+pattern only where none covers it) come from the policy; the public constants are gone. A harmless verdict must cite
+the rule Home itself finds for the item (`applicableRule`: the first whose conditions hold on its metrics and whose
+explaining codes, if any, include an open item of its source). The inbox also projects the strip's
 observed reasons; `readHome`'s golden test is unchanged. The Home release compiles the policy with the private
 catalogue action from the same checked revision and checks it with Home's bundled parser before the deploy
 (`deploy/ops-policy.mjs`), and the private check's plan job runs that check as the pull request gate. It needs the
-private commit that marks the undeclared operations `planned` and adds `ops_policy_invalid` with its rule:
-`claude/ops-06p-private-pin` moves to it before this branch's CI can pass (a policy without the marks is refused).
-Tests: `//dashboard:check` (bundle 166.5 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
+private commits on `claude/ops-p1-rules` that mark the undeclared operations `planned`, add `ops_policy_invalid` with
+its rule, describe the delivery in parts and make the policy's documents and generator inputs of the private
+release graph (so a policy change alone publishes Home): `claude/ops-06p-private-pin` moves to that branch's tip
+before this branch's CI can pass (a policy without the marks is refused).
+Tests: `//dashboard:check` (bundle 167.3 KiB gzip; the budget rises to 175 KiB, for the owner to confirm),
 `//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
 `@private//ops:check`.
 

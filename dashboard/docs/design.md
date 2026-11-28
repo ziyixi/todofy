@@ -398,7 +398,8 @@ The release compiles it on the protected runner from the selected source's exact
 catalogue action, `ops-policy-file`), and Home's own parser and registry, bundled into the checked archive
 (`deploy/ops-policy.mjs`), check it before the deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
 of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
-the release instead of reaching Home.
+the release instead of reaching Home. The private policy documents and their generator are inputs of the private
+release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
 **Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
 text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_14`, cut at code points into parts of at most
