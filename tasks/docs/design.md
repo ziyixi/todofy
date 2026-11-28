@@ -16,8 +16,9 @@ outside the approved scope.
 
 Applications do not import each other's source or databases. `packages/planning-ui` compiles into
 Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker and import tools. A `read`
-binding may only read Tasks; a `read-write` one may also write; other bindings are rejected. Home and Watch create
-their tasks through `TaskInbox`, whose binding names the source. Todofy does not bind Tasks.
+binding may only read Tasks; a `read-write` one may also write; other bindings are rejected. Watch creates its tasks
+through `TaskInbox`, whose binding names the source; the `home` source stays accepted, but Home no longer binds it.
+Todofy does not bind Tasks.
 
 Tasks is the only task source; no consumer reads or writes Todoist. Existing task IDs and planning internal
 IDs survived the cutover.

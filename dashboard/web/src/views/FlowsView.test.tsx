@@ -37,7 +37,7 @@ describe('业务流程', () => {
   it('groups the flows by business, each a chain of stages', async () => {
     await showFlows(healthy())
     const groups = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(groups).toEqual(expect.arrayContaining(['邮件与任务', '内容与发布', '平台']))
+    expect(groups).toEqual(expect.arrayContaining(['邮件与任务', '内容与发布']))
 
     // All fine: every card starts collapsed with its compact chain and freshness.
     const site = card('网站发布')
@@ -53,7 +53,9 @@ describe('业务流程', () => {
     expect(chain.map((pill) => pill.textContent)).toEqual(['Todofy 个人事项：正常', '→采编与投递：未接入'])
     expect(within(newsletter).getByText('已监测 1/2')).toBeInTheDocument()
 
-    expect(within(card('运维摘要')).getByText('上次摘要 昨天 23:00 · 已在 Tasks 创建')).toBeInTheDocument()
+    // Home creates no daily task in Tasks: there is no 运维摘要 flow and no 平台 group.
+    expect(screen.queryByText('运维摘要')).toBeNull()
+    expect(groups).not.toContain('平台')
   })
 
   it('never shows a green dot on a flow that sees fewer than half of its stages', async () => {
@@ -221,9 +223,9 @@ describe('业务流程', () => {
   })
 
   it('opens the flow named in the route and toggles a card', async () => {
-    const user = await showFlows(healthy(), '#/flows/ops-digest')
-    const digest = card('运维摘要')
-    expect(within(digest).getByRole('button', { name: '收起 运维摘要' })).toHaveAttribute('aria-expanded', 'true')
+    const user = await showFlows(healthy(), '#/flows/daily-newsletter')
+    const newsletter = card('每日 Newsletter')
+    expect(within(newsletter).getByRole('button', { name: '收起 每日 Newsletter' })).toHaveAttribute('aria-expanded', 'true')
     const site = card('网站发布')
     await user.click(within(site).getByRole('button', { name: '展开 网站发布' }))
     const serve = within(site).getByRole('button', { name: '阶段 3 网站可用：正常，HTTP 200 · 180 ms' })

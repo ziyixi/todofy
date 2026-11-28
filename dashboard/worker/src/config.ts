@@ -30,12 +30,6 @@ export function publicHost(env: Pick<Env, 'PUBLIC_HOST'>): string | null {
   return DOMAIN.test(host) ? host : null;
 }
 
-/** `https://<PUBLIC_HOST>/` for the digest's dashboard_url, or null. */
-export function dashboardUrl(env: Pick<Env, 'PUBLIC_HOST'>): string | null {
-  const host = publicHost(env);
-  return host === null ? null : `https://${host}/`;
-}
-
 export function buildSha(env: Pick<Env, 'BUILD_SHA'>): string {
   const sha = (env.BUILD_SHA ?? '').trim();
   return /^[0-9a-z]{1,40}$/.test(sha) ? sha : 'dev';

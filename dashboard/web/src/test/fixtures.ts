@@ -538,9 +538,6 @@ function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } =
     ),
     // Todofy's personal items, then the engine (unseen in these fixtures); Notion is a backup copy, not a stage.
     flowState('daily-newsletter', 1, 2, [stage('report'), stage('fetch', { level: 'unmonitored' })]),
-    flowState('ops-digest', 3, 3, [stage('collect'), stage('report'), stage('remind')], {
-      freshness: { kind: 'digest', at: '2026-09-29T15:00:03.000Z', accepted: true },
-    }),
   ]
 }
 
@@ -689,7 +686,7 @@ function scenario(
         ...(use.billing_period_start === undefined ? {} : { billing_period_start: use.billing_period_start }),
         ...(use.billing_period_end === undefined ? {} : { billing_period_end: use.billing_period_end }),
       },
-      digest: { last_sent_at: '2026-09-29T15:00:03.000Z', accepted: true },
+      digest: { last_sent_at: null, accepted: null },
     },
     flows: { name: 'flowsView', ...base, flows },
     cloudflare: {
@@ -715,15 +712,7 @@ function scenario(
       ...base,
       guard,
       canary: parts.canary ?? canaryView(),
-      digest: {
-        items: [],
-        enabled: true,
-        last_sent_at: '2026-09-29T15:00:03.000Z',
-        last_generated_at: '2026-09-29T15:00:00.000Z',
-        last_receipt: { stored: true, generated_at: '2026-09-29T15:00:00.000Z', item_count: 0 },
-        last_error: null,
-        next_due_at: '2026-09-29T21:00:03.000Z',
-      },
+      digest: { items: [], enabled: false, last_sent_at: null, last_generated_at: null, last_receipt: null, last_error: null, next_due_at: null },
       apps: parts.apps ?? [
         appSnapshot('mail-hero', status.mailHeroOk),
         appSnapshot('todofy', status.todofyOk),

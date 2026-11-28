@@ -56,12 +56,10 @@ import {
   asCanaryDelivery,
   asCanaryResult,
   asGuardState,
-  asInboxTask,
   asStartCanaryResult,
   asStatus,
   callOps,
   conform,
-  createInboxTask,
   opsCanaryDelivery,
   opsCanaryResult,
   opsSetGuard,
@@ -313,34 +311,6 @@ describe('answers are read with the contract\'s rules', () => {
   });
 });
 
-describe("the digest's daily task (Tasks' TaskInbox)", () => {
-  const REQUEST = { request_id: '00000000-0000-4000-8000-000000000001', title: '运维摘要 2026-09-29：1 项需要关注', description: '- warning · dashboard · tick_stale' };
-  const ANSWER = { task_id: 'task-1', subtask_ids: [], replayed: false };
-
-  function inbox(answer: () => unknown): { env: Pick<Env, 'TASK_INBOX'>; sent: unknown[] } {
-    const sent: unknown[] = [];
-    return { env: { TASK_INBOX: { createInboxTask: (input: unknown) => { sent.push(input); return Promise.resolve().then(answer); } } } as unknown as Pick<Env, 'TASK_INBOX'>, sent };
-  }
-
-  it('sends the request in its wire form and reads the answer', async () => {
-    const { env, sent } = inbox(() => ANSWER);
-    expect(await createInboxTask(env, REQUEST)).toEqual({ ok: true, value: ANSWER });
-    expect(sent).toEqual([REQUEST]);
-    expect(asInboxTask({ ...ANSWER, extra: 'skipped' })).toEqual(ANSWER);
-  });
-
-  it("never sends what TaskInbox refuses, and maps its codes: daily_limit reads as busy", async () => {
-    const { env, sent } = inbox(() => ANSWER);
-    expect(await createInboxTask(env, { ...REQUEST, request_id: 'not-a-uuid' })).toEqual({ ok: false, code: 'invalid_input' });
-    expect(sent).toEqual([]);
-    for (const [thrown, code] of [['invalid_input', 'invalid_input'], ['daily_limit', 'busy'], ['unavailable', 'unavailable'], ['Storage exploded', 'unavailable']] as const) {
-      expect(await createInboxTask(inbox(() => { throw new Error(thrown); }).env, REQUEST)).toEqual({ ok: false, code });
-    }
-    expect(await createInboxTask({}, REQUEST)).toEqual({ ok: false, code: 'not_configured' });
-    expect(await createInboxTask(inbox(() => ({ task_id: 1 })).env, REQUEST)).toEqual({ ok: false, code: 'invalid_output' });
-  });
-});
-
 describe('where the bindings are used', () => {
   it('only ops-client.ts touches MAIL_HERO, TODOFY and WATCH', () => {
     const sources = import.meta.glob('../src/*.ts', { query: '?raw', import: 'default', eager: true });
@@ -348,6 +318,11 @@ describe('where the bindings are used', () => {
       .filter(([, text]) => /\.(MAIL_HERO|TODOFY|WATCH)\b/.test(text))
       .map(([path]) => path.replace('../src/', ''));
     expect(users).toEqual(['ops-client.ts']);
+  });
+
+  it("creates no task in Tasks: nothing binds or calls its create-only TaskInbox", () => {
+    const sources = import.meta.glob('../src/*.ts', { query: '?raw', import: 'default', eager: true });
+    for (const text of Object.values(sources)) expect(text).not.toMatch(/TASK_INBOX|createInboxTask|tasks\/inbox\/v1/);
   });
 
   it('never imports mail-hero/, todofy/ or watch/ code', () => {

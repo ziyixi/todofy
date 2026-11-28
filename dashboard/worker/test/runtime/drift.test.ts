@@ -1,15 +1,14 @@
 /**
  * The configuration drift check in workerd (docs/design-v2.md §10): the real HomeState runs the day's check
  * across cron ticks against a fake Cloudflare API built from the bundled desired state (synthetic ids and
- * values), stores the result, shows it on GetCloudflareView and lists it in the digest's daily task that
- * the Tasks stub receives. Names only: no value, id or token reaches a view or the task.
+ * values), stores the result, shows it on GetCloudflareView and lists it as a digest item on GetOpsView.
+ * Names only: no value, id or token reaches a view or the digest.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import { DRIFT_CALLS_PER_TICK, DRIFT_UTC_HOUR, type CloudflareView, type OpsView } from '../../src/api-types.ts';
 import { DESIRED, countFindings, type DriftDoc, type DriftRunDoc } from '../../src/drift.ts';
 import type { DigestDoc } from '../../src/docs.ts';
@@ -122,23 +121,18 @@ describe('the daily drift check', () => {
     const ops = await view<OpsView>(h, 'ops');
     const item = ops.digest.items.find((i) => i.code === 'config_drift');
     expect(item).toEqual(expect.objectContaining({ source: 'dashboard', severity: 'warning', metrics: { total: 3, scripts: 1, custom_domains: 1, bindings: 1 } }));
-    // The next day's task lists it: counts only.
-    await h.tick(Math.floor(NOW / DAY_MS) * DAY_MS);
-    const tasks = (await h.callsOf('tasks', 'createInboxTask')).map((args) => args[0] as CreateInboxTaskRequest);
-    expect(tasks).toHaveLength(1);
-    const line = tasks[0]?.description?.split('\n').find((text) => text.includes(' · config_drift · ')) ?? '';
-    for (const metric of ['total=3', 'scripts=1', 'custom_domains=1', 'bindings=1']) expect(line).toContain(metric);
-    expect(line).not.toContain('account_changes');
-    const reportText = JSON.stringify(tasks);
-    expect(reportText).not.toContain('RECEIVE_ADDRESS');
-    expect(reportText).not.toContain('synthetic-orphan');
+    // The digest lists it with counts only.
+    const digestText = JSON.stringify(ops.digest);
+    expect(digestText).not.toContain('account_changes');
+    expect(digestText).not.toContain('RECEIVE_ADDRESS');
+    expect(digestText).not.toContain('synthetic-orphan');
 
-    for (const text of [JSON.stringify(cloudflare), JSON.stringify(ops), reportText]) {
+    for (const text of [JSON.stringify(cloudflare), JSON.stringify(ops)]) {
       expect(text).not.toContain(SENTINEL_VALUE);
       expect(text).not.toContain(TOKEN);
     }
-    // The audit actor's address and IP never reach a view or the task.
-    for (const text of [JSON.stringify(cloudflare), JSON.stringify(ops), reportText]) expect(text).not.toContain('192.0.2.1');
+    // The audit actor's address and IP never reach a view.
+    for (const text of [JSON.stringify(cloudflare), JSON.stringify(ops)]) expect(text).not.toContain('192.0.2.1');
     // No id of the API answers (account, zone, script tags, binding ids) reaches the drift panel.
     expect(JSON.stringify(cloudflare.drift)).not.toMatch(/[0-9a-f]{32}/);
   });
@@ -306,7 +300,6 @@ describe('the daily drift check', () => {
       }
       const result = (await view<CloudflareView>(h, 'cloudflare')).drift;
       expect(result).toMatchObject({ status: 'ok', findings: [], in_progress: false, checked_at: new Date(NOW + 5 * MIN).toISOString() });
-      expect((await h.callsOf('tasks', 'createInboxTask'))).toEqual([]);
     } finally {
       await h?.dispose();
       h = undefined;

@@ -1,17 +1,17 @@
 /**
- * Digest and app-health flows in workerd (docs/design.md §5.1, §5.5): the digest's one task a UTC day goes to Tasks'
- * TaskInbox at the first tick of the day with items (the release's first day is left to Todofy's reminder), with the
- * same frozen request on every retry, and `digest_task_failed` when the day's tries run out; an unreachable app
- * becomes an item while the other app is still handled.
+ * Digest and app-health flows in workerd (docs/design.md §5.1, §5.5): every tick builds the digest's items (the
+ * attention strip and the views read them) and sends nothing, so the ops view keeps the retired daily task's fields
+ * neutral, also over a document an older release left; an unreachable app becomes an item while the other app is
+ * still handled.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import { CreateInboxTaskRequestSchema } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
-import type { CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
-import { fromWire } from '@ziyixi/proto/wire-json';
-import { DIGEST_TASK_ATTEMPTS } from '../../src/api-types.ts';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
-import { fixture, SYNTHETIC_TASK } from './harness.ts';
+import { fixture } from './harness.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -19,11 +19,18 @@ afterEach(async () => {
   h = undefined;
 });
 
-/** The day's task requests Home sent since the last call, each checked as TaskInbox reads it (strictly). */
-async function tasks(harness: FlowHarness): Promise<CreateInboxTaskRequest[]> {
-  const list = (await harness.callsOf('tasks', 'createInboxTask')).map((args) => args[0] as CreateInboxTaskRequest);
-  for (const request of list) expect(() => fromWire(CreateInboxTaskRequestSchema, request, { strict: true })).not.toThrow();
-  return list;
+/** The ops view's digest fields of the retired daily task, as HomeState writes them now. */
+const NEUTRAL = { enabled: false, last_sent_at: null, last_generated_at: null, last_receipt: null, last_error: null, next_due_at: null } as const;
+
+/** The SQLite file of HomeState's `state` table under a persisted harness directory. */
+async function stateFile(dir: string): Promise<string> {
+  for (const file of (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.sqlite'))) {
+    const db = new DatabaseSync(join(dir, file));
+    const found = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'state'").get() !== undefined;
+    db.close();
+    if (found) return join(dir, file);
+  }
+  throw new Error('no HomeState storage');
 }
 
 /** The stored items as `source:code:severity`. */
@@ -31,38 +38,16 @@ async function items(harness: FlowHarness): Promise<string[]> {
   return (await harness.snapshot()).digest.items.map((i: OpsReportItem) => `${i.source}:${i.code}:${i.severity}`);
 }
 
-describe("the digest's daily task", () => {
-  it('creates one task a UTC day at its first tick with items, from the day after the release', async () => {
+describe("the digest's items", () => {
+  it('are built on every tick across UTC days, and nothing is sent: Tasks only answers status', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
     await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
-    // The release's day: Todofy's reminder had it.
-    await h.tick('2026-09-29T10:00:00Z');
-    await h.tick('2026-09-29T23:30:00Z');
-    expect(await tasks(h)).toEqual([]);
-
-    await h.tick('2026-09-30T00:00:00Z');
-    const [task, ...more] = await tasks(h);
-    expect(more).toEqual([]);
-    expect(task?.title).toMatch(/^运维摘要 2026-09-30：\d+ 项需要关注$/);
-    expect(task?.description).toContain('· mail-hero · ');
-    expect(task?.description).toContain('查看 Home：https://home.example.com/');
-    for (const at of ['00:30', '12:00', '23:30']) await h.tick(`2026-09-30T${at}:00Z`);
-    expect(await tasks(h)).toEqual([]);
+    for (const at of ['2026-09-29T10:00:00Z', '2026-09-29T23:30:00Z', '2026-09-30T00:00:00Z', '2026-09-30T00:30:00Z']) await h.tick(at);
+    expect((await items(h)).some((item) => item.startsWith('mail-hero:'))).toBe(true);
+    expect(new Set((await h.calls('tasks')).map((call) => call.method))).toEqual(new Set(['status']));
     const digest = (await h.snapshot()).digest;
-    expect(digest).toMatchObject({ enabled: true, last_sent_at: '2026-09-30T00:00:00.000Z', last_generated_at: '2026-09-30T00:00:00.000Z', last_error: null, next_due_at: '2026-10-01T00:00:00.000Z' });
-    expect(digest.last_receipt).toMatchObject({ stored: true, generated_at: '2026-09-30T00:00:00.000Z' });
-  });
-
-  it('waits for the first tick of a day that has items', async () => {
-    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
-    await h.tick('2026-09-29T10:00:00Z');
-    await h.tick('2026-09-30T00:00:00Z');
-    await h.tick('2026-09-30T00:30:00Z');
-    expect(await tasks(h)).toEqual([]);
-    await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-maintenance.json') });
-    await h.tick('2026-09-30T01:00:00Z');
-    const [task] = await tasks(h);
-    expect(task?.description).toContain('critical · mail-hero · maintenance_mode');
+    expect(digest).toMatchObject(NEUTRAL);
+    expect(digest.items.length).toBeGreaterThan(0);
   });
 
   it('carries quota items with numeric metrics and keeps `since` across ticks', async () => {
@@ -76,37 +61,53 @@ describe("the digest's daily task", () => {
     h.analytics.answer = d1Reads(85);
     await h.tick('2026-09-30T00:00:00Z');
     // The severity changed (critical -> warning); the episode's start did not.
-    expect((await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high')).toMatchObject({ severity: 'warning', since: '2026-09-29T10:00:00.000Z' });
-    const [task] = await tasks(h);
-    expect(task?.description).toContain('warning · cloudflare · d1_rows_read_high · 自 2026-09-29T10:00:00.000Z · percent=85');
+    expect((await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high')).toMatchObject({ severity: 'warning', since: '2026-09-29T10:00:00.000Z', metrics: { percent: 85 } });
   });
 
-  it(`retries the same request on each tick, ${String(DIGEST_TASK_ATTEMPTS)} times, then raises digest_task_failed for the day`, async () => {
-    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
-    await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
-    await h.answer('tasks', 'createInboxTask', { sequence: [{ throw: 'daily_limit' }, { throw: 'unavailable' }] });
-    await h.tick('2026-09-30T23:30:00Z');
-    const day = new Date(NOW).toISOString().slice(0, 10);
-    for (let k = 0; k < DIGEST_TASK_ATTEMPTS + 2; k++) await h.tick(Date.parse(`${day}T00:00:00Z`) + k * 30 * 60_000);
-    const sent = await tasks(h);
-    expect(sent).toHaveLength(DIGEST_TASK_ATTEMPTS);
-    expect(new Set(sent.map((request) => JSON.stringify(request))).size).toBe(1);
-    const snap = await h.snapshot();
-    expect(snap.digest).toMatchObject({ last_error: 'unavailable', last_sent_at: null });
-    expect(snap.overall.items).toContainEqual({ source: 'dashboard', code: 'digest_task_failed', severity: 'warning' });
-  });
+  it("replaces a document an older release left with the day's task fields by the items alone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'home-dashboard-legacy-digest-'));
+    try {
+      h = await startFlows({ persist: dir, bindings: { CANARY_UTC_HOUR: '23' } });
+      await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
+      await h.tick('2026-09-30T00:00:00Z');
+      await h.dispose();
+      h = undefined;
 
-  it('reads daily_limit as busy and succeeds on a later tick with the same request', async () => {
-    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
-    await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
-    await h.answer('tasks', 'createInboxTask', { sequence: [{ throw: 'daily_limit' }, { value: SYNTHETIC_TASK }] });
-    await h.tick('2026-09-29T10:00:00Z');
-    await h.tick('2026-09-30T00:00:00Z');
-    expect((await h.snapshot()).digest).toMatchObject({ last_error: 'busy', last_sent_at: null });
-    await h.tick('2026-09-30T00:30:00Z');
-    const [first, second] = await tasks(h);
-    expect(second).toEqual(first);
-    expect((await h.snapshot()).digest).toMatchObject({ last_error: null, last_sent_at: '2026-09-30T00:30:00.000Z' });
+      const file = await stateFile(dir);
+      let db = new DatabaseSync(file);
+      const stored = JSON.parse((db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as { items: OpsReportItem[] };
+      expect(Object.keys(stored)).toEqual(['items']);
+      // What the release that created the day's task left: the views' day failed after its tries, and the last receipt.
+      const day = new Date(NOW).toISOString().slice(0, 10);
+      const legacy = {
+        ...stored, day, state: 'failed', request: null, item_count: 1, claimed_at: Date.parse(`${day}T00:00:00Z`),
+        attempts: 6, task_id: null, last_sent_at: Date.parse('2026-09-29T00:00:00Z'), last_generated_at: Date.parse('2026-09-29T00:00:00Z'),
+        last_receipt: { stored: true, generated_at: '2026-09-29T00:00:00.000Z', item_count: 1 }, last_error: 'unavailable',
+        last_attempt_at: Date.parse(`${day}T00:30:00Z`),
+      };
+      db.prepare("UPDATE state SET doc = ? WHERE key = 'digest'").run(JSON.stringify(legacy));
+      db.close();
+
+      h = await startFlows({ persist: dir, bindings: { CANARY_UTC_HOUR: '23' } });
+      await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
+      // A view reads the items only: the old document raises no `digest_task_failed` and shows no task.
+      const before = await h.snapshot();
+      expect(before.digest).toMatchObject(NEUTRAL);
+      expect(before.overall.items.map((item) => item.code)).not.toContain('digest_task_failed');
+      await h.tick(`${day}T01:00:00Z`);
+      expect((await h.snapshot()).digest).toMatchObject(NEUTRAL);
+      await h.dispose();
+      h = undefined;
+
+      db = new DatabaseSync(file);
+      const rewritten = JSON.parse((db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as object;
+      db.close();
+      expect(Object.keys(rewritten)).toEqual(['items']);
+    } finally {
+      await h?.dispose();
+      h = undefined;
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

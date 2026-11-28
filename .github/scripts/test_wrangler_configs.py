@@ -421,16 +421,11 @@ class Files(unittest.TestCase):
         [binding] = gateway["durable_objects"]["bindings"]
         self.assertIn(binding["script_name"], PRODUCTION)
         self.assertEqual(binding["script_name"], "todofy-core")
-        # Home reaches every app through its Ops entrypoint, Tasks also through the create-only TaskInbox (the
-        # digest's daily task), bound to its own source, and the website relay also through its WebsiteSync.
+        # Home reaches every app through its Ops entrypoint and the website relay also through its WebsiteSync. It
+        # creates no task in Tasks, so no binding reaches Tasks' TaskInbox.
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
-                if service["binding"] == "TASK_INBOX":
-                    self.assertEqual(service, {
-                        "binding": "TASK_INBOX", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "home"},
-                    })
-                    continue
                 expected = {"NEWSLETTER": "NewsletterOps", "CODEX_GATEWAY": "CodexGatewayOps", "WEBSITE_SYNC": "WebsiteSync"}.get(service["binding"], "Ops")
                 self.assertEqual(service["entrypoint"], expected)
                 if expected in {"NewsletterOps", "CodexGatewayOps"}:

@@ -22,7 +22,7 @@ describe('workerd harness', () => {
     expect(response.status).toBeGreaterThanOrEqual(200);
     await response.arrayBuffer();
     await harness.scheduled(new Date('2026-09-29T16:00:00Z'));
-    // The tick's own calls (statuses, the day's canary start; the first day has no digest task); flows are tested elsewhere.
+    // The tick's own calls (statuses and the day's canary start); flows are tested elsewhere.
     expect((await harness.calls('mail-hero')).map((call) => call.method)).toEqual(['status', 'startCanary']);
     expect((await harness.calls('todofy')).map((call) => call.method)).toEqual(['status']);
     expect((await harness.calls('tasks')).map((call) => call.method)).toEqual(['status']);

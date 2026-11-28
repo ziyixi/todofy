@@ -195,7 +195,6 @@ const SIGNALS: Readonly<Record<string, string>> = {
   usage_not_configured: '未配置用量查询令牌',
   config_drift: '线上配置与代码不一致',
   drift_unavailable: '配置漂移检查连续失败',
-  digest_task_failed: '今日运维摘要任务创建失败',
   guard_apply_failed: '降载设置下发失败',
   canary_start_failed: '金丝雀启动失败',
   canary_not_delivered: '金丝雀未投递',

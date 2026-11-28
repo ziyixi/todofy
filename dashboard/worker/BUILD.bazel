@@ -45,7 +45,6 @@ proto_package(
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
-        "//proto/tasks/inbox/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",

@@ -209,3 +209,10 @@ it('shows the refusal of a stale confirmation in the dialog', async () => {
   await waitFor(() => expect(screen.getAllByText('服务端拒绝：RETENTION_CONFIRMATION_REQUIRED')).toHaveLength(2))
   expect(screen.getByText('确认分阶段保留策略？')).toBeTruthy()
 })
+
+it("says active alerts also appear among Home's reminders, not in a task", async () => {
+  await open()
+  const note = screen.getByText(/也会出现在 Home 的提醒中/)
+  expect(note.textContent).toContain('只收到状态和计数')
+  expect(note.textContent).not.toMatch(/Tasks|任务/)
+})

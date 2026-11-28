@@ -122,7 +122,7 @@ export function AttentionStrip({ reg, shell, now }: { reg: Reg; shell: ShellFiel
       {ticksStopped ? (
         <p className="strip-note">
           {lastTick ? `定时检查已 ${formatDuration(now.getTime() - new Date(lastTick).getTime())} 未运行` : '定时检查还没有运行过'}
-          ：自动降载、金丝雀和运维摘要都已停止，页面数据可能过时。
+          ：自动降载和金丝雀都已停止，页面数据可能过时。
         </p>
       ) : null}
       {unavailable > 0 ? <Notice tone="warn">

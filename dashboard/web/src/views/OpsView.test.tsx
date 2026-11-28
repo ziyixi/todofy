@@ -36,7 +36,7 @@ describe('操作与记录', () => {
     expect(within(mcp).getByText('当前信号')).toBeInTheDocument()
   })
 
-  it('shows every ops-v1 app in full, the digest and the registry', async () => {
+  it('shows every ops-v1 app in full and the registry', async () => {
     await showOps(healthy())
     const details = region('应用详情')
     for (const [name, host] of [
@@ -55,10 +55,6 @@ describe('操作与记录', () => {
     expect(within(counters).getByText('今日收件').nextElementSibling).toHaveTextContent('41')
     expect(within(counters).getByText('已用容量').nextElementSibling).toHaveTextContent('1.2 GiB')
     expect(counters.querySelectorAll('.counter')).toHaveLength(15)
-
-    const digest = region('运维摘要')
-    expect(within(digest).getByText('当前没有需要汇报的项目。')).toBeInTheDocument()
-    expect(within(digest).getByText('0 项')).toBeInTheDocument()
 
     const about = region('构建与注册表')
     expect(within(about).getByText('0123456789ab')).toBeInTheDocument()
@@ -156,28 +152,13 @@ describe('操作与记录', () => {
     expect(within(within(region('应用详情')).getByRole('region', { name: 'Todofy' })).getByText(/上次下发降载设置失败：超时/)).toBeInTheDocument()
   })
 
-  it('shows digest items, disabled task inbox notice, and last creation error in the digest section', async () => {
+  it('has no 运维摘要 card: Home creates no daily task, and the items stay on the attention strip', async () => {
     const scenario = oneWarning()
-    scenario.ops = {
-      ...scenario.ops,
-      digest: {
-        ...scenario.ops.digest,
-        enabled: false,
-        last_error: 'timeout',
-        last_receipt: { ...scenario.ops.digest.last_receipt!, item_count: 1 },
-        items: [{ ...GEMINI_ITEM, since: '2026-09-29T03:20:00.000Z' }],
-      },
-    }
+    scenario.ops = { ...scenario.ops, digest: { ...scenario.ops.digest, items: [{ ...GEMINI_ITEM, since: '2026-09-29T03:20:00.000Z' }] } }
     await showOps(scenario)
-    const digest = region('运维摘要')
-    expect(within(digest).getByText('1 项')).toBeInTheDocument()
-    expect(within(digest).getByText('没有绑定 Tasks 的建任务入口（TASK_INBOX），不会创建摘要任务。')).toBeInTheDocument()
-    expect(within(digest).getByText(/上次创建失败：超时。下次定时检查会用同一请求重试/)).toBeInTheDocument()
-    const items = within(digest).getByRole('list', { name: '摘要项目' })
-    expect(within(items).getByText('Todofy')).toBeInTheDocument()
-    expect(within(items).getByText('模型预算超过 80%')).toBeInTheDocument()
-    expect(within(items).getByText('gemini_budget_80')).toBeInTheDocument()
-    expect(within(items).getByText('percent')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '运维摘要' })).toBeNull()
+    expect(screen.queryByRole('list', { name: '摘要项目' })).toBeNull()
+    expect(within(screen.getByRole('list', { name: '需关注的项目' })).getAllByText(/模型预算超过 80%/).length).toBeGreaterThan(0)
   })
 })
 
