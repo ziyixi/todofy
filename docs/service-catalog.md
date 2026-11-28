@@ -181,7 +181,7 @@ that reads its `app.toml` and compares the ids, tier, undo, until, target, daily
 table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of `status()`,
 so only the application's own test can see them); the dashboard's compares its `home` operations with the table its
 operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero, Model Router,
-Storage, Tasks, Watch, the links app and the dashboard have one; Todofy declares only `shed`.
+Storage, Tasks, Watch, recall, the links app and the dashboard have one; Todofy declares only `shed`.
 
 ## Generated outputs and consumers
 

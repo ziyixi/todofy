@@ -100,7 +100,9 @@ Actions promotes the tested files. Installation is an explicit owner operation; 
 
 Machine tokens and Dropbox authorization are managed in 设置. Only token digests remain in RecallState, and the
 Dropbox refresh token never leaves it. Existing Worker-secret digests remain accepted across deployment; deploying
-code does not revoke them. Recall has no operational switch.
+code does not revoke them. Recall has no operational switch. Home can start the archive's next Dropbox pass at once
+through the `Ops` entrypoint (the operation catalog's `archive_sync_now`, at most once a UTC day, only while a change
+waits; nothing pauses), see [design §9](docs/design.md#9-operations).
 
 ### The owner's setup: clicks only
 

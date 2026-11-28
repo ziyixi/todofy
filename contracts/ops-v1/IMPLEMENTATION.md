@@ -172,7 +172,29 @@ consumers' oldest unarchived changes through indexes, a week of usage and bounde
 archive backlog. A missing alarm is re-armed; these reads count toward Recall's daily read budget.
 
 Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`. Archive signals describe Recall's
-own Dropbox writer. Capabilities are empty and guard writes are refused. No URL, host, title or text is returned.
+own Dropbox writer. Guard writes are refused. No URL, host, title or text is returned.
+
+With capability `op_catalog` (in every status, the snapshot readable or not), `ops-catalog.ts` runs
+`archive_sync_now` (no target, no until). `runOp` reads its input strictly in the Worker. RecallState records the
+run in `op_runs` (its own SQLite, schema 7, through the metered store) and answers in one transaction, without
+waiting for an alarm pass; `getOpRun` reads that ledger only. Started runs are kept 30 days after they start and
+refused runs a day, at most 100 of each: below Mail Hero's 1,000 (2.7), because every row counts toward Recall's
+daily write budget. The Dropbox archive holds only the change feed, and Recall has no object restore, so the ledger
+is in no backup. `recall/app.toml` declares the operation as `OPERATION_TABLE` holds it (T1, idempotent, once a UTC
+day, any caller); `worker/test/ops-catalog.test.ts` compares the two. An accepted run brings the alarm to now. The
+pass that begins it skips Recall's own backoff after failures (failures keep counting) but keeps a wait Dropbox asked
+for (Retry-After): the run stays `queued` until then. The passes are the archive's own: each is bounded by its
+subrequests and wall time, a minute apart while work is left. Captures, uploads, searches and owner edits go on, so
+nothing pauses; nothing at Dropbox is deleted or moved, and the daily alarm keeps its hour. A run is `running` while
+its passes leave work, `succeeded` once a pass writes every change (counter `passes`), or `failed` with the code the
+failing pass recorded: a Dropbox or R2 code, `dropbox_refused`, `archive_not_connected` if the connection went away,
+or `alarm_failed`; `archive_failed` is used for any other code. The archive then retries by itself. Refusals, in
+order, are `invalid_argument` (target or until), `archive_not_connected`, `daily_cap` (including a failed run),
+`busy` (a run is queued or running, or a non-failing pass scanned changes it has not finished writing: a pass is
+running, the last left work, or a new target is being written again), and `up_to_date` (every change and
+`state.json` is already in Dropbox). Recall has no maintenance mode, restore mode or other switch: the Dropbox
+connection is the switch of every pass. Unit tests on node:sqlite and a real-binding test through the entrypoint, the
+alarm and a fake Dropbox cover it. The CPU test measures `runOp` and `getOpRun`.
 
 ## 3g. Tasks
 
