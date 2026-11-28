@@ -34,7 +34,7 @@ import { estimateCostMicrousd } from './providers/pricing.ts';
 import { timedOut } from './providers/common.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { backupStep, newBackup, pruneManualStep, type BackupCursor } from './backup.ts';
-import { MANUAL_ATTEMPTS, MANUAL_RETRY_MS, OpRunStore, stepErrorCode } from './ops-catalog.ts';
+import { manualStep, OpRunStore, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
 
@@ -518,8 +518,14 @@ export class RouterEngine extends DurableObject<Env> {
       if (context.expireMs <= Date.now()) await this.ctx.storage.delete(name);
       else await this.wakeAt(context.expireMs);
     }
-    // A backup_now job and its cleanup come first; a daily job due meanwhile continues once they ended.
-    if (await this.manualStep()) return;
+    // A backup_now job and its cleanup come first (ops-catalog.ts); a daily job due meanwhile continues once they ended.
+    const manual: ManualStepHost = {
+      step: (cursor) => backupStep(this.env, cursor),
+      prune: (kept) => pruneManualStep(this.env.BACKUPS, kept),
+      complete: (time, counts) => this.ctx.storage.put('last-backup', { time, ...counts }),
+      wakeAt: (time) => this.wakeAt(time),
+    };
+    if (await manualStep(this.runs, manual)) return;
     const cursor = await this.ctx.storage.get<BackupCursor>('backup');
     if (!cursor) return;
     const step = await backupStep(this.env, cursor);
@@ -530,55 +536,5 @@ export class RouterEngine extends DurableObject<Env> {
       await this.ctx.storage.delete('backup');
       await this.ctx.storage.put('last-backup', { time: Date.now(), ...step.counts });
     }
-  }
-  /**
-   * One step of the open backup_now job, or of a finished one's cleanup; false when there is neither. A failed step is
-   * tried again MANUAL_RETRY_MS later, and the job or cleanup stops after MANUAL_ATTEMPTS in a row: the Alarm never
-   * throws for it, so the daily job's own retries stay as they were.
-   */
-  private async manualStep(): Promise<boolean> {
-    const job = this.runs.job();
-    if (job) {
-      let step;
-      try {
-        step = await backupStep(this.env, job.cursor);
-      } catch (error) {
-        const attempts = job.attempts + 1;
-        if (attempts < MANUAL_ATTEMPTS) {
-          this.runs.retry(job.runId, attempts);
-          await this.wakeAt(Date.now() + MANUAL_RETRY_MS);
-          return true;
-        }
-        this.runs.fail(job.runId, stepErrorCode(error), Date.now());
-        await this.wakeAt(Date.now() + 1000);
-        return true;
-      }
-      if (step.next) {
-        this.runs.advance(job.runId, step.next);
-      } else {
-        // The last complete backup first: a run read as succeeded always has it (a repeated last step writes the same).
-        const time = Date.now();
-        await this.ctx.storage.put('last-backup', { time, ...step.counts });
-        this.runs.succeed(job.runId, step.counts, time);
-      }
-      await this.wakeAt(Date.now() + 1000);
-      return true;
-    }
-    const cleanup = this.runs.cleanup();
-    if (!cleanup) return false;
-    try {
-      if (await pruneManualStep(this.env.BACKUPS, this.runs.kept())) {
-        this.runs.cleanupStepped(cleanup.runId);
-        await this.wakeAt(Date.now() + 1000);
-        return true;
-      }
-      this.runs.cleaned(cleanup.runId);
-    } catch {
-      this.runs.cleanupFailed(cleanup.runId, cleanup.attempts + 1);
-      await this.wakeAt(Date.now() + MANUAL_RETRY_MS);
-      return true;
-    }
-    await this.wakeAt(Date.now() + 1000);
-    return true;
   }
 }

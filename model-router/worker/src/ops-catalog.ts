@@ -12,8 +12,8 @@
  *
  * The one operation, `backup_now` (no target, no until), copies the request log now with the daily backup's own bounded
  * steps (backup.ts), under `manual/<start>/` instead of `daily/<date>/`. Its row holds the job's cursor while it runs, so
- * the run and its job are written together. Inference goes on meanwhile and nothing pauses; as in the daily copy, a
- * request that starts during it is left for the next copy. A manual copy is never one of the daily ones: once it ends,
+ * the run and its job are written together. Inference goes on meanwhile; as in the daily copy, a request that starts
+ * during it is left for the next copy. A manual copy is never one of the daily ones: once it ends,
  * every other manual copy is deleted (only the newest complete one is kept beside them), and the daily job keeps its
  * cron time and its cursor. While a manual job runs, a daily job that is due waits and continues once it ended. It is
  * refused (never started) with
@@ -27,14 +27,15 @@
  * There is no switch that keeps automatic backups off: the daily copy always runs. An accepted run is `queued` until the
  * Alarm takes its first step, `running` until the job ends, then `succeeded` (counters `requests`, `bodies` and
  * `body_bytes` of the copy, which is then the last complete backup Ops reports) or `failed` (a step's error code, or
- * `storage_error`, after MANUAL_ATTEMPTS failed steps in a row).
+ * `storage_error`, after MANUAL_ATTEMPTS failed steps in a row). `manualStep` takes those steps; it is here, not in the
+ * Durable Object, so Node tests run its retries and cleanup on the real ledger.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
-import { newBackup, type BackupCounts, type BackupCursor } from './backup.ts';
+import { newBackup, type BackupCounts, type BackupCursor, type BackupStep } from './backup.ts';
 
 const DAY = 86_400_000;
 
@@ -80,9 +81,14 @@ export const RECENT_BACKUP_MS = 20 * 3_600_000;
  * Alarm's own retries after a failed step end within a few minutes, so it waits for the next Alarm or the next day.
  */
 export const STALLED_MS = 15 * 60_000;
-/** A manual job fails after this many failed steps in a row, the next tried MANUAL_RETRY_MS after the last. */
+/**
+ * A manual job fails after this many failed steps in a row, the next tried MANUAL_RETRY_MS after the last: the run's row
+ * holds that time, and an Alarm that fires sooner (an open conversation's deadline, the daily cron) takes no step.
+ */
 export const MANUAL_ATTEMPTS = 5;
 export const MANUAL_RETRY_MS = 60_000;
+/** The Alarm takes the next step this long after one that succeeded (the daily job's own pace). */
+export const NEXT_STEP_MS = 1_000;
 /** backup.ts's step errors, which a failed run reports as they are; any other error is `storage_error`. */
 export const STEP_ERRORS: readonly string[] = ['backup_invalid_body_key', 'backup_metadata_page_missing', 'backup_retained_body_missing'];
 
@@ -173,11 +179,19 @@ export interface ManualJob {
   readonly cursor: BackupCursor;
   /** Failed steps in a row. */
   readonly attempts: number;
+  /** After a failed step, when the next may be tried (epoch ms); null otherwise. */
+  readonly retryAt: number | null;
 }
 /** A finished run whose cleanup (the other manual copies' deletion) is still to do. */
 export interface ManualCleanup {
   readonly runId: string;
   readonly attempts: number;
+  readonly retryAt: number | null;
+}
+
+/** When a job or cleanup that failed its last step may be tried again, if that is still ahead of `now`; else null. */
+export function retryWait(item: { readonly retryAt: number | null }, now: number): number | null {
+  return item.retryAt !== null && now < item.retryAt ? item.retryAt : null;
 }
 
 /** The Durable Object storage surface the ledger uses. */
@@ -238,7 +252,7 @@ export class OpRunStore {
     this.storage = storage;
     storage.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
       started_at INTEGER NOT NULL,job INTEGER NOT NULL DEFAULT 0,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT,
-      prefix TEXT,cursor TEXT,attempts INTEGER NOT NULL DEFAULT 0,cleanup INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
+      prefix TEXT,cursor TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER,cleanup INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs(started_at)');
   }
@@ -307,19 +321,23 @@ export class OpRunStore {
   /** The open backup_now job (at most one: a second is refused `busy`), or null. */
   job(): ManualJob | null {
     const row = this.storage.sql
-      .exec<{ run_id: string; cursor: string; attempts: number }>(
-        'SELECT run_id,cursor,attempts FROM op_runs WHERE outcome IS NULL AND cursor IS NOT NULL ORDER BY started_at LIMIT 1',
+      .exec<{ run_id: string; cursor: string; attempts: number; retry_at: number | null }>(
+        'SELECT run_id,cursor,attempts,retry_at FROM op_runs WHERE outcome IS NULL AND cursor IS NOT NULL ORDER BY started_at LIMIT 1',
       )
       .toArray()[0];
-    return row ? { runId: row.run_id, cursor: JSON.parse(row.cursor) as BackupCursor, attempts: row.attempts } : null;
+    return row ? { runId: row.run_id, cursor: JSON.parse(row.cursor) as BackupCursor, attempts: row.attempts, retryAt: row.retry_at } : null;
   }
   /** A step of the job succeeded and returned its next cursor: the run is running. */
   advance(runId: string, cursor: BackupCursor): void {
-    this.storage.sql.exec('UPDATE op_runs SET job=1,cursor=?,attempts=0 WHERE run_id=? AND outcome IS NULL', JSON.stringify(cursor), runId);
+    this.storage.sql.exec(
+      'UPDATE op_runs SET job=1,cursor=?,attempts=0,retry_at=NULL WHERE run_id=? AND outcome IS NULL',
+      JSON.stringify(cursor),
+      runId,
+    );
   }
-  /** A step of the job failed: the run is running and the same cursor is tried again. */
-  retry(runId: string, attempts: number): void {
-    this.storage.sql.exec('UPDATE op_runs SET job=1,attempts=? WHERE run_id=? AND outcome IS NULL', attempts, runId);
+  /** A step of the job failed `attempts` times in a row: the run is running and the same cursor is tried at `retryAt`. */
+  retry(runId: string, attempts: number, retryAt: number): void {
+    this.storage.sql.exec('UPDATE op_runs SET job=1,attempts=?,retry_at=? WHERE run_id=? AND outcome IS NULL', attempts, retryAt, runId);
   }
   /** The job's copy is complete: the run succeeded with its counts, and its cleanup is due. */
   succeed(runId: string, counts: BackupCounts, now: number): void {
@@ -331,7 +349,7 @@ export class OpRunStore {
   }
   private end(runId: string, outcome: string, code: string | null, now: number, counters: string | null): void {
     this.storage.sql.exec(
-      'UPDATE op_runs SET job=1,outcome=?,code=?,finished_at=?,counters=?,cursor=NULL,attempts=0,cleanup=1 WHERE run_id=? AND outcome IS NULL',
+      'UPDATE op_runs SET job=1,outcome=?,code=?,finished_at=?,counters=?,cursor=NULL,attempts=0,retry_at=NULL,cleanup=1 WHERE run_id=? AND outcome IS NULL',
       outcome,
       code,
       now,
@@ -342,22 +360,27 @@ export class OpRunStore {
   /** A finished run whose cleanup is still to do, or null. */
   cleanup(): ManualCleanup | null {
     const row = this.storage.sql
-      .exec<{ run_id: string; attempts: number }>('SELECT run_id,attempts FROM op_runs WHERE cleanup=1 ORDER BY started_at LIMIT 1')
+      .exec<{ run_id: string; attempts: number; retry_at: number | null }>(
+        'SELECT run_id,attempts,retry_at FROM op_runs WHERE cleanup=1 ORDER BY started_at LIMIT 1',
+      )
       .toArray()[0];
-    return row ? { runId: row.run_id, attempts: row.attempts } : null;
+    return row ? { runId: row.run_id, attempts: row.attempts, retryAt: row.retry_at } : null;
   }
   /** A cleanup step deleted objects; more may remain. */
   cleanupStepped(runId: string): void {
-    this.storage.sql.exec('UPDATE op_runs SET attempts=0 WHERE run_id=? AND cleanup=1', runId);
+    this.storage.sql.exec('UPDATE op_runs SET attempts=0,retry_at=NULL WHERE run_id=? AND cleanup=1', runId);
   }
-  /** The cleanup's step failed `attempts` times in a row (it stops after MANUAL_ATTEMPTS: the lifecycle expires the rest). */
-  cleanupFailed(runId: string, attempts: number): void {
+  /**
+   * The cleanup's step failed `attempts` times in a row, the next tried at `retryAt` (it stops after MANUAL_ATTEMPTS:
+   * the lifecycle expires the rest).
+   */
+  cleanupFailed(runId: string, attempts: number, retryAt: number): void {
     if (attempts >= MANUAL_ATTEMPTS) this.cleaned(runId);
-    else this.storage.sql.exec('UPDATE op_runs SET attempts=? WHERE run_id=? AND cleanup=1', attempts, runId);
+    else this.storage.sql.exec('UPDATE op_runs SET attempts=?,retry_at=? WHERE run_id=? AND cleanup=1', attempts, retryAt, runId);
   }
   /** The cleanup of this run is over. */
   cleaned(runId: string): void {
-    this.storage.sql.exec('UPDATE op_runs SET cleanup=0,attempts=0 WHERE run_id=?', runId);
+    this.storage.sql.exec('UPDATE op_runs SET cleanup=0,attempts=0,retry_at=NULL WHERE run_id=?', runId);
   }
   /** The manual copies a cleanup keeps: the newest complete one, and an open job's. */
   kept(): string[] {
@@ -378,4 +401,80 @@ export class OpRunStore {
       counters: row.counters ? (JSON.parse(row.counters) as Record<string, number>) : {},
     });
   }
+}
+
+/** What a manual step uses of the RouterEngine object (engine.ts): backup.ts's steps, its storage and its Alarm. */
+export interface ManualStepHost {
+  /** One bounded step of the job's copy (backup.ts `backupStep`); it rejects when the step failed. */
+  step(cursor: BackupCursor): Promise<BackupStep>;
+  /** One bounded step deleting the manual copies `kept` does not name; whether one may remain (`pruneManualStep`). */
+  prune(kept: readonly string[]): Promise<boolean>;
+  /** Records the finished copy as the last complete backup Ops reports. */
+  complete(time: number, counts: BackupCounts): Promise<void>;
+  /** Arms the Alarm at `time`, unless it is set sooner. */
+  wakeAt(time: number): Promise<void>;
+}
+
+/**
+ * One step of the open backup_now job, or of a finished one's cleanup; false when there is neither (the daily job's
+ * turn). A failed step is tried again MANUAL_RETRY_MS later, and an Alarm before then takes no step and counts no
+ * attempt; the job or cleanup stops after MANUAL_ATTEMPTS failed steps in a row. It never rejects for a step, so the
+ * Alarm never throws for it and the daily job's own retries stay as they were.
+ */
+export async function manualStep(runs: OpRunStore, host: ManualStepHost, now: () => number = Date.now): Promise<boolean> {
+  const job = runs.job();
+  if (job) {
+    const wait = retryWait(job, now());
+    if (wait !== null) {
+      await host.wakeAt(wait);
+      return true;
+    }
+    let step: BackupStep;
+    try {
+      step = await host.step(job.cursor);
+    } catch (error) {
+      const attempts = job.attempts + 1;
+      if (attempts < MANUAL_ATTEMPTS) {
+        const retryAt = now() + MANUAL_RETRY_MS;
+        runs.retry(job.runId, attempts, retryAt);
+        await host.wakeAt(retryAt);
+        return true;
+      }
+      runs.fail(job.runId, stepErrorCode(error), now());
+      await host.wakeAt(now() + NEXT_STEP_MS);
+      return true;
+    }
+    if (step.next) {
+      runs.advance(job.runId, step.next);
+    } else {
+      // The last complete backup first: a run read as succeeded always has it (a repeated last step writes the same).
+      const time = now();
+      await host.complete(time, step.counts);
+      runs.succeed(job.runId, step.counts, time);
+    }
+    await host.wakeAt(now() + NEXT_STEP_MS);
+    return true;
+  }
+  const cleanup = runs.cleanup();
+  if (!cleanup) return false;
+  const wait = retryWait(cleanup, now());
+  if (wait !== null) {
+    await host.wakeAt(wait);
+    return true;
+  }
+  try {
+    if (await host.prune(runs.kept())) {
+      runs.cleanupStepped(cleanup.runId);
+      await host.wakeAt(now() + NEXT_STEP_MS);
+      return true;
+    }
+    runs.cleaned(cleanup.runId);
+  } catch {
+    const retryAt = now() + MANUAL_RETRY_MS;
+    runs.cleanupFailed(cleanup.runId, cleanup.attempts + 1, retryAt);
+    await host.wakeAt(retryAt);
+    return true;
+  }
+  await host.wakeAt(now() + NEXT_STEP_MS);
+  return true;
 }

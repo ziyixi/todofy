@@ -2,8 +2,9 @@
  * ops.catalog.v1, Model Router's side, in Node: model-router/app.toml's `[[operations]]` (tools/service-catalog) against
  * the operation table the code runs and the capability its status reports; backup_now's refusals and their order; the
  * run ledger (src/ops-catalog.ts) on node:sqlite: idempotency, the job each run holds and the states it goes through as
- * the Alarm steps it, the daily limit, the cleanup's kept copies, pruning and its bounds; and the error mapping of the
- * Ops entrypoint. Every run it answers is read back strictly with the contract's rules
+ * the Alarm steps it, the daily limit, the cleanup's kept copies, pruning and its bounds; the Alarm's manual step
+ * (`manualStep`) with a scripted RouterEngine: failed steps and prunes, their spacing and limits, and the hand-off to the
+ * daily job; and the error mapping of the Ops entrypoint. Every run it answers is read back strictly with the contract's rules
  * (proto/ops/catalog/v1/op_catalog.proto). test/runtime-ops-catalog.test.ts runs backup_now through the real entrypoint
  * and RouterEngine's Alarm in workerd; test/backup.test.ts the manual copy and its cleanup.
  */
@@ -15,14 +16,17 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
-import { MANUAL_PREFIX, newBackup } from '../src/backup.ts';
+import { MANUAL_PREFIX, newBackup, type BackupCounts, type BackupCursor, type BackupStep } from '../src/backup.ts';
 import {
   backupNowRefusal,
   dailyRunning,
   MANUAL_ATTEMPTS,
+  MANUAL_RETRY_MS,
+  manualStep,
   MAX_REFUSED,
   MAX_RUNS,
   MODEL_ROUTER_CAPABILITIES,
+  NEXT_STEP_MS,
   OP_CATALOG_ERROR_CODES,
   OPERATION_TABLE,
   OPERATIONS,
@@ -32,11 +36,13 @@ import {
   parseRunOpInput,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
+  retryWait,
   RUN_RETENTION_MS,
   STALLED_MS,
   stepErrorCode,
   type BackupNowFacts,
   type BackupNowHost,
+  type ManualStepHost,
 } from '../src/ops-catalog.ts';
 
 const NOW = Date.parse('2026-10-14T09:30:00.000Z');
@@ -217,7 +223,7 @@ describe('backup_now', () => {
     expect(queued).toEqual({ run_id: RUN_ID, op: 'backup_now', state: 'queued', code: null, started_at: iso(0), finished_at: null, effect_until: null, counters: {} });
     expect(l.calls).toEqual({ facts: 1, start: 1 });
     const job = l.store.job();
-    expect(job).toEqual({ runId: RUN_ID, cursor: newBackup(NOW, 'manual'), attempts: 0 });
+    expect(job).toEqual({ runId: RUN_ID, cursor: newBackup(NOW, 'manual'), attempts: 0, retryAt: null });
     expect(job?.cursor.prefix).toBe('manual/2026-10-14T093000Z/');
     expect(job?.cursor.prefix).toMatch(MANUAL_PREFIX);
     expect(await run(l, {}, NOW + MINUTE), 'idempotent: no second read, no second start').toEqual(queued);
@@ -275,19 +281,20 @@ describe('backup_now', () => {
     const l = ledger();
     const queued = await run(l);
     const job = l.store.job()!;
-    // The first step failed: running, the same cursor tried again.
-    l.store.retry(RUN_ID, 1);
+    // The first step failed: running, the same cursor tried again a minute later.
+    l.store.retry(RUN_ID, 1, NOW + MINUTE);
     expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'running' });
-    expect(l.store.job()).toEqual({ ...job, attempts: 1 });
+    expect(l.store.job()).toEqual({ ...job, attempts: 1, retryAt: NOW + MINUTE });
     const next = { ...job.cursor, phase: 'metadata' as const, max_rowid: 42 };
     l.store.advance(RUN_ID, next);
-    expect(l.store.job(), 'a step that succeeds resets the attempts').toEqual({ runId: RUN_ID, cursor: next, attempts: 0 });
+    expect(l.store.job(), 'a step that succeeds resets the attempts and the wait').toEqual({ runId: RUN_ID, cursor: next, attempts: 0, retryAt: null });
+    l.store.retry(RUN_ID, 1, NOW + 2 * MINUTE);
     expect(l.store.cleanup(), 'no cleanup while it runs').toBeNull();
     l.store.succeed(RUN_ID, counts, NOW + HOUR);
     const done = valid(l.store.read(RUN_ID));
     expect(done).toEqual({ ...queued, state: 'succeeded', finished_at: iso(HOUR), counters: { requests: 42, bodies: 17, body_bytes: 123_456 } });
     expect(l.store.job()).toBeNull();
-    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: 0 });
+    expect(l.store.cleanup(), "the cleanup never inherits the job's wait").toEqual({ runId: RUN_ID, attempts: 0, retryAt: null });
     // Only the first end is recorded; a finished run answers as recorded, also another day.
     l.store.fail(RUN_ID, 'storage_error', NOW + 2 * HOUR);
     l.store.advance(RUN_ID, job.cursor);
@@ -303,7 +310,7 @@ describe('backup_now', () => {
     const queued = await run(l);
     l.store.fail(RUN_ID, 'backup_retained_body_missing', NOW + 5 * MINUTE);
     expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'failed', code: 'backup_retained_body_missing', finished_at: iso(5 * MINUTE) });
-    expect(l.store.cleanup(), "a failed job's parts are cleaned up too").toEqual({ runId: RUN_ID, attempts: 0 });
+    expect(l.store.cleanup(), "a failed job's parts are cleaned up too").toEqual({ runId: RUN_ID, attempts: 0, retryAt: null });
   });
 
   it('starts at most once a UTC day, a failed run included', async () => {
@@ -357,22 +364,170 @@ describe('the cleanup after a manual copy', () => {
     await run(l, { run_id: newest }, NOW + 2 * DAY);
     l.store.succeed(newest, counts, NOW + 2 * DAY + HOUR);
     expect(l.store.kept()).toEqual(['manual/2026-10-16T093000Z/']);
-    expect(l.store.cleanup()).toEqual({ runId: newest, attempts: 0 });
+    expect(l.store.cleanup()).toEqual({ runId: newest, attempts: 0, retryAt: null });
   });
 
   it('stops after MANUAL_ATTEMPTS failed steps in a row, a step that deleted something resetting them', async () => {
     const l = ledger();
     await run(l);
     l.store.succeed(RUN_ID, counts, NOW + HOUR);
-    l.store.cleanupFailed(RUN_ID, MANUAL_ATTEMPTS - 1);
-    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: MANUAL_ATTEMPTS - 1 });
+    l.store.cleanupFailed(RUN_ID, MANUAL_ATTEMPTS - 1, NOW + 2 * HOUR);
+    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: MANUAL_ATTEMPTS - 1, retryAt: NOW + 2 * HOUR });
     l.store.cleanupStepped(RUN_ID);
-    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: 0 });
-    for (let attempt = 1; attempt < MANUAL_ATTEMPTS; attempt++) l.store.cleanupFailed(RUN_ID, attempt);
-    expect(l.store.cleanup()?.attempts).toBe(MANUAL_ATTEMPTS - 1);
-    l.store.cleanupFailed(RUN_ID, MANUAL_ATTEMPTS);
+    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: 0, retryAt: null });
+    for (let attempt = 1; attempt < MANUAL_ATTEMPTS; attempt++) l.store.cleanupFailed(RUN_ID, attempt, NOW + 2 * HOUR + attempt * MINUTE);
+    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: MANUAL_ATTEMPTS - 1, retryAt: NOW + 2 * HOUR + (MANUAL_ATTEMPTS - 1) * MINUTE });
+    l.store.cleanupFailed(RUN_ID, MANUAL_ATTEMPTS, NOW + 3 * HOUR);
     expect(l.store.cleanup(), 'the bucket lifecycle expires what is left').toBeNull();
     expect(valid(l.store.read(RUN_ID)).state, 'the run is unchanged').toBe('succeeded');
+  });
+});
+
+/** A RouterEngine as manualStep sees it: the test scripts its steps and prunes, and reads what it was asked. */
+function manualHost() {
+  const calls = { steps: [] as BackupCursor[], prunes: [] as string[][], completes: [] as [number, BackupCounts][], wakes: [] as number[] };
+  const script: Pick<ManualStepHost, 'step' | 'prune' | 'complete'> = {
+    step: () => Promise.reject(new Error('network')),
+    prune: () => Promise.resolve(false),
+    complete: () => Promise.resolve(),
+  };
+  const host: ManualStepHost = {
+    step: (cursor) => {
+      calls.steps.push(cursor);
+      return script.step(cursor);
+    },
+    prune: (kept) => {
+      calls.prunes.push([...kept]);
+      return script.prune(kept);
+    },
+    complete: (time, copied) =>
+      script.complete(time, copied).then(() => {
+        calls.completes.push([time, copied]);
+      }),
+    wakeAt: (time) => {
+      calls.wakes.push(time);
+      return Promise.resolve();
+    },
+  };
+  return { calls, script, host };
+}
+/** A clock that reads `time`. */
+const clock = (time: number) => () => time;
+const failWith = (message: string) => () => Promise.reject(new Error(message));
+/** A step that moved the copy on (the cursor's next phase). */
+const stepped = (cursor: BackupCursor): Promise<BackupStep> =>
+  Promise.resolve({ next: { ...cursor, phase: 'metadata', max_rowid: 42 }, finished: false, counts: cursor.counts });
+
+describe("the Alarm's manual step", () => {
+  it("tries a failed step again a minute later and fails the run with the step's code after MANUAL_ATTEMPTS", async () => {
+    const l = ledger();
+    const queued = await run(l);
+    const m = manualHost();
+    m.script.step = failWith('backup_retained_body_missing');
+    let now = NOW;
+    for (let attempt = 1; attempt < MANUAL_ATTEMPTS; attempt++) {
+      expect(await manualStep(l.store, m.host, clock(now)), `attempt ${attempt}`).toBe(true);
+      expect(valid(l.store.read(RUN_ID)).state, `attempt ${attempt}`).toBe('running');
+      expect(l.store.job(), `attempt ${attempt}`).toMatchObject({ attempts: attempt, retryAt: now + MANUAL_RETRY_MS });
+      expect(m.calls.wakes.at(-1), `attempt ${attempt}`).toBe(now + MANUAL_RETRY_MS);
+      now += MANUAL_RETRY_MS;
+    }
+    expect(await manualStep(l.store, m.host, clock(now))).toBe(true);
+    expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'failed', code: 'backup_retained_body_missing', finished_at: iso(now - NOW) });
+    expect(m.calls.wakes.at(-1), 'its cleanup a second later').toBe(now + NEXT_STEP_MS);
+    expect(m.calls.steps, 'every attempt tried the same cursor').toEqual(Array.from({ length: MANUAL_ATTEMPTS }, () => newBackup(NOW, 'manual')));
+    expect(m.calls.completes, 'no complete backup').toEqual([]);
+    expect(l.store.job()).toBeNull();
+    expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: 0, retryAt: null });
+
+    // Any other error is storage_error.
+    const other = ledger();
+    await run(other);
+    const n = manualHost();
+    for (let attempt = 0; attempt < MANUAL_ATTEMPTS; attempt++) await manualStep(other.store, n.host, clock(NOW + attempt * MANUAL_RETRY_MS));
+    expect(valid(other.store.read(RUN_ID))).toMatchObject({ state: 'failed', code: 'storage_error' });
+  });
+
+  it('takes no step and counts no attempt on an Alarm before the retry time (a conversation deadline, the daily cron)', async () => {
+    const l = ledger();
+    await run(l);
+    const m = manualHost();
+    expect(await manualStep(l.store, m.host, clock(NOW))).toBe(true);
+    const retryAt = NOW + MANUAL_RETRY_MS;
+    for (const early of [NOW + 1, NOW + NEXT_STEP_MS, retryAt - 1]) {
+      expect(await manualStep(l.store, m.host, clock(early)), String(early - NOW)).toBe(true);
+      expect(m.calls.wakes.at(-1), 'the Alarm is armed for the retry again').toBe(retryAt);
+    }
+    expect(m.calls.steps).toHaveLength(1);
+    expect(l.store.job()).toMatchObject({ attempts: 1, retryAt });
+    expect(retryWait({ retryAt }, retryAt - 1)).toBe(retryAt);
+    expect(retryWait({ retryAt }, retryAt)).toBeNull();
+    expect(retryWait({ retryAt: null }, NOW)).toBeNull();
+    // At the retry time the step is tried; it succeeds, which clears the attempts and the wait.
+    m.script.step = stepped;
+    expect(await manualStep(l.store, m.host, clock(retryAt))).toBe(true);
+    expect(m.calls.steps).toHaveLength(2);
+    expect(l.store.job()).toMatchObject({ attempts: 0, retryAt: null, cursor: { phase: 'metadata', max_rowid: 42 } });
+    expect(m.calls.wakes.at(-1)).toBe(retryAt + NEXT_STEP_MS);
+  });
+
+  it('records the complete backup before the run succeeds, then cleans up and hands the Alarm to the daily job', async () => {
+    const l = ledger();
+    const queued = await run(l);
+    const m = manualHost();
+    const last = (cursor: BackupCursor): Promise<BackupStep> => Promise.resolve({ next: null, finished: true, counts: { ...cursor.counts, ...counts } });
+    m.script.step = last;
+    // The record fails: the Alarm throws (the platform retries it), the run has not succeeded and the same last step is
+    // taken again.
+    m.script.complete = () => Promise.reject(new Error('storage failure'));
+    await expect(manualStep(l.store, m.host, clock(NOW))).rejects.toThrow('storage failure');
+    expect(valid(l.store.read(RUN_ID)).state).toBe('queued');
+    m.script.complete = () => Promise.resolve();
+    expect(await manualStep(l.store, m.host, clock(NOW + MINUTE))).toBe(true);
+    expect(m.calls.completes).toEqual([[NOW + MINUTE, counts]]);
+    expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'succeeded', finished_at: iso(MINUTE), counters: counts });
+    // The cleanup: two prunes that deleted something, then one that found nothing left.
+    let left = 2;
+    m.script.prune = () => Promise.resolve(left-- > 0);
+    for (let index = 0; index < 3; index++) expect(await manualStep(l.store, m.host, clock(NOW + 2 * MINUTE))).toBe(true);
+    expect(m.calls.prunes).toEqual(Array.from({ length: 3 }, () => ['manual/2026-10-14T093000Z/']));
+    expect(l.store.cleanup()).toBeNull();
+    const wakes = m.calls.wakes.length;
+    expect(await manualStep(l.store, m.host, clock(NOW + 3 * MINUTE)), "the daily job's turn").toBe(false);
+    expect(m.calls.wakes, 'it arms nothing').toHaveLength(wakes);
+  });
+
+  it("cleans up a failed run's parts keeping the older complete copy, and stops after MANUAL_ATTEMPTS failed prunes", async () => {
+    const l = ledger();
+    await run(l);
+    l.store.succeed(RUN_ID, counts, NOW + HOUR);
+    l.store.cleaned(RUN_ID);
+    const failed = 'op-2026-10-15-00000013';
+    await run(l, { run_id: failed }, NOW + DAY);
+    l.store.fail(failed, 'backup_metadata_page_missing', NOW + DAY + MINUTE);
+    const m = manualHost();
+    m.script.prune = failWith('synthetic_list_failure');
+    let now = NOW + DAY + 2 * MINUTE;
+    // Failed prunes are a minute apart; an early Alarm tries none. One that deleted something resets the count.
+    for (let attempt = 1; attempt < MANUAL_ATTEMPTS; attempt++) {
+      expect(await manualStep(l.store, m.host, clock(now))).toBe(true);
+      expect(l.store.cleanup(), `attempt ${attempt}`).toEqual({ runId: failed, attempts: attempt, retryAt: now + MANUAL_RETRY_MS });
+      expect(await manualStep(l.store, m.host, clock(now + 1))).toBe(true);
+      expect(m.calls.prunes, `attempt ${attempt}: none early`).toHaveLength(attempt);
+      now += MANUAL_RETRY_MS;
+    }
+    m.script.prune = () => Promise.resolve(true);
+    await manualStep(l.store, m.host, clock(now));
+    expect(l.store.cleanup()).toEqual({ runId: failed, attempts: 0, retryAt: null });
+    m.script.prune = failWith('synthetic_list_failure');
+    for (let attempt = 1; attempt <= MANUAL_ATTEMPTS; attempt++) {
+      now += MANUAL_RETRY_MS;
+      expect(await manualStep(l.store, m.host, clock(now))).toBe(true);
+    }
+    expect(l.store.cleanup(), 'the bucket lifecycle expires what is left').toBeNull();
+    expect(m.calls.prunes.every((kept) => kept.length === 1 && kept[0] === 'manual/2026-10-14T093000Z/'), 'only the older complete copy is kept').toBe(true);
+    expect(valid(l.store.read(failed))).toMatchObject({ state: 'failed', code: 'backup_metadata_page_missing' });
+    expect(await manualStep(l.store, m.host, clock(now + MANUAL_RETRY_MS)), "then it is the daily job's turn").toBe(false);
   });
 });
 
