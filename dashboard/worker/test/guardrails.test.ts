@@ -743,14 +743,14 @@ describe("the owner's commands", () => {
 
   it("runs a whitelisted pause until an absolute time, capped by the lower of the operation's bound and the pause cap", async () => {
     const h = await ready((value) => { at(policyOf(value), 'ops_command').pause_max_hours = 9; });
-    expect(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 48 })).toMatchObject({ ok: true, until: ROUND + 9 * HOUR });
+    expect(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 40 })).toMatchObject({ ok: true, until: ROUND + 9 * HOUR });
     const wide = await ready((value) => { at(policyOf(value), 'ops_command').pause_max_hours = 30; });
     expect(await command(wide, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_pause', until: '2026-12-30T00:00:00Z' }))
       .toMatchObject({ ok: true, until: ROUND + 20 * HOUR });
-    expect(await command(wide, 2, { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 2 }, ROUND + MINUTE)).toMatchObject({ ok: true, until: ROUND + MINUTE + 2 * HOUR });
-    expect(code(await command(wide, 3, { kind: 'tighten', app: 'mail-hero', op: 'shed', until: '2026-11-28T09:00:00Z' }, ROUND + MINUTE))).toBe('invalid_input');
+    expect(await command(wide, 2, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 }, ROUND + MINUTE)).toMatchObject({ ok: true, until: ROUND + MINUTE + 2 * HOUR });
+    expect(code(await command(wide, 3, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', until: '2026-11-28T09:00:00Z' }, ROUND + MINUTE))).toBe('invalid_input');
     expect(wide.guard.briefFacts(ROUND + MINUTE).changes.map((change) => [change.op, change.until, change.undo])).toEqual([
-      ['synthetic_pause', ROUND + 20 * HOUR, 'expires'], ['shed', ROUND + MINUTE + 2 * HOUR, 'expires'],
+      ['synthetic_pause', ROUND + 20 * HOUR, 'expires'], ['synthetic_hold', ROUND + MINUTE + 2 * HOUR, 'expires'],
     ]);
   });
 
@@ -768,7 +768,7 @@ describe("the owner's commands", () => {
 
   it('undoes a change made through a connection, never one made on Home', async () => {
     const h = await ready();
-    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 2 }))).toBe('ok');
+    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 }))).toBe('ok');
     const [change] = h.guard.briefFacts(ROUND).changes;
     const undone = await command(h, 2, { kind: 'undo', change_id: change?.id ?? '' }, ROUND + MINUTE);
     expect(undone).toMatchObject({ ok: true, applied: 'undo' });
@@ -783,7 +783,7 @@ describe("the owner's commands", () => {
   it('takes only lowering a switch while the command switch is read-only, and nothing while it is off', async () => {
     const h = await ready();
     setSwitches(h, 'allow_t1', 'read_only');
-    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 2 }))).toBe('switch_read_only');
+    expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 }))).toBe('switch_read_only');
     expect(code(await command(h, 2, { kind: 'switch', switch: 'agent_mode', to: 'off' }))).toBe('ok');
     expect(switches(h).agent_mode).toMatchObject({ value: 'off', via: 'ops_owner' });
     expect(code(await command(h, 3, { kind: 'switch', switch: 'mcp_command', to: 'off' }))).toBe('ok');
@@ -797,6 +797,13 @@ describe("the owner's commands", () => {
     expect(await command(h, 1, { kind: 'switch', switch: 'agent_mode', to: 'allow_t1' })).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
     expect(switches(h).agent_mode?.value).toBe('read_only');
     expect(switches(h).mcp_command).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+  });
+
+  it("names only synthetic operations in the harness's whitelist and Home-only list", async () => {
+    const section = (await harness()).state.policy?.policy;
+    const named = [...(section?.ops_command.ops ?? []), ...(section?.home_only.ops ?? [])];
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((entry) => !entry.op.startsWith('synthetic_'))).toEqual([]);
   });
 
   it("parses only the closed commands and caps an end", () => {
@@ -877,12 +884,12 @@ describe('the audit and the brief', () => {
     const item = newItem(h, 'synthetic_load');
     await run(h, lease, item, 'R-mail-hero-41', 'backup_now');
     await run(h, lease, item, 'R-mail-hero-44', 'shed');
-    await h.guard.command('ops_owner', { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 1 } }, ROUND + 2 * MINUTE);
+    await h.guard.command('ops_owner', { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 1 } }, ROUND + 2 * MINUTE);
     const rows = audit(h);
     expect(rows[0]).toMatchObject({ via: 'ops', lease_id: lease.lease_id, request_id: null, item: null, op: 'checkin_start', result: 'ok' });
     expect(rows[1]).toMatchObject({ via: 'ops', lease_id: lease.lease_id, item: item.number, rule_id: 'R-mail-hero-41', op: 'backup_now', result: 'rule_mismatch' });
     expect(rows.find((row) => row.op === 'shed' && row.via === 'ops')).toMatchObject({ result: 'ok', params: expect.stringContaining('"until"') as string });
-    expect(rows.at(-1)).toMatchObject({ via: 'ops_owner', request_id: request(1), op: 'shed', result: 'ok' });
+    expect(rows.at(-1)).toMatchObject({ via: 'ops_owner', request_id: request(1), op: 'synthetic_hold', result: 'ok' });
     expect(rows.every((row) => row.verify === null)).toBe(true);
     // A write with malformed ids writes nothing at all.
     const count = rows.length;
@@ -905,7 +912,7 @@ describe('the audit and the brief', () => {
   it('prunes spent tokens, old request ids and, with a policy, rounds and the ledger past the audit retention', async () => {
     const h = await ready();
     await end(h, await checkIn(h), ROUND + MINUTE);
-    await h.guard.command('ops_owner', { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 1 } }, ROUND);
+    await h.guard.command('ops_owner', { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 1 } }, ROUND);
     pruneGuardrails(h.store.storage.sql, POLICY_MISSING, ROUND + 3 * DAY);
     expect(h.readRows('SELECT count(*) AS n FROM ops_requests')).toEqual([{ n: 0 }]);
     expect(h.readRows('SELECT count(*) AS n FROM ops_rounds')).toEqual([{ n: 1 }]);

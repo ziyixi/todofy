@@ -41,6 +41,7 @@ export const TEST_REGISTRY: RegistryDef = {
       expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }] }),
     declared({ entry: 'mail-hero', id: 'synthetic_retry', tier: 'T1', undo: 'idempotent', until_max_hours: null, target: 'plan', expected_signals: [] }),
     declared({ entry: 'home', id: 'synthetic_switch', tier: 'T2', undo: 'manual', until_max_hours: null, target: null, expected_signals: [] }),
+    declared({ entry: 'mail-hero', id: 'synthetic_hold', tier: 'T1', undo: 'expires', until_max_hours: 16, target: null, expected_signals: [] }),
   ],
 };
 
@@ -54,12 +55,13 @@ export function basePolicy(value: JsonObject): void {
   const policy = at(value, 'policy');
   policy.auto_read_only = { agent_mode: ['out_of_window', 'cap_exhausted'], mcp_command: ['forbidden_request'] };
   at(policy, 'home_only').ops = [{ app: 'synthetic-infra', op: 'synthetic_repair' }, { app: 'home', op: 'synthetic_switch' }];
-  at(policy, 'ops_command').ops = [{ app: 'home', op: 'synthetic_refresh' }, { app: 'mail-hero', op: 'shed' }, { app: 'mail-hero', op: 'synthetic_pause' }];
+  at(policy, 'ops_command').ops = [{ app: 'home', op: 'synthetic_refresh' }, { app: 'mail-hero', op: 'synthetic_hold' }, { app: 'mail-hero', op: 'synthetic_pause' }];
   listAt(value, 'ops').push(
     { agent_per_day: 2, app: 'mail-hero', effects: [], expected_signals: [{ code: 'synthetic_paused', source: 'mail-hero' }], op: 'synthetic_pause', tier: 'T2',
       undo: 'expires', until_max_hours: 20 },
     { agent_per_day: 3, app: 'mail-hero', effects: [], op: 'synthetic_retry', tier: 'T1', undo: 'idempotent' },
     { agent_per_day: 1, app: 'home', effects: ['synthetic_effect_a'], op: 'synthetic_switch', tier: 'T2', undo: 'manual' },
+    { agent_per_day: 2, app: 'mail-hero', effects: [], op: 'synthetic_hold', tier: 'T1', undo: 'expires', until_max_hours: 16 },
   );
   const then = { hint: 'Synthetic: read the step that failed.', plan: 'code_change' };
   listAt(value, 'rules').push(
