@@ -7,12 +7,16 @@
  * Every write that changes what an item says (its state, plan, approval, note or condition signature) takes a new etag,
  * and the transitions compare the caller's first: a decision of the owner makes the agent's older write
  * fail. Refreshed evidence, last_seen, the attempts and the expectations keep the etag.
+ *
+ * The time bounds are the ops policy's (schema.ts InboxPolicy, read through `policy` at each use). Without a valid
+ * policy nothing is deleted (no retention, no eviction), no attempt or expectation is recorded, and the machine refuses
+ * what needs a bound.
  */
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
 import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
 import {
-  ATTEMPT_WINDOW_MS, ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, RETENTION_MS,
-  type Evidence, type Expectation, type Item, type Scalar,
+  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE,
+  type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
 } from './schema.ts';
 import type { OpsSeverity } from '../api-types.ts';
 
@@ -61,9 +65,9 @@ export function newEtag(): string {
   return `i1-${crypto.randomUUID()}`;
 }
 
-/** The item's automatic attempts within ATTEMPT_WINDOW_MS of `now`. */
-export function attemptsWithin(item: Item, now: number): number {
-  return item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS && at <= now).length;
+/** The item's automatic attempts within `windowMs` (the policy's attempt window) of `now`. */
+export function attemptsWithin(item: Item, now: number, windowMs: number): number {
+  return item.attempts.filter((at) => at > now - windowMs && at <= now).length;
 }
 
 /** What an audit row keeps of an event: codes, numbers and ids, never text. */
@@ -91,10 +95,13 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
 export class ItemStore {
   private readonly storage: ItemStorage;
   private readonly readRows: ReadRows;
+  /** The ops policy's bounds as they are now (HomeState's loaded OPS_POLICY), null without a valid one. */
+  readonly policy: () => InboxPolicy | null;
 
-  constructor(storage: ItemStorage, readRows: ReadRows) {
+  constructor(storage: ItemStorage, readRows: ReadRows, policy: () => InboxPolicy | null) {
     this.storage = storage;
     this.readRows = readRows;
+    this.policy = policy;
   }
 
   /** Runs `fn` in one SQLite transaction: a throw writes nothing. */
@@ -169,7 +176,7 @@ export class ItemStore {
       if (item === null) outcome = { ok: false, code: 'item_not_found' };
       else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
       else {
-        const decision = decide(item, event, actorOf(ref.via), now);
+        const decision = decide(item, event, actorOf(ref.via), now, { policy: this.policy(), ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }) });
         outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
       }
       recordAudit(this.storage.sql, {
@@ -180,35 +187,39 @@ export class ItemStore {
     });
   }
 
-  /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. */
+  /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. Null, writing nothing, without a policy. */
   recordAttempt(number: number, now: number): Item | null {
-    const item = this.get(number);
-    if (item === null) return null;
-    const attempts = [...item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS), now].slice(-ATTEMPTS_KEPT);
+    const policy = this.policy();
+    const item = policy === null ? null : this.get(number);
+    if (item === null || policy === null) return null;
+    const attempts = [...item.attempts.filter((at) => at > now - policy.attempt_window_ms), now].slice(-ATTEMPTS_KEPT);
     return this.update(item, { attempts });
   }
 
   /**
    * Records the signals an operation on open item `number` is expected to cause until `until` (the operation catalog
    * declares them): while they hold, the items those signals open are linked to this one (project.ts). False, writing
-   * nothing, for a closed or missing item or a value outside its bounds.
+   * nothing, for a closed or missing item, a value outside its bounds or without a policy.
    */
   expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number): boolean {
+    const policy = this.policy();
     const item = this.get(number);
-    const valid = signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
-      && Number.isSafeInteger(until) && until > now && until <= now + RETENTION_MS;
+    const valid = policy !== null && signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
+      && Number.isSafeInteger(until) && until > now && until <= now + policy.closed_item_ms;
     if (item === null || item.state === 'closed' || !valid) return false;
     this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until })) });
     return true;
   }
 
   /**
-   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before ATTEMPT_WINDOW_MS (its
-   * attempts are older, so a recurrence loses none); false when there is none.
+   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before the policy's attempt
+   * window (its attempts are older, so a recurrence loses none); false when there is none or no policy.
    */
   evict(now: number): boolean {
+    const policy = this.policy();
+    if (policy === null) return false;
     const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ?
-      ORDER BY state_at, number LIMIT 1`, now - ATTEMPT_WINDOW_MS)[0];
+      ORDER BY state_at, number LIMIT 1`, now - policy.attempt_window_ms)[0];
     if (row === undefined) return false;
     this.storage.sql.exec('DELETE FROM ops_items WHERE number = ?', row.number);
     return true;
@@ -216,11 +227,14 @@ export class ItemStore {
 
   /**
    * The retention (HomeState's Alarm): closed and harmless items whose condition recovered and that have kept their state
-   * RETENTION_MS, and older audit rows. An item whose condition is still present stays, so it never comes back as new.
+   * the policy's item retention, and audit rows past its audit retention. An item whose condition is still present
+   * stays, so it never comes back as new. Without a policy nothing is deleted.
    */
   prune(now: number): void {
-    this.storage.sql.exec("DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ?", now - RETENTION_MS);
-    pruneAudit(this.storage.sql, now);
+    const policy = this.policy();
+    if (policy === null) return;
+    this.storage.sql.exec("DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ?", now - policy.closed_item_ms);
+    pruneAudit(this.storage.sql, now - policy.audit_ms);
   }
 
   /** Records a brief read at `now`; answers the previous one (null before the first). */

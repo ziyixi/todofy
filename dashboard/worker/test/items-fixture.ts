@@ -1,8 +1,24 @@
-/** Synthetic inbox values for the items tests (src/items/): an item in any state, plan options and complete plans. */
-import { itemId, NO_EVIDENCE, type FixPlan, type Item, type PlanOption, type PlanType } from '../src/items/schema.ts';
+/**
+ * Synthetic inbox values for the items tests (src/items/): an item in any state, plan options and complete plans, and the
+ * ops policy's bounds (values of their own, never the private policy's).
+ */
+import { itemId, NO_EVIDENCE, type FixPlan, type InboxPolicy, type Item, type PlanOption, type PlanType } from '../src/items/schema.ts';
 
 export const NOW = Date.parse('2026-11-28T12:00:00Z');
 export const DAY = 86_400_000;
+
+/** The synthetic harmless rule: Mail Hero's codes, 11 days. */
+export const HARMLESS_RULE = 'R-mail-hero-42';
+export const HARMLESS_DAYS = 11;
+
+/** Synthetic policy bounds: items kept 190 days, audit rows 210, a 9-day attempt window, shelving up to 6 days. */
+export function bounds(overrides: Partial<InboxPolicy> = {}): InboxPolicy {
+  return {
+    status: 'approved', closed_item_ms: 190 * DAY, audit_ms: 210 * DAY, attempt_window_ms: 9 * DAY, shelve_max_ms: 6 * DAY,
+    harmlessMs: (ruleId, target) => ruleId === HARMLESS_RULE && target.app === 'mail-hero' ? HARMLESS_DAYS * DAY : null,
+    ...overrides,
+  };
+}
 
 export const text = (value: string) => ({ text: value, agent_authored: true as const });
 

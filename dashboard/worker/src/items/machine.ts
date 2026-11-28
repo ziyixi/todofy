@@ -4,9 +4,13 @@
  * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
  * owner through Duet's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a closed or
  * harmless item again when its condition changes and returns a shelved item when the shelving ends (project.ts). Pure:
- * `decide` answers the changes and the store writes them (store.ts).
+ * `decide` answers the changes and the store writes them (store.ts). The bounds come from the ops policy (`context`):
+ * without one, a harmless verdict, a shelving and an approval are refused (`policy_unavailable`); while it is a draft an
+ * approval is decided only on Home's self-test items (`policy_draft`).
  */
-import { checkNote, checkPlan, HARMLESS_MS, isCode, RETENTION_MS, type Approval, type FixPlan, type Item, type ItemState, type OwnerNote, type Via } from './schema.ts';
+import {
+  checkNote, checkPlan, isCode, SELFTEST_CODE, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type Via,
+} from './schema.ts';
 
 export type Actor = 'agent' | 'owner' | 'system';
 
@@ -40,7 +44,7 @@ export interface Edge {
 export const EDGES: readonly Edge[] = [
   { event: 'start', from: 'new', to: 'in_progress', actor: 'agent' },
   { event: 'fixed', from: 'in_progress', to: 'fixed_pending_verify', actor: 'agent' },
-  // With a reason, HARMLESS_MS and the signature it was judged on (a change opens the item again).
+  // With a reason, the cited harmless rule's validity and the signature it was judged on (a change opens the item again).
   { event: 'harmless', from: 'in_progress', to: 'harmless', actor: 'agent' },
   { event: 'escalate', from: 'in_progress', to: 'needs_owner', actor: 'agent' },
   // Only once Home saw the condition recover; a failed verification voids the approval used (one approval, one run).
@@ -74,7 +78,10 @@ export type Refusal =
   | 'plan_changed'
   | 'not_approvable'
   | 'target_mismatch'
-  | 'condition_present';
+  | 'condition_present'
+  | 'rule_mismatch'
+  | 'policy_unavailable'
+  | 'policy_draft';
 
 /** The fields an event sets; every other field keeps its value. */
 export interface ItemChanges {
@@ -91,6 +98,12 @@ export interface ItemChanges {
 
 export type Decision = { readonly ok: true; readonly changes: ItemChanges } | { readonly ok: false; readonly code: Refusal };
 
+/** What an event is judged by besides the item: the ops policy's bounds (null without a valid one) and the rule it cites. */
+export interface DecideContext {
+  readonly policy: InboxPolicy | null;
+  readonly rule_id?: string;
+}
+
 /** Who writes through a connection: the agent on `/ops`, the owner on `/ops-owner` and Home's pages. */
 export function actorOf(via: Via): Actor {
   return via === 'ops' ? 'agent' : 'owner';
@@ -98,8 +111,8 @@ export function actorOf(via: Via): Actor {
 
 const refuse = (code: Refusal): Decision => ({ ok: false, code });
 
-/** The changes `event` by `actor` makes to `item` at `now`, or why it makes none. */
-export function decide(item: Item, event: ItemEvent, actor: Actor, now: number): Decision {
+/** The changes `event` by `actor` makes to `item` at `now` under `context`, or why it makes none. */
+export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, context: DecideContext): Decision {
   if (!EVENT_KINDS.includes(event.kind)) return refuse('invalid_input');
   const edges = EDGES.filter((edge) => edge.event === event.kind);
   if (!edges.some((edge) => edge.actor === actor)) return refuse('actor_not_allowed');
@@ -117,9 +130,14 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number):
       return item.active ? refuse('condition_present') : { ok: true, changes: base };
     case 'verify_failed':
       return { ok: true, changes: { ...base, approved: null } };
-    case 'harmless':
+    case 'harmless': {
       if (!isCode(event.reason)) return refuse('invalid_input');
-      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + HARMLESS_MS } };
+      if (context.policy === null) return refuse('policy_unavailable');
+      // The verdict holds as long as the cited rule says, and only a harmless rule of this item's signal can give one.
+      const validity = context.policy.harmlessMs(context.rule_id, item);
+      if (validity === null) return refuse('rule_mismatch');
+      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + validity } };
+    }
     case 'close':
       if (!isCode(event.reason)) return refuse('invalid_input');
       return { ok: true, changes: { ...base, reason: event.reason } };
@@ -133,6 +151,9 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number):
       return { ok: true, changes: { ...base, plan, approved: null } };
     }
     case 'approve': {
+      if (context.policy === null) return refuse('policy_unavailable');
+      // A draft policy is for trying the flow end to end: only Home's synthetic self-test items take an approval.
+      if (context.policy.status === 'draft' && item.code !== SELFTEST_CODE) return refuse('policy_draft');
       const option = item.plan === null ? undefined : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
       if (option === undefined) return refuse('plan_not_found');
       if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');
@@ -147,7 +168,8 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number):
       return note === null ? refuse('invalid_input') : { ok: true, changes: { ...base, approved: null, owner_note: note } };
     }
     case 'shelve':
-      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + RETENTION_MS) return refuse('invalid_input');
+      if (context.policy === null) return refuse('policy_unavailable');
+      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms) return refuse('invalid_input');
       return { ok: true, changes: { ...base, shelved_until: event.until } };
     case 'unshelve':
       if (item.shelved_until !== null && item.shelved_until > now) return refuse('invalid_transition');

@@ -1,0 +1,337 @@
+/**
+ * Home's reader of OPS_POLICY (src/ops-policy.ts) on synthetic policies only (test/ops-policy-fixture.ts): the
+ * generator's exact serialization and hash, the closed shapes and generic bounds, the size, the cross-check with the
+ * registry, the effective switch values, and what the inbox and the brief take from it. Every refusal is the one fixed
+ * code and carries no value.
+ */
+import { describe, expect, it } from 'vitest';
+import { SPEAK_REASONS } from '../src/items/brief.ts';
+import {
+  briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, loadOpsPolicy, OPS_POLICY_ERROR, OPS_POLICY_MAX_BYTES,
+  parseOpsPolicy, POLICY_INVALID, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, rulesFor, securityOf, type AgentMode, type CommandSwitch,
+  type OpsPolicy, type PolicyState,
+} from '../src/ops-policy.ts';
+import { REGISTRY } from '../src/registry.ts';
+import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
+import { at, compile, content, edited, listAt, POLICY_RAW, type Json, type JsonObject } from './ops-policy-fixture.ts';
+
+const DAY = 86_400_000;
+
+async function parsed(raw = POLICY_RAW, registry: RegistryDef = REGISTRY): Promise<OpsPolicy> {
+  return parseOpsPolicy(raw, registry);
+}
+
+/** Refused with exactly the fixed code, whatever was wrong. */
+async function refused(raw: string, registry: RegistryDef = REGISTRY): Promise<void> {
+  await expect(parseOpsPolicy(raw, registry)).rejects.toThrow(new Error(OPS_POLICY_ERROR));
+  const error = await parseOpsPolicy(raw, registry).catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe(OPS_POLICY_ERROR);
+  expect(Object.keys(error as Error)).toEqual([]);
+}
+
+const refusedEdit = async (edit: (value: JsonObject) => void, registry: RegistryDef = REGISTRY): Promise<void> => refused(await edited(edit), registry);
+const op = (value: JsonObject, index: number): JsonObject => at(value, 'ops', index);
+const rule = (value: JsonObject, index: number): JsonObject => at(value, 'rules', index);
+
+/** The registry with `change` applied to its operation `entry`/`id`. */
+function registryWith(entry: string, id: string, change: Partial<OperationDef>): RegistryDef {
+  return { ...REGISTRY, operations: REGISTRY.operations.map((operation) => operation.entry === entry && operation.id === id ? { ...operation, ...change } : operation) };
+}
+
+describe('the compiled form', () => {
+  it("reads the generator's own output of the synthetic documents", async () => {
+    const policy = await parsed();
+    expect(policy.status).toBe('draft');
+    expect(policy.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(policy.policy.retention).toEqual({ audit_days: 210, closed_item_days: 190 });
+    expect(policy.policy.speak.light).toEqual(['new_critical', 'home_tick_stale']);
+    expect(policy.ops.map((entry) => [entry.app, entry.op, entry.until_max_hours, entry.planned])).toEqual([
+      ['mail-hero', 'backup_now', null, false], ['mail-hero', 'shed', 36, false], ['storage', 'cleanup_by_manifest', null, false],
+      ['home', 'synthetic_refresh', null, true], ['synthetic-infra', 'synthetic_repair', null, true],
+    ]);
+    expect(policy.ops[1]?.expected_signals).toEqual([{ source: 'mail-hero', code: 'guard_shed' }]);
+    expect(policy.rules.map((entry) => entry.id)).toEqual(['R-mail-hero-41', 'R-mail-hero-42', 'R-mail-hero-43', 'R-home-41', 'R-home-42', 'R-home-43', 'R-storage-41']);
+    // Python wrote 72.5 and 5e-05; Home reads both, and writes them again the same way.
+    expect(policy.rules[1]?.conditions).toEqual([{ metric: 'percent', op: 'lt', value: 72.5 }, { metric: 'ratio', op: 'gt', value: 0.00005 }]);
+    expect(policy.rules[0]?.disposition).toEqual({ kind: 't1_op', op: 'backup_now', op_app: null, hours: null, verify: { expect: 'decreased', metric: 'synthetic_age' },
+      expected_signals: [], max_attempts: 1, then: { plan: 'code_change', hint: "Synthetic: read the backup job's last step.", ops: [] } });
+    expect(canonicalJson(JSON.parse(POLICY_RAW))).toBe(POLICY_RAW);
+  });
+
+  it("writes numbers as Python's json.dumps does, and refuses what it cannot write exactly", () => {
+    const cases: [number, string][] = [
+      [0, '0'], [-7, '-7'], [12, '12'], [0.5, '0.5'], [-0.25, '-0.25'], [72.5, '72.5'], [123.456, '123.456'], [0.0001, '0.0001'],
+      [0.00005, '5e-05'], [1.5e-7, '1.5e-07'], [1e-10, '1e-10'], [1000000000000000.5, '1000000000000000.5'], [0.1 + 0.2, '0.30000000000000004'],
+    ];
+    for (const [value, written] of cases) expect(canonicalJson(value), String(value)).toBe(written);
+    for (const value of [Number.NaN, Infinity, 2 ** 53, -(2 ** 60)]) expect(() => canonicalJson(value), String(value)).toThrow(OPS_POLICY_ERROR);
+    expect(canonicalJson({ b: [1, 'x'], a: { d: null, c: true } })).toBe('{"a":{"c":true,"d":null},"b":[1,"x"]}');
+  });
+
+  it('accepts an edit only with the hash of its content', async () => {
+    expect((await parsed(await edited((value) => { at(value, 'policy', 'lease').max_minutes = 9; }))).policy.lease.max_minutes).toBe(9);
+    // The old hash on new content, a hash of other content, an upper-case or missing one.
+    await refused(POLICY_RAW.replace('"max_minutes":17', '"max_minutes":9'));
+    const other = JSON.parse(await edited((value) => { at(value, 'policy', 'lease').max_minutes = 9; })) as JsonObject;
+    await refused(canonicalJson({ ...JSON.parse(POLICY_RAW) as JsonObject, sha256: other.sha256 ?? null }));
+    const sha = (JSON.parse(POLICY_RAW) as JsonObject).sha256 as string;
+    await refused(POLICY_RAW.replace(sha, sha.toUpperCase()));
+    await refused(canonicalJson(content()));
+  });
+
+  it("refuses any text but the generator's serialization", async () => {
+    const value = JSON.parse(POLICY_RAW) as JsonObject;
+    for (const text of [
+      JSON.stringify(value, null, 1),
+      `${POLICY_RAW}\n`,
+      ` ${POLICY_RAW}`,
+      // Another key order, an escaped letter, a duplicate key JSON.parse would silently merge.
+      JSON.stringify({ version: value.version, ...value }),
+      POLICY_RAW.replace('"backup_now"', '"\\u0062ackup_now"'),
+      POLICY_RAW.replace('{"ops":', '{"ops":[],"ops":'),
+      POLICY_RAW.replace('"value":72.5', '"value":72.50'),
+      POLICY_RAW.replace('"max_minutes":17', '"max_minutes":17.0'),
+      '', 'null', '[]', '{}', 'not json',
+    ]) await refused(text);
+  });
+
+  it('refuses a policy over the generator size bound, and reads one just under it', async () => {
+    const hint = 'S'.repeat(300);
+    const padded = (count: number) => edited((value) => {
+      const rules = listAt(value, 'rules');
+      for (let n = 0; n < count; n++) {
+        rules.push({ id: `R-mail-hero-${String(100 + n)}`, app: 'mail-hero', source: 'mail-hero', security: false, signals: [`synthetic_${String(n)}`],
+          disposition: { kind: 'needs_owner', plan: 'code_change', hint } });
+      }
+    });
+    const under = await padded(120);
+    expect(new TextEncoder().encode(under).byteLength).toBeLessThanOrEqual(OPS_POLICY_MAX_BYTES);
+    expect((await parsed(under)).rules).toHaveLength(127);
+    const over = await padded(150);
+    expect(new TextEncoder().encode(over).byteLength).toBeGreaterThan(OPS_POLICY_MAX_BYTES);
+    await refused(over);
+  });
+});
+
+describe('closed shapes and generic bounds', () => {
+  it('refuses an unknown or a missing field at every level', async () => {
+    const extra: ((value: JsonObject) => JsonObject)[] = [
+      (value) => value,
+      (value) => at(value, 'policy'),
+      (value) => at(value, 'policy', 'windows'),
+      (value) => at(value, 'policy', 'windows', 'ops_round'),
+      (value) => at(value, 'policy', 'health'),
+      (value) => at(value, 'policy', 'home_only'),
+      (value) => at(value, 'policy', 'ops_command', 'ops', 0),
+      (value) => op(value, 0),
+      (value) => at(value, 'ops', 1, 'expected_signals', 0),
+      (value) => rule(value, 0),
+      (value) => at(value, 'rules', 0, 'disposition'),
+      (value) => at(value, 'rules', 0, 'disposition', 'verify'),
+      (value) => at(value, 'rules', 0, 'disposition', 'then'),
+      (value) => at(value, 'rules', 1, 'conditions', 0),
+    ];
+    for (const target of extra) {
+      await refusedEdit((value) => { target(value).synthetic_extra = 1; });
+    }
+    for (const [path, key] of [[[], 'rules'], [['policy'], 'speak'], [['policy', 'retention'], 'audit_days'], [['ops', 0], 'agent_per_day'],
+      [['rules', 2], 'security'], [['rules', 2, 'disposition'], 'hint']] as [(string | number)[], string][]) {
+      await refusedEdit((value) => {
+        Reflect.deleteProperty(path.length === 0 ? value : at(value, ...path), key);
+      });
+    }
+  });
+
+  it('refuses a value of the wrong type or format', async () => {
+    const edits: ((value: JsonObject) => void)[] = [
+      (value) => { value.version = 2; },
+      (value) => { value.status = 'live'; },
+      (value) => { at(value, 'policy').time_zone = 'Nowhere/Synthetic'; },
+      (value) => { at(value, 'policy').time_zone = '../etc'; },
+      (value) => { at(value, 'policy').cap_day = 'weekly'; },
+      (value) => { listAt(value, 'policy', 'windows', 'ops_round', 'at')[0] = '24:00'; },
+      (value) => { listAt(value, 'policy', 'windows', 'duet_light', 'at').push('13:15'); },
+      (value) => { at(value, 'policy', 'lease').max_minutes = 0; },
+      (value) => { at(value, 'policy', 'lease').max_minutes = 1_000_001; },
+      (value) => { at(value, 'policy', 'lease').max_minutes = 2.5; },
+      (value) => { at(value, 'policy', 'lease').max_minutes = '17'; },
+      (value) => { at(value, 'policy', 'owner_caps').total = -1; },
+      (value) => { at(value, 'policy', 'retention').closed_item_days = 0; },
+      (value) => { at(value, 'policy').shelve_max_days = true; },
+      // A default never lets the agent or the commands act.
+      (value) => { at(value, 'policy', 'defaults').agent_mode = 'allow_t1'; },
+      (value) => { at(value, 'policy', 'defaults').mcp_command = 'allow'; },
+      (value) => { listAt(value, 'policy', 'speak', 'full').push('synthetic_reason'); },
+      (value) => { at(value, 'policy', 'speak').light = []; },
+      (value) => { listAt(value, 'policy', 'home_only', 'guarded_paths').push('/absolute/path'); },
+      (value) => { listAt(value, 'policy', 'home_only', 'effects').push('Data Deletion'); },
+      (value) => { op(value, 0).op = 'Backup'; },
+      (value) => { op(value, 0).app = 'Mail Hero'; },
+      (value) => { op(value, 0).tier = 'T3'; },
+      (value) => { op(value, 0).undo = 'never'; },
+      (value) => { op(value, 0).until_max_hours = 4; },
+      (value) => { delete op(value, 1).until_max_hours; },
+      (value) => { op(value, 3).planned = false; },
+      (value) => { op(value, 1).expected_signals = []; },
+      (value) => { rule(value, 0).id = 'R mail hero'; },
+      (value) => { rule(value, 0).security = 'no'; },
+      (value) => { rule(value, 0).signals = []; },
+      (value) => { rule(value, 0).conditions = []; },
+      (value) => { rule(value, 0).source = '**'; },
+      (value) => { at(value, 'rules', 0, 'disposition').kind = 't3_op'; },
+      (value) => { at(value, 'rules', 0, 'disposition', 'verify').expect = 'cleared'; },
+      (value) => { delete at(value, 'rules', 0, 'disposition', 'verify').metric; },
+      (value) => { at(value, 'rules', 0, 'disposition', 'then').ops = ['backup_now']; },
+      (value) => { at(value, 'rules', 0, 'disposition', 'then').hint = 'two\nlines'; },
+      (value) => { at(value, 'rules', 2, 'disposition').plan = 'runtime_op'; },
+      (value) => { at(value, 'rules', 1, 'conditions', 0).op = 'between'; },
+      (value) => { at(value, 'rules', 1, 'disposition').criteria = []; },
+      (value) => { at(value, 'rules', 1, 'disposition').validity_days = 0; },
+    ];
+    for (const [index, edit] of edits.entries()) {
+      const raw = await edited(edit);
+      await expect(parseOpsPolicy(raw, REGISTRY), `edit ${String(index)}`).rejects.toThrow(OPS_POLICY_ERROR);
+    }
+  });
+});
+
+describe('the cross-check with the registry', () => {
+  it("refuses a declared operation whose tier, undo or timed bound is not the app's, and a shed that is not the guard", async () => {
+    await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { tier: 'T2' }));
+    await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { undo: 'manual' }));
+    await refused(POLICY_RAW, registryWith('mail-hero', 'shed', { until_max_hours: 12 }));
+    await refused(POLICY_RAW, registryWith('mail-hero', 'shed', { method: 'run_op' }));
+    await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { method: 'set_guard' }));
+    await refusedEdit((value) => { op(value, 2).tier = 'T1'; });
+    // A planned operation the registry declares is held to the declaration too.
+    await refusedEdit((value) => { op(value, 0).planned = true; op(value, 0).tier = 'T2'; });
+    expect((await parsed(await edited((value) => { op(value, 0).planned = true; }))).ops[0]?.planned).toBe(true);
+  });
+
+  it('refuses an operation the registry lacks unless it is planned, and an app without an entry for anything but a planned one', async () => {
+    await refusedEdit((value) => { delete op(value, 3).planned; });
+    await refusedEdit((value) => { delete op(value, 4).planned; });
+    await refusedEdit((value) => { listAt(value, 'ops').push({ app: 'mail-hero', op: 'synthetic_typo', tier: 'T1', undo: 'idempotent', agent_per_day: 1, effects: [] }); });
+    await refusedEdit((value) => { listAt(value, 'ops').push({ ...op(value, 0) }); });
+    await refusedEdit((value) => { at(value, 'ops', 1, 'expected_signals', 0).source = 'synthetic-elsewhere'; });
+  });
+
+  it('refuses rules of unknown apps or sources, Home sources outside Home, and operations they cannot name', async () => {
+    const edits: ((value: JsonObject) => void)[] = [
+      (value) => { rule(value, 0).app = 'synthetic-unknown'; },
+      (value) => { rule(value, 0).source = 'synthetic-unknown'; },
+      (value) => { rule(value, 0).source = 'dashboard'; },
+      (value) => { rule(value, 0).source = '*'; },
+      (value) => { rule(value, 1).id = 'R-mail-hero-41'; },
+      (value) => { at(value, 'rules', 0, 'disposition').op = 'synthetic_missing'; },
+      (value) => { at(value, 'rules', 0, 'disposition').op = 'cleanup_by_manifest'; at(value, 'rules', 0, 'disposition').op_app = 'storage'; },
+      (value) => { at(value, 'rules', 6, 'disposition').op = 'backup_now'; at(value, 'rules', 6, 'disposition').op_app = 'mail-hero'; },
+      (value) => { at(value, 'rules', 0, 'disposition', 'then').plan = 'runtime_op'; at(value, 'rules', 0, 'disposition', 'then').ops = ['backup_now']; },
+      (value) => { at(value, 'rules', 0, 'disposition').expected_signals = [{ source: 'synthetic-elsewhere', code: 'guard_shed' }]; },
+      (value) => { listAt(value, 'policy', 'ops_command', 'ops').push({ app: 'watch', op: 'shed' }); },
+      (value) => { listAt(value, 'policy', 'home_only', 'ops').push({ app: 'storage', op: 'restore_trash' }); },
+    ];
+    for (const [index, edit] of edits.entries()) {
+      await expect(parseOpsPolicy(await edited(edit), REGISTRY), `edit ${String(index)}`).rejects.toThrow(OPS_POLICY_ERROR);
+    }
+    // A runtime plan may name a T2 operation of its own app.
+    const plan = await edited((value) => {
+      const disposition = at(value, 'rules', 6, 'disposition');
+      rule(value, 6).disposition = { kind: 'needs_owner', plan: 'runtime_op', hint: disposition.hint ?? null, ops: ['cleanup_by_manifest'] };
+    });
+    expect((await parsed(plan)).rules[6]?.disposition).toMatchObject({ kind: 'needs_owner', plan: 'runtime_op', ops: ['cleanup_by_manifest'] });
+  });
+
+  it('checks the same way as a function of the parsed policy, and needs a registry with Home in it', async () => {
+    const policy = await parsed();
+    expect(() => { crossCheck(policy, REGISTRY); }).not.toThrow();
+    expect(() => { crossCheck(policy, { ...REGISTRY, entries: REGISTRY.entries.filter((entry) => entry.status.type !== 'self') }); }).toThrow(OPS_POLICY_ERROR);
+  });
+});
+
+describe('what Home takes from it', () => {
+  const states = async (): Promise<Record<'missing' | 'invalid' | 'draft' | 'approved', PolicyState>> => {
+    const draft = await parsed();
+    const approved = await parsed(await edited((value) => { value.status = 'approved'; }));
+    return { missing: POLICY_MISSING, invalid: POLICY_INVALID, draft: { status: 'draft', policy: draft }, approved: { status: 'approved', policy: approved } };
+  };
+
+  it('caps the agent mode and the command switch by the state of the policy', async () => {
+    const all = await states();
+    const agent: [keyof typeof all, AgentMode | undefined, AgentMode][] = [
+      ['missing', undefined, 'off'], ['missing', 'allow_t1', 'off'], ['invalid', 'read_only', 'off'],
+      ['draft', undefined, 'off'], ['draft', 'allow_t1', 'read_only'], ['draft', 'read_only', 'read_only'], ['draft', 'off', 'off'],
+      ['approved', undefined, 'off'], ['approved', 'allow_t1', 'allow_t1'], ['approved', 'read_only', 'read_only'],
+    ];
+    for (const [state, stored, effective] of agent) expect(effectiveAgentMode(all[state], stored), `${state} ${String(stored)}`).toBe(effective);
+    const command: [keyof typeof all, CommandSwitch | undefined, CommandSwitch][] = [
+      ['missing', undefined, 'read_only'], ['missing', 'allow', 'read_only'], ['invalid', 'off', 'off'],
+      ['draft', undefined, 'off'], ['draft', 'allow', 'allow'], ['approved', 'allow', 'allow'], ['approved', 'read_only', 'read_only'],
+    ];
+    for (const [state, stored, effective] of command) expect(effectiveCommandSwitch(all[state], stored), `${state} ${String(stored)}`).toBe(effective);
+    // A policy whose default is read-only lets the agent read until the owner raises it.
+    const readOnly = await parsed(await edited((value) => { at(value, 'policy', 'defaults').agent_mode = 'read_only'; value.status = 'approved'; }));
+    expect(effectiveAgentMode({ status: 'approved', policy: readOnly })).toBe('read_only');
+  });
+
+  it("gives the inbox its bounds and each harmless rule's validity, and none without a valid policy", async () => {
+    const { draft, approved, missing, invalid } = await states();
+    expect(inboxPolicy(missing)).toBeNull();
+    expect(inboxPolicy(invalid)).toBeNull();
+    const bounds = inboxPolicy(approved);
+    expect(bounds).toMatchObject({ status: 'approved', closed_item_ms: 190 * DAY, audit_ms: 210 * DAY, attempt_window_ms: 9 * DAY, shelve_max_ms: 6 * DAY });
+    expect(inboxPolicy(draft)?.status).toBe('draft');
+    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'mail-hero', code: 'synthetic_capacity' })).toBe(11 * DAY);
+    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'mail-hero', code: 'synthetic_backup_late' })).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-42', { app: 'watch', code: 'synthetic_capacity' })).toBeNull();
+    expect(bounds?.harmlessMs('R-mail-hero-43', { app: 'mail-hero', code: 'synthetic_capacity' })).toBeNull();
+    expect(bounds?.harmlessMs(undefined, { app: 'mail-hero', code: 'synthetic_capacity' })).toBeNull();
+  });
+
+  it("gives the brief its thresholds, lists and security class, and Home's fallbacks without a policy", async () => {
+    const { approved, missing } = await states();
+    const brief = briefPolicy(approved, 33 * 60_000);
+    expect(brief).toMatchObject({ home_tick_stale_ms: 70 * 60_000, brief_unread_ms: 19 * 3_600_000,
+      speak: { light: ['new_critical', 'home_tick_stale'], full: ['owner_action_open', 'new_critical', 'fix_failed', 'home_tick_stale'] } });
+    // By the rule: Home's synthetic gap is a security item, a code with no security words; the any-app rule covers app sources only.
+    expect(brief.security('dashboard', 'synthetic_gap')).toBe(true);
+    expect(brief.security('mail-hero', 'synthetic_backup_late')).toBe(false);
+    expect(brief.security('mail-hero', 'access_token_expiring')).toBe(true);
+    expect(securityOf(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable')).toBe(false);
+    expect(securityOf(approved.policy as OpsPolicy, 'dashboard', 'synthetic_unreachable')).toBeNull();
+    expect(rulesFor(approved.policy as OpsPolicy, 'mail-hero', 'synthetic_capacity').map((entry) => entry.id)).toEqual(['R-mail-hero-42', 'R-mail-hero-43']);
+    expect(rulesFor(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable').map((entry) => entry.id)).toEqual(['R-home-41']);
+    const fallback = briefPolicy(missing, 33 * 60_000);
+    expect(fallback).toMatchObject({ home_tick_stale_ms: 33 * 60_000, brief_unread_ms: null, speak: null });
+    expect(fallback.security('dashboard', 'synthetic_gap')).toBe(false);
+    expect(fallback.security('mail-hero', 'access_token_expiring')).toBe(true);
+    // The speak lists are Home's own reasons, name for name.
+    expect(brief.speak?.full.every((reason) => SPEAK_REASONS.includes(reason))).toBe(true);
+  });
+
+  it('opens its own item for a missing or invalid policy only', async () => {
+    const { draft, missing, invalid } = await states();
+    expect(policyConditions(missing)).toEqual([{ source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: 1 } }]);
+    expect(policyConditions(invalid)).toEqual([{ source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: 0 } }]);
+    expect(policyConditions(draft)).toEqual([]);
+  });
+
+  it('loads the secret into a state, once per value', async () => {
+    expect(await loadOpsPolicy(undefined, REGISTRY)).toBe(POLICY_MISSING);
+    expect(await loadOpsPolicy('', REGISTRY)).toBe(POLICY_MISSING);
+    expect(await loadOpsPolicy('{"synthetic":true}', REGISTRY)).toBe(POLICY_INVALID);
+    const first = await loadOpsPolicy(POLICY_RAW, REGISTRY);
+    expect(first.status).toBe('draft');
+    expect(await loadOpsPolicy(POLICY_RAW, REGISTRY)).toBe(first);
+    expect(await loadOpsPolicy(POLICY_RAW, registryWith('mail-hero', 'backup_now', { tier: 'T2' }))).toBe(POLICY_INVALID);
+  });
+});
+
+describe('the compiled fixture', () => {
+  it('is what compile() writes for its own content', async () => {
+    expect(await compile(content())).toBe(POLICY_RAW);
+    const value: Json = content();
+    expect(typeof value).toBe('object');
+  });
+});

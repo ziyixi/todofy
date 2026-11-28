@@ -72,9 +72,10 @@ import {
   type DriftRunDoc,
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
-import { projectItems } from './items/project.ts';
-import { ITEM_SCHEMA } from './items/schema.ts';
+import { projectItems, type InboxCondition } from './items/project.ts';
+import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
+import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, policyConditions, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
@@ -299,6 +300,10 @@ export class HomeState extends DurableObject<Env> {
   private readonly attentionState: AttentionState;
   /** The incident inbox (items/store.ts); no view reads it. */
   private readonly inbox: ItemStore;
+  /** OPS_POLICY as read (ops-policy.ts), before the first serialized call null; its load once per instance. */
+  private policyState: PolicyState | null = null;
+  private policyBounds: InboxPolicy | null = null;
+  private policyLoad: Promise<void> | null = null;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
   private readonly desiredHash: string;
@@ -314,7 +319,8 @@ export class HomeState extends DurableObject<Env> {
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
     this.attentionState = new AttentionState(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
-    this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
+    this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
+      () => this.policyBounds);
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -975,20 +981,24 @@ export class HomeState extends DurableObject<Env> {
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    this.projectInbox(now, rawItems, resolved);
+    this.projectInbox(now, [...rawItems, ...(this.policyState === null ? [] : policyConditions(this.policyState))], resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
   }
 
   /**
-   * The inbox's items from the digest's conditions (items/project.ts), an absent one recovered by the strip's own
-   * `resolved` (projectAttention's, with the same present conditions). It writes nothing the strip or readHome read; a
-   * failure writes nothing and the digest goes on.
+   * The inbox's items from the digest's conditions and Home's own policy condition (items/project.ts), an absent one
+   * recovered by the strip's own `resolved` (projectAttention's, with the same present conditions), the policy's once a
+   * valid policy is loaded. It writes nothing the strip or readHome read; a failure
+   * writes nothing and the digest goes on.
    */
-  private projectInbox(now: number, items: readonly OpsReportItem[], resolved: (condition: AttentionCondition) => boolean): void {
+  private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
+    const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
+      ? (this.policyState?.policy ?? null) !== null
+      : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     try {
-      const result = projectItems(this.inbox, items, now, (app, code) => resolved({ source: app, code, target: targetOf(app, code, this.registry) }));
+      const result = projectItems(this.inbox, items, now, recovered);
       if (result.created + result.reopened + result.unavailable > 0) console.log(JSON.stringify({ event: 'items', ...result }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
@@ -1319,9 +1329,26 @@ export class HomeState extends DurableObject<Env> {
 
   /** Runs `fn` after every earlier serialized call (service calls await, so input gates alone would interleave). */
   private serialize<T>(fn: () => T | Promise<T>): Promise<T> {
-    const run = this.chain.then(fn, fn);
+    const step = async (): Promise<T> => {
+      await this.loadPolicy();
+      return fn();
+    };
+    const run = this.chain.then(step, step);
     this.chain = run.catch(() => undefined);
     return run;
+  }
+
+  /**
+   * Reads OPS_POLICY once per instance (a deploy changing it starts a new one), before the first serialized call: a
+   * refused one logs only its fixed code, never a value.
+   */
+  private loadPolicy(): Promise<void> {
+    this.policyLoad ??= loadOpsPolicy(this.env.OPS_POLICY, this.registry).then((state) => {
+      this.policyState = state;
+      this.policyBounds = inboxPolicy(state);
+      if (state.status === 'invalid') console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
+    });
+    return this.policyLoad;
   }
 
   // The caller names the stored document's type (every key has one writer in this class).

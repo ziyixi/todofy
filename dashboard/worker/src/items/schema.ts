@@ -8,7 +8,6 @@
 import { file_ops_v1_ops, OpsReportItemSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import type { OpsSeverity } from '../api-types.ts';
-import { DAY_MS } from '../time.ts';
 
 /** The states of the inbox's diagram (machine.ts has its edges). */
 export const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved'] as const;
@@ -22,13 +21,10 @@ export type PlanType = (typeof PLAN_TYPES)[number];
 
 /** Rows `ops_items` keeps; at capacity a recovered item closed before the attempt window makes room (store.ts). */
 export const ITEMS_MAX = 1024;
-/** Closed items and audit rows are kept this long (pruned by the Alarm), and no stored future time is further away. */
-export const RETENTION_MS = 180 * DAY_MS;
-/** A harmless verdict holds this long; then the condition, when present, opens the item again. */
-export const HARMLESS_MS = 30 * DAY_MS;
-/** Automatic attempts count within this rolling window, across a close and a reopen. */
-export const ATTEMPT_WINDOW_MS = 7 * DAY_MS;
+/** Attempts an item keeps at most, whatever the policy's window. */
 export const ATTEMPTS_KEPT = 16;
+/** Home's synthetic self-test items: while the policy is a draft, the only ones an approval may be decided on. */
+export const SELFTEST_CODE = 'ops_selftest';
 /** Bounds of the fix plan's text fields, in characters (code points). */
 export const CONCLUSION_MAX = 160;
 export const ROOT_CAUSE_MAX = 2000;
@@ -178,7 +174,7 @@ export interface Item {
   readonly last_seen: number;
   /** When the item entered its state. */
   readonly state_at: number;
-  /** Automatic attempts within ATTEMPT_WINDOW_MS, oldest first. */
+  /** Automatic attempts within the policy's attempt window, oldest first. */
   readonly attempts: readonly number[];
   readonly harmless_until: number | null;
   readonly shelved_until: number | null;
@@ -195,6 +191,26 @@ export interface Item {
 }
 
 export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {} };
+
+/**
+ * What the inbox reads of the ops policy (OPS_POLICY, ../ops-policy.ts inboxPolicy): its time bounds and its rules'
+ * harmless validity. The public code holds none of these values. Without a valid policy the store has none (null): it
+ * then deletes no row, records no attempt or expectation, and decides no harmless verdict, shelving or approval.
+ */
+export interface InboxPolicy {
+  /** `draft` until the owner approved the policy: approvals are then decided only on SELFTEST_CODE items. */
+  readonly status: 'draft' | 'approved';
+  /** Closed and harmless items whose condition recovered are kept this long (the Alarm prunes them); no stored future time is further away. */
+  readonly closed_item_ms: number;
+  /** Audit rows are kept this long. */
+  readonly audit_ms: number;
+  /** Automatic attempts count within this rolling window, across a close and a reopen. */
+  readonly attempt_window_ms: number;
+  /** The furthest ahead the owner may shelve an item. */
+  readonly shelve_max_ms: number;
+  /** How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is a harmless rule of the item's signal. */
+  harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code'>): number | null;
+}
 
 export function itemId(number: number): string {
   return `M-${String(number)}`;

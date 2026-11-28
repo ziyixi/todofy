@@ -71,6 +71,11 @@ export interface Env {
   readonly CF_ANALYTICS_TOKEN?: string;
   /** Optional private registration and desired configuration; never exposed anonymously. */
   readonly PRIVATE_CATALOG?: string;
+  /**
+   * The ops agent's policy as the private generator compiles it (ops-policy.ts), injected by the release; never logged,
+   * served or sent. Without a valid one the agent is off and the owner's commands read-only.
+   */
+  readonly OPS_POLICY?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

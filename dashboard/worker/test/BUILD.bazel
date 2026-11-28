@@ -124,6 +124,9 @@ copied_source_files(
         "op-catalog-client.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
+        "ops-policy.test.ts",
+        "ops-policy-fixture.ts",
+        "fixtures/ops-policy.json",
         "probe.test.ts",
         "private-catalog.test.ts",
         "fixtures/private-catalog.json",
@@ -501,7 +504,10 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
         ":items-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
     ],
     project = "dashboard/worker",
     runner = vitest.vitest_test,
@@ -517,6 +523,7 @@ proto_vitest_test(
         "//dashboard/worker/src:items/schema",
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
         "//proto/ops/v1:ts",
     ],
 )
@@ -548,6 +555,28 @@ proto_vitest_test(
         "//dashboard/worker/src:mcp",
         "//dashboard/worker/src:module_group_18",
         "//proto/dashboard/mcp/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-policy_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":fixtures/ops-policy.json",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-policy.test.ts"],
+    deps = [
+        "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 

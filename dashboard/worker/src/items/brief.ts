@@ -3,18 +3,21 @@
  * a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its time
  * (store.ts briefRead). Its `speak` says whether Duet says anything at all:
  *
- * - light: `critical` only for an item that opened or became critical in the window and is still open and critical (not
- *   one an operation's expected signal opened), or a critical health reason; else `none`.
- * - full: `report` for any unshelved item that needs the owner, or any other reason; `none` when the agent only did its
- *   own routine work.
+ * - light: `critical` for the reasons the policy's light list names (an item that opened or became critical in the
+ *   window and is still open and critical, not one an operation's expected signal opened, is `new_critical`); else
+ *   `none`.
+ * - full: `report` for the reasons the policy's full list names (any unshelved item that needs the owner is
+ *   `owner_action_open`); `none` when the agent only did its own routine work.
  *
- * The brief enters claude.ai's conversation history, so it carries no security detail: no rule ids, leases, margins of
- * the guardrails or exact grant times, and an item about Access, credentials, tokens or an auth gap appears only as a
- * count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed
+ * The thresholds, the speak lists and the security class are the ops policy's (BriefPolicy, ../ops-policy.ts
+ * briefPolicy); the public code holds none of them. The brief enters claude.ai's conversation history, so it carries no
+ * security detail: no rule ids, leases, margins of the guardrails or exact grant times, and an item of the security
+ * class (by its rule, or by its code's name when no rule covers it: Access, credentials, tokens, auth gaps) appears only
+ * as a count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed
  * formats (codes, ids, finite numbers; anything else is left out), and the oldest activity, then the last changes, then
  * the least urgent items needing the owner give way, counted, until it fits.
  */
-import { iso, isoOrNull, MINUTE_MS, HOUR_MS, DAY_MS } from '../time.ts';
+import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
 import { isCode, isId, isSource, itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
 
@@ -26,8 +29,6 @@ export const SPEAK_REASONS = [
   'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_26h', 'change_until_restored',
 ] as const;
 export type SpeakReason = (typeof SPEAK_REASONS)[number];
-/** The health reasons a light read speaks for. */
-export const CRITICAL_HEALTH: readonly SpeakReason[] = ['agent_missing', 'home_tick_stale', 'brief_unread_26h'];
 
 export const BRIEF_MAX_BYTES = 16 * 1024;
 export const NEEDS_OWNER_MAX = 20;
@@ -37,11 +38,20 @@ export const CHANGES_MAX = 20;
 export const LIST_MAX = 32;
 /** A window reaches back at most this far. */
 export const WINDOW_MAX_MS = 7 * DAY_MS;
-/** Home's tick older than this is reported (its tick runs every half hour). */
-export const HOME_TICK_STALE_MS = 90 * MINUTE_MS;
-export const BRIEF_UNREAD_MS = 26 * HOUR_MS;
 /** The tightest usage row running out within this many days is reported. */
 export const EXHAUSTION_SOON_DAYS = 7;
+
+/** What the brief reads of the ops policy (../ops-policy.ts briefPolicy: its values, or Home's fallbacks without one). */
+export interface BriefPolicy {
+  /** Home's tick older than this is `home_tick_stale`. */
+  readonly home_tick_stale_ms: number;
+  /** A brief unread this long is `brief_unread_26h`; null: not judged. */
+  readonly brief_unread_ms: number | null;
+  /** The reasons each read speaks for; null: a full read every reason, a light one only `new_critical`. */
+  readonly speak: Readonly<Record<BriefMode, readonly SpeakReason[]>> | null;
+  /** Whether a source's signal code is of the security class. */
+  readonly security: (source: string, code: string) => boolean;
+}
 
 /** A change an operation or the owner made that is still in effect; `until` null holds until the owner restores it. */
 export interface ActiveChange {
@@ -75,6 +85,7 @@ export interface HeadlineFacts {
 export interface BriefInput {
   readonly now: number;
   readonly mode: BriefMode;
+  readonly policy: BriefPolicy;
   /** The window's start: the caller's default or the asked `since`; clamped to WINDOW_MAX_MS. */
   readonly since: number;
   /** Every item but the closed ones (store.ts open). */
@@ -145,7 +156,7 @@ export interface ChangeEntry {
   readonly undo: string;
 }
 
-/** Codes of the security class, by their words: Access, credentials, tokens, permissions and auth gaps. */
+/** Codes of the security class by their words (Access, credentials, tokens, permissions, auth gaps): for a code no rule covers. */
 const SECURITY = new RegExp(`(^|_)(${[
   'access', 'auth', 'oauth', 'jwt', 'sso', 'credential', 'credentials', 'token', 'tokens', 'secret', 'secrets', 'passkey', 'webauthn',
   'cert', 'certificate', 'unauthorized', 'unauthenticated', 'forbidden', 'permission', 'permissions', '401', '403', 'api_key', 'apikey',
@@ -182,18 +193,20 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
   if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since) found.add('agent_round_failed');
   if (health.agent_missing) found.add('agent_missing');
-  if (health.last_tick_at === null || now - health.last_tick_at > HOME_TICK_STALE_MS) found.add('home_tick_stale');
+  if (health.last_tick_at === null || now - health.last_tick_at > input.policy.home_tick_stale_ms) found.add('home_tick_stale');
   if (health.renewal_due.length > 0) found.add('connection_renewal_due');
   if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
   if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
-  if (health.last_read_at !== null && now - health.last_read_at > BRIEF_UNREAD_MS) found.add('brief_unread_26h');
+  const unread = input.policy.brief_unread_ms;
+  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread) found.add('brief_unread_26h');
   if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
   return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
 
-/** The light read speaks only for something critical: a new critical item or a critical health reason. */
-function speak(mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
-  const listed = mode === 'light' ? all.filter((reason) => reason === 'new_critical' || CRITICAL_HEALTH.includes(reason)) : all;
+/** The reasons `mode`'s list names (without a policy: all of them for a full read, a new critical item for a light one). */
+function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
+  const named: readonly SpeakReason[] = policy.speak?.[mode] ?? (mode === 'light' ? ['new_critical'] : SPEAK_REASONS);
+  const listed = all.filter((reason) => named.includes(reason));
   return { level: listed.length === 0 ? 'none' : mode === 'light' ? 'critical' : 'report', reasons: listed };
 }
 
@@ -241,16 +254,17 @@ export function buildBrief(facts: BriefInput): Brief {
   const { now, health, headline } = input;
   const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
   const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
-  const listed = waiting.filter((item) => !isSecurityCode(item.code));
+  const security = input.policy.security;
+  const listed = waiting.filter((item) => !security(item.app, item.code));
   const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);
   const activity = input.activity.filter((row) => row.at >= since);
-  const visible = activity.filter((row) => row.code === null || !isSecurityCode(row.code));
+  const visible = activity.filter((row) => row.app === null || row.code === null || !security(row.app, row.code));
   const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
   return fit({
     generated_at: iso(now),
     mode: input.mode,
     window: { since: iso(since), until: iso(now) },
-    speak: speak(input.mode, reasons(input, since)),
+    speak: speak(input.policy, input.mode, reasons(input, since)),
     needs_owner: {
       items: shown.slice(0, NEEDS_OWNER_MAX),
       omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),

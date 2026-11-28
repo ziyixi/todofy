@@ -1,21 +1,35 @@
 /**
- * The `ops_brief` builder (src/items/brief.ts): when Duet speaks (the matrix of reasons for a full and a light read),
- * what it lists and leaves out (security items, rule ids), its bounds, and its JSON within 16 KiB for the largest input.
+ * The `ops_brief` builder (src/items/brief.ts): when Duet speaks (the matrix of reasons for a full and a light read,
+ * under a synthetic policy's thresholds and lists, and without a policy), what it lists and leaves out (security items
+ * by their rule or their name, rule ids), its bounds, and its JSON within 16 KiB for the largest input.
  */
 import { describe, expect, it } from 'vitest';
 import type { ActivityRow } from '../src/items/audit.ts';
 import {
-  ACTIVITY_MAX, BRIEF_MAX_BYTES, buildBrief, CHANGES_MAX, isSecurityCode, NEEDS_OWNER_MAX, WINDOW_MAX_MS, type BriefInput, type SpeakReason,
+  ACTIVITY_MAX, BRIEF_MAX_BYTES, buildBrief, CHANGES_MAX, isSecurityCode, NEEDS_OWNER_MAX, SPEAK_REASONS, WINDOW_MAX_MS, type BriefInput, type BriefPolicy,
+  type SpeakReason,
 } from '../src/items/brief.ts';
 import type { Item } from '../src/items/schema.ts';
 import { DAY, item, NOW, option, plan, text } from './items-fixture.ts';
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const SINCE = NOW - 11 * HOUR;
 
+/** A synthetic policy: Home's tick stale after 70 minutes, the brief unread after 19 hours, its own light list, and a
+ * rule that makes Home's synthetic `synthetic_drift` a security item, a code without security words. */
+const POLICY: BriefPolicy = {
+  home_tick_stale_ms: 70 * MINUTE,
+  brief_unread_ms: 19 * HOUR,
+  speak: { full: SPEAK_REASONS, light: ['new_critical', 'agent_missing', 'fix_failed'] },
+  security: (source, code) => (source === 'dashboard' && code === 'synthetic_drift') || isSecurityCode(code),
+};
+/** Without a policy (ops-policy.ts briefPolicy): Home's own tick threshold, the code's name for security. */
+const NO_POLICY: BriefPolicy = { home_tick_stale_ms: 80 * MINUTE, brief_unread_ms: null, speak: null, security: (_source, code) => isSecurityCode(code) };
+
 function input(overrides: Partial<BriefInput> = {}): BriefInput {
   return {
-    now: NOW, mode: 'full', since: SINCE, items: [], activity: [], activity_counts: {}, changes: [],
+    now: NOW, mode: 'full', policy: POLICY, since: SINCE, items: [], activity: [], activity_counts: {}, changes: [],
     health: { last_round: { result: 'ok', at: NOW - HOUR }, round_running: false, agent_stopped: false, agent_missing: false,
       last_tick_at: NOW - 10 * 60_000, last_read_at: NOW - 11 * HOUR, renewal_due: [] },
     headline: { usage: { row: 'do_requests', days_left: 30 }, backups_overdue: 0, private: [] },
@@ -31,7 +45,7 @@ function row(n: number, overrides: Partial<ActivityRow> = {}): ActivityRow {
 }
 
 describe('when Duet speaks', () => {
-  // [case, input, full reasons, light reasons]: full reports any reason, light only a new critical item or critical health.
+  // [case, input, full reasons, light reasons]: each read reports the reasons its synthetic list names.
   const cases: [string, Partial<BriefInput>, SpeakReason[], SpeakReason[]][] = [
     ['nothing happened', {}, [], []],
     ['the agent only did its routine work', { activity: [row(1), row(2, { op: 'fixed' })], activity_counts: { start: 1, fixed: 1, harmless: 2 } }, [], []],
@@ -48,17 +62,18 @@ describe('when Duet speaks', () => {
     ["a critical item an operation's expected signal opened", { items: [critical({ linked_to: 4, linked_until: NOW + 1 })] }, [], []],
     ['that expectation ended', { items: [critical({ linked_to: 4, linked_until: NOW })] }, ['new_critical'], ['new_critical']],
     ['a fix merged', { activity_counts: { fix_merged: 1 } }, ['fix_merged'], []],
-    ['a fix failed', { activity_counts: { fix_failed: 1 } }, ['fix_failed'], []],
+    ['a fix failed', { activity_counts: { fix_failed: 1 } }, ['fix_failed'], ['fix_failed']],
     ["the agent's last round failed", { health: health({ last_round: { result: 'lease_expired', at: NOW - HOUR } }) }, ['agent_round_failed'], []],
     ['a round failed before the window', { health: health({ last_round: { result: 'lease_expired', at: SINCE - 1 } }) }, [], []],
     ['the agent is missing', { health: health({ agent_missing: true }) }, ['agent_missing'], ['agent_missing']],
-    ["Home's tick stopped", { health: health({ last_tick_at: NOW - 91 * 60_000 }) }, ['home_tick_stale'], ['home_tick_stale']],
-    ["Home's tick never ran", { health: health({ last_tick_at: null }) }, ['home_tick_stale'], ['home_tick_stale']],
+    ["Home's tick stopped", { health: health({ last_tick_at: NOW - 70 * MINUTE - 1 }) }, ['home_tick_stale'], []],
+    ["Home's tick is late within the policy's threshold", { health: health({ last_tick_at: NOW - 70 * MINUTE }) }, [], []],
+    ["Home's tick never ran", { health: health({ last_tick_at: null }) }, ['home_tick_stale'], []],
     ['a connection needs renewal', { health: health({ renewal_due: ['ops_owner'] }) }, ['connection_renewal_due'], []],
     ['a backup is overdue', { headline: headline({ backups_overdue: 1 }) }, ['backup_overdue'], []],
     ['a quota runs out within a week', { headline: headline({ usage: { row: 'do_requests', days_left: 7 } }) }, ['exhaustion_soon'], []],
     ['a quota runs out later', { headline: headline({ usage: { row: 'do_requests', days_left: 8 } }) }, [], []],
-    ['the brief went unread for 26 hours', { health: health({ last_read_at: NOW - 26 * HOUR - 1 }) }, ['brief_unread_26h'], ['brief_unread_26h']],
+    ["the brief went unread longer than the policy's threshold", { health: health({ last_read_at: NOW - 19 * HOUR - 1 }) }, ['brief_unread_26h'], []],
     ['the brief was never read', { health: health({ last_read_at: null }) }, [], []],
     ['a change holds until the owner restores it', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: null, undo: 'resume_checks' }] }, ['change_until_restored'], []],
     ['a change expires by itself', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: NOW + HOUR, undo: 'resume_checks' }] }, [], []],
@@ -69,6 +84,24 @@ describe('when Duet speaks', () => {
   it.each(cases)('%s', (_name, overrides, full, light) => {
     expect(buildBrief(input({ ...overrides, mode: 'full' })).speak).toEqual({ level: full.length === 0 ? 'none' : 'report', reasons: full });
     expect(buildBrief(input({ ...overrides, mode: 'light' })).speak).toEqual({ level: light.length === 0 ? 'none' : 'critical', reasons: light });
+  });
+
+  it('speaks only for the reasons the policy lists, in the brief\'s order', () => {
+    const several: Partial<BriefInput> = { items: [waiting(), critical({ number: 2 })], activity_counts: { fix_merged: 1 }, health: health({ agent_missing: true }) };
+    const listed = { ...POLICY, speak: { full: ['agent_missing', 'owner_action_open'] as SpeakReason[], light: ['fix_merged'] as SpeakReason[] } };
+    expect(buildBrief(input({ ...several, policy: listed })).speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'agent_missing'] });
+    expect(buildBrief(input({ ...several, policy: listed, mode: 'light' })).speak).toEqual({ level: 'critical', reasons: ['fix_merged'] });
+  });
+
+  it("without a policy: a full read for every reason, a light one only for a new critical item; Home's own tick threshold; no unread reason", () => {
+    const several: Partial<BriefInput> = {
+      items: [waiting(), critical({ number: 2 })], activity_counts: { fix_merged: 1 },
+      health: health({ agent_missing: true, last_tick_at: NOW - 80 * MINUTE - 1, last_read_at: NOW - 30 * DAY }),
+    };
+    expect(buildBrief(input({ ...several, policy: NO_POLICY })).speak).toEqual({ level: 'report',
+      reasons: ['owner_action_open', 'new_critical', 'fix_merged', 'agent_missing', 'home_tick_stale'] });
+    expect(buildBrief(input({ ...several, policy: NO_POLICY, mode: 'light' })).speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
+    expect(buildBrief(input({ policy: NO_POLICY, health: health({ last_tick_at: NOW - 80 * MINUTE }) })).speak.reasons).toEqual([]);
   });
 });
 
@@ -92,6 +125,14 @@ describe('what the brief lists', () => {
       security: { count: 1, details: 'home_only' },
     });
     expect(JSON.stringify(brief)).not.toContain('access_token_expiring');
+  });
+
+  it("takes the security class from the item's rule, and from the code's name where no rule covers it", () => {
+    const drift = waiting({ number: 4, app: 'dashboard', code: 'synthetic_drift' });
+    expect(buildBrief(input({ items: [drift] })).needs_owner).toMatchObject({ items: [], security: { count: 1 } });
+    expect(buildBrief(input({ items: [drift], policy: NO_POLICY })).needs_owner).toMatchObject({ items: [{ id: 'M-4' }], security: { count: 0 } });
+    const rows = [row(1, { app: 'dashboard', code: 'synthetic_drift' }), row(2)];
+    expect(buildBrief(input({ activity: rows })).activity).toMatchObject({ security: 1, entries: [{ item: 'M-2' }] });
   });
 
   it(`lists at most ${String(NEEDS_OWNER_MAX)} items, ${String(ACTIVITY_MAX)} activity rows and ${String(CHANGES_MAX)} changes, with what it left out`, () => {

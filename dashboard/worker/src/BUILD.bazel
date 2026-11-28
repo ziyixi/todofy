@@ -44,6 +44,7 @@ copied_source_files(
         "mcp.ts",
         "op-catalog-client.ts",
         "ops-client.ts",
+        "ops-policy.ts",
         "probe.ts",
         "private-catalog.ts",
         "registry.ts",
@@ -258,7 +259,6 @@ ts_source_library(
     srcs = [":items/schema.ts"],
     deps = [
         ":api-types",
-        ":time",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -291,6 +291,7 @@ ts_source_library(
     name = "items/project",
     srcs = [":items/project.ts"],
     deps = [
+        ":api-types",
         ":attention-state",
         ":items/machine",
         ":items/schema",
@@ -306,6 +307,18 @@ ts_source_library(
         ":items/audit",
         ":items/schema",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "ops-policy",
+    srcs = [":ops-policy.ts"],
+    deps = [
+        ":items/brief",
+        ":items/schema",
+        ":registry-types",
+        ":time",
+        "//proto/ops/v1:ts",
     ],
 )
 
@@ -364,6 +377,7 @@ ts_source_library(
         ":items/project",
         ":items/schema",
         ":items/store",
+        ":ops-policy",
         ":probe",
         ":private-catalog",
         ":registry",
@@ -537,6 +551,7 @@ js_library(
         ":mcp",
         ":module_group_18",
         ":op-catalog-client",
+        ":ops-policy",
         ":probe",
         ":private-catalog",
         ":registry",

@@ -12,12 +12,14 @@
 // from 140.0 KiB to 150.0 KiB after adding QuotaPlan/SwitchQuotaPlan descriptors, PAID_ALLOWANCES, and dual-plan
 // usage serialization raised the measured bundle from <140.0 KiB to 140.3 KiB gzip. Raised on 2026-11-28 from
 // 150.0 KiB to 165.0 KiB: HomeState's own backup and restore had brought it to 148.8 KiB, and the incident inbox's
-// tables, value checks, state machine and projection (worker/src/items/) to 156.0 KiB gzip. Raise it only in the
-// commit that needs it, saying why there.
+// tables, value checks, state machine and projection (worker/src/items/) to 156.0 KiB gzip. Raised on 2026-11-28 from
+// 165.0 KiB to 175.0 KiB: the operation catalog had brought it to 160.3 KiB, and the reader of the compiled ops policy
+// (worker/src/ops-policy.ts: its canonical form, closed shapes and registry cross-check) to 166.5 KiB gzip; the rest of
+// the guardrails comes next. Raise it only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 165 * 1024
+export const BUDGET_GZIP_BYTES = 175 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)
