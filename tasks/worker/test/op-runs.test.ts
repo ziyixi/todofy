@@ -322,7 +322,11 @@ describe('backup_now', () => {
       if (!state.manual) throw new Error('No manual run');
       kv.state = { ...state, ...weeklyChange, job: null, manual: { ...state.manual, ...change } };
     };
-    end({ outcome: 'failed', code: 'storage_error', finished_at: NOW + 3 * 60_000 });
+    // As the runner ends it: the status reports the failure too (backup_failed).
+    end({ outcome: 'failed', code: 'storage_error', finished_at: NOW + 3 * 60_000 }, {
+      status: 'failed',
+      error_code: 'storage_error',
+    });
     expect(store.read(first, NOW + HOUR)).toMatchObject({
       state: 'failed',
       code: 'storage_error',

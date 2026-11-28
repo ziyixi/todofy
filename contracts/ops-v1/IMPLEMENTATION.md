@@ -174,13 +174,13 @@ Alarm: it writes under `manual/<job start>/`, becomes `latest.json`, and only th
 the six weekly ones; it never moves the weekly schedule (a weekly job due meanwhile runs right after it). Nothing
 pauses while it copies (about a minute; owner edits made meanwhile may or may not be in it). A complete manual backup
 is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` (`storage_error`)
-and leaves the weekly job's state as it was. Refusals, in this order: `invalid_argument` (a target or until),
-`backup_unconfigured` (no `BACKUPS` binding, so no backup at all), `daily_cap` (a run already started this UTC day, a
-failed one included), `busy` (a weekly or manual job runs; a weekly job is stored before its first D1 read, so one
-that just started counts), `recent_backup` (a complete backup within `RECENT_BACKUP_MS`, 20 hours, of
-`backup-runner.ts`). A run is `queued` until its job planned and `running` until it ends; the ledger records
-`succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it ended, or at the latest
-when the next run starts.
+and raises `backup_failed`; neither moves the weekly schedule or its retries. Refusals, in this order:
+`invalid_argument` (a target or until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all),
+`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a weekly or manual job runs; a weekly
+job is stored before its first D1 read, so one that just started counts), `recent_backup` (a complete backup within
+`RECENT_BACKUP_MS`, 20 hours, of `backup-runner.ts`). A run is `queued` until its job planned and `running` until it
+ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it
+ended, or at the latest when the next run starts.
 
 ## 3h. Personal MCP
 

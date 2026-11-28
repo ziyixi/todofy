@@ -26,6 +26,7 @@ import {
   LATEST,
   MANIFEST,
   MANUAL_ROOT,
+  MAX_FAILED_JOBS,
   manualProgress,
   nextRun,
   QUERY_BUDGET,
@@ -264,32 +265,46 @@ test('Ops reports the age of the last backup, a stale one and a failed job', () 
   ]);
 });
 
-test('a manual job stores under manual/, keeps only the newest manual backup and leaves the weekly schedule', async () => {
+test('a manual job stores under manual/, keeps only the newest manual backup, sets the status and leaves the weekly schedule', async () => {
   const weekly = await bucket.list({ prefix: 'backups/', delimiter: '/' });
   const manual = async () => (await bucket.list({ prefix: MANUAL_ROOT, delimiter: '/' })).delimitedPrefixes;
-  // The weekly state after the job of 8 November: the next one on 15 November.
   const next = SUNDAY + 21 * DAY;
+  const at = SUNDAY + 15 * DAY;
   const store = new Store();
+  const signals = async (now: number) =>
+    backupOps((await backupStatus(env(), store)).facts, now).signals.map((signal) => signal.code);
+  // The weekly state after failed jobs in a row (the next one on 15 November), the last complete backup more than
+  // eight days old: backup_stale and backup_failed.
   store.values.set('backup', {
     since: SUNDAY,
     next_run: next,
-    failed_jobs: 0,
-    status: 'ok',
-    last_backup_at: SUNDAY + 14 * DAY,
-    last_key: 'backups/2026-11-08T100000Z/',
-    error_code: '',
+    failed_jobs: MAX_FAILED_JOBS,
+    status: 'failed',
+    last_backup_at: at - BACKUP_STALE_MS - 1000,
+    last_key: 'backups/2026-11-01T100000Z/',
+    error_code: 'storage_error',
     job: null,
   } satisfies BackupState);
-  const at = SUNDAY + 15 * DAY;
+  expect(await signals(at)).toEqual(['backup_stale', 'backup_failed']);
   store.values.set('backup', startManualBackup(store.state, 'op-2026-11-09-00000001', at));
   expect(manualProgress(store.state, 'op-2026-11-09-00000001')).toEqual({ state: 'queued' });
   expect(await runBackup(env(), store, at)).toBe(at + CONTINUE_MS); // the plan
   expect(manualProgress(store.state, 'op-2026-11-09-00000001')).toEqual({ state: 'running' });
   await finish(store, at);
   const first = `${MANUAL_ROOT}2026-11-09T100000Z/`;
-  // Complete: the last backup and latest.json, its counts on the run; the weekly schedule as it was.
+  // Complete: the last backup and latest.json, its counts on the run, both signals clear; the weekly schedule and its
+  // failed jobs as they were.
   const total = (await harness.db.prepare('SELECT count(*) AS n FROM tasks').first<number>('n')) ?? 0;
-  expect(store.state).toMatchObject({ status: 'ok', last_backup_at: at, last_key: first, next_run: next, failed_jobs: 0, job: null });
+  expect(store.state).toMatchObject({
+    status: 'ok',
+    error_code: '',
+    last_backup_at: at,
+    last_key: first,
+    next_run: next,
+    failed_jobs: MAX_FAILED_JOBS,
+    job: null,
+  });
+  expect(await signals(at)).toEqual([]);
   expect(store.state.manual).toMatchObject({ run_id: 'op-2026-11-09-00000001', outcome: 'succeeded', finished_at: at });
   expect(store.state.manual?.tables).toBe(BACKUP_TABLES.length);
   expect(await json(LATEST)).toEqual({ key: first });
@@ -313,8 +328,8 @@ test('a manual job stores under manual/, keeps only the newest manual backup and
   expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`]);
   expect(await json(LATEST)).toEqual({ key: `${MANUAL_ROOT}2026-11-10T100000Z/` });
 
-  // A manual job that fails after its first parts: the run's failure; the weekly state stays, and its parts until the
-  // next complete backup.
+  // A manual job that fails after its first parts: its run's code and backup_failed; the weekly schedule and its
+  // failed jobs stay, and its parts until the next complete backup.
   let failing = false;
   const flaky = {
     put: (...args: Parameters<R2Bucket['put']>) =>
@@ -331,15 +346,28 @@ test('a manual job stores under manual/, keeps only the newest manual backup and
   failing = true;
   for (let step = 1; step <= 3; step++) await runBackup(env({ BACKUPS: flaky }), store, at + 2 * DAY);
   failing = false;
-  expect({ ...store.state, manual: null }).toEqual({ ...before, manual: null });
+  expect({ ...store.state, manual: null }).toEqual({
+    ...before,
+    status: 'failed',
+    error_code: 'storage_error',
+    manual: null,
+  });
+  expect(await signals(at + 2 * DAY)).toEqual(['backup_failed']);
   expect(store.state.manual).toMatchObject({ run_id: 'op-2026-11-11-00000003', outcome: 'failed', code: 'storage_error' });
   expect(manualProgress(store.state, 'op-2026-11-11-00000003')).toMatchObject({ state: 'failed', code: 'storage_error' });
   expect(manualProgress(store.state, 'op-2026-11-10-00000002')).toEqual({ state: 'failed', code: 'run_lost' });
   expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`, `${MANUAL_ROOT}2026-11-11T100000Z/`]);
 
-  // The weekly job, due when it was, deletes the failed job's parts and keeps the newest complete manual backup.
+  // The weekly job, due when it was, deletes the failed job's parts and keeps the newest complete manual backup; it
+  // clears the failed jobs.
   expect(await finish(store, next)).toBeGreaterThan(1);
-  expect(store.state).toMatchObject({ last_key: 'backups/2026-11-15T100000Z/', next_run: next + 7 * DAY });
+  expect(store.state).toMatchObject({
+    status: 'ok',
+    failed_jobs: 0,
+    last_key: 'backups/2026-11-15T100000Z/',
+    next_run: next + 7 * DAY,
+  });
+  expect(await signals(next)).toEqual([]);
   expect(await json(LATEST)).toEqual({ key: 'backups/2026-11-15T100000Z/' });
   expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`]);
 });

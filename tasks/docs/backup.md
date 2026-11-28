@@ -54,7 +54,8 @@ object's Alarm, marked manual:
   weekly schedule: a weekly job that falls due meanwhile runs right after it.
 - Nothing pauses: owner edits, Plan, Focus, Mail and TaskInbox go on, and an edit made meanwhile may or may not be in
   the copy. A complete manual backup counts as the last backup, so `backup_stale` and `backup_failed` clear; a failed
-  one is reported on its run only (`storage_error`), and the weekly job's state stays as it was.
+  one ends its run `failed` (`storage_error`) and raises `backup_failed`, as a failed weekly job does. Either way the
+  weekly schedule and its retries stay as they were.
 - It is refused (never started, and not counted) with `invalid_argument` for a target or an until,
   `backup_unconfigured` without the bucket (then Tasks makes no backup at all), `daily_cap` once a run started this
   UTC day (a failed one included), `busy` while a weekly or manual job runs, and `recent_backup` when a complete

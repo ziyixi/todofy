@@ -27,9 +27,10 @@
  * it becomes latest.json and every other manual prefix is deleted, so only the newest manual backup is kept beside the
  * weekly ones (a weekly job's retention also deletes a failed manual job's leftovers). Its job starts at once from the
  * object's Alarm; a weekly job due meanwhile runs right after it. A manual backup that completes counts as the last
- * complete backup (backup_stale and backup_failed clear); one that fails is reported through its run only, and the
- * weekly job's state stays as it was. A job is stored before its first step reads D1, so a backup_now arriving while
- * that step waits finds it running.
+ * complete backup (backup_stale and backup_failed clear); one that fails sets the status failed (backup_failed) with
+ * its code, as a weekly job does. Either way the weekly schedule and its retries (next_run, failed_jobs) stay as they
+ * were. A job is stored before its first step reads D1, so a backup_now arriving while that step waits finds it
+ * running.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -101,7 +102,7 @@ export interface BackupState {
   since: number;
   /** When the next job may start (ms); 0 at once. */
   next_run: number;
-  /** Failed jobs since the last complete one. */
+  /** Failed weekly jobs since the last complete weekly one: a manual job leaves it, as it leaves next_run. */
   failed_jobs: number;
   status: 'never' | 'ok' | 'failed';
   last_backup_at: number | null;
@@ -247,13 +248,13 @@ export async function runBackup(env: Env, store: BackupStore, now: number): Prom
     if (job.errors >= MAX_ERRORS) {
       log({ failed: 'storage_error', prefix: job.prefix });
       state.job = null;
+      state.status = 'failed';
+      state.error_code = 'storage_error';
       if (job.run_id !== undefined) {
-        // A manual job's failure is its run's: the weekly job's state and schedule stay as they were.
+        // The status reports a manual job's failure too; the weekly schedule and its retries stay as they were.
         state.manual = { ...manualRun(job.run_id), outcome: 'failed', code: 'storage_error', finished_at: now };
       } else {
         state.failed_jobs += 1;
-        state.status = 'failed';
-        state.error_code = 'storage_error';
         state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
       }
     }
@@ -317,7 +318,7 @@ async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promis
 /**
  * Writes the manifest (it marks the backup complete) and latest.json, then applies retention: a weekly job's to the
  * weekly backups, and to the manual ones every job's (only the newest complete one stays). A manual job leaves the
- * weekly schedule as it was.
+ * weekly schedule and its retries (next_run, failed_jobs) as they were.
  */
 async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<void> {
   const tables = job.cursors.map((cursor) => ({
@@ -348,14 +349,15 @@ async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: numbe
   await bucket.put(job.prefix + MANIFEST, manifest, json);
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
   state.job = null;
-  state.failed_jobs = 0;
   state.status = 'ok';
   state.error_code = '';
   state.last_backup_at = now;
   state.last_key = job.prefix;
   const rows = tables.reduce((sum, table) => sum + table.rows, 0);
-  if (job.run_id === undefined) state.next_run = nextRun(now, true);
-  else
+  if (job.run_id === undefined) {
+    state.failed_jobs = 0;
+    state.next_run = nextRun(now, true);
+  } else {
     state.manual = {
       ...manualRun(job.run_id),
       outcome: 'succeeded',
@@ -364,6 +366,7 @@ async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: numbe
       rows,
       bytes: tables.reduce((sum, table) => sum + table.bytes, 0),
     };
+  }
   log({ done: job.prefix, rows });
   try {
     if (job.run_id === undefined) await applyRetention(bucket, job.prefix);
