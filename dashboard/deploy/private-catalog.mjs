@@ -9,6 +9,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import specs from '../../tools/cloud-config/worker-secrets.json' with { type: 'json' }
 import { parsePrivateCatalog, PRIVATE_CATALOG_ERROR } from '../worker/src/private-catalog.ts'
+import { fitsWorkerSecret } from './worker-secret-size.mjs'
 
 /** Home's materialized secrets with the registration added, or null when there is none to add. */
 function attach(secrets, raw) {
@@ -17,12 +18,13 @@ function attach(secrets, raw) {
     return null
   }
   parsePrivateCatalog(raw)
-  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a nonempty string.
+  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds; the
+  // registration too (the parser's own bound is larger than Cloudflare's).
   const { required, optional } = specs.home
   const valid = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
     && required.every((name) => Object.hasOwn(secrets, name))
-    && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name))
-      && typeof value === 'string' && value.length > 0 && value.length <= 65536 && !value.includes('\0'))
+    && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value))
+    && fitsWorkerSecret(raw)
   if (!valid) throw new Error(PRIVATE_CATALOG_ERROR)
   return { ...secrets, PRIVATE_CATALOG: raw }
 }

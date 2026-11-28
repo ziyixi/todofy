@@ -87,6 +87,17 @@ test('the secrets file holds the owner, aliases and analytics token', () => {
   }
 })
 
+test("a value the Worker secrets map carries over Cloudflare's per-variable bound is refused, naming the map only", () => {
+  const map = (value) => ({ ...environment(), DASHBOARD_WORKER_SECRETS: JSON.stringify({
+    ACCESS_OWNER: 'owner@example.org', CF_ANALYTICS_TOKEN: 'synthetic_analytics-token-0000000000000', PRIVATE_CATALOG: value,
+  }) })
+  assert.equal(generateSecrets(map('x'.repeat(5120))).PRIVATE_CATALOG, 'x'.repeat(5120))
+  for (const value of ['x'.repeat(5121), '\u00e9'.repeat(2561)]) {
+    assert.throws(() => generateSecrets(map(value)),
+      (error) => error instanceof SettingError && error.message === 'Invalid or missing deploy setting: DASHBOARD_WORKER_SECRETS')
+  }
+})
+
 test('reusing the deploy token as the analytics token is flagged, not refused', () => {
   const token = environment().DASHBOARD_CF_ANALYTICS_TOKEN
   assert.equal(generateSecrets({ ...environment(), CF_API_TOKEN: token }).CF_ANALYTICS_TOKEN, token)

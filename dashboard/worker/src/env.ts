@@ -6,6 +6,7 @@
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
+import type { OpsPolicySecrets } from './ops-policy.ts';
 import type { HomeState } from './state.ts';
 
 /** Mail Hero's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
@@ -14,7 +15,12 @@ export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Op
 export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
-export interface Env {
+/**
+ * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_14 (ops-policy.ts OpsPolicySecrets), the
+ * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
+ * the agent is off and the owner's commands read-only.
+ */
+export interface Env extends OpsPolicySecrets {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
   readonly WATCH: Service<WatchOpsEntrypoint>;
@@ -71,11 +77,6 @@ export interface Env {
   readonly CF_ANALYTICS_TOKEN?: string;
   /** Optional private registration and desired configuration; never exposed anonymously. */
   readonly PRIVATE_CATALOG?: string;
-  /**
-   * The ops agent's policy as the private generator compiles it (ops-policy.ts), injected by the release; never logged,
-   * served or sent. Without a valid one the agent is off and the owner's commands read-only.
-   */
-  readonly OPS_POLICY?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

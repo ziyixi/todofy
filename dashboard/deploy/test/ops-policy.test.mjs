@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 // The bundle the release archive ships (//dashboard:ops_policy_cli), run as the release step and the pull request gate
 // run it, on the synthetic compiled policy (worker/test/fixtures/ops-policy.json: none of its values is the private one).
+// The release writes the policy as the ordered secrets OPS_POLICY_00 to OPS_POLICY_14, at most 4 KiB each, every one of
+// them, the unused ones a single space; no secret value it writes or keeps is over Cloudflare's 5 KB.
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath
 const CLI = fileURLToPath(new URL('../../tools/ops-policy.mjs', import.meta.url))
 const POLICY = readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8')
@@ -27,6 +29,22 @@ function rehash(text) {
 /** A rule of the private registration's synthetic app, inserted in canonical form. */
 const PRIVATE_RULE = POLICY.replace('"rules":[', '"rules":[{"app":"demo-one","disposition":{"hint":"Synthetic: the private app\'s own step.",'
   + '"kind":"needs_owner","plan":"code_change"},"id":"R-demo-one-1","security":false,"signals":["synthetic_private"],"source":"demo-one"},')
+
+const CHUNK_NAMES = Array.from({ length: 15 }, (_, index) => `OPS_POLICY_${String(index).padStart(2, '0')}`)
+const CHUNK_BYTES = 4096
+const WORKER_SECRET_MAX_BYTES = 5120
+
+/** The secrets the release writes for an ASCII policy text: 4 KiB slices in order, the names left over one space. */
+function parts(text) {
+  return Object.fromEntries(CHUNK_NAMES.map((name, index) => [name, text.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES) || ' ']))
+}
+
+/** The synthetic policy with `count` synthetic Mail Hero rules more, each with a long hint (canonical, rehashed). */
+function padded(count) {
+  const rules = Array.from({ length: count }, (_, n) => `{"app":"mail-hero","disposition":{"hint":"${'S'.repeat(300)}","kind":"needs_owner",`
+    + `"plan":"code_change"},"id":"R-mail-hero-${String(100 + n)}","security":false,"signals":["synthetic_${String(n)}"],"source":"mail-hero"},`)
+  return rehash(POLICY.replace('"rules":[', `"rules":[${rules.join('')}`))
+}
 
 function run(args, env = {}) {
   return spawnSync(NODE_EXECUTABLE, [CLI, ...args], { env, encoding: 'utf8' })
@@ -74,21 +92,64 @@ function quiet(result) {
 test('a valid policy is added to the owner-only secrets file without printing any value', () => {
   const result = attach(undefined, SECRETS, POLICY)
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.file, { ...SECRETS, OPS_POLICY: POLICY })
+  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) })
   assert.equal(result.mode, 0o600)
   quiet(result)
 })
 
+test('a policy over one secret is written in parts of at most 4 KiB that join to it', () => {
+  const policy = padded(20)
+  assert.ok(Buffer.byteLength(policy) > WORKER_SECRET_MAX_BYTES)
+  const result = attach(undefined, SECRETS, policy)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.file, { ...SECRETS, ...parts(policy) })
+  const used = CHUNK_NAMES.map((name) => result.file[name]).filter((value) => value !== ' ')
+  assert.ok(used.length >= 2)
+  assert.ok(used.every((value) => Buffer.byteLength(value) <= CHUNK_BYTES))
+  assert.equal(used.join(''), policy)
+  // The parts it wrote are what a later release without a policy file finds in the map, and checks the same way.
+  const kept = attach(undefined, result.file)
+  assert.equal(kept.status, 0, kept.stderr)
+  assert.deepEqual(kept.file, result.file)
+  // A policy that needs more than the fifteen parts is refused.
+  const over = attach(undefined, SECRETS, padded(250))
+  assert.equal(over.status, 1)
+  assert.equal(over.stderr.trim(), 'OPS_POLICY_INVALID')
+  assert.deepEqual(over.file, SECRETS)
+})
+
+test('a smaller policy overwrites every part of a larger one, the unused ones with a space', () => {
+  const larger = attach(undefined, SECRETS, padded(20))
+  assert.equal(larger.status, 0, larger.stderr)
+  const result = attach(undefined, larger.file, POLICY)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) })
+  assert.equal(result.file.OPS_POLICY_01, ' ')
+})
+
+test('a secrets file with a value over the Worker variable bound is refused before the deploy', () => {
+  const big = 'x'.repeat(WORKER_SECRET_MAX_BYTES + 1)
+  for (const secrets of [{ ...SECRETS, PRIVATE_CATALOG: big }, { ...SECRETS, ACCESS_OWNER_ALIASES: 'é'.repeat(2561) }]) {
+    const result = attach(undefined, secrets, POLICY)
+    assert.equal(result.status, 1)
+    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID')
+    assert.deepEqual(result.file, secrets)
+  }
+  // At the bound it is kept.
+  const fits = { ...SECRETS, ACCESS_OWNER_ALIASES: 'x'.repeat(WORKER_SECRET_MAX_BYTES) }
+  assert.equal(attach(undefined, fits, POLICY).status, 0)
+})
+
 test('the selected source file replaces older environment and map values', () => {
-  const secrets = { ...SECRETS, OPS_POLICY: '{"invalid":"synthetic-private-value"}' }
+  const secrets = { ...SECRETS, OPS_POLICY_00: '{"invalid":"synthetic-private-value"}', OPS_POLICY_01: 'synthetic-stale-part' }
   const result = attach('synthetic-invalid-environment', secrets, POLICY)
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.file, { ...SECRETS, OPS_POLICY: POLICY })
+  assert.deepEqual(result.file, { ...SECRETS, ...parts(POLICY) })
   assert.ok(!(result.stdout + result.stderr).includes('synthetic-'))
 })
 
 test('a missing, empty or invalid source file fails without using an older policy', () => {
-  const secrets = { ...SECRETS, OPS_POLICY: POLICY }
+  const secrets = { ...SECRETS, ...parts(POLICY) }
   for (const file of [null, '', ' ', `${POLICY}\n`, '{"invalid":"synthetic-private-value"}']) {
     const result = attach(POLICY, secrets, file)
     assert.equal(result.status, 1)
@@ -129,7 +190,7 @@ test('the registry includes the private registration attached before it', () => 
   const secrets = { ...SECRETS, PRIVATE_CATALOG: CATALOG }
   const result = attach(undefined, secrets, rehash(PRIVATE_RULE))
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.file, { ...secrets, OPS_POLICY: rehash(PRIVATE_RULE) })
+  assert.deepEqual(result.file, { ...secrets, ...parts(rehash(PRIVATE_RULE)) })
   // An invalid registration refuses the policy too, with the policy's own code.
   const broken = attach(undefined, { ...SECRETS, PRIVATE_CATALOG: '{"invalid":true}' }, POLICY)
   assert.equal(broken.status, 1)
@@ -146,15 +207,22 @@ test("only Home's declared secrets file is rewritten", () => {
 })
 
 test('a policy the Worker secrets map carried is deployed as it is, so it is checked the same way', () => {
-  const kept = attach(undefined, { ...SECRETS, OPS_POLICY: POLICY })
+  const kept = attach(undefined, { ...SECRETS, ...parts(POLICY) })
   assert.equal(kept.status, 0, kept.stderr)
-  assert.deepEqual(kept.file, { ...SECRETS, OPS_POLICY: POLICY })
-  const secrets = { ...SECRETS, OPS_POLICY: '{"invalid":"synthetic-private-value"}' }
-  const result = attach(undefined, secrets)
-  assert.equal(result.status, 1)
-  assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID')
-  assert.deepEqual(result.file, secrets)
-  assert.ok(!(result.stdout + result.stderr).includes('synthetic'))
+  assert.deepEqual(kept.file, { ...SECRETS, ...parts(POLICY) })
+  // An invalid text, a part after an unused one, a part over 4 KiB.
+  for (const carried of [
+    { OPS_POLICY_00: '{"invalid":"synthetic-private-value"}' },
+    { OPS_POLICY_00: POLICY, OPS_POLICY_01: ' ', OPS_POLICY_02: 'synthetic-stale-part' },
+    { OPS_POLICY_00: `${POLICY}${' '.repeat(CHUNK_BYTES)}` },
+  ]) {
+    const secrets = { ...SECRETS, ...carried }
+    const result = attach(undefined, secrets)
+    assert.equal(result.status, 1)
+    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID')
+    assert.deepEqual(result.file, secrets)
+    assert.ok(!(result.stdout + result.stderr).includes('synthetic'))
+  }
 })
 
 test('the gate checks a compiled policy and its private registration without writing or printing a value', () => {

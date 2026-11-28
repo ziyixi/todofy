@@ -300,7 +300,7 @@ export class HomeState extends DurableObject<Env> {
   private readonly attentionState: AttentionState;
   /** The incident inbox (items/store.ts); no view reads it. */
   private readonly inbox: ItemStore;
-  /** OPS_POLICY as read (ops-policy.ts), before the first serialized call null; its load once per instance. */
+  /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
   private policyState: PolicyState | null = null;
   private policyBounds: InboxPolicy | null = null;
   private policyLoad: Promise<void> | null = null;
@@ -1343,11 +1343,11 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Reads OPS_POLICY once per instance (a deploy changing it starts a new one), before the first serialized call: a
-   * refused one logs only its fixed code, never a value.
+   * Reads the ops policy's secrets once per instance (a deploy changing them starts a new one), before the first
+   * serialized call: a refused policy logs only its fixed code, never a value.
    */
   private loadPolicy(): Promise<void> {
-    this.policyLoad ??= loadOpsPolicy(this.env.OPS_POLICY, this.registry).then((state) => {
+    this.policyLoad ??= loadOpsPolicy(this.env, this.registry).then((state) => {
       this.policyState = state;
       this.policyBounds = inboxPolicy(state);
       if (state.status === 'invalid') console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));

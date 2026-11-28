@@ -113,17 +113,27 @@ js_library(
         "//tools/cloud-config:__pkg__",
         "//tools/cloud-config/tests:__pkg__",
     ],
-    deps = ["//tools/cloud-config:worker-secrets"],
+    deps = [
+        ":source_worker_secret_size_mjs",
+        "//tools/cloud-config:worker-secrets",
+    ],
 )
 
 js_library(
     name = "source_private_catalog_mjs",
     srcs = ["private-catalog.mjs"],
+    deps = [":source_worker_secret_size_mjs"],
 )
 
 js_library(
     name = "source_ops_policy_mjs",
     srcs = ["ops-policy.mjs"],
+    deps = [":source_worker_secret_size_mjs"],
+)
+
+js_library(
+    name = "source_worker_secret_size_mjs",
+    srcs = ["worker-secret-size.mjs"],
 )
 
 js_library(

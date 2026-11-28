@@ -19,7 +19,7 @@ import { evidenceOf, observedConditions, projectItems, SEEN_STEP_MS } from '../s
 import { ITEMS_MAX, type InboxPolicy, type Item } from '../src/items/schema.ts';
 import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
-import { POLICY_INVALID_CODE } from '../src/ops-policy.ts';
+import { POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
 import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
 import { bounds, DAY, HARMLESS_DAYS, HARMLESS_RULE, NOW, plan } from './items-fixture.ts';
@@ -373,7 +373,7 @@ describe('HomeState', () => {
       ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', CANARY_ENABLED: 'false', HOME: { idFromName: () => ({}) },
       MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
       ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
-      ...(policy === undefined ? {} : { OPS_POLICY: policy }),
+      ...(policy === undefined ? {} : splitOpsPolicy(policy)),
     } as unknown as Env;
     return new HomeState(ctx, env);
   }
@@ -411,7 +411,7 @@ describe('HomeState', () => {
     expect(items.find('cloudflare', 'error_rate')).toMatchObject({ severity: 'critical', evidence: { codes: [], metrics: {}, times: {}, ids: {} } });
   });
 
-  it('opens its own critical item while OPS_POLICY is missing or invalid, and recovers it once a valid one is read', async () => {
+  it('opens its own critical item while the ops policy is missing or invalid, and recovers it once a valid one is read', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((line: unknown) => { logs.push(String(line)); });
@@ -448,7 +448,7 @@ describe('HomeState', () => {
     expect(expected.strip.length).toBeGreaterThan(0);
   });
 
-  it("prunes the inbox in its Alarm, before the backup step, by OPS_POLICY's retentions; without a policy it keeps all", async () => {
+  it("prunes the inbox in its Alarm, before the backup step, by the ops policy's retentions; without a policy it keeps all", async () => {
     const { store, items } = inbox();
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     const old = created(items, 'closed_old', NOW - 300 * DAY);

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Home validates the ops policy compiled from its selected private source before deployment, with its own parser and
-// registry (the private registration the previous step attached included), and adds it to the secrets map as
-// OPS_POLICY, replacing any older value. Bazel bundles this script with Home's parser into the checked release archive.
+// registry (the private registration the previous step attached included), and adds it to the secrets map as the
+// ordered parts OPS_POLICY_00 to OPS_POLICY_14 (Cloudflare caps each variable at 5 KB), every one of them so that no
+// older part survives the deploy, replacing any older value. Bazel bundles this script with Home's parser into the
+// checked release archive.
 //
 //   node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$RUNNER_TEMP/ops-policy.json"
 //   node tools/ops-policy.mjs --check "$RUNNER_TEMP/ops-policy.json" ["$RUNNER_TEMP/private-catalog.json"]
@@ -10,25 +12,29 @@
 // OPS_POLICY_INVALID; no supplied value or secret is ever printed.
 import { readFileSync, writeFileSync } from 'node:fs'
 import specs from '../../tools/cloud-config/worker-secrets.json' with { type: 'json' }
-import { OPS_POLICY_ERROR, parseOpsPolicy } from '../worker/src/ops-policy.ts'
+import { joinOpsPolicy, OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, parseOpsPolicy, splitOpsPolicy } from '../worker/src/ops-policy.ts'
 import { homeCatalog } from '../worker/src/private-catalog.ts'
+import { fitsWorkerSecret } from './worker-secret-size.mjs'
 
 /** Home's materialized secrets with the policy added, or null when there is none to add. */
 async function attach(secrets, raw) {
   const registry = homeCatalog(secrets?.PRIVATE_CATALOG).registry
   if (raw === undefined || raw === '') {
-    if (secrets?.OPS_POLICY !== undefined) await parseOpsPolicy(secrets.OPS_POLICY, registry)
+    const carried = secrets !== null && typeof secrets === 'object' ? joinOpsPolicy(secrets) : undefined
+    if (carried !== undefined) await parseOpsPolicy(carried, registry)
     return null
   }
   await parseOpsPolicy(raw, registry)
-  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a nonempty string.
+  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds.
   const { required, optional } = specs.home
   const valid = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
     && required.every((name) => Object.hasOwn(secrets, name))
-    && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name))
-      && typeof value === 'string' && value.length > 0 && value.length <= 65536 && !value.includes('\0'))
+    && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value))
   if (!valid) throw new Error(OPS_POLICY_ERROR)
-  return { ...secrets, OPS_POLICY: raw }
+  const parts = splitOpsPolicy(raw)
+  if (!Object.values(parts).every(fitsWorkerSecret)) throw new Error(OPS_POLICY_ERROR)
+  const others = Object.fromEntries(Object.entries(secrets).filter(([name]) => !OPS_POLICY_CHUNK_NAMES.includes(name)))
+  return { ...others, ...parts }
 }
 
 /** The file's text, which must be nonempty. */

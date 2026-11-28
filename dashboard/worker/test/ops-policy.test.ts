@@ -7,9 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import { SPEAK_REASONS } from '../src/items/brief.ts';
 import {
-  briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, loadOpsPolicy, OPS_POLICY_ERROR, OPS_POLICY_MAX_BYTES,
-  parseOpsPolicy, POLICY_INVALID, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, rulesFor, securityOf, type AgentMode, type CommandSwitch,
-  type OpsPolicy, type PolicyState,
+  briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, joinOpsPolicy, loadOpsPolicy, OPS_POLICY_CHUNK_BYTES,
+  OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, OPS_POLICY_MAX_BYTES, OPS_POLICY_UNUSED, parseOpsPolicy, POLICY_INVALID, POLICY_INVALID_CODE, POLICY_MISSING,
+  policyConditions, rulesFor, securityOf, splitOpsPolicy, type AgentMode, type CommandSwitch, type OpsPolicy, type PolicyState,
 } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
@@ -96,7 +96,7 @@ describe('the compiled form', () => {
     ]) await refused(text);
   });
 
-  it('refuses a policy over the generator size bound, and reads one just under it', async () => {
+  it('refuses a policy over the size bound, and reads one just under it', async () => {
     const hint = 'S'.repeat(300);
     const padded = (count: number) => edited((value) => {
       const rules = listAt(value, 'rules');
@@ -317,14 +317,81 @@ describe('what Home takes from it', () => {
     expect(policyConditions(draft)).toEqual([]);
   });
 
-  it('loads the secret into a state, once per value', async () => {
-    expect(await loadOpsPolicy(undefined, REGISTRY)).toBe(POLICY_MISSING);
-    expect(await loadOpsPolicy('', REGISTRY)).toBe(POLICY_MISSING);
-    expect(await loadOpsPolicy('{"synthetic":true}', REGISTRY)).toBe(POLICY_INVALID);
-    const first = await loadOpsPolicy(POLICY_RAW, REGISTRY);
+  it('loads the secrets into a state, once per value', async () => {
+    expect(await loadOpsPolicy({}, REGISTRY)).toBe(POLICY_MISSING);
+    expect(await loadOpsPolicy({ OPS_POLICY_00: '' }, REGISTRY)).toBe(POLICY_MISSING);
+    expect(await loadOpsPolicy({ OPS_POLICY_00: OPS_POLICY_UNUSED, OPS_POLICY_01: OPS_POLICY_UNUSED }, REGISTRY)).toBe(POLICY_MISSING);
+    expect(await loadOpsPolicy({ OPS_POLICY_00: '{"synthetic":true}' }, REGISTRY)).toBe(POLICY_INVALID);
+    expect(await loadOpsPolicy({ OPS_POLICY_01: POLICY_RAW }, REGISTRY)).toBe(POLICY_INVALID);
+    const first = await loadOpsPolicy(splitOpsPolicy(POLICY_RAW), REGISTRY);
     expect(first.status).toBe('draft');
-    expect(await loadOpsPolicy(POLICY_RAW, REGISTRY)).toBe(first);
-    expect(await loadOpsPolicy(POLICY_RAW, registryWith('mail-hero', 'backup_now', { tier: 'T2' }))).toBe(POLICY_INVALID);
+    expect(await loadOpsPolicy({ OPS_POLICY_00: POLICY_RAW }, REGISTRY)).toBe(first);
+    expect(await loadOpsPolicy(splitOpsPolicy(POLICY_RAW), registryWith('mail-hero', 'backup_now', { tier: 'T2' }))).toBe(POLICY_INVALID);
+  });
+});
+
+describe('the secrets the policy is deployed as', () => {
+  const bytes = (text: string): number => new TextEncoder().encode(text).byteLength;
+  /** The synthetic policy with `count` synthetic rules more, each with a long hint. */
+  const padded = (count: number) => edited((value) => {
+    const rules = listAt(value, 'rules');
+    for (let n = 0; n < count; n++) {
+      rules.push({ id: `R-mail-hero-${String(100 + n)}`, app: 'mail-hero', source: 'mail-hero', security: false, signals: [`synthetic_${String(n)}`],
+        disposition: { kind: 'needs_owner', plan: 'code_change', hint: 'S'.repeat(300) } });
+    }
+  });
+
+  it("stays below Cloudflare's per-variable bound and within the Worker's variables, all parts together the size bound", () => {
+    expect(OPS_POLICY_CHUNK_BYTES).toBeLessThan(5000);
+    expect(OPS_POLICY_CHUNK_NAMES).toHaveLength(15);
+    expect(new Set(OPS_POLICY_CHUNK_NAMES).size).toBe(15);
+    expect(OPS_POLICY_CHUNK_NAMES.every((name, index) => name === `OPS_POLICY_${String(index).padStart(2, '0')}`)).toBe(true);
+    expect(OPS_POLICY_MAX_BYTES).toBe(OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length);
+  });
+
+  it('splits a policy over one secret into parts of at most the part bound, in order, that join and parse again', async () => {
+    const raw = await padded(20);
+    expect(bytes(raw)).toBeGreaterThan(5120);
+    const parts = splitOpsPolicy(raw);
+    expect(Object.keys(parts)).toEqual([...OPS_POLICY_CHUNK_NAMES]);
+    const used = OPS_POLICY_CHUNK_NAMES.map((name) => parts[name]).filter((part) => part !== OPS_POLICY_UNUSED);
+    expect(used.length).toBeGreaterThanOrEqual(2);
+    expect(used.every((part) => bytes(part) <= OPS_POLICY_CHUNK_BYTES)).toBe(true);
+    expect(used.slice(0, -1).every((part) => bytes(part) === OPS_POLICY_CHUNK_BYTES)).toBe(true);
+    expect(joinOpsPolicy(parts)).toBe(raw);
+    expect((await loadOpsPolicy(parts, REGISTRY)).policy?.rules).toHaveLength(27);
+    // The largest policy the size bound allows takes every part.
+    const largest = 'x'.repeat(OPS_POLICY_MAX_BYTES);
+    expect(Object.values(splitOpsPolicy(largest)).every((part) => part.length === OPS_POLICY_CHUNK_BYTES)).toBe(true);
+    expect(() => splitOpsPolicy(`${largest}x`)).toThrow(OPS_POLICY_ERROR);
+    expect(() => splitOpsPolicy('')).toThrow(OPS_POLICY_ERROR);
+  });
+
+  it('cuts at code points, never inside one, counting UTF-8 bytes', () => {
+    const text = `${'a'.repeat(OPS_POLICY_CHUNK_BYTES - 1)}\u00e9${'b'.repeat(10)}`;
+    const parts = splitOpsPolicy(text);
+    expect(parts.OPS_POLICY_00).toBe('a'.repeat(OPS_POLICY_CHUNK_BYTES - 1));
+    expect(parts.OPS_POLICY_01).toBe(`\u00e9${'b'.repeat(10)}`);
+    expect(joinOpsPolicy(parts)).toBe(text);
+  });
+
+  it('refuses a part after an unused one or over the part bound; a missing or stale part fails the policy itself', async () => {
+    const raw = await padded(20);
+    const parts = splitOpsPolicy(raw);
+    expect(() => joinOpsPolicy({ ...parts, OPS_POLICY_01: OPS_POLICY_UNUSED })).toThrow(OPS_POLICY_ERROR);
+    expect(() => joinOpsPolicy({ ...parts, OPS_POLICY_01: '' })).toThrow(OPS_POLICY_ERROR);
+    expect(() => joinOpsPolicy({ OPS_POLICY_00: 'x'.repeat(OPS_POLICY_CHUNK_BYTES + 1) })).toThrow(OPS_POLICY_ERROR);
+    expect(() => joinOpsPolicy({ OPS_POLICY_00: '\u00e9'.repeat(OPS_POLICY_CHUNK_BYTES / 2 + 1) })).toThrow(OPS_POLICY_ERROR);
+    expect(await loadOpsPolicy({ ...parts, OPS_POLICY_01: OPS_POLICY_UNUSED }, REGISTRY)).toBe(POLICY_INVALID);
+    // The last part dropped, a stale part left after it, two parts swapped.
+    const last = OPS_POLICY_CHUNK_NAMES.filter((name) => parts[name] !== OPS_POLICY_UNUSED).length - 1;
+    const lastName = OPS_POLICY_CHUNK_NAMES[last] ?? 'OPS_POLICY_00';
+    const nextName = OPS_POLICY_CHUNK_NAMES[last + 1] ?? 'OPS_POLICY_14';
+    for (const broken of [
+      { ...parts, [lastName]: OPS_POLICY_UNUSED },
+      { ...parts, [nextName]: 'synthetic-stale-part' },
+      { ...parts, OPS_POLICY_00: parts.OPS_POLICY_01, OPS_POLICY_01: parts.OPS_POLICY_00 },
+    ]) expect(await loadOpsPolicy(broken, REGISTRY)).toBe(POLICY_INVALID);
   });
 });
 

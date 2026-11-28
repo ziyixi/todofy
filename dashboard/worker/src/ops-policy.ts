@@ -1,10 +1,14 @@
 /**
- * Home's reader of OPS_POLICY (docs/design.md §13): the ops agent's policy as the private generator compiles it into
- * one Worker secret, the only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a
- * policy value; every value comes from the secret.
+ * Home's reader of OPS_POLICY (docs/design.md §13): the ops agent's policy as the private generator compiles it, the
+ * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value; every value
+ * comes from the secrets.
  *
- * The secret is one compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`, `version`) and
- * `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES. Home reads it strictly:
+ * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release splits the compiled text into the
+ * ordered secrets OPS_POLICY_CHUNK_NAMES of at most OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them,
+ * the unused ones a single space (a deploy's secrets file only adds or replaces); Home joins them again
+ * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`,
+ * `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
+ * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
  * hash must match, every object is closed (an unknown field refuses the policy) and every value has its format and a
  * generic sanity bound. The design's own limits are the generator's to enforce. Then the policy must agree with the
@@ -21,8 +25,21 @@ import type { RegistryDef } from './registry-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
 
 export const OPS_POLICY_ERROR = 'OPS_POLICY_INVALID';
-/** The generator's bound: the compiled policy fits one Worker secret value. */
-export const OPS_POLICY_MAX_BYTES = 60 * 1024;
+/** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted. */
+export const OPS_POLICY_CHUNK_BYTES = 4096;
+/** The secrets the compiled policy is split into, in order (15 of the Worker's variables). */
+export const OPS_POLICY_CHUNK_NAMES = [
+  'OPS_POLICY_00', 'OPS_POLICY_01', 'OPS_POLICY_02', 'OPS_POLICY_03', 'OPS_POLICY_04', 'OPS_POLICY_05', 'OPS_POLICY_06',
+  'OPS_POLICY_07', 'OPS_POLICY_08', 'OPS_POLICY_09', 'OPS_POLICY_10', 'OPS_POLICY_11', 'OPS_POLICY_12', 'OPS_POLICY_13',
+  'OPS_POLICY_14',
+] as const;
+export type OpsPolicyChunkName = (typeof OPS_POLICY_CHUNK_NAMES)[number];
+/** The policy's secrets as the Worker gets them. */
+export type OpsPolicySecrets = { readonly [K in OpsPolicyChunkName]?: string };
+/** An unused part: one space, since a deploy cannot remove a secret it leaves out. */
+export const OPS_POLICY_UNUSED = ' ';
+/** Home's bound of the compiled text, all its parts together (the generator's is the same 60 KiB). */
+export const OPS_POLICY_MAX_BYTES = OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length;
 /** The inbox item of a missing or invalid policy (source `dashboard`). */
 export const POLICY_INVALID_CODE = 'ops_policy_invalid';
 
@@ -540,13 +557,66 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
   }
 }
 
+/** A code point's UTF-8 size. */
+const utf8Size = (point: number): number => point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+
+/**
+ * The compiled text as the release deploys it: every name of OPS_POLICY_CHUNK_NAMES, in order, the text cut at code
+ * points into parts of at most OPS_POLICY_CHUNK_BYTES, the names left over OPS_POLICY_UNUSED. Throws OPS_POLICY_INVALID
+ * for an empty text or one that needs more parts.
+ */
+export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> {
+  const parts: string[] = [];
+  let part = '';
+  let bytes = 0;
+  for (const char of raw) {
+    const size = utf8Size(char.codePointAt(0) ?? 0);
+    if (bytes + size > OPS_POLICY_CHUNK_BYTES) {
+      parts.push(part);
+      part = '';
+      bytes = 0;
+    }
+    part += char;
+    bytes += size;
+  }
+  if (part !== '') parts.push(part);
+  need(parts.length >= 1 && parts.length <= OPS_POLICY_CHUNK_NAMES.length);
+  return Object.fromEntries(OPS_POLICY_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? OPS_POLICY_UNUSED])) as Record<OpsPolicyChunkName, string>;
+}
+
+/**
+ * The compiled text from its secrets: the parts up to the first unused one (absent, empty or OPS_POLICY_UNUSED)
+ * joined; undefined when there is none. Throws OPS_POLICY_INVALID for a part after an unused one or over
+ * OPS_POLICY_CHUNK_BYTES. A part missing at the end, or a stale one, fails the text's own checks.
+ */
+export function joinOpsPolicy(secrets: OpsPolicySecrets): string | undefined {
+  const parts: string[] = [];
+  let ended = false;
+  for (const name of OPS_POLICY_CHUNK_NAMES) {
+    const value: unknown = secrets[name];
+    if (value === undefined || value === '' || value === OPS_POLICY_UNUSED) {
+      ended = true;
+      continue;
+    }
+    need(!ended && typeof value === 'string' && new TextEncoder().encode(value).byteLength <= OPS_POLICY_CHUNK_BYTES);
+    parts.push(value);
+  }
+  return parts.length === 0 ? undefined : parts.join('');
+}
+
 let cachedRaw: string | undefined;
 let cachedRegistry: RegistryDef | undefined;
 let cachedState: PolicyState | undefined;
 
-/** Home's policy state from the secret: missing when unset or empty, invalid when refused (cached per value). */
-export async function loadOpsPolicy(raw: string | undefined, registry: RegistryDef): Promise<PolicyState> {
-  if (raw === undefined || raw === '') return POLICY_MISSING;
+/** Home's policy state from its secrets: missing when none is set, invalid when refused (cached per value). */
+export async function loadOpsPolicy(secrets: OpsPolicySecrets, registry: RegistryDef): Promise<PolicyState> {
+  let raw: string | undefined;
+  try {
+    raw = joinOpsPolicy(secrets);
+  } catch {
+    return POLICY_INVALID;
+  }
+  if (raw === undefined) return POLICY_MISSING;
   if (raw === cachedRaw && registry === cachedRegistry && cachedState !== undefined) return cachedState;
   let state: PolicyState;
   try {

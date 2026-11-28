@@ -392,16 +392,25 @@ never does.
 
 ## 13. Ops policy
 
-The ops agent's policy lives in the private submodule; Home reads only its compiled form, the Worker secret
-`OPS_POLICY` (`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
+The ops agent's policy lives in the private submodule; Home reads only its compiled form, `OPS_POLICY`
+(`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
 The release compiles it on the protected runner from the selected source's exact private gitlink (the private
 catalogue action, `ops-policy-file`), and Home's own parser and registry, bundled into the checked archive
 (`deploy/ops-policy.mjs`), check it before the deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
 of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
 the release instead of reaching Home.
 
+**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
+text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_14`, cut at code points into parts of at most
+4 KiB (`splitOpsPolicy`). It writes all fifteen, the unused ones a single space, because a deploy's secrets file only
+adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
+unused one (`joinOpsPolicy`); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
+part fails the text's own checks below. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
+`deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
+so an oversized secret fails the release before the upload.
+
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`, `version`), at
-most 60 KiB, exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+most 60 KiB (all fifteen parts), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
@@ -414,7 +423,7 @@ entries as apps and sources, but for Home's own sources (`dashboard`, `cloudflar
 every operation a rule, a plan, the owner's commands or the Home-only list names is a policy operation, of tier T1 for
 a T1 rule and T2 for a proposal or a runtime plan. Any disagreement makes the policy invalid.
 
-**Effective state.** HomeState reads the secret once per instance, before its first serialized call. Without a valid
+**Effective state.** HomeState reads the secrets once per instance, before its first serialized call. Without a valid
 policy (missing or refused) the agent mode is `off` and the owner's command switch at most `read_only`; the inbox
 deletes nothing, records no attempt or expectation, and refuses a harmless verdict, a shelving and an approval
 (`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
