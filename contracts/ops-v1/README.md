@@ -280,6 +280,15 @@ refused one for a shorter time): the same input answers the same run, a refused 
 `unknown_op`). Both methods reject with the `ErrorCode`s above; `getOpRun` also with `not_found` when the app has no
 such run (it never started one, or it forgot it after its retention).
 
+What an app offers is declared in its `app.toml` `[[operations]]` ([service catalog](../../docs/service-catalog.md#operations)):
+id, Chinese title and description, tier (T1 or T2; T3 never enters the catalog), undo, timed bound, target kind, the
+app's own daily limit, the callers it accepts, per-run cost caps and the signals a run causes. The catalog generates
+them into Home's registry, and the app's own test holds them equal to its code. Home's client
+(`dashboard/worker/src/op-catalog-client.ts`) calls only an app whose last status has `op_catalog`, only for an
+operation the registry declares, never with an input the declaration contradicts, and keeps `getOpRun`'s `not_found`.
+The guard is declared there too, as the operation `shed` of every guard-capable app: Home reaches it through
+`setGuard`, never as a run.
+
 | App | Operations | Writes |
 | --- | --- | --- |
 | Mail Hero | `backup_now` (no target, no until) | its run ledger (coordinator SQLite) and one native backup snapshot, which holds Mail Hero's write lease for up to 30 minutes: parsing, delivery and owner writes wait, intake continues |
