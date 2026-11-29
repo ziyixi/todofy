@@ -18,7 +18,8 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
 - Todoist is not a task source; no code reads or writes it.
 - Preserve imported IDs, archived state, history and source completion counts. API access and a green build
   do not prove complete migration. Keep private snapshots outside the public repository.
-- Tasks backs itself up weekly into its own bucket `tasks-backups` (`worker/src/backup-runner.ts`); a migration that
+- Tasks backs itself up daily into its own bucket `tasks-backups` (`worker/src/backup-runner.ts`), keeping the newest
+  seven and one for each of the last six ISO weeks; `backup_verify` only reads them back. A migration that
   adds a table or column updates `worker/src/backup.ts` (its runtime test compares the schema) and
   `tools/backup-restore.ts`. Restore only as [docs/backup.md](docs/backup.md) describes. Home's `backup_now`
   (ops.catalog.v1, `worker/src/op-runs.ts`) starts a manual one under `manual/`; only the newest is kept.

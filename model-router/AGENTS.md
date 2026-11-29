@@ -13,4 +13,4 @@
 - 验证用合成内容、独立 fake 和真实 workerd 绑定。发布和 Linux 容器检查按根 CI；生产验收不重算私人内容。
 
 - 内部推理字段只保留当前业务所需；同次升级所有调用方可直接删字段，不 reserve。时间、状态、保留期只在 owner 查询中出现。
-- 每日备份完成记录与保留正文至独立私有 R2，保留七天；不复制 provider key、HTTP 凭据、SDK context，不增加独立备份平台。Home 的 `backup_now`（ops.catalog.v1）另存一份手动副本到 `manual/`，只保留最新一份，`daily/` 不动。
+- 每日备份完成记录与保留正文至独立私有 R2；代码保留最新 7 份完整的每日副本（不靠桶的生命周期）；不复制 provider key、HTTP 凭据、SDK context，不增加独立备份平台。Home 的 `backup_now`（ops.catalog.v1）另存一份手动副本到 `manual/`，只保留最新一份，`daily/` 不动；手动副本早于所保留最旧的每日副本后由每日清理删除。
