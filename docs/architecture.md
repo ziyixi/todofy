@@ -85,8 +85,10 @@ Planning components/date rules are packages, not services. The [Tasks design](..
 ## Home
 
 Home is a launcher and content-free operations view, not a second administrator of app storage. It uses registered
-Ops/service bindings, fixed public probes and bounded platform metadata. HomeState performs scheduled observation,
-canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing caching rules.
+Ops/service bindings, fixed public probes, bounded platform metadata and, with an optional read-only token, the latest
+conclusions of an allowlist of this repository's workflows on `main` (ids, codes and times only). HomeState performs
+scheduled observation, canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing
+caching rules.
 Home may forward an operation of the catalog to its app through that app's Ops entrypoint, as its guardrails accept it
 (the ops agent's T1 run, the owner's approval or command); the app performs the operation itself, and Home keeps only
 the run's codes, numbers and ids, never business content.
@@ -96,9 +98,10 @@ the platform runtime's releases included; Home does not SSH to the VPS. An entry
 why in the [service catalog](service-catalog.md). Website reachability and content-sync evidence are separate
 observations. Missing, stale or failed observations do not inherit a previous success as current health.
 
-Refresh/drift/probes have explicit request budgets. Guarding affects only supported deferrable work, expires, and
-preserves manual overrides. Alerts can be dismissed per occurrence; dismissal neither fixes state nor authorizes
-replay. The digest of current warnings is shown on Home and read by the personal MCP; it creates no task.
+Refresh, drift, probes and the GitHub Actions read have explicit request budgets. Guarding affects only supported
+deferrable work, expires, and preserves manual overrides. Alerts can be dismissed per occurrence; dismissal neither
+fixes state nor authorizes replay. The digest of current warnings is shown on Home and read by the personal MCP; it
+creates no task.
 
 The synthetic mail canary proves Mail Hero delivery through Todofy processing, not source forwarding, Email Routing
 or MIME receipt. It creates no task/report/real summary and stays outside business counters. Source durable acceptance,
