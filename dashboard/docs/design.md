@@ -509,8 +509,11 @@ object the owner reversed within the policy's opposite-operation hours is `oppos
 files (in any order) and of the item's condition signature, so other files void an approval too. `/ops-owner`'s item
 read hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval
 names the option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits
-for the round that wrote the plan to end (`proposal_open`), checks the option against the rule that applies now, and
-records the approved operation's run; the approval, the run and its audit carry that rule. Through `/ops-owner` a
+until the round that wrote the plan is past its lease maximum, however early it ended, while no round holds the lease
+(a fix run's plan: until the end its lock was taken with), `proposal_open`, checks the option against the rule that
+applies now, and records the approved operation's run; the approval, the run and its audit carry that rule. Home cannot
+tell sessions apart: the wait only keeps one session that holds both connections from proposing and approving at
+once, never one that outlasts the lease, so keeping `/ops` out of the owner's own account stays the real separation. Through `/ops-owner` a
 Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's
 guarded paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it)
 and a security item answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command

@@ -15,9 +15,9 @@
  * `/ops-owner` (Duet): writes need the MCP command switch `allow` (lowering a switch works at `read_only` too) and a
  * request id (idempotency.ts), and count towards the owner's caps. An approval names the option's id and fingerprint
  * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
- * condition, waits for the round that wrote the plan to end, and refuses what only Home takes (a Home-only operation,
- * an owner's question's operation, a code change that touches a guarded path, a security item: the passkey of a later
- * release) with Home's path. ops_command takes only tightening (command.ts).
+ * condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what only
+ * Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
+ * security item: the passkey of a later release) with Home's path. ops_command takes only tightening (command.ts).
  *
  * Home's self-test item (selftest.ts) is the exception to the switches: the agent writes it at the agent mode
  * `read_only` and the owner at the command switch `read_only` (neither at `off`), and `ops_selftest` creates or resets
@@ -46,7 +46,7 @@ import { agentMissing } from './conditions.ts';
 import { fingerprintHolds, hoursOf, optionOf, sealPlan } from './fingerprint.ts';
 import { Requests } from './idempotency.ts';
 import { effectEnd, inEffect, Ledger, type LedgerRow } from './ledger.ts';
-import { asOf, Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
+import { Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
 import {
   appOfSource, attemptsAllowed, citesRule, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, opAppOf, OWNER_QUESTION, ruleOf, runtimeOps, sourceOf,
   targetOf, touchesGuarded, type Offered,
@@ -361,14 +361,29 @@ export class Guardrails {
       ORDER BY at DESC, rowid DESC LIMIT 1`, item)[0]?.lease_id ?? null;
   }
 
-  /** Whether the round or the lock that wrote the plan has ended by `now`. */
+  /**
+   * Whether the plan's writer is over by `now` (docs/design.md §14, Approval): the round that wrote it is past its lease
+   * maximum, however early it ended, and no round holds the lease; a fix run's lock is past the end it was taken with,
+   * however early it was released. Home cannot tell sessions apart, so neither ending a round nor checking in another
+   * lets the session that proposed approve before then.
+   */
   private writerEnded(item: Item, now: number): boolean {
     const writer = this.planWriter(item.number);
     if (writer === null) return true;
+    if (this.leases.holder(now) !== null) return false;
     const round = this.leases.get(writer);
-    if (round !== null) return asOf(round, now).outcome !== ROUND_RUNNING;
+    if (round !== null) return round.expires_at <= now;
     const lock = this.leases.lock(item.number);
-    return lock?.lock_id !== writer || lock.expires_at <= now;
+    const until = lock?.lock_id === writer ? lock.expires_at : this.lockUntil(item.number, writer);
+    return until === null || until <= now;
+  }
+
+  /** The end lock `lockId` on item `item` was taken with (its `fix_lock` audit row), or null. */
+  private lockUntil(item: number, lockId: string): number | null {
+    const params = this.readRows<{ params: string }>("SELECT params FROM ops_audit WHERE item = ? AND lease_id = ? AND op = 'fix_lock' AND result = 'ok' LIMIT 1",
+      item, lockId)[0]?.params;
+    const until: unknown = params === undefined ? undefined : (JSON.parse(params) as Record<string, unknown>).until;
+    return typeof until === 'number' ? until : null;
   }
 
   // ---- /ops: the round ------------------------------------------------------------------------------------
@@ -619,7 +634,7 @@ export class Guardrails {
         if (approved === undefined) continue;
         const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
         this.leases.takeLock(number, secret.lock_id, secret.hash, item.approved.fingerprint, now, until);
-        this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', {}, 'ok', now);
+        this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', { until }, 'ok', now);
         fixes.push({
           item: itemRef(item),
           approved: { plan_id: approved.plan_id, version: approved.version, fingerprint: approved.fingerprint, summary: approved.summary, scope: approved.scope },

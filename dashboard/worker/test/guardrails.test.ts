@@ -781,6 +781,40 @@ describe("the owner's approval", () => {
     expect(code(await decide(5, { kind: 'approve', plan_id, fingerprint, token: other }, ROUND + HOUR + 12 * MINUTE))).toBe('token_expired');
   });
 
+  it("waits past the proposing round's lease maximum, however early it ended, and while no round holds the lease", async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = newItem(h, 'synthetic_stuck');
+    expect(code(await run(h, lease, item, 'R-mail-hero-45', 'synthetic_pause', ROUND + MINUTE, draft()))).toBe('ok');
+    const { plan_id, fingerprint } = planOf(fresh(h, item.number)).recommendation;
+    // The proposer ends its own round at once: its lease maximum (17 minutes in the fixture) still holds the approval.
+    await end(h, lease, ROUND + 2 * MINUTE);
+    expect(code(await approve(h, item, plan_id, fingerprint, 1, ROUND + 3 * MINUTE))).toBe('proposal_open');
+    // A second round of the same slot holds it too, past the first one's lease maximum.
+    const second = await checkIn(h, ROUND + 4 * MINUTE);
+    expect(code(await approve(h, item, plan_id, fingerprint, 2, ROUND + 18 * MINUTE))).toBe('proposal_open');
+    await end(h, second, ROUND + 19 * MINUTE);
+    expect(code(await approve(h, item, plan_id, fingerprint, 3, ROUND + 19 * MINUTE))).toBe('ok');
+  });
+
+  it("waits for a fix run's plan until the end its lock was taken with, though the report released it", async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const capacity = await escalate(h, lease, newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } }), draft(), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    expect(code(await approve(h, capacity, planOf(capacity).recommendation.plan_id, planOf(capacity).recommendation.fingerprint, 1))).toBe('ok');
+    const listed = await h.guard.fixList('ops', FIX);
+    const lock = listed.ok ? listed.fixes[0]?.lock : undefined;
+    if (lock === undefined) throw new Error('no lock');
+    const failed = await h.guard.fixReport('ops', { lock_id: lock.lock_id, token: lock.token, item_id: capacity.id, etag: fresh(h, capacity.number).etag,
+      result: 'failed', plan: draft({ summary: text('Synthetic: change the other step.') }) }, FIX + MINUTE);
+    expect(failed).toMatchObject({ ok: true, item: { state: 'needs_owner' } });
+    expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+    const { plan_id, fingerprint } = planOf(fresh(h, capacity.number)).recommendation;
+    expect(code(await approve(h, capacity, plan_id, fingerprint, 2, FIX + 2 * MINUTE))).toBe('proposal_open');
+    expect(code(await approve(h, capacity, plan_id, fingerprint, 3, lock.expires_at))).toBe('ok');
+  });
+
   it("voids a fingerprint when the plan or the item's condition changed", async () => {
     const h = await ready();
     const item = await proposed(h);

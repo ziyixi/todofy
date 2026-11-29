@@ -45,6 +45,9 @@ async function setUp(edit?: (value: JsonObject) => void, open = false): Promise<
 
 const draftPolicy = (value: JsonObject): void => { value.status = 'draft'; };
 
+/** The lease maximum of a round checked in at ROUND (the fixture's 17 minutes): its plans are approvable from then. */
+const LEASE_END = ROUND + 17 * MINUTE;
+
 type Answer = Record<string, unknown> & { ok?: boolean; code?: string | null; item?: { id: string; etag: string; state: string } | null };
 
 async function call(c: Calls, role: OpsRole, method: OpsMethod, input: unknown, now = ROUND + MINUTE): Promise<Answer> {
@@ -188,7 +191,7 @@ describe("Home's self-test item", () => {
     const started = item(await call(c, 'agent', 'writeItem', { ...round, item_id: harmless.id, etag: harmless.etag, event: { kind: 'start' } }));
     expect(await call(c, 'agent', 'writeItem', { ...round, item_id: started.id, etag: started.etag, rule_id: 'R-selftest-3',
       event: { kind: 'harmless', reason: 'selftest' } })).toMatchObject({ ok: true, item: { state: 'harmless' } });
-    // A proposal of its T2 operation, approved by the owner once the round ended.
+    // A proposal of its T2 operation, approved by the owner once the round is past its lease maximum.
     const proposal = await reset(c, 't2_proposal', round, 2, ROUND + 2 * MINUTE);
     const proposed = await call(c, 'agent', 'runItemOp', { ...round, item_id: proposal.id, etag: proposal.etag, rule_id: 'R-selftest-2', op_id: SELFTEST_CHANGE,
       plan: PLAN }, ROUND + 3 * MINUTE);
@@ -196,7 +199,7 @@ describe("Home's self-test item", () => {
     expect(outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 4 * MINUTE))).toBe('ok');
     // The round has ended: its lease resets nothing.
     expect(outcome(await call(c, 'agent', 'resetSelftest', { request_id: request(3), scenario: 'harmless', ...round }, ROUND + 5 * MINUTE))).toBe('lease_invalid');
-    const read = await call(c, 'owner', 'readItem', { item_id: proposal.id }, ROUND + 5 * MINUTE);
+    const read = await call(c, 'owner', 'readItem', { item_id: proposal.id }, LEASE_END);
     const owner = read.owner as { etag: string; approvable: { plan_id: string; fingerprint: string; home_only: boolean }[]; token: { token: string } | null };
     expect(owner.approvable).toHaveLength(1);
     expect(owner.approvable[0]?.home_only).toBe(false);
@@ -204,18 +207,18 @@ describe("Home's self-test item", () => {
     const option = owner.approvable[0];
     if (option === undefined || owner.token === null) throw new Error('no synthetic option');
     const approved = await call(c, 'owner', 'decide', { request_id: request(7), item_id: proposal.id, etag: owner.etag,
-      decision: { kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint, token: owner.token.token } }, ROUND + 6 * MINUTE);
+      decision: { kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint, token: owner.token.token } }, LEASE_END + MINUTE);
     expect(approved).toMatchObject({ ok: true, item: { state: 'in_progress' } });
-    expect(await queueStep(c, ROUND + 7 * MINUTE)).toEqual([]);
+    expect(await queueStep(c, LEASE_END + 2 * MINUTE)).toEqual([]);
     expect(c.h.readRows('SELECT state, via FROM ops_runs WHERE run_id = ?', String(approved.run_id))).toEqual([{ state: 'succeeded', via: 'ops_owner' }]);
     // The owner's writes on a real item stay refused at read-only, and its read issues no token.
     const real = newItem(c.h, 'synthetic_slow');
     c.h.items.update(real, { state: 'needs_owner' });
-    expect((await call(c, 'owner', 'readItem', { item_id: real.id }, ROUND + 8 * MINUTE)).owner).toMatchObject({ token: null });
+    expect((await call(c, 'owner', 'readItem', { item_id: real.id }, LEASE_END + 3 * MINUTE)).owner).toMatchObject({ token: null });
     expect(outcome(await call(c, 'owner', 'decide', { request_id: request(8), item_id: real.id, etag: real.etag, decision: { kind: 'reject' } },
-      ROUND + 8 * MINUTE))).toBe('switch_read_only');
+      LEASE_END + 3 * MINUTE))).toBe('switch_read_only');
     expect(outcome(await call(c, 'owner', 'decide', { request_id: request(9), item_id: proposal.id, etag: item(approved).etag, decision: { kind: 'reject' } },
-      ROUND + 8 * MINUTE))).toBe('invalid_transition');
+      LEASE_END + 3 * MINUTE))).toBe('invalid_transition');
   });
 
   it('takes a code change for the owner, approved under a draft, which no fix run takes yet', async () => {
@@ -228,12 +231,12 @@ describe("Home's self-test item", () => {
       event: { kind: 'escalate', plan: CODE_PLAN } }));
     expect(escalated.state).toBe('needs_owner');
     expect(outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE))).toBe('ok');
-    const read = await call(c, 'owner', 'readItem', { item_id: self.id }, ROUND + 3 * MINUTE);
+    const read = await call(c, 'owner', 'readItem', { item_id: self.id }, LEASE_END);
     const owner = read.owner as { etag: string; approvable: { plan_id: string; fingerprint: string }[]; token: { token: string } };
     const option = owner.approvable[0];
     if (option === undefined) throw new Error('no synthetic option');
     expect(await call(c, 'owner', 'decide', { request_id: request(5), item_id: self.id, etag: owner.etag,
-      decision: { kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint, token: owner.token.token } }, ROUND + 4 * MINUTE))
+      decision: { kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint, token: owner.token.token } }, LEASE_END + MINUTE))
       .toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
     expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: false, code: 'not_yet_available', fixes: [] });
   });
@@ -264,8 +267,8 @@ describe("Home's self-test item", () => {
     const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-real', metrics: { percent: 99 } });
     await escalate(real, 'R-mail-hero-43', { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } });
     expect(outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE))).toBe('ok');
-    await approve(self.id, 5, ROUND + 3 * MINUTE);
-    await approve(real.id, 6, ROUND + 4 * MINUTE);
+    await approve(self.id, 5, LEASE_END);
+    await approve(real.id, 6, LEASE_END + MINUTE);
     // One merge a day in the fixture: the fix run gets the real item, and the self-test item is never locked.
     const fixes = await call(c, 'agent', 'readFixes', {}, FIX);
     expect(fixes).toMatchObject({ ok: true, code: null });
