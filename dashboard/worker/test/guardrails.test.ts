@@ -13,7 +13,7 @@ import { AGENT_MISSING_CODE, CAP_EXHAUSTED_CODE, guardConditions, OUT_OF_WINDOW_
 import { fingerprintOf, sealPlan } from '../src/guardrails/fingerprint.ts';
 import type { GuardCode, LeaseRef, Outcome } from '../src/guardrails/gate.ts';
 import { coversPath } from '../src/guardrails/rules.ts';
-import { HOME_PATH } from '../src/guardrails/schema.ts';
+import { HOME_PATH, REQUESTS_MAX } from '../src/guardrails/schema.ts';
 import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
 import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
 import { projectItems } from '../src/items/project.ts';
@@ -877,6 +877,29 @@ describe("the owner's approval", () => {
     });
     expect(code(await lowering.guard.command('ops_owner', { request_id: request(1), command: { kind: 'usage_window' } }, ROUND))).toBe('cap_exhausted');
     expect(switches(lowering).mcp_command).toMatchObject({ value: 'read_only', reason: 'cap_exhausted' });
+  });
+
+  it("keeps a counted write in the caps' count when free writes fill the request ids", async () => {
+    const h = await ready((value) => { Object.assign(at(policyOf(value), 'owner_caps'), { total: 3, close_or_shelve: 1 }); });
+    const lease = await checkIn(h);
+    const one = await escalate(h, lease, newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } }), draft(), 'R-mail-hero-43');
+    const two = await escalate(h, lease, newItem(h, 'synthetic_capacity', { object: 'b', metrics: { percent: 99 } }), draft(), 'R-mail-hero-43');
+    const first = { request_id: request(1), item_id: one.id, etag: one.etag, decision: { kind: 'shelve', until: ROUND + DAY } } as const;
+    const shelved = await h.guard.decide('ops_owner', first, ROUND + HOUR);
+    expect(code(shelved)).toBe('ok');
+    // A switch command that changes nothing is taken and counts towards no cap: as many as the store holds.
+    for (let n = 2; n < REQUESTS_MAX + 2; n++) {
+      expect(code(await h.guard.command('ops_owner', { request_id: request(n), command: { kind: 'switch', switch: 'agent_mode', to: 'allow_t1' } }, ROUND + HOUR)))
+        .toBe('ok');
+    }
+    expect(h.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_requests')[0]?.n).toBe(REQUESTS_MAX);
+    expect(h.guard.requests.counts(ROUND)).toMatchObject({ close_or_shelve: 1, exempt: REQUESTS_MAX - 1 });
+    expect(code(await h.guard.decide('ops_owner', { request_id: request(REQUESTS_MAX + 2), item_id: two.id, etag: fresh(h, two.number).etag,
+      decision: { kind: 'shelve', until: ROUND + DAY } }, ROUND + HOUR))).toBe('cap_exhausted');
+    // The counted write still answers its first result; the refusal and the oldest free writes went first.
+    expect(await h.guard.decide('ops_owner', first, ROUND + 2 * HOUR)).toEqual(shelved);
+    expect(h.guard.requests.counts(ROUND)).toMatchObject({ close_or_shelve: 1, exempt: REQUESTS_MAX - 2 });
+    expect(h.readRows('SELECT class, ok FROM ops_requests WHERE ok = 0')).toEqual([{ class: 'close_or_shelve', ok: 0 }]);
   });
 });
 

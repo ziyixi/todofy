@@ -4,7 +4,9 @@
  * older ones: conditions.ts). The id is bound to its
  * request: the same id with another request is `request_conflict`. Each answered write keeps its cap class and
  * whether it was taken, which the owner's caps count (caps.ts). At most REQUESTS_MAX ids are kept: at the bound a
- * refused write's id goes first, so refusals never push a taken write out of the caps' count.
+ * refused write's id goes first, then a taken one no cap counts (`exempt`: lowering a switch, Home's own writes), and a
+ * counted one only last, oldest first. So neither refusals nor free writes, which nothing limits, push a counted write
+ * out of the caps' count; the counted ones are bounded by the owner's total cap per cap day.
  */
 import type { ReadRows } from '../items/audit.ts';
 import { OWNER_CLASSES, type OwnerClass, type OwnerCounts } from './caps.ts';
@@ -34,7 +36,8 @@ export class Requests {
     if (text.length > RESULT_MAX) throw new Error('result_too_large');
     const kept = this.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_requests')[0]?.n ?? 0;
     if (kept >= REQUESTS_MAX) {
-      this.sql.exec('DELETE FROM ops_requests WHERE request_id IN (SELECT request_id FROM ops_requests ORDER BY ok, at, request_id LIMIT ?)', kept - REQUESTS_MAX + 1);
+      this.sql.exec(`DELETE FROM ops_requests WHERE request_id IN (SELECT request_id FROM ops_requests
+        ORDER BY ok = 1 AND class <> 'exempt', ok, at, request_id LIMIT ?)`, kept - REQUESTS_MAX + 1);
     }
     this.sql.exec('INSERT INTO ops_requests (request_id, at, digest, class, ok, result) VALUES (?, ?, ?, ?, ?, ?)', requestId, now, digest, kind, ok ? 1 : 0, text);
   }

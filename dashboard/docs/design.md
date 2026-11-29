@@ -510,7 +510,9 @@ switch when the policy's triggers name such a request; Home's own approvals take
 release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
 nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
-first result again, another request with it is `request_conflict`.
+first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024):
+at that bound a refusal's goes first, then a write no cap counts, a counted one last, so neither refusals nor lowered
+switches push a counted write out of the count.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
 already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger), one of the
