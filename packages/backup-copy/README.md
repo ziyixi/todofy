@@ -1,7 +1,8 @@
 # `@ziyixi/backup-copy`
 
-The second copy of an app's newest complete backup, compiled into each app that keeps one (Tasks, Personal MCP, the
-links app, Mailsort and Watch): from the app's own R2 bucket into its own Dropbox namespace through Storage's
+The second copy of an app's newest complete backup, compiled into each TypeScript app that keeps one (Tasks, Personal
+MCP, the links app, Mailsort, Watch and Mail Hero; Todofy's Python Worker keeps the same rules in its own
+`todofy/worker/todofy/core/second_copy.py`): from the app's own R2 bucket into its own Dropbox namespace through Storage's
 [`BackupObjects`](../../storage/README.md#backupobjects) binding, whose props `{ app, namespace }` and Storage's
 `BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is TypeScript source with no runtime dependency (Web Crypto
 and Streams only); [docs/backup-second-copies.md](../../docs/backup-second-copies.md) has the layout, the request
@@ -27,8 +28,17 @@ which the app keeps out of its own backups.
 - A job that ended failed is tried again from where it stopped an hour later, three times at most for that backup;
   then the copy waits for a newer backup. A backup whose retention deleted it while a newer one exists is left for
   that one.
-- An object a source marks `shared` (Watch's evidence, which many backups name) is skipped when the manifest of the
-  last complete copy named it too, so each is copied once.
+- An object a source marks `shared` (Watch's evidence, Mail Hero's object files, which many backups name) is skipped
+  when the manifest of the last complete copy named it too, so each is copied once.
+- An object may have a `target`, its key in the namespace when that is not its key in the bucket: Mail Hero's object
+  files, which each snapshot holds under its own prefix and the namespace holds once under `objects/`. A source with a
+  `listed` prefix lists that prefix of the namespace (BackupObjects `list`, `LIST_PAGE` objects a page,
+  `OBJECTS_PER_STEP` pages a step) once a job, before it copies, when no last complete copy's manifest is there to
+  say what is copied already (the first copy, one after the object lost its state, one whose last copy's backup is
+  gone from the bucket): a `shared` object the listing holds with its size is skipped, one it holds with another size
+  is `copy_conflict`. A failed listing call is tried again a minute later from the page it stopped at (Storage's
+  continuation lasts 24 hours), and from the first page only when Storage answers `CURSOR_INVALID`; a job resumed
+  after a failure keeps a listing it finished and lists an unfinished one again from the first page.
 
 `manifestJson` and `familyParts` read an app's manifest for its `CopySource.objects`: JSON of the app's format, and
 the parts its families (tables, the KV keys) name in order, each under the backup's prefix.
@@ -42,7 +52,7 @@ copy's time and its backup's, and the failed job's code (`COPY_FAILURES`). `copy
 binding came). Without the binding it reports nothing.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a
-Worker module with the entrypoint `BackupObjects` for Miniflare.
+Worker module with the entrypoint `BackupObjects` for Miniflare; both create, stat and list.
 
 ## Checks
 

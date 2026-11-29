@@ -3,14 +3,15 @@
  * release ships. FakeBackupObjects is an in-memory one for Node; FAKE_BACKUP_OBJECTS_SCRIPT is a Worker module for
  * Miniflare whose named entrypoint `BackupObjects` the app's binding reaches as it reaches Storage's, through a real
  * service binding with a streamed body. Both check a create's length and content hash as Storage does, are
- * create-only (REVISION_CONFLICT), answer storage.objects.v1 wire JSON and record every call; a fault fails the next
- * creates, after storing the object when `land` (a create whose answer was lost).
+ * create-only (REVISION_CONFLICT), list a prefix a page at a time (the cursor an offset; a `list` fault fails the next
+ * listings), answer storage.objects.v1 wire JSON and record every call; a fault fails the next creates, after storing
+ * the object when `land` (a create whose answer was lost).
  */
 import { contentHashOf } from './content-hash.ts';
 import type { BackupObjects, CopyKv } from './copy.ts';
 
 export interface FakeCall {
-  readonly method: 'create' | 'stat';
+  readonly method: 'create' | 'stat' | 'list';
   readonly key: string;
   readonly at: number;
 }
@@ -20,6 +21,18 @@ export interface FakeFault {
   /** Store the object before rejecting: the create landed and its answer was lost. */
   land?: boolean;
   reason?: string;
+  /** The next this many listings reject with UNAVAILABLE. */
+  list?: number;
+}
+
+/** A listing page as Storage answers it: the keys under `prefix` in key order from the cursor's offset. */
+function listPage(keys: readonly string[], objects: (key: string) => unknown, prefix: string, cursor: string, pageSize: number): unknown {
+  const matching = keys.filter((key) => key.startsWith(prefix)).sort();
+  const from = cursor === '' ? 0 : Number(cursor.slice('page:'.length));
+  if (!Number.isSafeInteger(from) || from < 0 || (cursor !== '' && !cursor.startsWith('page:'))) throw new Error('CURSOR_INVALID');
+  const size = Math.min(pageSize || 100, 100);
+  const page = matching.slice(from, from + size);
+  return { objects: page.map(objects), next_cursor: from + size < matching.length ? 'page:' + String(from + size) : '' };
 }
 
 /** An in-memory BackupObjects namespace. */
@@ -45,8 +58,22 @@ export class FakeBackupObjects implements BackupObjects {
 
   stat(key: string): Promise<unknown> {
     this.calls.push({ method: 'stat', key, at: Date.now() });
+    return Promise.resolve(this.metadata(key));
+  }
+
+  list(prefix: string, cursor: string, pageSize: number): Promise<unknown> {
+    this.calls.push({ method: 'list', key: prefix, at: Date.now() });
+    if ((this.fault.list ?? 0) > 0) {
+      this.fault = { ...this.fault, list: (this.fault.list ?? 0) - 1 };
+      return Promise.reject(new Error('UNAVAILABLE'));
+    }
+    try { return Promise.resolve(listPage([...this.objects.keys()], (key) => this.metadata(key), prefix, cursor, pageSize)); }
+    catch (error) { return Promise.reject(error as Error); }
+  }
+
+  private metadata(key: string): unknown {
     const object = this.objects.get(key);
-    return Promise.resolve(object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null);
+    return object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null;
   }
 
   /** Puts an object without a call, as if an earlier copy (or another writer) made it. */
@@ -92,6 +119,10 @@ async function hashOf(data) {
     digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', data.subarray(at, at + BLOCK))), i * 32);
   return hex(await crypto.subtle.digest('SHA-256', digests));
 }
+function metadata(key) {
+  const object = objects.get(key);
+  return object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null;
+}
 function store(key, bytes, hash) {
   revisions += 1;
   const revision = 'r' + revisions;
@@ -114,8 +145,15 @@ export class BackupObjects extends WorkerEntrypoint {
   }
   async stat(key) {
     calls.push({ method: 'stat', key, at: Date.now(), props: this.ctx.props ?? null });
-    const object = objects.get(key);
-    return object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null;
+    return metadata(key);
+  }
+  async list(prefix, cursor, pageSize) {
+    calls.push({ method: 'list', key: prefix, at: Date.now(), props: this.ctx.props ?? null });
+    if ((fault.list ?? 0) > 0) { fault = { ...fault, list: fault.list - 1 }; throw new Error('UNAVAILABLE'); }
+    const matching = [...objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    if (cursor !== '' && !/^page:[0-9]+$/.test(cursor)) throw new Error('CURSOR_INVALID');
+    const from = cursor === '' ? 0 : Number(cursor.slice(5)), size = Math.min(pageSize || 100, 100);
+    return { objects: matching.slice(from, from + size).map(metadata), next_cursor: from + size < matching.length ? 'page:' + (from + size) : '' };
   }
 }
 export default {
