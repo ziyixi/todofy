@@ -697,6 +697,29 @@ GetBackupStatus then shows `second_copy.status` `ok`. Home released alone before
 raised as `second_copy_failed`, until Storage is released and a retry (an hour later, three times for a backup) or
 the next daily backup is copied.
 
+`claude/ops-19b-shed-ops` (on `claude/ops-17c-home-copy`) gives Personal MCP ops-v1's guard, the only app with deferrable
+background load and no way to shed it: while a subscription needs them, its Alarm checks each event source
+(`task.changed`, `task.must_start`, `mail.ready`, `service.attention`) and the Work Watch feed every minute, each check
+reading Tasks, Todofy's mail, Home or Watch through its binding. `personal-mcp/app.toml` declares `shed` (method
+`set_guard`, T1, expires within 36 hours) and the status entry `guard = true`, so the status names `guard` and Home's
+guard and operation queue reach it like Mail Hero's, Todofy's and Watch's. While shed, each check runs once its last
+check is 15 minutes old (`personal-mcp/worker/src/guard.ts`), except that a source that may have more to read (a Tasks
+page with `has_more`, a mail poll that moved its cursor, a full Watch page) keeps its normal cadence until it has
+caught up; every source reads on from its cursor, so changes arrive later and none is lost, and tool calls, a Work
+tool's refresh, subscriptions, callback deliveries and their retries and the backups never wait. The shed is the
+store's KV key `guard`, outside every backup and restore, and the status reports `guard_shed` (info) while it lasts.
+The other apps get none: their background work is a daily backup or a few small scheduled jobs (Tasks, links, the
+website sync, and Recall's archive, its only backup, so deferring it would only defer that backup), inbound traffic
+(Storage's copies, Fleet's reports, and Recall's uploads, which `pause_capture` covers), or real processing (Mailsort's
+pass, and Model Router's inference, whose non-interactive callers `pause_background_callers` already pauses); a shed
+never stops intake or real processing. The DO requests those checks cause land in Tasks', Todofy's, Home's and
+Watch's objects as well as Personal MCP's own, so a high count there can be Personal MCP's polling. Home's pages show
+the two deferred job codes (`source_checks`, `work_watch_checks`) untranslated until its labels name them, so that
+label change lands with this branch or in an earlier Home release. Tests:
+`//personal-mcp:check`, `//dashboard:check`, `//tools/service-catalog:check`, `//contracts:check` and the generator
+checks. It releases Personal MCP and Home (registry). Its last commit, `docs(rules): …` (the ops-v1 contract's
+capabilities sentence and Personal MCP's polling rule), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
