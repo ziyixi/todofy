@@ -1,9 +1,11 @@
 /**
  * The main connection and the two operations connections in workerd, without the development bypass (src/connections.ts,
- * src/auth.ts, src/ops-server.ts). A synthetic Access issuer, whose RS256 key this test generates, signs the tokens and
- * serves its keys through the outbound handler. The host decides the connection; the connection decides the one
- * audience a token must name and who may present it; each connection lists only its own tools. Synthetic hosts,
- * audiences and identities only.
+ * src/auth.ts, src/ops-server.ts, src/ops-agent-tools.ts, src/ops-owner-tools.ts). A synthetic Access issuer, whose RS256
+ * key this test generates, signs the tokens and serves its keys through the outbound handler. The host decides the
+ * connection; the connection decides the one audience a token must name and who may present it; each connection lists
+ * and calls only its own tools, and an operations tool reaches only a fake Home's OpsAgentApi, through the binding of its
+ * own connection with that binding's props; a call Home refuses as a whole comes back as its code. Synthetic hosts,
+ * audiences, identities and answers only.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -11,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
 
 type Role = 'main' | 'ops_agent' | 'ops_owner';
 type Reply = Awaited<ReturnType<Miniflare['dispatchFetch']>>;
@@ -28,8 +31,16 @@ const MAIN_TOOLS = [
   'watch_create', 'watch_get', 'watch_list', 'watch_preview', 'watch_read', 'watch_update', 'watch_view',
   'work_checkpoint', 'work_context', 'work_create', 'work_export', 'work_get', 'work_list', 'work_report',
 ];
-/** Each connection's tools, exactly: both operations connections serve none until their tools land. */
-const TOOLS: Record<Role, string[]> = { main: MAIN_TOOLS, ops_agent: [], ops_owner: [] };
+/** The operations agent's tools, exactly: the ops round's, the fix runs' and Home's self-test reset. */
+const AGENT_TOOLS = [
+  'ops_checkin', 'ops_fix_list', 'ops_fix_report', 'ops_item_get', 'ops_item_update', 'ops_items_list', 'ops_overview', 'ops_run', 'ops_selftest',
+];
+/** The owner's operations tools, exactly: Duet's brief, item, decision and command, and Home's self-test reset. */
+const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'ops_selftest'];
+/** Each connection's tools, exactly. */
+const TOOLS: Record<Role, string[]> = { main: MAIN_TOOLS, ops_agent: AGENT_TOOLS, ops_owner: OWNER_TOOLS };
+/** The binding of Home's OpsAgentApi each operations connection calls, with the props Home takes its role from. */
+const PROPS = { ops_agent: { role: 'agent' }, ops_owner: { role: 'owner' } } as const;
 
 const encoder = new TextEncoder();
 const base64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -40,6 +51,10 @@ let directory: string;
 let jwks: { keys: Record<string, string>[] };
 let sign: (claims: Record<string, unknown>) => Promise<string>;
 let otherFetches = 0;
+/** The calls the fake Home's OpsAgentApi received: the method, the binding's props and the input. */
+const homeCalls: { method: string; props: unknown; input: unknown }[] = [];
+/** What the fake Home throws instead of answering, as Home refuses a whole call; null: it answers. */
+let homeThrows: string | null = null;
 
 beforeAll(async () => {
   const pair = await crypto.subtle.generateKey(
@@ -66,7 +81,11 @@ beforeAll(async () => {
       name: 'personal-mcp', script: output.text, modules: true,
       compatibilityDate: '2026-09-08', compatibilityFlags: ['nodejs_compat'],
       durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
-      serviceBindings: { TASKS: unavailable, TODOFY_MAIL: unavailable, RECALL: unavailable, WATCH: unavailable, HOME: unavailable },
+      serviceBindings: {
+        TASKS: unavailable, TODOFY_MAIL: unavailable, RECALL: unavailable, WATCH: unavailable, HOME: unavailable,
+        HOME_OPS_AGENT: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_agent },
+        HOME_OPS_OWNER: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_owner },
+      },
       bindings: {
         PUBLIC_HOST: HOSTS.main, OPS_HOST: HOSTS.ops_agent, OPS_OWNER_HOST: HOSTS.ops_owner, ACCESS_ISSUER: ISSUER,
         ACCESS_AUDIENCE: AUDIENCES.main, OPS_ACCESS_AUDIENCE: AUDIENCES.ops_agent, OPS_OWNER_ACCESS_AUDIENCE: AUDIENCES.ops_owner,
@@ -77,6 +96,27 @@ beforeAll(async () => {
         otherFetches += 1;
         return new Response(null, { status: 599 });
       },
+    }, {
+      // Home's OpsAgentApi, faked: it records each call with the props of the binding it came through, and answers the
+      // method's synthetic answer, or throws what the test names.
+      name: 'home-ops', modules: true, compatibilityDate: '2026-09-08',
+      script: `import { WorkerEntrypoint } from 'cloudflare:workers';
+        const ANSWERS = ${JSON.stringify(OPS_ANSWERS)};
+        export class OpsAgentApi extends WorkerEntrypoint {
+          async answer(method, input) {
+            const recorded = await this.env.FIXTURE.fetch(new Request('https://home.fixture/call', { method: 'POST',
+              body: JSON.stringify({ method, props: this.ctx.props ?? null, input }) }));
+            const { throws } = await recorded.json();
+            if (throws !== null) throw new Error(throws);
+            return ANSWERS[method];
+          }
+          ${Object.keys(OPS_ANSWERS).map(method => `${method}(input) { return this.answer('${method}', input); }`).join('\n          ')}
+        }
+        export default { fetch() { return new Response(null, { status: 404 }); } };`,
+      serviceBindings: { FIXTURE: async (request: Request) => {
+        homeCalls.push(await request.json<{ method: string; props: unknown; input: unknown }>());
+        return new Response(JSON.stringify({ throws: homeThrows }), { headers: { 'content-type': 'application/json' } });
+      } },
     }],
   }));
   await mf.ready;
@@ -95,19 +135,31 @@ const login = (aud: string | string[], email = OWNER) =>
 const service = (aud: string, client = SERVICE_TOKEN) =>
   sign({ iss: ISSUER, aud: [aud], sub: '', common_name: client, iat: now() - 10, nbf: now() - 10, exp: now() + 3600 });
 
-async function post(host: string, method: string, token?: string, extra: { origin?: string; path?: string } = {}) {
+async function post(host: string, method: string, token?: string, extra: { origin?: string; path?: string; params?: Record<string, unknown> } = {}) {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
     'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method,
   };
+  if (method === 'tools/call') headers['Mcp-Name'] = String(extra.params?.name);
   if (token !== undefined) headers['cf-access-jwt-assertion'] = token;
   if (extra.origin !== undefined) headers.Origin = extra.origin;
   return mf.dispatchFetch(`https://${host}${extra.path ?? '/mcp'}`, {
     method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {
+      ...extra.params,
       _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {},
         'io.modelcontextprotocol/clientInfo': { name: 'synthetic-test', version: '1.0.0' } },
     } }),
   });
+}
+
+type CallReply = { result?: { isError?: boolean; structuredContent?: unknown }; error?: unknown };
+
+/** `tool` called with `input` on the connection `role` with `token`; the reply of a request the connection let in. */
+async function callTool(role: Role, token: string, tool: string, input: Record<string, unknown>): Promise<CallReply> {
+  const response = await post(HOSTS[role], 'tools/call', token, { params: { name: tool, arguments: input } });
+  const text = await response.text();
+  expect(response.status, text).toBe(200);
+  return JSON.parse(text) as CallReply;
 }
 
 async function toolNames(role: Role, token: string): Promise<string[]> {
@@ -161,7 +213,11 @@ it('a token of one connection is refused on every other, in both directions', as
 });
 
 it('only the agent\'s connection accepts the operations agent\'s service token', async () => {
-  expect(await toolNames('ops_agent', await service(AUDIENCES.ops_agent))).toEqual([]);
+  expect(await toolNames('ops_agent', await service(AUDIENCES.ops_agent))).toEqual(AGENT_TOOLS);
+  // The operations agent's own service token reaches Home through the agent's binding.
+  homeCalls.length = 0;
+  expect((await callTool('ops_agent', await service(AUDIENCES.ops_agent), 'ops_overview', {})).result?.structuredContent).toEqual(OPS_ANSWERS.readOverview);
+  expect(homeCalls).toEqual([{ method: 'readOverview', props: PROPS.ops_agent, input: {} }]);
   // Minted for its own connection, the same token is refused elsewhere.
   for (const role of ['main', 'ops_owner'] as const) {
     const token = await service(AUDIENCES.ops_agent);
@@ -186,7 +242,7 @@ it('the operations connections take the owner alone, and the main connection as 
     expect(await missing.json()).toEqual({ error: 'missing_token' });
   }
   // The owner's address matches without regard to case on every connection.
-  expect(await toolNames('ops_owner', await login(AUDIENCES.ops_owner, 'Owner@Example.org'))).toEqual([]);
+  expect(await toolNames('ops_owner', await login(AUDIENCES.ops_owner, 'Owner@Example.org'))).toEqual(OWNER_TOOLS);
 });
 
 it('hosts and paths a connection does not serve are not found, and a browser Origin must be the connection\'s own', async () => {
@@ -210,6 +266,68 @@ it('hosts and paths a connection does not serve are not found, and a browser Ori
     expect(await (await post(HOSTS[role], 'tools/list', token, { origin: `https://${HOSTS[role]}` })).json())
       .toHaveProperty('result.tools');
   }
-  // Nothing but the issuer's keys was fetched: no source, callback or Home call.
+  // Nothing but the issuer's keys was fetched from outside: no source or callback.
   expect(otherFetches).toBe(0);
+});
+
+it('each operations tool reaches Home\'s ops entrypoint only through its own connection\'s binding, with that binding\'s props', async () => {
+  for (const role of ['ops_agent', 'ops_owner'] as const) {
+    const token = await login(AUDIENCES[role]);
+    for (const [tool, input] of Object.entries(OPS_INPUTS[role])) {
+      homeCalls.length = 0;
+      const method = (OPS_METHODS[role] as Record<string, keyof typeof OPS_ANSWERS>)[tool];
+      if (method === undefined) throw new Error(`no method for ${tool}`);
+      const reply = await callTool(role, token, tool, input);
+      expect(reply.error, tool).toBeUndefined();
+      expect(reply.result?.isError, tool).toBeUndefined();
+      expect(reply.result?.structuredContent, tool).toEqual(OPS_ANSWERS[method]);
+      expect(homeCalls, `${role} ${tool}`).toEqual([{ method, props: PROPS[role], input }]);
+    }
+  }
+});
+
+it('a call Home refuses as a whole comes back across the binding as the tool error of its code, and nothing else of Home\'s text', async () => {
+  const token = await login(AUDIENCES.ops_agent);
+  try {
+    for (const [thrown, code, message] of [
+      ['restore_running', 'restore_running', /restoring a backup/], ['synthetic failure at a secret place', 'OPS_UNAVAILABLE', /did not answer/],
+    ] as const) {
+      homeThrows = thrown;
+      homeCalls.length = 0;
+      const reply = await callTool('ops_agent', token, 'ops_overview', {});
+      expect(reply.result, thrown).toMatchObject({ isError: true, structuredContent: { error: { code } } });
+      expect((reply.result?.structuredContent as { error: { message: string } } | undefined)?.error.message, thrown).toMatch(message);
+      expect(JSON.stringify(reply)).not.toContain('secret');
+      expect(homeCalls, thrown).toEqual([{ method: 'readOverview', props: PROPS.ops_agent, input: {} }]);
+    }
+  } finally {
+    homeThrows = null;
+  }
+});
+
+it('a tool of one connection is called on no other, and a token of one connection calls nothing on another', async () => {
+  homeCalls.length = 0;
+  const tokens = { main: await login(AUDIENCES.main), ops_agent: await login(AUDIENCES.ops_agent), ops_owner: await login(AUDIENCES.ops_owner) };
+  const foreign: [Role, string, Record<string, unknown>][] = [
+    ['main', 'ops_overview', {}], ['main', 'ops_brief', { mode: 'full' }],
+    ['ops_agent', 'ops_decide', OPS_INPUTS.ops_owner.ops_decide], ['ops_agent', 'ops_brief', { mode: 'full' }], ['ops_agent', 'tasks_list', {}],
+    ['ops_owner', 'ops_run', OPS_INPUTS.ops_agent.ops_run], ['ops_owner', 'ops_checkin', { action: 'start' }], ['ops_owner', 'cloud_status', {}],
+  ];
+  for (const [role, tool, input] of foreign) {
+    const reply = await callTool(role, tokens[role], tool, input);
+    expect(reply.error !== undefined || reply.result?.isError === true, `${role} ${tool}`).toBe(true);
+  }
+  // Each connection's token, presented on either other connection, calls none of its tools, in both directions.
+  for (const issued of ROLES) {
+    for (const presented of ROLES.filter(role => role !== issued)) {
+      const tool = presented === 'main' ? 'connection_status' : presented === 'ops_agent' ? 'ops_overview' : 'ops_brief';
+      const input = presented === 'ops_owner' ? { mode: 'full' } : {};
+      await refused(await post(HOSTS[presented], 'tools/call', tokens[issued], { params: { name: tool, arguments: input } }), tokens[issued]);
+    }
+  }
+  // A write of the round without its lease never reaches Home.
+  const unleased = Object.fromEntries(Object.entries(OPS_INPUTS.ops_agent.ops_run).filter(([key]) => key !== 'lease_id' && key !== 'token'));
+  const reply = await callTool('ops_agent', tokens.ops_agent, 'ops_run', unleased);
+  expect(reply.error !== undefined || reply.result?.isError === true).toBe(true);
+  expect(homeCalls).toEqual([]);
 });

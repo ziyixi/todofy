@@ -138,7 +138,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
    * diagnostics, Work alarm or tool-call bookkeeping.
    */
   private async serveOps(request: Request, role: OpsRole): Promise<Response> {
-    const handler = createMcpHandler(() => createOpsServer(role), { legacy: 'reject', responseMode: 'auto' });
+    const handler = createMcpHandler(() => createOpsServer(role, this.env), { legacy: 'reject', responseMode: 'auto' });
     try { return await handler.fetch(request); }
     finally { await handler.close(); }
   }

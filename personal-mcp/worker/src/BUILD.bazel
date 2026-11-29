@@ -232,6 +232,8 @@ ts_source_library(
         ":content",
         ":events",
         ":op-runs",
+        ":ops-agent-tools",
+        ":ops-owner-tools",
         ":ops-server",
         ":restore",
         ":server",
@@ -275,10 +277,48 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops-tools",
+    srcs = [":ops-tools.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/common/wire/v1:ts",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:google_api_field_behavior_ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "ops-agent-tools",
+    srcs = [":ops-agent-tools.ts"],
+    deps = [
+        ":ops-tools",
+        ":source-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//proto/dashboard/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "ops-owner-tools",
+    srcs = [":ops-owner-tools.ts"],
+    deps = [
+        ":ops-tools",
+        ":source-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//proto/dashboard/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "ops-server",
     srcs = [":ops-server.ts"],
     deps = [
         ":connections",
+        ":ops-agent-tools",
+        ":ops-owner-tools",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
     ],
 )
@@ -302,7 +342,10 @@ js_library(
         ":index",
         ":module_group_15",
         ":op-runs",
+        ":ops-agent-tools",
+        ":ops-owner-tools",
         ":ops-server",
+        ":ops-tools",
         ":recall",
         ":restore",
         ":server",
