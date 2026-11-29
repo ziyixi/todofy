@@ -250,7 +250,7 @@ describe("an app's run over ops.catalog.v1", () => {
     // One an earlier Alarm left to be sent again.
     const left = queued(t, { ...owner, request_id: 'r-21' });
     t.ledger.dispatch(left.run_id, { ...left, state: 'sent', code: 'not_found', calls: 2, sends: 1, next_at: NOW + 2 * MINUTE });
-    await t.queue.step(NOW + DISPATCH_MAX_AGE_MS + 1);
+    expect(await t.queue.step(NOW + DISPATCH_MAX_AGE_MS + 1)).toEqual({ due: 2, ended: 2, waiting: 0, deferred: 0, calls: 1 });
     expect(t.mailHero.calls.map((call) => [call.method, call.args[0]])).toEqual([['getOpRun', late.run_id]]);
     for (const entry of [late, left]) {
       expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code: 'dispatch_expired', sends: 1, next_at: null });
@@ -370,7 +370,8 @@ describe("the agent's runs", () => {
     t.ledger.dispatch(shed.run_id, { ...shed, state: 'succeeded', next_at: null, sends: 1 });
     queued(t, { kind: 'undo', op: 'shed', undo: 'expires', via: 'ops_owner', lease_id: null, request_id: 'r-12', rule_id: null, undo_of: shed.run_id });
     t.lowerAgent('off');
-    await t.queue.step(NOW);
+    // Three calls: the read, the owner's send and the undo's setGuard; the refused send again makes none.
+    expect(await t.queue.step(NOW)).toEqual({ due: 3, ended: 2, waiting: 1, deferred: 0, calls: 3 });
     // The agent's run was read (the app has none), and not sent again.
     expect(t.mailHero.calls.map((call) => [call.method, (call.args[0] as { run_id?: string }).run_id ?? call.args[0]])).toEqual([
       ['getOpRun', agent.run_id], ['runOp', owner.run_id],
@@ -378,6 +379,24 @@ describe("the agent's runs", () => {
     expect(row(t, agent.run_id)).toMatchObject({ state: 'refused', code: 'agent_off', sends: 1 });
     expect(row(t, owner.run_id)).toMatchObject({ state: 'running', sends: 1 });
     expect(homeOps.asked.map((entry) => entry.method)).toEqual(['unshed']);
+  });
+
+  it("take none of the step's calls when a send again is refused, so the owner's run behind them goes out in the same step", async () => {
+    const t = setup();
+    t.mailHero.binding.runOp = async (input: unknown) => {
+      await Promise.resolve();
+      t.mailHero.calls.push({ method: 'runOp', args: [input] });
+      return opRun((input as { run_id: string }).run_id, 'queued');
+    };
+    // As many of the agent's runs as a step has calls, each left by an earlier Alarm to be sent again.
+    const agents = Array.from({ length: QUEUE_CALLS_PER_ALARM }, (_, n) => queued(t, { at: NOW + n }));
+    for (const entry of agents) t.ledger.dispatch(entry.run_id, { ...entry, state: 'sent', code: 'not_found', calls: 1, sends: 1 });
+    const owner = queued(t, { via: 'ops_owner', lease_id: null, request_id: 'r-13', rule_id: null, at: NOW + 10 });
+    t.lowerAgent('off');
+    expect(await t.queue.step(NOW + 20)).toEqual({ due: QUEUE_CALLS_PER_ALARM + 1, ended: QUEUE_CALLS_PER_ALARM, waiting: 1, deferred: 0, calls: 1 });
+    expect(t.mailHero.calls.map((call) => [call.method, (call.args[0] as { run_id: string }).run_id])).toEqual([['runOp', owner.run_id]]);
+    for (const entry of agents) expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code: 'agent_off', sends: 1, next_at: null });
+    expect(row(t, owner.run_id)).toMatchObject({ state: 'running', sends: 1 });
   });
 });
 

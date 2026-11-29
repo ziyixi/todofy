@@ -261,9 +261,9 @@ export class OpQueue {
   }
 
   private async catalogStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
+    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN)) return this.send(row, now, budget, 'deferred');
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
-    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN)) return this.send(row, now);
     const app = row.app as OpsApp;
     const read = this.write(row, { calls: row.calls + 1, next_at: now + pollDelay(row.calls + 1) });
     const answer = await getOpRun(this.deps.env, app, row.run_id, this.deps.status(app), this.deps.registry);
@@ -273,9 +273,7 @@ export class OpQueue {
     if (read.state === 'running') return this.end(read, { state: 'lost', code: 'not_found' }, now);
     if (read.sends >= SENDS_MAX) return this.end(read, { state: 'lost', code: 'no_answer' }, now);
     const again = this.write(read, { code: SEND_AGAIN, next_at: now });
-    if (budget.calls === 0) return 'waiting';
-    budget.calls--;
-    return this.send(again, now);
+    return this.send(again, now, budget, 'waiting');
   }
 
   /**
@@ -291,8 +289,11 @@ export class OpQueue {
     return found.ok ? null : found.code;
   }
 
-  /** runOp, written `sent` before the call leaves. */
-  private async send(row: LedgerRow, now: number): Promise<Did> {
+  /**
+   * runOp, written `sent` before the call leaves. A send that ends before it calls takes none of the step's calls; with
+   * none left the row is `full` (`deferred`, or `waiting` when this step already read it) and sent on the next Alarm.
+   */
+  private async send(row: LedgerRow, now: number, budget: Budget, full: Did): Promise<Did> {
     if (row.sends >= SENDS_MAX) return this.end(row, { state: 'lost', code: 'no_answer' }, now);
     // A send again starts the run at the app for the first time (it answered that it has no such run): it is held to a
     // first send's age and the agent's checks (advance() makes them before a first send).
@@ -301,6 +302,8 @@ export class OpQueue {
       const refusal = this.agentRefusal(row);
       if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
     }
+    if (budget.calls === 0) return full;
+    budget.calls--;
     const app = row.app as OpsApp;
     const sent = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, code: null, next_at: now + pollDelay(row.calls + 1) });
     const answer = await runOp(this.deps.env, app, this.input(sent), this.deps.status(app), now, this.deps.registry);
