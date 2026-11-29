@@ -534,12 +534,13 @@ window cards and one line's daily bars. The owner API adds GetUsageHistory, AddU
 reason USAGE_WINDOW_LIMIT; `HomeService.ReadUsage` answers the forecasts too, and the brief's headline names the line
 that runs out first. Texts that still assumed Workers Free follow the Paid plan: Mail Hero's README, the storage
 console's request bar (now against the billing period's Durable Objects requests), Home's cron comment and the guard
-line on 操作与记录. Tests: `//dashboard:check` (bundle 250.6 of 260 KiB gzip, raised from 250, as this tool's node measures
-it; the UI's JavaScript 195.4 of 200 KiB gzip, raised from 192), `//proto:check`, `//.github/scripts:check`,
-`//contracts:check`, `//storage:check`, `//mail-hero:check`, `//fleet:check` and the generator checks. Release: an ops
-policy that lists `usage_window` must give it the same bound as `dashboard/app.toml`, or Home refuses the whole policy;
-align it before or with this release. Landing it re-releases Home, Storage (its console) and Personal MCP, whose
-generated `dashboard.mcp.v1` code gains the forecasts (the release planner was not run).
+line on 操作与记录. Tests: `//dashboard:check` (bundle 264.0 of 270 KiB gzip, raised from 260; the UI's JavaScript 197.2 of
+200 KiB gzip, raised from 192; both as Bazel's node measures them),
+`//proto:check`, `//.github/scripts:check`, `//contracts:check`, `//storage:check`, `//mail-hero:check`, `//fleet:check`
+and the generator checks. Release: an ops policy that lists `usage_window` must give it the same bound as
+`dashboard/app.toml`, or Home refuses the whole policy; align it before or with this release. Landing it re-releases
+Home, Storage (its console) and Personal MCP, whose generated `dashboard.mcp.v1` code gains the forecasts (the release
+planner was not run).
 
 ## Latest verified release
 
