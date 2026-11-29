@@ -33,6 +33,13 @@ service = "model-router"
 entrypoint = "Inference"
 props = { app = "todofy" }
 
+# The runtime tests bind it to a fake (tests/runtime/test_second_copy.py); without BACKUPS nothing is copied.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "todofy", namespace = "todofy-copies" }
+
 [vars]
 TODOFY_PUBLIC_HOST = "todofy.localhost"
 BUILD_SHA = "test"

@@ -28,6 +28,8 @@ from ziyixi_proto.wire_json import (
     wire_name,
 )
 
+from . import second_copy as copy_rules
+
 VERSION = "ops-v1"
 APP = "todofy"
 # op_catalog: the gateway's Ops entrypoint also answers ops.catalog.v1 (core/op_catalog.py).
@@ -326,6 +328,8 @@ class Facts:
     public_host: str
     # pause_processing's hold in force (epoch ms): its end and when it began; None without one.
     op_pause: tuple[int, int] | None = None
+    # The newest backup's second copy (core/second_copy.py); not_configured without its binding.
+    second_copy: copy_rules.Facts = copy_rules.NOT_CONFIGURED
 
 
 def status(facts: Facts) -> dict[str, Any]:
@@ -366,6 +370,9 @@ def status(facts: Facts) -> dict[str, Any]:
             signals.append(signal("backup_failed", Severity.WARNING))
         if facts.backup_active:
             signals.append(signal("backup_active", Severity.INFO))
+    # The second copy's warnings, against backup_stale's own bound; nothing when it is not configured.
+    copy_counters, copy_warnings = copy_rules.ops(facts.second_copy, now * 1000, BACKUP_STALE * 1000)
+    signals.extend(signal(warning.code, Severity.WARNING, **warning.metrics) for warning in copy_warnings)
     if facts.guard.shed(now * 1000):
         assert facts.guard.until_ms is not None
         signals.append(signal("guard_shed", Severity.INFO, seconds_left=max(facts.guard.until_ms // 1000 - now, 0)))
@@ -388,6 +395,7 @@ def status(facts: Facts) -> dict[str, Any]:
     }
     if backup_age is not None:
         counters["backup_age_seconds"] = backup_age
+    counters |= copy_counters
     return to_wire(
         pb.OpsStatus(
             version=VERSION,

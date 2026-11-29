@@ -58,6 +58,14 @@ service = "model-router"
 entrypoint = "Inference"
 props = { app = "todofy" }
 
+# The second copy of the newest backup (runtime/second_copy.py), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "todofy", namespace = "todofy-copies" }
+
 [vars]
 # Home's tile links to the owner UI on this host (the gateway's TODOFY_PUBLIC_HOST).
 TODOFY_PUBLIC_HOST = "todofy.ziyixi.science"

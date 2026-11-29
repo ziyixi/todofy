@@ -92,9 +92,17 @@ py_library(
     imports = ["../.."],
     deps = [
         ":package",
+        ":second_copy",
         "//proto:python_runtime",
         "//proto/ops/v1:python",
     ],
+)
+
+py_library(
+    name = "second_copy",
+    srcs = ["second_copy.py"],
+    imports = ["../.."],
+    deps = [":package"],
 )
 
 py_library(
@@ -182,6 +190,7 @@ py_library(
         ":prompts",
         ":render",
         ":report_schema",
+        ":second_copy",
         ":vocab",
         "//todofy/worker/todofy/core/sql:library",
     ],

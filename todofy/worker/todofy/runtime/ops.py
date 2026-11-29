@@ -18,7 +18,7 @@ from todofy.core.carryover import MAX_CARRYOVER_DAYS
 from todofy.core.sql import mailbox as mailbox_sql
 from todofy.core.sql import views
 from todofy.core.vocab import ATTENTION_AGE_SECONDS
-from todofy.runtime import backup, ledger
+from todofy.runtime import backup, ledger, second_copy
 from todofy.runtime.config import flag, source_id, var
 
 DO_SCHEMA = (
@@ -188,6 +188,7 @@ async def status(env: Any, coordinator: Any, now: int) -> dict[str, Any]:
             guard=guard(store),
             public_host=var(env, "TODOFY_PUBLIC_HOST"),
             op_pause=pause(store, now * 1000),
+            second_copy=second_copy.facts(env, store),
         )
     )
 
