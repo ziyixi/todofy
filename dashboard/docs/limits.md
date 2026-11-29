@@ -101,5 +101,12 @@ The UI labels this a straight-line estimate.
   analytics, drift and manual refreshes all consume their relevant resources; no fixed daily cost estimate covers
   every registered producer or owner session.
 
+## 4. Usage history
+
+Home keeps each per-period quota's UTC days, judges a day against the median of the same weekday in the four weeks
+before (three times is high), and forecasts each monthly row of the active plan from the last seven complete days,
+the windows of expected usage taken out; see [usage history](design.md#20-usage-history). These are estimates for
+the owner and the ops agent, not a bill, and they never shed or stop anything.
+
 Run `bazel test //dashboard:check` for acceptance. Historical measurements and live checks are scoped and dated in
 [verification.md](verification.md); current configuration ownership is in [setup.md](setup.md).

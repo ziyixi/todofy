@@ -18,9 +18,11 @@ outbound calls are unchanged. There is no cron of its own, no secret and no bind
 creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
-  `attention_occurrences`, `ops_items`, `ops_audit` and the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
-  `ops_fix_locks`, with each row's rowid (schema version 5; a version-1 backup restores with the inbox empty, a
-  version-2 one with the guardrails' tables empty). A table added later is backed up without a change to the backup;
+  `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
+  `ops_fix_locks`, and the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)),
+  with each row's rowid (schema version 6; a version-1 backup restores with the inbox empty, a version-2 one with the
+  guardrails' tables empty, one before version 6 with no usage history, which starts again from the next day). A table
+  added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
   (`ops_tokens`), which a restore must not bring back; the private key Home signs the VPS operations method with
   (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`
@@ -105,7 +107,7 @@ format, schema version, table or column this release does not have).
    why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
-   On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
+   On 用量, check the quota plan and every guard override: they are as they were at the backup (below).
 5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
    [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (事项, 通行密钥), then close the window.
    Until then every Home-only action is refused.
@@ -145,7 +147,7 @@ their states and its audit (a decision after the backup is gone; the next tick p
 - **Guard overrides** (`guard_override:<app>` in `state`): each app's override is the one it had at the backup, and a
   later change (a forced shed, or a clear that holds off the automatic shed) is gone. The next tick applies the
   backup's override again until it expires: a forced shed 24 hours after it was set, a clear at the next 00:00 UTC.
-  Set the override again on the Cloudflare page.
+  Set the override again on 用量.
 - **The quota plan** (`meta.quota_plan` and the billing anchor day): a switch after the backup is undone, so the guard
   and the digest judge usage by the older plan's allowances until the owner switches again.
 

@@ -517,6 +517,28 @@ sends its own self-attestation is refused; no real device has registered yet), c
 self-test item's plan on Home to see a proof spent end to end. Home does not yet record when the owner authorized the
 `/ops-owner` connection.
 
+`claude/ops-19-usage` (on `claude/ops-07b-home-pages`) gives Home a usage history
+([design §20](dashboard/docs/design.md#20-usage-history)). HomeState keeps each per-period quota line's UTC days (the day's
+last read, written when the next day's first read replaces it; a line read only as a period's total, Workers CPU and R2
+operations, as its growth since the day before) with their largest consumers by app, for 400 days, and the windows of
+expected usage, both in its backup (schema 6; an older backup restores without them). With four weeks of days, yesterday
+above three times the median of the same weekday is the digest's `cloudflare` `<line>_anomaly` unless a window covers it;
+each monthly row of the active plan is forecast from the last seven complete days, the windows' expected extra taken out,
+and is `<line>_exhaustion` when it runs out before its period ends (Durable Object requests first). A window changes only
+what Home reports; it starts, stops and cancels nothing. Home's new operation `usage_window` (T1, ends by itself within 72
+hours) registers one for an agent's rule or for Duet's `ops_command` (whose `usage_window` kind now takes hours or an end,
+like `tighten`); the owner registers and ends them on 用量, the tab Cloudflare 监控 was, at the same route, with forecast
+and window cards and one line's daily bars. The owner API adds GetUsageHistory, AddUsageWindow, EndUsageWindow and the
+reason USAGE_WINDOW_LIMIT; `HomeService.ReadUsage` answers the forecasts too, and the brief's headline names the line that
+runs out first. Texts that still assumed Workers Free follow the Paid plan: Mail Hero's README, the storage console's
+request bar (now against the billing period's Durable Objects requests), Home's cron comment and the guard line on
+操作与记录. Tests: `//dashboard:check` (bundle 250.6 of 260 KiB gzip, raised from 250, as this tool's node measures it;
+the UI's JavaScript 195.4 of 200 KiB gzip, raised from 192), `//proto:check`, `//.github/scripts:check`,
+`//contracts:check`, `//storage:check`, `//mail-hero:check`, `//fleet:check` and the generator checks. Release: an ops
+policy that lists `usage_window` must give it the same bound as `dashboard/app.toml`, or Home refuses the whole policy;
+align it before or with this release. Landing it re-releases Home, Storage (its console) and Personal MCP, whose generated
+`dashboard.mcp.v1` code gains the forecasts (the release planner was not run).
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
