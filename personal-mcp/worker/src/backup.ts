@@ -13,7 +13,8 @@
  * table's sequence), and each part's rows, bytes and SHA-256.
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and DERIVED_TABLES, which a restore rebuilds; every
- * KV key but STATE_KEYS, which describe the backup, its verification, its second copy and the restore themselves. A
+ * KV key but STATE_KEYS, which describe the backup, its verification, its second copy and the restore themselves, or
+ * hold ops-v1's guard (guard.ts), which ops-v1 keeps out of backups. A
  * table added later is backed up without a change here. The operation run ledger (`op_runs`, op-runs.ts) is backed up too, but a refused run is no data
  * (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it loads.
  *
@@ -70,8 +71,10 @@ export const RESTORE_KEY = 'restore';
 export const VERIFY_KEY = 'verify';
 /** The second copy's state (second-copy.ts; @ziyixi/backup-copy's COPY_KEY). */
 export const SECOND_COPY_KEY = 'second_copy';
-/** KV keys about the backup, its verification, its second copy and the restore themselves, not the app's data. */
-export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY];
+/** ops-v1's guard (guard.ts): Home's shed, which ops-v1 keeps out of backups. */
+export const GUARD_KEY = 'guard';
+/** KV keys about the backup, its verification, its second copy, the restore and the guard, not the app's data. */
+export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, GUARD_KEY];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
 /**

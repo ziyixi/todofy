@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
-import { ErrorCode, ErrorCodeSchema, GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { ErrorCode, ErrorCodeSchema, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { toWire, wireEnum } from '@ziyixi/proto/wire-json';
@@ -8,11 +8,12 @@ import { backupOps } from './backup.ts';
 import { verifyOps } from './backup-verify.ts';
 import { secondCopyOps } from './second-copy.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
+import { guardOps, readGuardInput } from './guard.ts';
 import { parseRunId, parseRunOpInput } from './op-runs.ts';
 import type { SubscriptionStore } from './store.ts';
 
-/** What the status names while the store answers it: ops.catalog.v1 operation runs (op-runs.ts). No guard. */
-export const PERSONAL_MCP_CAPABILITIES = ['op_catalog'] as const;
+/** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
+export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
 const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
 /** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
 export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
@@ -64,14 +65,18 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
   const copy = secondCopyOps(status?.second_copy ?? null, now);
   Object.assign(counters, copy.counters);
   signals.push(...copy.signals);
+  const guard = guardOps(status?.guard ?? null, now);
+  signals.push(...guard.signals);
   // A restore that has not finished refuses every request: the app is in maintenance until it is done.
   const maintenance = status?.restore !== undefined && status.restore !== null && status.restore.phase !== 'done';
   if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  // An info signal (the guard's shed) leaves the app ok.
+  const degraded = signals.some(signal => signal.severity !== Severity.INFO);
   return toWire(OpsStatusSchema, create(OpsStatusSchema, {
     version: 'ops-v1', app: 'personal-mcp', generatedAt: new Date(now).toISOString(),
-    health: !status || maintenance ? Health.DOWN : signals.length ? Health.DEGRADED : Health.OK,
-    modes: { maintenance }, guard: { level: GuardLevel.NORMAL }, capabilities: status ? [...PERSONAL_MCP_CAPABILITIES] : [], counters,
+    health: !status || maintenance ? Health.DOWN : degraded ? Health.DEGRADED : Health.OK,
+    modes: { maintenance }, guard: guard.guard, capabilities: status ? [...PERSONAL_MCP_CAPABILITIES] : [], counters,
     signals, ...(backup.lastBackupAt ? { lastBackupAt: backup.lastBackupAt } : {}),
   }));
 }
@@ -84,7 +89,8 @@ function store(env: Env): DurableObjectStub<SubscriptionStore> {
  * Home reads this private binding; it does not trigger tool calls or source refreshes. Its methods are the generated
  * OpsService of ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts
  * (proto/ops/catalog/v1; wire JSON in and out), whose runs SubscriptionStore keeps (op-runs.ts): an input is read
- * strictly here before the store is reached. There is no deferrable background work: setGuard is refused.
+ * strictly here before the store is reached. setGuard (capability `guard`) spaces out the Alarm's source and Watch feed
+ * checks while Home sheds (guard.ts).
  */
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
@@ -93,7 +99,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     } catch { return buildOpsStatus(); }
   }
 
-  setGuard(): Promise<wire.GuardState> { return Promise.reject(new Error('invalid_input')); }
+  setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
+    return opsCall(async () => await store(this.env).setGuard(readGuardInput(input)));
+  }
 
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
     return opsCall(async () => {

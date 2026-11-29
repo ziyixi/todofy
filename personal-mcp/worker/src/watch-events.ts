@@ -48,9 +48,13 @@ export class WorkWatchSource {
     await this.baseline(previous?.state ?? '');
   }
 
-  async refresh(): Promise<void> {
+  /**
+   * Reads the feed once its last read is `spacing` old: a minute, or the shed's spacing when the store's Alarm reads it
+   * while Home sheds (guard.ts). A Work tool's refresh always reads at the minute's.
+   */
+  async refresh(spacing = WATCH_POLL_INTERVAL_MS): Promise<void> {
     if (!this.hasLinks()) return;
-    this.refreshing ??= this.poll().finally(() => { this.refreshing = undefined; });
+    this.refreshing ??= this.poll(spacing).finally(() => { this.refreshing = undefined; });
     await this.refreshing;
   }
 
@@ -84,13 +88,13 @@ export class WorkWatchSource {
     await this.baseline(expired);
   }
 
-  private async poll(): Promise<void> {
+  private async poll(spacing: number): Promise<void> {
     try {
       const previous = this.row();
-      if (previous && Date.now() - previous.checked_at < WATCH_POLL_INTERVAL_MS) return;
+      if (previous && Date.now() - previous.checked_at < spacing) return;
       await this.initialize();
       const row = this.row();
-      if (!row || Date.now() - row.checked_at < WATCH_POLL_INTERVAL_MS) return;
+      if (!row || Date.now() - row.checked_at < spacing) return;
       let page;
       try {
         page = await this.client.pollWatchEvents({ cursor: row.state, baseline: false, pageSize: PAGE_SIZE });
@@ -116,9 +120,10 @@ export class WorkWatchSource {
         });
       }
       // Re-reading a page after a restart is safe: each report and its callback share a transaction,
-      // and the source sequence is a stable report_id even if this cursor update was interrupted.
+      // and the source sequence is a stable report_id even if this cursor update was interrupted. A full page is
+      // followed a second later at the spacing it was read with, so a feed that has not caught up keeps going.
       this.storage.sql.exec('UPDATE event_sources SET state=?,checked_at=?,error_code=NULL WHERE name=? AND state=?',
-        page.cursor, Date.now() - (page.hasMore ? WATCH_POLL_INTERVAL_MS - 1000 : 0), WATCH_SOURCE_NAME, row.state);
+        page.cursor, Date.now() - (page.hasMore ? spacing - 1000 : 0), WATCH_SOURCE_NAME, row.state);
     } catch {
       // A restored cursor keeps its mark until Watch answers it.
       this.storage.sql.exec(`INSERT INTO event_sources VALUES (?,'',?,?) ON CONFLICT(name)

@@ -69,13 +69,17 @@ export async function rebaselineSource(name: SourceName, previous: SourceState, 
     ? { ...state, revision: Math.max(state.revision, Math.floor(now / MUST_START_INTERVAL_MS)) } : state;
 }
 
-/** The caller persists this state with the frozen deliveries in one SQLite transaction. */
+/**
+ * The caller persists this state with the frozen deliveries in one SQLite transaction. `more` says the source may have
+ * more to read now: a Tasks page with `has_more`, or a mail poll whose (opaque) cursor moved, since that poll reads at
+ * most 50 transitions. The other two read everything in one check.
+ */
 export async function pollSource(
   name: SourceName,
   state: SourceState,
   env: SourceEnv,
   readOwnChanges: () => ReadonlyMap<string, string>,
-): Promise<{ state: SourceState; events: SourceEvent[] }> {
+): Promise<{ state: SourceState; events: SourceEvent[]; more: boolean }> {
   if (state.name !== name) throw new Error('EVENT_SOURCE_STATE_MISMATCH');
   switch (state.name) {
     case 'task.changed': {
@@ -90,7 +94,8 @@ export async function pollSource(
       const ownChanges = readOwnChanges();
       const changes = [...latest.values()].filter(change => change.deleted || ownChanges.get(change.id) !== change.etag);
       return { state: { name: state.name, cursor: result.nextPageToken },
-        events: changes.length ? [{ id: `task_changed_${result.nextPageToken}`, name, data: { changes } }] : [] };
+        events: changes.length ? [{ id: `task_changed_${result.nextPageToken}`, name, data: { changes } }] : [],
+        more: result.hasMore };
     }
     case 'task.must_start': {
       const ids = await mustStartIds(env);
@@ -98,7 +103,7 @@ export async function pollSource(
       const added = ids.filter(id => !previous.has(id));
       const revision = state.revision + (added.length ? 1 : 0);
       return { state: { name: state.name, ids, revision }, events: added.length
-        ? [{ id: `must_start_${String(revision)}`, name, data: { task_ids: added } }] : [] };
+        ? [{ id: `must_start_${String(revision)}`, name, data: { task_ids: added } }] : [], more: false };
     }
     case 'mail.ready': {
       const result = await createMailClient(env).pollMailReady({ cursor: state.cursor });
@@ -110,7 +115,8 @@ export async function pollSource(
         const id = `mail_${item.eventId}`;
         events.set(id, { id, name, data: { event_id: item.eventId, ready_time: readyTime } });
       }
-      return { state: { name: state.name, cursor: result.cursor }, events: [...events.values()] };
+      return { state: { name: state.name, cursor: result.cursor }, events: [...events.values()],
+        more: result.cursor !== state.cursor };
     }
     case 'service.attention': {
       const result = await readHomeSnapshot(env, state.seq);
@@ -119,7 +125,7 @@ export async function pollSource(
           && item.target.entry !== 'personal-mcp' && item.target.script !== 'personal-mcp')
         .map(({ occurrence_seq, item }): SourceEvent => ({ id: `attention_${String(occurrence_seq)}`, name,
           data: { occurrence_seq, source: item.source, code: item.code } }));
-      return { state: { name: state.name, seq: result.head_seq }, events };
+      return { state: { name: state.name, seq: result.head_seq }, events, more: false };
     }
   }
 }

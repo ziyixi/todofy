@@ -126,6 +126,7 @@ proto_vitest_test(
     tests = [":events.test.ts"],
     deps = [
         "//personal-mcp/worker/src:events",
+        "//personal-mcp/worker/src:guard",
         "//personal-mcp/worker/src:module_group_15",
         "//proto/dashboard/mcp/v1:ts",
     ],
@@ -166,7 +167,9 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":ops.test.ts"],
     deps = [
+        "//contracts:ops-v1/runtime",
         "//personal-mcp/worker/src:backup",
+        "//personal-mcp/worker/src:guard",
         "//personal-mcp/worker/src:module_group_15",
         "//personal-mcp/worker/src:op-runs",
         "//proto/ops/catalog/v1:ts",
@@ -234,6 +237,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":watch-events.test.ts"],
     deps = [
+        "//personal-mcp/worker/src:guard",
         "//personal-mcp/worker/src:server",
         "//personal-mcp/worker/src:watch",
         "//personal-mcp/worker/src:watch-events",

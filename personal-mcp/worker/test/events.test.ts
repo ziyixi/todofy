@@ -22,6 +22,7 @@ vi.mock('cloudflare:workers', () => ({
 import type { Env } from '../src/env.ts';
 import { baselineSource, pollSource, rebaselineSource, RESTORED, type SourceEnv, type SourceState } from '../src/events.ts';
 import { SubscriptionStore } from '../src/store.ts';
+import { SHED_CHECK_SPACING_MS } from '../src/guard.ts';
 
 const AT = '2026-10-20T12:00:00Z';
 const NO_OWN_CHANGES = () => new Map<string, string>();
@@ -76,8 +77,9 @@ it('starts Tasks from the native baseline, then advances bounded pages and stays
   const first = await pollSource('task.changed', baseline, env, NO_OWN_CHANGES);
   expect(first.events).toEqual([{ id: 'task_changed_42', name: 'task.changed',
     data: { changes: [{ id: 'new-task', etag: '2', deleted: false }] } }]);
+  expect(first.more).toBe(true);
   const second = await pollSource('task.changed', first.state, env, NO_OWN_CHANGES);
-  expect(second).toEqual({ state: { name: 'task.changed', cursor: '43' }, events: [] });
+  expect(second).toEqual({ state: { name: 'task.changed', cursor: '43' }, events: [], more: false });
   expect(await pollSource('task.changed', second.state, env, NO_OWN_CHANGES)).toEqual(second);
   expect(cursors).toEqual(['41', '42', '43']);
   expect(JSON.stringify(first)).not.toContain('Synthetic private title');
@@ -95,7 +97,7 @@ it('coalesces each task before suppressing confirmed own revisions and retains t
     { id: 'task_changed_8', name: 'task.changed', data: { changes: [
       { id: 'external-task', etag: '2', deleted: false }, { id: 'deleted-task', etag: '', deleted: true },
     ] } },
-  ] });
+  ], more: false });
   expect(state).toEqual({ name: 'task.changed', cursor: '2' });
 });
 
@@ -120,7 +122,7 @@ it('suppresses a revision confirmed during the source await while retaining othe
     { id: 'task_changed_5', name: 'task.changed', data: { changes: [
       { id: 'own-task-edited-later', etag: '2', deleted: false }, { id: 'external-task', etag: '1', deleted: false },
     ] } },
-  ] });
+  ], more: false });
 });
 
 it('uses native must_start transitions even when etags stay the same, including leave and reentry', async () => {
@@ -140,7 +142,7 @@ it('uses native must_start transitions even when etags stay the same, including 
   expect(entered.events).toEqual([{ id: 'must_start_1', name: 'task.must_start', data: { task_ids: ['entering'] } }]);
   entering = false;
   const left = await pollSource('task.must_start', entered.state, env, () => ownChanges);
-  expect(left).toEqual({ state: { name: 'task.must_start', ids: ['existing'], revision: 1 }, events: [] });
+  expect(left).toEqual({ state: { name: 'task.must_start', ids: ['existing'], revision: 1 }, events: [], more: false });
   entering = true;
   const reentered = await pollSource('task.must_start', left.state, env, () => ownChanges);
   expect(reentered.events[0]?.id).toBe('must_start_2');
@@ -189,10 +191,12 @@ it('uses readiness baselines, advances empty ledger pages and keeps one stable i
   expect(baseline).toEqual({ name: 'mail.ready', cursor: '10' });
   const ready = await pollSource('mail.ready', baseline, env, NO_OWN_CHANGES);
   expect(ready).toEqual({ state: { name: 'mail.ready', cursor: '12' },
-    events: [{ id: 'mail_mail-a', name: 'mail.ready', data: { event_id: 'mail-a', ready_time: AT } }] });
+    events: [{ id: 'mail_mail-a', name: 'mail.ready', data: { event_id: 'mail-a', ready_time: AT } }], more: true });
   expect(await pollSource('mail.ready', baseline, env, NO_OWN_CHANGES)).toEqual(ready);
   const empty = await pollSource('mail.ready', ready.state, env, NO_OWN_CHANGES);
-  expect(empty).toEqual({ state: { name: 'mail.ready', cursor: '13' }, events: [] });
+  // A poll that moved the cursor may have left more transitions; one that did not move it has caught up.
+  expect(empty).toEqual({ state: { name: 'mail.ready', cursor: '13' }, events: [], more: true });
+  expect((await pollSource('mail.ready', { name: 'mail.ready', cursor: '14' }, env, NO_OWN_CHANGES)).more).toBe(false);
   repeatedMail = true;
   expect((await pollSource('mail.ready', empty.state, env, NO_OWN_CHANGES)).events).toEqual(ready.events);
 });
@@ -217,7 +221,7 @@ it('baselines Home attention at head and excludes every Personal MCP issue ident
   const result = await pollSource('service.attention', baseline, env, NO_OWN_CHANGES);
   expect(result).toEqual({ state: { name: 'service.attention', seq: 12 }, events: [
     { id: 'attention_9', name: 'service.attention', data: { occurrence_seq: 9, source: 'recall', code: 'archive_not_connected' } },
-  ] });
+  ], more: false });
   expect(requested).toEqual([0, 8]);
   expect(JSON.stringify(result)).not.toContain('private_metric');
 });
@@ -331,7 +335,7 @@ function createTestStore(overrides: Partial<Env> = {}) {
     },
     ...overrides,
   } as unknown as Env;
-  return { store: new SubscriptionStore(ctx, env), sql };
+  return { store: new SubscriptionStore(ctx, env), sql, alarm: () => alarmAt };
 }
 
 it('retries 408/429/5xx callback deliveries with backoff before failing and deletes deliveries for expired subscriptions', async () => {
@@ -441,3 +445,165 @@ it('records cursor_reset_required when pollSources catches CURSOR_RESET_REQUIRED
   });
 });
 
+
+it('checks a source only at the shed\'s spacing while Home sheds, delivers on time meanwhile, and takes up the minute at its end', async () => {
+  const now = Date.parse(AT);
+  const minute = 60_000;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const reads: string[] = [];
+  const { store, sql, alarm } = createTestStore({ TASKS: { fetch(request: Request) {
+    const cursor = new URL(request.url).searchParams.get('page_token') ?? '';
+    reads.push(cursor);
+    return Promise.resolve(Response.json(cursor === '10'
+      ? { changes: [change('synthetic-task', '3', '11')], next_page_token: '11' } : { next_page_token: cursor }));
+  } } as unknown as Fetcher });
+  const secret = `whsec_${btoa('s'.repeat(32))}`;
+  const url = 'https://receiver.example.org/callback';
+  for (const [id, name] of [['sub_tasks', 'task.changed'], ['sub_test', 'personal_cloud.test']] as const) sql.exec(
+    'INSERT INTO subscriptions (id, owner, name, url, secret, expires_at, verified_at, arguments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, 'owner@example.org', name, url, secret, null, now, '{}');
+  sql.exec('INSERT INTO event_sources (name, state, checked_at, error_code) VALUES (?, ?, ?, NULL)',
+    'task.changed', JSON.stringify({ name: 'task.changed', cursor: '10' }), now - 2 * minute);
+  sql.exec("INSERT INTO deliveries (subscription_id, event_id, body, state, attempts, next_at) VALUES (?, ?, ?, 'pending', 0, ?)",
+    'sub_test', 'test_synthetic', '{"eventId":"test_synthetic"}', now);
+  const posted: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation((_url: RequestInfo | URL, init?: RequestInit) => {
+    posted.push(new Headers(init?.headers).get('webhook-id') ?? '');
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  const until = now + 20 * minute;
+  await store.setGuard({ level: 'shed', reason: 'do_requests_high', until });
+  // The due delivery keeps the Alarm a second away; the source waits for the shed's spacing.
+  expect(alarm()).toBe(now + 1000);
+  await store.alarm();
+  expect(reads).toEqual([]);
+  expect(posted).toEqual(['test_synthetic']);
+  expect(alarm()).toBe(now - 2 * minute + SHED_CHECK_SPACING_MS);
+  // Fifteen minutes after its last check the source is read, and its change delivered in the same wake.
+  vi.spyOn(Date, 'now').mockReturnValue(now + 13 * minute);
+  await store.alarm();
+  expect(reads).toEqual(['10']);
+  expect(posted).toEqual(['test_synthetic', 'task_changed_11']);
+  // The next check would come after the shed's end: the Alarm wakes at the end instead.
+  expect(alarm()).toBe(until);
+  vi.spyOn(Date, 'now').mockReturnValue(until);
+  await store.alarm();
+  expect(reads).toEqual(['10', '11']);
+  expect(alarm()).toBe(until + minute);
+  expect((await store.status()).guard).toBeNull();
+});
+
+it('refuses an until it may not keep, and wakes the Alarm at once when Home ends the shed', async () => {
+  const now = Date.parse(AT);
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const { store, sql, alarm } = createTestStore();
+  sql.exec('INSERT INTO subscriptions (id, owner, name, url, secret, expires_at, verified_at, arguments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'sub_tasks', 'owner@example.org', 'task.changed', 'https://receiver.example.org/callback', `whsec_${btoa('s'.repeat(32))}`, null, now, '{}');
+  sql.exec('INSERT INTO event_sources (name, state, checked_at, error_code) VALUES (?, ?, ?, NULL)',
+    'task.changed', JSON.stringify({ name: 'task.changed', cursor: '10' }), now);
+  await expect(store.setGuard({ level: 'shed', reason: 'do_requests_high', until: now })).rejects.toThrow(/^invalid_input$/);
+  await expect(store.setGuard({ level: 'shed', reason: 'do_requests_high', until: now + 37 * 3_600_000 })).rejects.toThrow(/^invalid_input$/);
+  expect((await store.status()).guard).toBeNull();
+  await store.setGuard({ level: 'shed', reason: 'do_requests_high', until: now + 35 * 3_600_000 });
+  expect(alarm()).toBe(now + SHED_CHECK_SPACING_MS);
+  vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000);
+  await store.setGuard({ level: 'normal' });
+  expect(alarm()).toBe(now + 3 * 60_000 + 1000);
+});
+
+it('keeps the minute while Home sheds for a source that may have more to read, until a check finds it caught up', async () => {
+  const now = Date.parse(AT);
+  const minute = 60_000;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const tasks: string[] = [];
+  const mail: string[] = [];
+  const { store, sql, alarm } = createTestStore({
+    // Two pages of task changes wait, then the feed has caught up.
+    TASKS: { fetch(request: Request) {
+      const cursor = new URL(request.url).searchParams.get('page_token') ?? '';
+      tasks.push(cursor);
+      return Promise.resolve(Response.json(cursor === '10'
+        ? { changes: [change('synthetic-a', '1', '11')], next_page_token: '11', has_more: true }
+        : cursor === '11' ? { changes: [change('synthetic-b', '1', '12')], next_page_token: '12' } : { next_page_token: cursor }));
+    } } as unknown as Fetcher,
+    // The first mail poll moves past transitions; the next one finds none and keeps the cursor.
+    TODOFY_MAIL: { fetch(request: Request) {
+      const cursor = new URL(request.url).searchParams.get('cursor') ?? '';
+      mail.push(cursor);
+      return Promise.resolve(Response.json({ cursor: cursor === '20' ? '21' : cursor }));
+    } } as unknown as Fetcher,
+  });
+  const secret = `whsec_${btoa('s'.repeat(32))}`;
+  for (const [id, name] of [['sub_tasks', 'task.changed'], ['sub_mail', 'mail.ready']] as const) sql.exec(
+    'INSERT INTO subscriptions (id, owner, name, url, secret, expires_at, verified_at, arguments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, 'owner@example.org', name, 'https://receiver.example.org/callback', secret, null, now, '{}');
+  for (const [name, cursor] of [['task.changed', '10'], ['mail.ready', '20']] as const) sql.exec(
+    'INSERT INTO event_sources (name, state, checked_at, error_code) VALUES (?, ?, ?, NULL)',
+    name, JSON.stringify({ name, cursor }), now - SHED_CHECK_SPACING_MS);
+  const posted: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation((_url: RequestInfo | URL, init?: RequestInit) => {
+    posted.push(new Headers(init?.headers).get('webhook-id') ?? '');
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  await store.setGuard({ level: 'shed', reason: 'do_requests_high', until: now + 120 * minute });
+  await store.alarm();
+  expect(tasks).toEqual(['10']);
+  expect(mail).toEqual(['20']);
+  // Both may have more to read: the next check is a minute away, as without a shed.
+  expect(alarm()).toBe(now + minute);
+  vi.spyOn(Date, 'now').mockReturnValue(now + minute);
+  await store.alarm();
+  expect(tasks).toEqual(['10', '11']);
+  expect(mail).toEqual(['20', '21']);
+  expect(posted).toEqual(['task_changed_11', 'task_changed_12']);
+  // Both have caught up: the shed's spacing again.
+  expect(alarm()).toBe(now + minute + SHED_CHECK_SPACING_MS);
+  vi.spyOn(Date, 'now').mockReturnValue(now + 2 * minute);
+  await store.alarm();
+  expect(tasks).toEqual(['10', '11']);
+  expect(mail).toEqual(['20', '21']);
+});
+
+it('reads the Work Watch feed from the Alarm at the shed\'s spacing, follows a full page a second later, and keeps the minute for a Work tool', async () => {
+  const now = Date.parse(AT);
+  const minute = 60_000;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const reads: string[] = [];
+  let more = true;
+  const { store, sql, alarm } = createTestStore({ WATCH: { fetch(request: Request) {
+    const query = new URL(request.url).searchParams;
+    if (query.get('baseline') === 'true') throw new Error('UNEXPECTED_SYNTHETIC_BASELINE');
+    reads.push(query.get('cursor') ?? '');
+    return Promise.resolve(Response.json({ cursor: `head-${String(reads.length + 1)}`, has_more: more }));
+  } } as unknown as Fetcher });
+  sql.exec('INSERT INTO subscriptions (id, owner, name, url, secret, expires_at, verified_at, arguments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'sub_work', 'owner@example.org', 'work.attention', 'https://receiver.example.org/callback', `whsec_${btoa('s'.repeat(32))}`, null, now, '{}');
+  sql.exec(`INSERT INTO work (id, title, goal, scope, completion_criteria, state, checkpoint, next_action, waiting_for, review_at,
+    result, etag, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', '', ?, '', NULL, '', 1, ?, ?)`,
+  'work-synthetic', 'Synthetic watch work', 'Review a synthetic release', 'Synthetic Watch only',
+  'Review source evidence before deciding the result', 'Review the next confirmed change', AT, AT);
+  sql.exec('INSERT INTO work_links (work_id, type, ref, payload) VALUES (?, ?, ?, ?)', 'work-synthetic', 'watch', 'watches/synthetic', '{}');
+  sql.exec('INSERT INTO event_sources (name, state, checked_at, error_code) VALUES (?, ?, ?, NULL)', 'work.watch', 'head-1', now - 2 * minute);
+  await store.setGuard({ level: 'shed', reason: 'do_requests_high', until: now + 30 * minute });
+  expect(alarm()).toBe(now - 2 * minute + SHED_CHECK_SPACING_MS);
+  // The Alarm leaves the feed until its last read is the shed's spacing old.
+  await store.alarm();
+  vi.spyOn(Date, 'now').mockReturnValue(now + 12 * minute);
+  await store.alarm();
+  expect(reads).toEqual([]);
+  vi.spyOn(Date, 'now').mockReturnValue(now + 13 * minute);
+  await store.alarm();
+  expect(reads).toEqual(['head-1']);
+  // A full page: the next read is a second away.
+  expect(alarm()).toBe(now + 13 * minute + 1000);
+  more = false;
+  vi.spyOn(Date, 'now').mockReturnValue(now + 13 * minute + 1000);
+  await store.alarm();
+  expect(reads).toEqual(['head-1', 'head-2']);
+  // Caught up: the Alarm waits again, and a Work tool's refresh keeps the minute's spacing.
+  vi.spyOn(Date, 'now').mockReturnValue(now + 14 * minute + 1000);
+  await store.alarm();
+  expect(reads).toEqual(['head-1', 'head-2']);
+  await store.refreshWorkSources();
+  expect(reads).toEqual(['head-1', 'head-2', 'head-3']);
+});
