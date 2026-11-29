@@ -25,9 +25,11 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
+| `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
 | `web/` | Chinese owner UI, generated client and same-origin transport |
-| `proto/dashboard/ui/v1`, `proto/dashboard/mcp/v1` | Owner API and private cached-read contract |
+| `proto/dashboard/ui/v1`, `proto/dashboard/mcp/v1`, `proto/dashboard/ops/v1` | Owner API, private cached-read contract, and the ops entrypoints' contract |
 
 Tool versions and workspace dependencies come from the root locks and Bazel module. Worker and UI consume
 `@ziyixi/proto` and `@ziyixi/edge-auth` through declared workspace/Bazel dependencies.
@@ -421,7 +423,7 @@ part fails the text's own checks below. Home's secrets-file writers (`deploy/dep
 `deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
 so an oversized secret fails the release before the upload.
 
-**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`, `version`), at
+**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
 most 60 KiB (all fifteen parts), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
@@ -433,7 +435,9 @@ declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound, and 
 operation no app declares yet must be marked `planned` (Home offers it only once one does); rules name registry
 entries as apps and sources, but for Home's own sources (`dashboard`, `cloudflare`, `*`), which only Home's rules use;
 every operation a rule, a plan, the owner's commands or the Home-only list names is a policy operation, of tier T1 for
-a T1 rule and T2 for a proposal or a runtime plan. Any disagreement makes the policy invalid.
+a T1 rule and T2 for a proposal or a runtime plan. The reserved apps, the only private apps OpsReportApi takes a report
+from (§16), are unique, named by no operation or rule, and neither a Home source, an app Home reaches over an Ops
+binding nor Home itself. Any disagreement makes the policy invalid.
 
 **Effective state.** HomeState reads the secrets once per instance, before its first serialized call. Without a valid
 policy (missing or refused) the agent mode is `off` and the owner's command switch at most `read_only`; the inbox
@@ -441,8 +445,8 @@ deletes nothing, records no attempt or expectation, and refuses a harmless verdi
 (`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
 which reaches the owner as the brief's `new_critical` and recovers once a valid policy is read. A `draft` policy caps
 the agent at `read_only`; the owner's tightening commands work as their switch allows; an approval is decided only on
-Home's synthetic self-test items (`dashboard`/`ops_selftest`, created by a later release; an app's signal of that
-code is not one), any other is `policy_draft`.
+Home's synthetic self-test item (`dashboard`/`ops_selftest`, §16; an app's signal of that code is not one), any other
+is `policy_draft`.
 
 **What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
 per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
@@ -460,9 +464,10 @@ by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops
 through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
 a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
 codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
-operation's object is the item's own, a plan's ids and fingerprints are Home's. Nothing calls the write paths yet; the
-release that adds `OpsAgentApi` does. HomeState projects the guardrails' own items in its digest, prunes their
-tables in its Alarm (`conditions.ts`) and runs the runs they accept from it (§15).
+operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) is their caller;
+Home's pages are not yet. HomeState projects the guardrails' own items in its digest, prunes their tables in its Alarm
+(`conditions.ts`) and runs the runs they accept from it (§15). Home's self-test item is the only exception to the
+switches below (§16).
 
 **Round and lease.** `ops_checkin` starts a round only inside an `ops_round` window of the policy (local times in its
 zone through Intl, so a daylight-saving change moves no slot; a window may reach into the next day), one holder at a
@@ -588,3 +593,56 @@ run waiting before the one armed, so no accepted run waits for the next day's ba
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the
 queue over real service bindings through HomeState's probe (`test/stubs/home-queue-probe.js`, its wall-clock Alarm off)
 and measures an Alarm with a full queue against the tick's CPU bounds.
+
+## 16. Ops entrypoints
+
+`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Duet reach the guardrails:
+dashboard.ops.v1 ([`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto)) over a service binding, with a
+count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` =
+`agent` (`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of
+them, or a method its role does not have, is refused (`connection_not_allowed`) before anything is read. CI holds the
+bindings to that (`.github/scripts/test_wrangler_configs.py`). A call's input is read strictly with its schema
+(`invalid_input`); HomeState answers it through the guardrails (§14, `worker/src/ops-calls.ts`), refuses every call
+while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
+and, for what only Home takes, Home's relative path. Nothing calls it until Personal MCP's ops tools bind it.
+
+| Role | Methods (the MCP tools) |
+| --- | --- |
+| `agent` | `checkin` (ops_checkin), `readOverview` (ops_overview), `readItems` (ops_items_list), `readItem` (ops_item_get), `runItemOp` (ops_run), `writeItem` (ops_item_update), `readFixes` and `reportFix` (ops_fix_list, ops_fix_report), `resetSelftest` (ops_selftest) |
+| `owner` | `readBrief` (ops_brief), `readItem` (ops_item_get), `decide` (ops_decide), `command` (ops_command), `resetSelftest` (ops_selftest) |
+
+`readItem` answers each connection its own view: the agent the item with its evidence, the rule that applies, the
+attempts it leaves, its newest runs and the owner's note; the owner the plan (conclusion, cause, options), the options
+it may approve and, while the command switch allows an approval, a fresh decision token, or for a security item only
+its id and `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
+of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
+and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
+runs' tools answer `not_yet_available`: the fix runs open in a later release.
+
+**Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
+its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last
+round, whether one is under way, the agent only as `normal` or `stopped`, Home's last tick, the brief's previous read
+and the connections due for renewal (none yet: nothing reports one). Its headline has no usage forecast yet (not
+connected), counts the open items whose backup is stale as the overdue backups, and lists the reserved apps' reported
+numbers (none, and named not connected, before a report). It says nothing of when the next round is, how much of a cap
+is left, which rule applies or when a grant ends.
+
+**Self-test item.** `resetSelftest` creates Home's one synthetic item, `dashboard`/`ops_selftest`
+(`worker/src/guardrails/selftest.ts`), or resets it to `new` with a new etag, its runs gone from the ledger and its
+lock released, for one scenario: a T1 run, a T2 proposal, a harmless verdict or a plan for the owner, each covered by
+a synthetic rule only its metric (`selftest_case`) selects. Its operations (Home's `selftest_run`, T1, and
+`selftest_change`, T2) do nothing: the queue ends their runs `succeeded` at the next Alarm without a call. Its
+condition, in no digest, recovers at Home's next tick, after which a run's verification passes. So the connections'
+tests reach every write path while the policy is a draft and the agent read-only: the agent's writes on it pass at the
+agent mode `read_only` and the owner's at the command switch `read_only` (neither at `off`), and a draft's approval is
+decided only on it; nothing else is writable then. It is never pruned or evicted, and the overview, the list and the
+brief leave it out of every count and list; the brief names it apart (`selftest`). The synthetic rules and operations
+join the loaded policy and the guardrails' registry in memory only, so the compiled policy and its hash are unchanged.
+
+**Reports.** `OpsReportApi` (`worker/src/ops-report.ts`) takes a private app's report, so that Home binds no private
+Worker and no public configuration names one: that app's own private configuration binds it with the props `app`, a
+name the policy reserves (`reserved_apps`, §13); another name, or none, is `connection_not_allowed`, and CI holds that
+no configuration here binds it. A report is codes and numbers only (tasks by state, quality findings by check, the
+backup's age, the headline's numbers), stored whole in HomeState's `state` (`report:<app>`, in its backup) and shown in
+the brief's headline; the answer lists the operations waiting for the app, none while the policy offers a reserved app
+none. Nothing calls it yet.

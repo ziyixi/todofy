@@ -172,9 +172,36 @@ itself for the earliest due; a restore ends unfinished runs `lost`. An agent's r
 agent may not act or the policy no longer offers its operation. Undo through a connection runs only for a shed so
 far. The workerd suite drives the queue through HomeState's probe (`test/stubs/home-queue-probe.js`) and measures an
 Alarm with a full queue.
-Tests: `//dashboard:check` (bundle 180.3 KiB gzip; the budget rises to 185 KiB, for the owner to confirm),
-`//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
-`@private//ops:check`.
+The entrypoints ([design §16](dashboard/docs/design.md#16-ops-entrypoints), `proto/dashboard/ops/v1`) are the
+guardrails' first caller. `OpsAgentApi` serves the `/ops` tools (role `agent`) and the `/ops-owner` tools (role
+`owner`), taking the role only from its binding's props and refusing any other role, method or field; HomeState answers
+through the guardrails (`worker/src/ops-calls.ts`) and checks every answer against its schema. `readItem` gives each
+connection its own view, and `readBrief` is the brief with its read times, health and headline (no usage forecast yet,
+stale backups counted, the reserved apps' reports), within 16 KiB. The fix runs' tools answer `not_yet_available`.
+`OpsReportApi` takes a reserved private app's report (the policy's new `reserved_apps`), with the app's name only from
+its binding's props. `resetSelftest` (the agent's within its round's lease, the owner's with a replayable request id)
+creates or resets Home's synthetic self-test item, whose synthetic rules and no-op operations let the connections'
+tests reach every write path while the policy is a draft and the agent read-only; nothing else is writable then, a fix
+run never takes it, and the brief, overview and list leave it out. CI holds that only Personal MCP binds
+`OpsAgentApi` (once per role, role `agent` or `owner`) and that nothing here binds `OpsReportApi`
+(`.github/scripts/test_wrangler_configs.py`).
+Tests: `//dashboard:check` (bundle 217.2 KiB gzip; the budget rises to 225 KiB, for the owner to confirm),
+`//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, `//contracts:check`, the generator
+checks and `@private//ops:check`.
+
+In all, `claude/ops-06-home-guardrails` gives Home the ops policy, the guardrails, the operation queue and their
+entrypoints, and nothing calls `OpsAgentApi` until Personal MCP's ops tools (PR08) bind it; `OpsReportApi` waits for a
+private app's own binding, and before one binds it the brief's private numbers name their app and report time (or
+leave out a report older than its reporting period) and Home opens the missed-report item. Before this branch's CI and
+release can pass, `claude/ops-06p-private-pin` must point at the private `claude/ops-p1-final` tip (its policy has the
+`planned` marks, Home's declared operations and `reserved_apps`); every Home release then compiles the policy and
+checks it with Home's bundled parser before the deploy, and the pull request gate runs the same check. For the owner:
+the bundle budget (225 KiB), the policy's new `reserved_apps` (the only apps `OpsReportApi` accepts), the self-test
+item's writes passing while the agent mode or the command switch is `read_only` (never at `off`; only its synthetic
+rules and no-op operations), and the branch's last commit, `docs(rules): …` (`docs/architecture.md`: Home forwards the
+catalog's operations through the apps' Ops entrypoints, which still perform them, and keeps no business content;
+`contracts/ops-v1/README.md`: the T1 conditions stay, with the bounded wait a run may declare, as `backup_now`'s write
+lease does, and a T2 operation needs the owner's approval).
 
 ## Latest verified release
 
