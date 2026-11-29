@@ -182,7 +182,7 @@ undo, until, target, daily limit and callers (and, for an operation that calls a
 operation table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of
 `status()`, so only the application's own test can see them); the dashboard's compares its `home` operations with the
 table its operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero, Mailsort,
-Model Router, Storage, Tasks, Todofy, Watch, recall, the links app and the dashboard have one.
+Model Router, Personal MCP, Storage, Tasks, Todofy, Watch, recall, the links app and the dashboard have one.
 
 ## Generated outputs and consumers
 
