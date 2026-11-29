@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -404,7 +405,10 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
                 # Not monitored is declared, never a silent default (docs/service-catalog.md).
                 require(isinstance(status["reason"], str) and status["reason"] in UNMONITORED_REASONS, f"{app}.status reason")
                 require(status["reason"] != "via_fleet" or data["target"] == "vps", f"{app}.status reason")
-                chinese(status["note"], UNMONITORED_NOTE_MAX, f"{app}.status note")
+                note = chinese(status["note"], UNMONITORED_NOTE_MAX, f"{app}.status note")
+                # As Home's registry check (registry-check.ts): UTF-16 units, no control or format characters.
+                require(len(note.encode("utf-16-le")) // 2 <= UNMONITORED_NOTE_MAX
+                        and not any(unicodedata.category(c) in {"Cc", "Cf"} for c in note), f"{app}.status note")
             if kind == "public_http":
                 probe(status, host, f"{app}.probe")
             if kind == "ops_v1" and "probe" in status:
