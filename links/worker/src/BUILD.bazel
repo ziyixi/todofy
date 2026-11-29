@@ -79,10 +79,12 @@ ts_source_library(
         ":backup-runner.ts",
         ":env.ts",
         ":ops-catalog.ts",
+        ":second-copy.ts",
     ],
     deps = [
         ":backup",
         ":serial",
+        "//packages/backup-copy:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
@@ -92,6 +94,11 @@ ts_source_library(
 
 alias(
     name = "backup-alarm",
+    actual = ":module_group_1",
+)
+
+alias(
+    name = "second-copy",
     actual = ":module_group_1",
 )
 

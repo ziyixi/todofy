@@ -110,6 +110,27 @@ Owner edits continue while a job runs, so the copy is a fuzzy snapshot: an edit 
 it. The restore tool warns when the manifest's two change marks differ. The bucket holds every link, private ones
 too: keep it private.
 
+### Second copy
+
+The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
+`links`, `links-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+
+- After a backup completes, scheduled or manual, the LinksBackup object's Alarm copies it a second apart, after the
+  backup's own step and never while a job runs: each step at most 10 objects or 32 MiB, its parts table by table and
+  the manifest last, each under its key in `links-backups`. A copy is complete only once its manifest is there. Storage
+  is create-only: a key already there with the same content is taken as copied, one with other content ends the copy
+  `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
+  reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended failed is
+  tried again from there an hour later, three times for a backup. The Alarm reads `state.json` a second time for it,
+  only with the binding.
+- The 短链接 tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
+  `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
+  Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the run
+  ledger: never in D1 or the bucket.
+- Nothing deletes a copy yet. To restore from it, download the namespace's `backups/<job start>/` into a bucket and
+  restore as below.
+
 ## Recent mistake: Time Travel (within 7 days)
 
 From `links/worker`, find the time just before the mistake and restore the database in place (the owner's decision;

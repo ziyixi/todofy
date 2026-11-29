@@ -12,7 +12,8 @@
  *
  * The daily backup's Alarm runs (the LinksBackup object, in the same isolates after the requests) on LINKS_MAX links
  * with three revisions each: the plan, export steps of STEP_BYTES of rows (D1's JSON, gzip and SHA-256), the last step
- * (the parts checked, the manifest, retention) and an idle run that only reads state.json. An Alarm may use 30 s of CPU
+ * (the parts checked, the manifest, retention), the first step of its second copy into a fake BackupObjects (ten parts
+ * read, hashed and streamed) and an idle run that only reads state.json. An Alarm may use 30 s of CPU
  * on Workers Free. The test keeps each step below the old cron trigger's 10 ms budget, with a separate warm bound
  * for export. A manual job (backup_now) runs the same steps. Then Home's ops.catalog.v1 calls through the Ops
  * entrypoint, within the owner API's bounds: backup_now refused after its read of state.json (the longest refusal: the
@@ -50,7 +51,10 @@ const API_INIT_BOUND_MS = 0.9 * FREE_CPU_MS;
  */
 const API_COLD_BOUND_MS = 0.7 * FREE_CPU_MS;
 const API_BOUND_MS = 0.5 * FREE_CPU_MS;
-/** Export advances the cursor between samples. Its warm upper median needs the same headroom as its first run. */
+/**
+ * Export advances the cursor between samples. Its warm upper median needs the same headroom as its first run, and so
+ * does the copy step's (one run: its median is its first; measured 4.6-5.9 ms per isolate on the reference machine).
+ */
 const BACKUP_EXPORT_WARM_BOUND_MS = 0.7 * FREE_CPU_MS;
 const RUNS = 11;
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
@@ -80,6 +84,7 @@ async function startIsolate(): Promise<LinksIsolate> {
   const h = await startHarness({
     inspectorPort: 0,
     backups: true,
+    copies: true,
     bindings: { DEV_AUTH_BYPASS: 'false' },
     routes: new Map([[`${ISSUER}/cdn-cgi/access/certs`, () => Response.json(issuerJwks)]]),
   });
@@ -196,6 +201,20 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   while ((await step()) === 'export') await tick();
   backup.push(await meter.measure(BACKUP_FINISH, tick, 1));
   if ((await step()) !== 'idle') throw new Error('the backup did not finish');
+  // Its second copy (second-copy.ts): the Alarm's own runs a second apart (bringing one forward would find its step not
+  // due yet), the first measured, the rest until the copy completed.
+  const copyRun = async () => {
+    await h.alarmRun(++runs);
+  };
+  backup.push(await meter.measure(COPY_STEP, copyRun, 1));
+  const copied = async () => {
+    const answer = await h.ops('status');
+    return 'ok' in answer && (answer.ok as { counters: Record<string, number> }).counters.second_copy_at_ms !== undefined;
+  };
+  for (let steps = 0; !(await copied()); steps++) {
+    if (steps === 50) throw new Error('the second copy did not end');
+    await copyRun();
+  }
   backup.push(await meter.measure(BACKUP_IDLE, tick, RUNS));
   // The backup just finished: backup_now is refused with recent_backup once it read state.json.
   let opRuns = 0;
@@ -218,6 +237,7 @@ const EXPORT_STEPS = 3;
 const BACKUP_EXPORT = 'Alarm: a backup export step';
 const BACKUP_FINISH = 'Alarm: the backup check, manifest and retention';
 const BACKUP_IDLE = 'Alarm: idle (reads state.json)';
+const COPY_STEP = 'Alarm: a step of the second copy (ten parts)';
 const OPS_RUN = 'Ops.runOp: backup_now refused after reading state.json';
 const OPS_GET = 'Ops.getOpRun (the run ledger)';
 
@@ -247,10 +267,10 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
         expect(median, `${label}: warm median`).toBeLessThan(REDIRECT_BOUND_MS);
       } else {
         expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
-        const warmBound = label === BACKUP_EXPORT ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
+        const warmBound = label === BACKUP_EXPORT || label === COPY_STEP ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
         expect(median, `${label}: warm median`).toBeLessThan(warmBound);
       }
     }
-    expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 4 + 2);
+    expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 5 + 2);
   });
 });

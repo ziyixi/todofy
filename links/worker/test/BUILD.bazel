@@ -35,6 +35,7 @@ copied_source_files(
         "ops-status.test.ts",
         "pages.test.ts",
         "resolve.test.ts",
+        "second-copy.test.ts",
         "targets.test.ts",
         "validate.d.ts",
     ],
@@ -73,6 +74,7 @@ proto_vitest_test(
     name = "keys_test",
     config = "//links/worker:test_config",
     data = [
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
     ],
@@ -90,6 +92,7 @@ proto_vitest_test(
     name = "model_test",
     config = "//links/worker:test_config",
     data = [
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
     ],
@@ -108,10 +111,11 @@ proto_vitest_test(
     name = "ops-catalog_test",
     config = "//links/worker:test_config",
     data = [
-        "//links:config",
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/smol-toml",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
+        "//links:config",
     ],
     project = "links/worker",
     runner = vitest.vitest_test,
@@ -127,12 +131,34 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "second-copy_test",
+    config = "//links/worker:test_config",
+    data = [
+        "//links/worker:backup_copy_types_link",
+        "//links/worker:node_modules/vitest",
+        "//links/worker:package_json",
+    ],
+    project = "links/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":second-copy.test.ts"],
+    deps = [
+        "//links/worker/src:backup-runner",
+        "//links/worker/src:ops-status",
+        "//links/worker/src:second-copy",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "ops-status_test",
     config = "//links/worker:test_config",
     data = [
         "//contracts:ops-v1/fixtures/OpsStatus/links-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
         "//contracts:ops-v1/ops-v1.schema.json_data",
+        "//links/worker:backup_copy_types_link",
         "//links/worker:edge_auth_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -155,6 +181,7 @@ proto_vitest_test(
     name = "pages_test",
     config = "//links/worker:test_config",
     data = [
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
     ],
@@ -169,6 +196,7 @@ proto_vitest_test(
     name = "resolve_test",
     config = "//links/worker:test_config",
     data = [
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
     ],
@@ -186,6 +214,7 @@ proto_vitest_test(
     name = "targets_test",
     config = "//links/worker:test_config",
     data = [
+        "//links/worker:backup_copy_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
     ],
@@ -219,6 +248,7 @@ workerd_vitest_test(
     data = [
         ":jwt.ts",
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
     ],
     project = "links/worker",
@@ -230,6 +260,7 @@ workerd_vitest_test(
     name = "runtime_api_test",
     data = [
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
     ],
     project = "links/worker",
@@ -242,9 +273,10 @@ workerd_vitest_test(
     name = "runtime_backup_test",
     data = [
         ":test_support",
-        "//links:config",
         "//links/tools:backup-restore",
+        "//links/worker:backup_copy_types_link",
         "//links/worker:wrangler",
+        "//links:config",
     ],
     env = {"BAZEL_WRANGLER": "$(rootpath //links/worker:wrangler)"},
     project = "links/worker",
@@ -257,6 +289,7 @@ workerd_vitest_test(
     name = "runtime_budget_test",
     data = [
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
     ],
     project = "links/worker",
@@ -270,6 +303,7 @@ workerd_vitest_test(
     data = [
         ":jwt.ts",
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
         "//tools/workerd-cpu:lib",
     ],
@@ -288,6 +322,7 @@ workerd_vitest_test(
     name = "runtime_ops_catalog_test",
     data = [
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
     ],
     project = "links/worker",
@@ -300,9 +335,23 @@ workerd_vitest_test(
 )
 
 workerd_vitest_test(
+    name = "runtime_second-copy_test",
+    data = [
+        ":test_support",
+        "//links/worker:backup_copy_types_link",
+        "//links:config",
+    ],
+    project = "links/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/second-copy.test.ts"],
+    deps = ["//proto/ops/v1:ts"],
+)
+
+workerd_vitest_test(
     name = "runtime_redirect_test",
     data = [
         ":test_support",
+        "//links/worker:backup_copy_types_link",
         "//links:config",
     ],
     project = "links/worker",
