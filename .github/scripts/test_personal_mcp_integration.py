@@ -34,6 +34,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
             {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
             {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
+            # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
+            {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}},
+            {"binding": "HOME_OPS_OWNER", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "owner"}},
         ])
         # The one bucket is the store's own daily backup (personal-mcp/docs/backup.md); no D1, assets or cron.
         self.assertEqual(config["r2_buckets"], [{"binding": "BACKUPS", "bucket_name": "personal-mcp-backups"}])

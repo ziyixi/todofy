@@ -872,6 +872,16 @@
           "source": "config"
         },
         {
+          "name": "HOME_OPS_AGENT",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "HOME_OPS_OWNER",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "OPS_ACCESS_AUDIENCE",
           "type": "plain_text",
           "source": "config"
