@@ -19,8 +19,8 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
   run is a row too, but no data: it never makes a store non-empty. Left out, because a restore rebuilds them or they are not the app's data:
   `delivery_totals` (counts of deliveries by state, rebuilt by the deliveries triggers as rows go in),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
-  tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state).
-  The Alarm is not data: a
+  tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
+  `second_copy` (below) and `guard` (Home's shed, which ops-v1 keeps out of backups). The Alarm is not data: a
   restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as

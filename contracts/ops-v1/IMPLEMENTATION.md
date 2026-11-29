@@ -440,7 +440,26 @@ plus backup/restore facts. Reading re-arms a missing alarm or brings it forward 
 Counters: `active_subscriptions`, `pending_deliveries`, `accepted_deliveries`, `failed_deliveries`, `open_work`,
 `waiting_work`, `unhandled_work_reports`, bounded `last_*_ms` times and `backup_age_seconds` once known.
 Backup stale means three days without completion. An unfinished restore sets maintenance/down; backup and restore
-signals are app-only. There is no guard capability. No subscription content is returned.
+signals are app-only. No subscription content is returned. Capabilities are `guard` and `op_catalog` while the store
+answers, none in the stand-in status.
+
+`personal-mcp/app.toml` declares the guard as the operation `shed` (`guard.ts`). While a subscription needs them,
+SubscriptionStore's Alarm checks each event source (`task.changed`, `task.must_start`, `mail.ready`,
+`service.attention`) and the Work Watch feed once a minute, each check reading Tasks, Todofy's mail, Home or Watch
+through its binding: the app's own background load. While shed, a source or the feed is checked only once its last
+check is 15 minutes old (`SHED_CHECK_SPACING_MS`), so a shed renewed forever still checks every source that often. Each
+reads on from its cursor, so nothing is lost: a deferred change arrives with a later check. Once due, a source keeps
+its normal cadence until it has caught up: a business source that may have more to read (a `task.changed` page with
+`has_more`, or a `mail.ready` poll whose cursor moved, since it reads at most 50 transitions) is checked again a minute
+later, and a full page of the Watch feed a second later (a page read just before the shed began waits for the shed's
+spacing). So a backlog of several pages arrives a minute per further page after the first. Tool calls (a Work
+tool's refresh reads Watch at the minute's spacing), subscriptions and their baselines, callback deliveries and their
+retries, the daily backup, its verification and second copy, and a restore are never deferred. `GuardState.deferred`
+is `source_checks`, `work_watch_checks`. The guard is the store's KV key `guard`, one of the backup's excluded state
+keys: no backup holds it, no restore writes it, and losing it reads as normal. The Alarm wakes at its `until` to take
+up the minute again, and a normal or sooner guard re-arms it at once. setGuard reads its input strictly in the Worker
+and is `unavailable` while a restore is unfinished. While shed, `status()` reports the guard and `guard_shed` (info,
+`seconds_left`); an info signal leaves health `ok`.
 
 With capability `op_catalog` it runs `backup_now` (no target, no until) from `op-runs.ts`. Its ledger, `op_runs`, is
 a SubscriptionStore table the daily backup holds; a refused run is no data there (it never makes a store non-empty,
