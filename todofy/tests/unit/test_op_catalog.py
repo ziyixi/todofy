@@ -623,6 +623,27 @@ def test_switches_refuse_a_run_and_end_an_unfinished_one(host: Host):
     assert host.gemini.calls() == []
 
 
+def test_maintenance_ends_an_unfinished_run_at_the_alarm_and_at_a_read(host: Host):
+    host.stuck(uuid(1))
+    assert host.run_op()["ok"]["state"] == "queued"
+    host.core.env.MAINTENANCE_MODE = "true"
+    asyncio.run(host.core._run())
+    # The alarm ended it (read from the ledger, not through getOpRun, which would end it itself) and made no attempt.
+    assert host.core.sql.exec("SELECT outcome, code FROM op_runs WHERE run_id = ?", "op-2026-10-17-0000000a").one() == (
+        types.SimpleNamespace(outcome="failed", code="maintenance")
+    )
+    assert host.gemini.calls() == []
+    assert (host.event(uuid(1))["state"], host.event(uuid(1))["version"]) == ("failed_summary", 1)
+
+    # A restore's switch: a run accepted before it reads failed/maintenance at its next read.
+    del host.core.env.MAINTENANCE_MODE
+    assert host.run_op(run_id="op-2026-10-17-0000000b")["ok"]["state"] == "queued"
+    host.core.env.MAINTENANCE_MODE = "true"
+    held = host.get("op-2026-10-17-0000000b")["ok"]
+    assert (held["state"], held["code"]) == ("failed", "maintenance")
+    assert host.gemini.calls() == []
+
+
 def test_an_unknown_op_or_an_argument_is_refused_and_recorded(host: Host):
     unknown = host.run_op(op="synthetic_unknown_op")["ok"]
     assert (unknown["op"], unknown["state"], unknown["code"]) == ("synthetic_unknown_op", "refused", "unknown_op")
@@ -645,6 +666,41 @@ def test_the_ledger_prunes_by_age_and_bounds_each_kind(host: Host, monkeypatch: 
     # A run that may start still fits: the bound of started runs is its own.
     host.stuck(uuid(1))
     assert host.run_op(run_id="op-2026-10-18-0000000d")["ok"]["state"] == "queued"
+
+
+def test_a_started_run_is_kept_for_its_own_window_then_pruned(host: Host):
+    host.stuck(uuid(1))
+    host.gemini.queue_generate(text_reply("合成摘要", cost=1))
+    host.run_op()
+    assert host.drain()["state"] == "succeeded"
+    # Each later runOp is refused nothing_stuck, and records (and prunes) the ledger.
+    host.clock["ms"] = NOW_MS + rules.REFUSED_RETENTION_MS + 1
+    assert host.run_op(run_id="op-2026-10-18-0000000b")["ok"]["code"] == "nothing_stuck"
+    assert host.get()["ok"]["state"] == "succeeded"
+    host.clock["ms"] = NOW_MS + rules.RUN_RETENTION_MS + 1
+    host.run_op(run_id="op-2026-11-16-0000000c")
+    assert host.get() == {"error": "not_found"}
+    assert host.get("op-2026-10-18-0000000b") == {"error": "not_found"}
+
+
+def test_the_bound_of_started_runs_is_its_own(host: Host, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(rules, "MAX_RUNS", 1)
+    first = host.run_op(run_id="op-2026-10-17-0000000d", target="event-1")["ok"]
+    assert (first["state"], first["code"]) == ("refused", "invalid_argument")
+    # A refusal held does not count toward started runs.
+    host.stuck(uuid(1))
+    assert host.run_op()["ok"]["state"] == "queued"
+    # End it, so that the next run is not busy.
+    host.core.env.PROCESSING_PAUSED = "true"
+    assert host.get()["ok"]["code"] == "processing_paused"
+    del host.core.env.PROCESSING_PAUSED
+    # This run passes every refusal rule; the ledger holds as many started runs as it may.
+    assert host.run_op(run_id="op-2026-10-17-0000000b") == {"error": "unavailable"}
+    assert host.get("op-2026-10-17-0000000b") == {"error": "not_found"}
+    # A refusal still fits beside the one it holds.
+    refused = host.run_op(run_id="op-2026-10-17-0000000c", target="event-1")["ok"]
+    assert (refused["state"], refused["code"]) == ("refused", "invalid_argument")
+    assert host.gemini.calls() == []
 
 
 def test_a_run_that_never_ends_expires(host: Host):
