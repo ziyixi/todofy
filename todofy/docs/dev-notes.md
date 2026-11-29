@@ -43,6 +43,7 @@ uv run pywrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 | `runtime/reports.py`, `retention.py` | Bounded reports/precompute and retention |
 | `runtime/owner_ui.py`, `mail.py` | Current owner/private Mail methods |
 | `runtime/backup.py`, `metrics.py`, `ops.py` | Weekly D1 snapshots, counters and content-free operations |
+| `runtime/op_catalog.py` | ops.catalog.v1 run ledger (object SQLite `op_runs`, not D1) and the alarm's step of a run |
 | `core/sql/` | Every D1 statement and its expected index |
 | `migrations/`, `api/`, root `proto/`/`contracts/` | Storage history, machine contract, current messages and frozen fixtures |
 | `tests/unit`, `tests/fakes`, `tests/runtime` | Host rules, loopback providers and real paired workerd scenarios |
