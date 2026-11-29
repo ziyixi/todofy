@@ -4,10 +4,10 @@ import type { Flow as FlowDef, FlowState, FlowsView as FlowsViewData, Stage as S
 import { CanaryDays, CanaryFacts, CanaryHistory, CanaryToday } from '../components/Canary'
 import { SignalActions, dismissedFor, useAttention } from '../components/AttentionActions'
 import { LevelMark, LevelShape } from '../components/status'
-import { Metrics, Pill, Time } from '../components/ui'
+import { Metrics, Pill, RawCounts, Time } from '../components/ui'
 import { flowMark, freshnessText } from '../lib/flows'
 import { formatDayHour, formatDayTime, formatNumber, formatPercent, utcHourWithLocal } from '../lib/format'
-import { CANARY_BADGE, LEVEL, SEVERITY, counterShort, reasonLabel, signalLabel } from '../lib/labels'
+import { CANARY_BADGE, LEVEL, SEVERITY, counterShort, isKnownCounter, reasonLabel, signalLabel } from '../lib/labels'
 import { entryOf, nameOf, readIn, sortedByOrder, stageScripts, type Reg } from '../lib/registry'
 import { httpsUrl } from '../lib/url'
 import { routeHash } from '../router'
@@ -20,7 +20,7 @@ const ATTENTION = new Set(['warning', 'critical', 'unknown'])
  */
 function stageCount(stage: StageDef, state: StageState | undefined, now: Date): string {
   if (!state || state.level === 'unmonitored' || state.level === 'link') return '—'
-  const counter = state.counters[0]
+  const counter = state.counters.find((candidate) => isKnownCounter(candidate.name))
   if (counter) return counterShort(counter.name, counter.value)
   if (state.probe) {
     if (state.probe.ok === null) return '尚未检查'
@@ -66,6 +66,7 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
   const attention = useAttention()
   const dismissed = dismissedFor(attention, { flow, stage: stage.id }, level)
   const unseen = level === 'unmonitored' || level === 'link'
+  const named = (state?.counters ?? []).filter((counter) => isKnownCounter(counter.name))
   return (
     <section className="stage-detail" aria-labelledby={headingId}>
       <h4 id={headingId} className="stage-detail-title">
@@ -81,10 +82,7 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
         <p className="small">{stage.note ?? (entry ? `${entry.name} 未接入监控` : '这一阶段在面板之外')}</p>
       ) : null}
       {state && state.reason && state.level !== 'ok' && !unseen && !state.signals.some((signal) => signal.code === state.reason) ? (
-        <p className="small">
-          原因：{reasonLabel(state.reason)}
-          {reasonLabel(state.reason) !== state.reason ? <code className="muted"> {state.reason}</code> : null}
-        </p>
+        <p className="small">原因：{reasonLabel(state.reason)}</p>
       ) : null}
       {state && state.signals.length > 0 ? (
         <ul className="signal-list" aria-label="信号">
@@ -95,7 +93,6 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
                 <div className="signal-head">
                   <Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>
                   <span className="signal-label">{label}</span>
-                  {label !== signal.code ? <code className="small muted">{signal.code}</code> : null}
                 </div>
                 {signal.since ? (
                   <p className="small muted">
@@ -109,12 +106,13 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
           })}
         </ul>
       ) : null}
-      {state && state.counters.length > 0 ? (
+      {named.length > 0 ? (
         <p className="small detail-line">
           <span className="muted">计数 </span>
-          {state.counters.map((counter) => counterShort(counter.name, counter.value)).join(' · ')}
+          {named.map((counter) => counterShort(counter.name, counter.value)).join(' · ')}
         </p>
       ) : null}
+      <RawCounts entries={(state?.counters ?? []).filter((counter) => !isKnownCounter(counter.name)).map((counter) => [counter.name, counter.value] as const)} />
       {state?.analytics ? (
         <p className="small detail-line">
           <span className="muted">今日请求 </span>
@@ -124,7 +122,7 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
               ? '（样本太少，不判定）'
               : ''
             : `（${formatPercent(state.analytics.error_percent)}）`}
-          {state.analytics.last_active_hour ? ` · 最近有请求 ${formatDayHour(state.analytics.last_active_hour, now)}` : ''}
+          {state.analytics.last_active_hour ? <> · 最近有请求 <span className="nowrap">{formatDayHour(state.analytics.last_active_hour, now)}</span></> : ''}
         </p>
       ) : null}
       {state?.probe ? (
@@ -132,9 +130,11 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
           <span className="muted">探测 </span>
           {state.probe.checked_at === null
             ? '尚未检查'
-            : `${state.probe.http_status !== null ? `HTTP ${state.probe.http_status}` : '无法访问'}${
-                state.probe.latency_ms !== null ? ` · ${formatNumber(Math.round(state.probe.latency_ms))} ms` : ''
-              } · ${formatDayTime(state.probe.checked_at, now)} 检查`}
+            : <>
+                {state.probe.http_status !== null ? `HTTP ${state.probe.http_status}` : '无法访问'}
+                {state.probe.latency_ms !== null ? ` · ${formatNumber(Math.round(state.probe.latency_ms))} ms` : ''}
+                {' · '}<span className="nowrap">{formatDayTime(state.probe.checked_at, now)} 检查</span>
+              </>}
         </p>
       ) : null}
       {state?.canary ? (
@@ -166,7 +166,9 @@ function CanaryBlock({ flow, state, now }: { flow: FlowDef; state: FlowState; no
   if (!canary || !flow.canary) return null
   return (
     <section className="canary-block" aria-labelledby={headingId}>
-      <h4 id={headingId}>金丝雀 · 每天 {utcHourWithLocal(canary.hour_utc, now)} 定时</h4>
+      <h4 id={headingId}>
+        金丝雀 · <span className="nowrap">每天 {utcHourWithLocal(canary.hour_utc, now)} 定时</span>
+      </h4>
       <CanaryDays canary={canary} now={now} />
       <CanaryToday canary={canary} now={now} />
       <p className="small muted">覆盖范围：{flow.canary.scope_note}</p>
@@ -220,10 +222,13 @@ function FlowCard({
 
   return (
     <article ref={card} id={`flow-${flow.id}`} className={`flow-card${open ? ' flow-card-open' : ''}`} aria-labelledby={titleId}>
+      {/* The toggle keeps the head's top right at every width; the name, its mark and coverage wrap beside it. */}
       <div className="flow-head">
-        <h3 id={titleId}>{flow.name}</h3>
-        {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} word={word} className="level-badge" />}
-        {coverage ? <span className="flow-coverage small muted">{coverage}</span> : null}
+        <div className="flow-title">
+          <h3 id={titleId}>{flow.name}</h3>
+          {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} word={word} className="level-badge" />}
+          {coverage ? <span className="small muted nowrap">{coverage}</span> : null}
+        </div>
         <button
           type="button"
           className="btn btn-toggle"
@@ -275,7 +280,7 @@ function FlowCard({
               )
             })}
           </ol>
-          <div className={`flow-detail${state?.canary ? ' flow-detail-2' : ''}`}>
+          <div className="flow-detail">
             {current ? <StageDetail reg={reg} flow={flow.id} stage={current} state={stageState(current.id)} now={now} /> : null}
             {state ? <CanaryBlock flow={flow} state={state} now={now} /> : null}
           </div>
@@ -285,8 +290,7 @@ function FlowCard({
               <ul className="small">
                 {state.unclassified.map((item) => (
                   <li key={`${item.entry}:${item.code}`}>
-                    <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill> {nameOf(reg, item.entry)}：{signalLabel(item.code)}{' '}
-                    {signalLabel(item.code) !== item.code ? <code className="muted">{item.code}</code> : null}
+                    <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill> {nameOf(reg, item.entry)}：{signalLabel(item.code)}
                   </li>
                 ))}
               </ul>

@@ -150,7 +150,10 @@ describe('流程', () => {
 
     const detail = within(mail).getByRole('region', { name: /^Todofy 摘要/ })
     expect(within(detail).getByText('模型预算超过 80%')).toBeInTheDocument()
-    expect(within(detail).getByText('gemini_budget_80')).toBeInTheDocument()
+    // Chinese only: no raw code beside the label, every metric by its name and unit.
+    expect(within(detail).queryByText('gemini_budget_80')).toBeNull()
+    expect(within(detail).getByRole('list', { name: '指标' })).toHaveTextContent(/^比例 82.4%$/)
+    expect(detail).not.toHaveTextContent(/[a-z]+_[a-z]+/)
     expect(within(detail).getByText(/24 小时 41 封 · 模型调用 43 · 处理中事件 0/)).toBeInTheDocument()
     expect(within(detail).getByRole('link', { name: '在「用量」中查看 todofy、todofy-core →' })).toHaveAttribute(
       'href',
@@ -194,7 +197,7 @@ describe('流程', () => {
       expect.stringMatching(/^Todofy 完成完成 · 00:06（\+6 分钟）/),
       expect.stringMatching(/^结束完成 · 00:06（\+6 分钟）/),
     ])
-    expect(within(canary).getByText('本 UTC 日（2026-09-29）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次')
+    expect(within(canary).getByText('本 UTC 日（9月29日）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次')
     expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home')
     expect(within(canary).getByText('最近 14 次运行')).toBeInTheDocument()
   })
@@ -226,7 +229,9 @@ describe('流程', () => {
     const serve = within(site).getByRole('button', { name: '阶段 3 网站可用：正常，HTTP 200 · 180 ms' })
     await user.click(serve)
     const detail = within(site).getByRole('region', { name: /^网站可用/ })
-    expect(within(detail).getByText(/HTTP 200 · 180 ms · 今天 00:30 检查/)).toBeInTheDocument()
+    expect(within(detail).getByText(/^探测/).closest('p')).toHaveTextContent('探测 HTTP 200 · 180 ms · 今天 00:30 检查')
+    // The time never breaks inside ("今 / 天").
+    expect(within(detail).getByText('今天 00:30 检查')).toHaveClass('nowrap')
     await user.click(within(site).getByRole('button', { name: /^阶段 2 内容同步/ }))
     expect(within(site).getByRole('region', { name: /^内容同步/ })).toBeInTheDocument()
     expect(within(site).queryByText(/最近有请求/)).toBeNull()

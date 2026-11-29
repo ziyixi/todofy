@@ -214,10 +214,6 @@ button {
   white-space: nowrap;
 }
 
-.top-age-word {
-  display: none;
-}
-
 .btn.btn-refresh {
   width: 44px;
   min-height: 44px;
@@ -330,10 +326,6 @@ main {
     font-size: var(--text-s);
   }
 
-  .top-age-word {
-    display: inline;
-  }
-
   .btn.btn-refresh {
     width: auto;
     min-height: 34px;
@@ -376,10 +368,10 @@ main {
   color: inherit;
 }
 
+/* The title wraps in its own space; the pill on its right never drops below it, so cards of a row keep one head shape. */
 .card-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
 }
@@ -389,6 +381,13 @@ main {
   font-weight: 650;
   min-width: 0;
   overflow-wrap: anywhere;
+  /* A name wraps between its words ("M-4 · / 浏览记录"), never inside one ("浏览记 / 录"). */
+  word-break: keep-all;
+}
+
+.card-head > .pill,
+.card-head > .cluster {
+  flex: none;
 }
 
 .card-foot {
@@ -459,6 +458,17 @@ a.card-link.card-compact {
 
 a.card-link.card-compact > .chevron {
   right: var(--space-2);
+}
+
+/* An app's one-line description (应用): from 720 px, where its card is wide enough. */
+.card-desc {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  .card-desc {
+    display: block;
+  }
 }
 
 /* ---- 2 status mark: a shape and a word, never colour alone ------------------------------------------------- */
@@ -811,6 +821,16 @@ a.card-link.card-compact > .chevron {
   text-align: right;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Each value under its key, left-aligned: the same shape whether a value is short or long. */
+.facts-stacked .fact {
+  flex-direction: column;
+  gap: 0;
+}
+
+.facts-stacked .fact dd {
+  text-align: left;
 }
 
 /* ---- 5 button ------------------------------------------------------------------------------------------------- */
@@ -1186,6 +1206,24 @@ a.card-link.card-compact > .chevron {
   min-width: 0;
 }
 
+/* A record's actions, set off from its text above. */
+.row-actions {
+  margin-top: var(--space-2);
+}
+
+/* A small heading inside a card (结论, 根因, 建议 …): one weight and colour for all of them. */
+.subhead {
+  font-size: var(--text-s);
+  font-weight: 650;
+  color: var(--fg-2);
+}
+
+.text-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* A timeline: the time in its own column. */
 .rows-timeline .row {
   flex-direction: row;
@@ -1198,6 +1236,37 @@ a.card-link.card-compact > .chevron {
   min-width: 5.5em;
   color: var(--muted);
   white-space: nowrap;
+}
+
+/* Short facts in one line, each after a separator; a wrapped line never starts with one (the wrapper clips the
+   separator of the first item of each line, which sits in the negative margin). */
+.dots-wrap {
+  flex: 1 1 18em;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  margin-left: -1em;
+}
+
+.dots > li {
+  position: relative;
+  padding-left: 1em;
+}
+
+.dots > li::before {
+  content: '·';
+  position: absolute;
+  left: 0;
+  width: 1em;
+  text-align: center;
+  color: var(--muted);
 }
 
 /* A signal's or a counter's numbers in one quiet line. */
@@ -1309,6 +1378,12 @@ a.card-link.card-compact > .chevron {
   margin-bottom: var(--space-2);
 }
 
+.more-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 /* ---- 10 layout ------------------------------------------------------------------------------------------------ */
 
 /* Two columns on a wide screen (the main one wider), one on a phone in the same order. */
@@ -1351,6 +1426,11 @@ a.card-link.card-compact > .chevron {
 
 .grid > li > .card {
   flex: 1;
+}
+
+/* A few cards across the whole row: they stretch instead of leaving its end empty. */
+.grid-fit {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 
 /* Small cards: two to a row on a phone. */

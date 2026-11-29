@@ -50,7 +50,8 @@ function stripLevel(item: AttentionItem): StripLevel {
  * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
  * explained; only 首页 spells out each item's explanation. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
  * counts as an alarm. The incident inbox is not in the strip (its items and incidents are 事项's): while it has
- * something for the owner, the quiet line says how many and links there instead of 全部正常.
+ * something for the owner, the quiet line says how many and links there instead of 全部正常, and beside reminders
+ * the same count links there too.
  */
 export function AttentionStrip({ reg, shell, now, owner, full = true }: {
   reg: Reg
@@ -136,6 +137,12 @@ export function AttentionStrip({ reg, shell, now, owner, full = true }: {
         <h2 id="strip-title" className="strip-title">
           <LevelMark level={head.level} word={head.text} size={13} />
         </h2>
+        {/* The reminders are not the inbox: what waits for the owner is counted beside them, never left to contradict 需要你处理. */}
+        {owner !== undefined && owner.count > 0 ? (
+          <a className="strip-owner" href={routeHash({ view: 'items' })}>
+            {owner.count} 件需要你处理
+          </a>
+        ) : null}
         <span className="strip-meta">下次巡检 {nextTick}</span>
       </div>
       {ticksStopped ? (

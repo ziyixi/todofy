@@ -84,7 +84,6 @@ export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes
                 </span>
                 {change.undoable ? (
                   <Button
-                    variant="ghost"
                     className="btn-small"
                     disabled={undo.isPending}
                     onClick={() => {

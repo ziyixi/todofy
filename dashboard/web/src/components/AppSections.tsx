@@ -13,7 +13,7 @@ import type { BackupState } from '../lib/backup'
 import { statusLine } from '../lib/entry-status'
 import { formatBytesDecimal, formatCpu, formatNumber, formatPercent, formatRelative, formatTime } from '../lib/format'
 import {
-  HEALTH, SEVERITY, STATUS_SOURCE, appErrorLabel, counterInfo, counterValue, modeInfo, reasonLabel, signalLabel, type Tone,
+  HEALTH, SEVERITY, STATUS_SOURCE, appErrorLabel, counterInfo, counterValue, isKnownCounter, modeInfo, reasonLabel, signalLabel, type Tone,
 } from '../lib/labels'
 import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels'
 import { appHash, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry'
@@ -21,12 +21,12 @@ import { routeHash } from '../router'
 import { AttentionActions, SignalActions } from './AttentionActions'
 import { itemText } from './AttentionStrip'
 import { CanaryRun } from './CanaryRun'
-import { GuardControl } from './GuardControls'
+import { GuardControl, GuardRule } from './GuardControls'
 import { NewsletterConfigDetails } from './NewsletterConfigDetails'
 import { ItemCard } from './OpsCards'
 import { PersonalMcpDetails } from './PersonalMcpDetails'
 import { LevelMark } from './status'
-import { Empty, Fact, Facts, Grid, Metrics, Notice, Pill, Row, Rows, Section, Table, Time } from './ui'
+import { Empty, Fact, Facts, Grid, Metrics, More, Notice, Pill, RawCounts, Row, Rows, Section, Table, Time } from './ui'
 import { WebsiteSyncDetails } from './WebsiteSyncPanel'
 
 /** A status older than this is marked as possibly outdated (the cron reads it every 30 minutes). */
@@ -164,17 +164,19 @@ function Counters({ status }: { status: OpsStatus }) {
   if (status.app === 'personal-mcp') return null
   const counters = Object.entries(status.counters).filter(([key]) => status.app !== 'newsletter' || !key.startsWith('newsletter_config_'))
   if (counters.length === 0) return null
-  // Every counter, behind one line: the signals above are what needs a look.
+  const known = counters.filter(([key]) => isKnownCounter(key))
+  // Every counter, behind one line: the signals above are what needs a look. One without a Chinese name only under 原始计数.
   return (
     <details className="more">
       <summary>全部计数（{String(counters.length)} 项）</summary>
       <Facts label="计数">
-        {counters.map(([key, value]) => (
+        {known.map(([key, value]) => (
           <Fact key={key} label={counterInfo(key).label}>
             {counterValue(key, value)}
           </Fact>
         ))}
       </Facts>
+      <RawCounts entries={counters.filter(([key]) => !isKnownCounter(key))} />
     </details>
   )
 }
@@ -224,7 +226,7 @@ function DirectControls({ reg, entry, ops, now }: { reg: Reg; entry: RegistryEnt
 
 /** What the owner does with an operation on Home, through the paths Home already guards; null for none. */
 function OwnerPath({ reg, entry, operation, ops, now }: { reg: Reg; entry: RegistryEntry; operation: AppOperation; ops: OpsView | undefined; now: Date }) {
-  if (operation.id === 'shed' && ops?.guard.apps[entry.id]) return <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} />
+  if (operation.id === 'shed' && ops?.guard.apps[entry.id]) return <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} rule={false} />
   if (entry.status_type !== 'self') return null
   switch (operation.id) {
     case 'canary_run':
@@ -253,7 +255,7 @@ export function OperationsSection({ reg, entry, record, ops, now }: {
 }) {
   const operations = record.data?.operations ?? []
   return (
-    <Section id="app-operations" title="操作" note="Agent 按运维规则运行这些操作；你在 Home 上能做的写在操作下面，其余经事项的修复方案批准后运行。">
+    <Section id="app-operations" title="操作" note="Agent 按运维规则运行；其余经事项的修复方案批准后运行。">
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
       {record.error ? <Notice tone="danger">无法读取操作：{toApiError(record.error).message}</Notice> : null}
       {record.error && record.data === undefined ? <DirectControls reg={reg} entry={entry} ops={ops} now={now} /> : null}
@@ -262,14 +264,18 @@ export function OperationsSection({ reg, entry, record, ops, now }: {
         <Rows label="操作目录">
           {operations.map((operation) => (
             <Row key={operation.id} title={operation.title} aside={<Pill tone={operation.tier === 'T2' ? 'warn' : 'neutral'}>{TIER[operation.tier]}</Pill>}>
-              <span className="small muted">{operation.description}</span>
-              <span className="small">
+              <span className="small muted">
                 {undoLabel(operation.undo, operation.until_max_hours)}
                 {operation.per_utc_day !== null ? ` · 每天最多 ${String(operation.per_utc_day)} 次` : ''}
                 {operation.home_only ? ' · 只能由你在 Home 上批准' : ''}
               </span>
-              <RunsLine operation={operation} direct={hasDirect(entry, operation.id, ops)} now={now} />
               <OwnerPath reg={reg} entry={entry} operation={operation} ops={ops} now={now} />
+              {/* The catalog's long description and the runs, folded: the row stays its title, tier and one line. */}
+              <More summary={operation.runs.length > 0 ? `说明与最近 ${String(operation.runs.length)} 次运行` : '说明'}>
+                <p className="small muted">{operation.description}</p>
+                {operation.id === 'shed' && ops?.guard.apps[entry.id] ? <GuardRule guard={ops.guard} /> : null}
+                <RunsLine operation={operation} direct={hasDirect(entry, operation.id, ops)} now={now} />
+              </More>
             </Row>
           ))}
         </Rows>

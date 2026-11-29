@@ -8,6 +8,7 @@ import {
   counterValue,
   deferredJobLabel,
   guardReasonLabel,
+  isKnownCounter,
   modeInfo,
   signalLabel,
   usageErrorLabel,
@@ -86,6 +87,10 @@ describe('labels', () => {
   it('labels every code in the contract fixtures', () => {
     const signals = [...mailHeroDegraded.signals, ...todofyDegraded.signals, ...watchDegraded.signals, ...recallDegraded.signals].map((signal) => signal.code)
     for (const code of signals) expect(signalLabel(code)).not.toBe(code)
+    // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics).
+    const metrics = [...mailHeroDegraded.signals, ...todofyDegraded.signals, ...watchDegraded.signals, ...recallDegraded.signals]
+      .flatMap((signal) => Object.keys(signal.metrics))
+    for (const name of metrics) expect(isKnownCounter(name), name).toBe(true)
     const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) => Object.keys(status.counters))
     for (const name of counters) expect(counterInfo(name).label).not.toBe(name)
     const modes = [mailHeroOk, todofyOk, watchOk].flatMap((status) => Object.keys(status.modes))
@@ -95,6 +100,34 @@ describe('labels', () => {
       for (const [name, value] of Object.entries(status.modes)) expect(modeInfo(name, value).usual, `${status.app} ${name}`).toBe(true)
     }
     for (const job of shedWatch.deferred) expect(deferredJobLabel(job)).not.toBe(job)
+  })
+
+  it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
+    expect(counterShort('used_tokens', 2_460_000)).toBe('已用 token 2,460,000')
+    expect(counterShort('budget_tokens', 3_000_000)).toBe('token 预算 3,000,000')
+    expect(counterShort('percent', 82.4)).toBe('比例 82.4%')
+    expect(isKnownCounter('reserved_tokens')).toBe(true)
+    expect(isKnownCounter('synthetic_new_metric')).toBe(false)
+    expect(counterInfo('synthetic_new_metric').label).toBe('synthetic_new_metric')
+  })
+
+  it("names every metric Home's own conditions carry and the live apps' signals the fixtures lack", () => {
+    // Home: dashboard/worker/src/digest.ts (usage, quotas, history, tick, drift, guard, canary, apps), backup.ts,
+    // guardrails/conditions.ts and selftest.ts, ops-policy.ts. canary_skipped's one key is its reason (ItemsView).
+    const home = [
+      'minutes_since', 'total', 'scripts', 'custom_domains', 'routes', 'crons', 'bindings', 'workers_dev', 'personal',
+      'consecutive_failures', 'http_status', 'used', 'percent', 'limit', 'namespaces', 'projected', 'projected_percent',
+      'baseline', 'ratio', 'days_left', 'period_days_left', 'rate', 'rate_days', 'remaining_at_period_end', 'window_extra',
+      'windows', 'remaining_after_window', 'consecutive_failed_days', 'age_seconds', 'has_backup', 'hours_left', 'manual',
+      'attempts', 'timed_out', 'last_http_status', 'calls', 'agent', 'owner', 'missing', 'selftest_case',
+    ]
+    // Mail Hero's pending_stale and Todofy's due_backlog, Personal MCP's subscription_rejected, the website sync's run.
+    const apps = ['oldest_age_seconds', 'rpc_code', 'run_id']
+    for (const name of [...home, ...apps]) expect(isKnownCounter(name), name).toBe(true)
+    expect(counterShort('oldest_age_seconds', 5400)).toBe('最久待处理 1 小时 30 分钟')
+    expect(counterValue('http_status', 0)).toBe('无')
+    expect(counterValue('run_id', 12_345_678_901)).toBe('12345678901')
+    expect(counterShort('scripts', 2)).toBe('Worker 2')
   })
 
   it('names the Newsletter outcome warnings', () => {

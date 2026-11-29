@@ -82,3 +82,40 @@ describe('the base components on a phone', () => {
     expect(rulesIn(base, 'min-width: 960px', '.cols').join('\n')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1\.2fr\)\s*minmax\(0,\s*1fr\)/)
   })
 })
+
+describe('the PR21 polish (screens/h21)', () => {
+  it("draws the daily chart's labels at the page's own small size, on a plot as tall on a phone as it is readable", () => {
+    for (const selector of ['.usage-xtick', '.usage-ytick']) expect(topRules(app, selector).join('\n')).toMatch(/font-size:\s*var\(--text-xs\)/)
+    expect(topRules(app, '.usage-plot').join('\n')).toMatch(/height:\s*1[6-9]\dpx/)
+    expect(rulesIn(app, 'min-width: 720px', '.usage-plot').join('\n')).toMatch(/height:\s*2\d\dpx/)
+    // The last day's label ends at the plot's right edge, never past it.
+    expect(topRules(app, '.usage-xtick-end').join('\n')).toMatch(/translateX\(-100%\)/)
+    expect(topRules(app, '.usage-legend li').join('\n')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('never starts a wrapped line of facts with its separator, and keeps the whole focus ring', () => {
+    expect(topRules(base, '.dots-wrap').join('\n')).toMatch(/overflow:\s*hidden/)
+    // The ring reaches 4px out (2px outline, 2px offset): the clip sits that far out.
+    expect(topRules(base, '.dots-wrap').join('\n')).toMatch(/padding:\s*var\(--space-1\)/)
+    expect(topRules(base, '.dots').join('\n')).toMatch(/margin-left:\s*-1em/)
+    expect(topRules(base, '.dots > li::before').join('\n')).toMatch(/left:\s*0/)
+  })
+
+  it('keeps a card head on one line: the title wraps beside its pill, the pill never drops below it', () => {
+    expect(topRules(base, '.card-head').join('\n')).not.toMatch(/flex-wrap:\s*wrap/)
+    expect(base).toMatch(/\.card-head > \.pill,\s*\.card-head > \.cluster \{\s*flex:\s*none;/)
+    expect(topRules(app, '.flow-head').join('\n')).not.toMatch(/flex-wrap:\s*wrap/)
+    expect(topRules(app, '.btn.btn-toggle').join('\n')).toMatch(/flex:\s*none/)
+  })
+
+  it('says 数据 before the data age on a phone too, and shows a focus ring only for the keyboard', () => {
+    expect(base).not.toMatch(/\.top-age-word\s*\{\s*display:\s*none/)
+    expect(base).not.toMatch(/\.tab-menu a:focus\b(?!-visible)/)
+    expect(base).toMatch(/:focus-visible \{/)
+  })
+
+  it("hides 应用's descriptions on a phone, where its cards are two to a row as on 首页", () => {
+    expect(topRules(base, '.card-desc').join('\n')).toMatch(/display:\s*none/)
+    expect(rulesIn(base, 'min-width: 720px', '.card-desc').join('\n')).toMatch(/display:\s*block/)
+  })
+})

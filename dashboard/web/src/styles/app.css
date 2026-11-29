@@ -37,8 +37,9 @@
 
 .strip-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px var(--space-3);
 }
 
 .strip-title {
@@ -53,6 +54,11 @@
 
 .strip-quiet .level-word {
   font-weight: 600;
+}
+
+.strip-owner {
+  font-size: var(--text-s);
+  white-space: nowrap;
 }
 
 .strip-meta {
@@ -217,6 +223,7 @@
   border-top: 1px solid var(--line);
 }
 
+.subsection h3,
 .subsection h4 {
   font-size: var(--text-s);
   color: var(--muted);
@@ -343,16 +350,34 @@
   font-weight: 550;
 }
 
+/* The longest group (每日 on Free) spans the row, its quotas flowing in columns; the other two share the next row. No
+   column is left half empty beside a long one. */
 .quota-columns {
   display: grid;
   gap: var(--space-4);
 }
 
+@media (min-width: 720px) {
+  .quota-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    column-gap: 24px;
+  }
+}
+
 @media (min-width: 960px) {
   .quota-columns {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 24px;
-    align-items: start;
+    grid-template-columns: var(--quota-side, 1fr 1fr);
+    grid-auto-flow: dense;
+    gap: 20px 24px;
+  }
+
+  .quota-columns > * {
+    min-width: 0;
+  }
+
+  .quota-group-wide {
+    grid-column: 1 / -1;
   }
 }
 
@@ -921,8 +946,8 @@
 .guard-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+  align-items: baseline;
+  gap: 4px 12px;
   padding: 12px 16px;
   font-size: 13px;
   color: var(--fg-2);
@@ -978,11 +1003,21 @@
   }
 }
 
+/* The name, its mark and coverage wrap on the left; 收起/展开 stays at the top right at every width. */
 .flow-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+
+.flow-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 36px;
 }
 
 .flow-head h3 {
@@ -1019,25 +1054,14 @@
   border-color: var(--ok-border);
 }
 
-.flow-coverage {
-  margin-left: auto;
-}
-
 .btn.btn-toggle {
+  flex: none;
   min-height: 36px;
   padding: 0 10px;
   font-size: 13px;
   background: transparent;
   border-color: var(--border-strong);
   color: var(--fg-2);
-}
-
-.flow-head .flow-coverage + .btn-toggle {
-  margin-left: 0;
-}
-
-.flow-head .level-badge + .btn-toggle {
-  margin-left: auto;
 }
 
 .flip {
@@ -1239,17 +1263,11 @@
   }
 }
 
+/* The stage's detail above the canary, each the card's full width: a short detail never sits beside a tall canary. */
 .flow-detail {
   margin-top: 8px;
   display: grid;
   gap: var(--space-4);
-}
-
-@media (min-width: 960px) {
-  .flow-detail-2 {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
 }
 
 .stage-detail,
@@ -1565,10 +1583,66 @@
   gap: var(--space-2);
 }
 
+/* The chart: a plot box whose SVG stretches to it (its strokes unscaled), and HTML labels in the page's own small size, so
+   neither a wide desktop nor a phone scales the text. The y labels sit in a fixed gutter on the left; the first and last
+   day labels end inside the box. A phone's plot is as tall as a desktop's, never a thin strip. */
 .usage-chart {
+  padding-left: 4.5em;
+  font-size: var(--text-xs);
+}
+
+.usage-plot {
+  position: relative;
+  height: 180px;
+}
+
+.usage-plot svg {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  overflow: visible;
+}
+
+.usage-plot svg * {
+  vector-effect: non-scaling-stroke;
+}
+
+.usage-ytick {
+  position: absolute;
+  right: calc(100% + 6px);
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.usage-xticks {
+  position: relative;
+  height: 1.6em;
+  margin-top: 4px;
+}
+
+.usage-xtick {
+  position: absolute;
+  top: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.usage-xtick-middle {
+  transform: translateX(-50%);
+}
+
+.usage-xtick-end {
+  transform: translateX(-100%);
+}
+
+@media (min-width: 720px) {
+  .usage-plot {
+    height: 220px;
+  }
 }
 
 .usage-axis {
@@ -1579,11 +1653,6 @@
 .usage-grid {
   stroke: var(--line);
   stroke-width: 1;
-}
-
-.usage-tick {
-  fill: var(--muted);
-  font-size: 11px;
 }
 
 .usage-bar {
@@ -1613,11 +1682,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-2);
+  gap: 4px var(--space-3);
+}
+
+/* A key and its word never part. */
+.usage-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 
 .usage-key {
   display: inline-block;
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 2px;

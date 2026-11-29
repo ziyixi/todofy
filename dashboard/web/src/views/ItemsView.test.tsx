@@ -39,10 +39,24 @@ describe('事项', () => {
 
   it("shows an item in full: the agent's words as plain text, the options with their files, signals and history", async () => {
     freezeClock()
-    serve({ ...healthy(), item: opsItem({ plan: { ...opsItem().plan!, root_cause: '<b>不是标记</b>\n第二行' } }) })
+    serve({
+      ...healthy(),
+      item: opsItem({
+        plan: { ...opsItem().plan!, root_cause: '<b>不是标记</b>\n第二行' },
+        evidence: { codes: ['pending_stale'], metrics: { waiting_deliveries: 12, synthetic_new_metric: 4 }, times: {}, ids: {} },
+      }),
+    })
     renderApp('#/items/M-17')
-    expect(await screen.findByRole('heading', { level: 1, name: /^M-17 · Mail Hero/ })).toBeInTheDocument()
+    const title = await screen.findByRole('heading', { level: 1, name: /^M-17 · Mail Hero/ })
+    // One mark, the state; the severity and the condition as words beside it.
+    const head = title.parentElement as HTMLElement
+    expect(head.querySelectorAll('.pill')).toHaveLength(1)
+    expect(head).toHaveTextContent('需要你处理警告 · 条件仍存在')
     const plan = screen.getByRole('region', { name: '修复方案' })
+    // 结论, 根因, 不处理的后果, 建议 and 备选 all read as the same small heading.
+    expect([...plan.querySelectorAll('.subhead')].map((node) => node.textContent)).toEqual(['结论', '根因', '不处理的后果', '建议 · 运行时操作', '备选 · 改代码'])
+    // The approve button is set off from the summary above it.
+    expect(within(plan).getByRole('button', { name: '批准建议' }).closest('.row-actions')).not.toBeNull()
     // Text an agent wrote is shown as text and marked once as the agent's.
     expect(within(plan).getByText(/<b>不是标记<\/b>/)).toBeInTheDocument()
     expect(plan.querySelector('b')).toBeNull()
@@ -55,6 +69,10 @@ describe('事项', () => {
     // A metric by its name, never its raw key; a reason the same as the signal is not said twice.
     expect(evidence).toHaveTextContent('等待投递12')
     expect(evidence).not.toHaveTextContent('waiting_deliveries')
+    // A metric without a name only under 原始计数, folded.
+    const raw = within(evidence).getByText(/^原始计数/).closest('details') as HTMLElement
+    expect(raw).not.toHaveAttribute('open')
+    expect(raw).toHaveTextContent('synthetic_new_metric4')
     expect(evidence).not.toHaveTextContent('观察到的原因')
     const history = screen.getByRole('region', { name: '记录' })
     expect(within(history).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
@@ -62,6 +80,28 @@ describe('事项', () => {
     ])
     const decisions = screen.getByRole('region', { name: '你的决定' })
     expect(within(decisions).getAllByRole('button').map((button) => button.textContent)).toEqual(['我已处理', '退回重新诊断', '搁置', '关闭'])
+  })
+
+  it("shows Home's own evidence by name: its condition's start as a time, a canary skip's reason as a reason", async () => {
+    freezeClock()
+    serve({
+      ...healthy(),
+      item: opsItem({
+        app: 'dashboard', code: 'canary_skipped',
+        evidence: { codes: [], metrics: { no_endpoint: 1 }, times: { since: '2026-09-29T10:02:11.000Z', synthetic_at: '2026-09-29T11:00:00.000Z' }, ids: {} },
+      }),
+    })
+    renderApp('#/items/M-17')
+    const evidence = await screen.findByRole('region', { name: '证据' })
+    const since = within(evidence).getByText('开始于').nextElementSibling as HTMLElement
+    expect(since.querySelector('time')).toHaveAttribute('datetime', '2026-09-29T10:02:11.000Z')
+    expect(evidence).toHaveTextContent('观察到的原因没有投递目标')
+    expect(evidence).not.toHaveTextContent('no_endpoint')
+    expect(within(evidence).queryByText(/^原始计数/)).toBeNull()
+    // A time without a name only under the fold, still as a time.
+    const rest = within(evidence).getByText(/^其他原始记录（1 项）/).closest('details') as HTMLElement
+    expect(rest).not.toHaveTextContent('since')
+    expect(rest.querySelector('time')).toHaveAttribute('datetime', '2026-09-29T11:00:00.000Z')
   })
 
   it("says every refusal on the item's history as a sentence, the agent's and /ops-owner's too, and an unknown code as it is", async () => {

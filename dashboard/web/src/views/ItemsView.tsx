@@ -5,9 +5,9 @@ import { api, toApiError, type ItemState } from '../api/client'
 import { useOpsItem, useOpsItems } from '../api/queries'
 import { ItemCard, timelineAt } from '../components/OpsCards'
 import { attempt, ConfirmAction } from '../components/OpsActions'
-import { Button, Card, Column, Columns, Empty, Fact, Facts, Filters, Grid, Notice, Pill, Row, Rows, Time } from '../components/ui'
+import { Button, Card, Column, Columns, Empty, Fact, Facts, Filters, Grid, More, Notice, Pill, RawCounts, Row, Rows, Time } from '../components/ui'
 import { formatNumber, formatTime } from '../lib/format'
-import { counterInfo, counterValue, reasonLabel, SEVERITY } from '../lib/labels'
+import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, reasonLabel, SEVERITY } from '../lib/labels'
 import {
   activityLabel, CLOSE_REASONS, INCIDENTS, ITEM_FILTERS, ITEM_STATE, optionLabel, PLAN_TYPE, refusalText, runCodeLabel, RUN_STATE, VERIFY, VIA,
 } from '../lib/ops-labels'
@@ -108,10 +108,10 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         <h1 id="item-title" className="wrap">
           {id} · {nameOf(reg, item.app)} · {reasonLabel(item.code)}
         </h1>
+        {/* One mark, the item's state; its severity and whether its condition holds are words beside it. */}
         <div className="cluster">
           <Pill tone={state.tone} strong>{state.label}</Pill>
-          <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>
-          {item.active ? <Pill tone="warn">条件仍存在</Pill> : <Pill tone="ok">条件已消失</Pill>}
+          <span className="small muted">{SEVERITY[item.severity].label} · {item.active ? '条件仍存在' : '条件已消失'}</span>
           <SourceLink reg={reg} source={item.app} />
         </div>
         {item.security ? (
@@ -138,8 +138,8 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
 /** Text an agent wrote, or the owner's relayed words: plain, wrapped, never formatted. */
 function Text({ title, text }: { title: string; text: string }) {
   return (
-    <div className="stack">
-      <h3 className="small muted">{title}</h3>
+    <div className="text-block">
+      <h3 className="subhead">{title}</h3>
       <p className="plain">{text}</p>
     </div>
   )
@@ -166,7 +166,7 @@ function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string })
 function OptionRow({ reg, item, id, option, recommended }: { reg: Reg; item: OpsItem; id: string; option: OpsPlanOption; recommended: boolean }) {
   const approved = item.approved?.plan_id === option.plan_id
   return (
-    <Row title={`${recommended ? '建议' : '备选'} · ${PLAN_TYPE[option.type]}`} aside={approved ? <Pill tone="ok">已批准</Pill> : undefined}>
+    <Row title={<span className="subhead">{recommended ? '建议' : '备选'} · {PLAN_TYPE[option.type]}</span>} aside={approved ? <Pill tone="ok">已批准</Pill> : undefined}>
       <span className="small">
         {nameOf(reg, option.target)}
         {option.type === 'runtime_op' ? ` · ${optionLabel(option)}` : ''}
@@ -185,7 +185,7 @@ function OptionRow({ reg, item, id, option, recommended }: { reg: Reg; item: Ops
         </div>
       ) : null}
       {option.approvable ? (
-        <div className="cluster">
+        <div className="cluster row-actions">
           <ConfirmAction
             label={recommended ? '批准建议' : '批准这个备选'}
             title={`批准 ${id} 的${recommended ? '建议' : '备选'}方案`}
@@ -292,10 +292,20 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
   )
 }
 
+/** The evidence times with a Chinese name (a condition's `since`: items/project.ts evidenceOf). */
+const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于' }
+
 function Evidence({ item, now }: { item: OpsItem; now: Date }) {
   const { codes, metrics, times, ids } = item.evidence
+  // canary_skipped's reason is its metric's key (contracts/ops-v1 README "Daily canary": {"no_endpoint": 1}).
+  const skipped = item.code === 'canary_skipped' ? Object.keys(metrics) : []
   // A reason the same as the signal itself says nothing more.
-  const reasons = codes.filter((code) => code !== item.code)
+  const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)]
+  // A metric, time or id without a Chinese name is never a row of its own: its key and value go under 原始计数.
+  const metricRows = Object.entries(metrics).filter(([name]) => !skipped.includes(name))
+  const raw = metricRows.filter(([name]) => !isKnownCounter(name))
+  const rawTimes = Object.entries(times).filter(([name]) => !Object.hasOwn(TIME_LABELS, name))
+  const rawIds = Object.entries(ids).filter(([name]) => !isKnownCounter(name))
   return (
     <Card id="evidence" title="证据" level={2}>
       <Facts>
@@ -303,20 +313,29 @@ function Evidence({ item, now }: { item: OpsItem; now: Date }) {
         {item.object !== '' ? <Fact label="对象"><code>{item.object}</code></Fact> : null}
         <Fact label="首次发现"><Time iso={item.first_seen} now={now} /></Fact>
         <Fact label="最近一次"><Time iso={item.last_seen} now={now} /></Fact>
-        {reasons.length > 0 ? <Fact label="观察到的原因">{reasons.map(reasonLabel).join('、')}</Fact> : null}
-        {Object.entries(metrics).map(([name, value]) => (
+        {reasons.length > 0 ? <Fact label="观察到的原因">{reasons.join('、')}</Fact> : null}
+        {metricRows.filter(([name]) => isKnownCounter(name)).map(([name, value]) => (
           <Fact key={`m-${name}`} label={counterInfo(name).label}>{counterValue(name, value)}</Fact>
         ))}
-        {Object.entries(times).map(([name, value]) => (
-          <Fact key={`t-${name}`} label={counterInfo(name).label}><Time iso={value} now={now} relative={false} /></Fact>
+        {Object.entries(times).filter(([name]) => Object.hasOwn(TIME_LABELS, name)).map(([name, value]) => (
+          <Fact key={`t-${name}`} label={TIME_LABELS[name]}><Time iso={value} now={now} relative={false} /></Fact>
         ))}
-        {Object.entries(ids).map(([name, value]) => (
+        {Object.entries(ids).filter(([name]) => isKnownCounter(name)).map(([name, value]) => (
           <Fact key={`i-${name}`} label={counterInfo(name).label}><code>{value}</code></Fact>
         ))}
         {item.attempts > 0 ? <Fact label="自动尝试">{formatNumber(item.attempts)} 次</Fact> : null}
         {item.shelved_until !== null ? <Fact label="搁置到"><Time iso={item.shelved_until} now={now} /></Fact> : null}
         {item.harmless_until !== null ? <Fact label="无害判定有效到"><Time iso={item.harmless_until} now={now} /></Fact> : null}
       </Facts>
+      <RawCounts entries={raw} />
+      {rawTimes.length + rawIds.length > 0 ? (
+        <More summary={`其他原始记录（${String(rawTimes.length + rawIds.length)} 项）`}>
+          <Facts>
+            {rawTimes.map(([name, value]) => <Fact key={`rt-${name}`} label={<code>{name}</code>}><Time iso={value} now={now} relative={false} /></Fact>)}
+            {rawIds.map(([name, value]) => <Fact key={`ri-${name}`} label={<code>{name}</code>}><code>{value}</code></Fact>)}
+          </Facts>
+        </More>
+      ) : null}
     </Card>
   )
 }

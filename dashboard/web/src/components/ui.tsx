@@ -6,7 +6,7 @@
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, Info, TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { formatFullTime, formatRelative, formatTime } from '../lib/format'
-import { counterInfo, type Tone } from '../lib/labels'
+import { counterInfo, counterValue, isKnownCounter, type Tone } from '../lib/labels'
 import { Mark, toneShape } from './status'
 
 const NOTICE_ICON = {
@@ -106,10 +106,10 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>
 }
 
-/** Key/value rows. */
-export function Facts({ children, label }: { children: ReactNode; label?: string }) {
+/** Key/value rows: each value on its key's line, or under it (`stacked`) wherever a value may be long. */
+export function Facts({ children, label, stacked = false }: { children: ReactNode; label?: string; stacked?: boolean }) {
   return (
-    <dl className="facts" aria-label={label}>
+    <dl className={`facts${stacked ? ' facts-stacked' : ''}`} aria-label={label}>
       {children}
     </dl>
   )
@@ -263,11 +263,20 @@ export function Column({ children }: { children: ReactNode }) {
   return <div className="col">{children}</div>
 }
 
-/** Cards of one kind, as many to a row as fit: a list (`<ul>` of `<li>`) when `list`. */
-export function Grid({ children, narrow = false, list = false, label }: { children: ReactNode; narrow?: boolean; list?: boolean; label?: string }) {
+/**
+ * Cards of one kind, as many to a row as fit: a list (`<ul>` of `<li>`) when `list`. `narrow` for small cards (two to
+ * a row on a phone); `fit` stretches a few cards across the whole row instead of leaving its end empty.
+ */
+export function Grid({ children, narrow = false, fit = false, list = false, label }: {
+  children: ReactNode
+  narrow?: boolean
+  fit?: boolean
+  list?: boolean
+  label?: string
+}) {
   const Box = list ? 'ul' : 'div'
   return (
-    <Box className={`grid${narrow ? ' grid-narrow' : ''}`} aria-label={label}>
+    <Box className={`grid${narrow ? ' grid-narrow' : ''}${fit ? ' grid-fit' : ''}`} aria-label={label}>
       {children}
     </Box>
   )
@@ -304,19 +313,58 @@ export function useNow(intervalMs = 15_000): Date {
   return now
 }
 
-const metricNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const rawNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 
-/** Numeric metrics of a signal or digest item, e.g. "等待投递 3 · 当前阻断 1". */
-export function Metrics({ metrics }: { metrics: Readonly<Record<string, number>> }) {
-  const entries = Object.entries(metrics)
+/**
+ * Counters or metrics without a Chinese name (isKnownCounter): never inline, only behind one folded 原始计数 line, with
+ * their keys as the app sent them.
+ */
+export function RawCounts({ entries }: { entries: readonly (readonly [string, number])[] }) {
   if (entries.length === 0) return null
   return (
-    <ul className="metrics" aria-label="指标">
-      {entries.map(([key, value]) => (
-        <li key={key}>
-          <span title={key}>{counterInfo(key).label}</span> {metricNumber.format(value)}
-        </li>
-      ))}
-    </ul>
+    <details className="more">
+      <summary>原始计数（{String(entries.length)} 项）</summary>
+      <Facts label="原始计数">
+        {entries.map(([key, value]) => (
+          <Fact key={key} label={<code>{key}</code>}>
+            {rawNumber.format(value)}
+          </Fact>
+        ))}
+      </Facts>
+    </details>
+  )
+}
+
+/**
+ * Numeric metrics of a signal or digest item in one quiet line, each by its Chinese name and in its unit ("等待投递 3 ·
+ * 比例 82.4%"); a key without a name goes under 原始计数, never inline.
+ */
+export function Metrics({ metrics }: { metrics: Readonly<Record<string, number>> }) {
+  const entries = Object.entries(metrics)
+  const known = entries.filter(([key]) => isKnownCounter(key))
+  const raw = entries.filter(([key]) => !isKnownCounter(key))
+  return (
+    <>
+      {known.length > 0 ? (
+        <ul className="metrics" aria-label="指标">
+          {known.map(([key, value]) => (
+            <li key={key}>
+              {counterInfo(key).label} <span className="nowrap">{counterValue(key, value)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <RawCounts entries={raw} />
+    </>
+  )
+}
+
+/** More of a part behind one line (说明 by default): an explanation or a long list, folded. */
+export function More({ summary = '说明', children }: { summary?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="more">
+      <summary>{summary}</summary>
+      <div className="more-body">{children}</div>
+    </details>
   )
 }

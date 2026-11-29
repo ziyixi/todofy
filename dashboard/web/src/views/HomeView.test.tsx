@@ -18,6 +18,9 @@ const apps = () => screen.getByRole('region', { name: '应用' })
 describe('首页', () => {
   it('shows every app, site and background service as a card opening its page, in registry order', async () => {
     await showHome(healthy())
+    // 应用's grid rule (two to a row on a phone), without the descriptions.
+    expect(within(apps()).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
+    expect(apps().querySelector('.card-desc')).toBeNull()
     const links = within(apps()).getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('#/apps/'))
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '#/apps/mail-hero', '#/apps/todofy', '#/apps/links', '#/apps/watch', '#/apps/fleet', '#/apps/mailsort', '#/apps/recall',
@@ -113,6 +116,13 @@ describe('首页', () => {
     const strip = await screen.findByRole('region', { name: /^有 2 件需要你处理 ?· 下次巡检 01:30$/ })
     expect(within(strip).getByRole('link', { name: '有 2 件需要你处理' }).querySelector('.level-warn')).not.toBeNull()
     expect(screen.queryByText('全部正常')).toBeNull()
+  })
+
+  it('counts what waits for the owner beside the reminders, so the strip never contradicts 需要你处理', async () => {
+    await showHome({ ...oneWarning(), inbox: opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' }), itemSummary({ name: 'opsItems/M-19' })] }) })
+    const strip = await screen.findByRole('region', { name: '1 项需关注' })
+    expect(await within(strip).findByRole('link', { name: '3 件需要你处理' })).toHaveAttribute('href', '#/items')
+    expect(screen.getByRole('region', { name: '需要你处理' }).querySelectorAll('article')).toHaveLength(3)
   })
 
   it('shows one warning on its card and the strip, without a sentence that fits every code', async () => {

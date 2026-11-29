@@ -5,7 +5,7 @@ import { ApiError } from '../api/client'
 import { nameOf, type Reg } from '../lib/registry'
 import { appErrorLabel, deferredJobLabel, guardReasonLabel } from '../lib/labels'
 import { formatClock } from '../lib/format'
-import { Button, Notice, Time } from './ui'
+import { Button, More, Notice, Time } from './ui'
 import { Modal } from './Modal'
 
 function effectiveLevel(state: { level: GuardLevel } | null): string {
@@ -19,12 +19,29 @@ const EFFECTS: Readonly<Record<string, string>> = {
   watch: '将定时网页检查间隔延长到至少一天，并延后每日维护扫描。手动检查、变化确认与通知不受影响。',
 }
 
+/** When the Worker sheds by itself, by the plan's measure (口径). */
+export function GuardRule({ guard }: { guard: GuardView }) {
+  return (
+    <p className="small muted">
+      按 Workers Free 口径时，每日配额或本月 R2 操作达到 {guard.thresholds.shed_percent}% 自动延后、降到 {guard.thresholds.clear_percent}%
+      以下解除；按 Workers Paid 口径时，账期含量只提醒，不自动延后（口径在「用量」页切换）。
+    </p>
+  )
+}
+
 /**
  * One app's guard on its page (the catalog's `shed`): its effective state, the owner's force-shed for 24 hours and
  * restore (OverrideGuard, confirmed first; the confirmation texts as before), and when the Worker's automatic shed
  * applies. Null for an app the guard does not cover.
  */
-export function GuardControl({ reg, guard, app, now }: { reg: Reg; guard: GuardView; app: string; now: Date }) {
+export function GuardControl({ reg, guard, app, now, rule = true }: {
+  reg: Reg
+  guard: GuardView
+  app: string
+  now: Date
+  /** The automatic rule folded under its own line; false where the page folds it with the operation's other notes. */
+  rule?: boolean
+}) {
   const mutation = useSetGuard()
   const [action, setAction] = useState<GuardLevel | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -60,14 +77,11 @@ export function GuardControl({ reg, guard, app, now }: { reg: Reg; guard: GuardV
       {state?.level === 'shed' && state.deferred.length > 0 ? <p className="small muted">推迟的任务：{state.deferred.map(deferredJobLabel).join('、')}</p> : null}
       {view.override ? <p className="small muted">手动设置有效至 <Time iso={view.override.until} now={now} /></p> : null}
       {view.last_error ? <Notice tone="warn">上次下发失败：{appErrorLabel(view.last_error)}，下次巡检会重试。</Notice> : null}
-      <p className="small muted">
-        按 Workers Free 口径时，每日配额或本月 R2 操作达到 {guard.thresholds.shed_percent}% 自动延后、降到 {guard.thresholds.clear_percent}%
-        以下解除；按 Workers Paid 口径时，账期含量只提醒，不自动延后（口径在「用量」页切换）。
-      </p>
       <div className="cluster">
         <Button disabled={mutation.isPending} onClick={() => setAction('shed')} aria-label={`${name}：延后 24 小时`}>延后 24 小时</Button>
         <Button disabled={mutation.isPending} onClick={() => setAction('normal')} aria-label={`${name}：恢复`}>恢复</Button>
       </div>
+      {rule ? <More summary="自动延后"><GuardRule guard={guard} /></More> : null}
       {result ? <div role={result.ok ? 'status' : 'alert'}><Notice tone={result.ok ? 'ok' : 'warn'}>{result.text}</Notice></div> : null}
       {action !== null ? (
         <Modal title={`${name}：${action === 'shed' ? '延后非关键工作？' : '恢复正常执行？'}`}

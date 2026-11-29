@@ -35,6 +35,8 @@ describe('备份', () => {
     expect(within(mail).getByText('备份过旧')).toBeInTheDocument()
     expect(within(mail).getByRole('link', { name: 'Mail Hero' })).toHaveAttribute('href', '#/apps/mail-hero')
     expect(within(mail).getByText('上次完整备份').nextElementSibling?.querySelector('time')).toHaveAttribute('dateTime', status.mailHeroOk.last_backup_at)
+    // One layout on every card: the time always under its label.
+    for (const card of cards) expect(card.querySelector('.facts')).toHaveClass('facts-stacked')
     const todofy = within(grid).getByRole('region', { name: 'Todofy' })
     expect(within(todofy).getByText('上次失败')).toBeInTheDocument()
     expect(within(todofy).getByText('之前的完整备份仍在。')).toBeInTheDocument()
@@ -50,6 +52,12 @@ describe('备份', () => {
     serve(mixed())
     renderApp('#/backups')
     expect(await screen.findByText(/^不报告备份：网页监视。$/)).toBeInTheDocument()
+    // Every app of 应用 is either a card or named here, with why (Storage and the Newsletter console report through their
+    // own Ops entrypoints: they are cards).
+    const unlisted = screen.getByRole('list', { name: '没有列出的应用' })
+    expect(within(unlisted).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '不报告备份：网页监视。', 'Home 不读状态：个人网站。',
+    ])
     expect(within(screen.getByRole('list', { name: '各应用的备份' })).queryByRole('region', { name: '网页监视' })).toBeNull()
     const numbers = screen.getByLabelText('备份概况')
     expect(within(numbers).getAllByRole('term').map((term) => term.textContent)).toEqual(['有备份记录', '过旧或失败'])

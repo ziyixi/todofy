@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts'
-import { appRecord, backupStatus, healthy, itemSummary, PLATFORM_OPS_KEY, status, todofyUnreachable, withCodex, type Scenario } from '../test/fixtures'
+import { appRecord, backupStatus, degradedApps, healthy, itemSummary, PLATFORM_OPS_KEY, status, todofyUnreachable, withCodex, type Scenario } from '../test/fixtures'
 import { freezeClock, installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, PATHS, type Call } from '../test/harness'
 
 /** A reminder with its control (a name and an etag; `n` tells their synthetic ids apart), as the Worker's strip gives it. */
@@ -54,6 +54,9 @@ describe('应用', () => {
     const apps = await screen.findByRole('region', { name: '应用' })
     const mail = await within(apps).findByRole('link', { name: 'Mail Hero：正常，今日收件 37，查看应用页' })
     expect(mail).toHaveAttribute('href', '#/apps/mail-hero')
+    // The same card grid as 首页's at every width; the description is the one extra, shown from 720 px (base.css .card-desc).
+    expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
+    expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/)
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.
     expect(within(apps).getByRole('link', { name: '存储：正常，查看应用页' })).toHaveAttribute('href', '#/apps/storage')
     expect(within(screen.getByRole('region', { name: '站点' })).getByRole('link', { name: /^个人网站：正常，响应 180 ms/ })).toBeInTheDocument()
@@ -128,6 +131,51 @@ describe('应用', () => {
     const row = signals.getAllByRole('listitem').find((item) => item.textContent?.startsWith('请求超时')) as HTMLElement
     expect(within(row).getByRole('button', { name: '关闭本次提醒' })).toBeInTheDocument()
     expect(signals.queryByText('没有活动信号。')).toBeNull()
+  })
+
+  it("names an app's signal metrics and counters in Chinese and keeps unnamed keys folded under 原始计数", async () => {
+    freezeClock()
+    const base = degradedApps()
+    // The contract's Todofy budget signal, plus a metric and a counter this build has no name for.
+    const todofy: OpsStatus = {
+      ...status.todofyDegraded,
+      signals: status.todofyDegraded.signals.map((signal) => (signal.code === 'gemini_budget_80' ? { ...signal, metrics: { ...signal.metrics, synthetic_new_metric: 7 } } : signal)),
+      counters: { ...status.todofyDegraded.counters, synthetic_new_counter: 3 },
+    }
+    serve({ ...base, ops: { ...base.ops, apps: base.ops.apps.map((app) => (app.entry === 'todofy' ? { ...app, status: todofy } : app)) } })
+    renderApp('#/apps/todofy')
+    const signals = await screen.findByRole('region', { name: '信号' })
+    const budget = (await within(signals).findByText('模型预算超过 80%')).closest('li') as HTMLElement
+    const metrics = within(budget).getByRole('list', { name: '指标' })
+    expect(metrics).toHaveTextContent(/^已用 token 2,460,000预留 token 12,000token 预算 3,000,000比例 82.4%$/)
+    const raw = within(budget).getByText(/^原始计数/).closest('details') as HTMLElement
+    expect(raw).not.toHaveAttribute('open')
+    expect(raw).toHaveTextContent('synthetic_new_metric7')
+    // 全部计数 names every counter it knows; the new one only under its own 原始计数.
+    const counters = within(signals).getByText(/^全部计数/).closest('details') as HTMLElement
+    expect(within(counters).getByLabelText('计数')).toHaveTextContent('模型已用 token2,460,000')
+    expect(within(counters).getByLabelText('计数')).not.toHaveTextContent('synthetic_new_counter')
+    expect(within(counters).getByLabelText('原始计数')).toHaveTextContent('synthetic_new_counter3')
+    // Outside 原始计数 no key is shown raw.
+    for (const code of signals.querySelectorAll('code')) expect(code.closest('details')?.querySelector('summary')?.textContent).toMatch(/^原始计数/)
+    expect(signals).not.toHaveTextContent(/used_tokens|budget_tokens|reserved_tokens|percent/)
+  })
+
+  it('keeps an operation to its title, tier and one line, its long description folded', async () => {
+    freezeClock()
+    serve(withRecord())
+    renderApp('#/apps/mail-hero')
+    const operations = within(await screen.findByRole('region', { name: '操作' }))
+    const backup = (await operations.findAllByRole('listitem')).find((row) => row.textContent?.startsWith('立即备份')) as HTMLElement
+    const head = backup.querySelector('.row-head') as HTMLElement
+    expect(head).toHaveTextContent('立即备份T1 · 无需批准')
+    const fold = backup.querySelector('details') as HTMLElement
+    expect(fold).not.toHaveAttribute('open')
+    expect(fold.querySelector('summary')).toHaveTextContent('说明与最近 2 次运行')
+    // The description and the runs are in the fold; the summary line is outside it.
+    const record = appRecord('mail-hero').operations.find((operation) => operation.id === 'backup_now')
+    expect(fold).toHaveTextContent(record?.description ?? '')
+    expect(within(backup).getByText('重复运行无害 · 每天最多 1 次').closest('details')).toBeNull()
   })
 
   it('sends the guard override from the app page, confirmed first', async () => {

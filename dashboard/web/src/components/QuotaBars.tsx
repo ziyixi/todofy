@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
 import {
   BREAKDOWN_UNCLASSIFIED,
   GUARD_SHED_PERCENT,
@@ -9,7 +9,7 @@ import {
   type QuotaPlan,
   type QuotaRow,
 } from '../../../worker/src/api-types.ts'
-import { formatPercent, formatQuantity } from '../lib/format'
+import { formatPercent, formatQuantity, formatUtcDay } from '../lib/format'
 import { PERIODS, QUOTA, type Tone } from '../lib/labels'
 import { nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry'
 import { httpsUrl } from '../lib/url'
@@ -116,6 +116,15 @@ function BreakdownName({ reg, item }: { reg: Reg; item: QuotaBreakdownItem }) {
   )
 }
 
+/** The provider's page on a limit, in a new tab. */
+function LimitLink({ source, label }: { source: string; label: string }) {
+  return (
+    <a href={source} target="_blank" rel="noreferrer noopener" className="muted">
+      限额说明<span className="visually-hidden">：{label}（新标签页）</span>
+    </a>
+  )
+}
+
 /**
  * One quota: value and bar on one compact row; the linear estimate and the top-5 breakdown behind one
  * disclosure, except an estimate reaching the 80 % line, which stays visible (design §3.5:
@@ -158,8 +167,8 @@ export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg
       </div>
       <Meter row={row} labelId={labelId} />
       <div className="quota-meta small">
-        <span>
-          {row.used === null ? '无数据' : formatQuantity(row.used, row.unit)} / {formatQuantity(row.limit, row.unit)}
+        <span className="quota-amount">
+          <span className="nowrap">{row.used === null ? '无数据' : formatQuantity(row.used, row.unit)}</span> <span className="nowrap">/ {formatQuantity(row.limit, row.unit)}</span>
           {row.truncated ? <span className="muted">（下限：查询结果已达行数上限）</span> : null}
         </span>
         {/* Its own line: the headroom is the number that matters (the group note says it never sheds). */}
@@ -170,29 +179,28 @@ export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg
         ) : null}
         {urgent ? forecast : null}
       </div>
-      {row.breakdown.length > 0 || hidden || source ? (
+      {/* One extra at most beside the amount: the estimate, the sources and the limit's page share one disclosure. */}
+      {row.breakdown.length > 0 || hidden ? (
         <div className="quota-extra small">
-          {row.breakdown.length > 0 || hidden ? (
-            <details className="more">
-              <summary>{summary}</summary>
-              {hidden ? <p className="quota-forecast">{forecast}</p> : null}
-              {row.breakdown.length > 0 ? (
-                <ul className="breakdown">
-                  {row.breakdown.map((item) => (
-                    <li key={item.name}>
-                      <BreakdownName reg={reg} item={item} />
-                      <span className="breakdown-value">{formatQuantity(item.value, row.unit)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </details>
-          ) : null}
-          {source ? (
-            <a href={source} target="_blank" rel="noreferrer noopener" className="muted">
-              限额说明<span className="visually-hidden">：{label}（新标签页）</span>
-            </a>
-          ) : null}
+          <details className="more">
+            <summary>{summary}</summary>
+            {hidden ? <p className="quota-forecast">{forecast}</p> : null}
+            {row.breakdown.length > 0 ? (
+              <ul className="breakdown">
+                {row.breakdown.map((item) => (
+                  <li key={item.name}>
+                    <BreakdownName reg={reg} item={item} />
+                    <span className="breakdown-value">{formatQuantity(item.value, row.unit)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {source ? <LimitLink source={source} label={label} /> : null}
+          </details>
+        </div>
+      ) : source ? (
+        <div className="quota-extra small">
+          <LimitLink source={source} label={label} />
         </div>
       ) : null}
     </li>
@@ -229,7 +237,7 @@ export function QuotaGroups({
   const groupNote = (period: QuotaPeriod, items: readonly QuotaRow[]): string => {
     if (plan === 'paid' && period === 'monthly') {
       const windowText =
-        billingStart && billingEnd ? `账期 ${billingStart} – ${billingEnd} UTC（按订阅续费日累计，跨自然月不清零）` : '按 Workers Paid 订阅账期累计，跨自然月不清零'
+        billingStart && billingEnd ? `账期 ${formatUtcDay(billingStart)} – ${formatUtcDay(billingEnd)}（UTC，按订阅续费日累计，跨自然月不清零）` : '按 Workers Paid 订阅账期累计，跨自然月不清零'
       return `${windowText}，已用 ≥ 80% 或预计 ≥ 100% 提醒，不触发日常服务降载`
     }
     if (plan === 'paid' && period === 'daily') {
@@ -237,10 +245,14 @@ export function QuotaGroups({
     }
     return `${PERIODS[period].note}${groupGuardNote(items)}`
   }
+  // The longest group spans the row and its rows flow in columns; the other two share the next row, each as wide as its
+  // number of rows asks, so neither is left half empty beside the other (styles/app.css).
+  const longest = [...groups].sort((a, b) => b.rows.length - a.rows.length)[0]?.period
+  const side = groups.filter((group) => group.period !== longest).map((group) => `${String(group.rows.length)}fr`).join(' ')
   return (
-    <div className="quota-columns">
+    <div className="quota-columns" style={side === '' ? undefined : ({ '--quota-side': side } as CSSProperties)}>
       {groups.map(({ period, rows: items }) => (
-        <section key={period} className="panel quota-group" aria-labelledby={`quota-${period}`}>
+        <section key={period} className={`panel quota-group${period === longest ? ' quota-group-wide' : ''}`} aria-labelledby={`quota-${period}`}>
           <h4 id={`quota-${period}`}>{groupTitle(period)}</h4>
           <p className="small muted">{groupNote(period, items)}</p>
           <ul className="quota-list">

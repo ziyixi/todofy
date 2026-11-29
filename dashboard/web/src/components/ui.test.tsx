@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { LevelMark } from './status'
-import { Button, Card, CardLink, Empty, Filters, Row, Rows, Section, Stats, Table } from './ui'
+import { Button, Card, CardLink, Empty, Fact, Facts, Filters, Grid, Metrics, More, Pill, RawCounts, Row, Rows, Section, Stats, Table } from './ui'
 
 /** The base components (styles/base.css): what each renders and how it is named for assistive technology. */
 describe('base components', () => {
@@ -84,6 +84,38 @@ describe('base components', () => {
     const filters = screen.getByRole('navigation', { name: '合成筛选' })
     expect(within(filters).getByRole('link', { name: '未关闭' })).toHaveAttribute('aria-current', 'page')
     expect(within(filters).getByRole('link', { name: /^新发现\s*2$/ })).not.toHaveAttribute('aria-current')
+  })
+
+  it('Metrics: each by its Chinese name in its unit; a key without a name only under a folded 原始计数', () => {
+    render(<Metrics metrics={{ waiting_deliveries: 3, percent: 82.4, synthetic_new_metric: 1.25 }} />)
+    expect(screen.getByRole('list', { name: '指标' })).toHaveTextContent(/^等待投递 3比例 82.4%$/)
+    const raw = screen.getByText('原始计数（1 项）').closest('details') as HTMLElement
+    expect(raw).not.toHaveAttribute('open')
+    expect(within(raw).getByText('synthetic_new_metric').tagName).toBe('CODE')
+    expect(raw).toHaveTextContent('1.25')
+  })
+
+  it('RawCounts, More, stacked Facts and a fitted Grid', () => {
+    const { container, rerender } = render(<RawCounts entries={[]} />)
+    expect(container).toBeEmptyDOMElement()
+    rerender(
+      <>
+        <More><p>合成说明</p></More>
+        <Facts stacked><Fact label="上次完整备份">11月28日 16:44</Fact></Facts>
+        <Grid list fit label="合成卡片"><li>一</li></Grid>
+      </>,
+    )
+    expect(screen.getByText('说明').closest('details')).toHaveClass('more')
+    expect(screen.getByText('上次完整备份').closest('dl')).toHaveClass('facts', 'facts-stacked')
+    expect(screen.getByRole('list', { name: '合成卡片' })).toHaveClass('grid', 'grid-fit')
+  })
+
+  it('Pill: an info word (处理中, 新发现) has the ⓘ mark; the pause bars are only 已暂停', () => {
+    const { container, rerender } = render(<Pill tone="info">处理中</Pill>)
+    expect(container.querySelector('svg circle[fill="none"]')).not.toBeNull()
+    expect(container.querySelectorAll('svg rect')).toHaveLength(1)
+    rerender(<LevelMark level="held" />)
+    expect(container.querySelectorAll('svg rect')).toHaveLength(2)
   })
 
   it('LevelMark: a shape and a word, never colour alone', () => {

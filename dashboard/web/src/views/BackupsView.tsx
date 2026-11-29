@@ -18,8 +18,17 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
     .flatMap(({ entries }) => entries)
     .filter((entry) => entry.status_type === 'ops_v1' || entry.status_type === 'self')
     .map((entry) => ({ entry, backup: entry.status_type === 'self' ? homeBackup(own.data) : appBackup(ops.apps.find((card) => card.entry === entry.id)) }))
-  // An app that reports no backup at all is named once below the cards, not given a card of its own.
+  // An app that reports no backup at all is named once below the cards, not given a card of its own; so is one whose
+  // status Home does not read (not connected, or probed or linked only), each with why.
   const silent = rows.filter((row) => row.backup.label === NOT_REPORTED)
+  const unread = appGroups(registry)
+    .flatMap(({ entries }) => entries)
+    .filter((entry) => entry.status_type !== 'ops_v1' && entry.status_type !== 'self')
+  const unlisted = [
+    { why: '不报告备份', names: silent.map((row) => row.entry.name) },
+    { why: '未接入监控', names: unread.filter((entry) => entry.status_type === 'none').map((entry) => entry.name) },
+    { why: 'Home 不读状态', names: unread.filter((entry) => entry.status_type !== 'none').map((entry) => entry.name) },
+  ].filter((group) => group.names.length > 0)
   const shown = rows.filter((row) => row.backup.label !== NOT_REPORTED)
   const reported = rows.filter((row) => row.backup.at !== null).length
   const attention = rows.filter((row) => row.backup.tone === 'warn' || row.backup.tone === 'danger').length
@@ -44,7 +53,11 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
             </li>
           ))}
         </Grid>
-        {silent.length > 0 ? <p className="small muted">不报告备份：{silent.map((row) => row.entry.name).join('、')}。</p> : null}
+        {unlisted.length > 0 ? (
+          <ul className="small muted" aria-label="没有列出的应用">
+            {unlisted.map((group) => <li key={group.why}>{group.why}：{group.names.join('、')}。</li>)}
+          </ul>
+        ) : null}
       </Section>
     </div>
   )
@@ -62,7 +75,8 @@ function BackupCard({ entry, backup, now }: { entry: RegistryEntry; backup: Back
       }
       actions={<Pill tone={backup.tone}>{backup.label}</Pill>}
     >
-      <Facts>
+      {/* The value always under its label: every card reads the same, however long its time. */}
+      <Facts stacked>
         <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
