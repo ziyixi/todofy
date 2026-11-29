@@ -24,8 +24,8 @@ const POLICY: BriefPolicy = {
   speak: { full: SPEAK_REASONS, light: ['new_critical', 'agent_missing', 'fix_failed'] },
   security: (source, code) => (source === 'dashboard' && code === 'synthetic_drift') || isSecurityCode(code),
 };
-/** Without a policy (ops-policy.ts briefPolicy): Home's own tick threshold, the code's name for security. */
-const NO_POLICY: BriefPolicy = { home_tick_stale_ms: 80 * MINUTE, brief_unread_ms: null, speak: null, security: (_source, code) => isSecurityCode(code) };
+/** Without a policy (ops-policy.ts briefPolicy): Home's own tick threshold, and every item of the security class. */
+const NO_POLICY: BriefPolicy = { home_tick_stale_ms: 80 * MINUTE, brief_unread_ms: null, speak: null, security: () => true };
 
 function input(overrides: Partial<BriefInput> = {}): BriefInput {
   return {
@@ -127,10 +127,11 @@ describe('what the brief lists', () => {
     expect(JSON.stringify(brief)).not.toContain('access_token_expiring');
   });
 
-  it("takes the security class from the item's rule, and from the code's name where no rule covers it", () => {
+  it("takes the security class from the item's rule, from the code's name where no rule covers it, and for every item without a policy", () => {
     const drift = waiting({ number: 4, app: 'dashboard', code: 'synthetic_drift' });
-    expect(buildBrief(input({ items: [drift] })).needs_owner).toMatchObject({ items: [], security: { count: 1 } });
-    expect(buildBrief(input({ items: [drift], policy: NO_POLICY })).needs_owner).toMatchObject({ items: [{ id: 'M-4' }], security: { count: 0 } });
+    const plain = waiting({ number: 5, code: 'synthetic_slow' });
+    expect(buildBrief(input({ items: [drift, plain] })).needs_owner).toMatchObject({ items: [{ id: 'M-5' }], security: { count: 1 } });
+    expect(buildBrief(input({ items: [drift, plain], policy: NO_POLICY })).needs_owner).toMatchObject({ items: [], security: { count: 2 } });
     const rows = [row(1, { app: 'dashboard', code: 'synthetic_drift' }), row(2)];
     expect(buildBrief(input({ activity: rows })).activity).toMatchObject({ security: 1, entries: [{ item: 'M-2' }] });
   });

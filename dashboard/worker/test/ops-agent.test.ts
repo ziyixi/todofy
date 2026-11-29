@@ -14,7 +14,7 @@ import { OpsCalls, ROLE_METHODS, type OpsMethod, type OpsRole, type StoredReport
 import { POLICY_MISSING } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import {
-  DAY, draft, FIX, harness, HOUR, MINUTE, newItem, request, ROUND, setSwitches, TEST_REGISTRY, text, type Harness,
+  checkIn, DAY, draft, FIX, harness, HOUR, MINUTE, newItem, request, ROUND, setSwitches, TEST_REGISTRY, text, type Harness,
 } from './guardrails-fixture.ts';
 import type { JsonObject } from './ops-policy-fixture.ts';
 
@@ -437,6 +437,27 @@ describe('the brief through OpsCalls', () => {
     expect((await brief(c, 'light', ROUND + 7 * MINUTE)).speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
     // A tick older than the policy's threshold speaks in both.
     expect((await brief(c, 'light', ROUND + 3 * HOUR)).speak).toMatchObject({ reasons: ['new_critical', 'home_tick_stale'] });
+  });
+
+  it('lists no item that needs the owner without a valid policy, nor its activity: every one is of the security class then', async () => {
+    const c = await setUp();
+    c.tick = ROUND;
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const lease = await checkIn(c.h);
+    // A security item by its rule only (its code has no security words), with its plan.
+    const gap = newItem(c.h, 'synthetic_gap', { app: 'dashboard' });
+    const started = item(await call(c, 'agent', 'writeItem', { ...lease, item_id: gap.id, etag: gap.etag, event: { kind: 'start' } }));
+    expect(outcome(await call(c, 'agent', 'writeItem', { ...lease, item_id: started.id, etag: started.etag, rule_id: 'R-home-42',
+      event: { kind: 'escalate', plan: CODE_PLAN } }))).toBe('ok');
+    const shown = async () => {
+      const read = await brief(c, 'full', ROUND + HOUR);
+      const owner = read.needs_owner as { items: unknown[]; security: { count: number } };
+      const activity = read.activity as { entries: { item: string | null }[] };
+      return [owner.items.length, owner.security.count, activity.entries.filter((entry) => entry.item !== null).length];
+    };
+    expect(await shown()).toEqual([0, 1, 0]);
+    c.h.state = POLICY_MISSING;
+    expect(await shown()).toEqual([0, 1, 0]);
   });
 
   it('records only its read times, and starts its window at the previous full read or the asked time', async () => {

@@ -19,7 +19,7 @@ import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../s
 import { projectItems } from '../src/items/project.ts';
 import type { FixPlan, Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
-import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
+import { effectiveAgentMode, POLICY_INVALID, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
@@ -983,6 +983,24 @@ describe("the owner's approval", () => {
     const { plan_id, fingerprint } = planOf(gap).recommendation;
     expect(await h.guard.decide('ops_owner', { request_id: request(1), item_id: gap.id, etag: gap.etag, decision: { kind: 'approve', plan_id, fingerprint } },
       ROUND + HOUR)).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
+  });
+
+  it('shows every item only as Home\'s pointer without a valid policy, so none shows more than the policy let it', async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    // A security item by its rule (its code has no security words) and a plain one.
+    const gap = await escalate(h, lease, newItem(h, 'synthetic_gap', { app: 'dashboard' }), draft({ target: 'dashboard' }), 'R-home-42');
+    const slow = await escalate(h, lease, newItem(h, 'synthetic_slow'), draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero' }), 'R-mail-hero-47');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    expect(await h.guard.ownerItem('ops_owner', gap.id, ROUND + HOUR)).toEqual({ ok: true, id: gap.id, security: true, details: 'home_only' });
+    expect(await h.guard.ownerItem('ops_owner', slow.id, ROUND + HOUR)).toMatchObject({ ok: true, security: false });
+    for (const state of [POLICY_MISSING, POLICY_INVALID]) {
+      h.state = state;
+      for (const item of [gap, slow]) {
+        expect(await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR), `${state.status} ${item.code}`)
+          .toEqual({ ok: true, id: item.id, security: true, details: 'home_only' });
+      }
+    }
   });
 
   it("keeps every decision on a security item to Home, with the etag the agent's view gives", async () => {

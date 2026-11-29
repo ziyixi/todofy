@@ -396,8 +396,10 @@ describe('what Home takes from it', () => {
     expect(rulesFor(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable').map((entry) => entry.id)).toEqual(['R-home-41']);
     const fallback = briefPolicy(missing, 33 * 60_000);
     expect(fallback).toMatchObject({ home_tick_stale_ms: 33 * 60_000, brief_unread_ms: null, speak: null });
-    expect(fallback.security('dashboard', 'synthetic_gap')).toBe(false);
-    expect(fallback.security('mail-hero', 'access_token_expiring')).toBe(true);
+    // Without the rules every item is of the security class: none shows more than the policy let it.
+    for (const [source, code] of [['dashboard', 'synthetic_gap'], ['mail-hero', 'synthetic_backup_late'], ['mail-hero', 'access_token_expiring']]) {
+      expect(fallback.security(source ?? '', code ?? ''), code).toBe(true);
+    }
     // The speak lists are Home's own reasons, name for name.
     expect(brief.speak?.full.every((reason) => SPEAK_REASONS.includes(reason))).toBe(true);
   });

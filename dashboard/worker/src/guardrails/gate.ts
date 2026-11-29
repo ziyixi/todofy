@@ -825,9 +825,12 @@ export class Guardrails {
     });
   }
 
-  /** Whether `item` is of the security class: by its rules (any marked `security`), by its code's name where none covers it. */
+  /**
+   * Whether `item` is of the security class: by its rules (any marked `security`), by its code's name where none covers
+   * it; without a valid policy every item is (its rules are unknown, so nothing shows more than the policy let it).
+   */
   private security(policy: OpsPolicy | null, item: Item): boolean {
-    return (policy === null ? null : securityOf(policy, item.app, item.code)) ?? isSecurityCode(item.code);
+    return policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code));
   }
 
   /**

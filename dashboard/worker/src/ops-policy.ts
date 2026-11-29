@@ -755,12 +755,13 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
 /**
  * The brief's thresholds, speak lists and security class. Without a valid policy: Home's own tick threshold
  * (`fallbackTickStaleMs`, the digest's tick_stale), no unread-brief reason, every reason for a full read and only new
- * critical items for a light one, and the security class by the code's name.
+ * critical items for a light one, and every item of the security class (its rules are unknown: a plan stays as hidden
+ * as the policy kept it).
  */
 export function briefPolicy(state: PolicyState, fallbackTickStaleMs: number): BriefPolicy {
   const policy = state.policy;
   if (policy === null) {
-    return { home_tick_stale_ms: fallbackTickStaleMs, brief_unread_ms: null, speak: null, security: (_source, code) => isSecurityCode(code) };
+    return { home_tick_stale_ms: fallbackTickStaleMs, brief_unread_ms: null, speak: null, security: () => true };
   }
   const { health, speak } = policy.policy;
   return {
