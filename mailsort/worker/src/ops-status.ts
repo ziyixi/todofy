@@ -10,7 +10,9 @@ import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_v1_ops, GuardLevel, GuardStateSchema, Health, OpsService, OpsStatusSchema, Severity, SignalSchema, type GuardState, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupOps, type BackupFacts } from './backup.ts';
+import { secondCopyOps } from './second-copy.ts';
 import { modeCeiling, publicHost, type Env } from './env.ts';
 import { ALARM_IDLE_MS, MINUTE } from './limits.ts';
 import { authState } from './session.ts';
@@ -93,8 +95,11 @@ function modelSignal(provider: ClassificationProviderName, code: string): string
 
 type StatusEnv = Pick<Env, 'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'>;
 
-/** status(): a few indexed counts and meta rows, and the daily backup's facts (null without its bucket). */
-export function sortStatus(store: Store, env: StatusEnv, now: number, backup: BackupFacts | null = null): wire.OpsStatus {
+/**
+ * status(): a few indexed counts and meta rows, the daily backup's facts (null without its bucket) and its second copy's
+ * (second-copy.ts; nothing when null or not configured).
+ */
+export function sortStatus(store: Store, env: StatusEnv, now: number, backup: BackupFacts | null = null, copy: CopyFacts | null = null): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const ceiling = modeCeiling(env);
   const base = { version: 'ops-v1', app: 'mailsort', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [...MAILSORT_CAPABILITIES] };
@@ -112,7 +117,8 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, backup: Ba
     const review = store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`);
 
     const backups = backupOps(backup, now);
-    const signals: Signal[] = backups.signals.map((item) => signal(item.code, item.severity, item.metrics));
+    const copies = secondCopyOps(copy, now);
+    const signals: Signal[] = [...backups.signals, ...copies.signals].map((item) => signal(item.code, item.severity, item.metrics));
     if (mode !== 'off') {
       if (auth === 'failed') signals.push(signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }));
       if (auth === 'not_configured') signals.push(signal('gmail_not_configured', Severity.WARNING, {}));
@@ -146,6 +152,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, backup: Ba
       claude_output_tokens: claude.output_tokens,
       ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
       ...backups.counters,
+      ...copies.counters,
     };
     if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
     return toWire(

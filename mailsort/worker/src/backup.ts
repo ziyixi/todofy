@@ -280,6 +280,12 @@ export function backupFacts(bucket: R2Bucket | undefined, kv: Kv): BackupFacts |
   return { status: state.job !== null && state.status !== 'failed' ? 'running' : state.status, last_backup_at: state.last_backup_at, since: state.since };
 }
 
+/** The newest complete backup, its prefix and when it completed (ms), or null before the first (second-copy.ts). */
+export function backupLatest(kv: Kv): { prefix: string; backup_at: number } | null {
+  const state = readState(kv);
+  return state?.last_key && state.last_backup_at !== null ? { prefix: state.last_key, backup_at: state.last_backup_at } : null;
+}
+
 /**
  * A restore that succeeded starts a new backup of what it loaded at once. A manual job still queued goes with the state:
  * its run is not in the restored ledger, which reads the run of the backup it loaded (if that one was manual) as lost.

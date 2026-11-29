@@ -81,6 +81,14 @@ service = "model-router"
 entrypoint = "Inference"
 props = { app = "mailsort" }
 
+# The second copy of the newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "mailsort", namespace = "mailsort-copies" }
+
 [vars]
 # The app's host: the only origin a mutation may come from (CSRF).
 PUBLIC_HOST = "sort.ziyixi.science"

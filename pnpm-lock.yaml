@@ -638,6 +638,9 @@ importers:
 
   mailsort/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

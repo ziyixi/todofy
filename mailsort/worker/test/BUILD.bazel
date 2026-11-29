@@ -36,6 +36,7 @@ COMMON_TEST_DEPS_2 = [
 COMMON_TEST_DATA_2 = [
     ":fakes/fake-gmail.ts",
     ":fakes/upstream.ts",
+    "//mailsort/worker:backup_copy_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
 ]
@@ -45,6 +46,7 @@ COMMON_TEST_DATA_3 = [
     ":fakes/fixtures.ts",
     ":fakes/table.ts",
     ":fakes/upstream.ts",
+    "//mailsort/worker:backup_copy_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
 ]
@@ -169,6 +171,12 @@ proto_vitest_test(
 )
 
 workspace_link(
+    name = "backup_copy_link",
+    src = "//packages/backup-copy:pkg",
+    project = "mailsort/worker",
+)
+
+workspace_link(
     name = "classification-model_test_model_router_client_link",
     src = "//packages/model-router-client:pkg",
     project = "mailsort/worker",
@@ -178,6 +186,7 @@ proto_vitest_test(
     name = "classification-model_test",
     config = "//mailsort/worker:test_config",
     data = [
+        ":backup_copy_link",
         ":classification-model_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -211,6 +220,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":core_test_edge_auth_link",
+        ":backup_copy_link",
         ":core_test_model_router_client_link",
         ":fakes/fake-gmail.ts",
         ":fakes/fixtures.ts",
@@ -275,6 +285,7 @@ proto_vitest_test(
     name = "op-runs_test",
     config = "//mailsort/worker:test_config",
     data = [
+        ":backup_copy_link",
         ":op-runs_test_model_router_client_link",
         "//mailsort:config",
         "//mailsort/worker:node_modules/smol-toml",
@@ -307,6 +318,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":golden/ops-v1.json",
+        ":backup_copy_link",
         ":ops-golden_test_model_router_client_link",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-backup-stale.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-degraded.json_data",
@@ -360,6 +372,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":fakes/sql.ts",
+        ":backup_copy_link",
         ":replay_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -389,6 +402,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":fakes/sql.ts",
+        ":backup_copy_link",
         ":settings_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -400,6 +414,26 @@ proto_vitest_test(
     deps = [
         "//mailsort/worker/src:module_group_17",
         "//mailsort/worker/src:module_group_6",
+    ],
+)
+
+proto_vitest_test(
+    name = "second-copy_test",
+    config = "//mailsort/worker:test_config",
+    data = [
+        ":backup_copy_link",
+        "//mailsort/worker:node_modules/vitest",
+        "//mailsort/worker:package_json",
+    ],
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":second-copy.test.ts"],
+    deps = [
+        "//mailsort/worker/src:backup",
+        "//mailsort/worker/src:limits",
+        "//mailsort/worker/src:second-copy",
+        "//proto/ops/v1:ts",
     ],
 )
 
@@ -459,6 +493,7 @@ workerd_vitest_test(
         ":test_support",
         "//mailsort:config",
         "//mailsort/tools:backup-restore",
+        "//mailsort/worker:backup_copy_types_link",
         "//mailsort/worker:model_router_client_types_link",
         "//mailsort/worker:wrangler",
     ],
@@ -486,6 +521,7 @@ workerd_vitest_test(
         ":fakes/upstream.ts",
         ":jwt.ts",
         ":test_support",
+        "//mailsort/worker:backup_copy_types_link",
         "//mailsort/worker:model_router_client_types_link",
         "//tools/workerd-cpu:lib",
     ],
@@ -552,6 +588,15 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/recent-read.test.ts"],
     deps = COMMON_TEST_DEPS_3,
+)
+
+workerd_vitest_test(
+    name = "runtime_second-copy_test",
+    data = COMMON_TEST_DATA_3,
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/second-copy.test.ts"],
+    deps = COMMON_TEST_DEPS_2,
 )
 
 workerd_vitest_test(

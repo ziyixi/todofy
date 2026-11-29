@@ -22,6 +22,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // the bundle to 144.3 KiB. 148 KiB keeps the same modest build headroom.
 // November 28: ops.catalog.v1 on the Ops entrypoint (the OpCatalogService descriptor, strict reads and the run ledger of
 // backup_now) brings the bundle from 147.0 to 152.2 KiB. 156 KiB keeps the same modest build headroom.
-export const BUDGET_GZIP_BYTES = 156 * 1024
+// November 28: the backup's second copy (second-copy.ts and packages/backup-copy) brings it to 156.3 KiB. 160 KiB keeps
+// the same modest build headroom.
+export const BUDGET_GZIP_BYTES = 160 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The mailsort app', process.argv[2], BUDGET_GZIP_BYTES)

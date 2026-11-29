@@ -160,6 +160,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "second-copy",
+    srcs = [":second-copy.ts"],
+    deps = [
+        ":backup",
+        ":limits",
+        "//packages/backup-copy:lib",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "op-runs",
     srcs = [":op-runs.ts"],
     deps = [
@@ -288,7 +299,9 @@ ts_source_library(
         ":paths",
         ":reasons",
         ":replay",
+        ":second-copy",
         ":unread",
+        "//packages/backup-copy:lib",
         "//packages/model-router-client:lib",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ops/catalog/v1:ts",
@@ -448,6 +461,7 @@ js_library(
         ":priority-prompt",
         ":reasons",
         ":replay",
+        ":second-copy",
         ":text_d",
         ":unread",
     ],
