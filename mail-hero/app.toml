@@ -81,3 +81,16 @@ per_utc_day = 4
 cost = { source_requests = 0, model_microusd = 0 }
 # A retried event keeps its creation time, so the oldest pending event is old while it waits to be sent (alerts.ts).
 expected_signals = [{ source = "mail-hero", code = "pending_stale" }]
+
+[[operations]]
+# ops.catalog.v1 (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1, §2.7): a timed hold of consumer delivery.
+id = "pause_sending"
+title = "暂停投递"
+description = "到期前暂停向消费者投递（同部署变量 FORCE_SEND_PAUSED），收件、解析和归档照常；必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束。只叠加在部署变量和 owner 的暂停之上，不解除它们；维护模式时拒绝。"
+method = "run_op"
+tier = "T2"
+undo = "expires"
+until_max_hours = 24
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+# The hold itself, and mail that waits more than an hour for it (alerts.ts pending_stale).
+expected_signals = [{ source = "mail-hero", code = "op_paused" }, { source = "mail-hero", code = "pending_stale" }]

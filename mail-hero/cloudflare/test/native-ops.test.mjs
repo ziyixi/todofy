@@ -128,6 +128,12 @@ test('status: alert signals with since, ops signals, severity order and health',
   assert.deepEqual(byCode.ingest_quota_80.metrics, { messages: 250, bytes: 1, message_limit: 300, byte_limit: 268435456, percent: 83.3 })
   assert.deepEqual(byCode.guard_shed.metrics, { seconds_left: 3600 })
   assert.equal(value.counters.oldest_pending_age_seconds, 7200)
+  // pause_sending's hold: an info signal with its end as seconds left and its beginning as since; the modes unchanged.
+  const held = status({ coordinator: { ...coordinator, pause: { until: NOW + 90 * 60_000, since: NOW - 30 * 60_000 } } })
+  assert.equal(held.health, 'ok')
+  assert.deepEqual(held.signals, [{ code: 'op_paused', severity: 'info', metrics: { seconds_left: 5400 }, since: iso(-30 * 60_000) }])
+  assert.deepEqual(held.modes, { maintenance: false, force_send_paused: false, send_paused: false, forwarding: true, backup_active: false })
+  assert.deepEqual(status({ coordinator: { ...coordinator, pause: { until: NOW, since: NOW - HOUR } } }).signals, [], 'not after its end')
   assert.deepEqual(value.modes, { maintenance: false, force_send_paused: true, send_paused: true, forwarding: false, backup_active: true })
   assert.equal(value.guard.level, 'shed')
 })
@@ -165,9 +171,10 @@ test('status: signals, metrics and counters stay within the contract bounds', ()
   const value = status({ snapshot: { ...snapshot, logical_bytes: 5 * 1024 ** 3, parse_failed: 1, delivery_failed: 1, policy_error: 1, current_paused: 1, paused_waiting: 1,
     current_blocked: 1, oldest_pending_at: iso(-3 * HOUR), last_backup_at: null, send_paused: 1, forwarding: 0 },
     env: { ...env, MAINTENANCE_MODE: 'true', FORCE_SEND_PAUSED: '1' },
-    coordinator: { ...coordinator, backup_active: true, ingest_today: { messages: 300, bytes: 268435456 }, guard: { level: 'shed', reason: 'x', until: iso(HOUR), set_at: iso(0), deferred: [] } } })
+    coordinator: { ...coordinator, backup_active: true, ingest_today: { messages: 300, bytes: 268435456 }, guard: { level: 'shed', reason: 'x', until: iso(HOUR), set_at: iso(0), deferred: [] },
+      pause: { until: NOW + HOUR, since: NOW } } })
   assert.ok(value.signals.length <= fieldRules(ops.OpsStatusSchema.field.signals).maxItems)
-  assert.equal(value.signals.length, 15, 'every Mail Hero signal at once still fits')
+  assert.equal(value.signals.length, 16, 'every Mail Hero signal at once still fits')
 })
 
 test('canaryDelivery mapping for every delivery state', () => {
@@ -183,6 +190,8 @@ test('canaryDelivery mapping for every delivery state', () => {
   assert.deepEqual(map({ state: 'failed', last_error: 'not a code' }), { state: 'failed', attempts: 0, error_code: 'delivery_failed' })
   for (const hold of [{ endpoint_paused: 1 }, { archived_at: iso(0) }, { send_paused: 1 }]) assert.equal(map({ state: 'retry_wait', ...hold }).state, 'paused')
   assert.equal(map({}, { ...env, FORCE_SEND_PAUSED: 'true' }).state, 'paused')
+  assert.equal(valid('CanaryDelivery', canaryDeliveryState(row, env, NOW, true)).state, 'paused', 'pause_sending\'s hold')
+  assert.equal(valid('CanaryDelivery', canaryDeliveryState({ ...row, state: 'delivered', attempt_count: 1, delivered_at: iso(0) }, env, NOW, true)).state, 'delivered')
   assert.equal(map({}, { ...env, MAINTENANCE_MODE: 'true' }).state, 'paused')
   assert.equal(map({ state: 'delivered', attempt_count: 1, delivered_at: iso(0) }, { ...env, FORCE_SEND_PAUSED: 'true' }).state, 'delivered', 'a pause does not hide a result')
   // contract-4: a blocked revision holds the canary as startCanary and the owner UI say (paused, block code).
@@ -238,7 +247,13 @@ test('startCanary reports holds as values in order and creates nothing', async (
   // A due recheck is sendable, so it proceeds to the write (here: a coordinator that is down).
   const due = fake({ ...target, blocked_reason: 'http_404', blocked_until: iso(-HOUR) })
   await rejects(opsCall(() => startCanary(due.env, { run_id: 'canary-2026-09-29' }, NOW)), 'unavailable')
-  assert.deepEqual(due.touched, ['coordinator'])
+  assert.deepEqual(due.touched, ['coordinator', 'coordinator'], 'pause_sending\'s hold read (down: no hold known), then the write')
+  // pause_sending's hold, read from the coordinator before the owner's: the reason of the hold above it, send_paused.
+  const holding = { idFromName: name => name, get: () => ({ fetch: async url => { assert.equal(String(url), 'https://coordinator/ops/pause'); return Response.json({ until: NOW + HOUR }) } }) }
+  const opHeld = fake({ ...target, send_paused: 1 })
+  assert.deepEqual(valid('StartCanaryResult', await startCanary({ ...opHeld.env, COORDINATOR: holding }, { run_id: 'canary-2026-09-29' }, NOW)),
+    { event_id: null, state: 'paused', reason: 'send_paused' })
+  assert.equal(opHeld.statements.length, 2, 'the run\'s own event and the target, nothing written')
   assert.equal((await run({ ...target, paused: 1 })).statements.length, 2, 'two reads before any write')
 })
 

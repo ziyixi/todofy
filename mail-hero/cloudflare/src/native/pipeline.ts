@@ -498,7 +498,7 @@ export function retryAfter(value:string|null,time=Date.now()):number|null {
   }
   const parsed=Date.parse(value); return Number.isFinite(parsed)?Math.max(time,parsed):null;
 }
-async function deliverJob(env:Env,eventID:string,attempts=0):Promise<number|null> {
+async function deliverJob(env:Env,eventID:string,attempts=0,sendHeld=false):Promise<number|null> {
   const row=await first(env,`SELECT d.*,m.content_deleted_at,r.url,r.auth_type,r.credential_ciphertext,r.credential_key_id,r.timeout_ms,
     r.blocked_reason,r.blocked_until,r.blocked_rechecks,e.id endpoint_id,e.paused,e.archived_at,e.rate_per_minute,e.next_send_at endpoint_next,
     s.send_paused,s.next_send_at global_next FROM deliveries d JOIN messages m ON m.id=d.message_id
@@ -521,7 +521,9 @@ async function deliverJob(env:Env,eventID:string,attempts=0):Promise<number|null
     await env.DB.prepare(`UPDATE deliveries SET state='cancelled',last_error='content_deleted' WHERE event_id=? AND state IN('pending','retry_wait')`).bind(eventID).run();
     return null;
   }
-  if(env.FORCE_SEND_PAUSED==='true' || env.FORCE_SEND_PAUSED==='1' || row.send_paused || row.paused || row.archived_at) return null;
+  // Held: the deployment's FORCE_SEND_PAUSED, pause_sending's hold, the owner's pause, the target's. The job ends; the
+  // repair pass schedules it again once the hold is gone (an ended hold wakes that pass at once).
+  if(env.FORCE_SEND_PAUSED==='true' || env.FORCE_SEND_PAUSED==='1' || sendHeld || row.send_paused || row.paused || row.archived_at) return null;
   // A cooldown block re-runs this job when its automatic recheck is due.
   if(row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until)>Date.now())) return row.blocked_until?Date.parse(row.blocked_until):null;
   const age=Date.now()-Date.parse(row.created_at);
@@ -642,9 +644,10 @@ async function deliverJob(env:Env,eventID:string,attempts=0):Promise<number|null
   return next;
 }
 
-export async function runJob(env:Env,job:Job,attempts=0):Promise<number|null> {
+/** One job. `sendHeld`: pause_sending's hold (the coordinator's), which a delivery obeys as it obeys FORCE_SEND_PAUSED. */
+export async function runJob(env:Env,job:Job,attempts=0,sendHeld=false):Promise<number|null> {
   if(env.MAINTENANCE_MODE==='true') return Date.now()+DAY;
-  return job.type==='parse'?parseJob(env,job.key,attempts):deliverJob(env,job.eventID,attempts);
+  return job.type==='parse'?parseJob(env,job.key,attempts):deliverJob(env,job.eventID,attempts,sendHeld);
 }
 
 /** Three separate Alarm invocations keep each pass within Free D1's query

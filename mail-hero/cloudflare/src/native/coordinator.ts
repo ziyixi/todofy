@@ -70,11 +70,16 @@ export class MailCoordinator {
         progress:runID=>this.nativeBackup.manualProgress(runID),
       },
       retryFailed:{
-        facts:()=>retryFacts(this.env,this.backup.paused()),
+        facts:()=>retryFacts(this.env,this.backup.paused(),this.opRuns.pause(Date.now())!==null),
         target:now=>retryTarget(this.env,now),
         retry:now=>retryFailedDeliveries(this.env,now),
         // Due at once; the job itself waits for the target's and the global rate.
         enqueue:eventIDs=>{ for(const eventID of eventIDs) this.insert({type:'deliver',eventID}); },
+      },
+      pauseSending:{
+        maintenance:()=>this.env.MAINTENANCE_MODE==='true',
+        // The next repair pass (the next alarm) schedules the deliveries the hold left without a job.
+        ended:()=>{ this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1',Date.now()); },
       },
     });
   }
@@ -96,9 +101,11 @@ export class MailCoordinator {
     const maintenance=this.state.storage.sql.exec<{value:number}>('SELECT value FROM control WHERE id=1').one().value;
     const receiptRetry=this.backup.current()?.receipt_sync_pending ? Date.now()+60_000 : Number.POSITIVE_INFINITY;
     const nativeDue=this.nativeBackup.nextWake() ?? Number.POSITIVE_INFINITY;
+    // pause_sending's end (passed or not): that alarm clears it and makes the held deliveries due again.
+    const pauseEnd=this.opRuns.pauseEnd() ?? Number.POSITIVE_INFINITY;
     const due=this.env.MAINTENANCE_MODE==='true' ? Date.now()+DAY
       : this.backup.paused() ? Math.min(this.backup.nextExpiry()!,nativeDue)
-        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue);
+        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue,pauseEnd);
     await this.state.storage.setAlarm(Math.max(Date.now()+1000,due));
   }
   async fetch(request:Request):Promise<Response> {
@@ -221,6 +228,8 @@ export class MailCoordinator {
       catch(error) { return new Response(null,{status:error instanceof Error && error.message==='invalid_input'?400:503}); }
     }
     if(path==='/ops/status' && request.method==='GET') return Response.json(this.opsStatus());
+    // pause_sending's hold, for the owner API's and the canary's views of a held delivery (api-common.ts, ops-core.ts).
+    if(path==='/ops/pause' && request.method==='GET') return Response.json({until:this.opRuns.pause(Date.now())?.until ?? null});
     // ops.catalog.v1: the same, through the Ops entrypoint's runOp and getOpRun (ops-catalog.ts).
     if(path==='/ops/runs' && request.method==='POST') {
       if(Number(request.headers.get('Content-Length') || 0)>1024) return new Response(null,{status:413});
@@ -255,9 +264,11 @@ export class MailCoordinator {
     const count=(failed:number)=>this.state.storage.sql.exec<{n:number}>('SELECT count(*) n FROM (SELECT 1 FROM jobs WHERE failed=? LIMIT 10000)',failed).one().n;
     const ingest=this.state.storage.sql.exec<{messages:number;bytes:number}>('SELECT count(*) messages,COALESCE(sum(size),0) bytes FROM ingress_reservations WHERE day=?',day).one();
     const capacity=this.capacity.snapshot();
+    const pause=this.opRuns.pause(now);
     return {jobs_pending:count(0),jobs_failed:count(1),backup_active:this.backup.paused(),
       capacity:capacity.initialized?{used_bytes:capacity.used_bytes,limit_bytes:capacity.limit_bytes}:null,
-      ingest_today:{messages:ingest.messages,bytes:ingest.bytes},guard:this.ops.read(now)};
+      ingest_today:{messages:ingest.messages,bytes:ingest.bytes},guard:this.ops.read(now),
+      pause:pause?{until:pause.until,since:pause.since}:null};
   }
   async alarm():Promise<void> {
     if(this.running) { await this.state.storage.setAlarm(Date.now()+WAIT); return; }
@@ -268,6 +279,8 @@ export class MailCoordinator {
       if(await this.nativeBackup.tick()) { await this.schedule(); return; }
       if(this.backup.paused()) { await this.schedule(); return; }
       if(this.env.MAINTENANCE_MODE==='true') { await this.state.storage.setAlarm(Date.now()+DAY); return; }
+      // pause_sending's hold has ended by itself: the repair pass below schedules the deliveries it left without a job.
+      if(this.opRuns.expirePause(Date.now())) this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1',Date.now());
       this.businessRunning=true;
       // This watchdog is durable before any external call. Isolate termination
       // or an exhausted CPU budget cannot leave an accepted job unscheduled.
@@ -300,7 +313,8 @@ export class MailCoordinator {
             }
           }
           this.state.storage.sql.exec('UPDATE jobs SET run_started=?,attempts=attempts+1 WHERE id=?',Date.now(),job.id);
-          const retry=await runJob(this.env,parsed,job.attempts);
+          // Sending waits while pause_sending holds it, as for FORCE_SEND_PAUSED (deliverJob).
+          const retry=await runJob(this.env,parsed,job.attempts,this.opRuns.pause(Date.now())!==null);
           this.state.storage.sql.exec('UPDATE jobs SET run_started=NULL WHERE id=?',job.id);
           if(retry===null) this.state.storage.sql.exec('DELETE FROM jobs WHERE id=? AND version=?',job.id,job.version);
           else if(parsed.type==='parse' && Date.now()-job.created>DAY && !await this.env.MAIL_STORE.head(parsed.key)) {

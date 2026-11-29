@@ -108,8 +108,8 @@ started and 1,000 refused runs fit those windows, each bound apart: beyond one, 
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 
 `mail-hero/app.toml` declares `backup_now` and `retry_failed_deliveries` as `ops-catalog.ts`'s `OPERATION_TABLE` holds
-them (both T1, idempotent, no target or until, any caller; once and four times a UTC day); `test/ops-catalog.test.mjs`
-compares the two.
+them (both T1, idempotent, no target or until, any caller; once and four times a UTC day), and `pause_sending` (T2,
+expires within 24 hours, no target, no daily limit, any caller); `test/ops-catalog.test.mjs` compares the two.
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
 received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
@@ -155,7 +155,22 @@ Refusals, checked in this order: `invalid_argument`, `maintenance`, `force_send_
 owner's pause), `forwarding_off`, `endpoint_paused` (paused or archived), `endpoint_blocked` (blocked with no recheck
 due, or due for its last automatic recheck, which stays with the automatic events and the owner) and
 `nothing_to_retry`. A run whose object restarted while its statement was in flight reads `failed` with `run_lost` and
-is never run again under its `run_id`.
+is never run again under its `run_id`. While `pause_sending` holds sending it is refused `op_paused`, after
+`force_send_paused`.
+
+`pause_sending` holds consumer delivery until its `until` (§1), as `FORCE_SEND_PAUSED` does: intake, parsing and
+archiving go on, new mail's events are created and wait, a delivery job that comes due ends held (`deliverJob`) and the
+repair pass schedules it again after the hold. Sending obeys the deployment variable, this hold, the owner's switch and
+the target's pause together. The hold is one row of coordinator SQLite (`ops_pause`), beside the ledger and outside D1
+and every backup, so it costs no D1 statement and no write lease, and a backup or restore never carries it. The
+coordinator's alarm is due at its end, which clears it and makes the repair pass due at once; an end run does the same,
+so held deliveries go out within a minute or two of either. A held delivery's automatic window (seven days or 48
+attempts) keeps running, which the 24-hour bound keeps to a day. Refusals: `invalid_argument` (a target, or no until),
+`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
+`seconds_left`, `since`) from the same coordinator request; `startCanary` answers `paused` with reason `send_paused`,
+the hold above the owner's switch as for `FORCE_SEND_PAUSED`, `canaryDelivery` a held canary `paused`, and the owner API shows sending held (`effective_send_paused`,
+a waiting delivery's effective state `paused`), each with one coordinator read (`GET /ops/pause`) and no D1 statement.
+A held mail older than an hour raises `pending_stale`, the operation's second expected signal.
 
 ## 3. Todofy
 

@@ -71,10 +71,11 @@ export const RETRY_SQL = `UPDATE deliveries SET ${RETRY_ONCE_SET} WHERE event_id
 const iso = (time: number) => new Date(time).toISOString();
 const windowStart = (now: number) => iso(now - RETRY_WINDOW_MS);
 
-/** The facts the coordinator holds (ops-catalog.ts RetryFacts): the deployment's variables and the snapshot lease. */
-export function retryFacts(env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSED'>, backupActive: boolean): RetryFacts {
+/** The facts the coordinator holds (ops-catalog.ts RetryFacts): the deployment's variables, pause_sending's hold and the
+ * snapshot lease. */
+export function retryFacts(env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSED'>, backupActive: boolean, opPaused = false): RetryFacts {
   const forceSendPaused = env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1';
-  return { maintenance: env.MAINTENANCE_MODE === 'true', forceSendPaused, backupActive };
+  return { maintenance: env.MAINTENANCE_MODE === 'true', forceSendPaused, opPaused, backupActive };
 }
 /** runOp's one D1 read (RETRY_TARGET_SQL) at the time `now`. The revision is blocked for a run while its block holds
  * (no recheck due) and when the recheck due is its last one, as ELIGIBLE excludes it. */

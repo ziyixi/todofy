@@ -15,6 +15,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fieldRules, formatMatches, fromWire, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { Env } from './types.ts';
 import { alertSignals, alertSnapshot } from './alerts.ts';
+import { sendPauseUntil } from './api-common.ts';
 import { backupStatus, withBackupWrite } from './backup.ts';
 import { coordinatorRequest } from './capacity.ts';
 import { canaryActionID, requestDelivery } from './pipeline.ts';
@@ -79,12 +80,14 @@ function request<T>(read: () => T): T {
   }
 }
 
-/** The coordinator's `GET /ops/status` (DO SQLite only). */
+/** The coordinator's `GET /ops/status` (DO SQLite only). `pause`: pause_sending's hold in force (epoch ms). */
 export interface CoordinatorOpsStatus {
   jobs_pending: number; jobs_failed: number; backup_active: boolean;
   capacity: { used_bytes: number; limit_bytes: number } | null;
   ingest_today: { messages: number; bytes: number }; guard: wire.GuardState;
+  pause?: { until: number; since: number } | null;
 }
+
 export interface StatusInput {
   time: number;
   env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSED' | 'INGEST_DAILY_MESSAGE_LIMIT' | 'INGEST_DAILY_BYTE_LIMIT' | 'PUBLIC_HOST'>;
@@ -131,6 +134,12 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
   if (!snapshot.forwarding) add('forwarding_off', 'info');
   if (coordinator.backup_active) add('backup_active', 'info');
   if (guard.level === 'shed' && guard.until) add('guard_shed', 'info', { seconds_left: Math.max(0, Math.ceil((Date.parse(guard.until) - time) / 1000)) });
+  // pause_sending's hold (contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, `since` when it began.
+  const pause = coordinator.pause;
+  if (pause && pause.until > time) {
+    signals.push(create(SignalSchema, { code: 'op_paused', severity: Severity.INFO,
+      metrics: { seconds_left: Math.max(0, Math.ceil((pause.until - time) / 1000)) }, since: new Date(pause.since).toISOString() }));
+  }
   const rank = (signal: Signal) => RANK[SEVERITY.name(signal.severity) ?? 'info'];
   signals.sort((a, b) => rank(a) - rank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const health = maintenance ? Health.DOWN : signals.some(signal => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK;
@@ -180,7 +189,8 @@ type Started = wire.StartCanaryResult;
 const started = (state: StartCanaryResult_State, fields: { eventId?: string; reason?: string }): Started =>
   toWire(StartCanaryResultSchema, create(StartCanaryResultSchema, { state, ...fields }));
 const queued = (eventId: string): Started => started(StartCanaryResult_State.QUEUED, { eventId });
-/** Nothing created: sending is held (send_paused, settings_paused, endpoint_paused, endpoint_blocked). */
+/** Nothing created: sending is held (send_paused: FORCE_SEND_PAUSED or pause_sending; settings_paused, endpoint_paused,
+ * endpoint_blocked). */
 const paused = (reason: string): Started => started(StartCanaryResult_State.PAUSED, { reason });
 /** Nothing created: the canary cannot run (maintenance, backup_active, no_endpoint, capacity). */
 const unavailable = (reason: string): Started => started(StartCanaryResult_State.UNAVAILABLE, { reason });
@@ -203,7 +213,8 @@ export async function startCanary(env: Env, input: unknown, time = Date.now()): 
     target = await env.DB.prepare(TARGET_SQL).first<Row>();
   } catch { return maintenance ? unavailable('maintenance') : opsError('unavailable'); }
   if (!target) opsError('unavailable');
-  if (forceSendPaused(env)) return paused('send_paused');
+  // The ops-v1 reason of the hold above the owner's: FORCE_SEND_PAUSED, or pause_sending's timed hold like it.
+  if (forceSendPaused(env) || await sendPauseUntil(env) !== null) return paused('send_paused');
   if (target!.send_paused) return paused('settings_paused');
   if (target!.mode !== 'forward' || !target!.endpoint_id || !target!.revision_id) return unavailable('no_endpoint');
   if (target!.paused || target!.archived_at) return paused('endpoint_paused');
@@ -234,7 +245,7 @@ export const CANARY_DELIVERY_SQL = `SELECT d.state,d.attempt_count,d.created_at,
  * exactly where the owner UI shows effective_state paused (api-common deliveryJSON) and startCanary would
  * answer paused: pauses, and a block of the event's revision that is not yet due for a recheck (then
  * `error_code` is the block code). */
-export function canaryDeliveryState(row: Row | null, env: Pick<Env, 'FORCE_SEND_PAUSED' | 'MAINTENANCE_MODE'>, time = Date.now()): wire.CanaryDelivery {
+export function canaryDeliveryState(row: Row | null, env: Pick<Env, 'FORCE_SEND_PAUSED' | 'MAINTENANCE_MODE'>, time = Date.now(), opPaused = false): wire.CanaryDelivery {
   const write = (fields: MessageInitShape<typeof CanaryDeliverySchema>) => toWire(CanaryDeliverySchema, create(CanaryDeliverySchema, fields));
   if (!row) return write({ state: CanaryDelivery_State.UNKNOWN });
   const attempts = Math.max(0, Number(row.attempt_count) || 0);
@@ -250,7 +261,7 @@ export function canaryDeliveryState(row: Row | null, env: Pick<Env, 'FORCE_SEND_
       errorCode: error ?? (row.state === 'cancelled' ? 'canary_cancelled' : 'delivery_failed') });
   }
   const blocked = !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > time);
-  const held = blocked || forceSendPaused(env) || env.MAINTENANCE_MODE === 'true' || !!row.send_paused || !!row.endpoint_paused || !!row.archived_at;
+  const held = blocked || forceSendPaused(env) || opPaused || env.MAINTENANCE_MODE === 'true' || !!row.send_paused || !!row.endpoint_paused || !!row.archived_at;
   const code = blocked && isCode(row.blocked_reason) ? row.blocked_reason : error;
   return write({ state: held ? CanaryDelivery_State.PAUSED : CanaryDelivery_State.PENDING, attempts, lastHttpStatus, errorCode: code ?? undefined });
 }
@@ -258,7 +269,8 @@ export async function canaryDelivery(env: Env, eventID: unknown): Promise<wire.C
   const { eventId } = request(() => fromWireArguments(CanaryProducerService.method.canaryDelivery, [eventID]));
   let row: Row | null;
   try { row = await env.DB.prepare(CANARY_DELIVERY_SQL).bind(eventId).first<Row>(); } catch { return opsError('unavailable'); }
-  return canaryDeliveryState(row, env, Date.now());
+  const opPaused = row && !['delivered', 'failed', 'cancelled'].includes(row.state) ? await sendPauseUntil(env) !== null : false;
+  return canaryDeliveryState(row, env, Date.now(), opPaused);
 }
 
 /** runOp(): read strictly here, before any binding is touched, and again by the coordinator, which keeps the run

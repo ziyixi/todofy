@@ -338,6 +338,7 @@ ts_source_library(
         ":module_group_12",
         ":module_group_9",
         ":native_alerts",
+        ":native_api-common",
         ":native_capacity",
         ":native_ops-catalog",
         ":native_ops-guard",
