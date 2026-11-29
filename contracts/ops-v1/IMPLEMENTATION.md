@@ -520,6 +520,24 @@ or `failed` after five failed steps in a row, a minute apart (the run's row hold
 earlier Alarm takes no step; a step's own code, e.g. `backup_retained_body_missing`, else `storage_error`). There is
 no automatic-backup switch to honour: the daily copy always runs.
 
+`model-router/app.toml` declares `pause_background_callers` too (T2, expires within 24 hours, no target, no daily limit,
+any caller). Until its `until` (§1) every new call of a non-interactive caller (`BACKGROUND_CALLERS`: the `mailsort`,
+`todofy` and private-app bindings and the Newsletter credential) is answered `UNAVAILABLE` with reason
+`MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's console, calls
+already running and the closing of a conversation go on. Each caller retries in its own way, with no inference IDL
+change: mailsort reads the reason and defers its whole pass, spending no mail's attempts, 5 minutes doubling to an hour
+(it does not read the header), so it resumes within an hour of the end. The Python client keeps only the code, so Todofy
+retries each mail on its own backoff, up to 256 minutes inside its 12-attempt, 7-day window, and a 24-hour pause fails
+no mail; its mail can resume up to that backoff after the end, mail waiting more than six hours raises `attention`, and
+each refused attempt's token reservation is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`,
+at worst `LLM_BUDGET_EXHAUSTED` until the next UTC day). Newsletter's editor fails that edit as unavailable.
+`expected_signals` names only Model Router's or Home's signals, so Home's rules explain these. The pause is one row of
+RouterEngine SQLite (`ops_pause`) beside the ledger: no D1 statement, never in a backup. The engine checks it for the
+calls it handles; the private app's stateless route reads it from the engine at most every 30 seconds per isolate
+(`PAUSE_CACHE_MS`), so it takes hold, and ends, for that route within that time. Refusals: `invalid_argument` (a target,
+or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
+(info, `seconds_left`, `since`), and health now counts only warning and critical signals.
+
 ## Checks and compatibility
 
 `//proto:check` checks shared codec/Schema/fixture behavior. Producer and Home `:check` roots include their own

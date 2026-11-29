@@ -10,7 +10,7 @@
  * body bucket leaves it as it was. A run is idempotent per run_id while it is kept (a started run 30 days, a refused one
  * a day): the same input answers the same run (a refused one too), another input is refused with `run_id_reused`.
  *
- * The one operation, `backup_now` (no target, no until), copies the request log now with the daily backup's own bounded
+ * Two operations. `backup_now` (no target, no until) copies the request log now with the daily backup's own bounded
  * steps (backup.ts), under `manual/<start>/` instead of `daily/<date>/`. Its row holds the job's cursor while it runs, so
  * the run and its job are written together. Inference goes on meanwhile; as in the daily copy, a request that starts
  * during it is left for the next copy. A manual copy is never one of the daily ones: once it ends,
@@ -29,6 +29,15 @@
  * `body_bytes` of the copy, which is then the last complete backup Ops reports) or `failed` (a step's error code, or
  * `storage_error`, after MANUAL_ATTEMPTS failed steps in a row). `manualStep` takes those steps; it is here, not in the
  * Durable Object, so Node tests run its retries and cleanup on the real ledger.
+ *
+ * `pause_background_callers` (T2, no target, an until within its untilMaxHours) refuses every new inference of the
+ * non-interactive callers (BACKGROUND_CALLERS: the apps' bindings and the machine credentials) until `until`
+ * (contracts/ops-v1 IMPLEMENTATION.md §1), with a retryable `UNAVAILABLE`; the owner's console goes on, and so do calls
+ * already running and the closing of a conversation. The pause is one row of the same SQLite (`ops_pause`): a run
+ * whose until is after now sets it in place of the pause in force (the last writer wins), one whose until is at or
+ * before now ends it now (counter `ended`); either reads `succeeded` at once, a pausing one with `effect_until`. It is
+ * refused with `invalid_argument` (a target, or no until), `until_too_far` (more than untilMaxHours ahead) and
+ * `maintenance` (an end too: the pause then ends by itself).
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -37,7 +46,8 @@ import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
 import { newBackup, type BackupCounts, type BackupCursor, type BackupStep } from './backup.ts';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /**
  * What this code holds of an operation, as model-router/app.toml `[[operations]]` declares it (docs/service-catalog.md
@@ -55,7 +65,25 @@ export interface OperationFacts {
 /** The operations Model Router runs; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // A day at most: the callers' own daily budgets start again within it.
+  pause_background_callers: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
+/** The callers pause_background_callers holds: every one but the owner's console (engine.ts derives `knownApps` from it). */
+export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'newsletter', 'private-app'];
+
+/** Pure: why a pause_background_callers run may not start now (a refusal code), or null. An until at or before `now`
+ * ends the pause. */
+export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, maintenance: boolean, now: number): string | null {
+  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
+  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_background_callers.untilMaxHours * HOUR) return 'until_too_far';
+  if (maintenance) return 'maintenance';
+  return null;
+}
+/** pause_background_callers' pause while it is in force: its end and when it began (epoch ms). */
+export interface CallerPause {
+  readonly until: number;
+  readonly since: number;
+}
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
 export const MODEL_ROUTER_CAPABILITIES = ['op_catalog'] as const;
@@ -169,6 +197,8 @@ export function backupNowRefusal(
 export interface BackupNowHost {
   /** The facts at the moment of the decision, from the object's own storage only. */
   facts(): Promise<BackupNowFacts>;
+  /** Maintenance mode (pause_background_callers is refused in it too). */
+  maintenance(): boolean;
   /** Called once every check passed, before the run is recorded: arms the Alarm at once. A rejection records nothing. */
   start(): Promise<void>;
 }
@@ -225,6 +255,7 @@ function answer(fields: {
   code?: string | null;
   startedAt: number;
   finishedAt?: number | null;
+  effectUntil?: number | null;
   counters?: Record<string, number>;
 }): catalog.OpRun {
   return toWire(
@@ -236,9 +267,18 @@ function answer(fields: {
       ...(fields.code ? { code: fields.code } : {}),
       startedAt: iso(fields.startedAt),
       ...(fields.finishedAt == null ? {} : { finishedAt: iso(fields.finishedAt) }),
+      ...(fields.effectUntil == null ? {} : { effectUntil: iso(fields.effectUntil) }),
       counters: fields.counters ?? {},
     }),
   );
+}
+/** A succeeded pause run's end of its pause: its until when after the run started, null for an end run. A later run
+ * that replaced or ended the pause leaves this as the run set it: the pause in force is the latest run's. */
+function effectOf(row: Row): number | null {
+  if (row.op !== 'pause_background_callers' || row.outcome !== 'succeeded') return null;
+  const until = (JSON.parse(row.input) as { until?: string | null }).until;
+  const time = typeof until === 'string' ? Date.parse(until) : NaN;
+  return Number.isFinite(time) && time > row.started_at ? time : null;
 }
 
 /**
@@ -255,6 +295,56 @@ export class OpRunStore {
       prefix TEXT,cursor TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER,cleanup INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs(started_at)');
+    // pause_background_callers' pause: at most one row; in force while now < until.
+    storage.sql.exec('CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID');
+  }
+  /** pause_background_callers' pause in force at `now`, or null. */
+  pause(now: number): CallerPause | null {
+    const row = this.storage.sql
+      .exec<{ until: number; since: number }>("SELECT until,since FROM ops_pause WHERE op='pause_background_callers'")
+      .toArray()[0];
+    return row && row.until > now ? { until: row.until, since: row.since } : null;
+  }
+  /** A pause run applied in its transaction: pause until `until`, or end the pause (until at or before now). */
+  private applyPause(runId: string, until: number, now: number): Record<string, number> {
+    const current = this.pause(now);
+    if (until > now) {
+      this.storage.sql.exec(
+        "INSERT OR REPLACE INTO ops_pause(op,run_id,until,since) VALUES('pause_background_callers',?,?,?)",
+        runId,
+        until,
+        current?.since ?? now,
+      );
+      return {};
+    }
+    this.storage.sql.exec("DELETE FROM ops_pause WHERE op='pause_background_callers'");
+    return { ended: current ? 1 : 0 };
+  }
+  /** A new pause_background_callers run: refused, or recorded with the pause it set or ended, in one transaction. */
+  private pauseRun(request: RunOpInput, key: string, now: number, maintenance: boolean): catalog.OpRun {
+    return this.storage.transactionSync(() => {
+      const again = this.known(request, key, now);
+      if (again) return again;
+      const code = pauseRefusal(request, maintenance, now);
+      this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
+      this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?', now - RUN_RETENTION_MS);
+      if (this.count(code ? "outcome='refused'" : STARTED) >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
+      const counters = code ? null : this.applyPause(request.runId, Date.parse(request.until ?? ''), now);
+      this.storage.sql.exec(
+        'INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at,counters) VALUES(?,?,?,?,?,?,?,?,?)',
+        request.runId,
+        key,
+        request.op,
+        day(now),
+        now,
+        code ? 'refused' : 'succeeded',
+        code,
+        now,
+        counters ? JSON.stringify(counters) : null,
+      );
+      const row = this.row(request.runId);
+      return row ? this.view(row) : opsError('unavailable');
+    });
   }
   private row(runId: string): Row | null {
     return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
@@ -284,6 +374,7 @@ export class OpRunStore {
     const key = inputKey(request);
     const recorded = this.known(request, key, now);
     if (recorded) return recorded;
+    if (request.op === 'pause_background_callers') return this.pauseRun(request, key, now, host.maintenance());
     const facts = OPERATIONS.includes(request.op) ? await host.facts() : null;
     let code = facts ? this.refusal(request, facts, now) : 'unknown_op';
     if (code === null) await host.start();
@@ -398,6 +489,7 @@ export class OpRunStore {
       state: row.outcome,
       code: row.code,
       finishedAt: row.finished_at,
+      effectUntil: effectOf(row),
       counters: row.counters ? (JSON.parse(row.counters) as Record<string, number>) : {},
     });
   }

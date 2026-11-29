@@ -53,3 +53,15 @@ tier = "T1"
 undo = "idempotent"
 per_utc_day = 1
 cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+# ops.catalog.v1 (worker/src/ops-catalog.ts, engine.ts; contracts/ops-v1 IMPLEMENTATION.md §1, "Model Router").
+id = "pause_background_callers"
+title = "暂停后台调用方"
+description = "到期前拒绝非交互调用方（应用绑定、Newsletter 与私有应用）的新推理，答可重试的暂时不可用；owner 控制台、进行中的调用和关闭会话照常。必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束；维护模式时拒绝。"
+method = "run_op"
+tier = "T2"
+undo = "expires"
+until_max_hours = 24
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+expected_signals = [{ source = "model-router", code = "op_paused" }]

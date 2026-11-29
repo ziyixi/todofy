@@ -18,6 +18,7 @@ import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import { MANUAL_PREFIX, newBackup, type BackupCounts, type BackupCursor, type BackupStep } from '../src/backup.ts';
 import {
+  BACKGROUND_CALLERS,
   backupNowRefusal,
   dailyRunning,
   MANUAL_ATTEMPTS,
@@ -34,6 +35,7 @@ import {
   OpRunStore,
   parseRunId,
   parseRunOpInput,
+  pauseRefusal,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   retryWait,
@@ -94,6 +96,7 @@ function ledger() {
     calls,
     facts: idle as BackupNowFacts | Error,
     startError: null as Error | null,
+    maintenance: false,
     store: new OpRunStore(surface),
     host: undefined as unknown as BackupNowHost,
   };
@@ -106,11 +109,13 @@ function ledger() {
       calls.start += 1;
       return value.startError ? Promise.reject(value.startError) : Promise.resolve();
     },
+    maintenance: () => value.maintenance,
   };
   return value;
 }
 type Ledger = ReturnType<typeof ledger>;
 const run = async (l: Ledger, fields: Record<string, unknown> = {}, now = NOW) => valid(await l.store.run(input(fields), now, l.host));
+const pauseFields = (fields: Record<string, unknown> = {}) => ({ op: 'pause_background_callers', until: iso(2 * HOUR), reason: 'model_spend_high', ...fields });
 const counts = { requests: 42, bodies: 17, body_bytes: 123_456 };
 
 describe('the operations app.toml declares', () => {
@@ -142,10 +147,20 @@ describe('the operations app.toml declares', () => {
         { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
-      // T1 without an approval: it calls no model and no outside source; no signal of its own (the run says it all).
-      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
-      expect(op.expected_signals, op.id).toBeUndefined();
     }
+    const declared = Object.fromEntries(runs.map((op) => [op.id, op]));
+    // backup_now, T1 without an approval: it calls no model and no outside source; no signal of its own.
+    expect(declared.backup_now?.cost).toEqual({ source_requests: 0, model_microusd: 0 });
+    expect(declared.backup_now?.expected_signals).toBeUndefined();
+    // pause_background_callers writes one row of the object and calls nothing; its pause is the status's signal.
+    expect(declared.pause_background_callers?.cost).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
+    expect(declared.pause_background_callers?.expected_signals).toEqual([{ source: 'model-router', code: 'op_paused' }]);
+    const bound = OPERATION_TABLE.pause_background_callers.untilMaxHours * HOUR;
+    expect(pauseRefusal({ until: iso(bound) }, false, NOW)).toBeNull();
+    expect(pauseRefusal({ until: iso(bound + 1000) }, false, NOW)).toBe('until_too_far');
+    expect(pauseRefusal({}, false, NOW)).toBe('invalid_argument');
+    expect(pauseRefusal({ target: 'requests', until: iso(HOUR) }, false, NOW)).toBe('invalid_argument');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect((await run(ledger(), pauseFields({ via }))).state, via).toBe('succeeded');
     // No guard: no shed, and the entry Home reaches says so.
     expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
     expect(MODEL_ROUTER_CAPABILITIES).not.toContain('guard');
@@ -159,6 +174,44 @@ describe('the operations app.toml declares', () => {
     expect(backupNowRefusal({}, idle, perUtcDay - 1, false, NOW)).toBeNull();
     expect(backupNowRefusal({}, idle, perUtcDay, false, NOW)).toBe('daily_cap');
     for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect((await run(ledger(), { via })).state, via).toBe('queued');
+  });
+});
+
+describe('pause_background_callers', () => {
+  it('pauses until its until, a later run replacing it, and an until at or before now ends it; nothing of backup_now is touched', async () => {
+    const l = ledger();
+    expect(l.store.pause(NOW)).toBeNull();
+    const paused = await run(l, pauseFields());
+    expect(paused).toEqual({ run_id: RUN_ID, op: 'pause_background_callers', state: 'succeeded', code: null, started_at: iso(0), finished_at: iso(0), effect_until: iso(2 * HOUR), counters: {} });
+    expect(l.calls, 'no backup_now fact read, nothing started').toEqual({ facts: 0, start: 0 });
+    expect(l.store.pause(NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
+    expect(await run(l, pauseFields(), NOW + 1000)).toEqual(paused);
+    expect((await run(l, pauseFields({ until: iso(3 * HOUR) }), NOW + 1000)).code).toBe('run_id_reused');
+    expect(l.store.job(), 'no job').toBeNull();
+    expect((await run(l, { run_id: 'op-2026-10-14-0000b001' }, NOW + 1000)).state, 'backup_now is not busy for it').toBe('queued');
+    const later = await run(l, pauseFields({ run_id: 'op-2026-10-14-0000b002', until: iso(5 * HOUR) }), NOW + HOUR);
+    expect(later.effect_until).toBe(iso(5 * HOUR));
+    expect(l.store.pause(NOW + 3 * HOUR)).toEqual({ until: NOW + 5 * HOUR, since: NOW });
+    expect(valid(l.store.read(RUN_ID)).effect_until, 'a finished run is never rewritten').toBe(iso(2 * HOUR));
+    const end = await run(l, pauseFields({ run_id: 'op-2026-10-14-0000b003', until: iso(3 * HOUR) }), NOW + 3 * HOUR);
+    expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
+    expect(l.store.pause(NOW + 3 * HOUR)).toBeNull();
+    expect((await run(l, pauseFields({ run_id: 'op-2026-10-14-0000b004', until: iso(0) }), NOW + 3 * HOUR)).counters).toEqual({ ended: 0 });
+    // Refused runs change no pause; maintenance refuses an end too.
+    await run(l, pauseFields({ run_id: 'op-2026-10-14-0000b005', until: iso(4 * HOUR) }), NOW + 3 * HOUR);
+    for (const [runId, fields, code, maintenance] of [
+      ['op-2026-10-14-0000b006', { until: null }, 'invalid_argument', false],
+      ['op-2026-10-14-0000b007', { target: 'requests' }, 'invalid_argument', false],
+      ['op-2026-10-14-0000b008', { until: iso(28 * HOUR) }, 'until_too_far', false],
+      ['op-2026-10-14-0000b009', { until: iso(0) }, 'maintenance', true],
+    ] as const) {
+      l.maintenance = maintenance;
+      const refused = await run(l, pauseFields({ run_id: runId, ...fields }), NOW + 3 * HOUR);
+      expect([refused.state, refused.code, refused.effect_until], code).toEqual(['refused', code, null]);
+      expect(l.store.pause(NOW + 3 * HOUR)).toEqual({ until: NOW + 4 * HOUR, since: NOW + 3 * HOUR });
+    }
+    expect(OPERATION_TABLE.pause_background_callers.untilMaxHours).toBe(24);
+    expect(BACKGROUND_CALLERS).not.toContain('console');
   });
 });
 
@@ -332,6 +385,7 @@ describe('backup_now', () => {
         return idle;
       },
       start: () => l.host.start(),
+      maintenance: () => false,
     };
     const first = l.store.run(input(), NOW, host);
     const second = l.store.run(input({ run_id: 'op-2026-10-14-00000010' }), NOW, host);

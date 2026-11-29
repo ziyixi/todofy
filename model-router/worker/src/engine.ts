@@ -34,7 +34,7 @@ import { estimateCostMicrousd } from './providers/pricing.ts';
 import { timedOut } from './providers/common.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { backupStep, newBackup, pruneManualStep, type BackupCursor } from './backup.ts';
-import { manualStep, OpRunStore, type ManualStepHost } from './ops-catalog.ts';
+import { BACKGROUND_CALLERS, manualStep, OpRunStore, type CallerPause, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
 
@@ -61,7 +61,9 @@ interface Context {
   expireMs: number;
 }
 export const PRIVATE_INFERENCE_APP = 'private-app';
-const knownApps = new Set(['console', 'mailsort', 'todofy', 'newsletter', PRIVATE_INFERENCE_APP]);
+// The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
+// is never left outside the pause.
+const knownApps = new Set(['console', ...BACKGROUND_CALLERS]);
 const privateModels = new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']);
 
 interface OpenAISpendHooks {
@@ -268,6 +270,21 @@ export async function handlePrivateInference(request: Request, env: Env): Promis
   return result?.response ?? new Response(null, { status: 404 });
 }
 
+/**
+ * The error a new call of a non-interactive caller gets while pause_background_callers holds (`pause`), or null: every
+ * POST but the closing of a conversation, from a caller of BACKGROUND_CALLERS. A retryable UNAVAILABLE with reason
+ * MODEL_MAINTENANCE (mailsort defers its whole pass for it; the Python client keeps only the code, so Todofy retries
+ * each mail on its own backoff) and a Retry-After header at the pause's end.
+ */
+export function pausedCall(request: Request, app: string, pause: CallerPause | null): RpcError | null {
+  if (pause === null || !BACKGROUND_CALLERS.includes(app) || request.method !== 'POST') return null;
+  if (new URL(request.url).pathname.endsWith(':close')) return null;
+  const seconds = Math.max(1, Math.ceil((pause.until - Date.now()) / 1000));
+  return new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router has paused background calls for a while.', {
+    headers: { 'retry-after': String(seconds) },
+  });
+}
+
 /** The external Newsletter token reaches only subscription Codex models. */
 function allowModel(app: string, provider: string): void {
   if (app === 'newsletter' && provider !== 'codex')
@@ -318,6 +335,9 @@ export class RouterEngine extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     const app = request.headers.get('x-router-app') ?? '';
     if (!knownApps.has(app)) return new Response(null, { status: 403 });
+    // pause_background_callers (ops-catalog.ts): a new call of a non-interactive caller waits for its end.
+    const held = pausedCall(request, app, this.runs.pause(Date.now()));
+    if (held) return modelApi.errorResponse(held, crypto.randomUUID(), request.method === 'HEAD');
     if (app === PRIVATE_INFERENCE_APP && !allowsPrivateRoute(request))
       return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models or generate text.'), crypto.randomUUID(), request.method === 'HEAD');
     const context = { engine: this, app, owner: request.headers.get('x-router-owner') === 'true' };
@@ -505,7 +525,12 @@ export class RouterEngine extends DurableObject<Env> {
         return { maintenance: this.env.MAINTENANCE_MODE === 'true', daily: daily ?? null, lastComplete: last?.time ?? null };
       },
       start: () => this.wakeAt(now),
+      maintenance: () => this.env.MAINTENANCE_MODE === 'true',
     });
+  }
+  /** pause_background_callers' pause in force (ops-catalog.ts): for Ops status and the Worker's private-app route. */
+  callerPause(): CallerPause | null {
+    return this.runs.pause(Date.now());
   }
   /** ops.catalog.v1 getOpRun: the run's state from the ledger alone, or null when there is none. */
   getOpRun(runId: string): catalog.OpRun | null {

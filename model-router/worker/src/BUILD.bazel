@@ -239,6 +239,7 @@ ts_source_library(
     deps = [
         ":errors",
         ":module_group_2",
+        ":ops-catalog",
         "//packages/edge-auth:lib",
         "//proto/ts:rpc-status",
     ],

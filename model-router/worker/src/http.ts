@@ -7,14 +7,35 @@ import {
 } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
 import { Code, RpcError } from './errors.ts';
-import { handlePrivateInference, PRIVATE_INFERENCE_APP } from './engine.ts';
+import { handlePrivateInference, pausedCall, PRIVATE_INFERENCE_APP, type RouterEngine } from './engine.ts';
+import type { CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
 const verifier = createAccessVerifier();
 const machinePath =
   /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:close)$/;
 export function errorResponse(error: RpcError): Response {
-  return Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), { status: error.httpStatus });
+  const response = Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), { status: error.httpStatus });
+  for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
+  return response;
+}
+/** How long an isolate keeps the engine's pause_background_callers answer for the private-app route. */
+export const PAUSE_CACHE_MS = 30_000;
+let pauseCache: { readonly pause: CallerPause | null; readonly at: number } | null = null;
+/** pause_background_callers' pause, from the engine (one RPC per PAUSE_CACHE_MS); an engine that fails answers none. */
+async function privatePause(env: Env): Promise<CallerPause | null> {
+  const now = Date.now();
+  if (pauseCache === null || now - pauseCache.at >= PAUSE_CACHE_MS) {
+    let pause: CallerPause | null = null;
+    try {
+      const engine = env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
+      pause = await engine.callerPause();
+    } catch {
+      // The engine's own route is unaffected; a stateless call goes on rather than fail on the read.
+    }
+    pauseCache = { pause, at: now };
+  }
+  return pauseCache.pause !== null && pauseCache.pause.until > now ? pauseCache.pause : null;
 }
 export async function forward(request: Request, env: Env, app: string, owner = false): Promise<Response> {
   const path = new URL(request.url).pathname;
@@ -23,6 +44,9 @@ export async function forward(request: Request, env: Env, app: string, owner = f
       errorResponse(new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router is temporarily under maintenance.')),
     );
   if (app === PRIVATE_INFERENCE_APP) {
+    // pause_background_callers holds this stateless route too, read from the engine at most every PAUSE_CACHE_MS.
+    const held = pausedCall(request, app, await privatePause(env));
+    if (held) return withPrivateHeaders(errorResponse(held));
     return handlePrivateInference(request, env);
   }
   const headers = new Headers(request.headers);
