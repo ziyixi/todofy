@@ -212,6 +212,8 @@ copied_source_files(
         "lib/format.ts",
         "lib/labels.test.ts",
         "lib/labels.ts",
+        "lib/passkey.test.ts",
+        "lib/passkey.ts",
         "lib/registry.ts",
         "lib/url.ts",
         "main.tsx",
@@ -298,6 +300,12 @@ ts_source_library(
 ts_source_library(
     name = "src__lib__url",
     srcs = [":lib/url.ts"],
+)
+
+ts_source_library(
+    name = "src__lib__passkey",
+    srcs = [":lib/passkey.ts"],
+    deps = ["//proto/dashboard/ui/v1:ts"],
 )
 
 ts_source_library(
@@ -884,6 +892,22 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__lib__passkey_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":lib/passkey.test.ts"],
+    deps = [
+        ":src__lib__passkey",
+        "//dashboard/web:node_modules/@testing-library/jest-dom",
+        "//dashboard/web:node_modules/@testing-library/react",
+        "//dashboard/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
     name = "src__lib__labels_test",
     config = "//dashboard/web:test_config",
     data = COMMON_TEST_DATA_2,
@@ -999,6 +1023,7 @@ test_suite(
         ":src__components__WebsiteSyncPanel_test",
         ":src__lib__format_test",
         ":src__lib__labels_test",
+        ":src__lib__passkey_test",
         ":src__refresh_test",
         ":src__router_test",
         ":src__styles__layout_test",
@@ -1025,6 +1050,7 @@ test_suite(
         ":src__components__WebsiteSyncPanel_test",
         ":src__lib__format_test",
         ":src__lib__labels_test",
+        ":src__lib__passkey_test",
         ":src__refresh_test",
         ":src__router_test",
         ":src__styles__layout_test",
