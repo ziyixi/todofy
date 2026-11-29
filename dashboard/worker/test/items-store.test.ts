@@ -407,10 +407,20 @@ describe('retention and the brief read', () => {
     expect(verdict()).toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + DAY } });
   });
 
-  it('records the time of a brief read and answers the previous one', () => {
+  it('records the time of a brief read and answers the previous ones, the last full read apart', () => {
     const { items } = inbox();
-    expect(items.briefRead(NOW)).toBeNull();
-    expect(items.briefRead(NOW + 1)).toBe(NOW);
+    expect(items.briefRead(NOW)).toEqual({ last_read_at: null, last_full_at: null });
+    expect(items.briefRead(NOW + 1, 'light')).toEqual({ last_read_at: NOW, last_full_at: NOW });
+    expect(items.briefRead(NOW + 2, 'light')).toEqual({ last_read_at: NOW + 1, last_full_at: NOW });
+    expect(items.briefRead(NOW + 3, 'full')).toEqual({ last_read_at: NOW + 2, last_full_at: NOW });
+    expect(items.briefRead(NOW + 4, 'light')).toEqual({ last_read_at: NOW + 3, last_full_at: NOW + 3 });
+  });
+
+  it("reads an earlier release's brief document, which kept only the last read, as no full read yet", () => {
+    const { items, store } = inbox();
+    store.storage.sql.exec("INSERT INTO state (key, doc, updated_at) VALUES ('brief_reads', ?, ?)", JSON.stringify({ last_read_at: NOW }), NOW);
+    expect(items.briefRead(NOW + 1, 'light')).toEqual({ last_read_at: NOW, last_full_at: null });
+    expect(items.briefRead(NOW + 2, 'light')).toEqual({ last_read_at: NOW + 1, last_full_at: null });
   });
 });
 

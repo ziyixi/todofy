@@ -43,6 +43,7 @@ proto_package(
         "//dashboard/worker/src:lib",
         "//proto/common/errors/v1:ts",
         "//proto/dashboard/mcp/v1:ts",
+        "//proto/dashboard/ops/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

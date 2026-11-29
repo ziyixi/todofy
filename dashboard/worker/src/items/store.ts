@@ -15,7 +15,7 @@
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
 import { actorOf, decide, EVENT_KINDS, type DecideContext, type ItemEvent, type Refusal } from './machine.ts';
 import {
-  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, OPEN_STATES, SELFTEST_CODE,
+  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, ITEM_STATES, itemId, NO_EVIDENCE, OPEN_STATES, SELFTEST_CODE,
   type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
 } from './schema.ts';
 import type { OpsSeverity } from '../api-types.ts';
@@ -25,8 +25,14 @@ export type ItemOutcome = { readonly ok: true; readonly item: Item } | { readonl
 /** The fields a write may set: all but the identity and the first sighting. */
 export type ItemUpdate = Partial<Omit<Item, 'number' | 'id' | 'app' | 'code' | 'object' | 'first_seen'>>;
 
-/** The `state` document holding the brief's last read time (the only thing a brief read writes). */
+/** The `state` document holding the brief's last read times (the only thing a brief read writes). */
 export const BRIEF_READS_KEY = 'brief_reads';
+
+/** The brief's reads before this one: the last of either mode, and the last full one (null before the first). */
+export interface BriefReads {
+  readonly last_read_at: number | null;
+  readonly last_full_at: number | null;
+}
 
 interface ItemRow extends Record<string, SqlStorageValue> {
   number: number; app: string; code: string; object: string; severity: string; state: string; etag: string; signature: string;
@@ -37,8 +43,16 @@ interface ItemRow extends Record<string, SqlStorageValue> {
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['attempts', 'evidence', 'plan', 'approved', 'owner_note', 'expects']);
 const OPEN_SQL = OPEN_STATES.map((state) => `'${state}'`).join(',');
-/** Every item but Home's self-test item (schema.ts isSelftest), which no retention or eviction touches. */
+/** Every item but Home's self-test item (schema.ts isSelftest), which no retention, eviction, list or count touches. */
 const NOT_SELFTEST = `NOT (app = 'dashboard' AND code = '${SELFTEST_CODE}')`;
+
+/** A page of the agent's item list (ListFilter: by state, or every open one; by app; after an item). */
+export interface ListFilter {
+  readonly state?: Item['state'];
+  readonly app?: string;
+  readonly after?: number;
+  readonly limit: number;
+}
 
 function parsed<T>(text: string | null, empty: T): T {
   return text === null ? empty : JSON.parse(text) as T;
@@ -133,6 +147,24 @@ export class ItemStore {
   openCodes(item: Pick<Item, 'number' | 'app'>): Set<string> {
     return new Set(this.readRows<{ code: string }>(`SELECT DISTINCT code FROM ops_items WHERE app = ? AND number != ? AND state IN (${OPEN_SQL})`,
       item.app, item.number).map((row) => row.code));
+  }
+
+  /**
+   * A page of the items (not Home's self-test item) by number: those in `state`, or every open one (OPEN_STATES), of
+   * `app` when given, after item `after`; one more than `limit` read, so the caller knows whether a page follows.
+   */
+  list(filter: ListFilter): Item[] {
+    if (filter.state !== undefined && !ITEM_STATES.includes(filter.state)) return [];
+    const states = filter.state === undefined ? OPEN_SQL : `'${filter.state}'`;
+    return this.readRows<ItemRow>(`SELECT * FROM ops_items WHERE state IN (${states}) AND ${NOT_SELFTEST} AND (? IS NULL OR app = ?) AND number > ?
+      ORDER BY number LIMIT ?`, filter.app ?? null, filter.app ?? null, filter.after ?? 0, filter.limit + 1).map(fromRow);
+  }
+
+  /** The items by state, closed ones and Home's self-test item left out. */
+  stateCounts(): Record<string, number> {
+    const rows = this.readRows<{ state: string; n: number }>(`SELECT state, count(*) AS n FROM ops_items WHERE state != 'closed' AND ${NOT_SELFTEST}
+      GROUP BY state ORDER BY state`);
+    return Object.fromEntries(rows.map((row) => [row.state, row.n]));
   }
 
   /** The items whose condition is present (or not yet known to have recovered). */
@@ -274,11 +306,17 @@ export class ItemStore {
     pruneAudit(this.storage.sql, now - policy.audit_ms);
   }
 
-  /** Records a brief read at `now`; answers the previous one (null before the first). */
-  briefRead(now: number): number | null {
-    const previous = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+  /**
+   * Records a brief read of `mode` at `now` (a full one is also the last full read); answers the reads before it. A
+   * document of an earlier release, which kept only the last read, has no full read yet.
+   */
+  briefRead(now: number, mode: 'full' | 'light' = 'full'): BriefReads {
+    const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+    const stored = row === undefined ? {} : JSON.parse(row.doc) as { last_read_at?: number; last_full_at?: number };
+    const previous: BriefReads = { last_read_at: stored.last_read_at ?? null, last_full_at: stored.last_full_at ?? null };
+    const next = { last_read_at: now, ...(mode === 'full' ? { last_full_at: now } : previous.last_full_at === null ? {} : { last_full_at: previous.last_full_at }) };
     this.storage.sql.exec('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
-      BRIEF_READS_KEY, JSON.stringify({ last_read_at: now }), now);
-    return previous === undefined ? null : (JSON.parse(previous.doc) as { last_read_at: number }).last_read_at;
+      BRIEF_READS_KEY, JSON.stringify(next), now);
+    return previous;
   }
 }

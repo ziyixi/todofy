@@ -2,13 +2,13 @@
 // Worker, routes and object, whose wall-clock Alarm stays off. The tests record ledger rows as the guardrails do
 // (src/guardrails/ledger.ts), run one Alarm at a pinned instant (HomeState.runAlarm: src/op-queue.ts) and read the
 // object's tables. Nothing here is in the release bundle.
-import worker, { HomeApi, HomeState } from '../../src/index.ts'
+import worker, { HomeApi, HomeState, OpsAgentApi, OpsReportApi } from '../../src/index.ts'
 import { Ledger } from '../../src/guardrails/ledger.ts'
 import { observedAfter } from '../../src/guardrails/verify.ts'
 import { ItemStore } from '../../src/items/store.ts'
 import { REGISTRY } from '../../src/registry.ts'
 
-export { HomeApi }
+export { HomeApi, OpsAgentApi, OpsReportApi }
 export default worker
 
 export class HomeQueueProbe extends HomeState {

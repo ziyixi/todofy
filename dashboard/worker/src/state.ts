@@ -5,6 +5,8 @@
  * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up and restores them
  * (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails accepted, Home's own operations
  * among them (homeOperations). The incident inbox (items/) is projected from the digest's conditions in the same steps.
+ * The ops agent's and the owner's calls through OpsAgentApi, and a reserved private app's report through OpsReportApi,
+ * reach the guardrails (guardrails/gate.ts) through opsCall and opsReport (ops-calls.ts).
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
@@ -35,7 +37,7 @@ import {
   type CanaryRecord,
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour } from './config.ts';
-import { candidates, configurationDrift, finalizeItems, itemKey, type Candidate } from './digest.ts';
+import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -79,11 +81,13 @@ import { observedConditions, projectItems, type InboxCondition } from './items/p
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
-import { withSelftest } from './guardrails/selftest.ts';
+import { Guardrails } from './guardrails/gate.ts';
+import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { Switches } from './guardrails/switches.ts';
+import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
@@ -314,6 +318,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly guardSwitches: Switches;
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
   private readonly queue: OpQueue;
+  /** OpsAgentApi's and OpsReportApi's calls (ops-calls.ts) on the guardrails, the only writer of the inbox through them. */
+  private readonly calls: OpsCalls;
   /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
   private policyState: PolicyState | null = null;
   private policyBounds: InboxPolicy | null = null;
@@ -347,6 +353,22 @@ export class HomeState extends DurableObject<Env> {
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });
+    const docs = { doc: (key: string) => this.doc<unknown>(key), putDoc: (key: string, value: unknown, now: number) => { this.putDoc(key, value, now); } };
+    const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings);
+    this.calls = new OpsCalls({
+      // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts).
+      guardrails: new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
+        registry: withSelftestOps(this.registry) }),
+      inbox: this.inbox,
+      readRows,
+      switches: this.guardSwitches,
+      policy: () => this.policyState ?? POLICY_MISSING,
+      lastTickAt: () => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at,
+      tickStaleMs: TICK_STALE_MS,
+      report: (app) => this.doc<StoredReport>(`${REPORT_PREFIX}${app}`),
+      putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
+      fixRunsOpen: FIX_RUNS_OPEN,
+    });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -377,6 +399,25 @@ export class HomeState extends DurableObject<Env> {
         control_unavailable_count: home.attention.control_unavailable_count ?? 0,
       };
       return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
+    });
+  }
+
+  /**
+   * OpsAgentApi's call (ops-agent.ts): `method` of dashboard.ops.v1 for the connection its binding's props name, the
+   * input checked there; refused while a restore is unfinished (ops-calls.ts). The answer is its wire JSON's text.
+   */
+  opsCall(role: OpsRole, method: OpsMethod, input: unknown, at: number | null = null): Promise<string> {
+    return this.serialize(async () => {
+      this.refuseWhileRestoring();
+      return JSON.stringify(await this.calls.call(role, method, input, at ?? Date.now()));
+    });
+  }
+
+  /** OpsReportApi's report (ops-report.ts) of the app its binding's props name, one the loaded policy reserves; its answer's text. */
+  opsReport(app: string, input: unknown, at: number | null = null): Promise<string> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return JSON.stringify(this.calls.report(app, input as Parameters<OpsCalls['report']>[1], at ?? Date.now()));
     });
   }
 

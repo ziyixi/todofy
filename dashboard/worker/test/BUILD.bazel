@@ -578,6 +578,39 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "ops-agent_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":guardrails-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-agent.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/gate",
+        "//dashboard/worker/src:guardrails/selftest",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-calls",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "limits_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -1135,6 +1168,15 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/op-catalog.test.ts"],
     deps = COMMON_TEST_DEPS + ["//proto/ops/catalog/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops-agent_test",
+    data = COMMON_TEST_DATA_3,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-agent.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/dashboard/ops/v1:ts"],
 )
 
 workerd_vitest_test(

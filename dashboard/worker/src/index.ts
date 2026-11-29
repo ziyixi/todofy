@@ -9,6 +9,9 @@ import { HOME_OBJECT } from './state.ts';
 
 export { HomeState } from './state.ts';
 export { HomeApi } from './mcp.ts';
+// Bound only by Personal MCP (role props) and by a reserved private app (app props); no public route reaches them.
+export { OpsAgentApi } from './ops-agent.ts';
+export { OpsReportApi } from './ops-report.ts';
 
 export default {
   fetch(request, env): Promise<Response> {

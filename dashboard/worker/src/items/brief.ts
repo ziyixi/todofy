@@ -97,6 +97,8 @@ export interface BriefInput {
   readonly changes: readonly ActiveChange[];
   readonly health: HealthFacts;
   readonly headline: HeadlineFacts;
+  /** Home's self-test item, named apart (its caller leaves it out of `items` and `activity`); absent: none. */
+  readonly selftest?: { readonly id: string; readonly state: Item['state'] } | null;
 }
 
 export interface NeedsOwnerEntry {
@@ -145,7 +147,12 @@ export interface Brief {
     readonly brief_read_at: string | null;
     readonly renewal_due: readonly string[];
   };
-  readonly headline: HeadlineFacts & { readonly not_connected: readonly string[] };
+  /** The private apps' numbers are a list, empty when none reported (`not_connected` names it then). */
+  readonly headline: Omit<HeadlineFacts, 'private'> & {
+    readonly private: readonly { readonly code: string; readonly value: number }[];
+    readonly not_connected: readonly string[];
+  };
+  readonly selftest: { readonly id: string; readonly state: Item['state'] } | null;
 }
 
 export interface ChangeEntry {
@@ -226,10 +233,30 @@ function fit(brief: Brief): Brief {
 const isCount = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const isTime = (value: number | null): boolean => value === null || Number.isSafeInteger(value);
 
+/** The headline facts in their closed formats only (an entry outside them is left out, a fact null). */
+function boundedHeadline(headline: HeadlineFacts): HeadlineFacts {
+  const usage = headline.usage;
+  return {
+    usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
+    backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
+    private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
+  };
+}
+
+/** The headline as the brief (and the agent's overview) shows it: bounded, the private numbers a list, what has no source named. */
+export function headlineView(facts: HeadlineFacts): Brief['headline'] {
+  const headline = boundedHeadline(facts);
+  return {
+    ...headline,
+    private: headline.private?.slice(0, LIST_MAX) ?? [],
+    not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
+      .filter((name) => name !== null),
+  };
+}
+
 /** The caller's facts in their closed formats only: an entry outside them is left out (a fact: null), so the brief stays bounded. */
 function bounded(input: BriefInput): BriefInput {
-  const { health, headline } = input;
-  const usage = headline.usage;
+  const { health } = input;
   return {
     ...input,
     activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
@@ -239,17 +266,13 @@ function bounded(input: BriefInput): BriefInput {
       last_round: health.last_round !== null && isCode(health.last_round.result) ? health.last_round : null,
       renewal_due: health.renewal_due.filter(isCode),
     },
-    headline: {
-      usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
-      backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
-      private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
-    },
+    headline: boundedHeadline(input.headline),
   };
 }
 
 export function buildBrief(facts: BriefInput): Brief {
   const input = bounded(facts);
-  const { now, health, headline } = input;
+  const { now, health } = input;
   const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
   const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
   const security = input.policy.security;
@@ -285,11 +308,7 @@ export function buildBrief(facts: BriefInput): Brief {
       brief_read_at: isoOrNull(health.last_read_at),
       renewal_due: health.renewal_due.slice(0, LIST_MAX),
     },
-    headline: {
-      ...headline,
-      private: headline.private?.slice(0, LIST_MAX) ?? null,
-      not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
-        .filter((name) => name !== null),
-    },
+    headline: headlineView(input.headline),
+    selftest: input.selftest ?? null,
   });
 }

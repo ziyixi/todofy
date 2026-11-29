@@ -173,7 +173,7 @@ describe('what the brief lists', () => {
     }));
     expect(brief.health).toEqual({ last_round: { result: 'ok', at: new Date(NOW - HOUR).toISOString() }, round_running: true, agent: 'stopped',
       last_tick_at: new Date(NOW - 600_000).toISOString(), brief_read_at: new Date(SINCE).toISOString(), renewal_due: ['ops'] });
-    expect(brief.headline).toEqual({ usage: null, backups_overdue: 2, private: null, not_connected: ['usage', 'private'] });
+    expect(brief.headline).toEqual({ usage: null, backups_overdue: 2, private: [], not_connected: ['usage', 'private'] });
     expect(buildBrief(input()).headline.not_connected).toEqual([]);
   });
 

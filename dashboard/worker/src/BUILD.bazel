@@ -59,8 +59,11 @@ copied_source_files(
         "mcp.ts",
         "op-catalog-client.ts",
         "op-queue.ts",
+        "ops-agent.ts",
+        "ops-calls.ts",
         "ops-client.ts",
         "ops-policy.ts",
+        "ops-report.ts",
         "probe.ts",
         "private-catalog.ts",
         "registry.ts",
@@ -503,6 +506,25 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops-calls",
+    srcs = [":ops-calls.ts"],
+    deps = [
+        ":guardrails/gate",
+        ":guardrails/rules",
+        ":guardrails/switches",
+        ":items/audit",
+        ":items/brief",
+        ":items/schema",
+        ":items/store",
+        ":ops-policy",
+        ":time",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "ops-policy",
     srcs = [":ops-policy.ts"],
     deps = [
@@ -568,6 +590,7 @@ ts_source_library(
         ":drift",
         ":guard",
         ":guardrails/conditions",
+        ":guardrails/gate",
         ":guardrails/ledger",
         ":guardrails/rules",
         ":guardrails/schema",
@@ -578,6 +601,7 @@ ts_source_library(
         ":items/project",
         ":items/schema",
         ":items/store",
+        ":ops-calls",
         ":ops-policy",
         ":probe",
         ":private-catalog",
@@ -698,12 +722,37 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops-agent",
+    srcs = [":ops-agent.ts"],
+    deps = [
+        ":module_group_18",
+        ":ops-calls",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "ops-report",
+    srcs = [":ops-report.ts"],
+    deps = [
+        ":items/schema",
+        ":module_group_18",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "index",
     srcs = [":index.ts"],
     deps = [
         ":http",
         ":mcp",
         ":module_group_18",
+        ":ops-agent",
+        ":ops-report",
     ],
 )
 
@@ -765,7 +814,10 @@ js_library(
         ":module_group_18",
         ":op-catalog-client",
         ":op-queue",
+        ":ops-agent",
+        ":ops-calls",
         ":ops-policy",
+        ":ops-report",
         ":probe",
         ":private-catalog",
         ":registry",
