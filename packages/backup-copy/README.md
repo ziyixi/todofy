@@ -5,7 +5,7 @@ links app, Mailsort and Watch): from the app's own R2 bucket into its own Dropbo
 [`BackupObjects`](../../storage/README.md#backupobjects) binding, whose props `{ app, namespace }` and Storage's
 `BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is TypeScript source with no runtime dependency (Web Crypto
 and Streams only); [docs/backup-second-copies.md](../../docs/backup-second-copies.md) has the layout, the request
-estimate and the retention plan.
+estimate and how a later retention would delete a copy.
 
 ## Copying
 

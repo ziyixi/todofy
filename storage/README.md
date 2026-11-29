@@ -279,7 +279,7 @@ of app name to namespace (one namespace per app, one app per namespace, at most 
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort
 and Watch, each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES` with those props
-and copies its newest daily backup through it ([second copies](../docs/backup-second-copies.md)). Second copies are
+and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md)). Second copies are
 data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
 owner may set it to B in the console like any other, and that choice stays.
 

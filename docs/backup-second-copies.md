@@ -39,22 +39,30 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 
 The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request
 of the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take
-`⌈O / K⌉` steps. A step reads the manifest from the app's bucket once, and each object once when it fits one 4 MiB
-content-hash block, else twice (its hash, then the stream it creates from); Watch's step also reads the manifest of
-the last complete copy. Those are R2 reads, not Durable Objects requests. The copy lists nothing. It reads an object's
-metadata (`stat`) only after a create found the key there, or before retrying the object a failed step stopped at.
-These requests are not in Storage's per-key request counters, so Storage's own request budget does not see them; the
-Durable Objects request count does.
+`⌈O / K⌉` steps. The invocation that starts a copy's job calls nothing: Tasks, Personal MCP and the links app start it
+in the one that finishes the backup, Mailsort and Watch in one of its own right after it (`J` = 1 for those two, else
+0). A step reads the manifest from the app's bucket once, and each object once when it fits one 4 MiB content-hash
+block, else twice (its hash, then the stream it creates from); Watch's step also reads the manifest of the last
+complete copy. Those are R2 reads, not Durable Objects requests. The copy lists nothing. It reads an object's metadata
+(`stat`) only after a create found the key there, or before retrying the object a failed step stopped at. These
+requests are not in Storage's per-key request counters, so Storage's own request budget does not see them; the Durable
+Objects request count does.
+
+The status adds requests in one app only. The links app's `Ops.status` reads the copy's facts from its LinksBackup
+object, one more Durable Objects request at each call besides the one that arms the backup's Alarm, and that object
+reads `state.json` once more (an R2 read). Home calls it at each of its half-hourly ticks and when the owner refreshes,
+so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status already reads.
 
 Per app and day, with `O` objects copied and `S` stat calls:
 
 ```text
 Storage requests        = O + S
-Durable Objects requests = O + S + ⌈O / K⌉
+Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_links)
 ```
 
-`S` is 0 on a day without a failure. A failed step adds at most one `stat` and one more step; a copy that ended failed
-and is tried again (an hour later, at most three times for a backup) resumes where it stopped with one `stat`.
+`S` is 0 on a day without a failure, except for Watch's first copy in an object (below). A failed step adds at most
+one `stat` and one more step; a copy that ended failed and is tried again (an hour later, at most three times for a
+backup) resumes where it stopped with one `stat`.
 
 ## Objects per daily backup, by app
 
@@ -67,7 +75,7 @@ manifest; an empty table writes no part.
 | Personal MCP | one part per table, and one for the KV keys, per step of 4 MiB of rows | `1 + P_mcp` | at most 12 while each of the 10 tables and the KV keys fit one step |
 | Links | parts per table and step (`links/worker/src/backup*.ts`) | `1 + P_links` | at most 4 while each of the 3 tables fits one step |
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
-| Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name |
+| Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy (not copied yet) | one part per table and Alarm invocation (`todofy/worker/todofy/runtime/backup.py`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
 | Home (not copied yet) | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 9 while each of the 8 tables fits one step |
 | Mail Hero (not copied yet) | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_objects` | grows with the store: raw originals, parsed bodies, attachments and frozen payloads |
@@ -85,12 +93,16 @@ D_small = Σ over the copied apps of (1 + P_app) + ⌈(1 + P_app) / K⌉
 ```
 
 While the tables fit one step each, the floors of the five copied apps sum to 74 objects a day (24 + 12 + 4 + 19 + 15),
-plus Watch's new evidence copies; with `K` = 10 that is at most 74 + 3 + 2 + 1 + 2 + 2 = 84 Durable Objects requests
-a day, about 0.25% of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows. Todofy and Home would add at
-most 20 objects and 4 steps. A bigger table adds one part per further step, so the small apps stay in the hundreds a
-day unless a table grows by orders of magnitude. Watch's evidence, like Mail Hero's mail store below, is copied once
-per object: a copy skips the evidence copies the last complete copy's manifest named, so it costs the day's new
-objects, not all of them.
+plus Watch's new evidence copies; with `K` = 10 and `J` that is at most 74 + 3 + 2 + 1 + 3 + 3 = 86 Durable Objects
+requests a day, and with the links app's status reads (`T_links`, at least 48) about 134, about 0.4% of the
+1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows. Todofy and Home would add at most 20 objects and 4
+steps. A bigger table adds one part per further step, so the small apps stay in the hundreds a day unless a table
+grows by orders of magnitude. Watch's evidence, like Mail Hero's mail store below, is copied once per object: a copy
+skips the evidence copies the last complete copy's manifest named, so once an object has copied a backup, a day costs
+its new evidence, not all of it. The first copy in an object skips nothing, since the object holds no copy state yet:
+the first after the release, and the first after a restore into a new object (`WATCH_OBJECT` moved). It creates all
+`E_watch` evidence copies in `⌈(1 + P_watch + E_watch) / K⌉` steps; after a restore every one the namespace already
+holds answers `REVISION_CONFLICT` and is read by a `stat`, so `S` reaches `E_watch` once, without a failure.
 
 Mail Hero is the term that decides it. A whole copy of each snapshot creates `5 + P_mh_db + N_mh_objects` objects a
 day, so its cost grows with everything the mail store holds, not with the day's new mail. Its snapshot files are

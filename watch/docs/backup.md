@@ -131,7 +131,10 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   step is due, so never while a job or a restore runs: each step at most 10 objects or 32 MiB, its parts table by table,
   then the evidence copies its manifest names (each under its key in `watch-backups`, `evidence/<key>`), and the
   manifest last. A copy is complete only once its manifest is there. An evidence copy is copied once: one the last
-  complete copy's manifest named is already in the namespace and is skipped, so a day sends only its new evidence.
+  complete copy's manifest named is already in the namespace and is skipped, so once the object has copied a backup,
+  a day sends only its new evidence. The first copy in an object (after the release, or after a restore into a new
+  object) skips none: it sends every evidence copy, and after a restore each one the namespace holds already is found
+  there by its metadata.
   Storage is create-only: a key already there with the same content is taken as copied, one with other content ends
   the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
   stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
