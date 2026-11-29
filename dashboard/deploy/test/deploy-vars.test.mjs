@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CONFIG, INJECTED, SettingError, deployTokenReused, generateSecrets, injectedVars, refusal, run, wranglerArgs } from '../deploy-vars.mjs'
+import { CONFIG, INJECTED, PASSKEY_WINDOW_MAX_HOURS, SettingError, deployTokenReused, generateSecrets, injectedVars, refusal, run, wranglerArgs } from '../deploy-vars.mjs'
 
 // CLI children keep their minimal environment and use the pinned interpreter directly.
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath
@@ -35,11 +35,29 @@ test('the marker lists every input of each mode', () => {
   })
 })
 
-test('the build and the canary switch become --var flags', () => {
-  assert.deepEqual(injectedVars(environment()), { CANARY_ENABLED: 'true', BUILD_SHA: 'c'.repeat(40) })
+test('the build, the canary switch and the passkey window become --var flags', () => {
+  assert.deepEqual(injectedVars(environment()), { CANARY_ENABLED: 'true', PASSKEY_REGISTRATION_UNTIL: 'closed', BUILD_SHA: 'c'.repeat(40) })
   assert.deepEqual(wranglerArgs({ ...environment(), DASHBOARD_CANARY_ENABLED: 'false' }), [
-    '--var', 'CANARY_ENABLED:false', '--var', `BUILD_SHA:${'c'.repeat(40)}`,
+    '--var', 'CANARY_ENABLED:false', '--var', 'PASSKEY_REGISTRATION_UNTIL:closed', '--var', `BUILD_SHA:${'c'.repeat(40)}`,
   ])
+})
+
+test('the passkey window: closed unless an instant at most a day after the deploy; a past one is closed, anything else refused', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z')
+  const window = (value) => {
+    const env = { ...environment(), DASHBOARD_PASSKEY_REGISTRATION_UNTIL: value }
+    if (value === undefined) delete env.DASHBOARD_PASSKEY_REGISTRATION_UNTIL
+    return injectedVars(env, now).PASSKEY_REGISTRATION_UNTIL
+  }
+  assert.equal(PASSKEY_WINDOW_MAX_HOURS, 24)
+  // A deleted, emptied or stale variable can only keep the window shut.
+  for (const value of [undefined, '', 'closed', '2026-12-01T12:00:00Z', '2026-11-30T00:00:00Z']) assert.equal(window(value), 'closed', JSON.stringify(value))
+  assert.equal(window('2026-12-01T13:00:00Z'), '2026-12-01T13:00:00Z')
+  assert.equal(window('2026-12-02T12:00:00Z'), '2026-12-02T12:00:00Z')
+  for (const value of ['2026-12-02T12:00:01Z', 'open', 'Closed', ' closed', '2026-12-01T13:00:00.000Z', '2026-12-01T13:00:00+01:00',
+    '2026-02-30T00:00:00Z', '1764594000']) {
+    assert.throws(() => window(value), /deploy setting: DASHBOARD_PASSKEY_REGISTRATION_UNTIL$/, value)
+  }
 })
 
 test('the canary switch: exactly true or false; unset, empty or anything else is refused', () => {

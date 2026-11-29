@@ -9,6 +9,7 @@ from private_input import BootstrapError
 
 DEFAULT_VARIABLES = {
     "DASHBOARD_CANARY_ENABLED": "false",
+    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed",
     "MAIL_HERO_FORCE_SEND_PAUSED": "true",
     "MAIL_HERO_MAINTENANCE_MODE": "false",
     "MAIL_HERO_NATIVE_BACKUP_ENABLED": "true",

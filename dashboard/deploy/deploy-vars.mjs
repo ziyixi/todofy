@@ -2,9 +2,12 @@
 // The values of the Worker "home" that are never committed to ../wrangler.toml, added at deploy time:
 //
 // - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): BUILD_SHA (the
-//   commit) and CANARY_ENABLED (the GitHub environment variable DASHBOARD_CANARY_ENABLED; exactly "true" or
+//   commit), CANARY_ENABLED (the GitHub environment variable DASHBOARD_CANARY_ENABLED; exactly "true" or
 //   "false": unset or empty is refused like every other switch, so a deleted variable can never turn the
-//   canaries back on, docs/setup.md §7);
+//   canaries back on, docs/setup.md §7) and PASSKEY_REGISTRATION_UNTIL (DASHBOARD_PASSKEY_REGISTRATION_UNTIL: when
+//   the passkey registration window closes, an RFC 3339 UTC instant in whole seconds at most
+//   PASSKEY_WINDOW_MAX_HOURS after this deploy; `closed`, unset, empty or an instant already past all send `closed`,
+//   so a deleted or stale variable can only keep the window shut);
 // - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses
 //   and the analytics token (GitHub environment secrets, masked in the public Actions log).
 //
@@ -19,7 +22,7 @@
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets`
 // must set each input of that mode (Actions sets GITHUB_* itself). The secrets step also gets CF_API_TOKEN,
 // optionally, only to warn when it is reused as the analytics token (it is never written).
-// deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED GITHUB_SHA
+// deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN
 import { mergeWorkerSecrets, workerSecretSpec } from '../../tools/cloud-config/worker-secrets.mjs'
@@ -43,10 +46,30 @@ export class SettingError extends Error {
   }
 }
 
-/** Worker var <- environment name. An absent or empty value is refused (GitHub passes an unset variable as ""). */
+/** The longest registration window a deploy opens (passkeys.ts): the owner registers within it, and it closes by itself. */
+export const PASSKEY_WINDOW_MAX_HOURS = 24
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+
+/** DASHBOARD_PASSKEY_REGISTRATION_UNTIL as the Worker's value at `now`: `closed`, or the instant the window closes. */
+export function registrationWindow(value, now) {
+  const name = 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL'
+  if (value === undefined || value === '' || value === 'closed') return 'closed'
+  const ms = typeof value === 'string' && INSTANT.test(value) ? Date.parse(value) : NaN
+  // An impossible date (2026-02-30) parses to another day: only a value that round-trips is an instant.
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().replace('.000Z', 'Z') !== value) throw new SettingError(name)
+  if (ms <= now) return 'closed'
+  if (ms > now + PASSKEY_WINDOW_MAX_HOURS * 3_600_000) throw new SettingError(name)
+  return value
+}
+
+/**
+ * Worker var <- environment name. An absent or empty value is refused (GitHub passes an unset variable as ""), but the
+ * passkey window's, which reads as `closed` (registrationWindow).
+ */
 export const INJECTED = [
   // In this order, the bindings keep the order the retired generator gave them (CANARY_ENABLED, BUILD_SHA last).
   { name: 'CANARY_ENABLED', from: 'DASHBOARD_CANARY_ENABLED', kind: 'toggle', pattern: /^(?:true|false)$/ },
+  { name: 'PASSKEY_REGISTRATION_UNTIL', from: 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL', kind: 'window', read: registrationWindow },
   { name: 'BUILD_SHA', from: 'GITHUB_SHA', kind: 'build', pattern: /^[0-9a-f]{40}$/ },
 ]
 
@@ -58,17 +81,18 @@ function checked(env, name, pattern) {
   return value
 }
 
-/** {NAME: value} for every injected var. */
-export function injectedVars(env) {
-  return Object.fromEntries(INJECTED.map(({ name, from, pattern }) => {
+/** {NAME: value} for every injected var, at `now` (the passkey window's end is checked against it). */
+export function injectedVars(env, now = Date.now()) {
+  return Object.fromEntries(INJECTED.map(({ name, from, pattern, read }) => {
+    if (read) return [name, read(env[from], now)]
     const source = from === 'GITHUB_SHA' && env.BUILD_SOURCE_SHA ? 'BUILD_SOURCE_SHA' : from
     return [name, checked(env, source, pattern)]
   }))
 }
 
 /** The flags appended to the wrangler command: --var NAME:value (wrangler splits at the first colon). */
-export function wranglerArgs(env) {
-  return Object.entries(injectedVars(env)).flatMap(([name, value]) => ['--var', `${name}:${value}`])
+export function wranglerArgs(env, now = Date.now()) {
+  return Object.entries(injectedVars(env, now)).flatMap(([name, value]) => ['--var', `${name}:${value}`])
 }
 
 function aliases(env) {
