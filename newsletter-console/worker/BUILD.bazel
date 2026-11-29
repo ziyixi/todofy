@@ -42,8 +42,10 @@ proto_package(
     deps = [
         "//newsletter-console/worker/src:lib",
         "//proto/newsletter/ui/v1:ts",
+        "//proto/ops/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
     ],

@@ -18,6 +18,8 @@ copied_source_files(
         "env.ts",
         "http.ts",
         "index.ts",
+        "ops.ts",
+        "ops-status.ts",
         "upstream.ts",
     ],
 )
@@ -70,11 +72,34 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops_status",
+    srcs = [":ops-status.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "ops",
+    srcs = [":ops.ts"],
+    deps = [
+        ":env",
+        ":http",
+        ":ops_status",
+        ":upstream",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "index",
     srcs = [":index.ts"],
     deps = [
         ":env",
         ":http",
+        ":ops",
     ],
 )
 
@@ -84,6 +109,8 @@ js_library(
         ":env",
         ":http",
         ":index",
+        ":ops",
+        ":ops_status",
         ":upstream",
     ],
 )

@@ -28,6 +28,10 @@ export interface HarnessOptions {
   readonly newsletter?: (request: Request) => Response | Promise<Response>;
   /** workerd's inspector (0: a free port), for the CPU meter. */
   readonly inspectorPort?: number;
+  /** Changes to the deployed variables; null leaves one out. */
+  readonly vars?: Readonly<Record<string, string | null>>;
+  /** The static assets (default: the page). */
+  readonly assets?: (request: Request) => Response | Promise<Response>;
 }
 
 export interface Harness {
@@ -35,35 +39,45 @@ export interface Harness {
   /** Requests that left the Worker, in order. */
   readonly outbound: Outbound[];
   fetch(path: string, init?: { method?: string; headers?: Record<string, string> }): Promise<MiniflareResponse>;
+  /** Home's view through the `Ops` entrypoint: status(), or setGuard() (which refuses), as JSON. */
+  ops(method: 'status' | 'setGuard'): Promise<{ status: number; body: unknown }>;
   dispose(): Promise<void>;
 }
 
 export async function startHarness(jwks: unknown, options: HarnessOptions = {}): Promise<Harness> {
   const result = await build({
     ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [resolve('src/index.ts')], bundle: true, format: 'esm',
+    entryPoints: [resolve('src/index.ts')], bundle: true, format: 'esm', external: ['cloudflare:*'],
     platform: 'neutral', target: 'es2024', conditions: ['workerd', 'worker', 'import'], write: false, logLevel: 'silent',
   });
   const output = result.outputFiles[0];
   if (!output) throw new Error('esbuild produced no console bundle');
   const outbound: Outbound[] = [];
   const newsletter = options.newsletter ?? (() => new Response('down', { status: 503 }));
+  const deployed: Readonly<Record<string, string | null>> = {
+    PUBLIC_HOST: HOST, ACCESS_ISSUER: ISSUER, ACCESS_AUDIENCE: AUDIENCE, ACCESS_OWNER: 'owner@example.com',
+    ACCESS_OWNER_ALIASES: ' ', NEWSLETTER_ORIGIN: UPSTREAM, ...options.vars,
+  };
+  const vars = Object.fromEntries(Object.entries(deployed).filter((entry): entry is [string, string] => entry[1] !== null));
+  const assets = options.assets ?? (() => new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
   const mf = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0,
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
     workers: [{
       name: 'newsletter-console', modules: true, script: output.text, compatibilityDate: '2026-09-29',
-      bindings: {
-        PUBLIC_HOST: HOST, ACCESS_ISSUER: ISSUER, ACCESS_AUDIENCE: AUDIENCE, ACCESS_OWNER: 'owner@example.com',
-        ACCESS_OWNER_ALIASES: ' ', NEWSLETTER_ORIGIN: UPSTREAM,
-      },
-      serviceBindings: { ASSETS: () => new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+      bindings: vars,
+      serviceBindings: { ASSETS: (request: Request) => assets(request) },
       outboundService: (request: Request) => {
         outbound.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers) });
         if (request.url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json(jwks);
         if (request.url.startsWith(`${UPSTREAM}/`)) return newsletter(request);
         return new Response('unexpected network', { status: 503 });
       },
+    }, {
+      // Home's view: GET / answers Ops.status(), GET /guard its setGuard, through the entrypoint.
+      name: 'console-ops', modules: true, compatibilityDate: '2026-09-29',
+      script: `export default {async fetch(request,env){try{return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
+      serviceBindings: { OPS: { name: 'newsletter-console', entrypoint: 'Ops' } },
     }],
   }));
   await mf.ready;
@@ -71,6 +85,11 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
     mf,
     outbound,
     fetch: (path, init = {}) => mf.dispatchFetch(`https://${HOST}${path}`, init),
+    async ops(method) {
+      const worker = await mf.getWorker('console-ops');
+      const response = await worker.fetch(`https://console-ops.internal/${method === 'setGuard' ? 'guard' : ''}`);
+      return { status: response.status, body: await response.json() };
+    },
     dispose: () => mf.dispose(),
   };
 }

@@ -79,6 +79,38 @@ const api = new HttpTranscoder<typeof NewsletterUiService.method, OwnerContext>(
   },
 });
 
+/** The owner's Access policy: the one owner identity (and its aliases) Home's map gives the console. */
+function ownerPolicy(env: Env): AccessPolicy {
+  return {
+    issuer: env.ACCESS_ISSUER,
+    audience: env.ACCESS_AUDIENCE,
+    owner: env.ACCESS_OWNER,
+    aliases: env.ACCESS_OWNER_ALIASES,
+    emailMatch: 'case-insensitive',
+    nbfLeewaySeconds: 60,
+    tokenSource: TOKEN_SOURCE,
+    devBypass: {
+      enabled: env.DEV_AUTH_BYPASS === 'true',
+      hosts: 'loopback-http',
+      principal: env.ACCESS_OWNER ?? '',
+      whenNotLocal: 'refuse',
+    },
+  };
+}
+
+/** A request from nowhere, without a login: the verifier answers it from the policy alone, with no network. */
+const NO_LOGIN = 'https://newsletter-console.invalid/';
+
+/**
+ * Whether an owner request can be verified at all (Ops reads it, ops.ts): the verifier answers a request without a
+ * login `missing_token` only when the policy is complete. An incomplete one is `not_configured`, and a dev bypass
+ * outside loopback `dev_bypass_refused`; either turns every owner request into UNAVAILABLE.
+ */
+export async function ownerAuthConfigured(env: Env): Promise<boolean> {
+  const result = await verifier.verify(new Request(NO_LOGIN), ownerPolicy(env));
+  return !result.ok && result.failure === 'missing_token';
+}
+
 function localRequest(request: Request, env: Env, url: URL): boolean {
   return env.DEV_AUTH_BYPASS === 'true'
     && url.protocol === 'http:'
@@ -105,21 +137,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   const started = Date.now();
   const id = crypto.randomUUID();
-  const auth = await verifier.verify(request, {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: TOKEN_SOURCE,
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: env.ACCESS_OWNER ?? '',
-      whenNotLocal: 'refuse',
-    },
-  });
+  const auth = await verifier.verify(request, ownerPolicy(env));
   if (!auth.ok) {
     const unavailable = auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' || auth.failure === 'dev_bypass_refused';
     return withPrivateHeaders(api.errorResponse(
