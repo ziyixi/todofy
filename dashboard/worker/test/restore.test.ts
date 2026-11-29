@@ -19,7 +19,7 @@ import {
   ATTENTION_SEQUENCE_GAP, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
   startRestore,
 } from '../src/restore.ts';
-import { runSecondCopy } from '../src/second-copy.ts';
+import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
 import { HomeState } from '../src/state.ts';
 import { MemoryBucket, backupJob, closeStores, dump, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
 import { expectWire } from './wire-conformance.ts';
@@ -484,24 +484,31 @@ describe('HomeState ticks', () => {
 });
 
 describe('GetBackupStatus', () => {
+  /** The status without a second copy's binding (test/second-copy.test.ts and backup-overview.test.ts have one). */
+  const statusOf = (storage: SqliteStore['storage'], bucket: R2Bucket | undefined) =>
+    backupStatusView(storage, bucket, secondCopyFacts(storage, bucket, undefined), SLOT);
+  const NO_COPY = { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false };
+
   it('answers the job and the last restore as dashboard.ui.v1 says, and no job without the bucket', async () => {
     const store = homeStore();
-    expect(expectWire(BackupStatusSchema, backupStatusView(store.storage, undefined)))
-      .toEqual({ name: 'backupStatus', job: null, last_backup_at: null, last_backup: '', restore: null });
+    expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined)))
+      .toEqual({ name: 'backupStatus', job: null, last_backup_at: null, last_backup: '', restore: null, second_copy: NO_COPY, verification: null });
     const bucket = new MemoryBucket();
-    expect(backupStatusView(store.storage, bucket.bucket)).toMatchObject({ job: 'never', last_backup_at: null });
+    expect(statusOf(store.storage, bucket.bucket)).toMatchObject({ job: 'never', last_backup_at: null });
 
     const backed = await backedUp(5);
-    expect(expectWire(BackupStatusSchema, backupStatusView(backed.source.storage, backed.bucket.bucket)))
-      .toEqual({ name: 'backupStatus', job: 'ok', last_backup_at: new Date(SLOT + 1000).toISOString(), last_backup: PREFIX, restore: null });
+    expect(expectWire(BackupStatusSchema, statusOf(backed.source.storage, backed.bucket.bucket))).toEqual({
+      name: 'backupStatus', job: 'ok', last_backup_at: new Date(SLOT + 1000).toISOString(), last_backup: PREFIX, restore: null, second_copy: NO_COPY,
+      verification: null,
+    });
 
     const target = homeStore();
     await startRestore(target.storage, backed.bucket.bucket, '', SLOT);
-    const running = expectWire(BackupStatusSchema, backupStatusView(target.storage, backed.bucket.bucket));
+    const running = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
     expect(running.restore).toEqual({ backup: PREFIX, phase: 'running', started_at: new Date(SLOT).toISOString(), finished_at: null,
       backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 8, error_code: '', tables: [] });
     await restoreAll(target, backed.bucket);
-    const done = expectWire(BackupStatusSchema, backupStatusView(target.storage, backed.bucket.bucket));
+    const done = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
     expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 8, part_count: 8, finished_at: new Date(SLOT).toISOString() } });
     expect(done.restore?.tables.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
       ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_fix_locks', true],

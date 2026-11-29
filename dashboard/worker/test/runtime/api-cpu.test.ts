@@ -85,6 +85,8 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
     await meter.measure('GET cloudflare', () => get(h, PATHS.cloudflare), RUNS),
     await meter.measure('GET ops', () => get(h, PATHS.ops), RUNS),
     await meter.measure('GET ops, If-None-Match (304)', () => get(h, PATHS.ops, ops.etag ?? ''), RUNS),
+    // Every backup Home can see: one stored status per app, decoded and written by the profile in the Worker.
+    await meter.measure('GET backupOverview', () => get(h, PATHS.backupOverview), RUNS),
   ];
   // A guard override (CSRF and Origin checked, one RPC; the stubs answer setGuard). The harness fetched the CSRF
   // token once, before the first run.
@@ -103,7 +105,7 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
 }
 
 describe('CPU per owner API request (Workers Free: 10 ms)', () => {
-  it('the views, a conditional view and a guard override stay below their bounds', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
+  it('the views, a conditional view, the backup overview and a guard override stay below their bounds', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
     const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
     console.log(
       `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): the isolate's first API request < ${COLD_BOUND_MS.toFixed(2)}, ` +

@@ -112,6 +112,7 @@ copied_source_files(
         "attention-state.test.ts",
         "backup.test.ts",
         "backup-fixture.ts",
+        "backup-overview.test.ts",
         "backup-verify.test.ts",
         "canary.test.ts",
         "cloudflare-workers.ts",
@@ -252,6 +253,30 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:backup",
         "//dashboard/worker/src:module_group_18",
+    ],
+)
+
+proto_vitest_test(
+    name = "backup-overview_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":wire-conformance.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":backup-overview.test.ts"],
+    deps = [
+        "//dashboard/worker/src:account-inventory_json",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:backup-overview",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//dashboard/worker/src:resource-identities",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
     ],
 )
 

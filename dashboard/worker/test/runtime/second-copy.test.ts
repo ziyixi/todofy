@@ -4,14 +4,17 @@
  * Storage's BackupObjects faked behind a real service binding with Home's props (harness option `copies`). After the
  * backup's last step the Alarm copies the backup's parts in the manifest's order and the manifest last, byte for byte,
  * at most OBJECTS_PER_STEP an invocation; nothing while a restore is unfinished; a key there with other bytes refused
- * and raised as Home's own condition; the next day's backup in turn, the first never again; and without the binding no
- * copy and no condition. Node's test/second-copy.test.ts covers lost answers, existing keys and the hold during a backup
- * job. Synthetic data only.
+ * and raised as Home's own condition; the next day's backup in turn, the first never again; GetBackupStatus and
+ * GetBackupOverview answering the copy; and without the binding no copy and no condition. Node's
+ * test/second-copy.test.ts covers lost answers, existing keys and the hold during a backup job. Synthetic data only.
  */
+import { BackupOverviewSchema, BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
-import { answerProbes, startFlows, type FlowHarness } from './flows.ts';
+import { expectWire } from '../wire-conformance.ts';
+import { answerProbes, PATHS, startFlows, type FlowHarness } from './flows.ts';
 import { HOME_COPY_PROPS, type QueueProbe } from './harness.ts';
 
 /**
@@ -76,6 +79,13 @@ async function alarms(flows: FlowHarness | null, home: QueueProbe, at: number, d
   throw new Error('The Alarm did not get there');
 }
 
+/** An owner API read through the loopback dev bypass, checked against dashboard.ui.v1. */
+async function read<T>(flows: FlowHarness, path: string, schema: Parameters<typeof expectWire>[0]): Promise<T> {
+  const response = await flows.fetch(path);
+  expect(response.status, path).toBe(200);
+  return JSON.parse(expectWire(schema, await response.text())) as T;
+}
+
 const digest = async (home: QueueProbe) => ((await home.probeDoc<{ items: OpsReportItem[] }>('digest'))?.items ?? []).map((item) => `${item.source}:${item.code}`);
 
 describe("HomeState's second copy", () => {
@@ -101,6 +111,16 @@ describe("HomeState's second copy", () => {
     expect((await fake(flows)).objects.map((object) => object.key).sort()).toEqual([...expected].sort());
     expect(manifest.excluded.tables).toContain('ops_tokens');
     expect(manifest.tables.map((table) => table.name)).not.toContain('ops_tokens');
+
+    // The owner API answers the copy: GetBackupStatus with the backup it holds, GetBackupOverview the same for Home and
+    // each app as its status (the stubs report no copy) says.
+    const status = await read<BackupStatus>(flows, PATHS.backupStatus, BackupStatusSchema);
+    expect(status.second_copy).toMatchObject({ status: 'ok', backup_at: status.last_backup_at, failure: '', stale: false });
+    expect(status.verification).toBeNull();
+    const overview = await read<BackupOverview>(flows, PATHS.backupOverview, BackupOverviewSchema);
+    expect(overview.apps.find((app) => app.entry === 'home')).toEqual({ entry: 'home', status_at: null, last_backup_at: status.last_backup_at,
+      second_copy: status.second_copy, verification: null });
+    expect(overview.apps.find((app) => app.entry === 'mail-hero')).toMatchObject({ status_at: new Date(T).toISOString(), second_copy: null });
 
     // The next day's backup is copied in turn; the first is never created again.
     await alarms(flows, home, Math.max(at, NEXT_SLOT), async () => (await newest(bucket)).prefix !== prefix);

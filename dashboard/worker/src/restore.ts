@@ -20,8 +20,10 @@
  * (`restored`): the lost store may have sent or ended it since, so it is never continued. Then the store backs itself up
  * at once.
  */
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { BackupRestore, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
+import { homeSecondCopy, homeVerification } from './backup-overview.ts';
 import {
   BACKUP_FORMAT, BACKUP_KEY, backupStatus, CONTINUE_MS, LATEST, MANIFEST, RESTORE_KEY, rowLine, SCHEMA_VERSION, sha256Hex,
   storeIsEmpty, storeTables, type BackupStorage,
@@ -105,8 +107,11 @@ function restoreView(state: RestoreState): BackupRestore {
   };
 }
 
-/** GetBackupStatus: the daily job's facts and the last restore into this store. */
-export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined): BackupStatus {
+/**
+ * GetBackupStatus: the daily job's facts, its second copy (`copy`, second-copy.ts, at `now`), its last verification and
+ * the last restore into this store.
+ */
+export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined, copy: CopyFacts, now: number): BackupStatus {
   const facts = backupStatus(storage, bucket).facts;
   const restore = restoreState(storage);
   return {
@@ -115,6 +120,8 @@ export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | unde
     last_backup_at: isoOrNull(facts?.last_backup_at),
     last_backup: facts?.last_key ?? '',
     restore: restore === undefined ? null : restoreView(restore),
+    second_copy: homeSecondCopy(copy, now),
+    verification: homeVerification(facts?.verify),
   };
 }
 

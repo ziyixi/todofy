@@ -109,7 +109,8 @@ function sequenceHead(state: unknown[][] | undefined): number {
 it('backs HomeState up from its Alarm and restores the newest backup into an empty Home, which then backs itself up', async () => {
   const source = await start();
   // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
-  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', job: 'never', last_backup_at: null, last_backup: '', restore: null });
+  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', job: 'never', last_backup_at: null, last_backup: '', restore: null,
+    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false }, verification: null });
   // A degraded app, so the tick records attention occurrences.
   await source.home.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') as OpsStatus });
   await source.home.tick(NOW - HOUR);

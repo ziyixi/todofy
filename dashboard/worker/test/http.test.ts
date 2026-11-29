@@ -6,9 +6,9 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+  BackupOverviewSchema, BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import type { AttentionItem, CanaryRun, CsrfResponse, GuardView, HealthResponse, LegacyApiError, Registry } from '../src/api-types.ts';
@@ -47,6 +47,7 @@ const PATHS = {
   restoreBackup: '/api/v1/backupStatus:restoreBackup',
   platformOpsKey: '/api/v1/platformOpsKey',
   rotatePlatformOpsKey: '/api/v1/platformOpsKey:rotate',
+  backupOverview: '/api/v1/backupOverview',
   csrf: '/api/csrf',
 } as const;
 
@@ -58,6 +59,20 @@ const BACKUP_STATUS: BackupStatus = {
   last_backup: '',
   restore: { backup: 'backups/2026-11-28T054700Z/', phase: 'running', started_at: '2026-11-28T06:00:00.000Z', finished_at: null,
     backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] },
+  second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false },
+  verification: null,
+};
+
+/** Every backup Home can see (a valid dashboard.ui.v1 BackupOverview): Home's own copied and verified, an app's failed copy. */
+const BACKUP_OVERVIEW: BackupOverview = {
+  name: 'backupOverview',
+  apps: [
+    { entry: 'mail-hero', status_at: '2026-11-28T06:00:00.000Z', last_backup_at: '2026-11-28T03:00:00Z',
+      second_copy: { status: null, copied_at: null, backup_at: null, failure: 'quota_exceeded', stale: false }, verification: null },
+    { entry: 'home', status_at: null, last_backup_at: '2026-11-28T05:47:01.000Z',
+      second_copy: { status: 'ok', copied_at: '2026-11-28T05:47:09.000Z', backup_at: '2026-11-28T05:47:01.000Z', failure: '', stale: false },
+      verification: { result: 'passed', finished_at: '2026-11-28T06:10:00.000Z', backup_at: '2026-11-28T05:47:01.000Z' } },
+  ],
 };
 
 /** The public part of a synthetic signing key (a valid dashboard.ui.v1 PlatformOpsKey). */
@@ -161,7 +176,15 @@ function makeEnv(
       if (typeof answers.restoreAttention === 'function') return Promise.resolve((answers.restoreAttention as () => unknown)());
       return Promise.resolve(answers.restoreAttention ?? { ok: true, item: ATTENTION_ITEM });
     }),
-    backupStatus: vi.fn(() => BACKUP_STATUS),
+    backupStatus: vi.fn((at: number | null) => {
+      calls.at.push(at);
+      return BACKUP_STATUS;
+    }),
+    backupOverview: vi.fn((at: number | null) => {
+      calls.at.push(at);
+      if (answers.view) answers.view();
+      return BACKUP_OVERVIEW;
+    }),
     restoreBackup: vi.fn(() => Promise.resolve(answers.restoreBackup ?? { ok: true, status: BACKUP_STATUS })),
     platformOpsKey: vi.fn(() => Promise.resolve(PLATFORM_OPS_KEY)),
     rotatePlatformOpsKey: vi.fn<(proof: string | undefined, requestId: string, at: number | null) => Promise<unknown>>(
@@ -843,6 +866,21 @@ describe('HomeState backup', () => {
     const view = await call(restoring.env, PATHS.home);
     expect(view.status).toBe(400);
     expect(await reasonOf(view)).toBe('RESTORE_RUNNING');
+  });
+
+  it('serves GetBackupOverview as a read, private and as dashboard.ui.v1 says; RESTORE_RUNNING while a restore is unfinished', async () => {
+    const { env, stub } = makeEnv();
+    const overview = await call(env, PATHS.backupOverview);
+    expect(overview.status).toBe(200);
+    expectPrivate(overview);
+    expect(JSON.parse(expectWire(BackupOverviewSchema, await overview.text()))).toEqual(BACKUP_OVERVIEW);
+    expect(stub.backupOverview).toHaveBeenCalledTimes(1);
+    // Another name is not this singleton.
+    expect((await call(env, '/api/v1/backupOverviews')).status).toBe(404);
+    const restoring = makeEnv({}, { view: () => { throw new Error(RESTORE_RUNNING); } });
+    const refused = await call(restoring.env, PATHS.backupOverview);
+    expect(refused.status).toBe(400);
+    expect(await reasonOf(refused)).toBe('RESTORE_RUNNING');
   });
 });
 

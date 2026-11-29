@@ -1061,7 +1061,12 @@ export function appRecord(entry: string, patch: Partial<AppRecord> = {}): AppRec
   }
 }
 
-/** Home's own daily backup: the last one complete an hour before NOW. */
+/** Home's own daily backup: the last one complete an hour before NOW, its second copy made, no verification yet. */
 export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
-  return { name: 'backupStatus', job: 'ok', last_backup_at: '2026-09-29T16:00:00.000Z', last_backup: 'backups/2026-09-29T15:58:00.000Z/', restore: null, ...patch }
+  return {
+    name: 'backupStatus', job: 'ok', last_backup_at: '2026-09-29T16:00:00.000Z', last_backup: 'backups/2026-09-29T15:58:00.000Z/', restore: null,
+    second_copy: { status: 'ok', copied_at: '2026-09-29T16:00:20.000Z', backup_at: '2026-09-29T16:00:00.000Z', failure: '', stale: false },
+    verification: null,
+    ...patch,
+  }
 }

@@ -17,6 +17,7 @@
  * VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { CANARY_MANUAL_PER_DAY, GUARD_CLEAR_PERCENT, GUARD_SHED_PERCENT, REFRESH_MIN_INTERVAL_SECONDS, type AppErrorCode, type CanaryRun, type CloudflareView, type OpsApp, type CanaryState, type Digest, type GuardAppView, type GuardView, type QuotaPlan, type QuotaRow, type Usage } from './api-types.ts';
@@ -44,8 +45,9 @@ import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, 
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import { backupOverview, homeSecondCopy, homeVerification } from './backup-overview.ts';
 import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
-import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
 import {
@@ -958,9 +960,28 @@ export class HomeState extends DurableObject<Env> {
 
   // ---- backup and restore (backup.ts, restore.ts; docs/backup.md) -------------------------------
 
-  /** GetBackupStatus: the daily job and the last restore, from the object's own state; answers while a restore runs. */
-  backupStatus(): BackupStatus {
-    return backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS);
+  /**
+   * GetBackupStatus: the daily job, its second copy, its last verification and the last restore, from the object's own
+   * state at `at` (the request's pinned instant, else now); answers while a restore runs.
+   */
+  backupStatus(at: number | null = null): BackupStatus {
+    return backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), at ?? Date.now());
+  }
+
+  /**
+   * GetBackupOverview (backup-overview.ts): Home's own backup and each ops_v1 entry's as its last status reported it,
+   * in the registry's order. It reads one status document per ops-v1 app and the object's KV and calls nothing; refused
+   * while a restore is unfinished, which fills those documents.
+   */
+  backupOverview(at: number | null = null): BackupOverview {
+    this.refuseWhileRestoring();
+    const now = at ?? Date.now();
+    const own = backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts;
+    return backupOverview(this.registry, this.statusDocs(), {
+      last_backup_at: isoOrNull(own?.last_backup_at),
+      second_copy: homeSecondCopy(this.secondCopyFacts(), now),
+      verification: homeVerification(own?.verify),
+    });
   }
 
   /**
@@ -1084,6 +1105,11 @@ export class HomeState extends DurableObject<Env> {
   /** When the second copy's next step is due (second-copy.ts): Infinity without its binding or with nothing to copy. */
   private secondCopyDue(): number {
     return secondCopyDue(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES);
+  }
+
+  /** The second copy's facts (second-copy.ts): `not_configured` without its binding or the bucket. */
+  private secondCopyFacts(): CopyFacts {
+    return secondCopyFacts(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES);
   }
 
   /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
@@ -1552,7 +1578,7 @@ export class HomeState extends DurableObject<Env> {
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
       usageHistory: this.todaysForecast(now),
-      secondCopy: secondCopyFacts(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES),
+      secondCopy: this.secondCopyFacts(),
     });
   }
 

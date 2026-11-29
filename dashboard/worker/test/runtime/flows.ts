@@ -64,6 +64,8 @@ export const PATHS = {
   refreshCloudflare: '/api/v1/cloudflareView:refresh',
   guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
+  backupStatus: '/api/v1/backupStatus',
+  backupOverview: '/api/v1/backupOverview',
   csrf: '/api/csrf',
 } as const;
 
