@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "catalog:",
+    "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "standardwebhooks": "catalog:",

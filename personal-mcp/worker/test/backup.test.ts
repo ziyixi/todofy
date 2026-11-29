@@ -176,6 +176,7 @@ it('builds Ops status for status_unavailable, subscription_rejected, source_unav
     backup: null,
     restore: null,
     verify: null,
+    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
     meaning: 'synthetic',
   }, SLOT);
 

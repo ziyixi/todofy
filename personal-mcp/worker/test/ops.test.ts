@@ -117,6 +117,7 @@ describe('the operation table', () => {
       stage: 'work_memory', build_sha: 'synthetic', subscriptions: 0, deliveries: {}, last_delivery: null, sources: [],
       work: { open: 0, waiting: 0, pending_reports: 0 }, last_tool_at: null, last_subscription_at: null,
       last_subscription_request: null, backup: null, restore: null, verify: null, meaning: 'synthetic',
+      second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
     }, NOW);
     expect(answered.capabilities).toEqual(['op_catalog']);
     expect(buildOpsStatus(undefined, NOW).capabilities).toEqual([]);

@@ -161,7 +161,7 @@ it('backs up every table and KV key in bounded steps, then restores them row for
 
   const manifest = await json<Manifest>(rt.bucket, `${prefix}${MANIFEST}`);
   expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: new Date(SLOT).toISOString().replace('.000', ''),
-    trigger: 'scheduled', excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore', 'verify'] } });
+    trigger: 'scheduled', excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore', 'verify', 'second_copy'] } });
   expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(manifest.tables.map(table => table.name)).toEqual(Object.keys(source).filter(name =>
     !['delivery_totals', 'sqlite_sequence', 'kv'].includes(name)));

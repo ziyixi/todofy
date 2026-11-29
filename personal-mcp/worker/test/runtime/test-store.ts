@@ -1,11 +1,11 @@
 /**
- * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts and ops.test.ts
- * drive the backup and the restore step by step at fixed clocks through the real BACKUPS bucket. Bundled into workerd
- * with the real Ops entrypoint, which reaches the `owner` object; synthetic rows only. `/<object name>` with
- * {method, args} calls one of the methods below (or the store's own) on that object.
+ * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts, ops.test.ts and
+ * second-copy.test.ts drive the backup, its second copy and the restore step by step at fixed clocks through the real
+ * BACKUPS bucket. Bundled into workerd with the real Ops entrypoint, which reaches the `owner` object; synthetic rows
+ * only. `/<object name>` with {method, args} calls one of the methods below (or the store's own) on that object.
  */
 import { SubscriptionStore } from '../../src/store.ts';
-import { BACKUP_KEY, backupStatus, storeTables } from '../../src/backup.ts';
+import { BACKUP_KEY, backupStatus, SECOND_COPY_KEY, STATE_KEYS, storeTables } from '../../src/backup.ts';
 import { restoreState, restoreStep, startRestore } from '../../src/restore.ts';
 
 export { Ops } from '../../src/ops.ts';
@@ -129,7 +129,7 @@ export class TestStore extends SubscriptionStore {
       out[name] = name === 'delivery_totals'
         ? sql.exec('SELECT state, count FROM delivery_totals WHERE count <> 0 ORDER BY state').toArray()
         : [...sql.exec(`SELECT rowid, * FROM "${name}" ORDER BY rowid`).raw()].map(plain);
-    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => key !== 'backup' && key !== 'restore' && key !== 'verify');
+    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => !STATE_KEYS.includes(key));
     return out;
   }
 
@@ -137,6 +137,11 @@ export class TestStore extends SubscriptionStore {
   async backupStep(now: number) {
     await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket));
     return { state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null, due: backupStatus(this.ctx.storage, this.env.BACKUPS).due };
+  }
+
+  /** The second copy's state (second-copy.ts), null before the copy first ran with its binding. */
+  secondCopy() {
+    return this.ctx.storage.kv.get(SECOND_COPY_KEY) ?? null;
   }
 
   /**

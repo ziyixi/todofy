@@ -53,6 +53,7 @@ worker_artifact(
     srcs = [
         ":config",
         "//personal-mcp/worker:application_sources",
+        "//personal-mcp/worker:backup_copy_types_link",
         "//personal-mcp/worker:edge_auth_types_link",
         "//personal-mcp/worker:proto_types_link",
         "//personal-mcp/worker/src:lib",

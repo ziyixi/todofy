@@ -68,6 +68,11 @@ workspace_package_link(
     src = "//packages/edge-auth:pkg",
 )
 
+workspace_package_link(
+    name = "backup_copy_types_link",
+    src = "//packages/backup-copy:pkg",
+)
+
 ts_project(
     name = "types",
     srcs = [":proto_types_package_wire_types"] + (["//personal-mcp/worker/src:types_srcs"] + ["//personal-mcp/worker/test:types_srcs"] + glob(["*.config.ts"])),
@@ -77,6 +82,7 @@ ts_project(
     ],
     no_emit = True,
     deps = [
+        ":backup_copy_types_link",
         ":edge_auth_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@modelcontextprotocol/server",
@@ -122,6 +128,7 @@ eslint_test(
     name = "lint",
     data = [
         ":application_sources",
+        ":backup_copy_types_link",
         ":edge_auth_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@eslint/js",

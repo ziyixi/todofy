@@ -1009,6 +1009,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.3.1
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
