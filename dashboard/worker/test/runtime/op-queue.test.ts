@@ -4,7 +4,8 @@
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
  * sent again with the same run id and input, an app's refusal, a shed through setGuard and its undo, each of Home's
- * own operations through its existing code path, the Alarm shared with the backup (one Alarm, the earliest due), no
+ * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
+ * takes), the Alarm shared with the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, and the outbound bounds of a tick and of
  * an Alarm with a full queue. All values are synthetic.
  */
@@ -154,6 +155,24 @@ describe("Home's own operations", () => {
     await home.probeAlarm(T + 11 * MIN);
     expect(await runs(home)).toMatchObject([{ state: 'succeeded', counters: '{"fetched":1}' }]);
     for (const app of ['mail-hero', 'todofy', 'watch'] as const) expect((await flows.callsOf(app, 'status')).length, app).toBe(1);
+  });
+
+  it("refresh of an app that stays unreachable: Home's failed reads after it judge the app's reachability again, not its status's conditions", async () => {
+    const { h: flows, home } = await start();
+    await flows.answer('mail-hero', 'status', { throw: 'unavailable' });
+    await home.probeRecord([row({ app: 'home', op: 'refresh', rule_id: 'R-home-41', at: T + 11 * MIN })]);
+    await home.probeAlarm(T + 11 * MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'succeeded' }]);
+    const end = T + 11 * MIN;
+    // The refresh's own read failed at its end, not after it.
+    expect(await home.probeDoc('status:mail-hero')).toMatchObject({ ok: false, checked_at: end, status_at: T });
+    expect(await home.probeObserved('mail-hero', 'app_unreachable', end)).toBe(false);
+    // The next tick's read fails too: the app's reachability is judged again, a signal of its status is not.
+    await flows.tick(T + 30 * MIN);
+    expect(await home.probeDoc('status:mail-hero')).toMatchObject({ ok: false, checked_at: T + 30 * MIN, status_at: T, consecutive_failures: 2 });
+    expect(await home.probeObserved('mail-hero', 'app_unreachable', end)).toBe(true);
+    expect(await home.probeObserved('mail-hero', 'unreachable', end)).toBe(true);
+    expect(await home.probeObserved('mail-hero', 'backup_stale', end)).toBe(false);
   });
 
   it("canary_run: a manual run of the queue's own, apart from the owner's daily ones", async () => {

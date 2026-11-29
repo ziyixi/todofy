@@ -24,7 +24,7 @@ import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
   type Harness,
 } from './guardrails-fixture.ts';
-import { at, type JsonObject } from './ops-policy-fixture.ts';
+import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
 afterEach(() => {
   closeStores();
@@ -409,6 +409,50 @@ describe('the rule that applies to the item', () => {
         .toBe('ok');
       closeStores();
     }
+  });
+
+  it("judges an unreachable app's item again on a failed status read after its run, any other item of the app only on a successful one", async () => {
+    const h = await ready((value) => {
+      listAt(value, 'rules').push({ app: 'mail-hero', disposition: { kind: 't1_op', max_attempts: 1, op: 'backup_now',
+        then: { hint: 'Synthetic: read the binding.', plan: 'code_change' }, verify: { expect: 'cleared' } }, id: 'R-mail-hero-49', security: false,
+      signals: ['app_unreachable'], source: 'mail-hero' });
+    });
+    const lease = await checkIn(h);
+    const unreachable = newItem(h, 'app_unreachable', { severity: 'critical' });
+    const late = newItem(h, 'synthetic_backup_late');
+    expect(code(await run(h, lease, unreachable, 'R-mail-hero-49', 'backup_now'))).toBe('ok');
+    expect(code(await run(h, lease, late, 'R-mail-hero-41', 'backup_now'))).toBe('ok');
+    const end = ROUND + 20 * MINUTE;
+    for (const { run_id } of h.readRows<{ run_id: string }>('SELECT run_id FROM ops_runs')) {
+      h.guard.ledger.dispatch(run_id, { state: 'succeeded', next_at: null, calls: 1, sends: 1, code: null, started_at: end, finished_at: end, effect_until: null,
+        counters: {} });
+    }
+    // Mail Hero's last good status is older than the runs, and every read since failed.
+    const reads = (checked: number) => {
+      h.docs.putDoc('meta', { last_tick_at: checked, last_tick_scheduled: checked, last_refresh_at: null }, checked);
+      h.docs.putDoc('status:mail-hero', { checked_at: checked, ok: false, error: 'unavailable', consecutive_failures: 3, status: null, status_at: ROUND - HOUR },
+        checked);
+    };
+    const verdict = (item: Item): unknown => {
+      const view = h.guard.agentItem('ops', item.id, NEXT_ROUND);
+      if (!view.ok) throw new Error(view.code);
+      return view.runs[0]?.verify;
+    };
+    // A failed read at the runs' end is not after it.
+    reads(end);
+    expect([verdict(unreachable), verdict(late)]).toEqual(['pending', 'pending']);
+    // A failed read after it judges the app's reachability again, still unreachable; the late backup comes from a status it has not read since.
+    reads(end + 30 * MINUTE);
+    expect([verdict(unreachable), verdict(late)]).toEqual(['failed', 'pending']);
+    const next = await checkIn(h, NEXT_ROUND);
+    const failed = async (item: Item) => {
+      const current = fresh(h, item.number);
+      return code(await h.guard.update('ops', { ...next, item_id: current.id, etag: current.etag, event: { kind: 'verify_failed' } }, NEXT_ROUND + MINUTE));
+    };
+    // So the unreachable app's item is not held in its verification: it goes back for another attempt or the rule's plan.
+    expect(await failed(unreachable)).toBe('ok');
+    expect(fresh(h, unreachable.number).state).toBe('in_progress');
+    expect(await failed(late)).toBe('verify_pending');
   });
 
   it("takes a timed operation's end from the rule, within the operation's bound, and acts on the item's own object", async () => {

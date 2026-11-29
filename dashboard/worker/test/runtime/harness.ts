@@ -155,6 +155,7 @@ export interface QueueProbe {
   probeArmed(): Promise<number | null>;
   probeSelect<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): Promise<T[]>;
   probeDoc<T = unknown>(key: string): Promise<T | null>;
+  probeObserved(source: string, code: string, at: number): Promise<boolean>;
   probeKv(key: string, value: unknown): Promise<void>;
 }
 

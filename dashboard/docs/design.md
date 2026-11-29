@@ -528,7 +528,9 @@ Home's triggers) with their end and undo, the last round's result, whether one r
 **The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
 left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the
 item's condition again after it, a tick since and, for an app's item, that app's status too (operations run from the
-Alarm, and an item's condition changes only with Home's next read). `cleared` passes when the condition is gone,
+Alarm, and an item's condition changes only with Home's next read): a successful read, or any read for a condition Home
+judges from the read itself (an app never read, unreachable or stale), so an app that stays unreachable after its run
+fails the verification instead of holding it. `cleared` passes when the condition is gone,
 `decreased` too when its metric fell below the item's metric when the run was accepted; a run that failed, was refused
 or lost is `run_failed`. Until then `verified` and `verify_failed` are refused (`verify_pending`).
 

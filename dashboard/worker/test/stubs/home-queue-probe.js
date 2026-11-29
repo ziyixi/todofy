@@ -4,7 +4,9 @@
 // object's tables. Nothing here is in the release bundle.
 import worker, { HomeApi, HomeState } from '../../src/index.ts'
 import { Ledger } from '../../src/guardrails/ledger.ts'
+import { observedAfter } from '../../src/guardrails/verify.ts'
 import { ItemStore } from '../../src/items/store.ts'
+import { REGISTRY } from '../../src/registry.ts'
 
 export { HomeApi }
 export default worker
@@ -47,6 +49,11 @@ export class HomeQueueProbe extends HomeState {
   probeDoc(key) {
     const row = this.#rows('SELECT doc FROM state WHERE key = ?', key)[0]
     return row === undefined ? null : JSON.parse(row.doc)
+  }
+
+  /** Whether Home read condition `code` of `source` again after `at` (src/guardrails/verify.ts), on the object's documents. */
+  probeObserved(source, code, at) {
+    return observedAfter({ doc: (key) => this.probeDoc(key), putDoc: () => {} }, REGISTRY, source, code, at)
   }
 
   /** Writes a key of the object's KV (a restore's state, say). */

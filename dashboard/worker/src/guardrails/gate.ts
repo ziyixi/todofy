@@ -324,7 +324,7 @@ export class Guardrails {
 
   /** `run`'s verdict on `item` (verify.ts): its rule's verify, on the condition as Home read it after the run ended. */
   private verdict(policy: OpsPolicy, run: LedgerRow, item: Item): RunVerdict {
-    return runVerdict(run, item, this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, run.finished_at ?? run.at));
+    return runVerdict(run, item, this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at));
   }
 
   /** The lease or lock that wrote the item's current plan (the audit's last plan write), or null. */
