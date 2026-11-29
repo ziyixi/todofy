@@ -6,8 +6,8 @@
  * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release splits the compiled text into the
  * ordered secrets OPS_POLICY_CHUNK_NAMES of at most OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them,
  * the unused ones a single space (a deploy's secrets file only adds or replaces); Home joins them again
- * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, `rules`, `sha256`, `status`,
- * `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
+ * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, `reserved_apps`, `rules`,
+ * `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
  * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
  * hash must match, every object is closed (an unknown field refuses the policy) and every value has its format and a
@@ -180,6 +180,11 @@ export interface OpsPolicy {
   readonly ops: readonly PolicyOp[];
   /** In table order: the first matching rule applies. */
   readonly rules: readonly PolicyRule[];
+  /**
+   * The private apps that report to Home through its narrow report entrypoint (ops-report.ts), by the name their own
+   * binding gives: no operation or rule names one, and none is an app Home reaches over an Ops binding.
+   */
+  readonly reserved_apps: readonly string[];
 }
 
 /** What Home has: no secret, a refused one, or a parsed policy and its status. */
@@ -484,7 +489,8 @@ const SIGNAL_HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
  * offered until an app declares it). The apps and sources the rules name are registry entries, but for Home's own
  * sources, which only Home's rules use; an operation of an app without an entry (infrastructure) can only be planned.
  * Every operation a rule, a plan, the owner's commands or the Home-only list names is one of the policy's, a T1 rule's
- * of tier T1 and a proposal's or a runtime plan's of tier T2.
+ * of tier T1 and a proposal's or a runtime plan's of tier T2. A reserved app is no Home source, no app of an
+ * operation or a rule, and no registry entry Home reads over its Ops binding or Home itself.
  */
 export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
   const entries = new Set(registry.entries.map((entry) => entry.id));
@@ -527,6 +533,9 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     }
     if (what.kind === 'needs_owner') runtimeOps(what, entry.app);
   }
+  const named = new Set([...policy.ops.map((op) => op.app), ...policy.rules.flatMap((entry) => [entry.app, entry.source])]);
+  const reached = new Set(registry.entries.filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self').map((entry) => entry.id));
+  for (const app of policy.reserved_apps) need(!HOME_SOURCES.includes(app) && !named.has(app) && !reached.has(app));
 }
 
 // ---- reading -------------------------------------------------------------------------------------------------
@@ -538,7 +547,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
     const value: unknown = JSON.parse(raw);
     // Exactly the generator's serialization: no other spacing, order or escape, and no duplicate key.
     need(canonicalJson(value) === raw);
-    const object = closed(value, ['version', 'status', 'policy', 'ops', 'rules', 'sha256']);
+    const object = closed(value, ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256']);
     need(object.version === 1 && typeof object.sha256 === 'string' && /^[0-9a-f]{64}$/.test(object.sha256));
     const content = { ...object };
     delete content.sha256;
@@ -550,6 +559,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
       policy: section(object.policy),
       ops: list(object.ops, operation, 1),
       rules: list(object.rules, rule, 1),
+      reserved_apps: list(object.reserved_apps, app, 0, true),
     };
     crossCheck(policy, registry);
     return policy;

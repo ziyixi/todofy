@@ -142,7 +142,7 @@ describe('closed shapes and generic bounds', () => {
     for (const target of extra) {
       await refusedEdit((value) => { target(value).synthetic_extra = 1; });
     }
-    for (const [path, key] of [[[], 'rules'], [['policy'], 'speak'], [['policy', 'retention'], 'audit_days'], [['ops', 0], 'agent_per_day'],
+    for (const [path, key] of [[[], 'rules'], [[], 'reserved_apps'], [['policy'], 'speak'], [['policy', 'retention'], 'audit_days'], [['ops', 0], 'agent_per_day'],
       [['rules', 2], 'security'], [['rules', 2, 'disposition'], 'hint']] as [(string | number)[], string][]) {
       await refusedEdit((value) => {
         Reflect.deleteProperty(path.length === 0 ? value : at(value, ...path), key);
@@ -248,6 +248,17 @@ describe('the cross-check with the registry', () => {
       rule(value, 6).disposition = { kind: 'needs_owner', plan: 'runtime_op', hint: disposition.hint ?? null, ops: ['cleanup_by_manifest'] };
     });
     expect((await parsed(plan)).rules[6]?.disposition).toMatchObject({ kind: 'needs_owner', plan: 'runtime_op', ops: ['cleanup_by_manifest'] });
+  });
+
+  it('reads the reserved apps, and refuses one that an operation or a rule names, a Home source, an app Home reaches or Home', async () => {
+    expect((await parsed()).reserved_apps).toEqual(['synthetic-reserved']);
+    expect((await parsed(await edited((value) => { value.reserved_apps = []; }))).reserved_apps).toEqual([]);
+    for (const name of ['mail-hero', 'storage', 'synthetic-infra', 'dashboard', 'cloudflare', 'home', 'watch']) {
+      await refusedEdit((value) => { value.reserved_apps = [name]; });
+    }
+    await refusedEdit((value) => { value.reserved_apps = ['synthetic-reserved', 'synthetic-reserved']; });
+    await refusedEdit((value) => { value.reserved_apps = ['*']; });
+    await refusedEdit((value) => { value.reserved_apps = 'synthetic-reserved'; });
   });
 
   it('checks the same way as a function of the parsed policy, and needs a registry with Home in it', async () => {
