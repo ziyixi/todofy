@@ -505,25 +505,26 @@ none. The day is the policy's cap day, UTC or local. A cap used up refuses, open
 `ops_cap_exhausted` and lowers the switch concerned when the policy's triggers name it. Re-running an operation on an
 object the owner reversed within the policy's opposite-operation hours is `opposite_op`.
 
-**Approval.** Each option's fingerprint is the SHA-256 of its id, version, type, operation, target, parameters and
-files (in any order) and of the item's condition signature, so other files void an approval too. `/ops-owner`'s item
-read hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval
-names the option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits
-until the round that wrote the plan is past its lease maximum, however early it ended, while no round holds the lease
-(a fix run's plan: until the end its lock was taken with), `proposal_open`, checks the option against the rule that
-applies now, and records the approved operation's run; the approval, the run and its audit carry that rule. Home cannot
-tell sessions apart: the wait only keeps one session that holds both connections from proposing and approving at
-once, never one that outlasts the lease, so keeping `/ops` out of the owner's own account stays the real separation. Through `/ops-owner` a
-Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's
-guarded paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it)
-and every decision on a security item (approval, rejection, shelving, closing, done: the owner's view never gives its
-etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command switch when the
-policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
+**Approval.** Each option's fingerprint is the SHA-256 of its id, version, type, operation, target, parameters and files
+(in any order) and of the item's condition signature, so other files void an approval too. `/ops-owner`'s item read
+hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval names the
+option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits until the
+round that wrote the plan is past its lease maximum, however early it ended, while no round holds the lease (a fix run's
+plan: until the end its lock was taken with), `proposal_open`, checks the option against the rule that applies now, and
+records the approved operation's run; the approval, the run and its audit carry that rule. Home cannot tell sessions
+apart: the wait only keeps one session that holds both connections from proposing and approving at once, never one that
+outlasts the lease, so keeping `/ops` out of the owner's own account stays the real separation. Through `/ops-owner` a
+Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's guarded
+paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it; a scope
+entry names a file, and one naming a directory on the way to an entry's fixed start, its segments before the first `**`,
+counts as touching it), and every decision on a security item (approval, rejection, shelving, closing, done: the owner's
+view never gives its etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the
+command switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
 release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
 nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
-first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024):
-at that bound a refusal's goes first, then a write no cap counts, a counted one last, so neither refusals nor lowered
+first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024): at
+that bound a refusal's goes first, then a write no cap counts, a counted one last, so neither refusals nor lowered
 switches push a counted write out of the count.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch

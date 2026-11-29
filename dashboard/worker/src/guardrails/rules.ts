@@ -69,9 +69,23 @@ export function coversPath(pattern: string, path: string): boolean {
   return coversSegments(pattern.split('/'), path.split('/'));
 }
 
-/** Whether a code change's `scope` touches a guarded path of the policy. */
+/**
+ * Whether the guarded-path entry `pattern` covers the scope entry `path`, or `path` names a directory on the way to what
+ * it covers: its segments begin the entry's fixed start (the segments before its first `**`, a `*` within one
+ * matching), which goes on past them. A scope entry names a file; one that names a directory leading to a guarded entry
+ * is counted too, since a fix run might read it as everything under it.
+ */
+export function touchesPath(pattern: string, path: string): boolean {
+  if (coversPath(pattern, path)) return true;
+  const segments = pattern.split('/');
+  const fixed = segments.indexOf('**') === -1 ? segments : segments.slice(0, segments.indexOf('**'));
+  const parts = path.split('/');
+  return parts.length <= fixed.length && segments.length > parts.length && parts.every((part, index) => segmentMatches(fixed[index] ?? '', part));
+}
+
+/** Whether a code change's `scope` touches a guarded path of the policy (touchesPath). */
 export function touchesGuarded(policy: OpsPolicy, scope: readonly string[]): boolean {
-  return scope.some((path) => policy.policy.home_only.guarded_paths.some((pattern) => coversPath(pattern, path)));
+  return scope.some((path) => policy.policy.home_only.guarded_paths.some((pattern) => touchesPath(pattern, path)));
 }
 
 /** The app a rule's operation runs in: its `op_app`, or the rule's own app. */

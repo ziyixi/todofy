@@ -12,7 +12,7 @@ import { cappedUntil, parseCommand } from '../src/guardrails/command.ts';
 import { AGENT_MISSING_CODE, CAP_EXHAUSTED_CODE, guardConditions, OUT_OF_WINDOW_CODE, pruneGuardrails } from '../src/guardrails/conditions.ts';
 import { fingerprintOf, sealPlan } from '../src/guardrails/fingerprint.ts';
 import type { GuardCode, LeaseRef, Outcome } from '../src/guardrails/gate.ts';
-import { coversPath } from '../src/guardrails/rules.ts';
+import { coversPath, touchesPath } from '../src/guardrails/rules.ts';
 import { HOME_PATH, REQUESTS_MAX } from '../src/guardrails/schema.ts';
 import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
 import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
@@ -920,6 +920,17 @@ describe("the owner's approval", () => {
     expect(code(await approve(h, item, plain.plan_id, plain.fingerprint, 3))).toBe('plan_changed');
   });
 
+  it('keeps a code change whose scope names a directory on the way to a guarded path to Home', async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } }), draft({ scope: ['synthetic'] }), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    expect(await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR)).toMatchObject({ ok: true, approvable: [{ home_only: true }] });
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    expect(await approve(h, item, plan_id, fingerprint, 1)).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
+    expect(fresh(h, item.number).state).toBe('needs_owner');
+  });
+
   it('keeps a security item to Home', async () => {
     const h = await ready();
     const lease = await checkIn(h);
@@ -1465,6 +1476,19 @@ describe('properties', () => {
       ['synthetic/**/deep/*', 'synthetic/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/y/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/a.ts', false],
     ];
     for (const [pattern, path, covered] of cases) expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
+  });
+
+  it("counts a scope entry that names a directory on the way to a guarded entry's fixed start as touching it", () => {
+    const cases: [string, string, boolean][] = [
+      ['synthetic/guarded/**', 'synthetic', true], ['synthetic/guarded/**', 'synthetic/guarded', true], ['synthetic/guarded/**', 'synthetic/app', false],
+      ['synthetic/guarded/**', 'synthetic/guarded/deep/step.ts', true], ['synthetic/guarded/**', 'other', false],
+      ['alpha/beta/gamma.ts', 'alpha', true], ['alpha/beta/gamma.ts', 'alpha/beta', true], ['alpha/beta/gamma.ts', 'alpha/beta/delta.ts', false],
+      ['synthetic/*/deep/**', 'synthetic/x', true], ['synthetic/*/deep/**', 'synthetic/x/shallow', false],
+      ['synthetic/**/deep/*', 'synthetic', true], ['synthetic/**/deep/*', 'synthetic/app/step.ts', false],
+      // An entry with no fixed start covers files by their name only: a directory entry never leads to it here.
+      ['**/SYNTH.md', 'synthetic', false], ['**/SYNTH.md', 'synthetic/SYNTH.md', true],
+    ];
+    for (const [pattern, path, touched] of cases) expect(touchesPath(pattern, path), `${pattern} ${path}`).toBe(touched);
   });
 
   it('keeps every switch at or below where it was through any sequence of connection commands', async () => {
