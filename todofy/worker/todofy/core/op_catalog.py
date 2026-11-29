@@ -45,7 +45,7 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 
 from ziyixi_proto.ops.catalog.v1 import op_catalog_pb as pb
-from ziyixi_proto.wire_json import WireJsonError, format_matches, from_wire, to_wire
+from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 
 from .ops import InvalidInput, OpsError, compact, timestamp_ms
 from .vocab import MODEL_FAILURE_CODES, EventState
@@ -126,10 +126,6 @@ def run_id(value: Any) -> str:
 def input_key(request: pb.RunOpInput) -> str:
     """The input's identity: its wire JSON as the codec writes it."""
     return compact(to_wire(request))
-
-
-def is_code(value: Any) -> bool:
-    return isinstance(value, str) and format_matches(pb.FORMATS["Code"], value)
 
 
 def utc_day(ms: int) -> str:
