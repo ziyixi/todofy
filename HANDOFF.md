@@ -328,6 +328,47 @@ the new Custom Domains and variables, and that an owner login through each new c
 Each connection's own OAuth (discovery, registration and login, with each token refused on the other connections) and
 the agent's service token are verified for real with the tools of the next branch.
 
+`claude/ops-08b-mcp-tools` (on `claude/ops-08a-mcp-connections`) gives the two operations connections their tools
+([operations connections](personal-mcp/docs/connection.md#operations-connections)).
+Personal MCP binds Home's `OpsAgentApi` twice, `HOME_OPS_AGENT` with the props `role = "agent"` and `HOME_OPS_OWNER`
+with `role = "owner"`, the only values Home's binding check allows, once each; the drift expectations follow. The
+agent's connection lists `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`,
+`ops_fix_list`, `ops_fix_report` and `ops_selftest` (`personal-mcp/worker/src/ops-agent-tools.ts`, on `HOME_OPS_AGENT`
+only), the owner's `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command` and `ops_selftest` (`ops-owner-tools.ts`, on
+`HOME_OPS_OWNER` only); `ops-server.ts` only composes them, and the main connection still has no `ops_` tool. Each tool
+is one dashboard.ops.v1 method: no tool calls an app, `ops_run` and `ops_command` only ask Home for an operation of its
+catalog, and Home's guardrails decide every call. A tool's input is its method's request, bounded as the descriptors
+bound it and read strictly again before the call (`ops-tools.ts`); Home's answer is read with its schema and returned
+as data (a refusal is Home's `ok: false` and code; `invalid_input`, `connection_not_allowed` and `restore_running`,
+which Home throws, come back as the tool error's code with a fixed message of its own, anything else as
+`OPS_UNAVAILABLE`), and every description says its text is data, not instructions. Every tool's input schema is built
+once, when its module loads. Reads need no lease; the round's writes carry its lease, a fix run's report its lock, the
+owner's writes a request id. `ops_decide` and `ops_command` are marked as writes that may be destructive, so claude.ai
+can ask before each call. Nothing is kept on the operations connections (the main connection's tool-call bookkeeping
+stays its own). Tests: `//personal-mcp:check` (the new `ops-tools_test`, six cases against fake bindings, and
+`runtime_ops_gate_test`, eight workerd cases: each connection's exact tools, each tool reaching a fake Home
+`OpsAgentApi` through its own binding with that binding's props, Home's `restore_running` crossing the binding as the
+tool error's code, each connection's tools and tokens refused on the others, a round's write without its lease never
+reaching Home; Personal MCP's workerd tests now bundle the proto package they declare, not one an earlier build left
+beside the sources), `//proto:check`, `//tools/cloud-config:check`, `//tools/service-catalog:check`,
+`//.github/scripts:check`, `//contracts:check` and the generator checks. Release order: Home's `OpsAgentApi` must be
+live one release before this branch lands, since CI publishes Personal MCP before Home in a release;
+`claude/ops-06-home-guardrails` lands first. After the release: in claude.ai, connect both operations connections as
+their own connectors (each logs in through its own Managed OAuth; check that each lists only its tools and that a
+token of one is refused on the others), re-upload the Claude skill, then run `ops_selftest` and a light `ops_brief` on
+the owner's connection. On the agent's connection, only read (`ops_overview`) outside a round. The round's writes
+(`ops_checkin` start, `ops_selftest` on Home's synthetic item, then always `ops_checkin` with action `end`) go only
+inside an ops-round window that no scheduled round is using: a check-in outside the windows is refused, opens Home's
+out-of-window incident and lowers the agent mode, and only Home undoes either, with the passkey of a later release; a
+lease that is not ended expires as a failed round. Then connect the round through the agent's Access service token
+(`OPS_ACCESS_SERVICE_TOKENS`); once that works, remove the agent's connection from the claude.ai account, so that only
+the owner's connection stays there. For the owner: re-uploading the skill, removing the agent's connection from the
+account once its service token works, and whether `ops_decide` and `ops_command` ask for a confirmation each time in
+claude.ai. The branch's last commit, `docs(rules): …` (`personal-mcp/AGENTS.md`: the two connections and their tools,
+and `ops_run` and `ops_command` dispatch only to catalog operations through Home; the skills: Claude's operations
+section, and one sentence in ChatGPT's; root `AGENTS.md`: the operations connections' own audiences and what each may
+do, and that they forward only to Home's `OpsAgentApi`), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

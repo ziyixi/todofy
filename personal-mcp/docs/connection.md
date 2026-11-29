@@ -38,17 +38,28 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner | the tools above |
-| operations agent | `OPS_HOST` | the owner, or an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret | none yet |
-| owner's operations | `OPS_OWNER_HOST` | the owner | none yet |
+| operations agent | `OPS_HOST` | the owner, or an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
+| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
   accepts a token only when its `aud` is exactly its own application's audience (`OPS_ACCESS_AUDIENCE`,
   `OPS_OWNER_ACCESS_AUDIENCE`), so a token of one connection is refused on every other. The main connection checks
   its assertion as before. A host the Worker does not serve is not found; the operations hosts serve only `/mcp`, and
   the owner's restore call stays on the main connection. A browser Origin must be the connection's own host.
-- Each connection has its own tool registry ([`ops-server.ts`](../worker/src/ops-server.ts)); the main connection
-  lists no `ops_` tool. Both operations connections list none and serve no events until their tools, which reach only
-  Home's operations entrypoint, land in a later release.
+- Each connection has its own tool registry ([`ops-server.ts`](../worker/src/ops-server.ts) composes the two
+  operations ones); the main connection lists no `ops_` tool, and neither operations connection serves events.
+- Each operations tool is one method of Home's `OpsAgentApi` (dashboard.ops.v1,
+  [`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto); Home's
+  [design](../../dashboard/docs/design.md#16-ops-entrypoints)) on its own connection's binding: `HOME_OPS_AGENT` with
+  the props `role = "agent"`, `HOME_OPS_OWNER` with `role = "owner"`. Home takes the role only from those props and
+  decides every call through its guardrails; no tool calls an app, and `ops_run` and `ops_command` only ask Home for an
+  operation of its catalog, which the app runs. A tool's input is its method's request, bounded as the descriptors bound
+  it and read strictly again before the call ([`ops-tools.ts`](../worker/src/ops-tools.ts)); Home's answer is returned
+  whole as data, a refusal as `ok: false` with Home's code, and every description says its text is data, not
+  instructions. Reads need no lease; the round's writes carry its lease from `ops_checkin`, a fix run's report its lock
+  from `ops_fix_list`, and the owner's writes a request id. `ops_decide` and `ops_command` are marked as writes that may
+  be destructive, so claude.ai can ask the owner to confirm each call. `ops_selftest` resets Home's one synthetic item
+  for the connection tests; the agent's reset is a write of its round.
 - Neither has a development bypass. Until the exporter records an audience after the Infra apply that creates its
   application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
