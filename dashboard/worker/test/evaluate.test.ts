@@ -360,7 +360,7 @@ describe('the attention strip', () => {
     expect(targetOf('dashboard', 'usage_unavailable')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'config_drift')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'drift_unavailable')).toEqual({ view: 'cloudflare' });
-    // Home's own ticks stopping has no flow stage: it opens 操作与记录.
+    // Home's own ticks stopping has no flow stage: it opens 应用.
     expect(targetOf('dashboard', 'tick_stale')).toEqual({ view: 'ops' });
     expect(targetOf('dashboard', 'canary_not_delivered')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'deliver' });
     expect(targetOf('dashboard', 'canary_consumer_failed')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'consume' });
@@ -374,7 +374,7 @@ describe('the attention strip', () => {
     expect(attention.level).toBe('critical');
     // Worst first (stable within a level).
     expect(attention.items.map((i) => i.code)).toEqual(['d1_rows_read_high', 'gemini_budget_80', 'tick_stale']);
-    // tick_stale (Home's own ticks) counts on 操作与记录: no flow stage claims it.
+    // tick_stale (Home's own ticks) counts on 应用 (the ops view): no flow stage claims it.
     expect(badges).toEqual({ home: 0, flows: 1, cloudflare: 1, ops: 1 });
     expect(attention.info).toEqual([]);
     expect(attentionView(base({ neverRan: true })).attention).toEqual({ level: 'unknown', items: [], info: [], held: [] });

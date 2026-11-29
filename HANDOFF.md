@@ -449,7 +449,8 @@ when Home's operations policy offers it; the retry runs only after the owner's a
 unknown Notion writes alone: Fleet's `newsletter_side_effect_unknown` now says how many of its records are delivery and
 packet records (`delivery`) and how many Notion writes (`notion`), and an item with a delivery among them, or one an
 older Fleet does not classify, reaches the owner. HomeState makes the Ed25519 key with WebCrypto on first use and no
-backup holds it (schema version 4); `GetPlatformOpsKey` and a card on 操作与记录 show its public key, and
+backup holds it (schema version 4); `GetPlatformOpsKey` and a card on 操作与记录 (应用 › 个人控制台 from
+`claude/ops-21-ui` on) show its public key, and
 `RotatePlatformOpsKey` answers `PASSKEY_REQUIRED` until Home can take a passkey. Requests carry Home's service token
 for the operations path's Access application and the operations bearer (three optional manual Worker secrets), are
 signed over the daemon's canonical bytes with the run's id as their nonce and expire after five minutes; each is one of
@@ -461,7 +462,7 @@ republishes every Worker, and Newsletter's route table its image. Release order:
 apply, then `claude/ops-13-vps`'s method, first. After it lands the owner adds `PLATFORM_OPS_TOKEN` (the daemon's
 operations bearer) and Home's service token from the encrypted Infra handoff (`PLATFORM_OPS_ACCESS_CLIENT_ID`,
 `PLATFORM_OPS_ACCESS_CLIENT_SECRET`) to Home's `DASHBOARD_WORKER_SECRETS` map, releases Home, then copies Home's public
-key from 操作与记录 into the VPS's `PLATFORM_OPS_PUBLIC_KEYS` and the private bootstrap input and restarts
+key from 应用 › 个人控制台 (VPS 运维签名) into the VPS's `PLATFORM_OPS_PUBLIC_KEYS` and the private bootstrap input and restarts
 `platform-runtime`; after a restore of Home the new key goes there again. Its last commit, `docs(rules): …`, needs the
 owner's approval.
 
@@ -541,6 +542,28 @@ and the generator checks. Release: an ops policy that lists `usage_window` must 
 `dashboard/app.toml`, or Home refuses the whole policy; align it before or with this release. Landing it re-releases
 Home, Storage (its console) and Personal MCP, whose generated `dashboard.mcp.v1` code gains the forecasts (the release
 planner was not run).
+
+`claude/ops-21-ui` (on `claude/ops-19-usage`) gives Home its six tabs ([design §6, §19](dashboard/docs/design.md#19-homes-pages)):
+首页, 事项, 应用, 用量, 备份 and 流程 (业务流程 renamed); on a phone the bottom bar holds 首页, 事项, 应用 and 更多, which
+opens 用量, 备份 and 流程. 操作与记录 is gone, each part moved: 应用 lists every app by launcher group and gives each a page
+(`#/apps/<entry>`, which reminders and items link to) with its status (the entry's level as its card says it, with its
+reason) and three numbers, then 信号, 操作 (the catalog's operations with their tier, undo, daily limit and latest runs;
+the guard's shed, the canary and the website sync where the owner ran them before), 备份, 用量, 历史事项 and what the
+registry says about it. Home's own page holds the passkeys (they leave 事项) and the VPS operations signing key (it leaves
+操作与记录), its level from its last tick and its own
+conditions (its backup, its ticks, the canary), which its reminders now open; the 网站同步 page holds the website sync
+(it leaves 首页). 备份 shows each app's last complete backup as the
+app reports it and Home's own; second copies and verification are not shown before Home learns them. 首页's apps are
+one card each, opening its page; the strip explains a code only when it has guidance of its own, on 首页 (folded under
+说明 elsewhere). `#/cloudflare` and `#/ops` still open 用量 and 应用 and are replaced in place. The styles converge on
+design tokens, light only (the dark scheme and `color-scheme: light dark` are gone), and base components
+(`dashboard/web/src/styles/base.css`, `components/ui.tsx`); `styles/ops.css` is gone. The owner API adds the read
+GetAppRecord (an app's operations with their latest runs, and its items). The usage panel's own tests were in no test
+suite; they now run in `//dashboard:check`. Tests: `//dashboard:check` (bundle 252.4 of 260 KiB gzip, Bazel's node 253.7;
+the UI's JavaScript 199.3 of 205 KiB gzip, Bazel's node 200.5, the budget raised from 200 for the app pages' review
+fixes), `//proto:check`, `//.github/scripts:check` and the generator
+checks. Landing it re-releases Home, and Personal MCP, whose generated `dashboard.mcp.v1` code takes `dashboard.ui.v1` as
+an input (the release planner was not run).
 
 ## Latest verified release
 

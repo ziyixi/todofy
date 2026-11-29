@@ -1,4 +1,4 @@
-// 业务流程, the flows view (dashboard/docs/design-v2.md §5): every flow with its stages, their signals,
+// 流程, the flows view (dashboard/docs/design-v2.md §5): every flow with its stages, their signals,
 // counters, analytics and probes, and the canary bound to the mail flow. It reads what ticks and home refreshes
 // stored; it has no refresh of its own. The wire rules of attention.proto apply.
 //

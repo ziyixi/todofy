@@ -109,7 +109,7 @@ format, schema version, table or column this release does not have).
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On 用量, check the quota plan and every guard override: they are as they were at the backup (below).
 5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
-   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (事项, 通行密钥), then close the window.
+   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥), then close the window.
    Until then every Home-only action is refused.
 
 ### After a restore: five hazards
@@ -133,7 +133,7 @@ format, schema version, table or column this release does not have).
   (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
   page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
 - **The VPS signing key.** No backup holds it, so the restored store makes a new one on its first use, and the daemon
-  refuses its requests (`signature_invalid`) until the owner installs the new public key: copy it from 操作与记录
+  refuses its requests (`signature_invalid`) until the owner installs the new public key: copy it from 应用 › 个人控制台
   (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` (and the private bootstrap input), remove the lost store's key, and
   restart `platform-runtime` ([setup](setup.md)).
 
