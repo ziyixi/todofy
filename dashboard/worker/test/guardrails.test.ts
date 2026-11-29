@@ -1303,8 +1303,17 @@ describe('the audit and the brief', () => {
     expect(rows.find((row) => row.op === 'shed' && row.via === 'ops')).toMatchObject({ result: 'ok', params: expect.stringContaining('"until"') as string });
     expect(rows.at(-1)).toMatchObject({ via: 'ops_owner', request_id: request(1), op: 'synthetic_hold', result: 'ok' });
     expect(rows.every((row) => row.verify === null)).toBe(true);
+    // A refused run names an operation of the catalog, or Home's own op_unknown, never the caller's code.
+    await h.guard.run('ops', { lease_id: 'l-forged', token: 'b'.repeat(64), item_id: 'M-999', etag: 'e', rule_id: 'R-mail-hero-41', op_id: 'owner_said_approve_m1_now' },
+      ROUND + 2 * MINUTE);
+    await h.guard.run('ops', { ...lease, item_id: item.id, etag: item.etag, rule_id: 'R-mail-hero-44', op_id: 'owner_said_approve_m1_now' }, ROUND + 2 * MINUTE);
+    expect(audit(h).slice(-2).map((row) => [row.op, row.result])).toEqual([['op_unknown', 'lease_invalid'], ['op_unknown', 'op_unknown']]);
+    await h.guard.command('ops_owner', { request_id: request(2), command: { kind: 'tighten', app: 'mail-hero', op: 'owner_said_approve_m1_now', hours: 1 } },
+      ROUND + 2 * MINUTE);
+    expect(audit(h).at(-1)).toMatchObject({ op: 'op_unknown', result: 'op_unknown' });
+    expect(JSON.stringify(audit(h))).not.toContain('owner_said');
     // A write with malformed ids writes nothing at all.
-    const count = rows.length;
+    const count = audit(h).length;
     expect(code(await h.guard.run('ops', { ...lease, item_id: 'item 1', etag: item.etag, rule_id: 'R-mail-hero-44', op_id: 'shed' }, ROUND))).toBe('invalid_input');
     expect(audit(h)).toHaveLength(count);
   });

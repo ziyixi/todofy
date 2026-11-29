@@ -99,6 +99,8 @@ export interface BriefInput {
   readonly activity_security?: number;
   /** The window's successful audit rows by operation or event. */
   readonly activity_counts: Readonly<Record<string, number>>;
+  /** The window's refused audit rows by their code (but the security class's, counted in `activity_security`); absent: none. */
+  readonly activity_refused?: Readonly<Record<string, number>>;
   readonly changes: readonly ActiveChange[];
   readonly health: HealthFacts;
   readonly headline: HeadlineFacts;
@@ -140,6 +142,8 @@ export interface Brief {
   readonly activity: {
     readonly entries: readonly ActivityEntry[];
     readonly counts: Readonly<Record<string, number>>;
+    /** Refused writes by their code: their rows are Home's only. */
+    readonly refused: Readonly<Record<string, number>>;
     readonly security: number;
     readonly truncated: boolean;
   };
@@ -276,6 +280,7 @@ function bounded(input: BriefInput): BriefInput {
   return {
     ...input,
     activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
+    activity_refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).filter(([code, n]) => isCode(code) && isCount(n))),
     activity_security: input.activity_security !== undefined && isCount(input.activity_security) ? input.activity_security : 0,
     changes: input.changes.filter((change) => isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until)),
     health: {
@@ -313,6 +318,7 @@ export function buildBrief(facts: BriefInput): Brief {
         at: iso(row.at), via: row.via, item: row.item === null ? null : itemId(row.item), op: row.op, result: row.result, verify: row.verify,
       })),
       counts: Object.fromEntries(Object.entries(input.activity_counts).slice(0, LIST_MAX)),
+      refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).slice(0, LIST_MAX)),
       security: (input.activity_security ?? 0) + activity.length - visible.length,
       truncated: visible.length > ACTIVITY_MAX,
     },

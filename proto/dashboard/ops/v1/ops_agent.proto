@@ -1758,7 +1758,7 @@ message ActivityEntry {
 
 // What was done in the window.
 message Activity {
-  // The newest first.
+  // The successful writes, the newest first.
   repeated ActivityEntry entries = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 50
@@ -1778,6 +1778,14 @@ message Activity {
   ];
   // Whether entries were left out.
   bool truncated = 4 [(google.api.field_behavior) = REQUIRED];
+  // The refused writes by their code (their rows stay on Home; entries are the successful ones).
+  map<string, double> refused = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 32
+    }
+  ];
 }
 
 // A change still in effect.

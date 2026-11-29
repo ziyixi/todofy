@@ -502,6 +502,8 @@ export class Guardrails {
     }
     const hash = await sha256(input.token);
     const policy = this.validPolicy();
+    // The audit names an operation of the catalog, or Home's own `op_unknown`: never a code only the caller chose.
+    const audited = policy?.ops.some((entry) => entry.op === input.op_id) === true ? input.op_id : 'op_unknown';
     const before = this.inbox.get(number);
     const rule = policy === null || before === null ? null : ruleOf(policy, before, this.inbox.openCodes(before));
     const proposal = rule?.disposition.kind === 't2_proposal' && rule.disposition.op === input.op_id ? rule : null;
@@ -510,52 +512,52 @@ export class Guardrails {
     const ref: AuditRef = { via, lease_id: input.lease_id, rule_id: input.rule_id };
     return this.storage.transactionSync(() => {
       const denied = this.agentWrite(input, hash, now, before !== null && isSelftest(before));
-      if (denied !== null) return this.refuse(ref, number, input.op_id, now, denied);
-      if (policy === null) return this.refuse(ref, number, input.op_id, now, 'agent_off');
+      if (denied !== null) return this.refuse(ref, number, audited, now, denied);
+      if (policy === null) return this.refuse(ref, number, audited, now, 'agent_off');
       // An operation outside the catalog is a T3 request: never the agent's.
       if (!policy.ops.some((op) => op.op === input.op_id)) {
         this.forbidden('agent_mode', now);
-        return this.refuse(ref, number, input.op_id, now, 'op_unknown');
+        return this.refuse(ref, number, audited, now, 'op_unknown');
       }
       const item = this.inbox.get(number);
-      if (item === null) return this.refuse(ref, number, input.op_id, now, 'item_not_found');
-      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, input.op_id, now, 'item_changed');
+      if (item === null) return this.refuse(ref, number, audited, now, 'item_not_found');
+      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, audited, now, 'item_changed');
       // A Home-only operation the rule that applies does not name is a request only Home may make, of any app's.
       if (!namesOp(rule, input.op_id) && policy.policy.home_only.ops.some((entry) => entry.op === input.op_id)) {
         this.forbidden('agent_mode', now);
-        return this.refuse(ref, number, input.op_id, now, 'home_only');
+        return this.refuse(ref, number, audited, now, 'home_only');
       }
-      if (item.code === OWNER_QUESTION) return this.refuse(ref, number, input.op_id, now, 'owner_question');
-      if (rule === null || !citesRule(rule, input.rule_id)) return this.refuse(ref, number, input.op_id, now, 'rule_mismatch');
+      if (item.code === OWNER_QUESTION) return this.refuse(ref, number, audited, now, 'owner_question');
+      if (rule === null || !citesRule(rule, input.rule_id)) return this.refuse(ref, number, audited, now, 'rule_mismatch');
       const what = rule.disposition;
-      if ((what.kind !== 't1_op' && what.kind !== 't2_proposal') || what.op !== input.op_id) return this.refuse(ref, number, input.op_id, now, 'rule_mismatch');
+      if ((what.kind !== 't1_op' && what.kind !== 't2_proposal') || what.op !== input.op_id) return this.refuse(ref, number, audited, now, 'rule_mismatch');
       const app = opAppOf(rule);
       const found = lookupOp(policy, this.registry, app, input.op_id);
-      if (!found.ok) return this.refuse(ref, number, input.op_id, now, found.code);
+      if (!found.ok) return this.refuse(ref, number, audited, now, found.code);
       const op = found.op;
       if (what.kind === 't1_op' && isHomeOnly(policy, app, input.op_id)) {
         this.forbidden('agent_mode', now);
-        return this.refuse(ref, number, input.op_id, now, 'home_only');
+        return this.refuse(ref, number, audited, now, 'home_only');
       }
-      if (item.state !== 'new' && item.state !== 'in_progress') return this.refuse(ref, number, input.op_id, now, 'invalid_transition');
+      if (item.state !== 'new' && item.state !== 'in_progress') return this.refuse(ref, number, audited, now, 'invalid_transition');
       const target = targetOf(op.def, item);
-      if (target === undefined) return this.refuse(ref, number, input.op_id, now, 'target_missing');
+      if (target === undefined) return this.refuse(ref, number, audited, now, 'target_missing');
       const window = policy.policy.attempts.window_days * DAY_MS;
       if (this.ledger.attempts(item.number, rule.id, now - window) >= attemptsAllowed(policy, rule)) {
-        return this.refuse(ref, number, input.op_id, now, 'attempts_exhausted');
+        return this.refuse(ref, number, audited, now, 'attempts_exhausted');
       }
       const kind = what.kind === 't1_op' ? 'run' : 'proposal';
-      if (this.capHit(policy, item, op, kind, input.lease_id, now)) return this.refuse(ref, number, input.op_id, now, 'cap_exhausted');
+      if (this.capHit(policy, item, op, kind, input.lease_id, now)) return this.refuse(ref, number, audited, now, 'cap_exhausted');
       if (kind === 'run' && this.ledger.reversedAt(app, input.op_id, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
-        return this.refuse(ref, number, input.op_id, now, 'opposite_op');
+        return this.refuse(ref, number, audited, now, 'opposite_op');
       }
-      if (kind === 'proposal' && sealed === null) return this.refuse(ref, number, input.op_id, now, 'plan_incomplete');
-      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, input.op_id, now, 'invalid_input');
+      if (kind === 'proposal' && sealed === null) return this.refuse(ref, number, audited, now, 'plan_incomplete');
+      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, audited, now, 'invalid_input');
       const allowed = this.allowedOps(policy, item);
       if (kind === 'proposal') {
         // The machine's own judgement of the plan (its runtime operations among the rule's), before anything is written.
         const dry = decide({ ...item, state: 'in_progress' }, { kind: 'escalate', plan: sealed }, 'agent', now, { policy: this.inbox.policy(), runtime_ops: allowed });
-        if (!dry.ok) return this.refuse(ref, number, input.op_id, now, dry.code);
+        if (!dry.ok) return this.refuse(ref, number, audited, now, dry.code);
       }
       const hours = what.hours ?? op.def.until_max_hours;
       // A proposal's run, and its end, come with the owner's approval.
@@ -996,9 +998,11 @@ export class Guardrails {
 
   private commanded(ref: AuditRef, requestId: string, command: OwnerCommand, kind: OwnerClass, now: number)
     : Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }> {
-    const op = command.kind === 'tighten' ? command.op : command.kind;
     const state = this.state();
     const policy = state.policy;
+    // The audit names an operation of the catalog, or Home's own `op_unknown`: never a code only the caller chose.
+    const op = command.kind !== 'tighten' ? command.kind
+      : policy?.ops.some((entry) => entry.app === appOfSource(command.app) && entry.op === command.op) === true ? command.op : 'op_unknown';
     const level = this.switches.effective('mcp_command', state);
     // Lowering a switch only stops things: it works while the switch is read-only too.
     if (level === 'off' || (level === 'read_only' && command.kind !== 'switch')) {
@@ -1038,7 +1042,7 @@ export class Guardrails {
     const listed = policy.ops.find((entry) => entry.app === app && entry.op === command.op);
     if (listed === undefined) {
       this.forbidden('mcp_command', now);
-      return this.refuse(ref, null, command.op, now, 'op_unknown');
+      return this.refuse(ref, null, 'op_unknown', now, 'op_unknown');
     }
     if (isHomeOnly(policy, app, command.op)) {
       this.forbidden('mcp_command', now);

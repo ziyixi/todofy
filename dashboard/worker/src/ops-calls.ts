@@ -11,8 +11,9 @@
  *   changes and health, Home's last tick, the brief's own previous reads (recorded by this read, its only write) and the
  *   headline: no usage forecast yet (not connected), the open items whose backup is stale as the overdue backups, and the
  *   reserved apps' reported numbers. Its window starts at the asked `since`, or the previous full read (at most
- *   WINDOW_MAX_MS back). The activity is read without the rows of the security class's items, so up to ACTIVITY_MAX
- *   others fill it, and those rows are counted over the whole window.
+ *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, and is read without the
+ *   rows of the security class's items, so up to ACTIVITY_MAX others fill it, and those rows are counted over the whole
+ *   window.
  * - The fix runs' tools answer `not_yet_available` while FIX_RUNS_OPEN is false: the fix runs open in a later release.
  * - A reserved app's report (OpsReportApi) is stored whole as `report:<app>` in HomeState's `state` and feeds the
  *   brief's headline; it answers the operations waiting for that app, none while no reserved app has an operation.
@@ -402,12 +403,23 @@ export class OpsCalls {
     return { items: left.map((row) => row.item), security: left.reduce((sum, row) => sum + (row.item === skip ? 0 : row.n), 0) };
   }
 
-  /** The newest audit rows at or after `since`, newest first, but those of the items `skip`, at most `limit`. */
+  /**
+   * The newest successful audit rows at or after `since`, newest first, but those of the items `skip`, at most `limit`:
+   * refusals are only counted (refused), so that no stream of them, a caller's without a lease among them, pushes what
+   * happened out of the brief.
+   */
   private window(since: number, limit: number, skip: readonly number[]): ActivityRow[] {
     return this.deps.readRows<ActivityRow>(`SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.result AS result,
         a.verify AS verify FROM ops_audit a LEFT JOIN ops_items i ON i.number = a.item
-        WHERE a.at >= ? AND (a.item IS NULL OR a.item NOT IN (SELECT value FROM json_each(?)))
+        WHERE a.at >= ? AND a.result = 'ok' AND (a.item IS NULL OR a.item NOT IN (SELECT value FROM json_each(?)))
         ORDER BY a.at DESC, a.rowid DESC LIMIT ?`, since, JSON.stringify(skip), limit);
+  }
+
+  /** The refused audit rows at or after `since` by their code, but those of the items `skip` (the security class's are counted apart). */
+  private refused(since: number, skip: readonly number[]): Record<string, number> {
+    const rows = this.deps.readRows<{ result: string; n: number }>(`SELECT result, count(*) AS n FROM ops_audit WHERE at >= ? AND result != 'ok'
+        AND (item IS NULL OR item NOT IN (SELECT value FROM json_each(?))) GROUP BY result ORDER BY result`, since, JSON.stringify(skip));
+    return Object.fromEntries(rows.map((row) => [row.result, row.n]));
   }
 
   /** The successful audit rows at or after `since` by operation or event, but those of item `skip`. */
@@ -430,7 +442,7 @@ export class OpsCalls {
     const hidden = this.hidden(since, skip, policy.security);
     const brief = buildBrief({
       now, mode: input.mode, policy, since, items, activity: this.window(since, ACTIVITY_MAX + 1, hidden.items), activity_security: hidden.security,
-      activity_counts: this.counts(since, skip), changes: facts.changes,
+      activity_counts: this.counts(since, skip), activity_refused: this.refused(since, hidden.items), changes: facts.changes,
       health: { ...facts.health, last_tick_at: this.deps.lastTickAt(), last_read_at: reads.last_read_at, renewal_due: [] },
       headline: this.headline(items), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
     });

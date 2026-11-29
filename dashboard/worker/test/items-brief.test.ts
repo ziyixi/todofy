@@ -155,6 +155,7 @@ describe('what the brief lists', () => {
       activity: [row(1, { verify: 'passed', op: 'verified' }), row(2, { code: 'credential_rotation_due' }), row(3, { item: null, app: null, code: null, op: 'backup_now' }),
         row(12 * 60)],
       activity_counts: { verified: 1, start: 1, backup_now: 1 },
+      activity_refused: { lease_invalid: 3, cap_exhausted: 1, 'Not a code': 2 },
     }));
     expect(brief.activity).toEqual({
       entries: [
@@ -162,6 +163,7 @@ describe('what the brief lists', () => {
         { at: new Date(NOW - 180_000).toISOString(), via: 'ops', item: null, op: 'backup_now', result: 'ok', verify: null },
       ],
       counts: { verified: 1, start: 1, backup_now: 1 },
+      refused: { lease_invalid: 3, cap_exhausted: 1 },
       security: 1,
       truncated: false,
     });
@@ -218,6 +220,7 @@ describe('its size', () => {
       items: Array.from({ length: 40 }, (_unused, n) => waiting({ number: 1_000_000 + n, app: 'notion-publish', plan: longPlan })),
       activity: Array.from({ length: 80 }, (_unused, n) => row(n + 1, { item: 1_000_000 + n, op: 'approve_and_run_the_longest_operation_code_here', result: 'refused_by_the_longest_result_code_there_is' })),
       activity_counts: Object.fromEntries(Array.from({ length: 40 }, (_unused, n) => [`operation_code_${'z'.repeat(30)}_${String(n)}`, 1_000_000])),
+      activity_refused: Object.fromEntries(Array.from({ length: 40 }, (_unused, n) => [`refusal_code_${'z'.repeat(30)}_${String(n)}`, 1_000_000])),
       changes: Array.from({ length: 30 }, (_unused, n) => ({ id: id('c', n), app: 'codex-gateway', op: 'pause_the_longest_operation_code', until: null, undo: 'resume_the_longest_operation_code' })),
       health: health({ renewal_due: Array.from({ length: 40 }, (_unused, n) => `connection_${String(n)}`) }),
       headline: { usage: { row: 'workers_ai_neurons', days_left: 1 }, backups_overdue: 12, private: Array.from({ length: 40 }, (_unused, n) => ({ code: `headline_${String(n)}`, value: 1e15 })) },

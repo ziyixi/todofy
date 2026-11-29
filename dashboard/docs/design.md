@@ -356,17 +356,19 @@ at most 500 characters, marked as relayed, and only guides a new diagnosis. Evid
 numbers, timestamps and ids only, by ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
-options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health
-and headline facts, and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read
-`critical`, a full one `report`): `new_critical` for an item that opened or became critical in the window and is still
-open and critical, `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons;
-it stays silent when the agent only did its routine work. The tick and unread thresholds are the policy's too. Without a
-valid policy a full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's
-own `tick_stale` threshold and an unread brief is not judged. Items of the security class (by their rule's `security`,
-by the code's name where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy
-every item, so that none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief
-carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers,
-and the oldest activity, then the changes, then the least urgent items give way, counted.
+options' ids and fingerprints), the window's activity (at most 50 successful writes, their counts, and the refused ones
+counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
+refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, and
+`speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+`new_critical` for an item that opened or became critical in the window and is still open and critical,
+`owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
+when the agent only did its routine work. The tick and unread thresholds are the policy's too. Without a valid policy a
+full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
+threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
+where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item, so that
+none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief carries no rule ids
+or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
+activity, then the changes, then the least urgent items give way, counted.
 
 ## 12. Operation catalog
 
