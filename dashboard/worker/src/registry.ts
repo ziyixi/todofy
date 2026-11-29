@@ -866,9 +866,10 @@ export const REGISTRY: RegistryDef = {
 
 /**
  * Signals every ops_v1 entry may emit that belong to the platform rather than a stage: reachability
- * (`status_unavailable`) and the guard (`guard_shed`), shown on the tile and in 操作与记录.
+ * (`status_unavailable`), the guard (`guard_shed`) and an operation's timed pause (`op_paused`, contracts/ops-v1
+ * IMPLEMENTATION.md §1), shown on the tile and in 操作与记录.
  */
-export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed'];
+export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused'];
 
 // ---- lookups ----------------------------------------------------------------------------------------
 
