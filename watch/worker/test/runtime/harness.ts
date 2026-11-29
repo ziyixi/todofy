@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -96,6 +97,8 @@ export interface HarnessOptions {
   readonly evidence?: boolean;
   /** Bind a local private R2 bucket for the daily backups (BACKUPS). */
   readonly backups?: boolean;
+  /** Bind BACKUP_COPIES to a fake BackupObjects (the worker `storage`, @ziyixi/backup-copy/testing). */
+  readonly copies?: boolean;
   /** Persist into this directory (made by the caller, deleted by dispose) instead of a new one: buckets prepared there. */
   readonly persistTo?: string;
   readonly bindings?: Record<string, string>;
@@ -151,13 +154,15 @@ export interface Harness {
   /** Sets the clock the owner API reads. */
   clock(now: number): Promise<void>;
   /** One scheduler pass at `now`. */
-  step(now: number): Promise<{ next: number; outcomes?: Record<string, number>; requests?: number; left?: number; error?: string }>;
+  step(now: number): Promise<{ next: number; outcomes?: Record<string, number>; requests?: number; left?: number; error?: string; job?: string }>;
   /** Steps from `now` while the next pass is due within `horizon` (a minute: what a budget left); returns the last clock. */
   run(now: number, horizon?: number, max?: number): Promise<number>;
   alarmAt(): Promise<number | null>;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
   /** The SQLite rows WatchState read and wrote since the last call (`sql` itself not counted). */
   rows(): Promise<{ read: number; written: number }>;
+  /** The fake BackupObjects' view (`copies: true`): GET /state, /object?key=. */
+  storage(path: string, init?: RequestInit): Promise<Response>;
   dispose(): Promise<void>;
 }
 
@@ -183,6 +188,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const bindings = { ...SYNTHETIC_BINDINGS, ...options.bindings };
   // The production bucket names (watch/wrangler.toml), which wrangler's --local commands address.
   const r2Buckets = { ...(options.evidence === true ? { EVIDENCE_STORE: 'watch-evidence' } : {}), ...(options.backups === true ? { BACKUPS: 'watch-backups' } : {}) };
+  // As watch/wrangler.toml binds it: Storage's BackupObjects with Watch's props, here the fake worker `storage`.
+  const copies = options.copies === true ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'watch', namespace: 'watch-copies' } } } : {};
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       handleStructuredLogs: ({ level, message }) => {
@@ -208,11 +215,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             ...(options.browser === true ? { BROWSER: FAKE_BROWSER_WORKER } : {}),
             // As watch/wrangler.toml binds it: Tasks' TaskInbox entrypoint, for source watch only.
             ...(options.tasks === true ? { TASKS: { name: 'tasks', entrypoint: 'TaskInbox', props: { source: 'watch' } } } : {}),
+            ...copies,
           },
           bindings,
           outboundService: FAKE_NET_WORKER,
         },
         ...(options.tasks === true ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: '2026-09-08' }] : []),
+        ...(options.copies === true ? [{ name: 'storage', modules: true, script: FAKE_BACKUP_OBJECTS_SCRIPT, compatibilityDate: '2026-09-08' }] : []),
         ...(options.splitObject === true
           ? [
               {
@@ -223,7 +232,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
                 compatibilityFlags: ['nodejs_compat'],
                 ...(Object.keys(r2Buckets).length > 0 ? { r2Buckets } : {}),
                 durableObjects: { WATCH: { className: 'WatchState', useSQLite: true } },
-                serviceBindings: { ASSETS: () => new Response('', { status: 404 }) },
+                serviceBindings: { ASSETS: () => new Response('', { status: 404 }), ...copies },
                 bindings,
                 outboundService: FAKE_NET_WORKER,
               },
@@ -345,6 +354,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async rows() {
       return (await probe('meter', [])) as { read: number; written: number };
+    },
+    async storage(path, init) {
+      return (await (await mf.getWorker('storage')).fetch(`http://storage.internal${path}`, init as never)) as unknown as Response;
     },
     async dispose() {
       await mf.dispose();

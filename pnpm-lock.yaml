@@ -1590,6 +1590,9 @@ importers:
       '@cloudflare/puppeteer':
         specifier: 'catalog:'
         version: 1.1.0(supports-color@10.2.2)
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

@@ -1437,6 +1437,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BROWSER",
           "type": "browser",
           "source": "config"
