@@ -637,18 +637,19 @@ numbers (none, and named not connected, before a report). It says nothing of whe
 is left, which rule applies or when a grant ends.
 
 **Self-test item.** `resetSelftest` creates Home's one synthetic item, `dashboard`/`ops_selftest`
-(`worker/src/guardrails/selftest.ts`), or resets it to `new` with a new etag, its runs gone from the ledger and its
-lock released, for one scenario: a T1 run, a T2 proposal, a harmless verdict or a plan for the owner, each covered by
-a synthetic rule only its metric (`selftest_case`) selects. The agent's reset is a write of its round, under the
-round's lease; the owner's carries a request id like every `/ops-owner` write (a replay answers its first result) and
-counts towards no cap. A fix run never takes its approved code change. Its operations (Home's `selftest_run`, T1, and
-`selftest_change`, T2) do nothing: the queue ends their runs `succeeded` at the next Alarm without a call. Its
-condition, in no digest, recovers at Home's next tick, after which a run's verification passes. So the connections'
-tests reach every write path while the policy is a draft and the agent read-only: the agent's writes on it pass at the
-agent mode `read_only` and the owner's at the command switch `read_only` (neither at `off`), and a draft's approval is
-decided only on it; nothing else is writable then. It is never pruned or evicted, and the overview, the list and the
-brief leave it out of every count and list; the brief names it apart (`selftest`). The synthetic rules and operations
-join the loaded policy and the guardrails' registry in memory only, so the compiled policy and its hash are unchanged.
+(`worker/src/guardrails/selftest.ts`), or resets it to `new` with a new etag, its runs gone from the ledger and its lock
+released, for one scenario: a T1 run, a T2 proposal, a harmless verdict or a plan for the owner, each covered by a
+synthetic rule only its metric (`selftest_case`) selects. The agent's reset is a write of its round, under the round's
+lease; the owner's carries a request id like every `/ops-owner` write (a replay answers its first result) and counts
+towards no cap. A fix run never takes its approved code change. Its operations (Home's `selftest_run`, T1, and
+`selftest_change`, T2) do nothing: the queue ends their runs `succeeded` at the next Alarm without a call, and they
+count towards none of the policy's caps (only the T1 one's own day bounds them) and never lower a switch. Its condition,
+in no digest, recovers at Home's next tick, after which a run's verification passes. So the connections' tests reach
+every write path while the policy is a draft and the agent read-only: the agent's writes on it pass at the agent mode
+`read_only` and the owner's at the command switch `read_only` (neither at `off`), and a draft's approval is decided only
+on it; nothing else is writable then. It is never pruned or evicted, and the overview, the list and the brief leave it
+out of every count and list; the brief names it apart (`selftest`). The synthetic rules and operations join the loaded
+policy and the guardrails' registry in memory only, so the compiled policy and its hash are unchanged.
 
 **Reports.** `OpsReportApi` (`worker/src/ops-report.ts`) takes a private app's report, so that Home binds no private
 Worker and no public configuration names one: that app's own private configuration binds it with the props `app`, a

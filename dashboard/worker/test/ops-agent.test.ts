@@ -277,6 +277,24 @@ describe("Home's self-test item", () => {
     expect(selftestItem(c).state).toBe('approved_pending_fix');
   });
 
+  it("counts towards none of the policy's caps: a real run keeps the day's and the round's, and nothing lowers the agent", async () => {
+    const c = await setUp((value) => { Object.assign((value.policy as JsonObject).agent_caps as JsonObject, { t1_per_day: 1, ops_per_round: 1 }); });
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const self = await reset(c, 't1_op', round);
+    expect(await call(c, 'agent', 'runItemOp', { ...round, item_id: self.id, etag: self.etag, rule_id: 'R-selftest-1', op_id: SELFTEST_RUN }))
+      .toMatchObject({ ok: true, kind: 'run' });
+    const real = newItem(c.h, 'synthetic_backup_late');
+    expect(outcome(await call(c, 'agent', 'runItemOp', { ...round, item_id: real.id, etag: real.etag, rule_id: 'R-mail-hero-41', op_id: 'backup_now' })))
+      .toBe('ok');
+    // With the real caps used up, the self-test still runs, and no cap's item opens.
+    const again = await reset(c, 't1_op', round, 2, ROUND + 2 * MINUTE);
+    expect(outcome(await call(c, 'agent', 'runItemOp', { ...round, item_id: again.id, etag: again.etag, rule_id: 'R-selftest-1', op_id: SELFTEST_RUN },
+      ROUND + 2 * MINUTE))).toBe('ok');
+    expect(c.h.guard.switches.stored().agent_mode?.value).toBe('allow_t1');
+    expect(c.h.guard.switches.incidents()).toEqual({});
+  });
+
   it('is left out of the overview, the list and every part of the brief but its own', async () => {
     const c = await setUp(draftPolicy);
     setSwitches(c.h, 'read_only', 'read_only');

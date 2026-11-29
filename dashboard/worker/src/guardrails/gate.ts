@@ -367,11 +367,20 @@ export class Guardrails {
   private proposalDenied(policy: OpsPolicy, item: Item, rule: PolicyRule, op: Offered, leaseId: string, now: number): GuardCode | null {
     if (targetOf(op.def, item) === undefined) return 'target_missing';
     if (this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS) >= attemptsAllowed(policy, rule)) return 'attempts_exhausted';
-    if (agentCapHit(policy, this.ledger.counts(this.dayStart(policy, now), leaseId, op.policy.app, op.policy.op), op.policy, 'proposal') !== null) {
-      this.exhausted('agent_mode', now);
-      return 'cap_exhausted';
-    }
-    return null;
+    return this.capHit(policy, item, op, 'proposal', leaseId, now) ? 'cap_exhausted' : null;
+  }
+
+  /**
+   * Whether the agent's `kind` of `op` on `item` in round (or lock) `leaseId` passes a cap; a used-up cap lowers the agent
+   * mode and opens Home's item. Home's self-test item's take only their operation's own day (a proposal none), and
+   * never lower a switch: they touch nothing real (selftest.ts).
+   */
+  private capHit(policy: OpsPolicy, item: Item, op: Offered, kind: 'run' | 'proposal', leaseId: string, now: number): boolean {
+    const counts = this.ledger.counts(this.dayStart(policy, now), leaseId, op.policy.app, op.policy.op);
+    if (isSelftest(item)) return kind === 'run' && counts.op >= op.policy.agent_per_day;
+    if (agentCapHit(policy, counts, op.policy, kind) === null) return false;
+    this.exhausted('agent_mode', now);
+    return true;
   }
 
   /** Records a proposal of `op` on `item` under `rule` (an attempt, the round's), as ops_run does. */
@@ -536,10 +545,7 @@ export class Guardrails {
         return this.refuse(ref, number, input.op_id, now, 'attempts_exhausted');
       }
       const kind = what.kind === 't1_op' ? 'run' : 'proposal';
-      if (agentCapHit(policy, this.ledger.counts(this.dayStart(policy, now), input.lease_id, app, input.op_id), op.policy, kind) !== null) {
-        this.exhausted('agent_mode', now);
-        return this.refuse(ref, number, input.op_id, now, 'cap_exhausted');
-      }
+      if (this.capHit(policy, item, op, kind, input.lease_id, now)) return this.refuse(ref, number, input.op_id, now, 'cap_exhausted');
       if (kind === 'run' && this.ledger.reversedAt(app, input.op_id, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
         return this.refuse(ref, number, input.op_id, now, 'opposite_op');
       }

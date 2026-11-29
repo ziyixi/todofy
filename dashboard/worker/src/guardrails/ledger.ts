@@ -6,7 +6,7 @@
  * and writes their dispatch back here (`dispatch`); nothing here calls an app.
  */
 import type { ReadRows } from '../items/audit.ts';
-import { checkParams, METRICS_MAX, type Scalar, type Via } from '../items/schema.ts';
+import { checkParams, METRICS_MAX, SELFTEST_CODE, type Scalar, type Via } from '../items/schema.ts';
 import type { Tier, Undo } from '../ops-policy.ts';
 import { FINAL_STATES, type RunState } from './schema.ts';
 
@@ -160,15 +160,19 @@ export class Ledger {
     this.sql.exec('UPDATE ops_runs SET undone_at = NULL WHERE run_id = ?', runId);
   }
 
-  /** The counts the caps judge a new run of `app`'s `op` by, since `dayStart`, for round `leaseId` (null: not a round's). */
+  /**
+   * The counts the caps judge a new run of `app`'s `op` by, since `dayStart`, for round `leaseId` (null: not a round's).
+   * Home's self-test item's runs and proposals count towards none of the round's, the app's or the T1 caps: they touch
+   * nothing real (selftest.ts); its operations' own day counts them.
+   */
   counts(dayStart: number, leaseId: string | null, app: string, op: string): DayCounts {
     const row = this.readRows<{ round: number | null; app: number | null; t1: number | null; op: number | null }>(`SELECT
-        sum(lease_id IS NOT NULL AND lease_id = ? AND kind IN ('run','proposal')) AS round,
-        sum(at >= ? AND kind = 'run' AND app = ?) AS app,
-        sum(at >= ? AND kind = 'run' AND tier = 'T1') AS t1,
+        sum(real AND lease_id IS NOT NULL AND lease_id = ? AND kind IN ('run','proposal')) AS round,
+        sum(real AND at >= ? AND kind = 'run' AND app = ?) AS app,
+        sum(real AND at >= ? AND kind = 'run' AND tier = 'T1') AS t1,
         sum(at >= ? AND kind = 'run' AND via = 'ops' AND app = ? AND op = ?) AS op
-      FROM ops_runs WHERE at >= ? OR lease_id = ?`,
-    leaseId, dayStart, app, dayStart, dayStart, app, op, dayStart, leaseId)[0];
+      FROM (SELECT *, item IS NOT (SELECT number FROM ops_items WHERE app = 'dashboard' AND code = ?) AS real FROM ops_runs WHERE at >= ? OR lease_id = ?)`,
+    leaseId, dayStart, app, dayStart, dayStart, app, op, SELFTEST_CODE, dayStart, leaseId)[0];
     return { round: row?.round ?? 0, app: row?.app ?? 0, t1: row?.t1 ?? 0, op: row?.op ?? 0 };
   }
 

@@ -32,7 +32,7 @@ export const SELFTEST_METRIC = 'selftest_case';
 /** Home's synthetic operations: a T1 run and a T2 change, both doing nothing. */
 export const SELFTEST_RUN = 'selftest_run';
 export const SELFTEST_CHANGE = 'selftest_change';
-/** The automatic runs of the synthetic T1 operation a day (the policy's own caps still apply). */
+/** The automatic runs of the synthetic T1 operation a day: the one cap they take (none of the policy's counts them). */
 const SELFTEST_RUNS_PER_DAY = 24;
 /** The synthetic rules' attempts per item (within the policy's own bound). */
 const SELFTEST_ATTEMPTS = 8;
