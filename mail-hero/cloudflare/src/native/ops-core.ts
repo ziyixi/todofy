@@ -22,6 +22,8 @@ import { canaryActionID, requestDelivery } from './pipeline.ts';
 import { HttpError } from './security.ts';
 import { isCode, opsError, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
+import { secondCopyOps } from './second-copy.ts';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 
 type Row = Record<string, any>;
 type SeverityName = wire.Signal['severity'];
@@ -86,6 +88,8 @@ export interface CoordinatorOpsStatus {
   capacity: { used_bytes: number; limit_bytes: number } | null;
   ingest_today: { messages: number; bytes: number }; guard: wire.GuardState;
   pause?: { until: number; since: number } | null;
+  /** The newest snapshot's second copy (second-copy.ts); not_configured without its binding. */
+  second_copy?: CopyFacts;
 }
 
 export interface StatusInput {
@@ -140,6 +144,8 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     signals.push(create(SignalSchema, { code: 'op_paused', severity: Severity.INFO,
       metrics: { seconds_left: Math.max(0, Math.ceil((pause.until - time) / 1000)) }, since: new Date(pause.since).toISOString() }));
   }
+  const copies = secondCopyOps(coordinator.second_copy, time);
+  for (const warning of copies.warnings) add(warning.code, 'warning', warning.metrics);
   const rank = (signal: Signal) => RANK[SEVERITY.name(signal.severity) ?? 'info'];
   signals.sort((a, b) => rank(a) - rank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const health = maintenance ? Health.DOWN : signals.some(signal => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK;
@@ -153,6 +159,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     logical_bytes: Number(snapshot.logical_bytes),
     ingest_today_messages: today.messages, ingest_today_bytes: today.bytes,
     ...(messageLimit ? { ingest_limit_messages: messageLimit } : {}), ...(byteLimit ? { ingest_limit_bytes: byteLimit } : {}),
+    ...copies.counters,
   }, MAX_COUNTERS);
   return toWire(OpsStatusSchema, create(OpsStatusSchema, { ...base, health,
     modes: { maintenance, force_send_paused: forced, send_paused: !!snapshot.send_paused, forwarding: !!snapshot.forwarding, backup_active: !!coordinator.backup_active },

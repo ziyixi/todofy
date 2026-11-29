@@ -515,6 +515,9 @@ importers:
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

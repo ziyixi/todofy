@@ -64,6 +64,14 @@ bucket_name = "mail-hero-backups"
 name = "COORDINATOR"
 class_name = "MailCoordinator"
 
+# The second copy of the newest snapshot (docs/native-backup.md「第二副本」), into Storage's namespace that these props
+# name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "mail-hero", namespace = "mail-hero-copies" }
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MailCoordinator"]

@@ -40,6 +40,11 @@ workspace_package_link(
     src = "//packages/edge-auth:pkg",
 )
 
+workspace_package_link(
+    name = "backup_copy_link",
+    src = "//packages/backup-copy:pkg",
+)
+
 js_library(
     name = "migrations",
     srcs = glob(["migrations/*.sql"]),
@@ -50,6 +55,7 @@ ts_project(
     srcs = ["//mail-hero/cloudflare/src:typecheck_project_srcs"],
     no_emit = True,
     deps = [
+        ":backup_copy_link",
         ":edge_auth_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@noble/hashes",

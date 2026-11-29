@@ -7,6 +7,7 @@ import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
+import { recordNewest, runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 
 const DAY=86400000;
 const WAIT=30_000;
@@ -21,7 +22,8 @@ function validJob(value:unknown):value is Job {
 /** A SQLite-backed Durable Object is the durable scheduler, not the content DB.
  * Only alarms perform background work. fetch records intents or wakes it, creates the delivery a Worker request
  * asks for (/deliveries/create: building an event takes more CPU than a Worker request has on Workers Free), and answers
- * the owner API's two heavy reads and streams attachment downloads, for the same reason (api.ts). */
+ * the owner API's two heavy reads and streams attachment downloads, for the same reason (api.ts).
+ * The newest snapshot's second copy (second-copy.ts) takes an Alarm invocation only when nothing else is due. */
 export class MailCoordinator {
   private readonly state:DurableObjectState;
   private readonly env:Env;
@@ -92,6 +94,15 @@ export class MailCoordinator {
       .map(value=>typeof value==='string'?Date.parse(value):NaN).filter(Number.isFinite);
     return times.length?Math.max(...times):null;
   }
+  /** The second copy's state: the object's key-value storage, outside every table a snapshot exports. */
+  private get kv():SyncKvStorage { return this.state.storage.kv; }
+  /** A snapshot runs (between its ticks too) or holds its lease: the second copy waits. */
+  private copyHeld():boolean { return this.backup.paused() || this.nativeBackup.manualState().active; }
+  /** A job or the maintenance pass is due: the Alarm does that, not a copy step. */
+  private businessDue(now:number):boolean {
+    const maintenance=this.state.storage.sql.exec<{value:number}>('SELECT value FROM control WHERE id=1').one().value;
+    return maintenance<=now || this.state.storage.sql.exec('SELECT 1 FROM jobs WHERE failed=0 AND due<=? LIMIT 1',now).toArray().length>0;
+  }
   private insert(job:Job,time=Date.now()):void {
     this.state.storage.sql.exec(`INSERT INTO jobs(id,payload,due,created) VALUES(?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET due=min(jobs.due,excluded.due),version=jobs.version+1,crashes=CASE WHEN jobs.failed=1 THEN 0 ELSE jobs.crashes END,failed=0,error=NULL`,jobID(job),JSON.stringify(job),time,Date.now());
@@ -105,7 +116,7 @@ export class MailCoordinator {
     const pauseEnd=this.opRuns.pauseEnd() ?? Number.POSITIVE_INFINITY;
     const due=this.env.MAINTENANCE_MODE==='true' ? Date.now()+DAY
       : this.backup.paused() ? Math.min(this.backup.nextExpiry()!,nativeDue)
-        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue,pauseEnd);
+        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue,pauseEnd,secondCopyDue(this.env,this.kv,this.copyHeld()));
     await this.state.storage.setAlarm(Math.max(Date.now()+1000,due));
   }
   async fetch(request:Request):Promise<Response> {
@@ -257,8 +268,9 @@ export class MailCoordinator {
     }
     return new Response(null,{status:404});
   }
-  /** DO-only reads, each bounded: two index counts capped at 10,000 rows, O(1) capacity totals and
-   * today's intake reservations (at most INGEST_DAILY_MESSAGE_LIMIT rows). No D1 and no R2. */
+  /** DO-only reads, each bounded: two index counts capped at 10,000 rows, O(1) capacity totals,
+   * today's intake reservations (at most INGEST_DAILY_MESSAGE_LIMIT rows) and the second copy's key-value state.
+   * No D1 and no R2. */
   private opsStatus() {
     const now=Date.now(), day=new Date(now).toISOString().slice(0,10);
     const count=(failed:number)=>this.state.storage.sql.exec<{n:number}>('SELECT count(*) n FROM (SELECT 1 FROM jobs WHERE failed=? LIMIT 10000)',failed).one().n;
@@ -268,7 +280,7 @@ export class MailCoordinator {
     return {jobs_pending:count(0),jobs_failed:count(1),backup_active:this.backup.paused(),
       capacity:capacity.initialized?{used_bytes:capacity.used_bytes,limit_bytes:capacity.limit_bytes}:null,
       ingest_today:{messages:ingest.messages,bytes:ingest.bytes},guard:this.ops.read(now),
-      pause:pause?{until:pause.until,since:pause.since}:null};
+      pause:pause?{until:pause.until,since:pause.since}:null,second_copy:secondCopyFacts(this.env,this.kv)};
   }
   async alarm():Promise<void> {
     if(this.running) { await this.state.storage.setAlarm(Date.now()+WAIT); return; }
@@ -276,11 +288,23 @@ export class MailCoordinator {
     try {
       try { await this.capacity.initialize(); } catch { await this.state.storage.setAlarm(Date.now()+5000); return; }
       await this.backup.syncReceipt();
-      if(await this.nativeBackup.tick()) { await this.schedule(); return; }
+      const ticked=await this.nativeBackup.tick();
+      // A snapshot that just completed is the second copy's newest (second-copy.ts), once the copy is bound.
+      if(this.env.BACKUP_COPIES) recordNewest(this.kv,this.nativeBackup.completed());
+      if(ticked) { await this.schedule(); return; }
       if(this.backup.paused()) { await this.schedule(); return; }
       if(this.env.MAINTENANCE_MODE==='true') { await this.state.storage.setAlarm(Date.now()+DAY); return; }
       // pause_sending's hold has ended by itself: the repair pass below schedules the deliveries it left without a job.
       if(this.opRuns.expirePause(Date.now())) this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1',Date.now());
+      // A step of the newest snapshot's second copy, in an invocation of its own and only when no job and no
+      // maintenance pass is due: it never takes a due job's Alarm, and a job due meanwhile waits at most for this one
+      // step. It reads BACKUP_STORE and calls BackupObjects, no D1.
+      const now=Date.now();
+      if(secondCopyDue(this.env,this.kv,this.copyHeld())<=now && !this.businessDue(now)) {
+        await this.state.storage.setAlarm(now+60_000);
+        try { await runSecondCopy(this.env,this.kv,now,false); } catch { /* its state stays; the next step is due again */ }
+        await this.schedule(); return;
+      }
       this.businessRunning=true;
       // This watchdog is durable before any external call. Isolate termination
       // or an exhausted CPU budget cannot leave an accepted job unscheduled.

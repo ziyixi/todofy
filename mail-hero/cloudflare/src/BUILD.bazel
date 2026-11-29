@@ -48,6 +48,7 @@ copied_source_files(
         "native/ops-retry.ts",
         "native/parser.ts",
         "native/pipeline.ts",
+        "native/second-copy.ts",
         "native/security.ts",
         "native/types.ts",
         "native/warmup.ts",
@@ -65,6 +66,13 @@ copied_source_files(
 ts_source_library(
     name = "native_types",
     srcs = [":native/types.ts"],
+    deps = ["//packages/backup-copy:lib"],
+)
+
+ts_source_library(
+    name = "native_second-copy",
+    srcs = [":native/second-copy.ts"],
+    deps = ["//packages/backup-copy:lib"],
 )
 
 ts_source_library(
@@ -342,6 +350,7 @@ ts_source_library(
         ":native_capacity",
         ":native_ops-catalog",
         ":native_ops-guard",
+        ":native_second-copy",
         ":native_security",
         ":native_types",
         "//proto/ops/catalog/v1:ts",
@@ -439,6 +448,7 @@ ts_source_library(
         ":native_ops-catalog",
         ":native_ops-guard",
         ":native_ops-retry",
+        ":native_second-copy",
         ":native_types",
     ],
 )
@@ -500,6 +510,7 @@ js_library(
         ":native_ops-core",
         ":native_ops-guard",
         ":native_ops-retry",
+        ":native_second-copy",
         ":native_security",
         ":native_types",
         ":native_warmup",

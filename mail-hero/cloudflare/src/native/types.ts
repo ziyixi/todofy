@@ -1,7 +1,11 @@
+import type { BackupObjects } from '@ziyixi/backup-copy';
+
 export interface Env {
   DB: D1Database;
   MAIL_STORE: R2Bucket;
   BACKUP_STORE?: R2Bucket;
+  /** Storage's BackupObjects (second-copy.ts): the newest snapshot's second copy; unbound, nothing is copied. */
+  BACKUP_COPIES?: BackupObjects;
   COORDINATOR: DurableObjectNamespace;
   ASSETS: Fetcher;
   // RECEIVE_ADDRESS, ACCESS_OWNER and ACCESS_OWNER_ALIASES are Worker secrets in production (deploy/deploy-vars.mjs

@@ -140,6 +140,12 @@ export class NativeBackupRunner {
     this.clearCopies();
     this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, op_run_id: opRunID, scheduled_at: run.next_at });
   }
+  /** The snapshot this runner completed while none has started since: its marker's manifest key and verified time, which
+   * the second copy (second-copy.ts) records as its newest. Read only. */
+  completed(): { key: string; verified_at: string } | null {
+    const run = this.read();
+    return run.phase === 'complete' && run.marker ? { key: run.marker.key, verified_at: run.marker.verified_at } : null;
+  }
   /** The backup_now run's snapshot while it is the current one: queued until it holds its lease, then running. */
   manualProgress(opRunID: string): 'queued' | 'running' | null {
     const run = this.read();
