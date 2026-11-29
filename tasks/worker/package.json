@@ -14,6 +14,7 @@
     "check": "bazel test //tasks:check"
   },
   "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/task-dates": "workspace:*"

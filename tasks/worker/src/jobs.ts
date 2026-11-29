@@ -9,13 +9,16 @@
  * It also hosts ops.catalog.v1 (op-runs.ts) for Ops.runOp and Ops.getOpRun: the run ledger in its SQLite (`op_runs`)
  * and two operations, each arming the Alarm at once: backup_now starts a manual backup job (backup-runner.ts), and
  * backup_verify reads the newest complete backup back and checks it (backup-verify.ts), a step per wake while no backup
- * job runs. The ledger, the backup's state and the last verification are this object's, not D1's: no backup holds them
- * and a restore leaves them alone.
+ * job runs. After them, a step of the backup's second copy into Dropbox (second-copy.ts), also never while a backup
+ * job runs. The ledger, the backup's state, the last verification and the copy's state are this object's, not D1's:
+ * no backup holds them and a restore leaves them alone.
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { backupNowHost, backupStatus, runBackup, STATE_KEY, type BackupFacts, type BackupState } from './backup-runner.ts';
 import { runVerify, verifyHost, verifying, verifyStatus, type VerifyResult } from './backup-verify.ts';
+import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import type { Env } from './env.ts';
 import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
@@ -28,6 +31,8 @@ export interface JobsStatus {
   backup: BackupFacts | null;
   /** The last verification of a backup that ended; null before one, or without the BACKUPS binding. */
   verify: VerifyResult | null;
+  /** The backup's second copy (second-copy.ts): not_configured without the BACKUP_COPIES binding. */
+  second_copy: CopyFacts;
 }
 export class TaskJobs extends DurableObject<Env> {
   private readonly runs: OpRunStore;
@@ -66,10 +71,16 @@ export class TaskJobs extends DurableObject<Env> {
       await this.ctx.storage.put('since', since);
     }
     const backup = await backupStatus(this.env, this.ctx.storage, now);
+    const due = Math.min(backup.due, secondCopyDue(this.env, this.ctx.storage.kv, backup.facts?.status === 'running'));
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(now);
-    else if (backup.due < alarm) await this.ctx.storage.setAlarm(Math.max(backup.due, now));
-    return { since, backup: backup.facts, verify: await verifyStatus(this.env, this.ctx.storage) };
+    else if (due < alarm) await this.ctx.storage.setAlarm(Math.max(due, now));
+    return {
+      since,
+      backup: backup.facts,
+      verify: await verifyStatus(this.env, this.ctx.storage),
+      second_copy: secondCopyFacts(this.env, this.ctx.storage.kv),
+    };
   }
 
   override async alarm(): Promise<void> {
@@ -81,6 +92,8 @@ export class TaskJobs extends DurableObject<Env> {
     const backup = await settled(runBackup(this.env, this.ctx.storage, now));
     const running = !!(await this.ctx.storage.get<BackupState>(STATE_KEY))?.job;
     const verify = await settled(runVerify(this.env, this.ctx.storage, now, running));
-    await this.ctx.storage.setAlarm(Math.min(jobs, backup, verify));
+    // The second copy (second-copy.ts) reads R2 and calls Storage, never D1, and waits while a backup job runs too.
+    const copy = await settled(runSecondCopy(this.env, this.ctx.storage.kv, now, running));
+    await this.ctx.storage.setAlarm(Math.min(jobs, backup, verify, copy));
   }
 }

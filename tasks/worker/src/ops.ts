@@ -6,6 +6,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup-runner.ts';
 import { verifyOps } from './backup-verify.ts';
+import { secondCopyOps } from './second-copy.ts';
 import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
@@ -84,6 +85,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       const verify = verifyOps(jobs?.verify ?? null);
       Object.assign(counters, verify.counters);
       signals.push(...verify.signals);
+      const copy = secondCopyOps(jobs?.second_copy ?? null, now);
+      Object.assign(counters, copy.counters);
+      signals.push(...copy.signals);
       signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
       return toWire(
         OpsStatusSchema,

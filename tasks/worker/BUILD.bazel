@@ -67,6 +67,7 @@ ts_project(
     no_emit = True,
     deps = [
         ":node_modules/@cloudflare/workers-types",
+        ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/smol-toml",
@@ -95,6 +96,7 @@ eslint_test(
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@eslint/js",
         ":node_modules/@types/node",
+        ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",
@@ -146,6 +148,7 @@ ts_project(
     deps = [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
+        ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",
