@@ -69,12 +69,12 @@ table's are in key order. A value is JSON: `null`, a number, a string, `{"blob":
 
 Home's operation `backup_now` (ops.catalog.v1 on the `Ops` entrypoint, `worker/src/op-runs.ts`) asks for one more
 backup. It is the daily job for one run, marked manual: the run queues it, and the next Alarm step, about a second
-later, starts it before a scheduled job that is due. While it copies (a minute or so, at most 30 minutes) the pipeline
-waits exactly as during the daily job: no Gmail sync, model request or label write; the owner's edits go on. It leaves
-the daily start and a failed job's retries where they were (a scheduled job that falls due meanwhile starts once it
-ends), and ends like any job: a success is the newest backup (`latest.json`, `backup_stale` and `backup_failed` clear),
-a failure is the last job failed (`backup_failed`) and is not retried. After a failed job, `backup_failed` stays up
-while later jobs run, until one succeeds.
+later, starts it before a scheduled job that falls due meanwhile (it is refused while one is due). While it copies (a
+minute or so, at most 30 minutes) the pipeline waits exactly as during the daily job: no Gmail sync, model request or
+label write; the owner's edits go on. It leaves the daily start and a failed job's retries where they were (a
+scheduled job that falls due meanwhile starts once it ends), and ends like any job: a success is the newest backup
+(`latest.json`, `backup_stale` and `backup_failed` clear), a failure is the last job failed (`backup_failed`) and is
+not retried. After a failed job, `backup_failed` stays up while later jobs run, until one succeeds.
 
 It is refused, and starts nothing, without the bucket's binding (`backup_unconfigured`: the deployment's only backup
 switch), on a store without the owner's records (`store_empty`), once a run already started this UTC day, a failed one
@@ -87,11 +87,11 @@ went away before its job started. While a restore is unfinished, Home's calls an
 ## Retention
 
 Retention is in code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies. After each new
-complete backup, the newest 30 complete scheduled backups are kept, and beside them the newest complete manual one; a
-manual backup never takes a scheduled one's place. Older complete ones and every incomplete prefix older than the new
-one are deleted, each prefix with all its objects. A manifest object without the `trigger` metadata (written before
-`backup_now`, or put back by `tools/backup-restore.ts upload`) counts as scheduled. A job never rewrites or deletes a
-kept backup.
+complete backup, the newest 30 complete scheduled backups are kept, and beside them the newest complete manual one (no
+age limit: it stays until a later `backup_now` completes; a failed or refused one leaves it); a manual backup never
+takes a scheduled one's place. Older complete ones and every incomplete prefix older than the new one are deleted,
+each prefix with all its objects. A manifest object without the `trigger` metadata (written before `backup_now`, or
+put back by `tools/backup-restore.ts upload`) counts as scheduled. A job never rewrites or deletes a kept backup.
 
 Backup size and work are measured from the actual manifest and run state. Account quotas are shared; this is not a billing or restore-time guarantee.
 

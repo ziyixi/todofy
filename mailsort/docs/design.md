@@ -47,7 +47,7 @@ no request or response content. The Router and gateway receive no Gmail authoriz
 | Saved base prompt and personal rules | Until replaced or app-data removal |
 | Owner request receipts | 1 day |
 | Latest unread batch IDs, state and scan progress, without content | Until next batch or app-data removal |
-| Daily backups of every table above (private R2 `mailsort-backups`), and the newest manual one Home asked for | The newest 30 complete scheduled ones and the newest manual one; a row deleted or cleared in the store stays in older backups until they rotate out |
+| Daily backups of every table above (private R2 `mailsort-backups`), and the newest manual one Home asked for | The newest 30 complete scheduled ones and the newest complete manual one (no age limit: it stays until a later `backup_now` completes); a row deleted or cleared in the store stays in older backups until they rotate out or, in the manual one, until it is replaced |
 
 Off mode still prunes. Logs and Ops contain counts, timestamps and safe codes, never subjects, addresses, labels,
 body or credentials. The website privacy page is informational; it does not block this owner-only application's deployment.

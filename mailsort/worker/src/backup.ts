@@ -22,17 +22,19 @@
  * out a good one.
  *
  * A manual backup (the ops.catalog.v1 operation backup_now, op-runs.ts) is the same job for one run: the run queues it
- * (`manual` in the state, which holds nothing up) and the next step starts it, before a scheduled job that is due. Its
- * manifest says `"trigger": "manual"`, and so does the manifest object's R2 metadata, which the retention reads from
- * the HEAD that tells it whether an older prefix is complete (one per older prefix). It leaves the daily schedule and
- * a failed job's retries (`next_run`, `failed_jobs`) where they were (a scheduled job due meanwhile starts once it
- * ends), and ends as any job does: a success is the last backup, a failure the last job failed (backup_failed). Its
- * end is reported to the run ledger in the transaction that stores it (BackupDeps.ended).
+ * (`manual` in the state, which holds nothing up) and the next step starts it, before a scheduled job that falls due
+ * meanwhile (backup_now is refused while one is due). Its manifest says `"trigger": "manual"`, and so does the manifest
+ * object's R2 metadata, which the retention reads from the HEAD that tells it whether an older prefix is complete (one
+ * per older prefix). It leaves the daily schedule and a failed job's retries (`next_run`, `failed_jobs`) where they
+ * were (a scheduled job due meanwhile starts once it ends), and ends as any job does: a success is the last backup, a
+ * failure the last job failed (backup_failed). Its end is reported to the run ledger in the transaction that stores it
+ * (BackupDeps.ended).
  *
  * Retention runs once a job's end is stored: the newest BACKUP_KEEP complete scheduled backups are kept (the new one
- * counts as what it is), and beside them the newest complete manual one; older complete ones and every incomplete
- * prefix older than the new one are deleted. A manifest without the metadata (written before backup_now, or put back by
- * tools/backup-restore.ts upload) counts as scheduled.
+ * counts as what it is), and beside them the newest complete manual one, whatever its age (only a manual job that
+ * completes replaces it); older complete ones and every incomplete prefix older than the new one are deleted. A
+ * manifest without the metadata (written before backup_now, or put back by tools/backup-restore.ts upload) counts as
+ * scheduled.
  *
  * The state lives in the object's key-value storage (`backup`), outside the tables it backs up. Keys, counts and codes
  * are logged, never row content.
