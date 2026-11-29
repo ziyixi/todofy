@@ -340,4 +340,21 @@ describe('digest items', () => {
     );
     expect(free.find((item) => item.code === 'workers_cpu_ms_projected_high')).toBeUndefined();
   });
+
+  it("leaves a line forecast today to its forecast, not to the straight-line projection, which knows no windows", () => {
+    const row: QuotaRow = { ...quota('do_requests', 54), period: 'monthly', limit: 1_000_000, used: 540_000, percent: 54, projected: 1_080_000,
+      projected_percent: 108, guard_trigger: false };
+    const usage = { configured: true, fresh: true, plan: 'paid' as const, rows: [row], fetched_at: NOW, consecutive_failures: 0, last_http_status: 200 };
+    // The forecast takes a window's expected extra out of the rate: the line lasts its period.
+    const lasts = {
+      quota: 'do_requests' as const, used: 540_000, limit: 1_000_000, period_end: '2026-10-13', period_days_left: 15, rate: 30_000, rate_days: 7, window_extra: 0,
+      days_left: null, runs_out: false, remaining_at_period_end: 10_000, window_ends_at: null, remaining_after_window: null, windows: 0, period_days: 30,
+    };
+    const codes = (usageHistory: NonNullable<DigestInput['usageHistory']> | null) => items({ usage, usageHistory }).map((item) => item.code);
+    expect(codes({ anomalies: [], forecasts: [lasts] })).toEqual([]);
+    expect(codes({ anomalies: [], forecasts: [{ ...lasts, runs_out: true, days_left: 12 }] })).toEqual(['do_requests_exhaustion']);
+    // Without today's forecast of the line, the projection still opens its item.
+    expect(codes(null)).toEqual(['do_requests_projected_high']);
+    expect(codes({ anomalies: [], forecasts: [{ ...lasts, quota: 'd1_rows_read' }] })).toEqual(['do_requests_projected_high']);
+  });
 });

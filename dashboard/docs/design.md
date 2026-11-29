@@ -899,16 +899,18 @@ digest's `cloudflare` `<line>_anomaly` (warning; `used`, `baseline`, `ratio`) fo
 item per line; the private rules decide what the agent does with it.
 
 **Forecast.** For each monthly row of the active plan (Paid's billing-period rows; on Free only R2's UTC month) on a
-fresh read: the rate is the mean of the last seven complete days (at least three known), each without what the
-windows expected that day; what is left is the allowance less the use so far less what the open and future windows
-still expect before the period ends. Running out before the period ends is the digest's `cloudflare`
-`<line>_exhaustion` (warning; days left, the period's days left, the rate, the remainder at the period's end, the
-windows' extra, the windows open now and, with one, the remainder when the last window ends). A tick, a usage
-refresh, a window's change and a plan switch compute them again into `usage_forecast` (`state`); only today's count.
-Durable Object requests come first: in the forecasts, the history's default line and the brief's headline, which
-names the line that runs out first (one that lasts its period counts the reset and how long a whole allowance lasts
-at its rate, at most one more period), so a period's last week never reads as running out. `HomeService.ReadUsage`
-answers the forecasts beside the usage for the background callers that yield on it.
+fresh read: the rate is the mean of the last seven complete days (at least three known), each without what the windows
+expected that day; what is left is the allowance less the use so far less what the open and future windows still
+expect before the period ends. Running out before the period ends is the digest's `cloudflare` `<line>_exhaustion`
+(warning; days left, the period's days left, the rate, the remainder at the period's end, the windows' extra, the
+windows open now and, with one, the remainder when the last window ends). On Paid a line with today's forecast no
+longer raises the straight-line `<line>_projected_high` ([limits](limits.md)), which knows no windows; that item stays
+for a line without one (fewer than three known days). A tick, a usage refresh, a window's change and a plan switch
+compute them again into `usage_forecast` (`state`); only today's count. Durable Object requests come first: in the
+forecasts, the history's default line and the brief's headline, which names the line that runs out first (one that
+lasts its period counts the reset and how long a whole allowance lasts at its rate, at most one more period), so a
+period's last week never reads as running out. `HomeService.ReadUsage` answers the forecasts beside the usage for the
+background callers that yield on it.
 
 **Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to explain
 a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window` (§12; T1,

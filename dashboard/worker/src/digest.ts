@@ -125,6 +125,9 @@ export function candidates(input: DigestInput): Candidate[] {
     });
   }
   const activePlan: QuotaPlan = usage.plan ?? 'free';
+  // A line forecast today (usage-history.ts: its recent rate, the windows' expected extra counted) is judged by the
+  // forecast, not by the straight-line projection below, which knows no windows.
+  const forecastLines = new Set<string>((usage.fresh ? input.usageHistory?.forecasts ?? [] : []).map((forecast) => forecast.quota));
   if (usage.fresh) {
     for (const row of usage.rows) {
       if (activePlan === 'free' && row.id === 'do_duration' && row.breakdown.length > 0 && row.limit > 0) {
@@ -158,6 +161,7 @@ export function candidates(input: DigestInput): Candidate[] {
       }
       if (
         activePlan === 'paid' &&
+        !forecastLines.has(row.id) &&
         row.period === 'monthly' &&
         row.used !== null &&
         row.percent !== null &&
