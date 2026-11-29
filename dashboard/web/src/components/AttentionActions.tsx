@@ -100,12 +100,26 @@ function Controls({ item }: { item: AttentionItem & { name: string; etag: string
   )
 }
 
-export function AttentionActions({ item }: { item: AttentionItem }) {
+/**
+ * A reminder's explanation and next step (when its code has its own), and its close or restore control. `compact` (the
+ * strip outside 首页) folds the explanation under 说明 so the strip stays one line an item.
+ */
+export function AttentionActions({ item, compact = false }: { item: AttentionItem; compact?: boolean }) {
   const guidance = alertGuidance(item.code, item.source)
-  return (
-    <div className={`attention-help${item.dismissed_at ? ' attention-help-dismissed' : ''}`}>
+  const text = guidance === null ? null : (
+    <>
       <p className="small">{guidance.explanation}</p>
       <p className="small muted">下一步：{guidance.next}</p>
+    </>
+  )
+  return (
+    <div className={`attention-help${item.dismissed_at ? ' attention-help-dismissed' : ''}`}>
+      {text !== null && compact ? (
+        <details className="attention-more">
+          <summary>说明</summary>
+          {text}
+        </details>
+      ) : text}
       {item.name && item.etag ? <Controls key={item.etag} item={{ ...item, name: item.name, etag: item.etag }} /> : null}
     </div>
   )
@@ -115,6 +129,6 @@ export function AttentionActions({ item }: { item: AttentionItem }) {
 export function SignalActions({ source, code, target }: { source: string; code: string; target?: Partial<Target> }) {
   const item = useAttentionFor(source, code, target)
   const guidance = alertGuidance(code, source)
-  return item ? <AttentionActions item={item} />
-    : <p className="small muted">{guidance.explanation} 下一步：{guidance.next}</p>
+  if (item) return <AttentionActions item={item} />
+  return guidance === null ? null : <p className="small muted">{guidance.explanation} 下一步：{guidance.next}</p>
 }

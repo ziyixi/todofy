@@ -1,7 +1,10 @@
 export interface AlertGuidance { explanation: string; next: string }
 
-/** Explain observable facts and a useful next step; never guess an outage's cause. */
-export function alertGuidance(code: string, source?: string): AlertGuidance {
+/**
+ * Explain observable facts and a useful next step; never guess an outage's cause. A code without guidance of its own
+ * has none (null): the strip and the pages never repeat a sentence that fits every code.
+ */
+export function alertGuidance(code: string, source?: string): AlertGuidance | null {
   if (source === 'personal-mcp') {
     if (code === 'delivery_failed') return { explanation: '个人 MCP 有事件回调未被 ChatGPT 接管。', next: '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。' }
     if (code === 'subscription_rejected') return { explanation: '最近一次订阅请求被拒绝。', next: '先解决回调配置或连接错误，再在 Dots 中重新订阅。' }
@@ -114,6 +117,6 @@ export function alertGuidance(code: string, source?: string): AlertGuidance {
       }
       return code.startsWith('daemon_')
         ? { explanation: '最新主机报告显示该系统服务状态异常或尚未确认。', next: '打开 Fleet 查看具体服务状态，处理对应服务后刷新观测。' }
-        : { explanation: '监控发现了当前这项异常；详情中的时间、状态和计数说明已观察到的事实。', next: '先查看对应应用或流程详情；已处理或暂不需要跟进时，可以关闭当前提醒。' }
+        : null
   }
 }

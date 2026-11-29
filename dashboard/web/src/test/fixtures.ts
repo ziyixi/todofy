@@ -31,7 +31,9 @@ import type {
   WorkerRow,
 } from '../../../worker/src/api-types.ts'
 import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts'
-import type { OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type {
+  AppRecord, BackupStatus, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { UsageDay } from '../../../worker/src/api-types.ts'
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
 
@@ -662,6 +664,10 @@ export interface Scenario {
   passkeys?: PasskeyStatus
   /** 用量's history (GetUsageHistory); absent: usageHistory(). */
   usageHistory?: UsageHistory
+  /** The apps' records (GetAppRecord) by entry; absent: appRecord(entry); null: the read fails. */
+  records?: Readonly<Record<string, AppRecord | null>>
+  /** Home's own backup (GetBackupStatus); absent: backupStatus(). */
+  backup?: BackupStatus
 }
 
 function scenario(
@@ -1032,4 +1038,30 @@ export function usageHistory(patch: Partial<UsageHistory> = {}): UsageHistory {
     anomalies: [{ quota: 'do_requests', day: '2026-09-28', used: 12_000, baseline: 3100, ratio: 3.9 }],
     ...patch,
   }
+}
+
+// ---- an app's page and the backups (dashboard.ui.v1 AppRecord, BackupStatus) --------------------------------------
+
+/**
+ * An app's record: the operations its app.toml declares (the Worker's own registry, as GetAppRecord answers them), none
+ * of them run yet, and no items, unless `patch` says otherwise.
+ */
+export function appRecord(entry: string, patch: Partial<AppRecord> = {}): AppRecord {
+  return {
+    name: `appRecords/${entry}`,
+    generated_at: NOW.toISOString(),
+    operations: REGISTRY.operations.filter((operation) => operation.entry === entry).map((operation) => ({
+      id: operation.id, title: operation.title, description: operation.description, tier: operation.tier, undo: operation.undo,
+      until_max_hours: operation.until_max_hours, per_utc_day: operation.per_utc_day,
+      home_only: operation.via !== null && operation.via.every((via) => via === 'owner_home'), runs: [],
+    })),
+    items: [],
+    items_omitted: 0,
+    ...patch,
+  }
+}
+
+/** Home's own daily backup: the last one complete an hour before NOW. */
+export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
+  return { name: 'backupStatus', job: 'ok', last_backup_at: '2026-09-29T16:00:00.000Z', last_backup: 'backups/2026-09-29T15:58:00.000Z/', restore: null, ...patch }
 }

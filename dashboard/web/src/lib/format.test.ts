@@ -6,7 +6,6 @@ import {
   formatCpu,
   formatDayHour,
   formatDayTime,
-  formatLimitShort,
   formatUtcDay,
   formatDuration,
   formatPercent,
@@ -71,15 +70,10 @@ describe('format', () => {
     expect(formatDayHour('2026-09-26T22:00:00Z', now)).toBe('9月27日 06 时')
   })
 
-  it('formats UTC days, compact limits and CPU times', () => {
+  it('formats UTC days and CPU times', () => {
     expect(formatUtcDay('2026-09-22')).toBe('9月22日')
     expect(formatUtcDay('bad')).toBe('bad')
     expect(utcDayBefore('2026-10-01', 1)).toBe('2026-09-30')
-    expect(formatLimitShort(100_000, 'requests')).toBe('10 万')
-    expect(formatLimitShort(5_000_000, 'rows')).toBe('500 万')
-    expect(formatLimitShort(10_000_000_000, 'bytes')).toBe('10 GB')
-    expect(formatLimitShort(13_000, 'gb_seconds')).toBe('13,000 GB·s')
-    expect(formatLimitShort(10_000, 'neurons')).toBe('1 万')
     expect(formatCpu(4_800)).toBe('4.8 ms')
     expect(formatCpu(10_000)).toBe('10 ms')
   })

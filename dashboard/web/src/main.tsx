@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { createQueryClient } from './api/queries'
 import './styles/tokens.css'
+import './styles/base.css'
 import './styles/app.css'
-import './styles/ops.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root')

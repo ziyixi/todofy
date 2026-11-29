@@ -224,25 +224,6 @@ export function utcDayBefore(day: string, offset: number): string {
   return at.toISOString().slice(0, 10)
 }
 
-/** A limit in the short Chinese form of the mini bars: "10 万", "500 万", "10 GB", "13,000 GB·s". */
-export function formatLimitShort(value: number, unit: QuotaUnit): string {
-  if (unit === 'bytes') return formatBytesDecimal(value)
-  if (unit === 'gb_seconds') return `${formatNumber(value)} GB·s`
-  if (unit === 'milliseconds') {
-    return value >= 10_000 && value % 10_000 === 0 ? `${formatNumber(value / 10_000)} 万 ms` : `${formatNumber(Math.round(value))} ms`
-  }
-  if (value >= 10_000 && value % 10_000 === 0) return `${formatNumber(value / 10_000)} 万`
-  return formatNumber(value)
-}
-
-/** A used amount without its unit word, for the compact bars: "7,142", "837 MB", "212 GB·s". */
-export function formatAmountShort(value: number, unit: QuotaUnit): string {
-  if (unit === 'bytes') return formatBytesDecimal(value)
-  if (unit === 'gb_seconds') return `${formatNumber(value)} GB·s`
-  if (unit === 'milliseconds') return `${formatNumber(Math.round(value))} ms`
-  return formatNumber(Math.round(value))
-}
-
 /** CPU microseconds as milliseconds with one decimal: "4.8 ms". */
 export function formatCpu(us: number): string {
   return `${formatNumber(Math.round(us / 100) / 10)} ms`

@@ -4,7 +4,7 @@
  * guardrails or a passkey answer. A code not listed here is shown as it is, never guessed.
  */
 import type { OpsActivity, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import type { Tone } from './labels'
+import { APP_ERRORS, type Tone } from './labels'
 import type { PasskeyFailure } from './passkey'
 
 export type ItemState = OpsItem['state']
@@ -34,7 +34,7 @@ export const ITEM_FILTERS: readonly { readonly state: ItemState | null; readonly
 ]
 
 export const VIA: Readonly<Record<OpsActivity['via'] | 'system', string>> = {
-  ops: 'agent',
+  ops: 'Agent',
   ops_owner: '经 /ops-owner（通常是 Duet）',
   home: '你在 Home 上',
   system: 'Home 自动',
@@ -109,12 +109,19 @@ export const VERIFY: Readonly<Record<string, { label: string; tone: Tone }>> = {
 export type SwitchName = 'agent_mode' | 'mcp_command'
 
 export const SWITCHES: Readonly<Record<SwitchName, { title: string; values: readonly { value: string; label: string }[] }>> = {
-  agent_mode: { title: 'agent 模式', values: [{ value: 'off', label: '关闭' }, { value: 'read_only', label: '只读' }, { value: 'allow_t1', label: '允许 T1' }] },
+  agent_mode: { title: 'Agent 模式', values: [{ value: 'off', label: '关闭' }, { value: 'read_only', label: '只读' }, { value: 'allow_t1', label: '允许 T1' }] },
   mcp_command: { title: 'MCP 指挥', values: [{ value: 'off', label: '关闭' }, { value: 'read_only', label: '只读' }, { value: 'allow', label: '允许' }] },
 }
 
 export function switchValueLabel(name: SwitchName, value: string): string {
   return SWITCHES[name].values.find((entry) => entry.value === value)?.label ?? value
+}
+
+/** Who last stored a switch, in one phrase: the owner on Home, a command through Duet, or one of Home's triggers. */
+export function switchOrigin(via: string | null, reason: string | null): string {
+  if (reason === 'owner') return via === 'home' ? '你在 Home 上调整的' : via === 'ops_owner' ? '你经 Duet 调整的' : '你调整的'
+  if (reason !== null && Object.hasOwn(SWITCH_REASON, reason)) return SWITCH_REASON[reason] as string
+  return via !== null && Object.hasOwn(VIA, via) ? VIA[via as keyof typeof VIA] : '运维策略的默认值'
 }
 
 /** Why a switch was last stored: the owner, a command through Duet, or one of Home's triggers. */
@@ -129,8 +136,8 @@ export const SWITCH_REASON: Readonly<Record<string, string>> = {
 export type IncidentName = 'out_of_window' | 'agent_cap' | 'owner_cap'
 
 export const INCIDENTS: Readonly<Record<IncidentName, { title: string; effect: string }>> = {
-  out_of_window: { title: 'agent 在运维时间窗外调用了 /ops', effect: '清除前 agent 模式不能调高。' },
-  agent_cap: { title: 'agent 用完了上限', effect: '清除前 agent 模式不能调高。' },
+  out_of_window: { title: 'Agent 在运维时间窗外调用了 /ops', effect: '清除前 Agent 模式不能调高。' },
+  agent_cap: { title: 'Agent 用完了上限', effect: '清除前 Agent 模式不能调高。' },
   owner_cap: { title: '/ops-owner 用完了上限', effect: '清除前 MCP 指挥不能调高。' },
 }
 
@@ -170,8 +177,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   invalid_input: '请求格式不正确。',
   connection_not_allowed: '这个连接不能做这个操作。',
   // What the agent's connection and /ops-owner are refused (事项 › 记录 shows them on the item).
-  agent_off: 'agent 模式是关闭的，agent 不能做这个操作。',
-  agent_read_only: 'agent 模式是只读的，agent 不能做这个操作。',
+  agent_off: 'Agent 模式是关闭的，Agent 不能做这个操作。',
+  agent_read_only: 'Agent 模式是只读的，Agent 不能做这个操作。',
   switch_off: 'MCP 指挥是关闭的，经 /ops-owner 不能做这个操作。',
   switch_read_only: 'MCP 指挥是只读的，经 /ops-owner 不能做这个操作。',
   out_of_window: '不在运维时间窗内。',
@@ -183,7 +190,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   home_only: '这个操作只能在 Home 上做。',
   security_home_only: '安全类事项只能在 Home 上处理。',
   no_run: '只有批准的运行时操作运行过，才能这样标为已修复。',
-  owner_question: '这是要你回答的问题：agent 只能诊断，不能运行操作或判为无害。',
+  owner_question: '这是要你回答的问题：Agent 只能诊断，不能运行操作或判为无害。',
   attempts_exhausted: '这个事项的自动尝试次数已用完。',
   cap_exhausted: '上限已用完。',
   verify_pending: '运行后 Home 还没有重新读取事项的条件，稍后再验证。',
@@ -201,6 +208,38 @@ const REFUSALS: Readonly<Record<string, string>> = {
 /** A refusal's code as text; an unknown code shown as it is. */
 export function refusalText(code: string): string {
   return Object.hasOwn(REFUSALS, code) ? (REFUSALS[code] as string) : `操作被拒绝（${code}）`
+}
+
+/** Why a run of the operation queue ended as it did (worker/src/op-queue.ts, state.ts, guardrails/ledger.ts), in short. */
+const RUN_CODES: Readonly<Record<string, string>> = {
+  daily_cap: '今天的次数已用完',
+  not_offered: '没有提供这个操作',
+  undone: '已撤销',
+  dispatch_expired: '等待太久，没有发出',
+  via_refused: '这个来源不能运行它',
+  undo_not_offered: '这个操作不能撤销',
+  not_found: '应用找不到这次运行',
+  no_answer: '应用没有回应',
+  poll_exhausted: '多次查询仍没有结果',
+  restored: '恢复备份时中断',
+  guard_unavailable: '降载不可用',
+  override_active: '已有你的手动设置',
+  canary_active: '已有金丝雀在运行',
+  canary_disabled: '金丝雀已关闭',
+  no_capability: '应用不支持操作目录',
+  unknown_code: '应用答了无法识别的码',
+}
+
+/**
+ * A run's code in a few words: the queue's own, a refusal of the guardrails' (without its full stop), an app's call
+ * failure, an HTTP status; an unknown code (an app's own) as it is.
+ */
+export function runCodeLabel(code: string): string {
+  if (Object.hasOwn(RUN_CODES, code)) return RUN_CODES[code] as string
+  if (Object.hasOwn(REFUSALS, code)) return (REFUSALS[code] as string).replace(/。$/, '')
+  if (Object.hasOwn(APP_ERRORS, code)) return APP_ERRORS[code as keyof typeof APP_ERRORS]
+  const http = /^http_(\d{3})$/.exec(code)
+  return http ? `HTTP ${http[1] as string}` : code
 }
 
 /** Why the browser's passkey ceremony gave no answer (lib/passkey.ts PasskeyFailure). */
@@ -225,6 +264,20 @@ export const PASSKEY_LABELS: readonly { readonly label: string; readonly name: s
 
 export function passkeyLabel(label: string): string {
   return PASSKEY_LABELS.find((entry) => entry.label === label)?.name ?? label
+}
+
+/** An operation's tier: whether a run needs the owner's approval. */
+export const TIER: Readonly<Record<'T1' | 'T2', string>> = {
+  T1: 'T1 · 无需批准',
+  T2: 'T2 · 需你批准',
+}
+
+/** How an operation's run is undone, in words. */
+export function undoLabel(undo: string, hours: number | null): string {
+  if (undo === 'idempotent') return '重复运行无害'
+  if (undo === 'expires') return hours === null ? '到期自动恢复' : `到期自动恢复（最长 ${String(hours)} 小时）`
+  if (undo === 'manual') return '要手动恢复'
+  return undo
 }
 
 /** `opsItems/M-17` → `M-17`. */

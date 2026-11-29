@@ -1,7 +1,7 @@
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
 import { signalLabel } from '../lib/labels'
 import { httpsUrl } from '../lib/url'
-import { Fact, Facts, Pill, Time } from './ui'
+import { Fact, Facts, Pill, Section, Time } from './ui'
 
 const GUIDANCE: Readonly<Record<string, string>> = {
   newsletter_config_current: '自动检查继续运行；此处未核对检查之后的新发布。',
@@ -23,15 +23,13 @@ export function NewsletterConfigDetails({ status, now }: { status: OpsStatus; no
     return at !== null && Number.isFinite(at.getTime()) ? <Time iso={at.toISOString()} now={now} /> : '暂无观测'
   }
   return (
-    <div className="subsection">
-      <h4>内容配置</h4>
-      <Pill tone={signal?.severity === 'warning' ? 'warn' : 'neutral'}>{signalLabel(code)}</Pill>
+    <Section id="newsletter-config" level={3} title="内容配置" aside={<Pill tone={signal?.severity === 'warning' ? 'warn' : 'neutral'}>{signalLabel(code)}</Pill>}>
       <p className="small muted">{GUIDANCE[code]}</p>
       <Facts>
         <Fact label="最近配置检查">{observedAt('newsletter_config_last_attempt_at')}</Fact>
         <Fact label="最近成功检查">{observedAt('newsletter_config_last_success_at')}</Fact>
       </Facts>
       {url ? <a href={url} target="_blank" rel="noreferrer noopener">查看 Fleet 配置详情<span className="visually-hidden">（新标签页）</span></a> : null}
-    </div>
+    </Section>
   )
 }

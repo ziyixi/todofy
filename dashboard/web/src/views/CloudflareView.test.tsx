@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { IDS, NOW, analyticsUnavailable, configDrift, driftView, guardShed, healthy, quotaRows, withWorkers, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve, type Call, PATHS } from '../test/harness'
 
-async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), hash = '#/cloudflare') {
+async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), hash = '#/usage') {
   freezeClock()
   const calls = serve(scenario)
   renderApp(hash)
@@ -451,7 +451,7 @@ describe('Cloudflare 监控', () => {
     expect(within(section('最近账户操作')).getByText('完成检查后显示账户操作历史。')).toBeInTheDocument()
   })
 
-  it('shows the guard read-only with a link to its actions', async () => {
+  it("shows the guard read-only, each service linked to its page, where it is adjusted", async () => {
     await showCloudflare(guardShed())
     const guard = section('非关键后台工作')
     expect(guard).toHaveTextContent('降载中')
@@ -459,7 +459,8 @@ describe('Cloudflare 监控', () => {
     expect(guard).toHaveTextContent('80% 自动降载 / 70% 解除')
     expect(guard).toHaveTextContent('Mail Hero 已生效')
     expect(guard).toHaveTextContent('Todofy 已生效（上次下发失败）')
-    expect(within(guard).getByRole('link', { name: '按服务调整 →' })).toHaveAttribute('href', '#/ops')
+    expect(within(guard).getByRole('link', { name: 'Todofy' })).toHaveAttribute('href', '#/apps/todofy')
+    expect(guard).toHaveTextContent('在各应用页调整')
     expect(within(guard).queryByRole('button')).toBeNull()
   })
 
@@ -522,13 +523,13 @@ describe('Cloudflare 监控', () => {
   })
 
   it('highlights the Worker named in the route', async () => {
-    await showCloudflare(healthy(), '#/cloudflare/worker/todofy-core')
+    await showCloudflare(healthy(), '#/usage/worker/todofy-core')
     const row = document.getElementById('worker-todofy-core') as HTMLElement
     expect(row).toHaveAttribute('aria-current', 'true')
   })
 
   it('says when the Worker named in the route has no data', async () => {
-    await showCloudflare(healthy(), '#/cloudflare/worker/old-worker')
+    await showCloudflare(healthy(), '#/usage/worker/old-worker')
     expect(screen.getByText(/没有 Worker/)).toHaveTextContent('没有 Worker old-worker 的数据：它最近 30 天没有请求，或还没有被发现。')
   })
 

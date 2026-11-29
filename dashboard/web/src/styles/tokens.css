@@ -1,7 +1,8 @@
-/* "暖纸墨蓝" (docs/design-v2.md §7): warm paper ground, off-white cards, ink text, one ink-blue accent.
-   Status colours appear only inside a shape + word mark; the *-text variants are the word colours and
-   reach 4.5:1 on --surface and --bg, the shape colours 3:1. No gradients, no shadows beyond a hairline.
-   Components use only these tokens. */
+/* The design tokens (docs/design.md "Home's pages", "Styles"). "暖纸墨蓝" (docs/design-v2.md §7): warm paper ground,
+   off-white cards, ink text, one ink-blue accent. Light only: Home has no dark scheme. Status colours appear only inside
+   a shape + word mark; the *-text variants are the word colours and reach 4.5:1 on --surface and --bg, the shape colours
+   3:1 (styles/tokens.test.ts measures both). No gradients, no shadows beyond a hairline. The base components
+   (base.css) and the pages use only these tokens. */
 :root {
   color-scheme: light;
   --bg: #f3f1ec;
@@ -61,6 +62,11 @@
   --text-m: 0.9375rem;
   --text-l: 1.125rem;
   --text-xl: 1.375rem;
+  /* A Stat's number. */
+  --text-num: 1.625rem;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei',
+    system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -68,67 +74,13 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --space-7: 48px;
+
+  /* The page's content width. */
+  --content: 1232px;
 
   --radius: 12px;
   --radius-m: 10px;
   --radius-s: 8px;
   --backdrop: rgb(29 33 38 / 45%);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #151719;
-    --surface: #1e2124;
-    --surface-2: #24282c;
-    --fg: #ece8e0;
-    --fg-2: #cfcbc3;
-    --muted: #a6a39c;
-    --border: #363a3f;
-    --border-strong: #464b51;
-    --line: #2c3034;
-    --track: #34383d;
-    --tick: #8e8a82;
-    --accent: #8fb8e0;
-    --accent-bg: #22364a;
-    --accent-fg: #b4d0ec;
-    --on-accent: #151719;
-
-    --ok: #5fb883;
-    --ok-text: #86cfa2;
-    --ok-bar: #4fa673;
-    --ok-bg: #1d3327;
-    --ok-border: #2f5c43;
-    --warn: #d9a441;
-    --warn-text: #e8bd66;
-    --warn-bg: #33291a;
-    --warn-border: #6b5424;
-    --danger: #e0766a;
-    --danger-text: #f29a8f;
-    --danger-bg: #3a2220;
-    --danger-border: #7a3a33;
-    --info: #8c9bb0;
-    --info-text: #afbacb;
-    --info-bg: #252b33;
-    --info-border: #4a5563;
-    --neutral: #a6a39c;
-    --neutral-dash: #6a665f;
-
-    --accent-blue-bg: #22324a;
-    --accent-blue-fg: #9dc1e6;
-    --accent-green-bg: #1f3a2b;
-    --accent-green-fg: #8fd0a8;
-    --accent-teal-bg: #1c3836;
-    --accent-teal-fg: #86cfc6;
-    --accent-rose-bg: #3e2530;
-    --accent-rose-fg: #e8a3b6;
-    --accent-violet-bg: #2e2842;
-    --accent-violet-fg: #b9a8ea;
-    --accent-slate-bg: #2a3038;
-    --accent-slate-fg: #b1bccb;
-    --accent-amber-bg: #3b2e17;
-    --accent-amber-fg: #e3bc72;
-
-    --backdrop: rgb(0 0 0 / 60%);
-  }
 }

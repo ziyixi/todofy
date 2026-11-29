@@ -9,20 +9,11 @@ import {
   type QuotaPlan,
   type QuotaRow,
 } from '../../../worker/src/api-types.ts'
-import { formatAmountShort, formatLimitShort, formatNumber, formatPercent, formatQuantity } from '../lib/format'
+import { formatPercent, formatQuantity } from '../lib/format'
 import { PERIODS, QUOTA, type Tone } from '../lib/labels'
 import { nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry'
 import { httpsUrl } from '../lib/url'
 import { Pill } from './ui'
-
-/** Phone labels of the mini bars (the full name stays the meter's accessible name). */
-const QUOTA_SHORT: Partial<Record<QuotaRow['id'], string>> = {
-  workers_cpu_ms: 'CPU 时间',
-  d1_rows_read: 'D1 读取',
-  do_requests: 'DO 请求',
-  do_duration: 'DO 时长',
-  ai_neurons: 'AI neurons',
-}
 
 export const PERIOD_ORDER: readonly QuotaPeriod[] = ['daily', 'monthly', 'storage']
 
@@ -52,7 +43,7 @@ function clamp(value: number): number {
 }
 
 /** The bar with the 80 % (自动降载) and 95 % (严重) ticks; a meter with its full value in words. */
-function Meter({ row, labelId, compact = false }: { row: QuotaRow; labelId: string; compact?: boolean }) {
+function Meter({ row, labelId }: { row: QuotaRow; labelId: string }) {
   const width = row.percent === null ? 0 : clamp(row.percent)
   const projected = row.projected_percent === null ? null : clamp(row.projected_percent)
   const remaining = quotaRemaining(row)
@@ -64,7 +55,7 @@ function Meter({ row, labelId, compact = false }: { row: QuotaRow; labelId: stri
         }`
   return (
     <div
-      className={`meter${compact ? ' meter-compact' : ''}`}
+      className="meter"
       role="meter"
       aria-labelledby={labelId}
       aria-valuemin={0}
@@ -72,7 +63,7 @@ function Meter({ row, labelId, compact = false }: { row: QuotaRow; labelId: stri
       aria-valuenow={row.percent === null ? undefined : width}
       aria-valuetext={valueText}
     >
-      {!compact && projected !== null && projected > width ? <span className="meter-projection" style={{ width: `${projected}%` }} /> : null}
+      {projected !== null && projected > width ? <span className="meter-projection" style={{ width: `${projected}%` }} /> : null}
       {row.used !== null ? <span className="meter-fill" style={{ width: `${width}%` }} /> : null}
       <span className="meter-mark" style={{ left: `${GUARD_SHED_PERCENT}%` }} title={row.guard_trigger ? '自动降载' : '80% 提醒线'} aria-hidden="true" />
       <span className="meter-mark" style={{ left: `${QUOTA_CRITICAL_PERCENT}%` }} title="严重" aria-hidden="true" />
@@ -260,49 +251,5 @@ export function QuotaGroups({
         </section>
       ))}
     </div>
-  )
-}
-
-/**
- * A mini bar of 首页: name, bar, "712 / 10 万 · 0.7%" (phones: name and percent only); a row that
- * states its remaining allowance shows it on every width: "300 / 1 万 · 3% · 剩余 9,700" (phones:
- * "剩余 9,700", the percent is the bar).
- */
-export function MiniQuota({ row }: { row: QuotaRow }) {
-  const labelId = useId()
-  const tone = quotaTone(row)
-  const percent = row.percent === null ? '无数据' : formatPercent(row.percent)
-  const remaining = quotaRemaining(row)
-  return (
-    <li className={`mini-quota quota-${tone.tone}`}>
-      <span id={labelId} className="visually-hidden">
-        {QUOTA[row.id] ?? row.id}
-      </span>
-      <span className="mini-quota-name" aria-hidden="true">
-        <span className="name-long">{QUOTA[row.id] ?? row.id}</span>
-        <span className="name-short">{QUOTA_SHORT[row.id] ?? QUOTA[row.id] ?? row.id}</span>
-      </span>
-      <Meter row={row} labelId={labelId} compact />
-      <span className="mini-quota-value">
-        {row.used === null ? (
-          '无数据'
-        ) : (
-          <>
-            <span className="mini-quota-amount">
-              {formatAmountShort(row.used, row.unit)} / {formatLimitShort(row.limit, row.unit)} ·{' '}
-            </span>
-            {remaining === null ? (
-              percent
-            ) : (
-              <>
-                <span className="mini-quota-amount">{percent} · </span>
-                <span className="mini-quota-remaining">剩余 {formatNumber(remaining)}</span>
-              </>
-            )}
-            {tone.tone === 'warn' || tone.tone === 'danger' ? <span className="visually-hidden">，{tone.label}</span> : null}
-          </>
-        )}
-      </span>
-    </li>
   )
 }

@@ -1,19 +1,38 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// jsdom has no layout, so the narrow-desktop rules (720–767 px, where a horizontal page scroll and
-// per-character tab labels once appeared) are pinned here as CSS invariants. The measured check
-// (scrollWidth, tab height and tile edges at 720/740/768/960/1280 px) is in docs/verification.md.
-const css = readFileSync(join(import.meta.dirname, 'app.css'), 'utf8')
+// jsdom has no layout, so the rules a phone and a narrow desktop depend on are pinned here as CSS invariants (the
+// measured check at 390/720/960/1280/1440 px is in docs/verification.md).
+const base = readFileSync(join(import.meta.dirname, 'base.css'), 'utf8')
+const app = readFileSync(join(import.meta.dirname, 'app.css'), 'utf8')
 
-/** The declarations of every `selector { ... }` block inside the media blocks whose query contains `query`. */
-function rulesIn(query: string, selector: string): string[] {
+/** The declarations of `selector { ... }` at the top level of `css` (outside every media block). */
+function topRules(css: string, selector: string): string[] {
+  const out: string[] = []
+  const media = /@media[^{]+\{/g
+  const blocks: [number, number][] = []
+  let match: RegExpExecArray | null
+  while ((match = media.exec(css)) !== null) {
+    let level = 1
+    let i = media.lastIndex
+    for (; i < css.length && level > 0; i++) level += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0
+    blocks.push([match.index, i])
+  }
+  const rule = new RegExp(`(?:^|[}\\s,])${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'g')
+  while ((match = rule.exec(css)) !== null) {
+    const at = match.index
+    if (!blocks.some(([from, to]) => at > from && at < to)) out.push(match[1] as string)
+  }
+  return out
+}
+
+/** The declarations of every `selector { ... }` inside the media blocks whose query contains `query`. */
+function rulesIn(css: string, query: string, selector: string): string[] {
   const out: string[] = []
   const media = /@media\s*([^{]+)\{/g
   let match: RegExpExecArray | null
   while ((match = media.exec(css)) !== null) {
     if (!match[1]!.includes(query)) continue
-    // The media block's body: up to the brace that closes it.
     let depth = 1
     let i = media.lastIndex
     for (; i < css.length && depth > 0; i++) depth += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0
@@ -25,32 +44,41 @@ function rulesIn(query: string, selector: string): string[] {
   return out
 }
 
-describe('desktop layout from 720 px (F3)', () => {
-  it('lets the launcher tiles wrap instead of forcing one row', () => {
-    const tiles = rulesIn('min-width: 720px', '.tiles').join('\n')
-    expect(tiles).toMatch(/flex-wrap:\s*wrap/)
-    expect(tiles).not.toMatch(/grid-auto-flow:\s*column/)
-    expect(rulesIn('min-width: 720px', '.launch-group').join('\n')).toMatch(/max-width:\s*100%/)
+describe('the tabs on a phone and from 720 px', () => {
+  it('make the phone bar four (首页、事项、应用、更多), the other three hidden there and shown from 720 px', () => {
+    expect(topRules(base, '.tabs').join('\n')).toMatch(/grid-template-columns:\s*repeat\(4,\s*1fr\)/)
+    expect(topRules(base, '.tab-secondary').join('\n')).toMatch(/display:\s*none/)
+    expect(rulesIn(base, 'min-width: 720px', '.tab-secondary').join('\n')).toMatch(/display:\s*flex/)
+    expect(base).toMatch(/@media \(min-width: 720px\) \{[^@]*\.tab-more,\s*\.tab-menu \{\s*display:\s*none;/)
   })
 
-  it('never breaks a tab label inside a word, and keeps the brand from being squeezed under the tabs', () => {
-    expect(rulesIn('min-width: 720px', '.tab').join('\n')).toMatch(/white-space:\s*nowrap/)
-    expect(css).toMatch(/\.brand\s*\{[^}]*flex:\s*none/)
-    // Below 960 px a tab label's long tail is dropped (the accessible name keeps it).
-    expect(rulesIn('max-width: 959px', '.tab-long').join('\n')).toMatch(/display:\s*none/)
+  it('never break a tab label inside a word, and keep the brand from being squeezed under the tabs', () => {
+    expect(rulesIn(base, 'min-width: 720px', '.tab').join('\n')).toMatch(/white-space:\s*nowrap/)
+    expect(base).toMatch(/\.brand\s*\{[^}]*flex:\s*none/)
   })
 })
 
-describe('tile status line (F6)', () => {
-  it('never breaks the level word; the detail gives way with an ellipsis', () => {
-    expect(css).toMatch(/\.tile-status \.level\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap/)
-    expect(css).toMatch(/\.tile-detail\s*\{[^}]*text-overflow:\s*ellipsis/)
-    expect(css).toMatch(/\.tile-detail\s*\{[^}]*min-width:\s*0/)
+describe('words and numbers that must not break', () => {
+  it('keeps a level word, a time and a number whole', () => {
+    expect(topRules(base, '.level-word').join('\n')).toMatch(/white-space:\s*nowrap/)
+    expect(topRules(base, '.nowrap').join('\n')).toMatch(/white-space:\s*nowrap/)
+    expect(topRules(base, '.row-at').join('\n')).toMatch(/white-space:\s*nowrap/)
+    expect(app).toMatch(/\.breakdown-value\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap/)
   })
 })
 
-describe('quota breakdown rows (UX-3)', () => {
-  it('never wraps or squeezes the value; only the name wraps', () => {
-    expect(css).toMatch(/\.breakdown-value\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap/)
+describe('the base components on a phone', () => {
+  it('turn a table into label and value rows, never a sideways scroll', () => {
+    expect(rulesIn(base, 'max-width: 719px', '.table td::before').join('\n')).toMatch(/content:\s*attr\(data-label\)/)
+    expect(rulesIn(base, 'max-width: 719px', '.table tr').join('\n')).toMatch(/display:\s*block/)
+  })
+
+  it('wrap a few actions evenly, two to a row, never one left alone', () => {
+    expect(topRules(base, '.btn-grid').join('\n')).toMatch(/grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(min\(100%,\s*128px\),\s*1fr\)\)/)
+  })
+
+  it('put the two columns of a wide page into one on a phone, in the same order', () => {
+    expect(topRules(base, '.cols').join('\n')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+    expect(rulesIn(base, 'min-width: 960px', '.cols').join('\n')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1\.2fr\)\s*minmax\(0,\s*1fr\)/)
   })
 })

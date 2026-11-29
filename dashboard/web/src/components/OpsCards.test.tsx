@@ -13,7 +13,7 @@ describe('首页 inbox', () => {
       inbox: opsInbox({
         needs_owner: [
           itemSummary(),
-          itemSummary({ name: 'opsItems/M-18', severity: 'critical', security: true, recommendation: planOption({ type: 'owner_only', op: '', params: {}, approvable: false }) }),
+          itemSummary({ name: 'opsItems/M-18', app: 'cloudflare', severity: 'critical', security: true, recommendation: planOption({ type: 'owner_only', op: '', params: {}, approvable: false }) }),
         ],
         incidents: [{ name: 'opsIncidents/out_of_window', first_at: '2026-09-29T13:00:00.000Z', last_at: '2026-09-29T13:10:00.000Z', count: 2, item: 'opsItems/M-20' }],
       }),
@@ -27,9 +27,12 @@ describe('首页 inbox', () => {
     expect(cards[1]).toHaveTextContent('合成：投递积压超过一小时，影响任务及时创建。')
     expect(cards[1]).toHaveTextContent('建议（运行时操作）：延后后台任务（3 小时）')
     expect(within(cards[1] as HTMLElement).getByRole('button', { name: '批准建议' })).toBeInTheDocument()
-    expect(within(cards[1] as HTMLElement).getByRole('link', { name: '详情' })).toHaveAttribute('href', '#/items/M-17')
+    expect(within(cards[1] as HTMLElement).getByRole('link', { name: '详情 →' })).toHaveAttribute('href', '#/items/M-17')
     expect(cards[2]).toHaveTextContent('安全类事项：只能在 Home 上决定')
     expect(within(cards[2] as HTMLElement).getByRole('button', { name: '我已处理' })).toBeInTheDocument()
+    // Each card names its source where it is shown: an app's page, or 用量 for the account's own.
+    expect(within(cards[1] as HTMLElement).getByRole('link', { name: 'Mail Hero' })).toHaveAttribute('href', '#/apps/mail-hero')
+    expect(within(cards[2] as HTMLElement).getByRole('link', { name: 'Cloudflare' })).toHaveAttribute('href', '#/usage')
     // The 事项 tab counts them.
     expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toHaveAttribute('href', '#/items')
   })
@@ -42,7 +45,7 @@ describe('首页 inbox', () => {
     const status = screen.getByLabelText('运维状态')
     expect(status).toHaveTextContent('Duet 上次读取：3小时前')
     expect(status).toHaveTextContent('上一轮运维：正常结束')
-    expect(screen.queryByRole('region', { name: 'agent 当前生效的改动' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '生效中的改动' })).toBeNull()
   })
 
   it('shows the changes in effect only while there are any, undoes one Home can undo, and links a usage window to 用量', async () => {
@@ -62,7 +65,7 @@ describe('首页 inbox', () => {
     })
     const user = userEvent.setup()
     renderApp()
-    const changes = await screen.findByRole('region', { name: 'agent 当前生效的改动' })
+    const changes = await screen.findByRole('region', { name: '生效中的改动' })
     const rows = within(changes).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('Mail Hero · 延后后台任务 · 到')
     expect(rows[1]).toHaveTextContent('pause_checks · 直到你恢复')
@@ -70,7 +73,7 @@ describe('首页 inbox', () => {
     // A window of expected usage ends on 用量: the line links there instead of an undo.
     expect(rows[2]).toHaveTextContent('登记用量窗口 · 到')
     expect(within(rows[2] as HTMLElement).queryByRole('button')).toBeNull()
-    expect(within(rows[2] as HTMLElement).getByRole('link', { name: '在「用量」里结束' })).toHaveAttribute('href', '#/cloudflare')
+    expect(within(rows[2] as HTMLElement).getByRole('link', { name: '在「用量」里结束' })).toHaveAttribute('href', '#/usage')
     await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: '撤销' }))
     await waitFor(() => expect(undone.map((call) => call.path)).toEqual(['/api/v1/opsChanges/op-synthetic-1:undo']))
     expect(JSON.parse(undone[0]?.body ?? '{}')).toMatchObject({ request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string })
@@ -83,10 +86,10 @@ describe('首页 inbox', () => {
       opsSwitch('mcp_command', { value: 'off', stored: 'off', changed_at: '2026-09-29T12:00:00.000Z', changed_via: 'ops_owner', reason: 'command' }),
     ] }) })
     renderApp()
-    const changes = await screen.findByRole('region', { name: 'agent 当前生效的改动' })
+    const changes = await screen.findByRole('region', { name: '生效中的改动' })
     expect(within(changes).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      'agent 模式：只读 · Home 自动 · 直到你恢复（在「开关」里调高）',
-      'MCP 指挥：关闭 · 经 /ops-owner（通常是 Duet） · 直到你恢复（在「开关」里调高）',
+      'Agent 模式：只读 · 窗外调用后自动降低 · 直到你在「开关」里调高',
+      'MCP 指挥：关闭 · 经 Duet 的指令 · 直到你在「开关」里调高',
     ])
     // Raising takes a passkey in 开关: nothing to undo here.
     expect(within(changes).queryByRole('button')).toBeNull()
@@ -102,9 +105,10 @@ describe('首页 inbox', () => {
       ] }),
     })
     renderApp()
-    const timeline = await screen.findByRole('region', { name: 'agent 最近处理的' })
+    const timeline = await screen.findByRole('region', { name: 'Agent 最近处理的' })
     expect(within(timeline).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      '21:40M-17 · Mail Hero · 转给你，附修复方案', '21:35M-16 · 网页监视 · 立即备份',
+      // Yesterday's rows say so (the browser's day is 9月30日 in these tests).
+      '昨天 21:40M-17 · Mail Hero · 转给你，附修复方案', '昨天 21:35M-16 · 网页监视 · 立即备份',
     ])
     expect(within(timeline).getByRole('link', { name: 'M-16' })).toHaveAttribute('href', '#/items/M-16')
   })
@@ -120,7 +124,7 @@ describe('首页 inbox', () => {
     })
     const user = userEvent.setup()
     renderApp()
-    const agent = await screen.findByRole('group', { name: 'agent 模式' })
+    const agent = await screen.findByRole('group', { name: 'Agent 模式' })
     expect(within(agent).getByRole('button', { name: '允许 T1' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(agent).getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(set).toHaveLength(1))
@@ -143,10 +147,10 @@ describe('首页 inbox', () => {
     const command = await screen.findByRole('group', { name: 'MCP 指挥' })
     expect(within(command).getByRole('button', { name: '允许' })).toBeDisabled()
     expect(command).toHaveTextContent('/ops-owner 用完了上限：清除后才能调高。')
-    expect(command).toHaveTextContent('Home 自动 · 用完上限后自动降低')
-    const agent = screen.getByRole('group', { name: 'agent 模式' })
+    expect(command).toHaveTextContent('用完上限后自动降低')
+    const agent = screen.getByRole('group', { name: 'Agent 模式' })
     await user.click(within(agent).getByRole('button', { name: '允许 T1' }))
-    await user.click(within(screen.getByRole('dialog', { name: '把agent 模式调高为「允许 T1」' })).getByRole('button', { name: '用通行密钥确认' }))
+    await user.click(within(screen.getByRole('dialog', { name: '把Agent 模式调高为「允许 T1」' })).getByRole('button', { name: '用通行密钥确认' }))
     await waitFor(() => expect(set).toHaveLength(1))
     expect(JSON.parse(set[0]?.body ?? '{}')).toMatchObject({ value: 'allow_t1', proof: SECRET })
   })
@@ -154,7 +158,7 @@ describe('首页 inbox', () => {
   it('reads the inbox only on 首页 and 事项', async () => {
     const calls = serve(healthy(), () => apiError(404, 'not_found'))
     renderApp('#/flows')
-    await screen.findByRole('heading', { level: 1, name: '业务流程' }).catch(() => undefined)
+    await screen.findByRole('heading', { level: 1, name: '流程' }).catch(() => undefined)
     await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/flowsView')).toBe(true))
     expect(calls.some((call) => call.path === '/api/v1/opsInbox')).toBe(false)
   })

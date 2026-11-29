@@ -1,7 +1,6 @@
 import { Play } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import type { CanaryRun } from '../../../worker/src/api-types.ts'
-import type { OpsView } from '../../../worker/src/api-types.ts'
+import { useState } from 'react'
+import type { CanaryRun as CanaryRunState, OpsView } from '../../../worker/src/api-types.ts'
 import { ApiError } from '../api/client'
 import { useStartCanary } from '../api/queries'
 import {
@@ -13,10 +12,8 @@ import {
 } from '../lib/labels'
 import { type Reg } from '../lib/registry'
 import { Modal } from './Modal'
-import { GuardControls } from './GuardControls'
-import { Button, Card } from './ui'
+import { Button, Notice } from './ui'
 
-type Dialog = 'canary' | null
 interface Result {
   kind: 'ok' | 'error'
   text: string
@@ -31,7 +28,7 @@ function errorText(error: unknown): string {
   return '操作失败，请稍后重试'
 }
 
-function canaryResultText(run: CanaryRun): string {
+function canaryResultText(run: CanaryRunState): string {
   if (run.phase === 'starting' && run.start_code) {
     return `未能立即启动金丝雀 ${run.run_id}：${canaryCodeLabel(run.start_code)}；截止前每 30 分钟重试一次。`
   }
@@ -43,12 +40,11 @@ function canaryResultText(run: CanaryRun): string {
 }
 
 /**
- * 操作与记录's actions (docs/design.md §8, unchanged texts): the guard (force shed, clear) and the
- * manual run of the canary bound to the mail flow. Every mutation is confirmed first and sent with the
- * CSRF token.
+ * The manual run of the canary bound to the mail flow (Home's catalog operation `canary_run`, on Home's own page): the
+ * exact confirmation text (docs/design.md §8), then RunCanary with the CSRF token and one request_id.
  */
-export function ActionsSection({ reg, ops, now }: { reg: Reg; ops: OpsView; now: Date }) {
-  const [dialog, setDialog] = useState<Dialog>(null)
+export function CanaryRun({ reg, ops }: { reg: Reg; ops: OpsView }) {
+  const [open, setOpen] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   const canary = useStartCanary()
   const busy = canary.isPending
@@ -57,7 +53,7 @@ export function ActionsSection({ reg, ops, now }: { reg: Reg; ops: OpsView; now:
   const canaryDef = reg.flows.find((flow) => flow.canary?.id === ops.canary.id)?.canary ?? null
   const remaining = Math.max(0, ops.canary.manual_limit - ops.canary.manual_today)
   const canaryDisabled = !ops.canary.enabled || canaryDef === null
-  const canaryBlocked = canaryDef === null
+  const blocked = canaryDef === null
     ? '注册表没有登记这个金丝雀，不能手动运行。'
     : canaryDisabled
     ? `${CANARY_DISABLED_TEXT}，不能手动运行。`
@@ -68,7 +64,7 @@ export function ActionsSection({ reg, ops, now }: { reg: Reg; ops: OpsView; now:
         : null
 
   function close() {
-    if (!busy) setDialog(null)
+    if (!busy) setOpen(false)
   }
 
   function runCanary() {
@@ -77,45 +73,37 @@ export function ActionsSection({ reg, ops, now }: { reg: Reg; ops: OpsView; now:
     canary.mutate(canaryDef.id, {
       onSuccess: ({ run }) => setResult({ kind: 'ok', text: canaryResultText(run) }),
       onError: (error) => setResult({ kind: 'error', text: `未能启动金丝雀：${errorText(error)}` }),
-      onSettled: () => setDialog(null),
+      onSettled: () => setOpen(false),
     })
   }
 
   return (
-    <Card id="actions" title="降载与操作" level={2}>
-      <GuardControls reg={reg} guard={ops.guard} now={now} />
-
-      <ul className="action-list">
-        <ActionItem
-          id="action-canary"
-          title="立即运行金丝雀"
-          description={`本 UTC 日已手动运行 ${ops.canary.manual_today} / ${ops.canary.manual_limit} 次。`}
-          blocked={canaryBlocked}
-          button={
-            // aria-disabled rather than disabled while a run is active or the limit is reached: the button
-            // keeps focus (and its reason) after a run starts. Switched off by configuration: disabled.
-            <Button
-              variant="primary"
-              onClick={() => canaryBlocked === null && setDialog('canary')}
-              disabled={busy || canaryDisabled}
-              aria-disabled={canaryBlocked !== null && !canaryDisabled ? true : undefined}
-              aria-describedby="action-canary-desc"
-            >
-              <Play size={16} aria-hidden="true" />
-              立即运行金丝雀
-            </Button>
-          }
-        />
-      </ul>
-
-      <div className="action-result" role="status" aria-live="polite">
-        {result?.kind === 'ok' ? <p className="result result-ok">{result.text}</p> : null}
+    <div className="stack" role="group" aria-label="手动运行金丝雀">
+      <div className="cluster">
+        {/* aria-disabled rather than disabled while a run is active or the limit is reached: the button keeps focus
+            (and its reason) after a run starts. Switched off by configuration: disabled. */}
+        <Button
+          variant="primary"
+          onClick={() => blocked === null && setOpen(true)}
+          disabled={busy || canaryDisabled}
+          aria-disabled={blocked !== null && !canaryDisabled ? true : undefined}
+          aria-describedby="canary-run-desc"
+        >
+          <Play size={16} aria-hidden="true" />
+          立即运行金丝雀
+        </Button>
+        <span className="small muted" id="canary-run-desc">
+          {blocked ?? `本 UTC 日已手动运行 ${ops.canary.manual_today} / ${ops.canary.manual_limit} 次。`}
+        </span>
       </div>
-      <div className="action-result" role="alert">
-        {result?.kind === 'error' ? <p className="result result-error">{result.text}</p> : null}
+      <div role="status" aria-live="polite">
+        {result?.kind === 'ok' ? <Notice tone="ok">{result.text}</Notice> : null}
+      </div>
+      <div role="alert">
+        {result?.kind === 'error' ? <Notice tone="danger">{result.text}</Notice> : null}
       </div>
 
-      {dialog === 'canary' ? (
+      {open ? (
         <Modal
           title="立即运行金丝雀？"
           onClose={close}
@@ -134,32 +122,6 @@ export function ActionsSection({ reg, ops, now }: { reg: Reg; ops: OpsView; now:
           <p>{canaryConfirmText(remaining)}</p>
         </Modal>
       ) : null}
-    </Card>
-  )
-}
-
-function ActionItem({
-  id,
-  title,
-  description,
-  blocked = null,
-  button,
-}: {
-  id: string
-  title: string
-  description: string
-  blocked?: string | null
-  button: ReactNode
-}) {
-  return (
-    <li className="action">
-      <div className="action-text">
-        <span className="action-title">{title}</span>
-        <span className="small muted" id={`${id}-desc`}>
-          {blocked ?? description}
-        </span>
-      </div>
-      {button}
-    </li>
+    </div>
   )
 }

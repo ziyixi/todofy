@@ -1,4 +1,3 @@
-import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import type { Passkey } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import { api, toApiError } from '../api/client'
@@ -6,12 +5,13 @@ import { failureText, registerPasskey } from '../api/passkey-proof'
 import { usePasskeyStatus, useOpsWrite } from '../api/queries'
 import { passkeyLabel, PASSKEY_LABELS } from '../lib/ops-labels'
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions'
-import { Button, Notice, Time } from './ui'
+import { Button, Empty, Notice, Row, Rows, Section, Time } from './ui'
 
 /**
- * The owner's passkeys (docs/design.md "Passkeys"): the registered ones, each removable (with a passkey's proof for that
- * removal, or none while the registration window is open), and this device's registration while the deployment's
- * window is open; when it is closed, how the owner opens it. Labels and times only: no authenticator model is shown.
+ * The owner's passkeys (docs/design.md "Passkeys"), on Home's own page: the registered ones, each removable (with a
+ * passkey's proof for that removal, or none while the registration window is open), and this device's registration
+ * while the deployment's window is open; when it is closed, one sentence on how to open it (the variable is in
+ * docs/setup.md). Labels and times only: no authenticator model is shown.
  */
 export function PasskeysPanel({ now }: { now: Date }) {
   const status = usePasskeyStatus(true)
@@ -22,25 +22,22 @@ export function PasskeysPanel({ now }: { now: Date }) {
   const open = data?.registration_open_until ?? null
   const full = data !== undefined && data.passkeys.length >= data.max_passkeys
   return (
-    <section className="card ops-passkeys" aria-labelledby="passkeys-title">
-      <h2 id="passkeys-title">
-        <KeyRound size={18} aria-hidden="true" /> 通行密钥
-      </h2>
-      <p className="small muted">批准方案、调高开关、清除事件这些只能在 Home 上做的事，都要用这里登记的通行密钥验证；Access 登录不算。</p>
+    <Section id="passkeys" title="通行密钥" note="批准方案、调高开关、清除事件这些只能在 Home 上做的事，都要用这里登记的通行密钥验证；Access 登录不算。">
       {status.isError ? <Notice tone="danger">无法读取通行密钥：{toApiError(status.error).message}</Notice> : null}
       {data ? (
         <>
-          {data.passkeys.length === 0 ? <p className="empty">还没有登记通行密钥：Home 上只能 Home 做的事现在都做不了。</p> : null}
-          <ul className="ops-cards ops-passkey-list">
-            {data.passkeys.map((passkey) => <PasskeyCard key={passkey.name} passkey={passkey} windowOpen={open !== null} now={now} />)}
-          </ul>
+          {data.passkeys.length === 0 ? <Empty>还没有登记通行密钥：只能在 Home 上做的事现在都做不了。</Empty> : (
+            <Rows label="已登记的通行密钥">
+              {data.passkeys.map((passkey) => <PasskeyRow key={passkey.name} passkey={passkey} windowOpen={open !== null} now={now} />)}
+            </Rows>
+          )}
           {open !== null ? (
-            <div className="ops-register">
+            <div className="stack">
               <p className="small">
                 登记窗口开着，到 <Time iso={open} now={now} /> 关闭。{full ? `已登记 ${String(data.max_passkeys)} 个，先移除一个再登记。` : ''}
               </p>
-              <div className="row-wrap">
-                <label className="ops-field">
+              <div className="cluster">
+                <label className="field">
                   设备
                   <select value={label} onChange={(event) => setLabel(event.target.value)}>
                     {PASSKEY_LABELS.map((entry) => (
@@ -67,29 +64,20 @@ export function PasskeysPanel({ now }: { now: Date }) {
               <ActionMessage message={message} />
             </div>
           ) : (
-            <p className="small muted">
-              登记窗口没开。要登记：把部署变量 <code>DASHBOARD_PASSKEY_REGISTRATION_UNTIL</code> 设为一小时后的时刻（RFC 3339 UTC，最多 24 小时）并发布 Home，回到这里登记，再把它改回{' '}
-              <code>closed</code> 并发布。
-            </p>
+            <p className="small muted">要登记新设备，先在部署里打开登记窗口（最长 24 小时），再回到这里。</p>
           )}
         </>
       ) : null}
-    </section>
+    </Section>
   )
 }
 
-function PasskeyCard({ passkey, windowOpen, now }: { passkey: Passkey; windowOpen: boolean; now: Date }) {
+function PasskeyRow({ passkey, windowOpen, now }: { passkey: Passkey; windowOpen: boolean; now: Date }) {
   const name = passkey.name ?? ''
   return (
-    <li className="ops-card ops-passkey">
-      <div className="ops-card-head">
-        <span className="ops-card-title">{passkeyLabel(passkey.label)}</span>
-      </div>
-      <p className="small muted">
-        登记于 <Time iso={passkey.created_at} now={now} relative={false} />
-        {passkey.last_used_at !== null ? <> · 上次使用 <Time iso={passkey.last_used_at} now={now} /></> : ' · 还没用过'}
-      </p>
-      <div className="ops-card-foot">
+    <Row
+      title={passkeyLabel(passkey.label)}
+      aside={
         <ConfirmAction
           label="移除"
           title={`移除通行密钥：${passkeyLabel(passkey.label)}`}
@@ -99,7 +87,12 @@ function PasskeyCard({ passkey, windowOpen, now }: { passkey: Passkey; windowOpe
         >
           <p>移除后这个通行密钥不能再验证任何操作。{windowOpen ? '登记窗口开着，不用验证。' : '任一已登记的通行密钥都可以验证这次移除。'}</p>
         </ConfirmAction>
-      </div>
-    </li>
+      }
+    >
+      <span className="small muted">
+        登记于 <Time iso={passkey.created_at} now={now} relative={false} />
+        {passkey.last_used_at !== null ? <> · 上次使用 <Time iso={passkey.last_used_at} now={now} /></> : ' · 还没用过'}
+      </span>
+    </Row>
   )
 }

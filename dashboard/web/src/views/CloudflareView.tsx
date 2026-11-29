@@ -34,8 +34,7 @@ import {
   formatUtcDay,
 } from '../lib/format'
 import { DRIFT_CATEGORY, DRIFT_STATUS, QUOTA, USAGE_STATUS, driftErrorLabel, driftFindingText, guardReasonLabel, usageErrorLabel } from '../lib/labels'
-import { flowOf, guardedEntries, nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry'
-import { routeHash } from '../router'
+import { appHash, flowOf, guardedEntries, nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry'
 
 /** Configuration categories in the IDL's order; account history is displayed separately. */
 const DRIFT_CATEGORIES = wireEnum(DriftCategorySchema, DriftCategory).names.filter((category) => category !== 'account_changes')
@@ -644,20 +643,18 @@ function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; pl
         const applied = app?.state ? (app.state.level === (app.desired ?? desired).level ? '已生效' : '未生效') : '状态未知'
         return (
           <span key={id}>
-            · {nameOf(reg, id)} {applied}
+            · <a href={appHash(id)}>{nameOf(reg, id)}</a> {applied}
             {app?.last_error ? '（上次下发失败）' : ''}
           </span>
         )
       })}
-      <a className="guard-link" href={routeHash({ view: 'ops' })}>
-        按服务调整 →
-      </a>
+      <span className="muted">· 在各应用页调整</span>
     </section>
   )
 }
 
 /**
- * 用量 `#/cloudflare[/worker/<script>]` (formerly Cloudflare 监控): allowances, then the usage history's forecasts, daily
+ * 用量 `#/usage[/worker/<script>]` (formerly Cloudflare 监控, `#/cloudflare`): allowances, then the usage history's forecasts, daily
  * history and windows (UsagePanel), Workers, drift, resources, the guard.
  */
 export function CloudflareView({ registry, cloudflare, focus, now }: { registry: Reg; cloudflare: CloudflareViewData; focus?: string; now: Date }) {

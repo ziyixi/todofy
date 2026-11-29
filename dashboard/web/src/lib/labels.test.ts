@@ -12,6 +12,7 @@ import {
   signalLabel,
   usageErrorLabel,
 } from './labels'
+import { runCodeLabel } from './ops-labels'
 import { alertGuidance } from './alert-guidance'
 import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json'
 import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json'
@@ -27,21 +28,33 @@ import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-wat
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
 const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names
 
+/** A code's own guidance, which must exist. */
+function guide(code: string, source?: string) {
+  const guidance = alertGuidance(code, source)
+  if (guidance === null) throw new Error(`no guidance for ${code}`)
+  return guidance
+}
+
 describe('labels', () => {
+  it('gives no guidance to a code without its own: no sentence that fits every code', () => {
+    expect(alertGuidance('synthetic_unknown_code', 'mail-hero')).toBeNull()
+    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('Fleet')
+  })
+
   it('names unconfirmed model execution and points to its request record', () => {
     expect(signalLabel('model_execution_unknown')).toBe('推理结果待核对')
-    const guidance = alertGuidance('model_execution_unknown', 'model-router')
+    const guidance = guide('model_execution_unknown', 'model-router')
     expect(guidance.explanation).toContain('15 分钟')
     expect(guidance.next).toContain('Model Router')
     expect(guidance.next).toContain('对应请求')
   })
   it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
     for (const code of ['backup_stale', 'backup_failed']) {
-      const home = alertGuidance(code, 'dashboard')
+      const home = guide(code, 'dashboard')
       expect(home.next, code).toContain('每小时自动重试')
       expect(home.next, code).toContain('/api/v1/backupStatus')
       expect(home.next, code).not.toContain('请求一次备份')
-      expect(alertGuidance(code, 'mail-hero').next, code).toContain('请求一次备份')
+      expect(guide(code, 'mail-hero').next, code).toContain('请求一次备份')
     }
   })
   it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
@@ -50,10 +63,10 @@ describe('labels', () => {
       'actions_ci_failed', 'actions_reconcile_failed', 'actions_content_config_failed', 'actions_unavailable']) {
       expect(signalLabel(code), code).not.toBe(code)
     }
-    expect(alertGuidance('actions_ci_failed', 'dashboard').next).toContain('GitHub Actions')
-    expect(alertGuidance('actions_unavailable', 'dashboard').next).toContain('401')
-    expect(alertGuidance('actions_unavailable', 'dashboard').next).toContain('rate_limited 为 0 的 403')
-    expect(alertGuidance('actions_ci_failed', 'dashboard').explanation).toContain('手动触发的运行不计入')
+    expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions')
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401')
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('rate_limited 为 0 的 403')
+    expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
   })
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()
@@ -62,8 +75,8 @@ describe('labels', () => {
     expect(signalLabel('ai_neurons_high')).toBe('Workers AI neurons 用量高')
     expect(signalLabel('do_requests_anomaly')).toBe('Durable Objects 请求昨天用量异常偏高')
     expect(signalLabel('ai_neurons_exhaustion')).toBe('Workers AI neurons 预计账期内用完')
-    expect(alertGuidance('do_requests_exhaustion', 'cloudflare').next).toContain('「用量」')
-    expect(alertGuidance('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain('Workers / Durable Objects 会被消费上限全部拦截到账期结束')
+    expect(guide('do_requests_exhaustion', 'cloudflare').next).toContain('「用量」')
+    expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain('Workers / Durable Objects 会被消费上限全部拦截到账期结束')
     expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高')
     expect(signalLabel('collector_off_track')).toBe('collector off track')
     expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)')
@@ -92,16 +105,16 @@ describe('labels', () => {
   it('sends a run or delivery question to the Newsletter console, and the host and release to Fleet', () => {
     // The console reads Newsletter's own record (the failed node, its reason, the delivery); Fleet only counts.
     for (const code of ['newsletter_delivery_overdue', 'newsletter_delivery_rejected', 'newsletter_side_effect_unknown', 'newsletter_unknown']) {
-      expect(alertGuidance(code, 'newsletter').next, code).toContain('Newsletter 控制台')
+      expect(guide(code, 'newsletter').next, code).toContain('Newsletter 控制台')
     }
-    expect(alertGuidance('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页')
+    expect(guide('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页')
     // A run shows its delivery's state only; the provider's error code is on that issue's delivery record.
-    expect(alertGuidance('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码')
+    expect(guide('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码')
     for (const code of ['newsletter_unavailable', 'newsletter_paused']) {
-      expect(alertGuidance(code, 'newsletter').next, code).toContain('Fleet')
+      expect(guide(code, 'newsletter').next, code).toContain('Fleet')
     }
     // Notion is the backup copy: its unknown writes are named as backup writes.
-    expect(alertGuidance('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入')
+    expect(guide('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入')
     expect(counterInfo('unknown_notion_entities').label).toBe('Notion 备份创建待核对')
     expect(counterInfo('unknown_notion_versions').label).toBe('Notion 备份更新待核对')
   })
@@ -113,7 +126,7 @@ describe('labels', () => {
     }
     expect(signalLabel('newsletter_config_current')).toBe('与上次检查目标一致')
     for (const state of ['failed', 'stale']) {
-      expect(alertGuidance(`newsletter_config_${state}`, 'newsletter').next).toContain('Fleet')
+      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('Fleet')
     }
   })
 
@@ -165,5 +178,13 @@ describe('labels', () => {
     expect(canaryCodeLabel('http_503')).toBe('HTTP 503')
     expect(canaryCodeLabel('canary_consumer_missing')).toBe('Todofy 未提供金丝雀功能')
     expect(canaryCodeLabel('canary_disabled')).toBe('金丝雀已关闭，未再尝试启动')
+  })
+
+  it("words a run's code: the queue's own, a refusal without its full stop, a call failure, an HTTP status", () => {
+    expect(runCodeLabel('daily_cap')).toBe('今天的次数已用完')
+    expect(runCodeLabel('agent_off')).toBe('Agent 模式是关闭的，Agent 不能做这个操作')
+    expect(runCodeLabel('busy')).toBe('繁忙')
+    expect(runCodeLabel('http_503')).toBe('HTTP 503')
+    expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic')
   })
 })

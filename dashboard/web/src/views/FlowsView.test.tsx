@@ -8,13 +8,13 @@ async function showFlows(scenario: Scenario, hash = '#/flows') {
   freezeClock()
   serve(scenario)
   renderApp(hash)
-  await screen.findByRole('heading', { level: 1, name: '业务流程' })
+  await screen.findByRole('heading', { level: 1, name: '流程' })
   return userEvent.setup()
 }
 
 const card = (name: string) => screen.getByRole('article', { name })
 
-describe('业务流程', () => {
+describe('流程', () => {
   it('shows a saved dismissal in open, collapsed and Home tile summaries without changing the underlying level', async () => {
     const base = oneWarning()
     const item = base.flows.attention.items[0]!
@@ -28,9 +28,9 @@ describe('业务流程', () => {
     expect(base.flows.flows.find(flow => flow.id === 'mail-to-task')?.level).toBe('warning')
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }))
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed')
-    // 首页 lists the flows no more; its app tile says the same.
+    // 首页 lists the flows no more; its app card says the same.
     await user.click(screen.getByRole('link', { name: '首页' }))
-    expect(await screen.findByRole('button', { name: 'Todofy 状态：本批提醒已关闭，查看详情' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /^Todofy：本批提醒已关闭/ })).toBeInTheDocument()
   })
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -152,9 +152,9 @@ describe('业务流程', () => {
     expect(within(detail).getByText('模型预算超过 80%')).toBeInTheDocument()
     expect(within(detail).getByText('gemini_budget_80')).toBeInTheDocument()
     expect(within(detail).getByText(/24 小时 41 封 · 模型调用 43 · 处理中事件 0/)).toBeInTheDocument()
-    expect(within(detail).getByRole('link', { name: '在 Cloudflare 中查看 todofy、todofy-core →' })).toHaveAttribute(
+    expect(within(detail).getByRole('link', { name: '在「用量」中查看 todofy、todofy-core →' })).toHaveAttribute(
       'href',
-      '#/cloudflare/worker/todofy',
+      '#/usage/worker/todofy',
     )
     expect(within(detail).getByRole('link', { name: '打开 Todofy（新标签页）' })).toHaveAttribute('target', '_blank')
   })
@@ -195,7 +195,7 @@ describe('业务流程', () => {
       expect.stringMatching(/^结束完成 · 00:06（\+6 分钟）/),
     ])
     expect(within(canary).getByText('本 UTC 日（2026-09-29）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次')
-    expect(within(canary).getByRole('link', { name: '“操作与记录”' })).toHaveAttribute('href', '#/ops')
+    expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home')
     expect(within(canary).getByText('最近 14 次运行')).toBeInTheDocument()
   })
 

@@ -3,7 +3,7 @@ import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '../../../worke
 import { newRequestId } from '../api/client'
 import { useRequestWebsiteSync } from '../api/queries'
 import { httpsUrl } from '../lib/url'
-import { Button, Card, Fact, Facts, Notice, Time } from './ui'
+import { Button, Fact, Facts, Notice, Time } from './ui'
 
 const CHECK_STALE_MS = 26 * 60 * 60_000
 const OBSERVATION_STALE_MS = 60 * 60_000
@@ -125,17 +125,11 @@ export function WebsiteSyncDetails({ status, now }: { status: WebsiteSyncStatus 
       </Fact>
       <Fact label="下次自动检查">{status ? <Time iso={status.next_check_at} now={now} /> : '尚未读取'}</Fact>
     </Facts>
-    <div className="row-wrap">
+    <div className="cluster">
       <Button onClick={requestSync} disabled={sync.isPending}>{buttonText}</Button>
       <span className="small muted">有任务在执行时，新请求会排队。</span>
     </div>
     {receipt ? <RequestNotice request={receipt} /> : null}
     {sync.isError ? <Notice tone="warn">没有收到请求回执。点击“核对本次请求”查找同一请求，避免重复提交。</Notice> : null}
   </>
-}
-
-export function WebsiteSyncPanel({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
-  return <Card title="网站同步" id="website-sync" level={2}>
-    <WebsiteSyncDetails status={status} now={now} />
-  </Card>
 }

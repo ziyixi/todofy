@@ -46,18 +46,20 @@ function stripLevel(item: AttentionItem): StripLevel {
 }
 
 /**
- * The strip under the top bar, the same on every view (docs/design-v2.md §1): one quiet line when all
+ * The strip under the top bar, the same items on every tab (docs/design-v2.md §1): one quiet line when all
  * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
- * explained. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
+ * explained; only 首页 spells out each item's explanation. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
  * counts as an alarm. The incident inbox is not in the strip (its items and incidents are 事项's): while it has
  * something for the owner, the quiet line says how many and links there instead of 全部正常.
  */
-export function AttentionStrip({ reg, shell, now, owner }: {
+export function AttentionStrip({ reg, shell, now, owner, full = true }: {
   reg: Reg
   shell: ShellFields
   now: Date
   /** What waits for the owner in the incident inbox (the 事项 tab's count), once the inbox was read. */
   owner?: OwnerWaiting
+  /** 首页 explains each item; the other tabs fold the explanation under 说明. */
+  full?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const { items, info, held } = shell.attention
@@ -91,7 +93,7 @@ export function AttentionStrip({ reg, shell, now, owner }: {
           const what = `${nameOf(reg, item.entry)}${stage ? ` ${stage.name}` : ''}`
           return (
             <li key={`held:${item.entry}:${item.code}`}>
-              <a className="tag tag-held" href={targetHash(item.target)}>
+              <a className="tag tag-held" href={targetHash(reg, item.target)}>
                 <LevelShape level="held" size={10} />
                 已暂停：{what}（{signalLabel(item.code)}）
               </a>
@@ -100,7 +102,7 @@ export function AttentionStrip({ reg, shell, now, owner }: {
         })}
         {info.map((item) => (
           <li key={`info:${item.source}:${item.code}`}>
-            <a className="tag" href={targetHash(item.target)}>
+            <a className="tag" href={targetHash(reg, item.target)}>
               <Info size={13} aria-hidden="true" />
               {signalLabel(item.code)}
             </a>
@@ -163,11 +165,11 @@ export function AttentionStrip({ reg, shell, now, owner }: {
                   </span>
                 ) : null}
               </span>
-              <a className="strip-link" href={targetHash(item.target)}>
+              <a className="strip-link" href={targetHash(reg, item.target)}>
                 查看<span className="visually-hidden">：{text}</span>
                 <span aria-hidden="true"> →</span>
               </a>
-              <AttentionActions item={item} />
+              <AttentionActions item={item} compact={!full} />
             </li>
           )
         })}

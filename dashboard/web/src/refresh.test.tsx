@@ -12,7 +12,7 @@ describe('refresh', () => {
     // A status was read 2 minutes ago: the next one is due in 8 minutes.
     const calls = serve({ ...scenario, home: { ...scenario.home, refresh: { ...scenario.home.refresh, next_refresh_at: new Date(NOW.getTime() + 8 * 60_000).toISOString() } } })
     renderApp()
-    await screen.findByRole('link', { name: /打开 Mail Hero/ })
+    await screen.findByRole('link', { name: /^Mail Hero：/ })
     const button = screen.getByRole('button', { name: '刷新' })
     await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
     // Still focusable, with the data age and the wait in its description; no wall-clock time with seconds.
@@ -57,7 +57,7 @@ describe('refresh', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
     vi.setSystemTime(NOW)
     const calls = serve(healthy())
-    renderApp('#/cloudflare')
+    renderApp('#/usage')
     await screen.findByRole('heading', { name: '账户额度' })
     // 用量's history is read with its view, on the same interval.
     const history = () => calls.filter((call) => call.path.startsWith(PATHS.usageHistory)).length
@@ -83,11 +83,11 @@ describe('refresh', () => {
       return json(scenario.home)
     })
     renderApp()
-    await screen.findByRole('link', { name: /打开 Mail Hero/ })
+    await screen.findByRole('link', { name: /^Mail Hero：/ })
     fail = true
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000))
     const alert = (await screen.findByText(/自动更新失败/)).closest('[role="alert"]')
     expect(alert).toHaveTextContent('自动更新失败：无法连接个人控制台，或登录已过期，请刷新页面。下面显示的是')
-    expect(screen.getByRole('link', { name: /打开 Mail Hero/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Mail Hero：/ })).toBeInTheDocument()
   })
 })

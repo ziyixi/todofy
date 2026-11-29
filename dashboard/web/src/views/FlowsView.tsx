@@ -146,7 +146,7 @@ function StageDetail({ reg, flow, stage, state, now }: { reg: Reg; flow: string;
       {scripts.length > 0 || url ? (
         <p className="detail-links">
           {scripts.length > 0 ? (
-            <a href={routeHash({ view: 'cloudflare', script: scripts[0] as string })}>在 Cloudflare 中查看 {scripts.join('、')} →</a>
+            <a href={routeHash({ view: 'usage', script: scripts[0] as string })}>在「用量」中查看 {scripts.join('、')} →</a>
           ) : null}
           {url && urlName ? (
             <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`打开 ${urlName}（新标签页）`}>
@@ -172,7 +172,7 @@ function CanaryBlock({ flow, state, now }: { flow: FlowDef; state: FlowState; no
       <p className="small muted">覆盖范围：{flow.canary.scope_note}</p>
       <CanaryFacts canary={canary} now={now} />
       <p className="small">
-        手动运行在<a href={routeHash({ view: 'ops' })}>“操作与记录”</a>
+        手动运行在<a href={routeHash({ view: 'apps', app: 'home' })}>「个人控制台」的应用页</a>
       </p>
       <CanaryHistory canary={canary} now={now} />
     </section>
@@ -322,7 +322,7 @@ function FlowCard({
   )
 }
 
-/** 业务流程 `#/flows[/<flow>]`: cards by business group; each flow a chain of stages. */
+/** 流程 `#/flows[/<flow>]` (formerly 业务流程): cards by business group; each flow a chain of stages. */
 export function FlowsView({
   registry,
   flows,
@@ -342,7 +342,7 @@ export function FlowsView({
   return (
     <div className="view view-flows">
       <div className="view-head">
-        <h1>业务流程</h1>
+        <h1>流程</h1>
         <p className="small muted">按业务分组。每个流程由有序阶段组成，一个流程可以跨多个 Worker；流程状态取已接入阶段中最差的一个。</p>
       </div>
       {groups.length === 0 ? <p className="empty">还没有登记业务流程。</p> : null}

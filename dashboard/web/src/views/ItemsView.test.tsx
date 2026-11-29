@@ -22,8 +22,12 @@ describe('事项', () => {
     expect(within(filters).getByRole('link', { name: '未关闭' })).toHaveAttribute('aria-current', 'page')
     expect(within(filters).getByRole('link', { name: /^需要你处理\s*1$/ })).toHaveAttribute('href', '#/items/state/needs_owner')
     expect(calls.some((call) => call.path === '/api/v1/opsItems?pageSize=50' || call.path.startsWith('/api/v1/opsItems?'))).toBe(true)
-    // The passkeys sit below the list.
-    expect(await screen.findByRole('region', { name: '通行密钥' })).toBeInTheDocument()
+    // Only the states with items are offered (and 未关闭 and 已关闭), named as the cards name them.
+    expect(within(filters).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '#/items', '#/items/state/needs_owner', '#/items/state/in_progress', '#/items/state/closed',
+    ])
+    // The passkeys are on Home's own page now (应用 › 个人控制台).
+    expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull()
   })
 
   it('asks the API for one state', async () => {
@@ -39,18 +43,22 @@ describe('事项', () => {
     renderApp('#/items/M-17')
     expect(await screen.findByRole('heading', { level: 1, name: /^M-17 · Mail Hero/ })).toBeInTheDocument()
     const plan = screen.getByRole('region', { name: '修复方案' })
-    // Text an agent wrote is shown as text and marked as the agent's.
+    // Text an agent wrote is shown as text and marked once as the agent's.
     expect(within(plan).getByText(/<b>不是标记<\/b>/)).toBeInTheDocument()
     expect(plan.querySelector('b')).toBeNull()
-    expect(within(plan).getAllByText('agent 撰写')).toHaveLength(3)
+    expect(within(plan).getAllByText('Agent 撰写')).toHaveLength(1)
     expect(within(plan).getByText('mail-hero/cloudflare/src/native/pipeline.ts')).toBeInTheDocument()
     expect(within(plan).getByRole('button', { name: '批准建议' })).toBeInTheDocument()
     expect(within(plan).getByRole('button', { name: '批准这个备选' })).toBeInTheDocument()
-    const signals = screen.getByRole('region', { name: '信号' })
-    expect(signals).toHaveTextContent('自动尝试1 次')
+    const evidence = screen.getByRole('region', { name: '证据' })
+    expect(evidence).toHaveTextContent('自动尝试1 次')
+    // A metric by its name, never its raw key; a reason the same as the signal is not said twice.
+    expect(evidence).toHaveTextContent('等待投递12')
+    expect(evidence).not.toHaveTextContent('waiting_deliveries')
+    expect(evidence).not.toHaveTextContent('观察到的原因')
     const history = screen.getByRole('region', { name: '记录' })
     expect(within(history).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      expect.stringContaining('agent · 转给你，附修复方案'), expect.stringContaining('agent · 开始处理'),
+      expect.stringContaining('Agent · 转给你，附修复方案'), expect.stringContaining('Agent · 开始处理'),
     ])
     const decisions = screen.getByRole('region', { name: '你的决定' })
     expect(within(decisions).getAllByRole('button').map((button) => button.textContent)).toEqual(['我已处理', '退回重新诊断', '搁置', '关闭'])
@@ -66,8 +74,8 @@ describe('事项', () => {
     ] }) })
     renderApp('#/items/M-17')
     const rows = within(await screen.findByRole('region', { name: '记录' })).getAllByRole('listitem')
-    expect(rows[0]).toHaveTextContent('agent · 开始处理')
-    expect(rows[0]).toHaveTextContent('被拒绝：agent 模式是只读的，agent 不能做这个操作。')
+    expect(rows[0]).toHaveTextContent('Agent · 开始处理')
+    expect(rows[0]).toHaveTextContent('被拒绝：Agent 模式是只读的，Agent 不能做这个操作。')
     expect(rows[1]).toHaveTextContent('被拒绝：安全类事项只能在 Home 上处理。')
     expect(rows[2]).toHaveTextContent('被拒绝：操作被拒绝（synthetic_code）')
   })
@@ -89,7 +97,7 @@ describe('事项', () => {
     const plan = await screen.findByRole('region', { name: '修复方案' })
     await user.click(within(plan).getByRole('button', { name: '批准建议' }))
     const dialog = screen.getByRole('dialog', { name: '批准 M-17 的建议方案' })
-    expect(dialog).toHaveTextContent('Mail Hero：运行「延后后台任务（3 小时）」，agent 下一轮验证。')
+    expect(dialog).toHaveTextContent('Mail Hero：运行「延后后台任务（3 小时）」，Agent 下一轮验证。')
     await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }))
     await waitFor(() => expect(decided).toHaveLength(1))
     expect(JSON.parse(decided[0]?.body ?? '{}')).toMatchObject({
@@ -176,8 +184,16 @@ describe('事项', () => {
     serve({ ...healthy(), item: opsItem({ security: true, app: 'dashboard', code: 'ops_out_of_window', plan: null, incidents: ['out_of_window'], decisions: [] }) })
     renderApp('#/items/M-17')
     expect(await screen.findByText(/安全类事项：只能在 Home 上决定/)).toBeInTheDocument()
-    expect(screen.getByText('还没有修复方案：agent 在处理，或还没轮到它。')).toBeInTheDocument()
+    expect(screen.getByText('还没有修复方案：Agent 在处理，或还没轮到它。')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: '你的决定' })).getByRole('button', { name: '清除事件' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '个人控制台 的应用页 →' })).toHaveAttribute('href', '#/apps/home')
+  })
+
+  it("links an item of the account's to 用量, never to a page no app has", async () => {
+    serve({ ...healthy(), item: opsItem({ app: 'cloudflare', code: 'workers_requests_anomaly', plan: null, decisions: [] }) })
+    renderApp('#/items/M-17')
+    expect(await screen.findByRole('link', { name: '在「用量」查看 →' })).toHaveAttribute('href', '#/usage')
+    expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '#/apps/cloudflare')).toEqual([])
   })
 
   it('says when there is no such item', async () => {

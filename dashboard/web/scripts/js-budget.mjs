@@ -5,9 +5,12 @@
 // protobuf-es runtime, the wire codec, the HTTP client and the embedded descriptors of dashboard.ui.v1, ops.v1 and
 // google/api); raise it only in the commit that needs it, saying why there. Raised to 200 KiB on 2026-11-29 for 用量's
 // usage history (components/UsagePanel.tsx and the descriptors of its messages and methods): 190.9 -> 197.2 KiB.
+// Raised to 205 KiB on 2026-11-29 for the app pages' review fixes (Home's own level and conditions, the entry's own
+// reason on every page, run codes in words, the shared item card, the owner's controls without the record): 200.5 KiB
+// as Bazel's node measures it, over the 200 it had.
 import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
 
-export const JS_BUDGET_GZIP_BYTES = 200 * 1024
+export const JS_BUDGET_GZIP_BYTES = 205 * 1024
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
 export const jsSize = assetsJsSize

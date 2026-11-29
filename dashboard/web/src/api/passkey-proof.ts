@@ -17,7 +17,7 @@ export type Proved = { readonly ok: true; readonly proof: string } | { readonly 
  */
 export function failureText(error: unknown): string {
   const failure = toApiError(error)
-  if (failure.code === 'no_passkeys') return '还没有登记通行密钥：先在「事项」页底部的「通行密钥」里登记一个。'
+  if (failure.code === 'no_passkeys') return '还没有登记通行密钥：先在「应用 › 个人控制台」页的「通行密钥」里登记一个。'
   const coded = failure.code === 'ops_refused' || failure.code === 'passkey_required'
   return coded && failure.detail !== null ? refusalText(failure.detail) : failure.message
 }

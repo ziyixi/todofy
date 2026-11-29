@@ -9,7 +9,7 @@ const section = (name: string) => screen.getByRole('region', { name })
 async function show(other: (call: Call) => Response = () => json({})): Promise<Call[]> {
   freezeClock()
   const calls = serve({ ...healthy() }, other)
-  renderApp('#/cloudflare')
+  renderApp('#/usage')
   await screen.findByRole('heading', { name: '耗尽预测' })
   return calls
 }
@@ -20,9 +20,9 @@ describe('用量', () => {
     await show()
     const forecasts = section('耗尽预测')
     const cards = within(forecasts).getAllByRole('listitem')
-    expect(cards.map((card) => card.querySelector('.ops-card-title')?.textContent)).toEqual(['Durable Objects 请求', 'Workers 请求'])
+    expect(cards.map((card) => card.querySelector('.card-title')?.textContent)).toEqual(['Durable Objects 请求', 'Workers 请求'])
     const first = cards[0] as HTMLElement
-    expect(first).toHaveClass('ops-card-warning')
+    expect(first).toHaveClass('card-tone-warning')
     expect(first).toHaveTextContent('账期内用完')
     expect(first).toHaveTextContent('约 10.4 天后用完，账期还有 24 天')
     expect(first).toHaveTextContent('每天约 25,000 次（近 7 天）')
@@ -37,7 +37,7 @@ describe('用量', () => {
   it("says why there is no forecast", async () => {
     freezeClock()
     serve({ ...healthy(), usageHistory: usageHistory({ forecasts: [], forecast_at: null, anomalies: [] }) })
-    renderApp('#/cloudflare')
+    renderApp('#/usage')
     expect(await screen.findByText(/今天还没有算过预测/)).toBeInTheDocument()
   })
 

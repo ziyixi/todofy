@@ -40,7 +40,7 @@ export function createQueryClient(): QueryClient {
   })
 }
 
-/** The public key of Home's VPS operations signing key: read once per page load while 操作与记录 is shown. */
+/** The public key of Home's VPS operations signing key: read once per page load while Home's own page (应用 › 个人控制台) is shown. */
 export function usePlatformOpsKey() {
   return useQuery({ queryKey: ['platformOpsKey'], queryFn: () => api.platformOpsKey(), staleTime: Infinity })
 }
@@ -68,7 +68,7 @@ function otherViews(except: ViewId | null) {
 /**
  * Owner refresh of the app statuses and probes (RefreshHomeView; the Worker polls each app at most every
  * 10 minutes and answers at most once a minute with fresh data). Afterwards the visible view is
- * read again, so 业务流程 and 操作与记录 show the new statuses too.
+ * read again, so 流程 and the apps' pages show the new statuses too.
  */
 export function useRefreshHome() {
   const client = useQueryClient()
@@ -192,6 +192,27 @@ export function useOpsWrite<I, O>(write: (input: I) => Promise<O>) {
     mutationFn: write,
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
   })
+}
+
+// ---- an app's page and the backups --------------------------------------------------------------------------
+
+export const appRecordKey = (entry: string) => ['v2', 'appRecord', entry] as const
+export const BACKUP_STATUS_KEY = ['v2', 'backupStatus'] as const
+
+/** An app's page beyond its status (GetAppRecord): read while the page is shown, every 5 minutes like the views. */
+export function useAppRecord(entry: string | null) {
+  return useQuery({
+    queryKey: appRecordKey(entry ?? ''),
+    queryFn: () => api.appRecord(entry ?? ''),
+    enabled: entry !== null,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  })
+}
+
+/** Home's own backup (GetBackupStatus), on 备份 and on Home's own page. */
+export function useBackupStatus(enabled: boolean) {
+  return useQuery({ queryKey: BACKUP_STATUS_KEY, queryFn: () => api.backupStatus(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
 }
 
 // ---- the usage history -------------------------------------------------------------------------------------

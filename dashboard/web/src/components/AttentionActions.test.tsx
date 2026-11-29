@@ -39,7 +39,7 @@ describe('owner reminder actions', () => {
     expect(await screen.findByText('暂无未处理提醒')).toBeInTheDocument()
     expect(screen.getByText('本次提醒已关闭，刷新和重启后仍有效。')).toHaveFocus()
     expect(screen.queryByText('全部正常')).toBeNull()
-    expect(screen.getByRole('link', { name: '业务流程' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '流程' })).toBeInTheDocument()
     const post = calls.find(call => call.path === path)
     expect(post?.headers['x-csrf-token']).toBe('1')
     const body = JSON.parse(post?.body ?? '{}') as { etag: string; request_id: string }

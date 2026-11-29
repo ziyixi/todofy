@@ -3,16 +3,17 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import { usePlatformOpsKey } from '../api/queries'
 import { attempt, ConfirmAction } from './OpsActions'
-import { Button, Card, Fact, Facts, Notice, Time } from './ui'
+import { Button, Fact, Facts, Notice, Section, Time } from './ui'
 
 /**
- * VPS 运维签名: the public key Home signs the deployment daemon's operations with (platform.ops.v1, GetPlatformOpsKey),
- * for the owner to install on the VPS. The private key stays in HomeState and in no backup; a restored Home makes a new
- * one, whose public key goes onto the VPS again. Copying gives the key under its id as one JSON entry, the form the
- * daemon's installed keys take. 更换密钥 makes a new pair in place of the shown one, with the owner's passkey for exactly
- * that key (RotatePlatformOpsKey): the daemon refuses Home until the new public key is installed.
+ * VPS 运维签名 (docs/design.md "VPS operations"), on Home's own page after the passkeys: the public key Home signs the
+ * deployment daemon's operations with (platform.ops.v1, GetPlatformOpsKey), for the owner to install on the VPS. The
+ * private key stays in HomeState and in no backup; a restored Home makes a new one, whose public key goes onto the VPS
+ * again. Copying gives the key under its id as one JSON entry, the form the daemon's installed keys take.
+ * 更换密钥 makes a new pair in place of the shown one, with the owner's passkey for exactly that key
+ * (RotatePlatformOpsKey): the daemon refuses Home until the new public key is installed.
  */
-export function PlatformKeyCard({ now }: { now: Date }) {
+export function PlatformKeyPanel({ now }: { now: Date }) {
   const key = usePlatformOpsKey()
   const client = useQueryClient()
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null)
@@ -25,10 +26,11 @@ export function PlatformKeyCard({ now }: { now: Date }) {
     )
   }
   return (
-    <Card id="platform-key" title="VPS 运维签名" level={2}>
-      <p className="small muted">
-        Home 用这把密钥给发往 VPS 的运维操作签名。私钥只留在 Home，不进备份；公钥装到 VPS 上之后，操作才会被接受。从备份恢复后 Home 会换一把新密钥，需要重新安装公钥。
-      </p>
+    <Section
+      id="platform-key"
+      title="VPS 运维签名"
+      note="Home 用这把密钥给发往 VPS 的运维操作签名。私钥只留在 Home，不进备份；公钥装到 VPS 上之后，操作才会被接受。从备份恢复后 Home 会换一把新密钥，需要重新安装公钥。"
+    >
       {key.isPending ? <p className="small muted">读取中…</p> : null}
       {key.isError ? <Notice tone="warn">暂时读不到公钥：{key.error.message}</Notice> : null}
       {shown ? (
@@ -46,12 +48,12 @@ export function PlatformKeyCard({ now }: { now: Date }) {
               </Fact>
             ) : null}
           </Facts>
-          <p className="key-copy">
+          <div className="cluster">
             <Button onClick={() => copy(JSON.stringify({ [shown.keyId]: shown.publicKey }))}>复制公钥</Button>
             <span className="small muted" role="status">
               {copied === 'done' ? '已复制' : copied === 'failed' ? '复制失败，请手动选中公钥' : ''}
             </span>
-          </p>
+          </div>
           <ConfirmAction
             label="更换密钥"
             title="更换 VPS 运维签名密钥"
@@ -68,6 +70,6 @@ export function PlatformKeyCard({ now }: { now: Date }) {
           </ConfirmAction>
         </>
       ) : null}
-    </Card>
+    </Section>
   )
 }

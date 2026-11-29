@@ -55,7 +55,7 @@ export function UsagePanel({ reg, now }: { reg: Reg; now: Date }) {
         <h2 id="history-title">每日用量</h2>
         {data?.anomalies.map((anomaly) => <AnomalyNotice key={anomaly.quota} anomaly={anomaly} />)}
         <div className="usage-controls">
-          <label className="ops-field">
+          <label className="field">
             <span className="small muted">额度</span>
             <select value={line} onChange={(event) => setLine(event.target.value as QuotaResource)}>
               {HISTORY_LINES.map((id) => (
@@ -96,7 +96,7 @@ function Forecasts({ history, now }: { history: UsageHistory; now: Date }) {
             : `暂不预测：最新用量不是今天的，或还没有 ${RATE_MIN_DAYS} 个完整的 UTC 日，或当前套餐没有按账期计的额度。`}
         </p>
       ) : (
-        <ul className="ops-cards ops-cards-grid">
+        <ul className="grid">
           {history.forecasts.map((forecast) => (
             <ForecastCard key={forecast.quota} forecast={forecast} now={now} />
           ))}
@@ -124,12 +124,12 @@ function ForecastCard({ forecast, now }: { forecast: UsageForecast; now: Date })
   const line = forecast.quota
   const end = formatUtcDay(forecast.period_end)
   return (
-    <li className={`ops-card${forecast.runs_out ? ' ops-card-warning' : ''}`}>
-      <div className="ops-card-head">
-        <span className="ops-card-title">{QUOTA[line]}</span>
+    <li className={`card card-compact${forecast.runs_out ? ' card-tone-warning' : ''}`}>
+      <div className="card-head">
+        <span className="card-title">{QUOTA[line]}</span>
         {forecast.runs_out ? <Pill tone="warn">账期内用完</Pill> : <Pill tone="ok">够用到账期结束</Pill>}
       </div>
-      <p className="ops-card-reason">
+      <p>
         {forecast.runs_out
           ? `约 ${formatNumber(forecast.days_left ?? 0)} 天后用完，账期还有 ${formatNumber(forecast.period_days_left)} 天`
           : `账期还有 ${formatNumber(forecast.period_days_left)} 天，${end}结束时预计剩余 ${amount(line, forecast.remaining_at_period_end)}`}
@@ -180,13 +180,13 @@ function WindowsSection({ windows, now }: { windows: readonly UsageWindow[]; now
       {windows.length === 0 ? (
         <p className="empty">还没有窗口。</p>
       ) : (
-        <ul className="ops-cards ops-cards-grid">
+        <ul className="grid">
           {windows.map((window) => {
             const state = windowState(window, now)
             return (
-              <li key={window.name} className={`ops-card${state.label === '进行中' ? ' ops-card-info' : ''}`}>
-                <div className="ops-card-head">
-                  <span className="ops-card-title">{window.quota === null ? '全部额度' : QUOTA[window.quota]}</span>
+              <li key={window.name} className={`card card-compact${state.label === '进行中' ? ' card-tone-info' : ''}`}>
+                <div className="card-head">
+                  <span className="card-title">{window.quota === null ? '全部额度' : QUOTA[window.quota]}</span>
                   <Pill tone={state.tone}>{state.label}</Pill>
                 </div>
                 <p className="small">
@@ -282,7 +282,7 @@ function WindowForm({ now }: { now: Date }) {
   return (
     <form className="panel usage-form" onSubmit={submit} aria-label="登记窗口">
       <div className="usage-form-fields">
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">额度</span>
           <select value={quota} onChange={(event) => setQuota(event.target.value as QuotaResource | 'all')}>
             {HISTORY_LINES.map((id) => (
@@ -293,21 +293,21 @@ function WindowForm({ now }: { now: Date }) {
             <option value="all">全部额度</option>
           </select>
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">开始（本地时间）</span>
           <input type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} required />
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">结束（本地时间）</span>
           <input type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} required />
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">预计多用（{quota === 'all' ? '全部额度不填' : `单位：${formatQuantity(0, QUOTA_UNIT[quota]).replace(/^0\s*/, '')}，可不填`}）</span>
           <input type="number" min="0" step="any" inputMode="decimal" value={extra} disabled={quota === 'all'} onChange={(event) => setExtra(event.target.value)} />
         </label>
       </div>
       <p className="small muted">开始最早可以是 7 天前（解释已经发生的用量），最晚 30 天后；不填预计增量的窗口只用于解释异常，不影响预测。</p>
-      <div className="row-wrap">
+      <div className="cluster">
         <Button type="submit" variant="primary" disabled={add.isPending}>
           {add.isPending ? '正在登记…' : '登记'}
         </Button>

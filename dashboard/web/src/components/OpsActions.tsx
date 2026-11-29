@@ -9,7 +9,7 @@ import { Button } from './ui'
 /** An action's own outcome line. */
 export function ActionMessage({ message }: { message: { ok: boolean; text: string } | null }) {
   return (
-    <p className={`small ops-message${message?.ok === false ? ' ops-message-error' : ''}`} role="status" aria-live="polite">
+    <p className={`small message${message?.ok === false ? ' message-error' : ''}`} role="status" aria-live="polite">
       {message?.text ?? null}
     </p>
   )
@@ -103,12 +103,12 @@ export function ConfirmAction({ label, title, children, run, purpose, variant = 
             </>
           }
         >
-          <div className="ops-confirm">
+          <div className="stack">
             {children}
             {fields}
             {purpose !== undefined ? <p className="small muted">接下来设备会要求验证通行密钥；验证只对上面这一个操作有效，2 分钟内用一次。</p> : null}
             {error !== null ? (
-              <p className="small ops-message ops-message-error" role="alert">
+              <p className="small message message-error" role="alert">
                 {error}
               </p>
             ) : null}

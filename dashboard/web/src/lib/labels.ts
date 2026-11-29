@@ -65,7 +65,7 @@ export function reasonLabel(code: string): string {
   return Object.hasOwn(REASONS, code) ? (REASONS[code] as string) : signalLabel(code)
 }
 
-/** How an entry's status is obtained (操作与记录 › 注册表). */
+/** How an entry's status is obtained (an app page's 这个应用). */
 export const STATUS_SOURCE: Readonly<Record<StatusSourceType, string>> = {
   ops_v1: 'ops-v1 状态接口',
   public_http: '公开地址探测',
@@ -508,6 +508,25 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   claude_output_tokens: { label: 'Claude 本月输出 token（含思考）', kind: 'tokens' },
   claude_thinking_tokens: { label: 'Claude 本月思考 token', kind: 'tokens' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
+  // Signals' metrics every app may use (ops-v1 README's signal table).
+  count: { label: '数量', kind: 'count' },
+  age_seconds: { label: '距今', kind: 'seconds' },
+  age_hours: { label: '距今（小时）', kind: 'count' },
+  has_backup: { label: '有完整备份（1 是）', kind: 'count' },
+  hours: { label: '小时', kind: 'count' },
+  minutes: { label: '分钟', kind: 'count' },
+  failures: { label: '连续失败', kind: 'count' },
+  seconds_left: { label: '剩余', kind: 'seconds' },
+  used_bytes: { label: '已用', kind: 'bytes' },
+  limit_bytes: { label: '上限', kind: 'bytes' },
+  waiting_deliveries: { label: '等待投递', kind: 'count' },
+  current_blocked: { label: '当前阻断', kind: 'count' },
+  // Storage (its namespaces and quota)
+  total_bytes: { label: '总占用', kind: 'bytes' },
+  tier_a_bytes: { label: 'A 档占用', kind: 'bytes' },
+  tier_b_bytes: { label: 'B 档占用', kind: 'bytes' },
+  namespace_count: { label: '命名空间', kind: 'count' },
+  quota_limit_bytes: { label: '配额', kind: 'bytes' },
   // recall
   visits_today: { label: '今日访问', kind: 'count' },
   texts_today: { label: '今日正文', kind: 'count' },

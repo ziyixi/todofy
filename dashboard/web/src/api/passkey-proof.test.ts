@@ -17,7 +17,7 @@ describe('proveWithPasskey', () => {
   it('says when no passkey is registered, when the owner cancels, and when Home refuses the answer', async () => {
     installAuthenticator()
     serve(healthy(), () => apiError(400, 'no_passkeys'))
-    expect(await proveWithPasskey(PURPOSE)).toEqual({ ok: false, message: '还没有登记通行密钥：先在「事项」页底部的「通行密钥」里登记一个。' })
+    expect(await proveWithPasskey(PURPOSE)).toEqual({ ok: false, message: '还没有登记通行密钥：先在「应用 › 个人控制台」页的「通行密钥」里登记一个。' })
     installAuthenticator('NotAllowedError')
     serve(healthy(), (call) => passkeyAnswer(call) ?? json({}))
     expect(await proveWithPasskey(PURPOSE)).toEqual({ ok: false, message: '验证已取消或超时。' })

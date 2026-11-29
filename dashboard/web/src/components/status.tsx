@@ -7,7 +7,6 @@ import {
   Globe,
   Link,
   ListChecks,
-  Lock,
   Mail,
   Newspaper,
   NotebookPen,
@@ -40,15 +39,6 @@ export function EntryIcon({ icon, accent, small = false }: { icon: IconKey; acce
   return (
     <span className={`icon-chip${small ? ' icon-chip-small' : ''} accent-${accent}`} aria-hidden="true">
       <Icon strokeWidth={2} />
-    </span>
-  )
-}
-
-/** The Access lock: informational, with its own accessible name (never an emoji). */
-export function AccessLock({ size = 14 }: { size?: number }) {
-  return (
-    <span className="access-lock" role="img" aria-label="受 Access 保护" title="受 Access 保护">
-      <Lock size={size} aria-hidden="true" />
     </span>
   )
 }
