@@ -62,6 +62,7 @@ next to its unchanged default handlers:
 | Tasks | `tasks` | `tasks/worker/src/index.ts` | bounded D1 reads and TaskJobs backup facts |
 | Personal MCP | `personal-mcp` | `personal-mcp/worker/src/index.ts` | SubscriptionStore status and restore/backup facts |
 | Storage | `storage` | `storage/worker/src/index.ts` | StorageState SQLite: quota, provider, scan, backup and restore facts; its op runs |
+| Newsletter console | `newsletter-console` | `newsletter-console/worker/src/index.ts` | in the Worker: its own Access settings, Newsletter origin and static assets; reads nothing from Newsletter |
 | Model Router | `model-router` | `model-router/worker/src/index.ts` | request aggregates and RouterEngine backup facts |
 | Website relay | `ziyixi-notion-publish` | `website/relay/src/index.ts` | website synchronization observation |
 
@@ -168,8 +169,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   `maintenance` (always false), `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
   `breaker` (legacy field, currently false; a `status_unavailable` status has only `maintenance` and `mode_limited`). recall:
   `maintenance` (always false: it has no maintenance switch). Personal MCP and Storage: `maintenance` (true
-  while a restore of its store is unfinished; it then refuses every request). The links app: `maintenance` (always
-  false). A
+  while a restore of its store is unfinished; it then refuses every request). The links app and the
+  Newsletter console: `maintenance` (always false). A
   `status_unavailable` status has only the deployment variables (`deployment-modes.json` lists them per app); the
   keys read from storage (Mail Hero `send_paused`, `forwarding`,
   `backup_active`; Todofy `backup_active`) are then simply absent from the map: `modes` is a
@@ -186,8 +187,9 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   `canary_consumer`, `guard`, `op_catalog`; Watch `guard`, `op_catalog`; mailsort, recall, Tasks, Personal MCP,
   Storage, Model Router and the links app `op_catalog`. `op_catalog`: the same `Ops` entrypoint also answers
   `ops.catalog.v1` (operation runs, below). The dashboard checks them before using a feature. Fleet and Newsletter
-  monitoring expose no capabilities and never accept a quota guard mutation; mailsort, recall, Tasks, Personal MCP,
-  Storage, Model Router and the links app refuse one too (Model Router and mailsort accept only `normal`).
+  monitoring and the Newsletter console expose no capabilities and never accept a quota guard mutation; mailsort,
+  recall, Tasks, Personal MCP, Storage, Model Router and the links app refuse one too (Model Router and mailsort accept
+  only `normal`).
 
 Signal codes (severity):
 
@@ -203,6 +205,7 @@ Signal codes (severity):
 | Todofy | `attention`, `due_backlog`, `processing_paused`, `gemini_budget_80`, `backup_failed` (warning); `gemini_budget_95`, `backup_stale` (critical); `backup_disabled`, `backup_active` (info) |
 | Fleet | `host_never_seen`, `host_stale`, `host_missing`, `daemon_k3s_inactive`, `daemon_k3s_failed`, `daemon_k3s_missing`, `daemon_k3s_unknown`, `daemon_k3s_activating`, `daemon_k3s_deactivating`, `daemon_cloudflared_inactive`, `daemon_cloudflared_failed`, `daemon_cloudflared_missing`, `daemon_cloudflared_unknown`, `daemon_cloudflared_activating`, `daemon_cloudflared_deactivating`, `daemon_ssh_inactive`, `daemon_ssh_failed`, `daemon_ssh_missing`, `daemon_ssh_unknown`, `daemon_ssh_activating`, `daemon_ssh_deactivating`, `daemon_cloudflared_platform_inactive`, `daemon_cloudflared_platform_failed`, `daemon_cloudflared_platform_missing`, `daemon_cloudflared_platform_unknown`, `daemon_cloudflared_platform_activating`, `daemon_cloudflared_platform_deactivating`, `cluster_degraded`, `cluster_unavailable`, `cluster_unknown`, `disk_high`, `memory_high`, `deployment_pending`, `release_held`, `release_failed`, `release_in_progress` (daemon failures, missing heartbeat, held/failed release critical; in-progress release info; other readiness/capacity conditions warning) |
 | Newsletter | `host_never_seen`, `host_stale`, `host_missing`, `newsletter_unavailable` (critical), `newsletter_side_effect_unknown` (warning, `count`: unknown delivery, packet and Notion records; `unknown_revision` when reported), `newsletter_delivery_rejected`, `newsletter_delivery_overdue` (warning: no delivery evidence, the last accepted one older than 28 h, or an unknown one older than 2.5 h), `deployment_pending` (warning), `newsletter_unknown` (info, `unknown_count`, `unknown_revision`), `newsletter_paused`, `newsletter_delivery_accepted` (info) |
+| Newsletter console | `access_not_configured` (critical: the Access issuer, audience or owner is missing, or the local-only dev bypass is switched on), `ui_unavailable` (critical: `PUBLIC_HOST` is not a plain host name, or the static assets do not serve the page), `upstream_not_configured` (critical: `NEWSLETTER_ORIGIN` is not an exact https origin). The console's own availability only; Newsletter's records are the row above |
 | Codex gateway | `host_never_seen`, `host_stale`, `host_missing`, `codex_gateway_unavailable` (critical), `deployment_pending` (warning). Process and deployment evidence only; inference authentication and quota are checked by callers. |
 | Personal MCP | `backup_stale` (critical, `age_seconds`, `has_backup`: no complete backup, daily or manual, for 3 days; without one, 3 days after its first job), `maintenance_mode` (critical: a restore is unfinished), `backup_failed` (warning: the last backup job, daily or manual, failed), `delivery_failed` (warning, `count`: callbacks that failed for good), `source_unavailable` (warning, `count`: subscribed sources whose last check failed, or not yet checked since a restore), `subscription_rejected` (warning, `rpc_code`: the last subscription request was refused) |
 | Storage | `maintenance_mode` (critical: a restore is unfinished), `backup_stale` (critical, `age_seconds`, `has_backup`: no complete daily backup for 3 days; without one, 3 days after its first job), `provider_connection_invalid`, `provider_insufficient_space` (critical, `age_seconds`: the newest Dropbox error while it still occurs, a full Dropbox until a write succeeds after it), `quota_exceeded` (critical, `used_bytes`, `limit_bytes`: every namespace's bytes reached the quota; tier-B writes are refused), `backup_failed` (warning: the last backup job failed), `provider_not_connected` (warning), `provider_error` (warning, `age_seconds`: another Dropbox error while it still occurs), `quota_warning` (warning, `used_bytes`, `limit_bytes`: 80% of the quota), `scan_stale` (warning, `age_hours`, `has_scan`: connected, and no object scan set the namespace totals for a week), `provider_unavailable` (info, `age_seconds`: a rate limit or outage while it still occurs) |

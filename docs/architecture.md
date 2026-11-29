@@ -89,9 +89,10 @@ Home may forward an operation of the catalog to its app through that app's Ops e
 (the ops agent's T1 run, the owner's approval or command); the app performs the operation itself, and Home keeps only
 the run's codes, numbers and ids, never business content.
 
-It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status; Home
-does not SSH to the VPS. Website reachability and content-sync evidence are separate observations. Missing, stale
-or failed observations do not inherit a previous success as current health.
+It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status,
+the platform runtime's releases included; Home does not SSH to the VPS. An entry with no status of its own declares
+why in the [service catalog](service-catalog.md). Website reachability and content-sync evidence are separate
+observations. Missing, stale or failed observations do not inherit a previous success as current health.
 
 Refresh/drift/probes have explicit request budgets. Guarding affects only supported deferrable work, expires, and
 preserves manual overrides. Alerts can be dismissed per occurrence; dismissal neither fixes state nor authorizes
