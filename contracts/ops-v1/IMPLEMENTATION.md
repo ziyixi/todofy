@@ -281,6 +281,19 @@ gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). 
 and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding tests through the
 entrypoint and the Alarm, the row meter and the CPU test cover it.
 
+`watch/app.toml` declares `pause_checks` too (T2, expires within 24 hours, no target, no daily limit, any caller). It
+pauses the scheduled checks of every watch until its `until` (§1): the scheduler takes only the watches the owner
+asked to check (`check_requested`), so no scheduled check and no pending change's confirmation runs, while the owner's
+"check now", previews, notifications to Tasks, the sweep and backups go on, and the alarm sleeps until the pause's end
+or the next owner check. Every run of it wakes the alarm, so the pass after a run that shortens or ends the pause arms
+the next alarm from the pause now in force. It changes no watch: a watch the owner paused stays paused at its end, one
+the owner resumes meanwhile is checked after it, and the watches it held are due at its end. The pause is three `meta`
+rows (`checks_paused_run`, `checks_paused_until`, `checks_paused_since`) beside the guard's, so the daily backup holds
+them like the guard and a restore brings back a pause whose `until` has mostly passed. A run is `succeeded` at once;
+refusals: `invalid_argument` (a target, or no until) and `until_too_far` (more than 24 hours ahead); while a restore is
+unfinished it is `unavailable` like every run. `status()` reports `op_paused` (info, `seconds_left`, `since`); the
+scheduler keeps passing, so `scheduler_stale` does not rise.
+
 ## 3d. Mailsort
 
 Sources: `mailsort/worker/src/ops.ts` and `ops-status.ts`, over MailsortState SQLite and backup facts.

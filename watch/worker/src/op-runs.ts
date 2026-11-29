@@ -12,7 +12,7 @@
  * input answers the same run (a refused one too), another input is refused with `run_id_reused`. While a restore is
  * unfinished WatchState answers no run (state.ts): `unavailable`, with the ledger left as the restore fills it.
  *
- * Watch offers one operation here, `backup_now` (no target, no until): the daily backup's job (backup.ts) for this run,
+ * Watch offers two operations here. `backup_now` (no target, no until): the daily backup's job (backup.ts) for this run,
  * marked manual, which the next alarm step starts. While its job copies the store (seconds; a minute or two when every
  * evidence object is copied for the first time) the scheduler waits (no check, delivery to Tasks or cleanup) and so does
  * every write, the owner's and WatchApi's (BACKUP_RUNNING), exactly as during the daily job. A manual backup never takes
@@ -32,6 +32,16 @@
  * `failed`: `run_lost` (a restore of the backup the run was making), or `backup_unconfigured` once the bucket's binding is
  * gone, which drops a job still queued. A job already copying when the binding goes stays: its run reads `running` and
  * ends with that job once the binding is back.
+ *
+ * `pause_checks` (T2, no target, an until within its untilMaxHours) pauses the scheduled checks of every watch until
+ * `until` (contracts/ops-v1 IMPLEMENTATION.md §1): no scheduled check and no pending change's confirmation fetch runs
+ * (scheduler.ts), while the owner's "check now", previews, notifications to Tasks, the daily sweep and backups go on. It
+ * changes no watch: a watch the owner paused stays paused when it ends, and one the owner resumes meanwhile is checked
+ * after it, so its end resumes exactly the checks it paused. The pause is three rows of `meta` (PAUSE_KEYS), beside the
+ * guard's; a run whose until is after now sets it in place of the pause in force (the last writer wins, sooner or
+ * later), one whose until is at or before now ends it now (counter `ended`, 1 when one was in force); either reads
+ * `succeeded` at once, a pausing one with `effect_until`. It is refused with `invalid_argument` (a target, or no until)
+ * and `until_too_far` (more than untilMaxHours ahead).
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -58,6 +68,8 @@ export interface OperationFacts {
 /** The operations WatchState runs over ops.catalog.v1; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // At most a day at a time: a watch then waits as long as under the guard's shed (ops-status.ts).
+  pause_checks: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A started run is kept this long after it started, its end settled first; within it a repeated run_id answers it. */
@@ -130,6 +142,44 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
   return null;
 }
 
+/** Pure: why a pause_checks run may not start now (a refusal code), or null. An until at or before `now` ends the pause. */
+export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: number): string | null {
+  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
+  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_checks.untilMaxHours * HOUR) return 'until_too_far';
+  return null;
+}
+
+/** pause_checks' meta rows: the run that set the pause, its end and when the pause began (epoch ms). */
+export const PAUSE_KEYS = { run: 'checks_paused_run', until: 'checks_paused_until', since: 'checks_paused_since' } as const;
+/** pause_checks' pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
+export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
+  // One row read without a pause (none, or one that ended), a second only while one holds.
+  const until = Number(store.getMeta(PAUSE_KEYS.until) ?? '');
+  if (!Number.isFinite(until) || until <= now) return null;
+  const since = Number(store.getMeta(PAUSE_KEYS.since) ?? '');
+  return Number.isFinite(since) ? { until, since } : null;
+}
+/** A pause_checks run applied in its transaction: pause until `until`, or end the pause (until at or before now). */
+function applyPause(store: Store, runId: string, until: number, now: number): Record<string, number> {
+  const current = activePause(store, now);
+  if (until > now) {
+    store.setMeta(PAUSE_KEYS.run, runId);
+    store.setMeta(PAUSE_KEYS.until, String(until));
+    store.setMeta(PAUSE_KEYS.since, String(current?.since ?? now));
+    return {};
+  }
+  store.run(`DELETE FROM meta WHERE key IN (?, ?, ?)`, PAUSE_KEYS.run, PAUSE_KEYS.until, PAUSE_KEYS.since);
+  return { ended: current === null ? 0 : 1 };
+}
+/** A pause_checks run's end of its pause: its until when after the run started, null for an end run. A later run that
+ * replaced or ended the pause leaves this as the run set it: the pause in force is the latest run's. */
+function effectOf(row: Row): number | null {
+  if (row.op !== 'pause_checks' || row.outcome !== 'succeeded') return null;
+  const until = (JSON.parse(row.input) as { until?: string | null }).until;
+  const time = typeof until === 'string' ? Date.parse(until) : NaN;
+  return Number.isFinite(time) && time > row.started_at ? time : null;
+}
+
 /** WatchState's side of backup_now (state.ts, over backup.ts). */
 export interface BackupNowHost {
   facts(now: number): BackupNowFacts;
@@ -172,6 +222,7 @@ function answer(fields: {
   code?: string | null;
   startedAt: number;
   finishedAt?: number | null;
+  effectUntil?: number | null;
   counters?: Record<string, number>;
 }): catalog.OpRun {
   return toWire(
@@ -183,6 +234,7 @@ function answer(fields: {
       code: fields.code ?? undefined,
       startedAt: iso(fields.startedAt),
       finishedAt: fields.finishedAt == null ? undefined : iso(fields.finishedAt),
+      effectUntil: fields.effectUntil == null ? undefined : iso(fields.effectUntil),
       counters: fields.counters ?? {},
     }),
   );
@@ -234,7 +286,11 @@ export class OpRunStore {
       const known = this.known(request, key, now);
       if (known !== null) return known;
       const started = this.store.one<{ n: number }>(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, request.op, day(now))?.n ?? 0;
-      const code = OPERATIONS.includes(request.op) ? backupNowRefusal(request, this.host.facts(now), started, now) : 'unknown_op';
+      const code = !OPERATIONS.includes(request.op)
+        ? 'unknown_op'
+        : request.op === 'pause_checks'
+          ? pauseRefusal(request, now)
+          : backupNowRefusal(request, this.host.facts(now), started, now);
       this.store.run(`DELETE FROM op_runs WHERE outcome = 'refused' AND started_at < ?`, now - REFUSED_RETENTION_MS);
       // An old run without an end is settled as it is read (the current job's run stays), then goes with the others.
       for (const row of this.store.all<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL AND started_at < ?`, now - RUN_RETENTION_MS)) this.view(row, now);
@@ -252,7 +308,16 @@ export class OpRunStore {
         code,
         code === null ? null : now,
       );
-      if (code === null) this.host.start(request.runId, now);
+      // A pause run ends here, with the pause it set or ended.
+      if (code === null && request.op === 'pause_checks') {
+        const counters = applyPause(this.store, request.runId, Date.parse(request.until ?? ''), now);
+        this.store.run(
+          `UPDATE op_runs SET outcome = 'succeeded', finished_at = ?, counters = ? WHERE run_id = ? AND outcome IS NULL`,
+          now,
+          JSON.stringify(counters),
+          request.runId,
+        );
+      } else if (code === null) this.host.start(request.runId, now);
       const row = this.row(request.runId);
       if (row === undefined) throw new LedgerFull();
       return this.view(row, now);
@@ -288,6 +353,7 @@ export class OpRunStore {
         state: row.outcome,
         code: row.code,
         finishedAt: row.finished_at,
+        effectUntil: effectOf(row),
         counters: row.counters === null ? {} : (JSON.parse(row.counters) as Record<string, number>),
       });
     }

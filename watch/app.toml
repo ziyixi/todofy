@@ -71,3 +71,15 @@ tier = "T1"
 undo = "idempotent"
 per_utc_day = 1
 cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+# ops.catalog.v1 (op-runs.ts, scheduler.ts; contracts/ops-v1 IMPLEMENTATION.md §1, 3c): a timed pause of the scheduled checks.
+id = "pause_checks"
+title = "暂停全部检查"
+description = "到期前暂停所有定时检查和待确认变化的复查，owner 的立即检查、通知 Tasks、清扫和备份照常；不改任何监视，到期或提前结束后只恢复本操作暂停的检查，owner 暂停的保持暂停。必须带到期时间，最长 24 小时，到期时间不晚于现在即提前结束。"
+method = "run_op"
+tier = "T2"
+undo = "expires"
+until_max_hours = 24
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+expected_signals = [{ source = "watch", code = "op_paused" }]

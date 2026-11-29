@@ -107,6 +107,53 @@ describe('the Ops entrypoint (manual alarms)', () => {
     await resetWatches(h);
   });
 
+  it('pause_checks holds every scheduled check but the owner\'s, resumes only what it paused, and ends early', async () => {
+    const at = T0 + 20 * DAY;
+    h.sites.html('https://news.example.org/p', page('P', '<p>Synthetic page P, checked every hour.</p>'));
+    h.sites.html('https://blog.example.org/q', page('Q', '<p>Synthetic page Q, checked every hour.</p>'));
+    h.sites.html('https://docs.example.org/r', page('R', '<p>Synthetic page R, checked every hour.</p>'));
+    await h.clock(at);
+    for (const [id, url] of [['p', 'https://news.example.org/p'], ['q', 'https://blog.example.org/q'], ['r', 'https://docs.example.org/r']] as const) {
+      await h.api.createWatch({ watchId: id, requestId: op(), watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } } });
+    }
+    await h.run(at);
+    // The owner pauses r before the operation does.
+    const r = await h.api.getWatch({ name: 'watches/r' });
+    await h.api.pauseWatch({ name: 'watches/r', requestId: op(), etag: r.etag });
+
+    const paused = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f001', at + 3 * HOUR)));
+    expect([paused.state, paused.code, (paused as { effect_until?: string }).effect_until]).toEqual(['succeeded', null, new Date(at + 3 * HOUR).toISOString()]);
+    // Two hours on, p and q are due by their schedule and neither is checked; the alarm sleeps until the pause ends.
+    const held = await h.step(at + 2 * HOUR);
+    expect(held.outcomes).toEqual({});
+    expect(held.next).toBe(at + 3 * HOUR);
+    await h.clock(at + 2 * HOUR);
+    const status = (await h.opsStatus()) as { health: string; signals: { code: string; severity: string; metrics: Record<string, number>; since?: string }[] };
+    expect(status.health).toBe('ok');
+    expect(status.signals.find((signal) => signal.code === 'op_paused')).toEqual({
+      code: 'op_paused', severity: 'info', metrics: { seconds_left: 3600 }, since: iso(at),
+    });
+    // The owner's check still runs.
+    await h.api.checkWatch({ name: 'watches/p', requestId: op() });
+    await h.run(at + 2 * HOUR);
+    const checked = await h.sql<{ id: string; last_check_at: number; state: string }>('SELECT id, last_check_at, state FROM watches ORDER BY id');
+    expect(checked.map((row) => [row.id, row.last_check_at >= at + 2 * HOUR])).toEqual([['p', true], ['q', false], ['r', false]]);
+    // Its end: q is checked again (p too if its schedule is due), r stays the owner's pause.
+    await h.step(at + 3 * HOUR);
+    const after = await h.sql<{ id: string; last_check_at: number; state: string }>('SELECT id, last_check_at, state FROM watches ORDER BY id');
+    expect(after.filter((row) => row.id !== 'p').map((row) => [row.id, row.state, row.last_check_at >= at + 3 * HOUR])).toEqual([['q', 'active', true], ['r', 'paused', false]]);
+    // Paused again, then ended early by an until at or before now: the next step checks what is due at once.
+    await h.clock(at + 4 * HOUR);
+    strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f002', at + 10 * HOUR)));
+    expect((await h.step(at + 5 * HOUR)).outcomes).toEqual({});
+    await h.clock(at + 5 * HOUR);
+    const end = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f003', at + 5 * HOUR)));
+    expect([end.state, end.counters]).toEqual(['succeeded', { ended: 1 }]);
+    expect((await h.step(at + 5 * HOUR + MINUTE)).outcomes).toEqual({ unchanged: 2 });
+    expect(((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code)).not.toContain('op_paused');
+    await resetWatches(h);
+  });
+
   it('status() reads at most STATUS_ROWS_MAX rows at the bounds (SQLite rows are a budget, docs/design.md §8)', async () => {
     // The bounds: 50 watches, 1,000 new changes and more, 500 undelivered events, 300 intents of 30 days (a week of
     // them unsettled or ended badly, as many recorded today as Todofy allows).
@@ -175,6 +222,11 @@ describe('the Ops entrypoint (manual alarms)', () => {
     await expect(h.opsGetOpRun('op-2026-10-01-0000ffff')).rejects.toThrow('not_found');
   });
 });
+
+/** RunOpInput for pause_checks, as Home sends it. */
+function pauseInput(runId: string, until: number): Record<string, unknown> {
+  return { run_id: runId, op: 'pause_checks', target: null, until: new Date(until).toISOString(), reason: 'watches_broken', via: 'owner_mcp' };
+}
 
 /** RunOpInput for backup_now, as Home sends it. */
 function runInput(runId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -376,4 +428,42 @@ describe('the Ops entrypoint (real alarms)', () => {
       await h.dispose();
     }
   });
+
+  it('a pause_checks run that shortens or ends the pause brings the alarm forward, so the held checks resume then', async () => {
+    const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' } });
+    const second = (ms: number): number => Math.floor(ms / 1000) * 1000;
+    const lastCheck = async (): Promise<unknown> => (await h.api.getWatch({ name: 'watches/held' })).health?.lastCheckTime;
+    try {
+      h.sites.html('https://held.example.org/p', page('P', '<p>Synthetic page P, held by the pause.</p>'));
+      expect(strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f101', second(Date.now() + 20 * HOUR)))).state).toBe('succeeded');
+      // A new watch's first check is a scheduled one, which the pause holds: the pass checks nothing and arms the alarm
+      // toward the pause's end (the idle cap first).
+      await h.api.createWatch({ watchId: 'held', requestId: op(), watch: { displayName: 'held', uri: 'https://held.example.org/p' } });
+      await waitFor(() => h.alarmAt(), (at) => at !== null && at > Date.now() + HOUR);
+      expect(await lastCheck()).toBeUndefined();
+      // A shorter pause: the alarm is due no later than its end, a second away until the next pass arms it at that end.
+      const shorter = second(Date.now() + 30 * MINUTE);
+      expect(strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f102', shorter))).state).toBe('succeeded');
+      expect(await h.alarmAt()).toBeLessThanOrEqual(shorter);
+      await waitFor(() => h.alarmAt(), (at) => at !== null && at > Date.now() + 10 * MINUTE);
+      expect(await lastCheck()).toBeUndefined();
+      // The early end: the next pass, a second away, checks the held watch.
+      const end = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f103', second(Date.now()))));
+      expect([end.state, end.counters]).toEqual(['succeeded', { ended: 1 }]);
+      expect(await waitFor(lastCheck, (at) => at !== undefined)).toBeDefined();
+    } finally {
+      await h.dispose();
+    }
+  });
 });
+
+/** Polls `read` every 100 ms until `done` holds (real alarms run on their own clock). */
+async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 15_000): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() - start > timeoutMs) throw new Error('timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}

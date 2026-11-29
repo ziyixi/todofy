@@ -32,6 +32,8 @@ TaskInbox 日额度和冻结 request ID。确认回调、形成任务与 Dot 完
 Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时工作只用 Alarm。日备份包括所有表及引用的证据，
 恢复只进入空存储，不重放旧通知。Home 的 `backup_now`（ops.catalog.v1）排队同样的一次手动备份，下一个 Alarm
 步开始；只保留最新一份（不限年龄，下一次 `backup_now` 取代它），不占 30 份定时轮转。见[备份/恢复](docs/backup.md)。
+Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查、通知和备份照常；它不改任何
+监视，到期或提前结束后 owner 暂停的监视保持暂停。
 
 构建、类型、单元、真实 workerd/CPU 和 smoke 由 Bazel 检查，测试只访问合成页面。交互开发保持 local-only
 绑定和原假站点；生产只走同一 green SHA 的 main Actions，在 Tasks 就绪后上传已检查的完整产物并核对对账。
