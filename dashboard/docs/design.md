@@ -62,7 +62,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 
 | State | Contents and bound |
 | --- | --- |
-| `state` documents | Latest per-source observations, usage/discovery/probes/drift, automatic guard and per-app overrides, digest, request log and revision; each JSON row at most 65,536 characters |
+| `state` documents | Latest per-source observations, usage/discovery/probes/drift, GitHub Actions (§4.1), automatic guard and per-app overrides, digest, request log and revision; each JSON row at most 65,536 characters |
 | `guard_applied` | Last input, successful acknowledgement and failure state per registered guarded producer |
 | `canary_runs` | At most one active run; one scheduled and three manual starts per UTC day; history retained 60 days, with indexed active/latest lookups |
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
@@ -87,8 +87,8 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, applies guards, advances the canary, updates the digest and prunes
-bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
+A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow (§4.1), applies guards, advances
+the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
 Ops statuses are attempted at most once per ten minutes across cron, refresh and manual actions. Results are
@@ -111,6 +111,30 @@ oversized or timed-out answers retain the previous successful rows and record fa
 only for the current UTC day and within 90 minutes. A missing credential is `not_configured`, not zero usage.
 Daily/monthly projections are labeled straight-line estimates and suppressed near the period's start; storage is
 not projected. Mapping and configured allowances are in [limits.md](limits.md).
+
+### 4.1 GitHub Actions on main
+
+With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
+only) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
+(`ACTIONS_CALLS_PER_TICK`, in `outboundPerTick()`) of GitHub's REST API: the latest completed runs on `main` of one
+workflow of the allowlist in [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so
+each is read every few ticks. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
+personal cloud reconcile, the Newsletter content config); a dispatched one is watched by whoever dispatched it, and the
+website's release is the relay's evidence; so only the runs GitHub starts by itself (`push`, `schedule`, `workflow_run`)
+count, and a run of theirs that someone dispatches is neither a failure nor a recovery. Of an answer, read up to 256 KiB
+without following redirects, Home keeps per workflow its id, the newest decisive run's id, its conclusion code and time,
+and while it failed when the failures began; never a title, log, URL or other text, and no URL from it is followed. A
+cancelled, skipped or other undecided run is passed over, and so is a page whose newest decisive run is older than the
+one kept: that run is being re-run, which keeps its id but leaves the completed runs until it ends.
+
+While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
+(`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`; warning, source `dashboard`, metrics
+the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
+keeps), until a later run succeeds. A failed read (an HTTP error, a rate limit, a timeout, an oversized or malformed
+answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
+second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
+until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
+is dropped, so a failure it saw is no longer reported but not taken as recovered either.
 
 ## 5. Scheduled decisions
 
@@ -159,7 +183,8 @@ The digest is Home's list of current warning and critical conditions; it is neve
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
-`backup_failed` (warning) report its own backup ([backup](backup.md)).
+`backup_failed` (warning) report its own backup ([backup](backup.md)); the `actions_*` warnings report GitHub Actions on
+`main` (§4.1).
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`

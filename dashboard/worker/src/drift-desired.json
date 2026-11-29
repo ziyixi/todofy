@@ -157,6 +157,17 @@
           "source": "config"
         },
         {
+          "name": "GITHUB_ACTIONS_TOKEN",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "GITHUB_REPOSITORY",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "HOME",
           "type": "durable_object_namespace",
           "source": "config"

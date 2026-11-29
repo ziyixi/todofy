@@ -191,6 +191,19 @@ const SIGNALS: Readonly<Record<string, string>> = {
   upload_over_budget: '今日写入额度已用完，上传顺延',
   reads_over_budget: '今日读取额度已用完，变更 feed 已暂停',
   no_device: '尚无浏览器上传',
+  // storage
+  provider_not_connected: 'Dropbox 尚未连接',
+  provider_connection_invalid: 'Dropbox 授权已失效',
+  provider_insufficient_space: 'Dropbox 空间不足',
+  provider_unavailable: 'Dropbox 暂时不可用',
+  provider_error: 'Dropbox 请求出错',
+  quota_warning: '存储用量已达配额的 80%',
+  quota_exceeded: '存储用量已达配额',
+  scan_stale: '空间占用超过一周未重算',
+  // newsletter console
+  access_not_configured: '控制台访问控制未配置',
+  ui_unavailable: '控制台页面不可用',
+  upstream_not_configured: '控制台未配置 Newsletter 地址',
   // dashboard digest items
   usage_unavailable: '用量数据获取失败',
   usage_not_configured: '未配置用量查询令牌',
@@ -204,6 +217,10 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // Page only (info): CANARY_ENABLED=false.
   canary_disabled: '金丝雀已关闭',
   tick_stale: '定时检查已停止',
+  actions_ci_failed: 'main 上的 CI 与发布失败',
+  actions_reconcile_failed: 'main 上的每日核对失败',
+  actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
+  actions_unavailable: 'GitHub Actions 状态读取失败',
   app_unreachable: '应用无法连接',
   app_down: '应用不可用',
   do_namespace_duration_high: '单个 Durable Object 命名空间时长偏高',

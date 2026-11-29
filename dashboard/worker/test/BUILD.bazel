@@ -121,6 +121,7 @@ copied_source_files(
         "fixtures/newsletter-console-ok.json",
         "fixtures/personal-mcp-ok.json",
         "fixtures/storage-ok.json",
+        "github-actions.test.ts",
         "golden/home-read.json",
         "golden/ops-v1.json",
         "graphql-fixture.ts",
@@ -385,6 +386,24 @@ proto_vitest_test(
         "//dashboard/worker/src:registry-types",
         "//dashboard/worker/src:usage",
         "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "github-actions_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":github-actions.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:attention-state",
+        "//dashboard/worker/src:github-actions",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 

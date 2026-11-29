@@ -214,7 +214,8 @@ describe('the registry', () => {
     expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
     // 15 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
     expect(outboundPerRefresh()).toBe(18);
-    expect(outboundPerTick()).toBe(36);
+    // Those, GraphQL, 3 guarded entries' setGuard, one canary's 2 calls, 12 drift calls and 1 GitHub Actions read.
+    expect(outboundPerTick()).toBe(37);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {

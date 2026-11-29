@@ -61,13 +61,15 @@ test('the Durable Object, its backup bucket, the Ops service bindings and the on
 
 test('account, route, Access and the canary hour', () => {
   const { vars } = config
-  assert.deepEqual(Object.keys(vars).sort(), ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'ACCOUNT_ID', 'CANARY_UTC_HOUR', 'PUBLIC_HOST'])
+  assert.deepEqual(Object.keys(vars).sort(), ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'ACCOUNT_ID', 'CANARY_UTC_HOUR', 'GITHUB_REPOSITORY', 'PUBLIC_HOST'])
   assert.match(config.account_id, /^[a-f0-9]{32}$/)
   assert.equal(vars.ACCOUNT_ID, config.account_id)
   assert.match(vars.PUBLIC_HOST, DOMAIN)
   assert.deepEqual(config.routes, [{ pattern: vars.PUBLIC_HOST, custom_domain: true }])
   assert.match(vars.ACCESS_ISSUER, /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/)
   assert.match(vars.ACCESS_AUDIENCE, /^[a-f0-9]{64}$/)
+  // github-actions.ts reads this repository's workflow runs: `owner/name`, written by tools/cloud-config.
+  assert.match(vars.GITHUB_REPOSITORY, /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/)
   assert.match(vars.CANARY_UTC_HOUR, /^(?:[0-9]|1[0-9]|2[0-3])$/)
 })
 

@@ -91,6 +91,8 @@ export interface Env extends OpsPolicySecrets {
   readonly ACCESS_AUDIENCE: string;
   /** Cloudflare account tag for the GraphQL Analytics query. */
   readonly ACCOUNT_ID: string;
+  /** `owner/name` of this repository, whose workflows' runs on main Home reads (github-actions.ts). */
+  readonly GITHUB_REPOSITORY?: string;
   /** UTC hour (0-23) of the daily canary; default 16. */
   readonly CANARY_UTC_HOUR?: string;
   /**
@@ -110,6 +112,11 @@ export interface Env extends OpsPolicySecrets {
   readonly CF_ANALYTICS_TOKEN?: string;
   /** Optional private registration and desired configuration; never exposed anonymously. */
   readonly PRIVATE_CATALOG?: string;
+  /**
+   * Optional read-only GitHub token (Actions read on GITHUB_REPOSITORY only), sent only with github-actions.ts's GETs of
+   * the allowlisted workflows' runs at api.github.com; never logged, served or sent elsewhere. Without it nothing is read.
+   */
+  readonly GITHUB_ACTIONS_TOKEN?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

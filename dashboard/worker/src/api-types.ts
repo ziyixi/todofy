@@ -372,6 +372,11 @@ export const CLOUDFLARE_REFRESH_MIN_SECONDS = 60;
  */
 export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
+/**
+ * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick, one workflow's runs. Counted in
+ * outboundPerTick() within MAX_OUTBOUND_PER_TICK, so it fits Workers Free's 50 subrequests and needs nothing of Paid.
+ */
+export const ACTIONS_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

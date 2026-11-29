@@ -30,6 +30,7 @@ copied_source_files(
         "drift-desired.json",
         "env.ts",
         "evaluate.ts",
+        "github-actions.ts",
         "guard.ts",
         "guardrails/caps.ts",
         "guardrails/command.ts",
@@ -173,6 +174,12 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "github-actions",
+    srcs = [":github-actions.ts"],
+    deps = [":time"],
+)
+
+ts_source_library(
     name = "limits",
     srcs = [":limits.ts"],
     deps = [":api-types"],
@@ -250,6 +257,7 @@ ts_source_library(
     deps = [
         ":api-types",
         ":attention-rollup",
+        ":github-actions",
         ":time",
         "//proto/dashboard/mcp/v1:ts",
     ],
@@ -590,6 +598,7 @@ ts_source_library(
         ":discovery",
         ":docs",
         ":drift",
+        ":github-actions",
         ":guard",
         ":guardrails/conditions",
         ":guardrails/gate",

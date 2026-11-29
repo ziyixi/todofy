@@ -77,6 +77,7 @@ import {
   type DriftRunDoc,
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
+import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
@@ -442,9 +443,9 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * One cron tick at `scheduledTime` (§5): status and probes, usage, guard, canary, digest, cleanup. It arms a lost
-   * Alarm again (the backup's, a restore's or the queue's), and one armed later than a run waiting in the queue, never
-   * runs the queue or calls R2 itself, and does nothing while a restore is unfinished.
+   * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, guard, canary, digest,
+   * cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one armed later than a run waiting
+   * in the queue, never runs the queue or calls R2 itself, and does nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
@@ -476,6 +477,7 @@ export class HomeState extends DurableObject<Env> {
         console.log(JSON.stringify({ event: 'drift', outcome: 'exception' }));
         return { outcome: 'exception', calls: 0 };
       });
+      const actions = await this.readActions(now);
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
@@ -492,6 +494,7 @@ export class HomeState extends DurableObject<Env> {
           usage: usage ?? 'ok',
           drift: drift.outcome,
           drift_calls: drift.calls,
+          actions,
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,
@@ -1010,6 +1013,17 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
+   * The tick's GitHub Actions read (github-actions.ts): at most one request, its document rewritten only when it changed.
+   * Returns the outcome's code for the tick's log.
+   */
+  private async readActions(now: number): Promise<string> {
+    const raw = this.doc<unknown>('actions');
+    const result = await pollActions(this.env, storedActions(raw), now);
+    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('actions', result.doc, now);
+    return result.outcome;
+  }
+
+  /**
    * The day's drift check: started by the first tick at or after DRIFT_UTC_HOUR, or an explicit refresh.
    * Each invocation advances ≤ DRIFT_CALLS_PER_TICK read-only GETs until complete or DRIFT_MAX_ATTEMPTS
    * attempts failed. A changed desired state discards old partial reads once. Logs carry codes and counts only.
@@ -1208,6 +1222,7 @@ export class HomeState extends DurableObject<Env> {
       apps: perApp((app) => this.statusDoc(app)),
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
+      actions: storedActions(this.doc<unknown>('actions')),
     });
   }
 
@@ -1400,6 +1415,7 @@ export class HomeState extends DurableObject<Env> {
       const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
       return usage.consecutive_failures === 0 && usageFresh(usage, now);
     }
+    if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code)) return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code);
     if (condition.source === 'dashboard') return tickAt !== null && now - tickAt <= 75 * MINUTE_MS;
     return probe?.ok === true && now - probe.checked_at <= 60 * MINUTE_MS;
   }

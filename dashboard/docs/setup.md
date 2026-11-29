@@ -29,6 +29,12 @@ and analytics access remain secrets; production credentials stay in publication 
 The read-only analytics credential is sent only to the fixed Cloudflare endpoints used by usage, inventory and
 drift observation. It is never a write credential or a page response.
 
+The optional `GITHUB_ACTIONS_TOKEN` (a manual Worker secret in Home's `DASHBOARD_WORKER_SECRETS` map, like the other
+manual ones) lets Home read GitHub Actions on `main` ([design §4.1](design.md#41-github-actions-on-main)). It is a
+fine-grained token whose only repository is this one and whose only permission is Actions read (metadata read comes with
+it); it is sent only with those GETs to `api.github.com`. Without it Home reads nothing and reports nothing. Its expiry
+is the owner's: once it expires the reads fail with 401 and `actions_unavailable` says so.
+
 `DASHBOARD_CANARY_ENABLED` must be explicitly valid for publication. Changing deployment inputs takes effect only
 with that application's authorized release; already-running isolates do not read GitHub settings dynamically.
 Shared owner-identity changes require checking the actual consumers through their release dependencies.
