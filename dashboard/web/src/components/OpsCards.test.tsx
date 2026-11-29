@@ -45,7 +45,7 @@ describe('首页 inbox', () => {
     expect(screen.queryByRole('region', { name: 'agent 当前生效的改动' })).toBeNull()
   })
 
-  it('shows the changes in effect only while there are any, and undoes one Home can undo', async () => {
+  it('shows the changes in effect only while there are any, undoes one Home can undo, and links a usage window to 用量', async () => {
     freezeClock()
     const undone: Call[] = []
     serve({
@@ -53,6 +53,8 @@ describe('首页 inbox', () => {
       inbox: opsInbox({ changes: [
         { name: 'opsChanges/op-synthetic-1', app: 'mail-hero', op: 'shed', until: '2026-09-29T20:00:00.000Z', undo: 'expires', undoable: true, op_title: '延后后台任务' },
         { name: 'opsChanges/op-synthetic-2', app: 'watch', op: 'pause_checks', until: null, undo: 'manual', undoable: false, op_title: null },
+        { name: 'opsChanges/op-synthetic-3', app: 'dashboard', op: 'usage_window', until: '2026-09-30T20:00:00.000Z', undo: 'expires', undoable: false,
+          op_title: '登记用量窗口' },
       ] }),
     }, (call) => {
       undone.push(call)
@@ -65,6 +67,10 @@ describe('首页 inbox', () => {
     expect(rows[0]).toHaveTextContent('Mail Hero · 延后后台任务 · 到')
     expect(rows[1]).toHaveTextContent('pause_checks · 直到你恢复')
     expect(within(rows[1] as HTMLElement).queryByRole('button')).toBeNull()
+    // A window of expected usage ends on 用量: the line links there instead of an undo.
+    expect(rows[2]).toHaveTextContent('登记用量窗口 · 到')
+    expect(within(rows[2] as HTMLElement).queryByRole('button')).toBeNull()
+    expect(within(rows[2] as HTMLElement).getByRole('link', { name: '在「用量」里结束' })).toHaveAttribute('href', '#/cloudflare')
     await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: '撤销' }))
     await waitFor(() => expect(undone.map((call) => call.path)).toEqual(['/api/v1/opsChanges/op-synthetic-1:undo']))
     expect(JSON.parse(undone[0]?.body ?? '{}')).toMatchObject({ request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string })

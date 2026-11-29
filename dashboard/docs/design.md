@@ -921,9 +921,10 @@ the run's start, or, run from a line's anomaly item, from the start of the UTC d
 explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open ones,
 and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra cut
 to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in effect.
-A window changes only what Home reports: the days it overlaps open no anomaly item and the forecast counts its extra.
-It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an exhaustion item carries how
-many windows are open, so the rules can keep the agent to reporting while one lasts.
+It has no undo of its own: its line in Home's changes in effect links to 用量, and `ops_command`'s undo of it answers
+`not_yet_available` (§14). A window changes only what Home reports: the days it overlaps open no anomaly item and the
+forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an
+exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
 
 **用量.** The tab Cloudflare 监控 was, at the same route (`#/cloudflare`): after the allowances, the forecasts as cards,
 one line's daily bars (30, 90 or 400 days; the baseline as a tick, high and explained days marked, today so far lighter;
