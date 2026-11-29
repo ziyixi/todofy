@@ -133,7 +133,7 @@ switch read-only, the inbox deletes, records and approves nothing, and Home keep
 `ops_policy_invalid` item open; a draft caps the agent at read-only and decides approvals only on Home's self-test
 items (`dashboard`/`ops_selftest`, from a later slice). The inbox's retention, attempt window, shelving bound and
 per-rule harmless validity, and the brief's thresholds, speak lists and security class (by the item's rules, the name
-pattern only where none covers it) come from the policy; the public constants are gone. A harmless verdict must cite
+pattern only where none covers it; every item without a valid policy) come from the policy; the public constants are gone. A harmless verdict must cite
 the rule Home itself finds for the item (`applicableRule`: the first whose conditions hold on its metrics and whose
 explaining codes, if any, include an open item of its source). The inbox also projects the strip's
 observed reasons; `readHome`'s golden test is unchanged. The Home release compiles the policy with the private
@@ -152,7 +152,8 @@ plan options only as the rule names them (Home's own operations for any app's it
 `target_mismatch` stays), attempts per item and rule across a close and a reopen, the agent's and the owner's caps,
 the opposite-operation block, server-made plan ids and fingerprints over the item's condition and a code change's
 declared files (one that touches a guarded path is approved only on Home, and a fix run gets the files with its plan),
-one-time decision tokens from the owner's item read, approval only after the proposing round ended, Home-only
+one-time decision tokens from the owner's item read, approval only once the proposing round is past its lease
+maximum while no round holds the lease (a fix run's plan: past its lock's end), Home-only
 requests answered with Home's path, request ids, tightening-only commands, switches only down through a connection
 (up waits for the passkey of a later release) and the policy's automatic read-only triggers. HomeState creates their tables (backup schema 3,
 the tokens left out of the backup), projects their items (`ops_out_of_window`, `ops_cap_exhausted`, `agent_missing`)
@@ -182,10 +183,24 @@ stale backups counted, the reserved apps' reports), within 16 KiB. The fix runs'
 its binding's props. `resetSelftest` (the agent's within its round's lease, the owner's with a replayable request id)
 creates or resets Home's synthetic self-test item, whose synthetic rules and no-op operations let the connections'
 tests reach every write path while the policy is a draft and the agent read-only; nothing else is writable then, a fix
-run never takes it, and the brief, overview and list leave it out. CI holds that only Personal MCP binds
-`OpsAgentApi` (once per role, role `agent` or `owner`) and that nothing here binds `OpsReportApi`
-(`.github/scripts/test_wrangler_configs.py`).
-Tests: `//dashboard:check` (bundle 217.2 KiB gzip; the budget rises to 225 KiB, for the owner to confirm),
+run never takes it, its runs count towards no cap of the policy, and the brief, overview and list leave it out. CI
+holds that only Personal MCP binds `OpsAgentApi` (once per role, role `agent` or `owner`), that nothing here binds
+`OpsReportApi`, and that only Home binds HomeState or an app's `Ops` entrypoint (`.github/scripts/ops_bindings.py`,
+from `test_wrangler_configs.py`); the private check's plan job runs the same module over the pinned private Workers'
+configs, which may bind only their own report, and logs only whether the rule holds.
+A security review of the branch then fixed, each with a regression test: every `/ops-owner` decision on a security
+item answers Home's path; a code change scoped to a directory on the way to a guarded entry's fixed start is Home's; a
+switch lowered without a valid policy and with nothing stored is stored only at `off`; the newest round and the newest
+normal one outlive the audit retention, so agent missing stays; a plan naming its `t2_proposal` rule's operation is
+that rule's proposal whatever write carries it (the rule's hours, attempts and round cap); only a harmless rule may
+have explaining codes; plan texts and relayed notes refuse default-ignorable code points, the blank Braille pattern,
+every space but U+0020 and text without a letter or digit; the brief shows the last round only as `ok`, `expired` or
+`failed`, lists only successful writes (refusals counted by code, `Activity.refused`), and a refused run or command
+records a catalog operation or `op_unknown`; the unread-brief reason is `brief_unread_long`; a fix run's report is
+taken with the lock of the item's last handout after it ended, every handout of the day takes one of its merges unless
+it gave the item back, and an approval whose handouts twice ended without a report returns to the owner
+(`reports_missing`).
+Tests: `//dashboard:check` (bundle 219.8 KiB gzip; the budget rises to 225 KiB, for the owner to confirm),
 `//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, `//contracts:check`, the generator
 checks and `@private//ops:check`.
 
@@ -194,7 +209,7 @@ entrypoints, and nothing calls `OpsAgentApi` until Personal MCP's ops tools (PR0
 private app's own binding, and before one binds it the brief's private numbers name their app and report time (or
 leave out a report older than its reporting period) and Home opens the missed-report item. Before this branch's CI and
 release can pass, `claude/ops-06p-private-pin` must point at the private `claude/ops-p1-final` tip (its policy has the
-`planned` marks, Home's declared operations and `reserved_apps`); every Home release then compiles the policy and
+`planned` marks, Home's declared operations, `reserved_apps` and the speak reason `brief_unread_long`); every Home release then compiles the policy and
 checks it with Home's bundled parser before the deploy, and the pull request gate runs the same check. For the owner:
 the bundle budget (225 KiB), the policy's new `reserved_apps` (the only apps `OpsReportApi` accepts), the self-test
 item's writes passing while the agent mode or the command switch is `read_only` (never at `off`; only its synthetic
