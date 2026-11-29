@@ -455,6 +455,10 @@ guard = false
                        'type = "none"\nreason = "via_fleet"\nnote = "合成的说明"',
                        'type = "none"\nreason = "binding_pending"\nnote = "pending"',
                        'type = "none"\nreason = "binding_pending"\nnote = "' + "长" * 41 + '"',
+                       # Home's registry check counts UTF-16 units and refuses control and format characters.
+                       'type = "none"\nreason = "binding_pending"\nnote = "合' + "\U00020000" * 20 + '"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "合成\\u200b说明"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "合成\\u0085说明"',
                        'type = "none"\nreason = "binding_pending"\nnote = 1', 'type = "none"\nreason = 1\nnote = "合成的说明"']:
             with self.subTest(status=status), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.fixture(DEMO.replace(NONE, status)))
@@ -486,7 +490,8 @@ note = "合成：由服务器监控上报"
         (root / "platform/app.toml").write_text(manifest)
         self.assertEqual(catalog.load_catalog(root).entries[-1]["status"]["reason"], "via_fleet")
         (root / "platform/app.toml").write_text(manifest + self.OPERATION)
-        with self.assertRaises(catalog.CatalogError):
+        # The entry rule itself, not the missing operations_test checked after it.
+        with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
             catalog.load_catalog(root)
 
     def test_duplicate_configs_entry_positions_and_names_are_refused(self):
