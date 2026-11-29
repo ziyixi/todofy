@@ -3,7 +3,9 @@
 //
 // - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the operational
 //   state (GitHub environment variables; a release restates them and never overwrites them, AGENTS.md §8)
-//   FORCE_SEND_PAUSED and MAINTENANCE_MODE, and BUILD_SHA (the commit);
+//   FORCE_SEND_PAUSED and MAINTENANCE_MODE, and BUILD_SHA (the commit). Each switch is the deployment's hard bound:
+//   a runtime hold an ops.catalog.v1 operation sets (pause_sending) only adds to it and never lifts it, so the value
+//   in force is the stricter of the two (contracts/ops-v1 IMPLEMENTATION.md §1);
 // - with `--secrets-file` (Worker secrets: hidden in wrangler's output and in the Cloudflare dashboard/API,
 //   unlike a plain_text var): the personal values RECEIVE_ADDRESS, ACCESS_OWNER, ACCESS_OWNER_ALIASES
 //   (GitHub environment secrets, masked in the public Actions log).

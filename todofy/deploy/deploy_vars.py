@@ -6,7 +6,9 @@ The committed production configs are wrangler.toml (todofy-core) and gateway/wra
 
 - `--var NAME:value` (a plain_text var, exactly like a [vars] entry): BUILD_SHA (the commit) and the
   operational switches (GitHub environment variables; a release restates them and never overwrites them)
-  on both Workers. Every switch is required.
+  on both Workers. Every switch is required: it is the deployment's hard bound, and a runtime hold an
+  ops.catalog.v1 operation sets (pause_processing) only adds to it, never lifts it (the value in force is the
+  stricter of the two, contracts/ops-v1 IMPLEMENTATION.md section 1).
 - `--secrets-file` (Worker secrets: hidden in wrangler's output and in the Cloudflare dashboard and API,
   unlike a plain_text var), one owner-only file per Worker written by the `secrets` mode from GitHub
   environment secrets: the gateway's owner Access emails ACCESS_OWNER and ACCESS_OWNER_ALIASES, and on each
