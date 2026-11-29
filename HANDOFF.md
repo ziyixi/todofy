@@ -465,30 +465,28 @@ key from 操作与记录 into the VPS's `PLATFORM_OPS_PUBLIC_KEYS` and the priva
 `platform-runtime`; after a restore of Home the new key goes there again. Its last commit, `docs(rules): …`, needs the
 owner's approval.
 
-`claude/ops-07a-passkeys` (on `claude/ops-06a-op-catalog`; it lands after `claude/ops-06-home-guardrails`, rebased onto
-it) keeps the owner's passkeys in HomeState ([design §13](dashboard/docs/design.md#13-passkeys)): WebAuthn checked
-with WebCrypto only (ES256, attestation `none`, the flags UP and UV, Home's exact origin and RP ID, a sign count that
-never goes back, every input bounded and a small CBOR reader), at most four credentials, and single-use hashed
-challenges and proofs bound to one purpose (an approval or a Home-only operation by item, plan ID and fingerprint, a
-switch to a value, a passkey's removal). The owner API adds GetPasskeyStatus, the registration and assertion
-ceremonies and RemovePasskey (reasons `PASSKEY_*` and `NO_PASSKEYS`, ErrorInfo metadata `code`); its body limit goes
-from 1 to 2 KiB for the ceremonies' answers. Registration needs the new deploy variable
-`DASHBOARD_PASSKEY_REGISTRATION_UNTIL` ([setup](dashboard/docs/setup.md#2-authentication-and-publication-inputs)):
-`closed` when unset, empty or past, else an instant at most 24 hours after the release; the drift check lists it. A
-backup leaves `passkeys` and `passkey_challenges` out (schema version 3), so a restored store has none and the owner
-registers again ([backup](dashboard/docs/backup.md)). Nothing consumes a proof yet: `Passkeys.consumeProof` is the
-guardrails' check, and the Home pages that ask for a passkey come in a later branch; `dashboard/web/src/lib/passkey.ts`
-wraps `navigator.credentials` for them. `//proto:ts_project`'s tsc gets a 6 GiB heap: that type check already peaked
-near node's 4 GiB default, almost all of it in one assertion of `proto/ts/wire-json.ts` (`toWireArguments`'s
-`as JsonObject`, which relates every package's wire types to JSON); changing that line is left to a separate release,
-since it re-releases every Worker. Tests: `//dashboard:check` (bundle 170.9 of 180 KiB gzip, raised from 165),
-`//proto:check`, `//.github/scripts:check` and the generator checks. It should release Home only (the release planner
-was not run). After the release, to
-register: set the variable to an instant about an hour ahead, release Home, register on Home, set it back to `closed`,
-release again, and check that the status lists only the passkeys registered. Rebased onto the guardrails branch, the
-backup's schema version becomes 4 with both branches' excluded tables, the design section moves after the guardrails'
-sections (its anchors in `dashboard/docs/setup.md`, `dashboard/docs/backup.md` and `dashboard/README.md` follow), and the
-bundle budget needs another raise.
+`claude/ops-07a-passkeys` (on `claude/ops-14-home-signed-client`) keeps the owner's passkeys in HomeState
+([design §18](dashboard/docs/design.md#18-passkeys)): WebAuthn checked with WebCrypto only (ES256, attestation `none`,
+the flags UP and UV, Home's exact origin and RP ID, a sign count that never goes back, every input bounded and a small
+CBOR reader), at most four credentials, and single-use hashed challenges and proofs bound to one purpose (an approval
+or a Home-only operation by item, plan ID and fingerprint, a switch to a value, a passkey's removal). The owner API
+adds GetPasskeyStatus, the registration and assertion ceremonies and RemovePasskey (reasons `PASSKEY_*` and
+`NO_PASSKEYS`, ErrorInfo metadata `code`); its body limit goes from 1 to 2 KiB for the ceremonies' answers.
+Registration needs the new deploy variable `DASHBOARD_PASSKEY_REGISTRATION_UNTIL`
+([setup](dashboard/docs/setup.md#2-authentication-and-publication-inputs)): `closed` when unset, empty or past, else an
+instant at most 24 hours after the release; the drift check lists it. A backup leaves `passkeys` and
+`passkey_challenges` out beside the guardrails' `ops_tokens` and the VPS signing key's `platform_ops_key` (schema
+version 5), so a restored store has none and the owner registers again ([backup](dashboard/docs/backup.md)). Nothing
+consumes a proof yet: `Passkeys.consumeProof` is the guardrails' check, and the Home pages that ask for a passkey come
+in `claude/ops-07b-home-pages`, which also lets the VPS signing key's rotation take one;
+`dashboard/web/src/lib/passkey.ts` wraps `navigator.credentials` for them. Tests: `//dashboard:check` (bundle
+242.4 of 245 KiB gzip, raised from 235; the WebAuthn checks also run against a known-answer registration and
+assertion made outside the repository), `//proto:check`, `//.github/scripts:check`, `//contracts:check` and the
+generator checks. Landing it re-releases every Worker: `.github/workflows/worker-release.yml`, which passes the new variable, is part of
+`//tools/cloud-release:release_inputs`, which every `release:worker:*` filegroup includes; only Home's behaviour
+changes (the release planner was not run). After the release, to register: set the variable to an instant about an
+hour ahead, release Home, register on Home, set it back to `closed`, release again, and check that the status lists
+only the passkeys registered.
 
 ## Latest verified release
 
