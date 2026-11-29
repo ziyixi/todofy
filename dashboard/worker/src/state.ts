@@ -76,7 +76,7 @@ import {
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
-import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
+import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
@@ -839,21 +839,22 @@ export class HomeState extends DurableObject<Env> {
 
   /**
    * The guard's shed of `run` (`shed`): the app's override until the run's end (within ops-v1's bound), applied through
-   * the guard's own setGuard path, as the owner's OverrideGuard is. An override the owner set on Home wins over the
-   * agent's shed; the owner's own command replaces it. A shed the call did not apply is removed again, so Home keeps no
-   * shed the run reports as failed. Repeating it is harmless.
+   * the guard's own setGuard path, as the owner's OverrideGuard is. It takes another override's place only as
+   * shedReplaces allows (else `override_active`); the one it replaces through a connection is then no longer in effect.
+   * A shed the call did not apply is removed again, so Home keeps no shed the run reports as failed. Repeating it is
+   * harmless.
    */
   private async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
     const app = run.app as OpsApp;
     if (!this.canGuard(app) || this.statusDoc(app).status === null) return { state: 'refused', code: 'guard_unavailable' };
+    const until = Math.min(run.until ?? now, now + OPS_LIMITS.guardMaxAheadSeconds * 1000);
+    if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
     const key = `guard_override:${app}`;
     const current = activeOverride(this.doc<GuardOverrideDoc>(key), now);
     if (current !== null && current.run_id !== run.run_id) {
-      if (current.run_id === undefined && run.via === 'ops') return { state: 'refused', code: 'override_active' };
+      if (!this.shedReplaces(current, run, until)) return { state: 'refused', code: 'override_active' };
       if (current.run_id !== undefined) this.queue.ledger.markUndone(current.run_id, now);
     }
-    const until = Math.min(run.until ?? now, now + OPS_LIMITS.guardMaxAheadSeconds * 1000);
-    if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
     const override: GuardOverrideDoc = { level: 'shed', until, set_at: current?.run_id === run.run_id ? current.set_at : now, run_id: run.run_id };
     this.putDoc(key, override, now);
     await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
@@ -864,6 +865,20 @@ export class HomeState extends DurableObject<Env> {
       return { state: 'failed', code: applied.last_error ?? 'guard_apply_failed' };
     }
     return { state: 'succeeded', started_at: override.set_at, effect_until: until };
+  }
+
+  /**
+   * Whether the shed `run` until `until` may take the place of the app's override `current` (docs/design.md §15): the
+   * agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set
+   * on Home changes only on Home; and no shed is ever shortened. So the owner's command may shed over a Home `normal`,
+   * and a longer shed replaces a shorter one made through a connection.
+   */
+  private shedReplaces(current: GuardOverrideDoc, run: LedgerRow, until: number): boolean {
+    // Who set it: the owner on Home (no run id), else that run's connection; a run the ledger no longer holds counts as Home's.
+    const by: Via = current.run_id === undefined ? 'home' : this.queue.ledger.get(current.run_id)?.via ?? 'home';
+    if (run.via === 'ops' && by !== 'ops') return false;
+    if (current.level !== 'shed') return true;
+    return (by !== 'home' || run.via === 'home') && current.until < until;
   }
 
   /** The undo of the shed `of`: its override removed while it is still the app's, the guard applied again. */

@@ -3,7 +3,8 @@
  * test/stubs/home-queue-probe.js, whose wall-clock Alarm stays off and which runs one Alarm at a pinned instant), stub
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
- * sent again with the same run id and input, an app's refusal, a shed through setGuard and its undo, each of Home's
+ * sent again with the same run id and input, an app's refusal, a shed through setGuard and its undo, a shed over another
+ * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
  * takes), the Alarm shared with the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, and the outbound bounds of a tick and of
@@ -145,6 +146,47 @@ describe("the guard's runs", () => {
     await home.probeAlarm(T);
     expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'override_active' }]);
     expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
+  });
+});
+
+describe("a shed over another override", () => {
+  const shed = (until: number, fields: Record<string, unknown> = {}): Record<string, unknown> =>
+    row({ op: 'shed', undo: 'expires', until, via: 'ops_owner', lease_id: null, request_id: `r-${uuid()}`, rule_id: null, ...fields });
+  const undone = async (home: QueueProbe, id: unknown) =>
+    (await home.probeSelect<{ undone_at: number | null }>('SELECT undone_at FROM ops_runs WHERE run_id = ?', id))[0]?.undone_at;
+
+  it("never shortens or lifts a stop the owner set on Home: only Home changes it", async () => {
+    const { h: flows, home } = await start();
+    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'shed' })).status).toBe(200);
+    const owner = await home.probeDoc('guard_override:mail-hero');
+    await flows.callsOf('mail-hero', 'setGuard');
+    // Shorter or longer, the owner's command through the MCP does not take the Home stop's place; it never was in effect.
+    await home.probeRecord([shed(T + HOUR), shed(T + 30 * HOUR)]);
+    await home.probeAlarm(T);
+    expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'override_active' }, { state: 'refused', code: 'override_active' }]);
+    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(owner);
+    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
+  });
+
+  it("keeps the owner's shed through the MCP from the agent's, and never shortens a shed", async () => {
+    const { home } = await start();
+    const first = shed(T + 5 * HOUR);
+    await home.probeRecord([first]);
+    await home.probeAlarm(T);
+    // The agent's shed, shorter or longer, does not replace the owner's.
+    await home.probeRecord([shed(T + 2 * HOUR, { via: 'ops', lease_id: 'l-synthetic', request_id: null, rule_id: 'R-mail-hero-44', at: T + MIN }),
+      shed(T + 9 * HOUR, { via: 'ops', lease_id: 'l-synthetic', request_id: null, rule_id: 'R-mail-hero-44', at: T + MIN })]);
+    await home.probeAlarm(T + MIN);
+    expect((await runs(home)).slice(1)).toMatchObject([{ state: 'refused', code: 'override_active' }, { state: 'refused', code: 'override_active' }]);
+    // The owner's shorter shed neither; a longer one extends it, and the first is no longer in effect.
+    const shorter = shed(T + 3 * HOUR, { at: T + 2 * MIN });
+    const longer = shed(T + 8 * HOUR, { at: T + 2 * MIN });
+    await home.probeRecord([shorter, longer]);
+    await home.probeAlarm(T + 2 * MIN);
+    expect((await runs(home)).slice(3)).toMatchObject([{ state: 'refused', code: 'override_active' }, { state: 'succeeded', effect_until: T + 8 * HOUR }]);
+    expect(await home.probeDoc('guard_override:mail-hero')).toMatchObject({ level: 'shed', until: T + 8 * HOUR, run_id: longer.run_id });
+    expect(await undone(home, first.run_id)).toBe(T + 2 * MIN);
+    expect(await undone(home, longer.run_id)).toBeNull();
   });
 });
 

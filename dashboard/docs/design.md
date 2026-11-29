@@ -547,9 +547,12 @@ connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`
 `owner_command`, `owner_undo`), never a rule's id.
 
 ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
-through the guard's own setGuard path like the owner's OverrideGuard (an override the owner set on Home wins over the
-agent's shed and is refused, `override_active`; one the call did not apply is removed again); its undo removes it. An
-override the owner sets on Home replaces a queue's shed, which is then no longer a change in effect. Home's operations
+through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again); its
+undo removes it. It takes another override's place only to tighten it, else it is refused (`override_active`): the
+agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set on
+Home changes only on Home; and no shed is shortened. So the owner's command may shed over a Home `normal`, and a longer
+shed replaces a shorter one made through a connection, which is then no longer a change in effect; so is a queue's
+shed that an override the owner sets on Home replaces. Home's operations
 are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
 receipt) and a canary already created are read back; a refresh or a plan switch ends `lost` (`interrupted`) and never
 runs twice.
