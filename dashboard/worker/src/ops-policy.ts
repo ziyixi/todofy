@@ -11,7 +11,8 @@
  * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
  * hash must match, every object is closed (an unknown field refuses the policy) and every value has its format and a
- * generic sanity bound. The design's own limits are the generator's to enforce. Then the policy must agree with the
+ * generic sanity bound, a rule's lists the bound the agent's view of a rule has in dashboard.ops.v1 (so that Home can
+ * answer every rule it takes). The design's own limits are the generator's to enforce. Then the policy must agree with the
  * registry (crossCheck). Any refusal is the fixed OPS_POLICY_INVALID; no value is ever logged or returned.
  *
  * What Home does with it: the effective switch values (effectiveAgentMode, effectiveCommandSwitch), the rule that
@@ -19,7 +20,9 @@
  * thresholds, speak lists and security class (briefPolicy), and the inbox item a missing or invalid policy opens
  * (policyConditions).
  */
+import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
+import { fieldRules } from '@ziyixi/proto/wire-json';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
 import { isCode, isId, isSource, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
 import type { RegistryDef } from './registry-types.ts';
@@ -48,6 +51,22 @@ export const POLICY_INVALID_CODE = 'ops_policy_invalid';
 const INT_MAX = 100_000;
 const LIST_MAX = 512;
 const TEXT_MAX = 512;
+
+/** A list of a rule that the agent reads (ops-calls.ts ruleOf): its `max_items` in dashboard.ops.v1, within LIST_MAX. */
+function wireMax(field: Parameters<typeof fieldRules>[0]): number {
+  const max = fieldRules(field).maxItems;
+  if (max <= 0) throw new Error(`${field.parent.typeName}.${field.name} has no max_items`);
+  return Math.min(max, LIST_MAX);
+}
+
+const RULE_LISTS = {
+  signals: wireMax(RuleSchema.field.signals),
+  conditions: wireMax(RuleSchema.field.conditions),
+  explained_by: wireMax(RuleSchema.field.explainedBy),
+  expected_signals: wireMax(DispositionSchema.field.expectedSignals),
+  criteria: wireMax(DispositionSchema.field.criteria),
+  ops: wireMax(RulePlanSchema.field.ops),
+} as const;
 
 export type Tier = 'T1' | 'T2';
 export type Undo = 'expires' | 'idempotent' | 'manual';
@@ -263,8 +282,8 @@ function closed(value: unknown, required: readonly string[], optional: readonly 
   return object;
 }
 
-function list<T>(value: unknown, read: (entry: unknown) => T, min = 0, unique = false): T[] {
-  need(Array.isArray(value) && value.length >= min && value.length <= LIST_MAX);
+function list<T>(value: unknown, read: (entry: unknown) => T, min = 0, unique = false, max = LIST_MAX): T[] {
+  need(Array.isArray(value) && value.length >= min && value.length <= max);
   const entries = value.map(read);
   if (unique) need(new Set(value.map((entry) => canonicalJson(entry))).size === value.length);
   return entries;
@@ -297,7 +316,7 @@ function text(value: unknown): string {
   return value;
 }
 
-const codes = (value: unknown, min = 0): string[] => list(value, code, min, true);
+const codes = (value: unknown, min = 0, max = LIST_MAX): string[] => list(value, code, min, true, max);
 const hhmm = (value: unknown): string => {
   need(typeof value === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value));
   return value;
@@ -416,7 +435,7 @@ function plan(value: unknown, kind?: 'needs_owner'): PolicyPlan {
   const type = oneOf(object.plan, PLAN_TYPES);
   // Only a runtime_op plan names operations.
   need(Object.hasOwn(object, 'ops') === (type === 'runtime_op'));
-  return { plan: type, hint: text(object.hint), ops: object.ops === undefined ? [] : codes(object.ops, 1) };
+  return { plan: type, hint: text(object.hint), ops: object.ops === undefined ? [] : codes(object.ops, 1, RULE_LISTS.ops) };
 }
 
 const optionalInteger = (value: unknown, min: number): number | null => value === undefined ? null : integer(value, min);
@@ -435,7 +454,7 @@ function disposition(value: unknown): Disposition {
       return {
         kind, op: code(object.op), op_app: optionalApp(object.op_app), hours: optionalInteger(object.hours, 1),
         verify: { expect, metric: verify.metric === undefined ? null : code(verify.metric) },
-        expected_signals: object.expected_signals === undefined ? [] : list(object.expected_signals, signalRef, 1, true),
+        expected_signals: object.expected_signals === undefined ? [] : list(object.expected_signals, signalRef, 1, true, RULE_LISTS.expected_signals),
         max_attempts: integer(object.max_attempts, 1), then: plan(object.then),
       };
     }
@@ -448,7 +467,7 @@ function disposition(value: unknown): Disposition {
     }
     case 'harmless': {
       const object = closed(value, ['kind', 'criteria', 'validity_days']);
-      return { kind, criteria: codes(object.criteria, 1), validity_days: integer(object.validity_days, 1) };
+      return { kind, criteria: codes(object.criteria, 1, RULE_LISTS.criteria), validity_days: integer(object.validity_days, 1) };
     }
     case 'needs_owner':
       return { kind, ...plan(value, kind) };
@@ -469,9 +488,9 @@ function rule(value: unknown): PolicyRule {
     app: app(object.app),
     source: object.source === '*' ? '*' : app(object.source),
     security: object.security,
-    signals: codes(object.signals, 1),
-    conditions: object.conditions === undefined ? [] : list(object.conditions, condition, 1),
-    explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1),
+    signals: codes(object.signals, 1, RULE_LISTS.signals),
+    conditions: object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
+    explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1, RULE_LISTS.explained_by),
     disposition: disposition(object.disposition),
   };
 }

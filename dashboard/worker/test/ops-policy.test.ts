@@ -5,6 +5,8 @@
  * code and carries no value.
  */
 import { describe, expect, it } from 'vitest';
+import { DispositionSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
+import { fieldRules } from '@ziyixi/proto/wire-json';
 import { SPEAK_REASONS } from '../src/items/brief.ts';
 import { NO_EVIDENCE, type Item } from '../src/items/schema.ts';
 import {
@@ -259,6 +261,23 @@ describe('the cross-check with the registry', () => {
     await refusedEdit((value) => { value.reserved_apps = ['synthetic-reserved', 'synthetic-reserved']; });
     await refusedEdit((value) => { value.reserved_apps = ['*']; });
     await refusedEdit((value) => { value.reserved_apps = 'synthetic-reserved'; });
+  });
+
+  it("bounds a rule's lists by the agent's view of a rule in dashboard.ops.v1, so Home answers every rule it takes", async () => {
+    const codes = (n: number): Json[] => Array.from({ length: n }, (_, i) => `synthetic_code_${String(i)}`);
+    const conditions = (n: number): Json[] => Array.from({ length: n }, (_, i) => ({ metric: 'percent', op: 'lt', value: i }));
+    const lists: [(value: JsonObject) => JsonObject, string, Parameters<typeof fieldRules>[0], (n: number) => Json[]][] = [
+      [(value) => rule(value, 0), 'signals', RuleSchema.field.signals, codes],
+      [(value) => rule(value, 0), 'explained_by', RuleSchema.field.explainedBy, codes],
+      [(value) => rule(value, 1), 'conditions', RuleSchema.field.conditions, conditions],
+      [(value) => at(value, 'rules', 1, 'disposition'), 'criteria', DispositionSchema.field.criteria, codes],
+    ];
+    for (const [target, key, field, make] of lists) {
+      const max = fieldRules(field).maxItems;
+      expect(max).toBeGreaterThan(0);
+      await expect(parseOpsPolicy(await edited((value) => { target(value)[key] = make(max); }), REGISTRY)).resolves.toBeDefined();
+      await refusedEdit((value) => { target(value)[key] = make(max + 1); });
+    }
   });
 
   it('checks the same way as a function of the parsed policy, and needs a registry with Home in it', async () => {

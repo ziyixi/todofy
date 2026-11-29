@@ -532,7 +532,9 @@ ts_source_library(
         ":items/schema",
         ":registry-types",
         ":time",
+        "//proto/dashboard/ops/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 

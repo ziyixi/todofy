@@ -659,6 +659,7 @@ proto_vitest_test(
         "//dashboard/worker/src:ops-policy",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
+        "//proto/dashboard/ops/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
