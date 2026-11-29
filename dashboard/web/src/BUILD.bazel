@@ -38,6 +38,7 @@ COMMON_TEST_DEPS = [
     ":src__components__Modal",
     ":src__components__NewsletterConfigDetails",
     ":src__components__PersonalMcpDetails",
+    ":src__components__PlatformKeyCard",
     ":src__components__QuotaBars",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
@@ -123,6 +124,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__Modal",
     ":src__components__NewsletterConfigDetails",
     ":src__components__PersonalMcpDetails",
+    ":src__components__PlatformKeyCard",
     ":src__components__QuotaBars",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
@@ -198,6 +200,7 @@ copied_source_files(
         "components/NewsletterConfigDetails.tsx",
         "components/PersonalMcpDetails.test.tsx",
         "components/PersonalMcpDetails.tsx",
+        "components/PlatformKeyCard.tsx",
         "components/QuotaBars.tsx",
         "components/WebsiteSyncPanel.test.tsx",
         "components/WebsiteSyncPanel.tsx",
@@ -576,12 +579,23 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__components__PlatformKeyCard",
+    srcs = [":components/PlatformKeyCard.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__components__ui",
+        "//dashboard/web:node_modules/react",
+    ],
+)
+
+ts_source_library(
     name = "src__views__OpsView",
     srcs = [":views/OpsView.tsx"],
     deps = [
         ":src__api__client",
         ":src__components__ActionsSection",
         ":src__components__AppDetails",
+        ":src__components__PlatformKeyCard",
         ":src__components__ui",
         ":src__lib__format",
         ":src__lib__registry",
@@ -645,6 +659,7 @@ js_library(
         ":src__components__Modal",
         ":src__components__NewsletterConfigDetails",
         ":src__components__PersonalMcpDetails",
+        ":src__components__PlatformKeyCard",
         ":src__components__QuotaBars",
         ":src__components__WebsiteSyncPanel",
         ":src__components__status",

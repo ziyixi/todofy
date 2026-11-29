@@ -141,6 +141,7 @@ copied_source_files(
         "mcp.test.ts",
         "op-catalog-client.test.ts",
         "op-queue.test.ts",
+        "platform-ops-key.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
         "ops-policy.test.ts",
@@ -941,6 +942,21 @@ proto_vitest_test(
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "platform-ops-key_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":platform-ops-key.test.ts"],
+    deps = [
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:platform-ops-key",
     ],
 )
 

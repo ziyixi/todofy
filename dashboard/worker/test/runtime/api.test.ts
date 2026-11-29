@@ -168,6 +168,30 @@ describe('the ops and cloudflare views', () => {
   });
 });
 
+describe('the VPS operations signing key', () => {
+  it('is made with workerd’s WebCrypto on the first read, kept, and never rotated without the passkey', async () => {
+    h = await startFlows();
+    const read = async () => {
+      const response = await h?.fetch('/api/v1/platformOpsKey');
+      expect(response?.status).toBe(200);
+      return (await response?.json()) as { name: string; key_id: string; public_key: string; created_at: string };
+    };
+    const first = await read();
+    expect(first).toMatchObject({
+      name: 'platformOpsKey', key_id: expect.stringMatching(/^home_[0-9a-f]{12}$/) as string, public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) as string,
+    });
+    // The id is the public key's fingerprint, and the key is kept.
+    const raw = Uint8Array.from(atob(first.public_key.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0));
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).slice(0, 6), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    expect(first.key_id).toBe(`home_${digest}`);
+    expect(await read()).toEqual(first);
+    const rotated = await h.post('/api/v1/platformOpsKey:rotate', {});
+    expect(rotated.status).toBe(403);
+    expect(JSON.stringify(await rotated.json())).toContain('PASSKEY_REQUIRED');
+    expect(await read()).toEqual(first);
+  });
+});
+
 describe('ticks and storage bounds', () => {
   it('skips a repeated cron event for the same slot', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });

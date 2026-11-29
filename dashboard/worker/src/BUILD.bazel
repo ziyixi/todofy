@@ -65,6 +65,7 @@ copied_source_files(
         "ops-client.ts",
         "ops-policy.ts",
         "ops-report.ts",
+        "platform-ops-key.ts",
         "probe.ts",
         "private-catalog.ts",
         "registry.ts",
@@ -264,11 +265,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "platform-ops-key",
+    srcs = [":platform-ops-key.ts"],
+)
+
+ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
     deps = [
         ":api-types",
         ":guardrails/schema",
+        ":platform-ops-key",
     ],
 )
 
@@ -614,6 +621,7 @@ ts_source_library(
         ":items/store",
         ":ops-calls",
         ":ops-policy",
+        ":platform-ops-key",
         ":probe",
         ":private-catalog",
         ":registry",

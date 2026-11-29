@@ -31,6 +31,8 @@
  * | OverrideGuard         | POST /api/v1/guard:override           | DO             | CSRF + Origin; request_id      |
  * | RunCanary             | POST /api/v1/canaries/mail-todofy:run | DO             | CSRF + Origin; request_id      |
  * | RequestWebsiteSync    | POST /api/v1/websiteSync:request      | DO             | CSRF + Origin; request_id      |
+ * | GetPlatformOpsKey     | GET  /api/v1/platformOpsKey           | DO, 1 call     | 1 row; the first read makes it |
+ * | RotatePlatformOpsKey  | POST /api/v1/platformOpsKey:rotate    | DO             | CSRF + Origin; always refused  |
  *
  * The views carry `ETag: "<rev>-<hash>"` (the hash covers the body except generated_at) and answer 304 to a matching
  * If-None-Match; sizes are a normal day's (VIEW_BODY_BUDGET, VIEW_BODY_MAX for a bad day), rows are VIEW_ROWS_READ
@@ -67,7 +69,9 @@ import type {
   ResourceRow,
   WorkerRow,
 } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_wire';
-import type { OverrideGuardRequest, OverrideGuardResponse, RequestWebsiteSyncResponse, RunCanaryRequest, RunCanaryResponse, SwitchQuotaPlanRequest } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type {
+  OverrideGuardRequest, OverrideGuardResponse, PlatformOpsKey, RequestWebsiteSyncResponse, RunCanaryRequest, RunCanaryResponse, SwitchQuotaPlanRequest,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type {
   CanaryBadge,
   FlowState,
@@ -160,6 +164,7 @@ export type {
   OpsView,
   OverrideGuardRequest,
   OverrideGuardResponse,
+  PlatformOpsKey,
   QuotaBreakdownItem,
   QuotaPeriod,
   QuotaPlan,

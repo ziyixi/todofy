@@ -615,6 +615,7 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   store_not_empty: '只能恢复到没有数据的 Home 存储',
   backup_not_found: '找不到这份完整备份',
   backup_unsupported: '当前版本无法恢复这份备份',
+  passkey_required: '这个操作需要先用通行密钥验证',
   unavailable: '服务暂时不可用',
   internal: '服务出错了，请稍后刷新页面',
 }

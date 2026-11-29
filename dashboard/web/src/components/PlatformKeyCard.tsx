@@ -1,0 +1,54 @@
+import { useState } from 'react'
+import { usePlatformOpsKey } from '../api/queries'
+import { Button, Card, Fact, Facts, Notice, Time } from './ui'
+
+/**
+ * VPS 运维签名: the public key Home signs the deployment daemon's operations with (platform.ops.v1, GetPlatformOpsKey),
+ * for the owner to install on the VPS. The private key stays in HomeState and in no backup; a restored Home makes a new
+ * one, whose public key goes onto the VPS again. Copying gives the key under its id as one JSON entry, the form the
+ * daemon's installed keys take.
+ */
+export function PlatformKeyCard({ now }: { now: Date }) {
+  const key = usePlatformOpsKey()
+  const [copied, setCopied] = useState<'done' | 'failed' | null>(null)
+  const { key_id: keyId, public_key: publicKey, created_at: createdAt } = key.data ?? {}
+  const shown = keyId && publicKey ? { keyId, publicKey, createdAt } : null
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => setCopied('done'),
+      () => setCopied('failed'),
+    )
+  }
+  return (
+    <Card id="platform-key" title="VPS 运维签名" level={2}>
+      <p className="small muted">
+        Home 用这把密钥给发往 VPS 的运维操作签名。私钥只留在 Home，不进备份；公钥装到 VPS 上之后，操作才会被接受。从备份恢复后 Home 会换一把新密钥，需要重新安装公钥。
+      </p>
+      {key.isPending ? <p className="small muted">读取中…</p> : null}
+      {key.isError ? <Notice tone="warn">暂时读不到公钥：{key.error.message}</Notice> : null}
+      {shown ? (
+        <>
+          <Facts>
+            <Fact label="密钥编号">
+              <code>{shown.keyId}</code>
+            </Fact>
+            <Fact label="公钥">
+              <code className="wrap">{shown.publicKey}</code>
+            </Fact>
+            {shown.createdAt ? (
+              <Fact label="生成时间">
+                <Time iso={shown.createdAt} now={now} />
+              </Fact>
+            ) : null}
+          </Facts>
+          <p className="key-copy">
+            <Button onClick={() => copy(JSON.stringify({ [shown.keyId]: shown.publicKey }))}>复制公钥</Button>
+            <span className="small muted" role="status">
+              {copied === 'done' ? '已复制' : copied === 'failed' ? '复制失败，请手动选中公钥' : ''}
+            </span>
+          </p>
+        </>
+      ) : null}
+    </Card>
+  )
+}

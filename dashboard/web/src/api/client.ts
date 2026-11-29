@@ -16,7 +16,9 @@
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb'
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb'
-import { DashboardUiService, OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
+import {
+  DashboardUiService, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb'
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb'
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb'
@@ -36,6 +38,7 @@ import type {
   OpsView,
   QuotaPlan,
   OverrideGuardResponse,
+  PlatformOpsKey,
   Registry,
   RunCanaryResponse,
   RequestWebsiteSyncResponse,
@@ -180,6 +183,8 @@ export const api = {
     wire(AttentionItemSchema, () => client.dismissAttention({ name, etag, requestId })),
   restoreAttention: (name: string, etag: string, requestId: string): Promise<AttentionItem> =>
     wire(AttentionItemSchema, () => client.restoreAttention({ name, etag, requestId })),
+  /** The public key Home signs VPS operations with (the first read makes the key). */
+  platformOpsKey: (): Promise<PlatformOpsKey> => wire(PlatformOpsKeySchema, () => client.getPlatformOpsKey({ name: 'platformOpsKey' })),
 }
 
 /** Test hook: forget the views and their ETags. */
