@@ -555,7 +555,7 @@ shed replaces a shorter one made through a connection, which is then no longer a
 shed that an override the owner sets on Home replaces. Home's operations
 are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
 receipt) and a canary already created are read back; a refresh or a plan switch ends `lost` (`interrupted`) and never
-runs twice.
+runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) and is never applied again.
 
 Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
 when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was

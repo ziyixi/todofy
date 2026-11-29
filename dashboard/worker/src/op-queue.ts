@@ -15,7 +15,7 @@
  *   (HomeOperations): a shed is the app's override through the guard's own setGuard path, its undo removes it again;
  *   Home's operations are its existing code paths. A start found `sent` on a later Alarm was interrupted: it is resumed
  *   only where that is safe to repeat (a shed, a website request, a canary already created), else it ends `lost`
- *   (`interrupted`) and never runs twice.
+ *   (`interrupted`) and never runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) instead.
  * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
  *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
  *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`: an approval of hours
@@ -294,6 +294,9 @@ export class OpQueue {
   // ---- ops-v1's guard and Home's own operations ---------------------------------------------------------------
 
   private async guardStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
+    // An interrupted start (`sent`) undone or replaced since is never applied again: its undo, the owner's override on
+    // Home or a longer shed took its place (read afresh: a shed earlier in this step may have replaced it).
+    if (row.state !== 'queued' && (this.ledger.get(row.run_id)?.undone_at ?? row.undone_at) !== null) return this.end(row, { state: 'lost', code: 'undone' }, now);
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
     const marked = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, next_at: now + pollDelay(row.calls + 1) });

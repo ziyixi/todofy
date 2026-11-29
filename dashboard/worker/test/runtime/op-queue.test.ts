@@ -4,7 +4,8 @@
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
  * sent again with the same run id and input, an app's refusal, a shed through setGuard and its undo, a shed over another
- * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), each of Home's
+ * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), an interrupted
+ * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
  * takes), the Alarm shared with the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, and the outbound bounds of a tick and of
@@ -187,6 +188,27 @@ describe("a shed over another override", () => {
     expect(await home.probeDoc('guard_override:mail-hero')).toMatchObject({ level: 'shed', until: T + 8 * HOUR, run_id: longer.run_id });
     expect(await undone(home, first.run_id)).toBe(T + 2 * MIN);
     expect(await undone(home, longer.run_id)).toBeNull();
+  });
+});
+
+describe("an interrupted shed", () => {
+  it("is never applied again over the override the owner set on Home since", async () => {
+    const { h: flows, home } = await start();
+    // Its start wrote `sent` and its override, then the isolate went away before setGuard answered.
+    const shed = row({ op: 'shed', undo: 'expires', until: T + 5 * HOUR, via: 'ops_owner', lease_id: null, request_id: 'r-cut', rule_id: null });
+    await home.probeRecord([shed]);
+    await home.probeSelect("UPDATE ops_runs SET state = 'sent', calls = 1, sends = 1, next_at = ? WHERE run_id = ?", T + MIN, shed.run_id);
+    await home.probeSelect('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)', 'guard_override:mail-hero',
+      JSON.stringify({ level: 'shed', until: T + 5 * HOUR, set_at: T, run_id: shed.run_id }), T);
+    // The owner's override on Home replaces it; the next Alarm finds the run `sent`.
+    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal' })).status).toBe(200);
+    const owner = await home.probeDoc('guard_override:mail-hero');
+    expect(owner).toMatchObject({ level: 'normal' });
+    await flows.callsOf('mail-hero', 'setGuard');
+    await home.probeAlarm(T + MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'lost', code: 'undone', next_at: null }]);
+    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(owner);
+    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
   });
 });
 

@@ -352,6 +352,22 @@ describe("Home's own operations and the guard's runs", () => {
     expect(t.ledger.inEffect(NOW + 3 * MINUTE, 10).map((entry) => entry.run_id)).toContain(held.run_id);
   });
 
+  it('never applies again an interrupted shed that was undone or replaced before it resumed', async () => {
+    const homeOps = home();
+    const t = setup(app(), homeOps);
+    // Its start was interrupted after the `sent` write; the owner's undo came before the Alarm resumed it.
+    const shed = queued(t, { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR, via: 'ops_owner', lease_id: null, request_id: 'r-8', rule_id: null });
+    t.ledger.dispatch(shed.run_id, { ...shed, state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
+    const undo = queued(t, { kind: 'undo', op: 'shed', undo: 'expires', via: 'ops_owner', lease_id: null, request_id: 'r-9', rule_id: null, undo_of: shed.run_id,
+      at: NOW + 30_000 });
+    t.ledger.markUndone(shed.run_id, NOW + 30_000);
+    await t.queue.step(NOW + MINUTE);
+    expect(homeOps.asked).toEqual([{ method: 'unshed', run: undo.run_id, of: shed.run_id }]);
+    expect(row(t, shed.run_id)).toMatchObject({ state: 'lost', code: 'undone', next_at: null });
+    expect(t.ledger.inEffect(NOW + MINUTE, 10)).toEqual([]);
+    expect(results(t).map((entry) => entry.result)).toEqual(['ok', 'undone']);
+  });
+
   it('keeps only a Code as a run\'s code', async () => {
     const t = setup(app(), home({ start: { state: 'failed', code: `e${'x'.repeat(60)}` } }));
     const run = queued(t, { app: 'home', op: 'website_sync', rule_id: 'R-home-41' });
