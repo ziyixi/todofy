@@ -2,15 +2,16 @@
  * Mailsort's second copy (src/second-copy.ts) in workerd, driven by alarm ticks at fixed clocks through a real service
  * binding with Mailsort's props into a fake BackupObjects entrypoint: nothing while the backup job runs, then its parts
  * in the manifest's order and the manifest last, byte for byte, at most OBJECTS_PER_STEP a tick; the status and Ops
- * report it. A restored store copies nothing while its restore runs, then copies the backup it makes at once. Without
- * the binding nothing is copied or reported. All data is synthetic.
+ * report it. A store with a copy's job pending copies nothing while a restore runs into it; the job goes on after it,
+ * then the backup the restored store makes at once is copied. Without the binding nothing is copied or reported. All
+ * data is synthetic.
  */
 import { OBJECTS_PER_STEP, type CopyState } from '@ziyixi/backup-copy';
 import type { FakeState } from '@ziyixi/backup-copy/testing';
 import { afterEach, expect, it } from 'vitest';
-import { LATEST, MANIFEST, type BackupManifest } from '../../src/backup.ts';
+import { LATEST, MANIFEST, SELF_FILLED, type BackupManifest } from '../../src/backup.ts';
 import { DAY as DAY_MS } from '../../src/limits.ts';
-import { MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
+import { op, startHarness, T0, type Harness } from './harness.ts';
 
 const SECOND = 1000;
 const AT = T0 + 2 * DAY_MS;
@@ -90,28 +91,36 @@ it("copies the backup once it completed, its parts in order and its manifest las
   expect((status.signals as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
 }, 240_000);
 
-it('copies nothing while a restore runs, then the backup the restored store makes at once', async () => {
-  const source = await start(false);
-  await populate(source, 100);
-  await ticks(source, AT, backupDone(source));
-  const bucket = await source.mf.getR2Bucket('BACKUPS');
+it('copies nothing while a restore runs, goes on with its job after it, then copies the backup the restored store makes', async () => {
+  const h = await start(true);
+  await populate(h, 100);
+  const finished = await ticks(h, AT, backupDone(h));
+  const bucket = await h.mf.getR2Bucket('BACKUPS');
   const prefix = ((await (await bucket.get(LATEST))?.json()) as { key: string }).key;
-  const target = await start(true);
-  await target.step(AT);
-  const into = await target.mf.getR2Bucket('BACKUPS');
-  const listed = await bucket.list({ limit: 1000 });
-  for (const object of listed.objects) await into.put(object.key, await (await bucket.get(object.key))?.arrayBuffer() ?? new ArrayBuffer(0));
-  await target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
-  await ticks(target, AT + MINUTE, async () => ((await target.kv('restore')) as { state?: string } | null)?.state !== 'running');
-  expect((await fake(target)).calls).toEqual([]);
-  expect(await target.kv('second_copy')).toBeNull();
-  // The restored store's own backup comes at once, and its copy after it.
-  const finished = await ticks(target, AT + 2 * MINUTE, backupDone(target));
-  expect(await creates(target)).toEqual([]);
-  await ticks(target, finished + SECOND, copied(target));
-  const newest = ((await (await into.get(LATEST))?.json()) as { key: string }).key;
+  // The tick after the backup's last starts the copy's job, which calls nothing; its first step is due a second later.
+  await h.tick(finished + SECOND);
+  const job = ((await h.kv('second_copy')) as CopyState | null)?.job;
+  expect(job).toMatchObject({ prefix, offset: 0 });
+  // The owner's records deleted, as a new object holds none, and that backup restored into the store.
+  const tables = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'`);
+  for (const { name } of tables) if (!SELF_FILLED.has(name)) await h.sql(`DELETE FROM "${name}"`);
+  await h.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
+  const restoreEnded = async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running';
+  const restored = await ticks(h, finished + 2 * SECOND, restoreEnded);
+  expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
+  // Every tick of it was due for the job's step, and took none.
+  expect((await fake(h)).calls).toEqual([]);
+  expect(((await h.kv('second_copy')) as CopyState).job).toEqual(job);
+  // The restored store's own backup comes at once; the job then copies that backup, and the new backup's copy follows.
+  const backedUp = await ticks(h, restored + SECOND, backupDone(h));
+  expect(await creates(h)).toEqual([]);
+  await ticks(h, backedUp + SECOND, copied(h));
+  const newest = ((await (await bucket.get(LATEST))?.json()) as { key: string }).key;
   expect(newest).not.toBe(prefix);
-  expect((await creates(target)).map((call) => call.key).filter((key) => key.endsWith(MANIFEST))).toEqual([newest + MANIFEST]);
+  const manifest = (await (await bucket.get(prefix + MANIFEST))?.json()) as BackupManifest;
+  const keys = (await creates(h)).map((call) => call.key);
+  expect(keys.filter((key) => key.startsWith(prefix))).toEqual([...manifest.tables.flatMap((table) => table.parts.map((part) => part.key)), prefix + MANIFEST]);
+  expect(keys.filter((key) => key.endsWith(MANIFEST))).toEqual([prefix + MANIFEST, newest + MANIFEST]);
 }, 240_000);
 
 it('without the binding copies nothing, keeps no state and raises no signal', async () => {
