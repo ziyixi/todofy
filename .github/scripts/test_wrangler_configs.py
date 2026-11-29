@@ -1130,10 +1130,31 @@ class Workflow(unittest.TestCase):
         self.assertEqual(watch, dashboard)
         self.assertEqual(console, dashboard)
 
+    def test_homes_deploy_waits_for_every_worker_it_binds(self):
+        """Home's service bindings name other Workers' entrypoints (the apps' Ops, Fleet's projections, the relay's
+        WebsiteSync), which must be live first: Dashboard deploy needs the deploy job of each bound Worker's release unit
+        and goes on only after that job succeeded or did not run, so a release never binds a missing entrypoint."""
+        units = {worker["script"]: worker["release"] for worker in load_catalog(REPO).workers}
+        source = source_jobs(WORKFLOW.read_text())
+        deploys = {}
+        for name in DEPLOY_JOBS:
+            app = re.search(r"^      app: (\S+)$", source[name], re.M)
+            self.assertIsNotNone(app, name)
+            deploys[app.group(1)] = name
+        home = source["dashboard-deploy"]
+        services = load(PRODUCTION["home"])["services"]
+        self.assertGreaterEqual({service["service"] for service in services}, {"storage", "newsletter-console"})
+        for service in services:
+            with self.subTest(binding=service["binding"]):
+                job = deploys[units[service["service"]]]
+                self.assertIn(job, needs(home))
+                self.assertIn(f"needs.{job}.result == 'success'", home)
+
     def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
         """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the wrapper
         filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version, then
-        probes Access on the console's host and on Newsletter's read path; and it ships after the VPS release."""
+        probes Access on the console's host and on Newsletter's read path; it ships after the VPS release, and Home's
+        deploy, whose NEWSLETTER_CONSOLE binding names the console's Ops entrypoint, after it."""
         job = self.jobs["newsletter-console-deploy"]
         deploy_steps = steps(job)
         [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]
@@ -1156,7 +1177,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("access.sh\" /api/newsletter/v1/overview", runs)
         self.assertNotIn("--remote", runs)
         self.assertIn("vps-deploy", needs(job))
-        self.assertNotIn("newsletter-console-deploy", needs(self.jobs["dashboard-deploy"]))
+        self.assertIn("newsletter-console-deploy", needs(self.jobs["dashboard-deploy"]))
 
     def test_deploy_jobs_pass_values_through_env_only(self):
         """No ${{ }} inside a deploy job's scripts (values reach them through env:), no account variable

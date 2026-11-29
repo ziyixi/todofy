@@ -24,14 +24,16 @@ icon = "newspaper"
 accent = "amber"
 access = true
 url_path = "/"
-app_only_signals = []
+# Every code its Ops status reports (worker/src/ops-status.ts): the console's own availability, in no flow stage.
+app_only_signals = ["access_not_configured", "ui_unavailable", "upstream_not_configured"]
 order = 11
 worker = "newsletter-console"
 position = 34
 [entries.status]
-type = "none"
-reason = "binding_pending"
-note = "Ops 入口已就绪，Home 绑定后接入监控"
+# The Ops entrypoint (worker/src/ops.ts): its own configuration and static assets; the engine's status is Fleet's.
+type = "ops_v1"
+binding = "NEWSLETTER_CONSOLE"
+guard = false
 
 # One owner application, one AUD: the console's host and Newsletter's read path on the platform runtime host, which
 # the console Worker calls with the owner's own assertion (contracts/newsletter-ui-v1/README.md).

@@ -28,6 +28,8 @@ export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.
 export interface PersonalMcpOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** The links app's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Storage's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -67,6 +69,13 @@ export interface Env extends OpsPolicySecrets {
    * content and no guard.
    */
   readonly LINKS: Service<LinksOpsEntrypoint>;
+  /**
+   * Storage's Ops entrypoint: StorageState's quota, provider, scan and backup facts and its operation runs (scan_sizes,
+   * and the manifest cleanup only from Home); no object content and no guard.
+   */
+  readonly STORAGE: Service<StorageOpsEntrypoint>;
+  /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER); no guard. */
+  readonly NEWSLETTER_CONSOLE: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and

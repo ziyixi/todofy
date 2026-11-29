@@ -391,7 +391,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
-| Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only). Its status is still `none` (`binding_pending`): Home binds its Ops entrypoint in a later release |
+| Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
 | Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no

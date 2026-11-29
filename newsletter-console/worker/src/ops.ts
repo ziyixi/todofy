@@ -1,6 +1,6 @@
 /**
  * Ops (contracts/ops-v1): Home's read-only view of the Newsletter console through a service binding
- * (`service = "newsletter-console"`, `entrypoint = "Ops"`), never a public route; Home's binding is a later release.
+ * (`service = "newsletter-console"`, `entrypoint = "Ops"`, Home's `NEWSLETTER_CONSOLE`), never a public route.
  * status() checks the console's own configuration and asks its static assets for the page (ops-status.ts builds the
  * answer); it reads nothing from Newsletter, sends nothing upstream and writes nothing. There is no guard: setGuard
  * refuses, as for the other unguarded apps.

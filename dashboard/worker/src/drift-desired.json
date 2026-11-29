@@ -192,6 +192,11 @@
           "source": "config"
         },
         {
+          "name": "NEWSLETTER_CONSOLE",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "NOTION_PUBLISH",
           "type": "service",
           "source": "config"
@@ -304,6 +309,11 @@
         },
         {
           "name": "RECALL",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "STORAGE",
           "type": "service",
           "source": "config"
         },

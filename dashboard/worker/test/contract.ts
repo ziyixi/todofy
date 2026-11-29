@@ -58,6 +58,8 @@ const SERVICES = {
   'personal-mcp': [ops.OpsService, catalog.OpCatalogService],
   'model-router': [ops.OpsService, catalog.OpCatalogService],
   links: [ops.OpsService, catalog.OpCatalogService],
+  storage: [ops.OpsService, catalog.OpCatalogService],
+  'newsletter-console': [ops.OpsService],
 } as const;
 
 /** The methods of `app`'s Ops entrypoint, sorted: the dashboard calls only these, the stubs expose exactly these. */

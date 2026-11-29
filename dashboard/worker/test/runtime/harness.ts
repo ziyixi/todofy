@@ -113,6 +113,8 @@ async function defaults(app: StubApp): Promise<Record<string, unknown>> {
   if (app === 'recall') return { status: await fixture('OpsStatus/recall-ok.json') };
   // The links app has no guard either: its setGuard always refuses.
   if (app === 'links') return { status: await fixture('OpsStatus/links-ok.json') };
+  // Neither do Storage and the Newsletter console (Home's own synthetic fixtures of their answers).
+  if (app === 'storage' || app === 'newsletter-console') return { status: JSON.parse(await readFile(join(ROOT, `test/fixtures/${app}-ok.json`), 'utf8')) as unknown };
   if (app === 'fleet' || app === 'newsletter' || app === 'codex-gateway') {
     return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
   }
@@ -287,7 +289,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
-  const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
+  const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links'), storage: await stubScript('storage'), 'newsletter-console': await stubScript('newsletter-console') };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
       host: '127.0.0.1',
@@ -318,6 +320,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             PERSONAL_MCP: { name: 'personal-mcp', entrypoint: 'Ops' },
             MODEL_ROUTER: { name: 'model-router', entrypoint: 'Ops' },
             LINKS: { name: 'links', entrypoint: 'Ops' },
+            STORAGE: { name: 'storage', entrypoint: 'Ops' },
+            NEWSLETTER_CONSOLE: { name: 'newsletter-console', entrypoint: 'Ops' },
             ASSETS: () => new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
           },
           bindings,
@@ -336,6 +340,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         { name: 'personal-mcp', modules: true, script: scripts['personal-mcp'], compatibilityDate: '2026-09-08' },
         { name: 'model-router', modules: true, script: scripts['model-router'], compatibilityDate: '2026-09-08' },
         { name: 'links', modules: true, script: scripts.links, compatibilityDate: '2026-09-08' },
+        { name: 'storage', modules: true, script: scripts.storage, compatibilityDate: '2026-09-08' },
+        { name: 'newsletter-console', modules: true, script: scripts['newsletter-console'], compatibilityDate: '2026-09-08' },
         ...(probe === null ? [] : [{
           name: 'op-catalog-probe',
           modules: true,
@@ -365,7 +371,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           compatibilityDate: '2026-09-08',
           script: `export default { async fetch(request, env) {
             const { app, method, args } = await request.json()
-            const target = app === 'mail-hero' ? env.MAIL_HERO : app === 'watch' ? env.WATCH : app === 'fleet' ? env.FLEET : app === 'newsletter' ? env.NEWSLETTER : app === 'codex-gateway' ? env.CODEX_GATEWAY : app === 'notion-publish' ? (['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method) ? env.WEBSITE_SYNC : env.NOTION_PUBLISH) : app === 'mailsort' ? env.MAILSORT : app === 'recall' ? env.RECALL : app === 'tasks' ? env.TASKS : app === 'personal-mcp' ? env.PERSONAL_MCP : app === 'model-router' ? env.MODEL_ROUTER : app === 'links' ? env.LINKS : env.TODOFY
+            const target = app === 'mail-hero' ? env.MAIL_HERO : app === 'watch' ? env.WATCH : app === 'fleet' ? env.FLEET : app === 'newsletter' ? env.NEWSLETTER : app === 'codex-gateway' ? env.CODEX_GATEWAY : app === 'notion-publish' ? (['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method) ? env.WEBSITE_SYNC : env.NOTION_PUBLISH) : app === 'mailsort' ? env.MAILSORT : app === 'recall' ? env.RECALL : app === 'tasks' ? env.TASKS : app === 'personal-mcp' ? env.PERSONAL_MCP : app === 'model-router' ? env.MODEL_ROUTER : app === 'links' ? env.LINKS : app === 'storage' ? env.STORAGE : app === 'newsletter-console' ? env.NEWSLETTER_CONSOLE : env.TODOFY
             try { return Response.json({ ok: await target[method](...args) }) }
             catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
           } }`,
@@ -384,6 +390,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             PERSONAL_MCP: { name: 'personal-mcp', entrypoint: 'Ops' },
             MODEL_ROUTER: { name: 'model-router', entrypoint: 'Ops' },
             LINKS: { name: 'links', entrypoint: 'Ops' },
+            STORAGE: { name: 'storage', entrypoint: 'Ops' },
+            NEWSLETTER_CONSOLE: { name: 'newsletter-console', entrypoint: 'Ops' },
           },
         },
       ],

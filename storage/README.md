@@ -198,9 +198,9 @@ StorageState (`namespaces`), are part of its backup and survive a reconnect; the
 ## Ops
 
 The named entrypoint `Ops` (`worker/src/ops.ts`) answers [ops-v1](../contracts/ops-v1/README.md) `status()` and, with
-capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding only (Home's binding is a later
-release). Storage has no deferrable background work, so `setGuard` is refused. The status reads only StorageState's
-own SQLite and KV, never Dropbox:
+capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding only (Home's `STORAGE`). Storage has
+no deferrable background work, so `setGuard` is refused. The status reads only StorageState's own SQLite and KV, never
+Dropbox:
 
 | Signal | Severity | When |
 | --- | --- | --- |

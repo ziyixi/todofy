@@ -123,8 +123,9 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("Notion 为异步备份", engine["description"])
         self.assertEqual((console["name"], console["group"], console["url"], console["access"]),
                          ("Newsletter", "apps", "https://news.ziyixi.science/", True))
-        # Its own Ops entrypoint answers; Home binds it in a later release.
-        self.assertEqual(console["status"], {"type": "none", "reason": "binding_pending", "note": "Ops 入口已就绪，Home 绑定后接入监控"})
+        # Home reads the console's own availability through its Ops entrypoint; the engine's status is Fleet's.
+        self.assertEqual(console["status"], {"type": "ops_v1", "binding": "NEWSLETTER_CONSOLE", "guard": False})
+        self.assertEqual(console["app_only_signals"], ["access_not_configured", "ui_unavailable", "upstream_not_configured"])
 
     def test_public_production_scan_is_independent_of_private_submodule_initialization(self):
         with tempfile.TemporaryDirectory() as temporary:

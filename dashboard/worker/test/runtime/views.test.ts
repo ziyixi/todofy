@@ -64,7 +64,7 @@ describe('GetRegistry', () => {
       group: 'services', access: true, status_type: 'ops_v1', scripts: ['personal-mcp'],
     });
     expect(first.body?.entries.find((entry) => entry.id === 'storage')).toMatchObject({
-      group: 'apps', access: true, status_type: 'none', scripts: ['storage'],
+      group: 'apps', access: true, status_type: 'ops_v1', scripts: ['storage'],
     });
     const text = JSON.stringify(first.body);
     for (const url of Object.values(PROBES)) expect(text).not.toContain(new URL(url).pathname);
@@ -96,9 +96,8 @@ describe('GetHomeView and RefreshHomeView', () => {
       tasks: ['unknown', 'never_checked'],
       'personal-mcp': ['unknown', 'never_checked'],
       'model-router': ['unknown', 'never_checked'],
-      // The Newsletter console has no status of its own (status none): 未接入, never checked or made up.
-      'newsletter-console': ['unmonitored', null],
-      storage: ['unmonitored', null],
+      'newsletter-console': ['unknown', 'never_checked'],
+      storage: ['unknown', 'never_checked'],
     });
     expect(home.cloudflare).toMatchObject({ usage_status: 'unavailable', quota: [], workers: 0, errors_today: 0 });
     expect(h.outboundLog).toEqual([]);
@@ -387,6 +386,8 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
       ['personal-mcp', true, 'personal-mcp'],
       ['codex-gateway', true, 'codex-gateway'],
       ['model-router', true, 'model-router'],
+      ['newsletter-console', true, 'newsletter-console'],
+      ['storage', true, 'storage'],
     ]);
     expect(ops.canary).toMatchObject({ id: 'mail-todofy', enabled: true, manual_limit: 3 });
     expect(ops.digest).toMatchObject({ enabled: false, last_sent_at: null, next_due_at: null });

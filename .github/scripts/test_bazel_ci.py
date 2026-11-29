@@ -663,6 +663,8 @@ class BazelCI(unittest.TestCase):
                 "fleet-deploy",
                 "personal-mcp-deploy",
                 "website-relay-deploy",
+                "storage-deploy",
+                "newsletter-console-deploy",
             },
         }.items():
             with self.subTest(app=app):

@@ -49,9 +49,9 @@ describe('首页', () => {
     // fixtures: 未知).
     // mailsort's tile has its own status button too, and so has recall's (not in these fixtures either: 未知).
     expect(within(apps).getAllByRole('button')).toHaveLength(11)
-    // The Newsletter console has no status of its own (its pages read the engine below): never a made-up green.
-    expect(within(apps).getByRole('button', { name: 'Newsletter 状态：未接入监控，查看详情' })).toBeInTheDocument()
-    expect(within(apps).getByRole('button', { name: '存储 状态：未接入监控，查看详情' })).toBeInTheDocument()
+    // The Newsletter console reports its own availability (its pages read the engine below), and Storage its own status.
+    expect(within(apps).getByRole('button', { name: 'Newsletter 状态：正常，查看详情' })).toBeInTheDocument()
+    expect(within(apps).getByRole('button', { name: '存储 状态：正常，查看详情' })).toBeInTheDocument()
     expect(within(apps).getByRole('button', { name: '浏览记录 状态：未知，查看详情' })).toBeInTheDocument()
     expect(within(apps).getByRole('button', { name: 'Tasks 状态：未知，查看详情' })).toBeInTheDocument()
     // The links app: its probe's latency, like the website.

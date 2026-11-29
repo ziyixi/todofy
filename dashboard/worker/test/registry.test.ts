@@ -42,6 +42,9 @@ function contractSignals(): Record<string, string[]> {
     newsletter: row('Newsletter'),
     'codex-gateway': row('Codex gateway'),
     'model-router': row('Model Router'),
+    storage: [...every, ...row('Storage')],
+    // The console has no maintenance switch: only its own row.
+    'newsletter-console': row('Newsletter console'),
   };
 }
 
@@ -103,10 +106,9 @@ describe('the registry', () => {
       'personal-mcp': 'ops_v1',
       'codex-gateway': 'ops_v1',
       'model-router': 'ops_v1',
-      // The console's own Ops entrypoint answers, but Home binds it in a later release (binding_pending); the
-      // engine's status comes through Fleet.
-      'newsletter-console': 'none',
-      storage: 'none',
+      // The console's own availability through its Ops entrypoint; the engine's status comes through Fleet.
+      'newsletter-console': 'ops_v1',
+      storage: 'ops_v1',
     });
   });
 
@@ -114,7 +116,7 @@ describe('the registry', () => {
     const byId = (id: string) => REGISTRY.entries.find((e) => e.id === id);
     expect(byId('newsletter')).toMatchObject({ name: 'Newsletter 引擎', group: 'services', url: null });
     expect(byId('newsletter')?.description).toContain('Notion 为异步备份');
-    expect(byId('newsletter-console')).toMatchObject({ name: 'Newsletter', group: 'apps', access: true, status: { type: 'none' } });
+    expect(byId('newsletter-console')).toMatchObject({ name: 'Newsletter', group: 'apps', access: true, status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false } });
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
     expect(newsletter?.stages.map((s) => [s.id, s.name, s.entry])).toEqual([
@@ -210,9 +212,9 @@ describe('the registry', () => {
   it('keeps the tick within the Workers Free subrequest budget', () => {
     expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
     expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
-    // 13 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
-    expect(outboundPerRefresh()).toBe(16);
-    expect(outboundPerTick()).toBe(34);
+    // 15 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
+    expect(outboundPerRefresh()).toBe(18);
+    expect(outboundPerTick()).toBe(36);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {
@@ -330,8 +332,6 @@ describe('validateRegistry', () => {
     const declared = REGISTRY.entries.flatMap((e) => (e.status.type === 'none' ? [[e.id, e.status.reason] as const] : []));
     expect(Object.fromEntries(declared)).toEqual({
       'platform-runtime': 'via_fleet',
-      'newsletter-console': 'binding_pending',
-      storage: 'binding_pending',
       'self-hosted': 'resource_only',
     });
     for (const [status, problem] of [

@@ -288,9 +288,9 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'amber',
     url: 'https://news.ziyixi.science/',
     access: true,
-    status: { type: 'none', reason: 'binding_pending', note: 'Ops 入口已就绪，Home 绑定后接入监控' },
+    status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
     tile_metric: null,
-    app_only_signals: [],
+    app_only_signals: ['access_not_configured', 'ui_unavailable', 'upstream_not_configured'],
     order: 11,
   },
   {
@@ -302,9 +302,9 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: 'https://storage.ziyixi.science/',
     access: true,
-    status: { type: 'none', reason: 'binding_pending', note: 'Ops 入口已就绪，Home 绑定后接入监控' },
+    status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
     tile_metric: null,
-    app_only_signals: [],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale'],
     order: 35,
   },
   // END service-catalog entries

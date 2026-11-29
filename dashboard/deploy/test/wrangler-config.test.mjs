@@ -53,6 +53,8 @@ test('the Durable Object, its backup bucket, the Ops service bindings and the on
     { binding: 'PERSONAL_MCP', service: 'personal-mcp', entrypoint: 'Ops' },
     { binding: 'MODEL_ROUTER', service: 'model-router', entrypoint: 'Ops' },
     { binding: 'LINKS', service: 'links', entrypoint: 'Ops' },
+    { binding: 'STORAGE', service: 'storage', entrypoint: 'Ops' },
+    { binding: 'NEWSLETTER_CONSOLE', service: 'newsletter-console', entrypoint: 'Ops' },
   ])
   assert.deepEqual(config.triggers, { crons: ['*/30 * * * *'] })
 })

@@ -118,6 +118,16 @@ binding = "LINKS"
 service = "links"
 entrypoint = "Ops"
 
+[[services]]
+binding = "STORAGE"
+service = "storage"
+entrypoint = "Ops"
+
+[[services]]
+binding = "NEWSLETTER_CONSOLE"
+service = "newsletter-console"
+entrypoint = "Ops"
+
 # One trigger (the account's Free plan allows 5 in total): status, usage, guard, canary, digest.
 [triggers]
 crons = ["*/30 * * * *"]
