@@ -172,7 +172,7 @@ itself for the earliest due; a restore ends unfinished runs `lost`. An agent's r
 agent may not act or the policy no longer offers its operation. Undo through a connection runs only for a shed so
 far. The workerd suite drives the queue through HomeState's probe (`test/stubs/home-queue-probe.js`) and measures an
 Alarm with a full queue.
-Tests: `//dashboard:check` (bundle 179.6 KiB gzip; the budget rises to 185 KiB, for the owner to confirm),
+Tests: `//dashboard:check` (bundle 180.3 KiB gzip; the budget rises to 185 KiB, for the owner to confirm),
 `//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, the generator checks and
 `@private//ops:check`.
 
