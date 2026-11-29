@@ -22,7 +22,7 @@ import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/o
 import { closeStores } from './backup-fixture.ts';
 import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
-  type Harness,
+  text, type Harness,
 } from './guardrails-fixture.ts';
 import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
@@ -313,17 +313,57 @@ describe('the fix runs', () => {
     const first = await lockOf(FIX);
     const failed = await h.guard.fixReport('ops', { lock_id: first.lock_id, token: first.token, item_id: item.id, etag: item.etag, result: 'ci_failed' }, FIX + MINUTE);
     expect(failed).toMatchObject({ ok: true, ci_failures: 1, item: { state: 'approved_pending_fix' } });
-    // The next runs' locks carry the count; the last failure needs the new diagnosis.
+    // The next runs' locks carry the count; the last failure returns the item with its new diagnosis.
     const second = await lockOf(FIX + DAY);
     expect(await h.guard.fixReport('ops', { lock_id: second.lock_id, token: second.token, item_id: item.id, etag: item.etag, result: 'ci_failed' },
       FIX + DAY + MINUTE)).toMatchObject({ ok: true, ci_failures: 2, item: { state: 'approved_pending_fix' } });
     const third = await lockOf(FIX + 2 * DAY);
     const report = (plan?: unknown) => h.guard.fixReport('ops', { lock_id: third.lock_id, token: third.token, item_id: item.id, etag: item.etag, result: 'ci_failed',
       ...(plan === undefined ? {} : { plan }) }, FIX + 2 * DAY + MINUTE);
-    expect(code(await report())).toBe('plan_incomplete');
-    expect(await report(draft())).toMatchObject({ ok: true, ci_failures: 3, item: { state: 'needs_owner' } });
+    const last = await report(draft({ summary: text('Synthetic: change the other step.') }));
+    expect(last).toMatchObject({ ok: true, ci_failures: 3, item: { state: 'needs_owner' } });
+    expect(last).not.toHaveProperty('plan_kept');
+    expect(planOf(fresh(h, item.number)).recommendation.summary).toEqual(text('Synthetic: change the other step.'));
     expect(fresh(h, item.number).approved).toBeNull();
     expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+    expect(audit(h).filter((row) => row.op === 'ci_failed').map((row) => JSON.parse(row.params) as unknown)).toEqual([{ count: 1 }, { count: 2 }, { count: 3 }]);
+  });
+
+  it('voids the approval at the last CI failure without a new plan Home takes, and the item returns with the plan it had', async () => {
+    // No plan, one past an option's bounds, and one whose runtime operation the rule does not name; the fixture's
+    // last failure is its first.
+    const cases: [unknown, GuardCode][] = [
+      [undefined, 'plan_incomplete'],
+      [draft({ params: { hours: 2 } }), 'invalid_input'],
+      [draft({ type: 'runtime_op', op: 'shed', target: 'mail-hero' }), 'op_not_allowed'],
+    ];
+    for (const [plan, refusal] of cases) {
+      const h = await ready();
+      const item = await approvedFix(h);
+      const before = planOf(item);
+      const listed = await h.guard.fixList('ops', FIX);
+      const lock = listed.ok ? listed.fixes[0]?.lock : undefined;
+      if (lock === undefined) throw new Error('no lock');
+      const report = (result: 'merged' | 'ci_failed' | 'failed', now: number) => h.guard.fixReport('ops', { lock_id: lock.lock_id, token: lock.token,
+        item_id: item.id, etag: fresh(h, item.number).etag, result, ...(plan === undefined ? {} : { plan }) }, now);
+      // A run that gives up needs a new diagnosis Home takes: nothing changes.
+      expect(code(await report('failed', FIX + MINUTE))).toBe(refusal);
+      expect(fresh(h, item.number).state).toBe('approved_pending_fix');
+      expect(await report('ci_failed', FIX + 2 * MINUTE)).toMatchObject({ ok: true, ci_failures: 1, plan_kept: true, item: { state: 'needs_owner' } });
+      const after = fresh(h, item.number);
+      expect([after.approved, after.plan]).toEqual([null, before]);
+      expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+      expect(audit(h).slice(-3).map((row) => [row.op, row.result])).toEqual([['fix_failed', refusal], ['fix_failed', 'ok'], ['ci_failed', 'ok']]);
+      // Never handed out again, and the old lock reports nothing more.
+      expect(await h.guard.fixList('ops', FIX + DAY)).toEqual({ ok: true, fixes: [] });
+      expect(code(await report('merged', FIX + 3 * MINUTE))).toBe('lock_invalid');
+      // The owner may approve the plan again: its count starts over.
+      const { plan_id, fingerprint } = before.recommendation;
+      expect(code(await approve(h, after, plan_id, fingerprint, 2, FIX + 2 * HOUR))).toBe('ok');
+      const again = await h.guard.fixList('ops', FIX + DAY);
+      expect(again.ok && again.fixes.map((fix) => fix.item.id)).toEqual([item.id]);
+      expect(h.readRows('SELECT ci_failures FROM ops_fix_locks')).toEqual([{ ci_failures: 0 }]);
+    }
   });
 });
 

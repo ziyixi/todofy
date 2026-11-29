@@ -478,8 +478,9 @@ round) and opens `agent_missing` at the policy's number, while the agent is not 
 hands out the approved code changes not locked, with their files, at most the day's merges left less the locks out,
 each locked for the policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock whatever
 the window or the mode: merged (its commit recorded in the audit; the item waits for its verification), a CI failure
-(counted per approval across runs; at the policy's last one the new diagnosis returns the item to the owner and voids
-the approval) or failed with a new plan.
+(counted per approval across runs; the policy's last one voids the approval and returns the item to the owner with the
+new diagnosis, or with the plan it had when the report brings none Home takes, `plan_kept`, so the item is never handed
+out again under that approval) or failed with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the

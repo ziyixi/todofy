@@ -30,7 +30,7 @@ import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
 import {
   checkNote, isCode, isId, isSource, ITEMS_MAX, NO_EVIDENCE, parseItemId, type FixPlan, type Item, type PlanOption, type Scalar, type Via,
 } from '../items/schema.ts';
-import type { ItemStorage, ItemStore } from '../items/store.ts';
+import type { ItemOutcome, ItemStorage, ItemStore } from '../items/store.ts';
 import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
 import { securityOf, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
@@ -208,6 +208,11 @@ function itemRef(item: Item): ItemRef {
 
 function options(plan: FixPlan | null): PlanOption[] {
   return plan === null ? [] : [plan.recommendation, ...plan.alternatives];
+}
+
+/** The `<target>:<op>` keys of `plan`'s runtime options. */
+function planOps(plan: FixPlan): Set<string> {
+  return new Set(options(plan).filter((option) => option.type === 'runtime_op').map((option) => `${option.target}:${option.op}`));
 }
 
 /** A request's hash for its id (idempotency.ts): its fields, keys sorted, without the id. */
@@ -599,10 +604,10 @@ export class Guardrails {
 
   /**
    * ops_fix_report: under the item's lock, whatever the window or the agent mode: merged (the item waits for its
-   * verification), a CI failure (at the policy's last one the new plan returns it to the owner, the approval void), or
-   * failed with a new plan.
+   * verification), a CI failure (at the policy's last one the item returns to the owner, the approval void, with the new
+   * plan, or with the plan it had when none Home takes comes with it: `plan_kept`), or failed with a new plan.
    */
-  async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number }>> {
+  async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number; plan_kept?: true }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
@@ -632,11 +637,28 @@ export class Guardrails {
         this.audit(ref, number, 'ci_failed', { count: failures }, 'ok', now);
         return { ok: true, item: itemRef(item), ci_failures: failures };
       }
-      if (sealed === null) return this.refuse(ref, number, 'fix_failed', now, 'plan_incomplete');
-      if (!this.planBounded(policy, sealed)) return this.refuse(ref, number, 'fix_failed', now, 'invalid_input');
-      const failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, { runtime_ops: this.allowedOps(policy, item) });
-      if (failed.ok) this.leases.release(number);
-      return failed.ok ? { ok: true, item: itemRef(failed.item), ci_failures: failures } : refused(failed.code);
+      // The policy's last CI failure voids the approval whatever the report carries; a run that only gives up needs its plan.
+      const capped = input.result === 'ci_failed';
+      const unplanned: GuardCode | null = sealed === null ? 'plan_incomplete' : this.planBounded(policy, sealed) ? null : 'invalid_input';
+      if (unplanned !== null && !capped) return this.refuse(ref, number, 'fix_failed', now, unplanned);
+      let failed: ItemOutcome | null = null;
+      if (sealed !== null && unplanned === null) {
+        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, { runtime_ops: this.allowedOps(policy, item) });
+      } else {
+        this.audit(ref, number, 'fix_failed', {}, unplanned ?? 'plan_incomplete', now);
+      }
+      let kept = false;
+      if (capped && failed?.ok !== true && item.plan !== null) {
+        // Without a new diagnosis Home takes, the item returns to the owner with the plan it had: its runtime operations
+        // were checked when it was written, and an approval checks them against the rule again.
+        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, ref, now, { runtime_ops: planOps(item.plan) });
+        kept = failed.ok;
+      }
+      if (failed === null) return refused(unplanned ?? 'plan_incomplete');
+      if (!failed.ok) return refused(failed.code);
+      this.leases.release(number);
+      if (capped) this.audit(ref, number, 'ci_failed', { count: failures }, 'ok', now);
+      return { ok: true, item: itemRef(failed.item), ci_failures: failures, ...(kept ? { plan_kept: true as const } : {}) };
     });
   }
 
