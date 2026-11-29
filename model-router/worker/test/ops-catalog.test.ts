@@ -228,7 +228,7 @@ describe('backup_now', () => {
     expect(job?.cursor.prefix).toMatch(MANUAL_PREFIX);
     expect(await run(l, {}, NOW + MINUTE), 'idempotent: no second read, no second start').toEqual(queued);
     expect(l.calls).toEqual({ facts: 1, start: 1 });
-    for (const other of [input({ reason: 'owner_request' }), input({ via: 'owner_home' }), input({ op: 'pause_background_callers' })]) {
+    for (const other of [input({ reason: 'owner_request' }), input({ via: 'owner_home' }), input({ op: 'reboot_everything' })]) {
       expect(valid(await l.store.run(other, NOW + HOUR, l.host))).toEqual({
         run_id: RUN_ID, op: other.op, state: 'refused', code: 'run_id_reused', started_at: iso(HOUR), finished_at: iso(HOUR), effect_until: null, counters: {},
       });
@@ -239,7 +239,7 @@ describe('backup_now', () => {
 
   it('reads the facts only for an operation it runs, and records nothing when the read or the Alarm fails', async () => {
     const l = ledger();
-    expect((await run(l, { run_id: 'op-2026-10-14-00000001', op: 'pause_background_callers' })).code, 'not this release').toBe('unknown_op');
+    expect((await run(l, { run_id: 'op-2026-10-14-00000001', op: 'reboot_everything' })).code, 'not an operation of this app').toBe('unknown_op');
     expect(l.calls).toEqual({ facts: 0, start: 0 });
     expect((await run(l, { run_id: 'op-2026-10-14-00000002', target: 'requests' })).code).toBe('invalid_argument');
     // The object's storage does not answer: the call fails (unavailable to Home), and nothing is recorded or started.
