@@ -201,15 +201,18 @@ if(sp?.state==='scope_missing')return tile('Dropbox 空间',h('dd',{class:'value
 return tile('Dropbox 空间',h('dd',{class:'value idle',text:'—'}),state.settings?.connected?'暂时无法读取':'未连接');}
 function tile(label,value,...details){return h('div',{},h('dt',{text:label}),value,details.map((d)=>typeof d==='string'?h('dd',{text:d}):h('dd',{},d)));}
 function meter(fraction,tone){return h('span',{class:'meter '+(tone??'')},h('span',{style:'width:'+Math.min(100,fraction*100).toFixed(1)+'%'}));}
+const DO_REQUESTS_PER_PERIOD=1e6;
 function renderSummary(){const o=overall(),t=today();
-const requests=sum(t,'request_count'),share=requests/100000;
+// Every request reaches the namespace's Durable Object, one of the account's Durable Objects requests: Workers Paid
+// includes 1,000,000 a billing period, shared by every app (dashboard/docs/limits.md). A full bar is a day's average of it.
+const requests=sum(t,'request_count'),period=requests/DO_REQUESTS_PER_PERIOD,share=requests/(DO_REQUESTS_PER_PERIOD/30);
 const written=sum(t,'object_count',isWrite),batches=t.filter((r)=>r.operation==='batch_create'&&r.outcome==='ok');
 const batchCount=sum(batches,'request_count'),reads=sum(t,'request_count',(r)=>['get','head','stat'].includes(r.operation));
 fill('summary',h('h2',{},mark(o.tone,o.title)),h('p',{class:'line',text:o.line}),o.past?h('p',{class:'muted past',text:o.past}):null,
 o.notice?h('div',{class:'notice '+(o.notice.tone==='bad'?'bad':'')},h('p',{},h('strong',{},mark(o.notice.tone,o.notice.title))),o.notice.hint?h('p',{text:o.notice.hint}):null):null,
 h('dl',{class:'tiles'},
 spaceTile(),
-tile('本 UTC 日应用请求',h('dd',{class:'value',text:num(requests)}),meter(share,share>=.5?'warn':''),'占全账户每日 10 万免费请求的 '+(share*100).toFixed(1)+'% · UTC 0 点重置'),
+tile('本 UTC 日应用请求',h('dd',{class:'value',text:num(requests)}),meter(share,share>=.5?'warn':''),'占全账户每账期 100 万次 Durable Objects 请求含量的 '+(period*100).toFixed(2)+'% · 满格为日均份额 · UTC 0 点重置'),
 tile('本 UTC 日写入',h('dd',{class:'value'},num(written),h('small',{text:'个对象'})),bytes(sum(t,'upload_bytes'))+(batchCount?' · '+num(batchCount)+' 批，平均 '+(sum(batches,'object_count')/batchCount).toFixed(1)+' 个':'')),
 tile('本 UTC 日读取',h('dd',{class:'value'},num(reads),h('small',{text:'次'})),'下载 '+bytes(sum(t,'download_bytes'))+' · 列表 '+num(sum(t,'request_count',(r)=>r.operation==='list'))+' 页')));}
 

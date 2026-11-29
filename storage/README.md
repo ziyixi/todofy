@@ -102,7 +102,8 @@ the same reason within a minute is written with the counters, so its time stays 
 ## Owner console and counters
 
 The console at `/` loads with one `GetOverview` call and never polls. 概览 shows the status, today's requests against
-the account's 100,000 daily Workers Free requests, writes and reads, a 14-day chart, namespace cards and the
+the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
+namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
 connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
 lists recent failures, a 14-day table and today's operations. Counts are by UTC day, labelled 本 UTC 日; event times
 use the browser's time zone. Revoking a key and disconnecting Dropbox each ask for a second confirmation that takes

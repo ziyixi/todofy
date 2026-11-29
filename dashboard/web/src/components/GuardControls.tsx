@@ -42,7 +42,10 @@ export function GuardControls({ reg, guard, now }: { reg: Reg; guard: GuardView;
   return (
     <section aria-label="延后非关键后台工作">
       <h3>延后非关键后台工作</h3>
-      <p className="small muted">达到账户配额的 {guard.thresholds.shed_percent}% 时自动延后；降至 {guard.thresholds.clear_percent}% 以下时解除。下方只列出支持此操作的服务。</p>
+      <p className="small muted">
+        按 Workers Free 口径时，每日配额或本月 R2 操作达到 {guard.thresholds.shed_percent}% 自动延后、降到 {guard.thresholds.clear_percent}%
+        以下解除；按 Workers Paid 口径时，账期含量只提醒，不自动延后（口径在「用量」页切换）。下方只列出支持此操作的服务。
+      </p>
       <ul className="action-list">
         {guardedEntries(reg, guard).map((app) => {
           const view = guard.apps[app]
