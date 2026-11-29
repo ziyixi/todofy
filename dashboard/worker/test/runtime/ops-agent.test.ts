@@ -76,12 +76,14 @@ describe('every method under a draft policy', () => {
     const real = await home.probeItem({ app: 'mail-hero', code: 'synthetic_real', object: '', severity: 'critical', signature: '["synthetic_real"]',
       evidence: { codes: [], metrics: {}, times: {}, ids: {} }, linked_to: null, linked_until: null }, T);
     expect(await value(harness, 'AGENT', 'readOverview', {})).toMatchObject({ agent_mode: 'read_only', states: { new: 1 } });
-    const self = ref(await value(harness, 'AGENT', 'resetSelftest', { request_id: request(), scenario: 't1_op' }));
-    expect(self.state).toBe('new');
-    expect((await value(harness, 'AGENT', 'readItems', {})).items).toMatchObject([{ id: real.id }]);
     const round = await value(harness, 'AGENT', 'checkin', { action: 'start' });
     expect(round).toMatchObject({ ok: true, code: null });
     const lease = { lease_id: String(round.lease_id), token: String(round.token) };
+    // The agent's reset is a write of its round.
+    expect(await value(harness, 'AGENT', 'resetSelftest', { request_id: request(), scenario: 't1_op' })).toMatchObject({ ok: false, code: 'invalid_input' });
+    const self = ref(await value(harness, 'AGENT', 'resetSelftest', { request_id: request(), scenario: 't1_op', ...lease }));
+    expect(self.state).toBe('new');
+    expect((await value(harness, 'AGENT', 'readItems', {})).items).toMatchObject([{ id: real.id }]);
     const view = await value(harness, 'AGENT', 'readItem', { item_id: self.id });
     expect(view).toMatchObject({ ok: true, owner: null, agent: { item: { id: self.id, app: 'dashboard' }, rule: { id: 'R-selftest-1' }, attempts_left: 1 } });
     // A real item stays read-only.

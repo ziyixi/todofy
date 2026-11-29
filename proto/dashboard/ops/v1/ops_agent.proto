@@ -167,7 +167,7 @@ service OpsAgentService {
   rpc Command(CommandRequest) returns (CommandResponse);
 
   // ops_selftest (agent and owner): creates or resets Home's one synthetic item, whose writes the self-test may make
-  // while the agent is read-only and the policy a draft.
+  // while the agent is read-only and the policy a draft; the agent's reset is a write of its round.
   rpc ResetSelftest(ResetSelftestRequest) returns (ResetSelftestResponse);
 }
 
@@ -2127,7 +2127,7 @@ message CommandResponse {
 
 // Input of ResetSelftest.
 message ResetSelftestRequest {
-  // The call's id, recorded in the audit.
+  // The call's id, recorded in the audit; the owner's same id answers its first result again.
   string request_id = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Id"
@@ -2144,6 +2144,10 @@ message ResetSelftestRequest {
       ]
     }
   ];
+  // The round's lease (the agent's reset only; the owner's has none).
+  optional string lease_id = 3 [(common.wire.v1.field).format = "Id"];
+  // The lease's token (the agent's reset only).
+  optional string token = 4 [(common.wire.v1.field).format = "Secret"];
 }
 
 // Output of ResetSelftest.

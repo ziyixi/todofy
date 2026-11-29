@@ -362,8 +362,11 @@ export class OpsCalls {
     return answer(CommandResponseSchema, value);
   }
 
-  private selftest(via: Via, input: W.ResetSelftestRequest, now: number): W.ResetSelftestResponse {
-    const outcome = this.deps.guardrails.selftest(via, { request_id: input.request_id, scenario: input.scenario }, now);
+  private async selftest(via: Via, input: W.ResetSelftestRequest, now: number): Promise<W.ResetSelftestResponse> {
+    const outcome = await this.deps.guardrails.selftest(via, {
+      request_id: input.request_id, scenario: input.scenario, ...(input.lease_id === undefined ? {} : { lease_id: input.lease_id }),
+      ...(input.token === undefined ? {} : { token: input.token }),
+    }, now);
     const value: W.ResetSelftestResponse = outcome.ok ? { ok: true, code: null, item: itemRefOf(outcome.item) } : { ok: false, code: outcome.code, item: null };
     return answer(ResetSelftestResponseSchema, value);
   }
