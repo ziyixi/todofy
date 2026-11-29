@@ -521,6 +521,9 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   limit_bytes: { label: '上限', kind: 'bytes' },
   waiting_deliveries: { label: '等待投递', kind: 'count' },
   current_blocked: { label: '当前阻断', kind: 'count' },
+  // Fleet's newsletter_side_effect_unknown splits its batch: records that may include a delivery, and Notion writes.
+  delivery: { label: '投递相关', kind: 'count' },
+  notion: { label: 'Notion 写入', kind: 'count' },
   // Storage (its namespaces and quota)
   total_bytes: { label: '总占用', kind: 'bytes' },
   tier_a_bytes: { label: 'A 档占用', kind: 'bytes' },
