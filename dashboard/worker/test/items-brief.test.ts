@@ -44,6 +44,12 @@ function row(n: number, overrides: Partial<ActivityRow> = {}): ActivityRow {
   return { at: NOW - n * 60_000, via: 'ops', item: n, app: 'mail-hero', code: 'backup_stale', op: 'start', result: 'ok', verify: null, ...overrides };
 }
 
+describe('the speak reasons', () => {
+  it('name no threshold: the policy holds the values, and the names are public', () => {
+    expect(SPEAK_REASONS.filter((reason) => /\d/.test(reason))).toEqual([]);
+  });
+});
+
 describe('when Duet speaks', () => {
   // [case, input, full reasons, light reasons]: each read reports the reasons its synthetic list names.
   const cases: [string, Partial<BriefInput>, SpeakReason[], SpeakReason[]][] = [
@@ -73,7 +79,7 @@ describe('when Duet speaks', () => {
     ['a backup is overdue', { headline: headline({ backups_overdue: 1 }) }, ['backup_overdue'], []],
     ['a quota runs out within a week', { headline: headline({ usage: { row: 'do_requests', days_left: 7 } }) }, ['exhaustion_soon'], []],
     ['a quota runs out later', { headline: headline({ usage: { row: 'do_requests', days_left: 8 } }) }, [], []],
-    ["the brief went unread longer than the policy's threshold", { health: health({ last_read_at: NOW - 19 * HOUR - 1 }) }, ['brief_unread_26h'], []],
+    ["the brief went unread longer than the policy's threshold", { health: health({ last_read_at: NOW - 19 * HOUR - 1 }) }, ['brief_unread_long'], []],
     ['the brief was never read', { health: health({ last_read_at: null }) }, [], []],
     ['a change holds until the owner restores it', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: null, undo: 'resume_checks' }] }, ['change_until_restored'], []],
     ['a change expires by itself', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: NOW + HOUR, undo: 'resume_checks' }] }, [], []],

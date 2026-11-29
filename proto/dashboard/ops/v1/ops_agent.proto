@@ -1609,7 +1609,7 @@ message Speak {
         "connection_renewal_due",
         "backup_overdue",
         "exhaustion_soon",
-        "brief_unread_26h",
+        "brief_unread_long",
         "change_until_restored"
       ]
       max_items: 12

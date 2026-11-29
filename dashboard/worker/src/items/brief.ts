@@ -26,7 +26,7 @@ export type SpeakLevel = 'none' | 'critical' | 'report';
 /** The closed list of reasons, in the order the brief lists them. */
 export const SPEAK_REASONS = [
   'owner_action_open', 'new_critical', 'fix_merged', 'fix_failed', 'agent_round_failed', 'agent_missing', 'home_tick_stale',
-  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_26h', 'change_until_restored',
+  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_long', 'change_until_restored',
 ] as const;
 export type SpeakReason = (typeof SPEAK_REASONS)[number];
 
@@ -45,7 +45,7 @@ export const EXHAUSTION_SOON_DAYS = 7;
 export interface BriefPolicy {
   /** Home's tick older than this is `home_tick_stale`. */
   readonly home_tick_stale_ms: number;
-  /** A brief unread this long is `brief_unread_26h`; null: not judged. */
+  /** A brief unread this long is `brief_unread_long`; null: not judged. */
   readonly brief_unread_ms: number | null;
   /** The reasons each read speaks for; null: a full read every reason, a light one only `new_critical`. */
   readonly speak: Readonly<Record<BriefMode, readonly SpeakReason[]>> | null;
@@ -223,7 +223,7 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
   if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
   const unread = input.policy.brief_unread_ms;
-  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread) found.add('brief_unread_26h');
+  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread) found.add('brief_unread_long');
   if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
   return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
