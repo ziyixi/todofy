@@ -228,9 +228,11 @@ ts_source_library(
     ],
     deps = [
         ":backup",
+        ":connections",
         ":content",
         ":events",
         ":op-runs",
+        ":ops-server",
         ":restore",
         ":server",
         ":watch",
@@ -268,20 +270,39 @@ alias(
 )
 
 ts_source_library(
+    name = "connections",
+    srcs = [":connections.ts"],
+)
+
+ts_source_library(
+    name = "ops-server",
+    srcs = [":ops-server.ts"],
+    deps = [
+        ":connections",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+    ],
+)
+
+ts_source_library(
     name = "index",
     srcs = [":index.ts"],
-    deps = [":module_group_15"],
+    deps = [
+        ":connections",
+        ":module_group_15",
+    ],
 )
 
 js_library(
     name = "lib",
     deps = [
         ":backup",
+        ":connections",
         ":content",
         ":events",
         ":index",
         ":module_group_15",
         ":op-runs",
+        ":ops-server",
         ":recall",
         ":restore",
         ":server",

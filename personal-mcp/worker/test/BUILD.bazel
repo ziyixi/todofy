@@ -58,7 +58,10 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":auth.test.ts"],
-    deps = ["//personal-mcp/worker/src:module_group_15"],
+    deps = [
+        "//personal-mcp/worker/src:connections",
+        "//personal-mcp/worker/src:module_group_15",
+    ],
 )
 
 proto_vitest_test(
@@ -251,6 +254,13 @@ workerd_vitest_test(
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
     ],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops_gate_test",
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-gate.test.ts"],
 )
 
 workerd_vitest_test(

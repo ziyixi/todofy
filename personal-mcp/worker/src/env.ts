@@ -17,6 +17,16 @@ export interface Env extends ContentToolEnv, WatchToolEnv {
   ACCESS_AUDIENCE?: string;
   ACCESS_OWNER?: string;
   ACCESS_OWNER_ALIASES?: string;
+  /**
+   * The two operations connections (connections.ts): each one's host and its own Access application's audience, which a
+   * token must name exactly. While an audience is empty (not yet recorded) its connection refuses every request.
+   */
+  OPS_HOST?: string;
+  OPS_ACCESS_AUDIENCE?: string;
+  OPS_OWNER_HOST?: string;
+  OPS_OWNER_ACCESS_AUDIENCE?: string;
+  /** The Access service tokens (comma-separated client IDs) the agent's connection accepts beside the owner; a secret. */
+  OPS_ACCESS_SERVICE_TOKENS?: string;
   BUILD_SHA?: string;
   CALLBACK_HOSTS: string;
   DEV_AUTH_BYPASS?: string;

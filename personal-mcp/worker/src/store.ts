@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler, ProtocolError } from '@modelcontextprotocol/server';
 import { asciiLowerCase, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { authenticate } from './auth.ts';
+import { connectionFor, type OpsRole } from './connections.ts';
+import { createOpsServer } from './ops-server.ts';
 import { createServer, EVENT_NAMES, TEST_EVENT_NAME, WORK_EVENT_NAME, type EventName, type GateApi, type SubscribeParams, type UnsubscribeParams } from './server.ts';
 import { baselineSource, pollSource, rebaselineSource, RESTORED, SOURCE_NAMES, type SourceEvent, type SourceName, type SourceState } from './events.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
@@ -91,18 +93,23 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    // The connection, and so the audience and the tools, follow from the host alone (connections.ts). The Worker
+    // forwards only a connection's own paths; the object checks again.
+    const connection = connectionFor(url, this.env);
+    if (connection === null || !connection.paths.has(url.pathname)) return new Response('Not found', { status: 404 });
     const origin = request.headers.get('origin');
-    const local = this.env.DEV_AUTH_BYPASS === 'true' && !request.headers.has('cf-ray')
-      && new URL(request.url).hostname === '127.0.0.1';
-    if (origin && origin !== `https://${this.env.PUBLIC_HOST}` && !local) return new Response('Forbidden origin', { status: 403 });
-    const auth = await authenticate(request, this.env);
+    const local = this.env.DEV_AUTH_BYPASS === 'true' && !request.headers.has('cf-ray') && url.hostname === '127.0.0.1';
+    if (origin && origin !== `https://${connection.host}` && !local) return new Response('Forbidden origin', { status: 403 });
+    const auth = await authenticate(request, this.env, connection.role);
     if (!auth.ok) return withPrivateHeaders(Response.json({ error: auth.failure }, {
       status: ['not_configured', 'keys_unavailable'].includes(auth.failure) ? 503 : 401,
     }));
-    if (new URL(request.url).pathname === OWNER_RESTORE_PATH) return withPrivateHeaders(await this.ownerRestore(request));
+    if (url.pathname === OWNER_RESTORE_PATH) return withPrivateHeaders(await this.ownerRestore(request));
     // Until a restore is done the store answers nothing else: no write, and no read of half a store.
     if (restoreUnfinished(this.ctx.storage)) return withPrivateHeaders(Response.json({ error: 'restore_unfinished' },
       { status: 503, headers: { 'retry-after': '60' } }));
+    if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
     const attempt = request.headers.get('Mcp-Method') === 'events/subscribe'
       ? await this.recordSubscriptionRequest(request) : undefined;
     if (request.headers.get('Mcp-Method') === 'tools/call'
@@ -123,6 +130,16 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       if (attempt) await this.ctx.storage.put('last_subscription_request', { ...attempt, phase: 'rejected', reason: 'handler_failed' });
       throw error;
     }
+    finally { await handler.close(); }
+  }
+
+  /**
+   * An operations connection: its own tool registry (ops-server.ts), without the main connection's subscription
+   * diagnostics, Work alarm or tool-call bookkeeping.
+   */
+  private async serveOps(request: Request, role: OpsRole): Promise<Response> {
+    const handler = createMcpHandler(() => createOpsServer(role), { legacy: 'reject', responseMode: 'auto' });
+    try { return await handler.fetch(request); }
     finally { await handler.close(); }
   }
 
