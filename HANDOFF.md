@@ -488,6 +488,31 @@ changes (the release planner was not run). After the release, to register: set t
 hour ahead, release Home, register on Home, set it back to `closed`, release again, and check that the status lists
 only the passkeys registered.
 
+`claude/ops-07b-home-pages` (on `claude/ops-07a-passkeys`) gives the owner Home's pages of the incident inbox
+([design §19](dashboard/docs/design.md#19-homes-pages)). 首页 now shows the agent's health (Duet's last read of the brief,
+the last round, the agent mode), the changes in effect only while there are any (an operation's, and a switch Duet or
+Home's own triggers lowered), the cards that need the owner (the guardrails' incidents, then the items, each with one
+line of reason, its recommendation and one primary action), the agent's latest work, the apps, the two switches and the
+website sync; the flow rows and today's Cloudflare usage leave 首页 (their tabs keep them). The new 事项 tab lists the items
+by state and shows one in full with its plan, runs, history and the decisions open now; the owner's passkeys sit below
+the list. While the inbox has something for the owner, the strip says how many and links to 事项 instead of 全部正常. The
+guardrails take Home's writes as the connection `home`: every decision on any item, an approval with a passkey proof for
+exactly that option (`approve`, or `home_op` for what only Home takes), spent after every other check; a switch down at
+once and up only with a proof and while no incident that lowered it is open; an incident cleared only with a proof of
+the new purpose `clear_incident`; a change in effect undone (a shed so far). The owner API adds GetOpsInbox,
+ListOpsItems, GetOpsItem, DecideOpsItem, SetOpsSwitch, UndoOpsChange and ClearOpsIncident and the reason OPS_REFUSED
+(its code in ErrorInfo's metadata); `/ops-owner`'s pointer for what only Home takes becomes `/#/items`. Tests:
+`//dashboard:check` (bundle 254.0 of 260 KiB gzip, raised from 245; the UI's JavaScript 190.9 of 192 KiB gzip; both as Bazel's node
+measures them),
+`//proto:check`, `//.github/scripts:check`, `//contracts:check` and the generator checks. Landing it re-releases Home,
+and also Personal MCP with what should be an unchanged bundle: Personal MCP's generated `dashboard.mcp.v1` code takes
+`dashboard.ui.v1`'s single `proto_library` (which holds `dashboard_ui_service.proto` and `errors.proto`) as an input, so
+Target Determinator marks `//personal-mcp:release` affected (the release planner was not run). After the release, on a
+real device: open a registration window, register on 事项 › 通行密钥 (Home accepts attestation `none` only, so a device that
+sends its own self-attestation is refused; no real device has registered yet), close the window, then approve Home's
+self-test item's plan on Home to see a proof spent end to end. Home does not yet record when the owner authorized the
+`/ops-owner` connection.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

@@ -208,6 +208,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
 | Backup status and restore | GetBackupStatus reads HomeState's own state; RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
+| Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -319,9 +320,9 @@ records are in [verification.md](verification.md), and active work/release accep
 ## 11. Incident inbox
 
 HomeState keeps an incident inbox beside its reminders (`worker/src/items/`): one item per incident, with its state,
-evidence, fix plan and audit. The agent and the owner will act on it through connections that later releases add, and
-every write of theirs goes through the guardrails (§14); so far HomeState projects the items, the Alarm prunes them,
-and the guardrails' write paths and the brief builder are code without a caller. No view reads the inbox, so the view budgets of §6 are unchanged, and the strip, its occurrences and the
+evidence, fix plan and audit. The agent and Duet act on it through OpsAgentApi (§16), the owner on Home's pages
+(§19), and every write of theirs goes through the guardrails (§14); HomeState projects the items and the Alarm prunes
+them. No view reads the inbox (Home's pages read it through their own methods), so the view budgets of §6 are unchanged, and the strip, its occurrences and the
 private read of §9 answer exactly as before (`worker/test/home-read-golden.test.ts` pins them byte for byte).
 
 | Table | Contents and bound |
@@ -508,8 +509,8 @@ by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops
 through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
 a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
 codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
-operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) is their caller;
-Home's pages are not yet. HomeState projects the guardrails' own items in its digest, prunes their tables in its Alarm
+operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) and Home's pages
+(§19) are their callers. HomeState projects the guardrails' own items in its digest, prunes their tables in its Alarm
 (`conditions.ts`) and runs the runs they accept from it (§15). Home's self-test item is the only exception to the
 switches below (§16).
 
@@ -569,9 +570,9 @@ Home-only operation, an owner's question's operation, a code change one of whose
 paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it; a scope
 entry names a file, and one naming a directory on the way to an entry's fixed start, its segments before the first `**`,
 counts as touching it), and every decision on a security item (approval, rejection, shelving, closing, done: the owner's
-view never gives its etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the
-command switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
-release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
+view never gives its etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/items`) and lower the
+command switch when the policy's triggers name such a request; on Home an approval takes the owner's passkey instead of a
+token (§19). A cleanup by manifest also needs the latest verification of its namespace green, which
 nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
 first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024): at
@@ -585,7 +586,7 @@ of the policy's whitelisted operations until an absolute time capped at the lowe
 policy's pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an
 undo the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
 relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with the
-passkey of a later release. A command's run has no item for its signals to hang under, so its operation's expected
+owner's passkey (§19). A command's run has no item for its signals to hang under, so its operation's expected
 signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
 on Home does.
 
@@ -788,13 +789,13 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   | `approve`: approving an item's plan option on Home | `item`, `plan_id`, `fingerprint` |
   | `home_op`: running a Home-only operation of an item's plan option | `item`, `plan_id`, `fingerprint` |
   | `switch`: setting a switch to a value | `setting`, `value` |
+  | `clear_incident`: clearing one of the guardrails' incidents | `incident` |
   | `remove_passkey`: removing a passkey | `passkey` |
 
   VerifyPasskeyAssertion spends the challenge on the first answer that names it, a refused one included, checks the
   signature with the registered key and records the sign count, then answers a proof: 32 random bytes, valid once for
   2 minutes. HomeState keeps challenges and proofs only as hashes.
-- **The proof's consumer** is the action the purpose names (the guardrails on Home, whose pages come in a later
-  release; nothing consumes a proof yet). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
+- **The proof's consumer** is the action the purpose names (the guardrails on Home's pages, §19). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
   `consumeProof(hash, purpose, now)` with the purpose built from what the action acts on, never from the proof; the
   answer is `ok` or `proof_unknown`, `proof_expired`, `proof_used` or `purpose_mismatch`, and the first check spends the
   proof, a mismatched one too. A proof of a passkey removed since is unknown.
@@ -809,3 +810,53 @@ the ceremony and the proof's purpose after it. A backup leaves both tables out (
 has no passkeys, and the owner registers again in a window. `web/src/lib/passkey.ts` wraps
 `navigator.credentials.create()` and `get()` for these options and answers; `test/runtime/passkey.test.ts` runs the
 ceremonies through the real Worker with a synthetic P-256 authenticator made in the test.
+
+## 19. Home's pages
+
+首页 and 事项 are the owner's view of the incident inbox and its one way to do what only Home takes
+(`worker/src/ops-home.ts`, `web/src/views/HomeView.tsx`, `web/src/views/ItemsView.tsx`). They read the inbox through
+their own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection
+`home`: the owner behind Access, each mutation checked for Origin and CSRF (§6) and carrying its request id, counted
+towards none of the owner's caps.
+
+- **首页**: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the policy when
+  it is not approved) and, only while there are any, the changes in effect: an operation's, each with its end or
+  「直到你恢复」 and an undo where Home can run one (a shed so far), and a switch that Duet or Home's own triggers
+  lowered, 「直到你恢复」 until the owner raises it (as Duet's brief lists it). Then, in two columns on a wide screen and
+  one on a phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and
+  the longest waiting next, each a card with one line of reason (the plan's conclusion), its recommendation and one
+  primary action, and below them the two switches; on the right the agent's latest writes on items, the apps (one
+  status mark and one number each) and the website sync.
+- **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
+  the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
+  critical item among them) and links to 事项.
+- **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`), 50 a page by number; one item
+  in full at `#/items/M-17`: its signals (codes, metrics, times and ids as Home observed them), the plan (conclusion,
+  root cause, consequence, and each option with its operation or the files a code change may touch), its newest runs
+  with their verification, its newest audit rows, and the decisions open now. Below the list, the owner's passkeys.
+- **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
+  local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
+  items too (Duet sees only their count).
+  An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
+  The guardrails spend it last, after every other check and a dry run of the inbox's own decision, so a stale page or
+  a draft policy leaves it unspent.
+- **Switches.** Down in one click (to any lower value, never above the value stored); up only with a passkey proof for
+  that switch and value, and not while an incident that lowered it is open (`incident_open`). The value in effect stays
+  within what the policy's state allows; the page says when it caps the value stored.
+- **Incidents** (an `/ops` call outside its windows, a cap used up, the agent's or the owner's) stay until the owner
+  clears one with a passkey proof (`clear_incident`); its item recovers at Home's next tick.
+- **Passkeys.** The registered ones by label and time (no authenticator model), each removable with a proof for its
+  removal or, while the window is open, without one; this device's registration only while the deployment's window is
+  open, and otherwise the steps that open it (setup).
+
+Every page states the purpose before a ceremony (the authenticator's own prompt does not), and a refusal is its closed
+code as a sentence: OPS_REFUSED for the guardrails' (`item_changed`, `plan_changed`, `proposal_open`, ...),
+PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), with the code in ErrorInfo's
+metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
+and marked as whose they are; operations are named by their app's title (app.toml). The inbox (GetOpsInbox: at most 20
+items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read while 首页 or 事项 is shown,
+every five minutes like the views. `/ops-owner`'s answers for what only Home takes point here (`/#/items`).
+`test/ops-home.test.ts` checks the answers on HomeState's schema; `test/runtime/ops-home.test.ts` runs an approval
+and an incident's clearing with a synthetic authenticator's proofs (none, another purpose's and a replayed one
+refused), the switches (one held down by the incident until it is cleared), the refusals and the CSRF checks through
+the real Worker.
