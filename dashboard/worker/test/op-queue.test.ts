@@ -1,11 +1,11 @@
 /**
  * Home's operation queue (src/op-queue.ts, docs/design.md §15) on HomeState's real schema in node:sqlite: the ledger's
  * queued runs sent from the Alarm's step, read again with a growing interval until they end, a lost answer read and
- * sent again only when the app has no such run, the app's refusals and Home's own before any call, the bounds of one
- * step, the agent's runs refused before they are sent once it may not act, Home's own operations and the guard's runs handed to HomeState (a
- * fake here, the real one in test/runtime/op-queue.test.ts), the results in the audit and on the item, a restore's end,
- * and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the methods of ops.catalog.v1; all values
- * are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
+ * sent again only when the app has no such run and within the hour, the app's refusals and Home's own before any call,
+ * the bounds of one step, the agent's runs refused before they are sent once it may not act, Home's own operations and
+ * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), the results in the
+ * audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the
+ * methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -235,9 +235,27 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(row(t, last.run_id)).toMatchObject({ state: 'running', code: null, sends: 2 });
     const single = setup(app([{ throw: 'unavailable' }], [{ throw: 'not_found' }]));
     const run = queued(single);
-    for (let n = 0; n < 2 * SENDS_MAX; n++) await single.queue.step(NOW + n * POLL_MAX_MS);
+    // Inside the hour after its acceptance (a later send again is refused: below).
+    for (let n = 0; n < 2 * SENDS_MAX; n++) await single.queue.step(NOW + n * 10 * MINUTE);
     expect(row(single, run.run_id)).toMatchObject({ state: 'lost', code: 'no_answer', sends: SENDS_MAX, next_at: null });
     expect(results(single).map((entry) => entry.result)).toEqual(['no_answer']);
+  });
+
+  it('refuses a send again more than an hour after the run was accepted, as a first send, the owner\'s too', async () => {
+    const t = setup(app([], [{ throw: 'not_found' }]));
+    const owner = { via: 'ops_owner', lease_id: null, rule_id: null } as const;
+    // The first send's answer was lost, and the app answers that it has no such run only after the hour.
+    const late = queued(t, { ...owner, request_id: 'r-20' });
+    t.ledger.dispatch(late.run_id, { ...late, state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
+    // One an earlier Alarm left to be sent again.
+    const left = queued(t, { ...owner, request_id: 'r-21' });
+    t.ledger.dispatch(left.run_id, { ...left, state: 'sent', code: 'not_found', calls: 2, sends: 1, next_at: NOW + 2 * MINUTE });
+    await t.queue.step(NOW + DISPATCH_MAX_AGE_MS + 1);
+    expect(t.mailHero.calls.map((call) => [call.method, call.args[0]])).toEqual([['getOpRun', late.run_id]]);
+    for (const entry of [late, left]) {
+      expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code: 'dispatch_expired', sends: 1, next_at: null });
+    }
+    expect(results(t).map((entry) => entry.result)).toEqual(['dispatch_expired', 'dispatch_expired']);
   });
 
   it('loses a run the app held and no longer knows, and one it keeps answering for too long', async () => {

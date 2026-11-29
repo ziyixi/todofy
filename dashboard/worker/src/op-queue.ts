@@ -18,12 +18,12 @@
  *   (`interrupted`) and never runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) instead.
  * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
  *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
- *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`: an approval of hours
- *   ago does not act now), and an undo of an operation without one (`undo_not_offered`). An agent's run that has not
- *   reached its app yet, a send again included, is refused too while the agent may not act (its mode in effect below
- *   `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy no longer offers its
- *   operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted and not sent yet; the
- *   owner's runs and undos go on.
+ *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`, a send again included:
+ *   an approval of hours ago does not act now), and an undo of an operation without one (`undo_not_offered`). An
+ *   agent's run that has not reached its app yet, a send again included, is refused too while the agent may not act
+ *   (its mode in effect below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the
+ *   policy no longer offers its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted
+ *   and not sent yet; the owner's runs and undos go on.
  *
  * Bounds: an Alarm reads at most QUEUE_ROWS_PER_ALARM due rows, makes at most QUEUE_CALLS_PER_ALARM calls of runOp,
  * getOpRun and setGuard and starts at most HOME_OPS_PER_ALARM of Home's own operations, each within its own bound
@@ -54,7 +54,10 @@ export const HOME_OPS_PER_ALARM = 1;
 export const QUEUE_ROWS_PER_ALARM = 16;
 /** An Alarm's outbound calls at most, as a tick's (Workers Free: 50 subrequests per invocation). */
 export const MAX_OUTBOUND_PER_ALARM = MAX_OUTBOUND_PER_TICK;
-/** A run not sent within this of its acceptance is refused (`dispatch_expired`). */
+/**
+ * A run not started at its app within this of its acceptance (a first send, or a send again after the app answered that
+ * it has no such run) is refused (`dispatch_expired`).
+ */
 export const DISPATCH_MAX_AGE_MS = HOUR_MS;
 /** A run is read again this long after the queue's first call for it, each next time twice as long, at most POLL_MAX_MS. */
 export const POLL_FIRST_MS = MINUTE_MS;
@@ -291,9 +294,13 @@ export class OpQueue {
   /** runOp, written `sent` before the call leaves. */
   private async send(row: LedgerRow, now: number): Promise<Did> {
     if (row.sends >= SENDS_MAX) return this.end(row, { state: 'lost', code: 'no_answer' }, now);
-    // A send again starts the run at the app for the first time (it answered that it has no such run).
-    const refusal = row.sends > 0 ? this.agentRefusal(row) : null;
-    if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
+    // A send again starts the run at the app for the first time (it answered that it has no such run): it is held to a
+    // first send's age and the agent's checks (advance() makes them before a first send).
+    if (row.sends > 0) {
+      if (now - row.at > DISPATCH_MAX_AGE_MS) return this.end(row, { state: 'refused', code: 'dispatch_expired' }, now);
+      const refusal = this.agentRefusal(row);
+      if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
+    }
     const app = row.app as OpsApp;
     const sent = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, code: null, next_at: now + pollDelay(row.calls + 1) });
     const answer = await runOp(this.deps.env, app, this.input(sent), this.deps.status(app), now, this.deps.registry);

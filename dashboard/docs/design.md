@@ -566,8 +566,8 @@ runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) and is ne
 
 Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
 when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
-accepted more than an hour ago (`dispatch_expired`),
-and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An agent's run
+accepted more than an hour ago (`dispatch_expired`; a send again too, since it starts the run at the app for the first
+time), and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An agent's run
 that has not reached its app yet, a send again included, is refused too while the agent may not act (its mode in effect
 below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy no longer offers
 its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted and not sent yet, while the
