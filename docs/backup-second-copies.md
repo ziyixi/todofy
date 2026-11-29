@@ -2,21 +2,21 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort and Watch copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md); Todofy's Python Worker with the same rules in
 `todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Mail Hero's copy is implemented with the
 shared library but not bound in production: its namespace would keep the mail Mail Hero's own retention deletes, so
 its binding waits for a rolling retention (below), and the Mail Hero terms here describe what binding it would add.
-Home is not copied yet. This page
-describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
+This page describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
 1,000,000 Durable Objects requests a billing period includes. It uses only counts that follow from the code; a live
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
 run's counters (`parts`), or from the account's own usage page.
 
 ## Layout
 
-Each app's binding `BACKUP_COPIES` carries the props `{ app, namespace }` (`<app>` and `<app>-copies`), which Storage's
-`BACKUP_OBJECT_CALLERS` pairs; the namespace starts at tier A. A copy keeps every key it has in the app's bucket:
+Each app's binding `BACKUP_COPIES` carries the props `{ app, namespace }` (`<app>` and `<app>-copies`, `<app>` its
+Worker's name: `home` for Home), which Storage's `BACKUP_OBJECT_CALLERS` pairs; the namespace starts at tier A. A copy
+keeps every key it has in the app's bucket:
 
 ```text
 backups/<job start>/...            a daily backup's parts, then its manifest.json (last)
@@ -58,9 +58,9 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request of
 the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take
 `⌈O / K⌉` steps. The invocation that starts a copy's job calls nothing: Tasks, Personal MCP, the links app and Todofy
-start it in the one that finishes the backup, Mailsort, Watch and Mail Hero in one of its own right after it (`J` = 1
-for those three, else 0). Mail Hero's coordinator takes a copy step only in an Alarm invocation with no job and no
-maintenance pass due, and Todofy's only in one without a summary or run step, so a copy step never takes the place of
+start it in the one that finishes the backup, Mailsort, Watch, Mail Hero and Home in one of its own right after it
+(`J` = 1 for those four, else 0). Mail Hero's coordinator takes a copy step only in an Alarm invocation with no job and
+no maintenance pass due, and Todofy's only in one without a summary or run step, so a copy step never takes the place of
 due work: a job, snapshot or summary that comes due during a step waits at most for that one step. A step reads the
 manifest from the app's bucket once, and each object once when it fits one 4 MiB content-hash block, else twice (its
 hash, then the stream it creates from); Watch's step also reads the manifest of the last complete copy. Those are R2
@@ -72,7 +72,8 @@ per-key request counters, so Storage's own request budget does not see them; the
 The status adds requests in one app only. The links app's `Ops.status` reads the copy's facts from its LinksBackup
 object, one more Durable Objects request at each call besides the one that arms the backup's Alarm, and that object
 reads `state.json` once more (an R2 read). Home calls it at each of its half-hourly ticks and when the owner refreshes,
-so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status already reads.
+so `T_links` is at least 48 a day. The other apps answer the copy's facts from the object their status already reads;
+Home's are in HomeState itself, which its digest, GetBackupStatus and GetBackupOverview already read.
 
 Per app and day, with `O` objects copied and `S` stat calls:
 
@@ -100,7 +101,7 @@ manifest; an empty table writes no part.
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/todofy/runtime/backup.py`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
 | Mail Hero (not bound yet) | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
-| Home (not copied yet) | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 9 while each of the 8 tables fits one step |
+| Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
 Model Router's request log is B tier, so neither is copied. Quant and Newsletter are not Workers and do not reach
@@ -114,10 +115,11 @@ A whole copy of every small app's newest backup, one step per `K` objects:
 D_small = Σ over the copied apps of (1 + P_app) + ⌈(1 + P_app) / K⌉
 ```
 
-While the tables fit one step each, the floors of the six small copied apps sum to 85 objects a day (24 + 12 + 4 +
-19 + 15 + 11), plus Watch's new evidence copies; with `K` = 10 and `J` that is at most 85 + 3 + 2 + 1 + 3 + 3 + 2 = 99
-Durable Objects requests a day, and with the links app's status reads (`T_links`, at least 48) about 147, about 0.4%
-of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows. Home would add at most 9 objects and 1 step. A bigger table adds one part per further step, so the small apps stay in the hundreds a day unless a table
+While the tables fit one step each, the floors of the seven small copied apps sum to 100 objects a day (24 + 12 + 4 +
+19 + 15 + 11 + 15), plus Watch's new evidence copies; with `K` = 10 and `J` that is at most
+100 + 3 + 2 + 1 + 3 + 3 + 2 + 3 = 117 Durable Objects requests a day, and with the links app's status reads (`T_links`,
+at least 48) about 165, about 0.5% of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows. A bigger
+table adds one part per further step, so the small apps stay in the hundreds a day unless a table
 grows by orders of magnitude. Watch's evidence, like Mail Hero's mail store below, is copied once per object: a copy
 skips the evidence copies the last complete copy's manifest named, so once an object has copied a backup, a day costs
 its new evidence, not all of it. The first copy in an object skips nothing, since the object holds no copy state yet:
