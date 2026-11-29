@@ -4,7 +4,9 @@
  *
  * - keys: ES256 only (ECDSA on P-256 with SHA-256), a COSE EC2 key with exactly kty, alg, crv, x and y;
  * - attestation: fmt `none` only, with an empty attStmt. Home asks for none: it trusts the registration window it
- *   registers in (a deployment variable the owner opens), not a vendor's certificate chain;
+ *   registers in (a deployment variable the owner opens), not a vendor's certificate chain. A client passes an
+ *   authenticator's `packed` self-attestation (no x5c) through even then (WebAuthn §5.1.3); it is refused like every
+ *   other format (attestation_unsupported);
  * - every ceremony: the exact origin of Home's host and that host as the RP ID (its SHA-256 is the authenticator
  *   data's rpIdHash), the flags UP and UV both set (the owner was present and unlocked the passkey with the device's
  *   fingerprint, face or PIN), and, for an assertion, a signature by the registered key over the authenticator data and
@@ -252,7 +254,8 @@ export function parseAuthenticatorData(bytes: Uint8Array, attested: boolean): Au
   let credential: AuthenticatorData['attested'] = null;
   if (((flags & FLAG_AT) !== 0) !== attested) throw new CborError();
   if (attested) {
-    // aaguid (16 bytes, zero under `none`; not checked), the credential ID's length and ID, then the COSE key.
+    // aaguid (16 bytes; self-reported and unattested under `none`, zero from some providers; not checked), the
+    // credential ID's length and ID, then the COSE key.
     if (at + 18 > bytes.length) throw new CborError();
     const length = view.getUint16(at + 16);
     at += 18;
