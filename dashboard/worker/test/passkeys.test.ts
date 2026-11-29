@@ -137,10 +137,12 @@ describe('the WebAuthn building blocks', () => {
     expect(purposeKey(APPROVE)).toBe('["approve","M-17","plan-synthetic-1","abcdef0123456789"]');
     expect(purposeKey({ kind: 'switch', setting: 'synthetic_switch', value: 'synthetic_level' })).toBe('["switch","synthetic_switch","synthetic_level"]');
     expect(purposeKey({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' })).toBe('["remove_passkey","passkeys/AAAA"]');
+    expect(purposeKey({ kind: 'clear_incident', incident: 'synthetic_incident' })).toBe('["clear_incident","synthetic_incident"]');
     for (const purpose of [
       { ...APPROVE, item: '17' }, { ...APPROVE, fingerprint: 'XYZ' }, { ...APPROVE, plan_id: '' }, { ...APPROVE, extra: 1 },
       { kind: 'switch', setting: 'Bad Name', value: 'x' }, { kind: 'switch', setting: 'synthetic_switch' }, { kind: 'remove_passkey', passkey: 'AAAA' },
-      { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' }, { kind: 'other' }, null, [],
+      { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' }, { kind: 'clear_incident', incident: 'Bad Name' },
+      { kind: 'clear_incident', incident: 'synthetic_incident', setting: 'x' }, { kind: 'other' }, null, [],
     ]) expect(purposeKey(purpose), JSON.stringify(purpose)).toBeNull();
   });
 });
@@ -349,7 +351,7 @@ describe('assertion and proof', () => {
     const authenticator = await registered(passkeys);
     for (const purpose of [
       APPROVE, { ...APPROVE, kind: 'home_op' as const }, { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
-      { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` },
+      { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` }, { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
     ]) {
       const verified = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST), NOW);
       if (!verified.ok) throw new Error(verified.code);
@@ -368,7 +370,7 @@ describe('assertion and proof', () => {
     };
     for (const other of [
       { ...APPROVE, fingerprint: 'abcdef0123456780' }, { ...APPROVE, plan_id: 'plan-synthetic-2' }, { ...APPROVE, item: 'M-18' }, { ...APPROVE, kind: 'home_op' as const },
-      { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
+      { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' }, { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
     ]) {
       const proof = await proofOf(APPROVE);
       expect(await passkeys.verifyProof(proof, other, NOW), JSON.stringify(other)).toBe('purpose_mismatch');

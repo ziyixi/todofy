@@ -14,9 +14,10 @@ import type { OpsApp } from './api-types.ts';
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
-  BackupStatusSchema, FinishPasskeyRegistrationResponseSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
-  RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, StartPasskeyAssertionResponseSchema,
-  StartPasskeyRegistrationResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
+  BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, ListOpsItemsResponseSchema,
+  OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
+  RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionResponseSchema,
+  StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
@@ -33,6 +34,7 @@ import { registryBody } from './registry.ts';
 import { homeCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
 import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
+import type { HomeAnswer } from './ops-home.ts';
 import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
 import {
   HOME_OBJECT, type AttentionMutationOutcome, type FinishRegistrationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView,
@@ -85,6 +87,7 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   NO_PASSKEYS: { code: Code.FAILED_PRECONDITION, message: 'no passkey is registered', zh: '还没有登记通行密钥' },
   PASSKEY_REFUSED: { code: Code.PERMISSION_DENIED, message: "the authenticator's answer was refused", zh: '通行密钥验证未通过，请重新验证' },
   PASSKEY_REQUIRED: { code: Code.PERMISSION_DENIED, message: 'this action needs a passkey proof for exactly it', zh: '这个操作需要先用通行密钥验证' },
+  OPS_REFUSED: { code: Code.FAILED_PRECONDITION, message: "the incident inbox's guardrails refused it", zh: '运维护栏拒绝了这个操作，什么也没有改变' },
 };
 
 /** RestoreBackup's refusals (restore.ts) as reasons. */
@@ -144,6 +147,30 @@ export function passkeyError(code: PasskeyRefusal | ProofRefusal): RpcError {
 }
 
 const PASSKEY_STATUS = 'passkeyStatus';
+const OPS_INBOX = 'opsInbox';
+
+/**
+ * A refusal of the inbox's pages (ops-home.ts) as a reason: a passkey proof's (or its absence) PASSKEY_REQUIRED, an
+ * unknown item NOT_FOUND, a malformed request BAD_REQUEST, any other of the guardrails' OPS_REFUSED; the closed code
+ * rides in ErrorInfo's metadata `code`.
+ */
+export function opsError(refusal: { readonly code: string; readonly proof: boolean }): RpcError {
+  if (refusal.code === 'item_not_found') return dashboardError('NOT_FOUND');
+  if (refusal.code === 'invalid_input') return dashboardError('BAD_REQUEST');
+  return dashboardError(refusal.proof ? 'PASSKEY_REQUIRED' : 'OPS_REFUSED', {}, { code: refusal.code });
+}
+
+/** An inbox page's answer as the method's output, or its refusal thrown. */
+function opsAnswer<D extends DescMessage>(schema: D, result: HomeAnswer<unknown>): MessageShape<D> {
+  if (!result.ok) throw opsError(result);
+  return ownAnswer(schema, result.value);
+}
+
+/** A mutation of the inbox's pages needs its request_id (the guardrails keep each one's first answer). */
+function requiredRequestId(requestId: string): string {
+  if (requestId === '') throw dashboardError('BAD_REQUEST');
+  return requestId;
+}
 
 export function isReason(value: string): value is Reason {
   return Object.hasOwn(REASONS, value);
@@ -324,6 +351,51 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const result = await callHome(() => home(ctx.env).removePasskey(request.name, request.proof, ctx.at) as unknown as Promise<RemovePasskeyOutcome>);
     if (!result.ok) throw result.code === 'passkey_unknown' ? dashboardError('NOT_FOUND') : passkeyError(result.code);
     return ownAnswer(RemovePasskeyResponseSchema, { passkey_status: result.status });
+  },
+
+  async getOpsInbox(request, ctx) {
+    if (request.name !== OPS_INBOX) throw dashboardError('NOT_FOUND');
+    const inbox = await callHome(() => home(ctx.env).opsInbox(ctx.at));
+    return ownAnswer(OpsInboxSchema, inbox);
+  },
+
+  async listOpsItems(request, ctx) {
+    const result = await callHome(() => home(ctx.env).opsItems(request.state, request.pageSize, request.pageToken) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(ListOpsItemsResponseSchema, result);
+  },
+
+  async getOpsItem(request, ctx) {
+    const result = await callHome(() => home(ctx.env).opsItem(request.name, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(OpsItemSchema, result);
+  },
+
+  async decideOpsItem(request, ctx) {
+    const input = {
+      name: request.name, etag: request.etag, kind: request.kind, request_id: requiredRequestId(request.requestId),
+      ...(request.planId === undefined ? {} : { plan_id: request.planId }), ...(request.fingerprint === undefined ? {} : { fingerprint: request.fingerprint }),
+      ...(request.proof === undefined ? {} : { proof: request.proof }), ...(request.until === undefined ? {} : { until: request.until }),
+      ...(request.reason === undefined ? {} : { reason: request.reason }),
+    };
+    const result = await callHome(() => home(ctx.env).decideOpsItem(input, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(DecideOpsItemResponseSchema, result);
+  },
+
+  async setOpsSwitch(request, ctx) {
+    const requestId = requiredRequestId(request.requestId);
+    const result = await callHome(() => home(ctx.env).setOpsSwitch(request.name, request.value, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(SetOpsSwitchResponseSchema, result);
+  },
+
+  async undoOpsChange(request, ctx) {
+    const requestId = requiredRequestId(request.requestId);
+    const result = await callHome(() => home(ctx.env).undoOpsChange(request.name, requestId, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(UndoOpsChangeResponseSchema, result);
+  },
+
+  async clearOpsIncident(request, ctx) {
+    const requestId = requiredRequestId(request.requestId);
+    const result = await callHome(() => home(ctx.env).clearOpsIncident(request.name, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(ClearOpsIncidentResponseSchema, result);
   },
 
   async runCanary(request, ctx) {

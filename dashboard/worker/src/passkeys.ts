@@ -10,7 +10,8 @@
  * MAX_PASSKEYS.
  *
  * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: an approval or a Home-only
- * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; a passkey's removal).
+ * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; the clearing of one of the
+ * guardrails' incidents; a passkey's removal).
  * VerifyPasskeyAssertion checks the authenticator's signature with a registered credential (UP, UV, a sign count that
  * never goes back) and answers a proof: 32 random bytes bound to the challenge's purpose, valid for PROOF_TTL_MS and
  * once. Whoever acts on the purpose consumes the proof (PasskeyProofs), so the action and its passkey are two requests
@@ -90,6 +91,8 @@ export type PasskeyPurpose =
   | { readonly kind: 'approve' | 'home_op'; readonly item: string; readonly plan_id: string; readonly fingerprint: string }
   /** A switch (the agent mode, the MCP command switch) to a value. */
   | { readonly kind: 'switch'; readonly setting: string; readonly value: string }
+  /** The clearing of one of the guardrails' incidents (guardrails/switches.ts IncidentName). */
+  | { readonly kind: 'clear_incident'; readonly incident: string }
   /** The removal of a passkey (`passkeys/<credential ID>`). */
   | { readonly kind: 'remove_passkey'; readonly passkey: string };
 
@@ -116,8 +119,9 @@ export type ProofCheck = 'ok' | ProofRefusal;
 export type PasskeyOutcome<T extends object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal };
 
 /**
- * The guardrails' check of the owner's passkey (guardrails/, which does not call it yet): an action on Home that needs
- * it takes the proof from its request, hashes it before its transaction (hashProof: WebCrypto is asynchronous) and,
+ * The guardrails' check of the owner's passkey (guardrails/gate.ts: Home's approvals, a switch raised, an incident
+ * cleared): an action on Home that needs it takes the proof from its request, hashes it before its transaction
+ * (hashProof: WebCrypto is asynchronous) and,
  * inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
  * `ok`, or a ProofRefusal it answers as its own refusal. A proof is spent by its first check, a mismatched one too.
  */
@@ -251,6 +255,10 @@ export function purposeKey(purpose: unknown): string | null {
       const { setting, value } = fields;
       return exactly(['kind', 'setting', 'value']) && isCode(setting) && isCode(value) ? JSON.stringify(['switch', setting, value]) : null;
     }
+    case 'clear_incident': {
+      const { incident } = fields;
+      return exactly(['kind', 'incident']) && isCode(incident) ? JSON.stringify(['clear_incident', incident]) : null;
+    }
     case 'remove_passkey': {
       const { passkey } = fields;
       return exactly(['kind', 'passkey']) && typeof passkey === 'string' && PASSKEY_NAME.test(passkey) ? JSON.stringify(['remove_passkey', passkey]) : null;
@@ -265,6 +273,7 @@ function purposeOf(key: string): PasskeyPurpose {
   const [kind, a, b, c] = JSON.parse(key) as [string, string, string, string];
   if (kind === 'approve' || kind === 'home_op') return { kind, item: a, plan_id: b, fingerprint: c };
   if (kind === 'switch') return { kind, setting: a, value: b };
+  if (kind === 'clear_incident') return { kind, incident: a };
   return { kind: 'remove_passkey', passkey: a };
 }
 

@@ -93,6 +93,7 @@ import { PLATFORM_OPS_KEY_SCHEMA, PlatformOpsKey } from './platform-ops-key.ts';
 import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
+import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
@@ -349,6 +350,8 @@ export class HomeState extends DurableObject<Env> {
   private policyLoad: Promise<void> | null = null;
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
   private readonly passkeys: Passkeys;
+  /** Home's pages of the inbox (ops-home.ts), on the same guardrails as OpsAgentApi's calls. */
+  private readonly home: OpsHome;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
   private readonly desiredHash: string;
@@ -383,21 +386,26 @@ export class HomeState extends DurableObject<Env> {
     });
     const docs = { doc: (key: string) => this.doc<unknown>(key), putDoc: (key: string, value: unknown, now: number) => { this.putDoc(key, value, now); } };
     const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings);
+    this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env));
+    // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts); Home's
+    // pages spend the owner's passkey proofs through them.
+    const guarded = withSelftestOps(this.registry);
+    const guardrails = new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
+      registry: guarded, proofs: this.passkeys });
+    const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
+    this.home = new OpsHome({ guardrails, registry: guarded, inbox: this.inbox, readRows, policy: () => this.policyState ?? POLICY_MISSING, lastTickAt });
     this.calls = new OpsCalls({
-      // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts).
-      guardrails: new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
-        registry: withSelftestOps(this.registry) }),
+      guardrails,
       inbox: this.inbox,
       readRows,
       switches: this.guardSwitches,
       policy: () => this.policyState ?? POLICY_MISSING,
-      lastTickAt: () => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at,
+      lastTickAt,
       tickStaleMs: TICK_STALE_MS,
       report: (app) => this.doc<StoredReport>(`${REPORT_PREFIX}${app}`),
       putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
       fixRunsOpen: FIX_RUNS_OPEN,
     });
-    this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env));
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -782,6 +790,55 @@ export class HomeState extends DurableObject<Env> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
       return this.passkeys.remove(name, proof, at ?? Date.now());
+    });
+  }
+
+  // ---- the inbox's pages (ops-home.ts; docs/design.md "Home's pages") ------------------------------
+
+  /**
+   * The owner API's inbox methods, each serialized like every owner write and refused while a restore is unfinished.
+   * Every answer is the wire JSON of the method's output or the guardrails' closed refusal code.
+   */
+  opsInbox(at: number | null = null): Promise<unknown> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.inbox(at ?? Date.now());
+    });
+  }
+  opsItems(state: string | undefined, pageSize: number, pageToken: string): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.list(state, pageSize, pageToken);
+    });
+  }
+  opsItem(name: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.item(name, at ?? Date.now());
+    });
+  }
+  decideOpsItem(input: HomeDecision, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.decide(input, at ?? Date.now());
+    });
+  }
+  setOpsSwitch(name: string, value: string, proof: string | undefined, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.setSwitch(name, value, proof, requestId, at ?? Date.now());
+    });
+  }
+  undoOpsChange(name: string, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.undo(name, requestId, at ?? Date.now());
+    });
+  }
+  clearOpsIncident(name: string, proof: string | undefined, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.clear(name, proof, requestId, at ?? Date.now());
     });
   }
 

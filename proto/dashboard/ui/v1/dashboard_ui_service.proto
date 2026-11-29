@@ -123,6 +123,80 @@ option (common.wire.v1.formats) = {
   description: "32 random bytes in unpadded base64url: a passkey challenge or proof."
 };
 option (common.wire.v1.formats) = {
+  name: "Code"
+  pattern: "[a-z][a-z0-9_]{0,47}"
+  description: "A closed-vocabulary identifier: signal codes, operations, reasons, refusals. Never free text."
+};
+option (common.wire.v1.formats) = {
+  name: "OptionalCode"
+  pattern: "([a-z][a-z0-9_]{0,47})?"
+  description: "A Code, or empty: a fix plan's option that names no operation."
+};
+option (common.wire.v1.formats) = {
+  name: "Id"
+  pattern: "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+  description: "ops-v1's RunId: plan, run and change ids, item etags."
+};
+option (common.wire.v1.formats) = {
+  name: "OpsItemName"
+  pattern: "opsItems/M-[1-9][0-9]{0,9}"
+  description: "An inbox item: opsItems/ and its stable number, as the owner says it (M-17)."
+};
+option (common.wire.v1.formats) = {
+  name: "OpsChangeName"
+  pattern: "opsChanges/[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+  description: "A change in effect: opsChanges/ and the id of the run that made it."
+};
+option (common.wire.v1.formats) = {
+  name: "OpsSwitchName"
+  pattern: "opsSwitches/(agent_mode|mcp_command)"
+  description: "One of the two switches: the agent mode or the MCP command switch."
+};
+option (common.wire.v1.formats) = {
+  name: "OpsIncidentName"
+  pattern: "opsIncidents/(out_of_window|agent_cap|owner_cap)"
+  description: "One of the guardrails' incidents."
+};
+option (common.wire.v1.formats) = {
+  name: "Fingerprint"
+  pattern: "[0-9a-f]{16,64}"
+  description: "Home's short hash of a fix plan option and the item's condition."
+};
+option (common.wire.v1.formats) = {
+  name: "Source"
+  pattern: "[a-z][a-z0-9-]{0,31}"
+  description: "ops-v1's Source: an app, dashboard or cloudflare."
+};
+option (common.wire.v1.formats) = {
+  name: "Object"
+  pattern: "([A-Za-z0-9][A-Za-z0-9._:-]{0,127})?"
+  description: "The plan or resource an item's condition is about; empty for an app-wide condition."
+};
+option (common.wire.v1.formats) = {
+  name: "ScopePath"
+  pattern: "[A-Za-z0-9_.\\[\\]-]+(/[A-Za-z0-9_.\\[\\]-]+)*"
+  max_length: 160
+  description: "A repository-relative file a code change may touch."
+};
+option (common.wire.v1.formats) = {
+  name: "Conclusion"
+  pattern: "[\\s\\S]+"
+  max_length: 160
+  description: "One sentence an agent wrote: what is wrong and what it affects."
+};
+option (common.wire.v1.formats) = {
+  name: "ShortText"
+  pattern: "[\\s\\S]+"
+  max_length: 500
+  description: "Text an agent wrote (an option's summary, the consequence) or the owner's relayed words."
+};
+option (common.wire.v1.formats) = {
+  name: "LongText"
+  pattern: "[\\s\\S]+"
+  max_length: 2000
+  description: "A root cause an agent wrote: its evidence, timeline and code locations."
+};
+option (common.wire.v1.formats) = {
   name: "AttentionEtag"
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
@@ -145,11 +219,15 @@ option (google.api.resource_definition) = {
 };
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary, HomeState's own backup, the public key of its VPS operations signing key and the owner's
-// passkeys.
+// manual canary, HomeState's own backup, the public key of its VPS operations signing key, the owner's passkeys
+// and the incident inbox's pages.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
-//     CanaryView), and the passkeys inside PasskeyStatus; a Get of one alone would have no caller. --)
+//     CanaryView), the passkeys inside PasskeyStatus, and the switches, changes and incidents inside OpsInbox; a Get
+//     of one alone would have no caller. --)
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: ListOpsItems answers the items as a list shows them (OpsItemSummary); the item in full
+//     is one GetOpsItem. --)
 service DashboardUiService {
   option (google.api.default_host) = "home.ziyixi.science";
 
@@ -391,6 +469,76 @@ service DashboardUiService {
   rpc RemovePasskey(RemovePasskeyRequest) returns (RemovePasskeyResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=passkeys/*}:remove"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // The incident inbox on Home (AIP-131, a singleton; dashboard/docs/design.md "Home's pages"): what needs the
+  // owner, the agent's recent work, the changes in effect, the two switches, the guardrails' open incidents and the
+  // agent's health. Read once per call from HomeState's tables, bounded.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetOpsInbox(GetOpsInboxRequest) returns (OpsInbox) {
+    option (google.api.http) = {get: "/api/v1/{name=opsInbox}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The inbox's items (AIP-132, AIP-158), by number: the open ones, or those in `state`. Home's self-test item is
+  // left out.
+  rpc ListOpsItems(ListOpsItemsRequest) returns (ListOpsItemsResponse) {
+    option (google.api.http) = {get: "/api/v1/opsItems"};
+    option (google.api.method_signature) = "";
+  }
+
+  // One item of the inbox (AIP-131), the security class's in full too: its evidence, plan, runs and history, and
+  // what the owner may decide now.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetOpsItem(GetOpsItemRequest) returns (OpsItem) {
+    option (google.api.http) = {get: "/api/v1/{name=opsItems/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The owner's decision on an item (AIP-136): approve an option (with a passkey proof for exactly it: purpose
+  // `approve`, or `home_op` for what only Home takes; PASSKEY_REQUIRED without one or with one that does not fit),
+  // reject the plan, shelve the item until a time, close it with a reason, or say it is done. A guardrails' refusal
+  // is OPS_REFUSED with the closed code in ErrorInfo's metadata `code`. Takes a `request_id`.
+  rpc DecideOpsItem(DecideOpsItemRequest) returns (DecideOpsItemResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=opsItems/*}:decide"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,etag,kind";
+  }
+
+  // Sets a switch (AIP-136): down at once; up only with a passkey proof for exactly that switch and value, and not
+  // while an incident that lowered it is open (OPS_REFUSED, `incident_open`). Takes a `request_id`.
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: a guarded state change of a switch, not a field update of a resource. --)
+  rpc SetOpsSwitch(SetOpsSwitchRequest) returns (SetOpsSwitchResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=opsSwitches/*}:set"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,value";
+  }
+
+  // Undoes a change in effect (AIP-136), one made on Home too; only the guard's shed has an undo so far
+  // (OPS_REFUSED, `not_yet_available`). Takes a `request_id`.
+  rpc UndoOpsChange(UndoOpsChangeRequest) returns (UndoOpsChangeResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=opsChanges/*}:undo"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // Clears one of the guardrails' incidents (AIP-136) with a passkey proof for exactly it: the switch it lowered may
+  // go up again, and its item recovers at Home's next tick. Takes a `request_id`.
+  rpc ClearOpsIncident(ClearOpsIncidentRequest) returns (ClearOpsIncidentResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=opsIncidents/*}:clear"
       body: "*"
     };
     option (google.api.method_signature) = "name";
@@ -867,6 +1015,17 @@ message PasskeyPurpose {
     (google.api.resource_reference).type = "home.ziyixi.science/Passkey",
     (common.wire.v1.field).format = "PasskeyName"
   ];
+  // `clear_incident`: the guardrails' incident to clear.
+  optional string incident = 8 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      allowed: [
+        "out_of_window",
+        "agent_cap",
+        "owner_cap"
+      ]
+    }
+  ];
 }
 
 // A registration's challenge and the options navigator.credentials.create() takes with it
@@ -1110,6 +1269,1045 @@ message RemovePasskeyResponse {
   ];
 }
 
+// Home's incident inbox, a singleton (AIP-156; dashboard/docs/design.md "Home's pages"). The inbox's messages carry
+// codes, numbers, times and ids, and the text only an agent wrote (a fix plan's, bounded; the page shows it as plain
+// text marked as the agent's) or the owner's words Duet relayed (bounded). Home shows the security class's items in
+// full: only Home decides them.
+message OpsInbox {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/OpsInbox"
+    pattern: "opsInbox"
+    singular: "opsInbox"
+    plural: "opsInboxes"
+  };
+
+  // Always `opsInbox`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When HomeState read it.
+  string generated_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The ops policy Home read: approved, a draft, or none it could use (missing or refused).
+  string policy = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "active",
+        "draft",
+        "missing"
+      ]
+    }
+  ];
+  // The items that need the owner (not shelved), critical first, then the oldest; Home's self-test item left out.
+  repeated OpsItemSummary needs_owner = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many more need the owner than `needs_owner` lists.
+  int32 needs_owner_omitted = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The agent's latest successful writes (`/ops`), newest first, Home's self-test item's left out.
+  repeated OpsActivity activity = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 12
+  ];
+  // The changes in effect that an operation made (a switch lowered shows in `switches`).
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: the changes are shown only here; a Get of one alone would have no caller. --)
+  repeated OpsChange changes = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // The agent mode and the MCP command switch.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: the switches are shown only here; a Get of one alone would have no caller. --)
+  repeated OpsSwitch switches = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 2
+  ];
+  // The guardrails' open incidents.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: the incidents are shown only here; a Get of one alone would have no caller. --)
+  repeated OpsIncident incidents = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 3
+  ];
+  // The agent's rounds and Duet's reads.
+  OpsHealth health = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The items by state, closed ones and Home's self-test item left out.
+  map<string, double> states = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 8
+    }
+  ];
+}
+
+// An item as a list shows it.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: a summary of an OpsItem, named by the item's own name. --)
+message OpsItemSummary {
+  // `opsItems/M-17`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // The item's version: a decision names it.
+  string etag = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // The app (an ops-v1 Source).
+  string app = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The signal code.
+  string code = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // How severe.
+  string severity = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "info",
+        "warning",
+        "critical"
+      ]
+    }
+  ];
+  // The inbox state.
+  string state = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "new",
+        "in_progress",
+        "fixed_pending_verify",
+        "closed",
+        "harmless",
+        "needs_owner",
+        "approved_pending_fix",
+        "shelved"
+      ]
+    }
+  ];
+  // Whether the condition is present.
+  bool active = 7 [(google.api.field_behavior) = REQUIRED];
+  // Whether it is of the security class (Access, credentials, tokens, auth gaps): only Home decides it.
+  bool security = 8 [(google.api.field_behavior) = REQUIRED];
+  // Its creation, or its last reopen.
+  string opened_at = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it entered its state.
+  string state_at = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Until when it is shelved; null otherwise.
+  optional string shelved_until = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The fix plan's one-sentence conclusion (the agent's words); null without a plan.
+  optional string conclusion = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Conclusion"
+  ];
+  // The plan's recommended option; null without a plan.
+  optional OpsPlanOption recommendation = 13 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One option of an item's fix plan.
+message OpsPlanOption {
+  // Home's id of this option.
+  string plan_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // Home's fingerprint of the option and the item's condition: an approval and its passkey's purpose name it.
+  string fingerprint = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Fingerprint"
+  ];
+  // The plan's version.
+  int32 version = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+  // What it asks for.
+  string type = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "runtime_op",
+        "code_change",
+        "owner_only"
+      ]
+    }
+  ];
+  // The catalog operation of a runtime_op; empty otherwise.
+  string op = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "OptionalCode"
+  ];
+  // The app it concerns.
+  string target = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // Only `hours` of a timed operation.
+  map<string, double> params = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 1
+    }
+  ];
+  // The files a code change may touch; none for the other kinds.
+  repeated string scope = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "ScopePath"
+      max_items: 16
+      unique: true
+    }
+  ];
+  // What it does, in the agent's words.
+  string summary = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+  // Whether the owner may approve it now (the item needs the owner; never an owner-only option).
+  bool approvable = 10 [(google.api.field_behavior) = REQUIRED];
+  // Whether only Home takes it (a Home-only operation, an owner's question's, a code change touching a guarded path):
+  // its passkey's purpose is `home_op`, else `approve`.
+  bool home_only = 11 [(google.api.field_behavior) = REQUIRED];
+  // The operation's title as its app declares it (app.toml); null for another kind.
+  optional string op_title = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+}
+
+// One audit row of the inbox: an operation or event, through which connection, and how it ended.
+message OpsActivity {
+  // When.
+  string at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The connection: the agent's `/ops`, Duet's `/ops-owner`, or Home's pages.
+  string via = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "ops",
+        "ops_owner",
+        "home"
+      ]
+    }
+  ];
+  // The item; null for one without (a command, a switch).
+  optional string item = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // The item's app; null without an item.
+  optional string app = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The item's signal code; null without an item.
+  optional string code = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // The catalog operation or the inbox's event.
+  string op = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // `ok`, or the refusal's or failure's code.
+  string result = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // A verification's outcome; null otherwise.
+  optional string verify = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // `op`'s title when it is a catalog operation (app.toml); null for an inbox event.
+  optional string op_title = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+}
+
+// A change in effect that an operation made.
+message OpsChange {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/OpsChange"
+    pattern: "opsChanges/{ops_change}"
+    singular: "opsChange"
+    plural: "opsChanges"
+  };
+
+  // `opsChanges/<run id>`.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "OpsChangeName"
+  ];
+  // The app it acts in (Home's own: `dashboard`).
+  string app = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The operation.
+  string op = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it ends by itself; null: it holds until the owner restores it.
+  optional string until = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // How it is undone: `expires`, `manual`, `idempotent`, or `home` for one made on Home.
+  string undo = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Whether UndoOpsChange can undo it now.
+  bool undoable = 6 [(google.api.field_behavior) = REQUIRED];
+  // The operation's title as its app declares it (app.toml); null when the registry has none.
+  optional string op_title = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+}
+
+// One of the two switches.
+message OpsSwitch {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/OpsSwitch"
+    pattern: "opsSwitches/{ops_switch}"
+    singular: "opsSwitch"
+    plural: "opsSwitches"
+  };
+
+  // `opsSwitches/agent_mode` or `opsSwitches/mcp_command`.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "OpsSwitchName"
+  ];
+  // The value in effect (within what the policy's state allows).
+  string value = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "off",
+        "read_only",
+        "allow_t1",
+        "allow"
+      ]
+    }
+  ];
+  // The value stored; null: the policy's default.
+  optional string stored = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "off",
+        "read_only",
+        "allow_t1",
+        "allow"
+      ]
+    }
+  ];
+  // When the stored value was set; null without one.
+  optional string changed_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Through what: a connection, Home's pages, or Home itself (`system`, its automatic triggers); null without one.
+  optional string changed_via = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "ops",
+        "ops_owner",
+        "home",
+        "system"
+      ]
+    }
+  ];
+  // Why: the owner's change, a command, or Home's trigger; null without one.
+  optional string reason = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // The open incidents that keep it from going up.
+  repeated string blocked_by = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "out_of_window",
+        "agent_cap",
+        "owner_cap"
+      ]
+      max_items: 3
+    }
+  ];
+}
+
+// One of the guardrails' open incidents: an ops-round call outside its windows, or a cap used up (the agent's or the
+// owner's). It stays until the owner clears it on Home.
+message OpsIncident {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/OpsIncident"
+    pattern: "opsIncidents/{ops_incident}"
+    singular: "opsIncident"
+    plural: "opsIncidents"
+  };
+
+  // `opsIncidents/out_of_window`, `opsIncidents/agent_cap` or `opsIncidents/owner_cap`.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "OpsIncidentName"
+  ];
+  // The first time since it opened.
+  string first_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The last time.
+  string last_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // How often since it opened.
+  int32 count = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+  // Home's item of it; null before the digest opened one.
+  optional string item = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+}
+
+// The agent's rounds and Duet's reads, as Home recorded them.
+message OpsHealth {
+  // The last finished round's result (`ok`, `expired` or its failure code); null before the first.
+  optional string last_round_result = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it ended; null before the first.
+  optional string last_round_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Whether a round holds the lease now.
+  bool round_running = 3 [(google.api.field_behavior) = REQUIRED];
+  // Whether the agent mode in effect stops the agent's writes (not `allow_t1`).
+  bool agent_stopped = 4 [(google.api.field_behavior) = REQUIRED];
+  // Whether the agent missed the policy's number of rounds in a row.
+  bool agent_missing = 5 [(google.api.field_behavior) = REQUIRED];
+  // When Duet last read the brief (`/ops-owner`'s ops_brief); null before the first.
+  optional string brief_read_at = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Home's last completed tick; null before the first.
+  optional string last_tick_at = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// An item of the inbox in full.
+message OpsItem {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/OpsItem"
+    pattern: "opsItems/{ops_item}"
+    singular: "opsItem"
+    plural: "opsItems"
+  };
+
+  // `opsItems/M-17`: the item's stable number, as the owner says it.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // The item's version: a decision names it.
+  string etag = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // The app (an ops-v1 Source).
+  string app = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The signal code.
+  string code = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // The plan or resource the condition is about; empty for an app-wide one.
+  string object = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Object"
+  ];
+  // How severe.
+  string severity = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "info",
+        "warning",
+        "critical"
+      ]
+    }
+  ];
+  // The inbox state.
+  string state = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "new",
+        "in_progress",
+        "fixed_pending_verify",
+        "closed",
+        "harmless",
+        "needs_owner",
+        "approved_pending_fix",
+        "shelved"
+      ]
+    }
+  ];
+  // Whether the condition is present.
+  bool active = 8 [(google.api.field_behavior) = REQUIRED];
+  // Whether it is of the security class: only Home decides it.
+  bool security = 9 [(google.api.field_behavior) = REQUIRED];
+  // When the condition was first seen.
+  string first_seen = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Its creation, or its last reopen.
+  string opened_at = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it became critical; null while it is not.
+  optional string critical_at = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When the condition was last seen.
+  string last_seen = 13 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it entered its state.
+  string state_at = 14 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The automatic attempts within the policy's attempt window.
+  int32 attempts = 15 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Until when a harmless verdict holds; null otherwise.
+  optional string harmless_until = 16 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Until when it is shelved; null otherwise.
+  optional string shelved_until = 17 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The reason code of the last harmless verdict or close; null otherwise.
+  optional string reason = 18 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // What Home observed: codes, numbers, times and ids.
+  OpsEvidence evidence = 19 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The fix plan; null without one.
+  optional OpsPlan plan = 20 [(google.api.field_behavior) = REQUIRED];
+  // The option the owner approved, as it was then; null otherwise.
+  optional OpsApproval approved = 21 [(google.api.field_behavior) = REQUIRED];
+  // The owner's words Duet relayed; null without them.
+  optional OpsOwnerNote owner_note = 22 [(google.api.field_behavior) = REQUIRED];
+  // Its newest runs, newest first.
+  repeated OpsRun runs = 23 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 4
+  ];
+  // Its newest audit rows, newest first, refusals included.
+  repeated OpsActivity history = 24 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // The decisions the owner may make now.
+  repeated string decisions = 25 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "approve",
+        "reject",
+        "shelve",
+        "close",
+        "owner_done"
+      ]
+      max_items: 5
+      unique: true
+    }
+  ];
+  // The latest time a shelving may name; null when the owner may not shelve it now.
+  optional string shelve_until_max = 26 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The open incidents Home's own item stands for (ClearOpsIncident); none for any other item.
+  repeated string incidents = 27 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "out_of_window",
+        "agent_cap",
+        "owner_cap"
+      ]
+      max_items: 3
+      unique: true
+    }
+  ];
+}
+
+// What Home observed of an item's condition.
+message OpsEvidence {
+  // Codes of the condition (the observed reasons).
+  repeated string codes = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "Code"
+      max_items: 12
+    }
+  ];
+  // Its numbers.
+  map<string, double> metrics = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 12
+    }
+  ];
+  // Its times (Timestamps).
+  map<string, string> times = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 12
+    }
+  ];
+  // Its record ids.
+  map<string, string> ids = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 12
+    }
+  ];
+}
+
+// An item's fix plan, in the agent's words.
+message OpsPlan {
+  // What is wrong and what it affects.
+  string conclusion = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Conclusion"
+  ];
+  // The cause and its evidence.
+  string root_cause = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "LongText"
+  ];
+  // What happens if nothing is done.
+  string consequence = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+  // The recommended option, then the alternatives.
+  repeated OpsPlanOption options = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 3
+  ];
+}
+
+// The option the owner approved.
+message OpsApproval {
+  // Its id.
+  string plan_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // What it asked for.
+  string type = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "runtime_op",
+        "code_change"
+      ]
+    }
+  ];
+  // When.
+  string at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// The owner's words as Duet relayed them: they guide a diagnosis and never widen what may run.
+message OpsOwnerNote {
+  // The words.
+  string text = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+  // When Duet relayed them.
+  string at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// One of an item's runs: how the queue left it, and its verification.
+message OpsRun {
+  // The run.
+  string run_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // The app it ran in (Home's own: `dashboard`).
+  string app = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The operation.
+  string op = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Its state in the queue.
+  string state = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Its refusal's or failure's code; null otherwise.
+  optional string code = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it was accepted.
+  string at = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it ended; null before.
+  optional string finished_at = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Its verification: pending, passed, failed, or run_failed.
+  string verify = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "pending",
+        "passed",
+        "failed",
+        "run_failed"
+      ]
+    }
+  ];
+  // The operation's title as its app declares it (app.toml); null when the registry has none.
+  optional string op_title = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+}
+
+// Input of GetOpsInbox.
+message GetOpsInboxRequest {
+  // `opsInbox`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsInbox"
+  ];
+}
+
+// Input of ListOpsItems.
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: `state` narrows the list to one state, a closed code. --)
+message ListOpsItemsRequest {
+  // At most this many items (AIP-158): 0 means 50, and a larger value is read as 50.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only the items in this state; absent: every open one.
+  optional string state = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      allowed: [
+        "new",
+        "in_progress",
+        "fixed_pending_verify",
+        "closed",
+        "harmless",
+        "needs_owner",
+        "approved_pending_fix",
+        "shelved"
+      ]
+    }
+  ];
+}
+
+// Output of ListOpsItems.
+message ListOpsItemsResponse {
+  // The page.
+  repeated OpsItemSummary ops_items = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 50
+  ];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of GetOpsItem.
+message GetOpsItemRequest {
+  // `opsItems/M-17`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+}
+
+// Input of DecideOpsItem: one decision, with exactly its kind's fields.
+message DecideOpsItemRequest {
+  // `opsItems/M-17`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // The item's version the page showed (OPS_REFUSED, `item_changed`, when it changed since).
+  string etag = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // The decision.
+  string kind = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "approve",
+        "reject",
+        "shelve",
+        "close",
+        "owner_done"
+      ]
+    }
+  ];
+  // approve: the option's id.
+  optional string plan_id = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // approve: the option's fingerprint.
+  optional string fingerprint = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Fingerprint"
+  ];
+  // approve: a passkey proof for exactly this option (VerifyPasskeyAssertion).
+  optional string proof = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // shelve: until when (at most `shelve_until_max`).
+  optional string until = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // close: the reason code.
+  optional string reason = 8 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      allowed: [
+        "not_needed",
+        "fixed_elsewhere"
+      ]
+    }
+  ];
+  // The idempotency key (AIP-155), one per owner action: the same key with the same decision answers the first
+  // result; required here.
+  string request_id = 9 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of DecideOpsItem.
+message DecideOpsItemResponse {
+  // The item's new version.
+  string etag = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // Its new state.
+  string state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "new",
+        "in_progress",
+        "fixed_pending_verify",
+        "closed",
+        "harmless",
+        "needs_owner",
+        "approved_pending_fix",
+        "shelved"
+      ]
+    }
+  ];
+  // The run an approved runtime operation queued; null otherwise.
+  optional string run_id = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+}
+
+// Input of SetOpsSwitch.
+message SetOpsSwitchRequest {
+  // `opsSwitches/agent_mode` or `opsSwitches/mcp_command`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsSwitch",
+    (common.wire.v1.field).format = "OpsSwitchName"
+  ];
+  // The new value: the agent mode's `off`, `read_only`, `allow_t1`; the command switch's `off`, `read_only`, `allow`.
+  string value = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "off",
+        "read_only",
+        "allow_t1",
+        "allow"
+      ]
+    }
+  ];
+  // Up: a passkey proof for exactly this switch and value.
+  optional string proof = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // The idempotency key (AIP-155); required here.
+  string request_id = 4 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of SetOpsSwitch.
+message SetOpsSwitchResponse {
+  // The switch after it.
+  OpsSwitch ops_switch = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of UndoOpsChange.
+message UndoOpsChangeRequest {
+  // `opsChanges/<run id>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsChange",
+    (common.wire.v1.field).format = "OpsChangeName"
+  ];
+  // The idempotency key (AIP-155); required here.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of UndoOpsChange.
+message UndoOpsChangeResponse {
+  // The run that undoes it, queued for HomeState's Alarm.
+  string run_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+}
+
+// Input of ClearOpsIncident.
+message ClearOpsIncidentRequest {
+  // `opsIncidents/out_of_window`, `opsIncidents/agent_cap` or `opsIncidents/owner_cap`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsIncident",
+    (common.wire.v1.field).format = "OpsIncidentName"
+  ];
+  // A passkey proof for exactly this clearing.
+  optional string proof = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // The idempotency key (AIP-155); required here.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of ClearOpsIncident.
+message ClearOpsIncidentResponse {
+  // The incident cleared.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsIncident",
+    (common.wire.v1.field).format = "OpsIncidentName"
+  ];
+}
+
 // The action a passkey's proof is for (PasskeyPurpose.kind).
 enum PasskeyPurposeKind {
   // Never sent.
@@ -1122,4 +2320,6 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_SWITCH = 3;
   // Removing a passkey.
   PASSKEY_PURPOSE_KIND_REMOVE_PASSKEY = 4;
+  // Clearing one of the guardrails' incidents (an ops-round call outside its windows, a cap used up).
+  PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT = 5;
 }

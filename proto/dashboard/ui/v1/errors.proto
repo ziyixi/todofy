@@ -62,4 +62,8 @@ enum ErrorReason {
   // PERMISSION_DENIED (403): the action needs a proof of the owner's passkey for exactly it, and has none or one that
   // is unknown, expired, used or for another purpose (ErrorInfo's metadata `code`).
   ERROR_REASON_PASSKEY_REQUIRED = 15;
+  // FAILED_PRECONDITION (400): the incident inbox's guardrails refused the owner's decision, switch, undo or clearing
+  // on Home: the item changed since the page read it, its plan changed, the policy is unavailable, an incident keeps
+  // the switch down, ... (the closed code in ErrorInfo's metadata `code`). Nothing changed.
+  ERROR_REASON_OPS_REFUSED = 16;
 }

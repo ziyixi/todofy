@@ -3,7 +3,8 @@
  * and the guardrails over it, and a synthetic policy compiled from the policy fixture with synthetic operations, rules
  * and registry declarations of its own (none of its values is the private policy's). Instants are fixed: the fixture's
  * zone is Asia/Tokyo, its ops-round slots 06:10 and 18:40 (window 3 minutes before to 35 after, lease 17 minutes) and
- * its fix-run slot 09:20 (2 before, 25 after).
+ * its fix-run slot 09:20 (2 before, 25 after). The owner's passkey proofs are a stand-in (FakeProofs) with
+ * src/passkeys.ts's rules: one purpose, spent at the first check, expiring.
  */
 import { expect } from 'vitest';
 import type { ReadRows } from '../src/items/audit.ts';
@@ -13,6 +14,8 @@ import { ItemStore } from '../src/items/store.ts';
 import { Guardrails, type LeaseRef } from '../src/guardrails/gate.ts';
 import { SWITCHES_KEY, type DocStore, type SwitchesDoc } from '../src/guardrails/switches.ts';
 import { inboxPolicy, parseOpsPolicy, type PolicyState } from '../src/ops-policy.ts';
+import { hashProof, purposeKey, type PasskeyProofs, type PasskeyPurpose, type ProofCheck } from '../src/passkeys.ts';
+import { toBase64Url } from '../src/webauthn.ts';
 import { REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { homeStore, type SqliteStore } from './backup-fixture.ts';
@@ -83,8 +86,39 @@ export async function policyState(edit: (value: JsonObject) => void = () => unde
   return { status: policy.status, policy };
 }
 
+/**
+ * The owner's passkey proofs as the guardrails see them (PasskeyProofs): a proof this test issued for one purpose, valid
+ * until its end and once; the first check spends it, a mismatched one too (src/passkeys.ts consumeProof). `checks`
+ * lists the purposes the guardrails built, in order.
+ */
+export class FakeProofs implements PasskeyProofs {
+  private readonly issued = new Map<string, { key: string | null; until: number; used: boolean }>();
+  readonly checks: PasskeyPurpose[] = [];
+
+  /** A proof for `purpose`, valid until `until`. */
+  async issue(purpose: PasskeyPurpose, until = Number.MAX_SAFE_INTEGER): Promise<string> {
+    const proof = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await hashProof(proof);
+    if (hash === null) throw new Error('synthetic proof refused');
+    this.issued.set(hash, { key: purposeKey(purpose), until, used: false });
+    return proof;
+  }
+
+  consumeProof(hash: string, purpose: PasskeyPurpose, now: number): ProofCheck {
+    this.checks.push(purpose);
+    const entry = this.issued.get(hash);
+    if (entry === undefined) return 'proof_unknown';
+    if (entry.used) return 'proof_used';
+    if (entry.until <= now) return 'proof_expired';
+    entry.used = true;
+    return entry.key !== null && entry.key === purposeKey(purpose) ? 'ok' : 'purpose_mismatch';
+  }
+}
+
 export interface Harness {
   readonly store: SqliteStore;
+  /** The owner's passkey proofs the guardrails spend (Home's approvals, switches up, incidents cleared). */
+  readonly proofs: FakeProofs;
   readonly items: ItemStore;
   readonly guard: Guardrails;
   readonly readRows: ReadRows;
@@ -108,12 +142,13 @@ export async function harness(edit?: (value: JsonObject) => void, registry: Regi
         key, JSON.stringify(value), now);
     },
   };
+  const proofs = new FakeProofs();
   const h: Harness = {
-    store, readRows, docs, state: await policyState(edit, registry),
+    store, readRows, docs, proofs, state: await policyState(edit, registry),
     items: undefined as unknown as ItemStore, guard: undefined as unknown as Guardrails,
   };
   const items = new ItemStore(store.storage, readRows, () => inboxPolicy(h.state));
-  const guard = observed(new Guardrails({ storage: store.storage, readRows, docs, inbox: items, policy: () => h.state, registry }));
+  const guard = observed(new Guardrails({ storage: store.storage, readRows, docs, inbox: items, policy: () => h.state, registry, proofs }));
   return Object.assign(h, { items, guard });
 }
 

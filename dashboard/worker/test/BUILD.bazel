@@ -146,6 +146,7 @@ copied_source_files(
         "platform-ops-key.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
+        "ops-home.test.ts",
         "ops-policy.test.ts",
         "ops-policy-fixture.ts",
         "fixtures/ops-policy.json",
@@ -608,10 +609,12 @@ proto_vitest_test(
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:passkeys",
         "//dashboard/worker/src:platform-ops-client",
         "//dashboard/worker/src:platform-ops-key",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
+        "//dashboard/worker/src:webauthn",
         "//proto/ops/v1:ts",
         "//proto/platform/ops/v1:ts",
         "//proto/ts:wire-json",
@@ -645,9 +648,45 @@ proto_vitest_test(
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:ops-calls",
         "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:passkeys",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
+        "//dashboard/worker/src:webauthn",
         "//proto/dashboard/ops/v1:ts",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-home_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":guardrails-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-home.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/gate",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-home",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:passkeys",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//dashboard/worker/src:webauthn",
+        "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -1297,6 +1336,15 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/ops-agent.test.ts"],
     deps = COMMON_TEST_DEPS + ["//proto/dashboard/ops/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops-home_test",
+    data = COMMON_TEST_DATA_3,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-home.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/ts:rpc-status"],
 )
 
 workerd_vitest_test(
