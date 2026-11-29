@@ -2,10 +2,10 @@
  * Home's server-side guardrails (src/guardrails/, docs/design.md §14) on HomeState's real schema in node:sqlite, under a
  * synthetic policy and synthetic registry declarations (guardrails-fixture.ts): the round's lease and its windows, the
  * fix runs' locks, the rule that applies to an item, the attempts and the caps, the opposite-operation block, plan ids
- * and fingerprints, the owner's one-time tokens, the switches, the owner's commands and request ids, Home's own items of
- * the guardrails and the audit of every write. One test per refusal code at the end, then property-style checks of the
- * local windows across daylight-saving changes, the attempts across a close and a reopen, the fingerprints and the
- * switches' monotonicity through a connection.
+ * and fingerprints, the owner's one-time tokens, the switches, the owner's commands and request ids (a replayed request's
+ * run recorded once and sent once by src/op-queue.ts), Home's own items of the guardrails and the audit of every write.
+ * One test per refusal code at the end, then property-style checks of the local windows across daylight-saving changes,
+ * the attempts across a close and a reopen, the fingerprints and the switches' monotonicity through a connection.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { cappedUntil, parseCommand } from '../src/guardrails/command.ts';
@@ -18,11 +18,12 @@ import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src
 import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
 import { projectItems } from '../src/items/project.ts';
 import type { FixPlan, Item } from '../src/items/schema.ts';
+import { OpQueue } from '../src/op-queue.ts';
 import { effectiveAgentMode, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
-  text, type Harness,
+  TEST_REGISTRY, text, type Harness,
 } from './guardrails-fixture.ts';
 import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
@@ -65,6 +66,25 @@ function settle(h: Harness, at: number): void {
   }
   h.docs.putDoc('meta', { last_tick_at: at + MINUTE, last_tick_scheduled: at + MINUTE, last_refresh_at: null }, at + MINUTE);
   h.docs.putDoc('status:mail-hero', { checked_at: at + MINUTE, ok: true, error: null, consecutive_failures: 0, status: null, status_at: at + MINUTE }, at + MINUTE);
+}
+
+/** One step of the operation queue (src/op-queue.ts) on `h`'s ledger at `now`: the run ids it sent Mail Hero's runOp. */
+async function queueStep(h: Harness, now: number): Promise<string[]> {
+  const sent: string[] = [];
+  const runOp = async (input: { run_id: string; op: string }) => {
+    await Promise.resolve();
+    sent.push(input.run_id);
+    return { run_id: input.run_id, op: input.op, state: 'queued', code: null, started_at: new Date(now).toISOString(), finished_at: null, effect_until: null,
+      counters: {} };
+  };
+  const none = () => Promise.reject(new Error('not in this test'));
+  const queue = new OpQueue({
+    storage: h.store.storage, readRows: h.readRows, registry: TEST_REGISTRY, env: { MAIL_HERO: { runOp, getOpRun: none } } as never, inbox: h.items,
+    status: () => ({ capabilities: ['op_catalog'] }) as never, home: { start: none, resume: none, shed: none, unshed: none }, policy: () => h.state,
+    switches: h.guard.switches,
+  });
+  await queue.step(now);
+  return sent;
 }
 
 /** Escalates `item` with `plan` in round `lease` (starting it first when new). */
@@ -802,6 +822,20 @@ describe("the owner's approval", () => {
     expect(audit(h).filter((row) => row.op === 'shelve')).toHaveLength(1);
   });
 
+  it('answers a replayed approval with its first run, records that run once, and the queue sends it once', async () => {
+    const h = await ready();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    const token = await read(h, item);
+    const input = { request_id: request(8), item_id: item.id, etag: fresh(h, item.number).etag, decision: { kind: 'approve' as const, plan_id, fingerprint, token } };
+    const first = await h.guard.decide('ops_owner', input, ROUND + HOUR);
+    expect(first).toMatchObject({ ok: true, run_id: expect.stringMatching(/^op-/) as string });
+    expect(await h.guard.decide('ops_owner', input, ROUND + HOUR + MINUTE)).toEqual(first);
+    expect(h.readRows("SELECT count(*) AS n FROM ops_runs WHERE kind = 'run'")).toEqual([{ n: 1 }]);
+    expect(audit(h).filter((row) => row.op === 'approve' || row.op === 'synthetic_pause').map((row) => row.op)).toEqual(['approve', 'synthetic_pause']);
+    expect(await queueStep(h, ROUND + HOUR + 2 * MINUTE)).toEqual([first.ok ? first.run_id : null]);
+  });
+
   it('decides approvals only on Home’s self-test items while the policy is a draft', async () => {
     const h = await ready((value) => { value.status = 'draft'; });
     const item = await proposedDraft(h);
@@ -947,6 +981,17 @@ describe("the owner's approval", () => {
 
 describe("the owner's commands", () => {
   const command = (h: Harness, n: number, value: JsonObject, now = ROUND) => h.guard.command('ops_owner', { request_id: request(n), command: value }, now);
+
+  it('answers a replayed command that made a run with that run, records it once, and the queue sends it once', async () => {
+    const h = await ready();
+    const input = { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2 };
+    const first = await command(h, 1, input);
+    expect(first).toMatchObject({ ok: true, applied: 'synthetic_hold', run_id: expect.stringMatching(/^op-/) as string });
+    expect(await command(h, 1, input, ROUND + MINUTE)).toEqual(first);
+    expect(h.readRows('SELECT count(*) AS n FROM ops_runs WHERE request_id = ?', request(1))).toEqual([{ n: 1 }]);
+    expect(audit(h).filter((row) => row.op === 'synthetic_hold')).toHaveLength(1);
+    expect(await queueStep(h, ROUND + 2 * MINUTE)).toEqual([first.ok ? first.run_id : null]);
+  });
 
   it("runs a whitelisted pause until an absolute time, capped by the lower of the operation's bound and the pause cap", async () => {
     const h = await ready((value) => { at(policyOf(value), 'ops_command').pause_max_hours = 9; });
