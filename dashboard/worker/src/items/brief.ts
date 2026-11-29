@@ -63,7 +63,7 @@ export interface ActiveChange {
 }
 
 export interface HealthFacts {
-  /** The last finished round of the agent: `ok` or its failure code. */
+  /** The last finished round of the agent: `ok`, `expired` or its failure code (the brief shows ROUND_RESULTS only). */
   readonly last_round: { readonly result: string; readonly at: number } | null;
   readonly round_running: boolean;
   readonly agent_stopped: boolean;
@@ -174,6 +174,17 @@ const SECURITY = new RegExp(`(^|_)(${[
   'cert', 'certificate', 'unauthorized', 'unauthenticated', 'forbidden', 'permission', 'permissions', '401', '403', 'api_key', 'apikey',
   'reauth', 'login', 'password', 'passwords', 'mfa', '2fa', 'totp',
 ].join('|')})(_|$)`);
+
+/**
+ * The last round's result as the brief shows it: Home's own `ok` and `expired`, and `failed` for any code the agent
+ * ended its round with, which stays on Home: the agent names that code, and the brief carries no agent words but its
+ * plans' marked texts.
+ */
+export const ROUND_RESULTS = ['ok', 'expired', 'failed'] as const;
+
+function roundResult(result: string): (typeof ROUND_RESULTS)[number] {
+  return result === 'ok' || result === 'expired' ? result : 'failed';
+}
 
 export function isSecurityCode(code: string): boolean {
   return SECURITY.test(code);
@@ -307,7 +318,7 @@ export function buildBrief(facts: BriefInput): Brief {
     },
     changes: { entries: changes.slice(0, CHANGES_MAX), omitted: Math.max(changes.length - CHANGES_MAX, 0) },
     health: {
-      last_round: health.last_round === null ? null : { result: health.last_round.result, at: iso(health.last_round.at) },
+      last_round: health.last_round === null ? null : { result: roundResult(health.last_round.result), at: iso(health.last_round.at) },
       round_running: health.round_running,
       agent: health.agent_stopped ? 'stopped' : 'normal',
       last_tick_at: isoOrNull(health.last_tick_at),

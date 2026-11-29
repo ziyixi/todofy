@@ -1825,10 +1825,16 @@ message Changes {
 
 // The agent's last round.
 message RoundResult {
-  // ok, or its failure code.
+  // ok; expired (its lease ran out); or failed (the agent ended it with its own failure code, which stays on Home).
   string result = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Code"
+    (common.wire.v1.field) = {
+      allowed: [
+        "ok",
+        "expired",
+        "failed"
+      ]
+    }
   ];
   // When it ended.
   string at = 2 [

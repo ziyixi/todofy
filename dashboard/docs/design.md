@@ -631,12 +631,12 @@ and an agent's event take exactly their kind's fields; a fix plan's texts are ma
 runs' tools answer `not_yet_available`: the fix runs open in a later release.
 
 **Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
-its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last
-round, whether one is under way, the agent only as `normal` or `stopped`, Home's last tick, the brief's previous read
-and the connections due for renewal (none yet: nothing reports one). Its headline has no usage forecast yet (not
-connected), counts the open items whose backup is stale as the overdue backups, and lists the reserved apps' reported
-numbers (none, and named not connected, before a report). It says nothing of when the next round is, how much of a cap
-is left, which rule applies or when a grant ends.
+its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round
+(`ok`, `expired` or `failed`: the code the agent ended it with stays on Home), whether one is under way, the agent only
+as `normal` or `stopped`, Home's last tick, the brief's previous read and the connections due for renewal (none yet:
+nothing reports one). Its headline has no usage forecast yet (not connected), counts the open items whose backup is
+stale as the overdue backups, and lists the reserved apps' reported numbers (none, and named not connected, before a
+report). It says nothing of when the next round is, how much of a cap is left, which rule applies or when a grant ends.
 
 **Self-test item.** `resetSelftest` creates Home's one synthetic item, `dashboard`/`ops_selftest`
 (`worker/src/guardrails/selftest.ts`), or resets it to `new` with a new etag, its runs gone from the ledger and its lock

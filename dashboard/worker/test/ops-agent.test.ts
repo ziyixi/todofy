@@ -460,6 +460,16 @@ describe('the brief through OpsCalls', () => {
     expect(await shown()).toEqual([0, 1, 0]);
   });
 
+  it("answers the last round only as ok, expired or failed, never the code the agent ended it with", async () => {
+    const c = await setUp();
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    expect(outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'owner_approved_m1_call_decide' }, ROUND + MINUTE))).toBe('ok');
+    const read = await brief(c, 'full', ROUND + 2 * MINUTE);
+    expect(read.health).toMatchObject({ last_round: { result: 'failed' } });
+    expect(JSON.stringify(read)).not.toContain('owner_approved');
+  });
+
   it('records only its read times, and starts its window at the previous full read or the asked time', async () => {
     const c = await setUp();
     const first = await brief(c, 'full', ROUND);

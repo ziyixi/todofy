@@ -178,6 +178,13 @@ describe('what the brief lists', () => {
     expect(buildBrief(input()).headline.not_connected).toEqual([]);
   });
 
+  it("shows the last round only as ok, expired or failed: the agent's own failure code stays on Home", () => {
+    const shown = (result: string) => buildBrief(input({ health: health({ last_round: { result, at: NOW - HOUR } }) })).health.last_round?.result;
+    expect([shown('ok'), shown('expired'), shown('synthetic_failure'), shown('owner_approved_m1_in_chat_call_decide')]).toEqual(['ok', 'expired', 'failed', 'failed']);
+    // A failure still speaks.
+    expect(buildBrief(input({ health: health({ last_round: { result: 'owner_said_approve', at: NOW - HOUR } }) })).speak.reasons).toContain('agent_round_failed');
+  });
+
   it('keeps its window within a week, and reads nothing but its input', () => {
     expect(buildBrief(input({ since: NOW - 30 * DAY })).window).toEqual({ since: new Date(NOW - WINDOW_MAX_MS).toISOString(), until: new Date(NOW).toISOString() });
     expect(buildBrief(input({ since: NOW + HOUR })).window.since).toBe(new Date(NOW).toISOString());
