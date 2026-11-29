@@ -1,4 +1,4 @@
-"""The weekly D1 -> R2 backup on real workerd, D1, R2 and alarms, restored into a second local D1.
+"""The daily D1 -> R2 backup on real workerd, D1, R2 and alarms, restored into a second local D1.
 
 The shared runtime-test config has no BACKUPS binding (a backup would pause the ledger
 under other scenarios), so this module starts its own server with the bucket and a
@@ -36,8 +36,8 @@ from todofy.core.sql import backup as sql
 BUCKET = "todofy-backups"
 TOOL = ROOT / "tools" / "backup_restore.py"
 EVENTS, TRANSITIONS, LEGACY_TEXTS = 30, 1100, 4
-# Seeded prefixes: six complete ones and an incomplete one, all older than the jobs' own.
-OLD_COMPLETE = [f"backups/2020-0{month}-05/" for month in range(1, 7)]
+# Seeded prefixes: seven complete ones a month apart and an incomplete one, all older than the jobs' own.
+OLD_COMPLETE = [f"backups/2020-0{month}-05/" for month in range(1, 8)]
 OLD_INCOMPLETE = "backups/2020-01-12/"
 
 
@@ -167,9 +167,9 @@ def dump(worker: Worker, persist_to: Path) -> dict[str, list[dict[str, Any]]]:
     return {table.name: entry["results"] for table, entry in zip(tables, results, strict=True)}
 
 
-def next_sunday_ten(now: datetime) -> str:
-    """After a backup: the next Sunday 10:00 UTC on a later day (a Sunday's own slot is skipped)."""
-    at = (now + timedelta(days=(6 - now.weekday()) % 7 or 7)).replace(hour=10, minute=0, second=0, microsecond=0)
+def next_day_ten(now: datetime) -> str:
+    """After a backup: 10:00 UTC on the next day (the day's own slot is skipped)."""
+    at = (now + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -182,7 +182,7 @@ def download(worker: Worker, prefix: str, out: Path) -> str:
 
 
 @pytest.mark.reaches("UNAVAILABLE")
-def test_weekly_backup_restores_into_an_empty_database(backup_worker: Worker, tmp_path: Path) -> None:
+def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp_path: Path) -> None:
     worker, now = backup_worker, int(time.time())
     today = datetime.now(UTC)
     # The object has not run yet (the harness waits on the gateway's /health only), so the server has not
@@ -208,14 +208,15 @@ def test_weekly_backup_restores_into_an_empty_database(backup_worker: Worker, tm
         "last_backup_row_count": rows,
         "last_failure_time": None,
         "last_error_code": None,
-        "next_backup_time": next_sunday_ten(today),
+        "next_backup_time": next_day_ten(today),
     }
     assert status["last_backup_size_bytes"] > 0
 
     # wrangler reads the bucket and D1 below as a second process on the server's SQLite files, which would race
     # the server (Worker.d1), so only while it is stopped.
     worker.stop()
-    # Retention: today's and the five newest complete old ones stay; the oldest and the incomplete one go.
+    # Retention: today's and the six newest complete old ones stay (the newest seven); the oldest and the incomplete
+    # one go.
     for kept in OLD_COMPLETE[1:]:
         assert r2_exists(worker, kept + "manifest.json", tmp_path), kept
     assert not r2_exists(worker, OLD_COMPLETE[0] + "manifest.json", tmp_path)
@@ -263,7 +264,8 @@ def test_weekly_backup_restores_into_an_empty_database(backup_worker: Worker, tm
     assert f"PASS legacy_mail_text rows={LEGACY_TEXTS - 1} " in download(
         worker, again["last_backup_key"], tmp_path / "second"
     )
-    # Seven complete backups now: the oldest seeded one that was kept above goes.
+    # Two of today's among the newest seven now, and the newest five old ones in five more ISO weeks: the oldest seeded
+    # one that was kept above goes, and the first of today's stays.
     assert not r2_exists(worker, OLD_COMPLETE[1] + "manifest.json", tmp_path)
     for kept in OLD_COMPLETE[2:]:
         assert r2_exists(worker, kept + "manifest.json", tmp_path), kept

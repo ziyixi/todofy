@@ -187,11 +187,12 @@ Counters: `active_events`, `attention_events`, `received_24h`, `oldest_due_age_s
 The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer`, `guard` and `op_catalog`;
 modes are `maintenance`, `processing_paused` and `backup_active`.
 
-`todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new weekly backup until the last
-complete backup is 7.5 days old, and retention/metrics-rollup
+`todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new daily backup until the last
+complete backup is 36 hours old, and retention/metrics-rollup
 until 72 hours since a completed pass. Already-running backups and incomplete cleanup/rollup passes continue.
 Intake, real-mail processing, canaries, integrity recovery, report precomputation and scheduling continue.
-Ending shed makes deferred jobs due again. `GuardState.deferred` is `weekly_backup`, `retention`, `metrics_rollup`.
+Ending shed makes deferred jobs due again. `GuardState.deferred` is `weekly_backup`, `retention`, `metrics_rollup`
+(the backup's code keeps its name although the backup runs daily).
 
 A canary takes the normal model-summary step, consumes its real budget and ends `complete` or `ignored`; transient
 failures retry up to three attempts. Its summary never enters reports or the mailbox. Canary rows remain excluded
@@ -202,7 +203,7 @@ keyed by event ID, including after restore.
 With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (`worker/todofy/core/op_catalog.py` has the
 rules, `runtime/op_catalog.py` the ledger and the alarm's step). The core reads the input strictly with the generated
 Python code of `proto/ops/catalog/v1` and writes every OpRun with it; the gateway passes JSON text, as for setGuard.
-The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no weekly backup holds it and a restore
+The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no backup holds it and a restore
 into a new database leaves it (a run accepted before reads `failed`/`maintenance`). A started run is kept 30 days and
 a refused one a day, at most 1,000 of each; a repeated `run_id` answers the recorded run, another input with it
 `run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.

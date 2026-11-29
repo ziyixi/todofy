@@ -11,7 +11,7 @@ never an exception. Mail is content: a summaries row still awaiting a decision (
 reads and changes no task. Tasks makes the task from a mail itself and then marks the mail converted here. Both
 writes are compare-and-sets in D1 alone, so they need no request ID and no receipt: a repeated MarkMailConverted
 for the same task answers the mail as it is, and DeleteMailSummaries counts a summary already gone as deleted. They
-wait while MAINTENANCE_MODE is on or the weekly backup holds the ledger. Logs carry no mail content.
+wait while MAINTENANCE_MODE is on or the daily backup holds the ledger. Logs carry no mail content.
 """
 
 import json

@@ -1,7 +1,9 @@
-"""Weekly D1 -> R2 backup, run by the coordinator's alarm loop (core/backup.py has the layout).
+"""Daily D1 -> R2 backup, run by the coordinator's alarm loop (core/backup.py has the layout).
 
-A job starts when ``next_run`` is due (Sunday 10:00 UTC, or "due now" while the
-object's storage has no backup state yet) and spans several alarm invocations.
+A job starts when ``next_run`` is due (10:00 UTC every day, or "due now" while the
+object's storage has no backup state yet; a slot further ahead than the next day's, which
+only the weekly releases stored, counts as today's 10:00: ``_due``) and spans several
+alarm invocations.
 While it runs it holds the ledger: the alarm makes no ledger step and no
 reminder, report or retention tick, and owner writes get 503 ``unavailable``,
 so pages read in different invocations form one snapshot. Webhooks still land;
@@ -17,10 +19,10 @@ error repeats that invocation's pages and overwrites the same keys.
 
 Every job writes every table (``legacy_mail_text`` too) under its own prefix
 (core/backup.py) and never deletes or rewrites an earlier backup, so a failed job
-cannot cost a complete one. After a manifest is written, all but the newest
-KEEP_WEEKLY complete backups are deleted, with every incomplete prefix older than
-the new one: a row that D1 retention deleted leaves R2 with the last backup that
-still holds it.
+cannot cost a complete one. After a manifest is written, the complete backups the
+retention does not keep (the KEEP_RECENT newest and the newest of each of the last
+KEEP_WEEKS ISO weeks) are deleted, with every incomplete prefix older than the new one:
+a row that D1 retention deleted leaves R2 with the last backup that still holds it.
 
 Before Tasks backed itself up into its own bucket (tasks/docs/backup.md), each job
 also copied Tasks' D1 under ``tasks/`` of its prefix; the backups that hold such a
@@ -32,12 +34,12 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from todofy.core import backup as layout
-from todofy.core.backoff import HOUR, MINUTE
+from todofy.core.backoff import DAY, HOUR, MINUTE
 from todofy.core.metrics import Step, StepPoint
 from todofy.core.sql import backup as sql
 from todofy.runtime import metrics
 from todofy.runtime.config import integer
-from todofy.runtime.interop import now_ms
+from todofy.runtime.interop import now_ms, now_s
 
 DO_SCHEMA = ("CREATE TABLE IF NOT EXISTS backup_state (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL)",)
 LEASE = 30 * MINUTE
@@ -45,7 +47,7 @@ CONTINUE_MS = 1000
 ERROR_RETRY_MS = MINUTE * 1000
 MAX_ERRORS = 3  # consecutive failed invocations before the job is given up
 FAILED_RETRY = 6 * HOUR
-MAX_FAILED_JOBS = 3  # then wait for the next weekly slot
+MAX_FAILED_JOBS = 3  # then wait for the next day's slot
 DEFAULT_QUERY_BUDGET = 30
 RAW_BUDGET = 24 << 20
 WALL_BUDGET_MS = 15_000
@@ -146,14 +148,27 @@ def _holding(state: State, now: int) -> bool:
     return state.job is not None and now - state.job.started_at <= LEASE
 
 
+def _due(state: State, now: int) -> int:
+    """When the next job is due: the stored slot, unless it lies past the next day's 10:00 UTC, where no slot the
+    daily code stores lies (a retry, the next 10:00, or after a backup the next day's). Only the weekly releases stored
+    one that far ahead (the next Sunday's): it counts as today's 10:00, which may have passed, or tomorrow's after a
+    backup that completed today. The first daily job after the release therefore comes that day, not up to a week
+    later, and never on the day of the last backup; the stored slot stays until a job ends. A value that moved with
+    ``now`` (the next 10:00 after it) would never fall due."""
+    tomorrow = layout.next_run(now, skip_today=True)
+    if state.next_run <= tomorrow:
+        return state.next_run
+    return max(tomorrow - DAY, layout.next_run(state.last_backup_at, skip_today=True))
+
+
 def holds_ledger(env: Any, store: Any, now: int) -> bool:
     """Whether a backup job keeps the ledger still (owner writes then get 503)."""
     return _bucket(env) is not None and _holding(_load(store), now)
 
 
 def next_run(env: Any, store: Any) -> int | None:
-    """When the next job is due (Unix seconds); None without the BACKUPS binding."""
-    return None if _bucket(env) is None else _load(store).next_run
+    """When the next job is due (Unix seconds, ``_due``); None without the BACKUPS binding."""
+    return None if _bucket(env) is None else _due(_load(store), now_s())
 
 
 def last_backup_at(store: Any) -> int | None:
@@ -196,23 +211,23 @@ def overview(env: Any, store: Any, now: int) -> dict[str, Any]:
         "last_backup_rows": state.last_rows,
         "last_failure_at": at(state.failed_at),
         "last_error_code": state.error_code or None,
-        "next_backup_at": None if status in ("disabled", "running") else at(max(state.next_run, now)),
+        "next_backup_at": None if status in ("disabled", "running") else at(max(_due(state, now), now)),
     }
 
 
 async def run(env: Any, store: Any, now: int, *, may_start: bool = True) -> int | None:
     """Start or continue the job: the epoch ms to continue at while it holds the ledger, else None.
 
-    ``may_start`` False (an ops guard defers the weekly backup) only holds back a new job; a
+    ``may_start`` False (an ops guard defers the daily backup) only holds back a new job; a
     running one always continues, since it holds the ledger until it ends."""
     bucket = _bucket(env)
     if bucket is None:
         return None
     state = _load(store)
     if state.job is None:
-        if state.next_run > now or not may_start:
+        if _due(state, now) > now or not may_start:
             return None
-        state.job = Job(layout.weekly_prefix(now), now)
+        state.job = Job(layout.job_prefix(now), now)
     job, retry_ms = state.job, CONTINUE_MS
     step = "plan" if not job.planned else "export" if not all(c.done for c in job.cursors) else "finish"
     try:
@@ -344,7 +359,7 @@ async def _finish(bucket: Any, state: State, job: Job, now: int) -> None:
 
 
 async def _apply_retention(bucket: Any, current: str) -> None:
-    listed = await bucket.list({"prefix": layout.WEEKLY_ROOT, "delimiter": "/"})
+    listed = await bucket.list({"prefix": layout.BACKUP_ROOT, "delimiter": "/"})
     prefixes = [str(prefix) for prefix in listed.delimitedPrefixes]
     complete = set()
     for prefix in prefixes:
