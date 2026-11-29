@@ -102,7 +102,9 @@ Machine tokens and Dropbox authorization are managed in 设置. Only token diges
 Dropbox refresh token never leaves it. Existing Worker-secret digests remain accepted across deployment; deploying
 code does not revoke them. Recall has no operational switch. Home can start the archive's next Dropbox pass at once
 through the `Ops` entrypoint (the operation catalog's `archive_sync_now`, at most once a UTC day, only while a change
-waits; uploads wait while each pass runs), see [design §9](docs/design.md#9-operations).
+waits; uploads wait while each pass runs). With the owner's approval it can also stop recording uploads for at most 12
+hours (`pause_capture`): uploads are answered as taken and dropped, so what is captured meanwhile is lost for good; an
+`until` at or before now ends it early. See [design §9](docs/design.md#9-operations).
 
 ### The owner's setup: clicks only
 

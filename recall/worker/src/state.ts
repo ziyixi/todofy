@@ -57,7 +57,7 @@ import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
 import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
-import { OpRunStore, parseRunId } from './ops-catalog.ts';
+import { activePause, OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
 import { demoteStep, indexOverBudget, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
@@ -276,6 +276,8 @@ export class RecallState extends DurableObject<Env> {
               this.crashBeforeCommit = false;
               return crash;
             },
+            // Home's pause_capture (ops-catalog.ts): the upload is answered and dropped.
+            paused: activePause(this.store, this.now()) !== null,
           },
           body,
         );

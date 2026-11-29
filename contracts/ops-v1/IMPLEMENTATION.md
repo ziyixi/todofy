@@ -367,6 +367,17 @@ running, the last left work, or a new target is being written again), and `up_to
 connection is the switch of every pass. Unit tests on node:sqlite and a real-binding test through the entrypoint, the
 alarm and a fake Dropbox cover it. The CPU test measures `runOp` and `getOpRun`.
 
+`recall/app.toml` declares `pause_capture` too (T2, expires within 12 hours, no target, no daily limit, any caller):
+the shortest bound of the timed operations, because what it stops is lost. Until its `until` (§1) RecallState reads
+each upload strictly and answers it with every item accepted and the owner's denylist, so the extension drops the
+items, and keeps nothing: no row is written and no object put. Search, owner edits, the change feed and the archive go
+on, so a pause leaves nothing for the archive to catch up. The pause is three meta rows (`capture_paused_run`,
+`capture_paused_until`, `capture_paused_since`); a run's row records the `ended` count of an end run in `passes`. A run
+is `succeeded` at once and never makes `archive_sync_now` busy; refusals: `invalid_argument` (a target, or no until) and
+`until_too_far`. `status()` reports `op_paused` (info, `seconds_left`, `since`). A desktop's heartbeats are dropped
+too, so its device row keeps its last kept upload: `device_stale` can rise during a pause and lasts until the first
+kept upload after it; the operation declares both signals.
+
 ## 3g. Tasks
 
 `tasks/worker/src/ops.ts` runs one batch of three D1 reads: newest change, newest GTD-day rows and weekly-review

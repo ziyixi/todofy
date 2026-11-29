@@ -94,7 +94,7 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     const refused = await h.opsRunOp(input(runId(1)));
     expect(refused).toEqual({ run_id: runId(1), op: 'archive_sync_now', state: 'refused', code: 'archive_not_connected', started_at: new Date(t).toISOString(), finished_at: new Date(t).toISOString(), effect_until: null, counters: {} });
     expect(await h.opsGetOpRun(runId(1))).toEqual(refused);
-    expect((await h.opsRunOp(input(runId(2), { op: 'pause_capture' })))['code'], 'pause_capture is no operation of this app').toBe('unknown_op');
+    expect((await h.opsRunOp(input(runId(2), { op: 'reboot_everything' })))['code'], 'no operation of this app').toBe('unknown_op');
   });
 
   it('refuses up_to_date once the archive holds every change', async () => {
@@ -397,5 +397,51 @@ describe('archive_sync_now with real alarms', () => {
     } finally {
       await h.dispose();
     }
+  });
+});
+
+describe('pause_capture through the Ops entrypoint', () => {
+  let h: Harness;
+  const t = at('2026-11-20T08:00:00Z');
+  beforeAll(async () => {
+    h = await startHarness();
+    await h.clock(t);
+  });
+  afterAll(async () => {
+    await h.dispose();
+  });
+  const pause = (id: string, until: number) => ({ run_id: id, op: 'pause_capture', target: null, until: new Date(until).toISOString(), reason: 'storage_high', via: 'owner_home' });
+  const visits = async () => (await h.sql<{ n: number }>('SELECT count(*) AS n FROM visits'))[0]?.n ?? 0;
+
+  it('answers uploads as taken and keeps nothing until its end; an until at or before now ends it early', async () => {
+    const held = await h.opsRunOp(pause(runId(101), t + 2 * HOUR));
+    expect([held.state, held.code, held.effect_until, held.counters]).toEqual(['succeeded', null, new Date(t + 2 * HOUR).toISOString(), {}]);
+    const status = (await h.opsStatus()) as { health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] };
+    expect(status.signals.find((signal) => signal.code === 'op_paused')).toMatchObject({ severity: 'info', metrics: { seconds_left: 7200 } });
+
+    // An upload while it holds: every item taken (the extension drops them), nothing stored, no row written.
+    await h.clock(t + HOUR);
+    await h.rows();
+    const dropped = await h.upload(batch([await visit({ id: uuid(9101), url: 'https://example.com/paused', spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]] })], { sentMs: t + HOUR }));
+    expect(dropped.status).toBe(200);
+    expect(await dropped.json()).toMatchObject({ accepted_count: 1 });
+    expect(await visits()).toBe(0);
+    expect((await h.rows()).written, 'nothing written').toBe(0);
+    expect((await h.sql('SELECT * FROM devices')).length, 'the device is not recorded either').toBe(0);
+
+    // The early end: an until at or before now. The next upload is stored again.
+    const end = await h.opsRunOp(pause(runId(102), t + HOUR));
+    expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
+    expect(((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code)).not.toContain('op_paused');
+    const kept = await h.upload(batch([await visit({ id: uuid(9102), url: 'https://example.com/kept', spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]] })], { sentMs: t + HOUR }));
+    expect(kept.status).toBe(200);
+    expect(await visits()).toBe(1);
+    expect((await h.opsGetOpRun(runId(101))).effect_until, 'the earlier run keeps the end it set').toBe(new Date(t + 2 * HOUR).toISOString());
+    // A pause ends by itself at its until.
+    await h.opsRunOp(pause(runId(103), t + 90 * MINUTE));
+    await h.clock(t + 90 * MINUTE);
+    const after = await h.upload(batch([await visit({ id: uuid(9103), url: 'https://example.com/after', spans: [[t + 88 * MINUTE, t + 89 * MINUTE]] })], { sentMs: t + 90 * MINUTE }));
+    expect(after.status).toBe(200);
+    expect(await visits()).toBe(2);
   });
 });

@@ -12,7 +12,7 @@
  * run (a refused one too), another input is refused with `run_id_reused`. The ledger is in no backup: the Dropbox
  * archive holds the change feed only (contracts/recall-archive-v1), and recall has no restore of its object.
  *
- * The one operation, `archive_sync_now` (no target, no until), starts the archive's next pass to Dropbox now
+ * Two operations. `archive_sync_now` (no target, no until) starts the archive's next pass to Dropbox now
  * (backup.ts): RecallState brings its alarm forward, and the pass that begins the run skips recall's own backoff after
  * failures but keeps a wait Dropbox asked for (Retry-After: the run stays queued until it ends, and nothing wakes the
  * alarm before). The passes are the archive's own, with their bounds (ARCHIVE_SUBREQUESTS calls, ARCHIVE_PASS_MS of
@@ -32,13 +32,21 @@
  * pass recorded: a Dropbox or R2 failure, `dropbox_refused`, `archive_not_connected` when the connection went away,
  * `alarm_failed` when the alarm fails before the pass settles). The archive goes on retrying by itself after a failed
  * run.
+ *
+ * `pause_capture` (T2, no target, an until within its untilMaxHours) stops recording uploads until `until`
+ * (contracts/ops-v1 IMPLEMENTATION.md §1): an upload is still read and answered as taken, so the extension drops its
+ * items, and nothing of it is stored: the visits and texts captured meanwhile are lost for good. Searches, owner edits and
+ * the archive go on. The pause is three meta rows (PAUSE_KEYS). A run whose until is after now sets it in place of the
+ * pause in force (the last writer wins), one whose until is at or before now ends it now (counter `ended`, kept in the
+ * row's `passes`); either reads `succeeded` at once, a pausing one with `effect_until`. It is refused with
+ * `invalid_argument` (a target, or no until) and `until_too_far` (more than untilMaxHours ahead).
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { formatMatches, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
-import { DAY } from './limits.ts';
+import { DAY, HOUR } from './limits.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -57,6 +65,8 @@ export interface OperationFacts {
 /** The operations recall runs; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   archive_sync_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // Half a day at most: what it stops is lost, never caught up later.
+  pause_capture: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 12, perUtcDay: null, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
@@ -131,6 +141,23 @@ export function archiveSyncRefusal(input: Pick<RunOpInput, 'target' | 'until'>, 
   return null;
 }
 
+/** Pure: why a pause_capture run may not start now (a refusal code), or null. An until at or before `now` ends the pause. */
+export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: number): string | null {
+  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
+  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_capture.untilMaxHours * HOUR) return 'until_too_far';
+  return null;
+}
+/** pause_capture's meta rows: the run that set the pause, its end and when the pause began (epoch ms). */
+export const PAUSE_KEYS = { run: 'capture_paused_run', until: 'capture_paused_until', since: 'capture_paused_since' } as const;
+/** pause_capture's pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
+export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
+  // One row read without a pause (none, or one that ended), a second only while one holds.
+  const until = Number(store.getMeta(PAUSE_KEYS.until) ?? '');
+  if (!Number.isFinite(until) || until <= now) return null;
+  const since = Number(store.getMeta(PAUSE_KEYS.since) ?? '');
+  return Number.isFinite(since) ? { until, since } : null;
+}
+
 /** How one archive pass ended (backup.ts PassResult's state). */
 export type PassState = 'idle' | 'done' | 'more' | 'retry';
 
@@ -153,7 +180,16 @@ const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 const iso = (time: number) => new Date(time).toISOString();
 /** The input's identity: its wire JSON as the codec writes it. */
 const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
-function answer(fields: { runId: string; op: string; state: string; code?: string | null; startedAt: number; finishedAt?: number | null; counters?: Record<string, number> }): catalog.OpRun {
+function answer(fields: {
+  runId: string;
+  op: string;
+  state: string;
+  code?: string | null;
+  startedAt: number;
+  finishedAt?: number | null;
+  effectUntil?: number | null;
+  counters?: Record<string, number>;
+}): catalog.OpRun {
   return toWire(
     OpRunSchema,
     create(OpRunSchema, {
@@ -163,9 +199,17 @@ function answer(fields: { runId: string; op: string; state: string; code?: strin
       ...(fields.code ? { code: fields.code } : {}),
       startedAt: iso(fields.startedAt),
       ...(fields.finishedAt == null ? {} : { finishedAt: iso(fields.finishedAt) }),
+      ...(fields.effectUntil == null ? {} : { effectUntil: iso(fields.effectUntil) }),
       counters: fields.counters ?? {},
     }),
   );
+}
+/** A pause_capture run's end of its pause: its until when after the run started, null for an end run. A later run that
+ * replaced or ended the pause leaves this as the run set it: the pause in force is the latest run's. */
+function effectOf(row: Row): number | null {
+  const until = (JSON.parse(row.input) as { until?: string | null }).until;
+  const time = typeof until === 'string' ? Date.parse(until) : NaN;
+  return Number.isFinite(time) && time > row.started_at ? time : null;
 }
 
 /**
@@ -210,24 +254,45 @@ export class OpRunStore {
     const key = inputKey(request);
     const known = this.known(request, key, now);
     if (known) return known;
-    const started = this.store.count(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, request.op, day(now));
-    const code = OPERATIONS.includes(request.op) ? archiveSyncRefusal(request, archive, started, this.open() !== null) : 'unknown_op';
+    const pause = request.op === 'pause_capture';
+    const started = pause ? 0 : this.store.count(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, request.op, day(now));
+    const code = !OPERATIONS.includes(request.op)
+      ? 'unknown_op'
+      : pause
+        ? pauseRefusal(request, now)
+        : archiveSyncRefusal(request, archive, started, this.open() !== null);
     this.store.run(`DELETE FROM op_runs WHERE outcome = 'refused' AND started_at < ?`, now - REFUSED_RETENTION_MS);
     this.store.run(`DELETE FROM op_runs WHERE finished_at IS NOT NULL AND started_at < ?`, now - RUN_RETENTION_MS);
     const held = this.store.count(`SELECT count(*) AS n FROM op_runs WHERE ${code ? "outcome = 'refused'" : STARTED}`);
     if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
+    // A pause run ends as it is recorded, with the pause it set or ended (its `ended` count in `passes`).
+    const ended = pause && code === null ? this.applyPause(request.runId, Date.parse(request.until ?? ''), now) : 0;
+    const settled = code !== null || pause;
     this.store.insert('op_runs', {
       run_id: request.runId,
       input: key,
       op: request.op,
       day: day(now),
       started_at: now,
-      outcome: code ? 'refused' : null,
+      passes: ended,
+      outcome: code ? 'refused' : pause ? 'succeeded' : null,
       code,
-      finished_at: code ? now : null,
+      finished_at: settled ? now : null,
     });
     const row = this.row(request.runId) ?? opsError('unavailable');
-    return { run: this.view(row), queued: code === null };
+    return { run: this.view(row), queued: !settled };
+  }
+  /** pause_capture's run applied: pause until `until`, or end the pause (until at or before now); answers `ended`. */
+  private applyPause(runId: string, until: number, now: number): number {
+    const current = activePause(this.store, now);
+    if (until > now) {
+      this.store.setMeta(PAUSE_KEYS.run, runId);
+      this.store.setMeta(PAUSE_KEYS.until, String(until));
+      this.store.setMeta(PAUSE_KEYS.since, String(current?.since ?? now));
+      return 0;
+    }
+    this.store.deleteMeta(PAUSE_KEYS.run, PAUSE_KEYS.until, PAUSE_KEYS.since);
+    return current === null ? 0 : 1;
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
   read(runId: string): catalog.OpRun | null {
@@ -272,6 +337,10 @@ export class OpRunStore {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome === null) return answer({ ...base, state: row.phase === 1 ? 'running' : 'queued' });
     if (row.outcome === 'refused') return answer({ ...base, state: 'refused', code: row.code, finishedAt: row.finished_at });
+    if (row.op === 'pause_capture') {
+      const effectUntil = effectOf(row);
+      return answer({ ...base, state: row.outcome, finishedAt: row.finished_at, effectUntil, counters: effectUntil === null ? { ended: row.passes } : {} });
+    }
     return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, counters: { passes: row.passes } });
   }
 }

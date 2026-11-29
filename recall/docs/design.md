@@ -346,8 +346,8 @@ Home reads ops-v1 codes/counts through the private binding: no device, stale des
 items, archive connection/lag, storage and row budget. Phone inactivity or an unchanged/no-text capture is not a false
 capture warning. `unsupported_item` waits in the extension and is not counted as lost.
 
-The same entrypoint answers ops.catalog.v1 (capability `op_catalog`) with one operation, `archive_sync_now` (T1, no
-target or until, once per UTC day for any caller). It brings the alarm forward so the archive's next pass begins
+The same entrypoint answers ops.catalog.v1 (capability `op_catalog`) with two operations. The first is
+`archive_sync_now` (T1, no target or until, once per UTC day for any caller). It brings the alarm forward so the archive's next pass begins
 now, skipping recall's own backoff while keeping a Dropbox Retry-After. The run follows the archive's ordinary
 bounded passes, a minute apart while work remains, and succeeds once one writes every change. It fails with the code
 of the first pass that fails, after which the archive keeps retrying by itself. Capture, search and owner edits
@@ -357,6 +357,14 @@ Dropbox is not connected, after the day's run, while a run is open or a backlog 
 nothing waits. The run ledger is RecallState's `op_runs` (schema 7): started runs are kept 30 days and refused runs
 one day, at most 100 of each, with its rows charged to the daily budgets. The Dropbox archive holds only the feed,
 and recall has no object restore, so the ledger is in no backup.
+
+The second, `pause_capture` (T2, an `until` at most 12 hours ahead, no target, any caller), stops recording uploads
+until then: an upload is still read and answered with every item accepted, so the extension drops them, and nothing of
+it is stored or written (no visit, text, screenshot, diagnostic or device row), so what is captured meanwhile is lost
+for good and the archive has nothing to catch up. Search, owner edits and the archive go on. The pause is three meta
+rows; a later run replaces it and an `until` at or before now ends it at once (counter `ended`). While it holds, the
+status reports `op_paused` (info, `seconds_left`). A desktop's heartbeats are not recorded either, so `device_stale`
+can rise during the pause and lasts until the first kept upload after it; the operation declares it as expected.
 
 Stopping the extension stops capture; disabling a credential stops its uploads after digest-cache expiry. Dropbox
 disconnect leaves archive files. Code rollback uses the repository release/recovery procedure and must preserve read

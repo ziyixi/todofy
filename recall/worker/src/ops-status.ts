@@ -24,6 +24,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, toWire } from '@ziyixi/proto/wire-json';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, waitingSince } from './backup.ts';
+import { activePause } from './ops-catalog.ts';
 import { ACTIVE_MS, ARCHIVE_BEHIND_MS, DAILY_READ_BUDGET, DAY, FEED_READ_LIMIT, HOUR, MIB, STALE_MS, STORAGE_BUDGET_MIB, STORAGE_HIGH_MIB } from './limits.ts';
 import { devices, rejectedItems } from './status.ts';
 import { utcDay, type Store } from './store.ts';
@@ -72,6 +73,9 @@ export function signals(store: Store, now: number): Signal[] {
   const today = store.usage(utcDay(now));
   if (today.over_budget === 1) out.push(signal('upload_over_budget', Severity.WARNING, {}));
   if (today.rows_read >= FEED_READ_LIMIT) out.push(signal('reads_over_budget', Severity.WARNING, { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
+  // pause_capture (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
+  const pause = activePause(store, now);
+  if (pause !== null) out.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
   return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)).slice(0, MAX_SIGNALS);
 }
 
