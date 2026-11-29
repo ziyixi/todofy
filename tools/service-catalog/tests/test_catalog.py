@@ -92,7 +92,10 @@ class CatalogTests(unittest.TestCase):
         monitored = {"links": {"status": {"type": "ops_v1", "binding": "LINKS", "guard": False, "probe": probe},
                                "app_only_signals": ["backup_stale", "backup_failed", *copies]},
                      # Watch's own daily backup adds its two signals to the app-only list (2026-10-28).
-                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed", *copies]}}
+                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed", *copies]},
+                     # Mail Hero's snapshots and Todofy's backups have their second copies too (2026-11-29).
+                     "mail-hero": {"app_only_signals": ["backup_stale", "backup_active", *copies]},
+                     "todofy": {"app_only_signals": ["backup_stale", "backup_failed", "backup_disabled", "backup_active", *copies]}}
         existing = [entry | monitored.get(entry["id"], {}) for entry in existing]
         existing_ids = {entry["id"] for entry in existing}
         entries = [{key: entry[key] for key in keys} for entry in loaded.entries if entry["id"] in existing_ids]

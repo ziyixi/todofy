@@ -497,6 +497,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BACKUP_RECEIPT_KEY",
           "type": "secret_text",
           "source": "manual"
@@ -1330,6 +1335,11 @@
         {
           "name": "BACKUPS",
           "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
           "source": "config"
         },
         {

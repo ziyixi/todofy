@@ -56,7 +56,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAIL_HERO', guard: true },
     tile_metric: { kind: 'counter', name: 'ingest_today_messages' },
-    app_only_signals: ['backup_stale', 'backup_active'],
+    app_only_signals: ['backup_stale', 'backup_active', 'second_copy_failed', 'second_copy_stale'],
     order: 1,
   },
   {
@@ -70,7 +70,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TODOFY', guard: true },
     tile_metric: { kind: 'counter', name: 'received_24h' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale'],
     order: 2,
   },
   {
