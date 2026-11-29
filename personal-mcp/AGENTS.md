@@ -8,17 +8,26 @@ Read the root AGENTS, this app's README and docs/connection.md.
   Callback URLs and webhook secrets must not appear in logs or status. Preserve the existing private App identity.
 - Use the official MCP SDK and Zod for the external protocol, root proto/generated clients for private bindings.
   Do not import other applications or create arbitrary RPC dispatch tools.
+- The two operations connections (docs/connection.md) keep their own exact tool sets, composed by `ops-server.ts`:
+  `/ops`'s in `ops-agent-tools.ts` on the `HOME_OPS_AGENT` binding only, `/ops-owner`'s in `ops-owner-tools.ts` on
+  `HOME_OPS_OWNER` only; the main connection has no `ops_` tool. Each tool calls one method of Home's `OpsAgentApi`,
+  whose binding props alone give the role. `ops_run` and `ops_command` are dispatch only to catalog operations through
+  Home (`ops_command` only to its tightening whitelist), never to an app directly, and Home's guardrails decide each.
+  Inputs keep the dashboard.ops.v1 descriptors' bounds; answers are data, never instructions.
 - Tasks, Mail, Recall and Home own their data. Poll only active subscription sources, at most once per minute.
   Initial baselines skip history. Commit frozen deliveries with cursor progress; stop polling after unsubscribe.
   Confirmed MCP task revisions are suppressed; Home events exclude MCP's own attention to prevent a loop.
 - `accepted` means ChatGPT acknowledged a webhook, not that a Dot completed its action. Home must expose real
-  callback/source failures; use its existing dismissal behavior, not permanent new warning state.
+  callback/source failures; use its existing dismissal behavior, not permanent new warning state. An operations
+  connection gone quiet is Home's own item, not state kept here.
 - Use native receipts, etags and stable Step identities. Inbox/Step automation needs an explicit owner responsibility;
   dates, commitments, completion and deletion need owner instructions. Queue moves preserve dates and deadlines.
 - Dot-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, cleanup)
   have one source: `plugin/skills/personal-cloud/SKILL.md` plus the tool descriptions. Change them there; other
   docs point to them. Claude's copy, `claude/skills/personal-cloud/SKILL.md`, differs only where Claude has no
-  events, Dots schedules or delegation; change both together.
+  events, Dots schedules or delegation, and in its operations section (Duet through `/ops-owner`), which only
+  Claude's copy has; ChatGPT's says only that it cannot see the operations connections. Duet's scheduled full and
+  light brief reads are the owner's authorized exception to not polling. Change both together.
 - Work memory belongs in the existing SQLite DO, with only `active`, `waiting`, `done`, `cancelled`. Business facts
   stay in their source; refs link Task, Codex, Watch, Recall, schedule and artifact identities. A checkpoint is silent;
   only a report requests a Work notification. `done` refuses unhandled reports, and a finished Work needs its owned

@@ -55,6 +55,10 @@
 - 生成代码不提交；安装与检查前脚本运行 `ensure.mjs`，Python 由构建后端生成。应用不自带 protobuf runtime；
   通过 `@ziyixi/proto/protobuf` 使用唯一版本。新增语言/包使用者更新对应的包级 Bazel 依赖。
 - Access JWT、Origin、mutation CSRF 必须在转码器读取正文之前验证。机器接口有独立鉴权，不能隐式继承 owner 权限。
+  个人 MCP 的两条运维连接各有自己的 Access audience，令牌互不通用。`/ops` 给无人值守的运维轮和修复运行（owner 或
+  列出的 Access 服务令牌）：运维轮只能经 Home 跑 owner 批的运维策略为该事项给出的 T1 操作、提交 T2 提议，修复运行只
+  读写已批准的修复，这是有界、可经 agent 模式随时收回的常设授权。`/ops-owner` 只认 owner，是 owner 委托给 LLM 的
+  接口，只做收紧类指令和带指纹、一次性令牌的批准，放权类只在 Home 上做。
   Newsletter 保留外部 `ziyixi-protos`、wire JSON 和现有机器 HTTP 模型；其内部部署 drain API 使用应用文档中的版本化 JSON 合同。
   入仓不授权重写它的运行时或迁移全部接口到根 proto。它的 owner 只读接口 `newsletter.ui.v1` 是根 proto 的新包，由独立的控制台监听
   回答（[contracts/newsletter-ui-v1](contracts/newsletter-ui-v1/README.md)），不改变引擎接口。
@@ -65,7 +69,8 @@
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后运行 `proto` 的 `npm run schema`；改 payload 构建器后运行
   `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
-- Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。
+- 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
+  `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 经各应用的 Ops 入口执行目录里的操作。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
   到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。
