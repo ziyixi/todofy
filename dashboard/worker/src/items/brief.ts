@@ -92,6 +92,11 @@ export interface BriefInput {
   readonly items: readonly Item[];
   /** The newest audit rows of the window, newest first (more than ACTIVITY_MAX marks it truncated). */
   readonly activity: readonly ActivityRow[];
+  /**
+   * The window's audit rows on items of the security class that the caller left out of `activity` (so that the others
+   * fill it); absent: none left out. The brief counts them with those it leaves out itself.
+   */
+  readonly activity_security?: number;
   /** The window's successful audit rows by operation or event. */
   readonly activity_counts: Readonly<Record<string, number>>;
   readonly changes: readonly ActiveChange[];
@@ -260,6 +265,7 @@ function bounded(input: BriefInput): BriefInput {
   return {
     ...input,
     activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
+    activity_security: input.activity_security !== undefined && isCount(input.activity_security) ? input.activity_security : 0,
     changes: input.changes.filter((change) => isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until)),
     health: {
       ...health,
@@ -296,7 +302,7 @@ export function buildBrief(facts: BriefInput): Brief {
         at: iso(row.at), via: row.via, item: row.item === null ? null : itemId(row.item), op: row.op, result: row.result, verify: row.verify,
       })),
       counts: Object.fromEntries(Object.entries(input.activity_counts).slice(0, LIST_MAX)),
-      security: activity.length - visible.length,
+      security: (input.activity_security ?? 0) + activity.length - visible.length,
       truncated: visible.length > ACTIVITY_MAX,
     },
     changes: { entries: changes.slice(0, CHANGES_MAX), omitted: Math.max(changes.length - CHANGES_MAX, 0) },

@@ -594,6 +594,7 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:items/audit",
         "//dashboard/worker/src:guardrails/gate",
         "//dashboard/worker/src:guardrails/selftest",
         "//dashboard/worker/src:guardrails/switches",

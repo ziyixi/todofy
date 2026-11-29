@@ -10,7 +10,9 @@
  * - The brief (items/brief.ts): the open items and the audit window without Home's self-test item, the guardrails'
  *   changes and health, Home's last tick, the brief's own previous reads (recorded by this read, its only write) and the
  *   headline: no usage forecast yet (not connected), the open items whose backup is stale as the overdue backups, and the
- *   reserved apps' reported numbers. Its window starts at the asked `since`, or the previous full read.
+ *   reserved apps' reported numbers. Its window starts at the asked `since`, or the previous full read (at most
+ *   WINDOW_MAX_MS back). The activity is read without the rows of the security class's items, so up to ACTIVITY_MAX
+ *   others fill it, and those rows are counted over the whole window.
  * - The fix runs' tools answer `not_yet_available` while FIX_RUNS_OPEN is false: the fix runs open in a later release.
  * - A reserved app's report (OpsReportApi) is stored whole as `report:<app>` in HomeState's `state` and feeds the
  *   brief's headline; it answers the operations waiting for that app, none while no reserved app has an operation.
@@ -25,7 +27,7 @@ import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import type { AgentEvent, AgentItemView, AgentRunView, FixAssignment, Guardrails, ItemRef, OwnerDecision, OwnerItemView, Refused } from './guardrails/gate.ts';
 import { HOME_SOURCE } from './guardrails/rules.ts';
-import { ACTIVITY_MAX, buildBrief, headlineView, WINDOW_MAX_MS, type HeadlineFacts } from './items/brief.ts';
+import { ACTIVITY_MAX, buildBrief, headlineView, WINDOW_MAX_MS, type BriefPolicy, type HeadlineFacts } from './items/brief.ts';
 import { isSelftest, itemId, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type Via } from './items/schema.ts';
 import type { ItemStore } from './items/store.ts';
 import type { ActivityRow, ReadRows } from './items/audit.ts';
@@ -386,11 +388,23 @@ export class OpsCalls {
     };
   }
 
-  /** The newest audit rows at or after `since`, newest first, but those of item `skip`, at most `limit`. */
-  private window(since: number, limit: number, skip: number | null): ActivityRow[] {
+  /**
+   * The items whose audit rows at or after `since` the brief's activity leaves out: item `skip` and those of the
+   * security class (at most one per item there is), and how many rows those of the security class have.
+   */
+  private hidden(since: number, skip: number | null, security: BriefPolicy['security']): { items: number[]; security: number } {
+    const rows = this.deps.readRows<{ item: number; app: string; code: string; n: number }>(`SELECT a.item AS item, i.app AS app, i.code AS code,
+        count(*) AS n FROM ops_audit a JOIN ops_items i ON i.number = a.item WHERE a.at >= ? GROUP BY a.item`, since);
+    const left = rows.filter((row) => row.item === skip || security(row.app, row.code));
+    return { items: left.map((row) => row.item), security: left.reduce((sum, row) => sum + (row.item === skip ? 0 : row.n), 0) };
+  }
+
+  /** The newest audit rows at or after `since`, newest first, but those of the items `skip`, at most `limit`. */
+  private window(since: number, limit: number, skip: readonly number[]): ActivityRow[] {
     return this.deps.readRows<ActivityRow>(`SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.result AS result,
-        a.verify AS verify FROM ops_audit a LEFT JOIN ops_items i ON i.number = a.item WHERE a.at >= ? AND (? IS NULL OR a.item IS NOT ?)
-        ORDER BY a.at DESC, a.rowid DESC LIMIT ?`, since, skip, skip, limit);
+        a.verify AS verify FROM ops_audit a LEFT JOIN ops_items i ON i.number = a.item
+        WHERE a.at >= ? AND (a.item IS NULL OR a.item NOT IN (SELECT value FROM json_each(?)))
+        ORDER BY a.at DESC, a.rowid DESC LIMIT ?`, since, JSON.stringify(skip), limit);
   }
 
   /** The successful audit rows at or after `since` by operation or event, but those of item `skip`. */
@@ -403,13 +417,16 @@ export class OpsCalls {
   private brief(input: W.ReadBriefRequest, now: number): W.ReadBriefResponse {
     const reads = this.deps.inbox.briefRead(now, input.mode);
     const asked = input.since === undefined ? null : parseTimestamp(input.since);
-    const since = asked ?? reads.last_full_at ?? now - WINDOW_MAX_MS;
+    // The brief's own window (buildBrief clamps it the same way), so the rows read and counted are the ones it shows.
+    const since = Math.min(Math.max(asked ?? reads.last_full_at ?? now - WINDOW_MAX_MS, now - WINDOW_MAX_MS), now);
     const selftest = this.deps.inbox.find(HOME_SOURCE, SELFTEST_CODE);
     const skip = selftest?.number ?? null;
     const items = this.realItems();
     const facts = this.deps.guardrails.briefFacts(now);
+    const policy = briefPolicy(this.deps.policy(), this.deps.tickStaleMs);
+    const hidden = this.hidden(since, skip, policy.security);
     const brief = buildBrief({
-      now, mode: input.mode, policy: briefPolicy(this.deps.policy(), this.deps.tickStaleMs), since, items, activity: this.window(since, ACTIVITY_MAX + 1, skip),
+      now, mode: input.mode, policy, since, items, activity: this.window(since, ACTIVITY_MAX + 1, hidden.items), activity_security: hidden.security,
       activity_counts: this.counts(since, skip), changes: facts.changes,
       health: { ...facts.health, last_tick_at: this.deps.lastTickAt(), last_read_at: reads.last_read_at, renewal_due: [] },
       headline: this.headline(items), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },

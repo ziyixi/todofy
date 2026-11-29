@@ -6,7 +6,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { Switches } from '../src/guardrails/switches.ts';
 import { SELFTEST_CHANGE, SELFTEST_RULES, SELFTEST_RUN, withSelftest, withSelftestOps } from '../src/guardrails/selftest.ts';
-import { BRIEF_MAX_BYTES } from '../src/items/brief.ts';
+import { recordAudit } from '../src/items/audit.ts';
+import { ACTIVITY_MAX, BRIEF_MAX_BYTES } from '../src/items/brief.ts';
 import { ITEMS_MAX, SELFTEST_CODE, type Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
 import { OpsCalls, ROLE_METHODS, type OpsMethod, type OpsRole, type StoredReport } from '../src/ops-calls.ts';
@@ -450,5 +451,25 @@ describe('the brief through OpsCalls', () => {
       id: secret.id, security: true, details: 'home_only', etag: null, app: null, code: null, severity: null, state: null, plan: null, owner_note: null,
       approvable: [], token: null,
     });
+  });
+
+  it('fills its activity with the newest rows of other items than the security class, and counts those over its whole window', async () => {
+    const c = await setUp();
+    const real = newItem(c.h, 'synthetic_slow');
+    // No rule covers it, and its code's words are of the security class.
+    const secret = newItem(c.h, 'synthetic_token_gap');
+    const row = (number: number, at: number): void => {
+      recordAudit(c.h.store.storage.sql, { at, ref: { via: 'ops', lease_id: request(90) }, item: number, op: 'start', params: {}, result: 'ok', verify: null });
+    };
+    for (let n = 0; n < ACTIVITY_MAX + 10; n++) row(real.number, ROUND - 100 * MINUTE + n * MINUTE);
+    // The newest rows are the security item's, and a few more are older than the window.
+    for (let n = 0; n < 20; n++) row(secret.number, ROUND - 30 * MINUTE + n * MINUTE);
+    for (let n = 0; n < 5; n++) row(secret.number, ROUND - 8 * DAY + n * MINUTE);
+    const activity = (await brief(c, 'full', ROUND)).activity as { entries: { at: string; item: string | null }[]; security: number; truncated: boolean };
+    expect(activity.entries).toHaveLength(ACTIVITY_MAX);
+    expect(new Set(activity.entries.map((entry) => entry.item))).toEqual(new Set([real.id]));
+    expect(activity.entries[0]?.at).toBe(new Date(ROUND - 41 * MINUTE).toISOString());
+    expect(activity.security).toBe(20);
+    expect(activity.truncated).toBe(true);
   });
 });
