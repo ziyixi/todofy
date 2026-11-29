@@ -630,6 +630,36 @@ their backup rules and the architecture's package and Storage rows), needs the o
 Tasks, Personal MCP, Mailsort and Watch copy their newest existing backup by Home's first status call, and the links
 app its next daily backup within minutes of it completing; Home's status for each then shows `second_copy_at_ms`.
 
+`claude/ops-17b2-copies` (on `claude/ops-17b-copies`) is the second part: Mail Hero's snapshots and Todofy's backups
+get their second copies too. The shared library gains objects with a namespace `target` other than their bucket key,
+and a `listed` prefix the copy lists once a job (BackupObjects `list`, ten pages a step) when no last complete copy's
+manifest is in the bucket to say what is copied already. Mail Hero (`mail-hero/cloudflare/src/native/second-copy.ts`,
+props `mail-hero`, `mail-hero-copies`) creates only new objects: a snapshot's object files are named by their
+mail-store key, so the namespace keeps each once under `objects/`, the snapshot's other files stay under
+`snapshots-v2/<date>/<id>/` with the manifest last; the last copy's manifest (yesterday's snapshot, kept a week) says
+which are there, else one listing does. Its coordinator takes a copy step only in an Alarm invocation with no snapshot
+running, no maintenance mode and no job or maintenance pass due, and the step reads `BACKUP_STORE` and calls
+BackupObjects only, no D1 query; its newest snapshot is the one the runner last completed, recorded in the object's
+key-value storage beside the copy's state. Todofy's Python core (`todofy/worker/todofy/runtime/second_copy.py`, the
+library's rules in `core/second_copy.py`, props `todofy`, `todofy-copies`) calls BackupObjects over JS RPC and streams
+each part to it, in alarm invocations without a summary or run step and never while a backup job holds the ledger;
+its state is the object's SQLite row `second_copy_state`. Both report `second_copy_at_ms`, `second_copy_backup_at_ms`,
+`second_copy_failed` and `second_copy_stale` (Mail Hero's after its `backup_stale` 36 hours, Todofy's three days),
+app-only in Home's registry. Storage's `BACKUP_OBJECT_CALLERS` names the two new pairs, and CI releases Storage before
+Mail Hero and Todofy. Nothing deletes a copy: Mail Hero's namespace keeps the object files of mail its own retention or
+the owner deleted until a rolling retention by manifest exists. Tests: `//packages/backup-copy:check`,
+`//mail-hero:check` (a workerd test copies four snapshots through a fake BackupObjects and restores the copied
+namespace with the offline restore tool), `//todofy:check` (a workerd test streams a part above one 4 MiB block from
+Python through a real service binding), the five first-part apps' second-copy tests and bundle budgets,
+`//storage:check`, `//dashboard:check`,
+`//tools/cloud-config:check`, `//tools/service-catalog:check`, `//.github/scripts:check` and the generator checks. It
+releases Storage, Mail Hero, Todofy, the five first-part apps (the library) and Home (drift-desired). Its last commit,
+`docs(rules): …`, needs the owner's approval. After the release, Todofy copies its newest existing backup at its next
+cron wake (within ten minutes), and Mail Hero its newest snapshot at the coordinator's next Alarm (the next mail or
+owner action, at the latest its daily pass), or, when that Alarm starts the day's scheduled snapshot, the new snapshot
+once it completes; Mail Hero's first copy lists the empty namespace once and creates every object file its snapshot
+names.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
