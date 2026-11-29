@@ -32,6 +32,17 @@ describe('format', () => {
     expect(formatRelative('2026-09-29T16:30:00Z', now)).toBe('30分钟前')
     expect(formatRelative('2026-09-29T19:00:00Z', now)).toBe('2小时后')
     expect(formatRelative('2026-09-29T16:59:40Z', now)).toBe('刚刚')
+    // A day or more apart: calendar days in the browser's zone (now is 01:00 on 9-30 in Asia/Shanghai), as the date reads.
+    expect(formatRelative('2026-09-28T16:00:00Z', now)).toBe('昨天') // 9-29 00:00, 25 hours back
+    expect(formatRelative('2026-09-27T16:30:00Z', now)).toBe('前天') // 9-28 00:30
+    // 9-26 23:34 is 3 days and an hour back, but four calendar days: 4天前, not 3天前.
+    expect(formatRelative('2026-09-26T15:34:00Z', now)).toBe('4天前')
+    expect(formatRelative('2026-09-28T15:30:00Z', now)).toBe('前天') // 9-28 23:30, 25.5 hours back
+    expect(formatRelative('2026-09-27T15:30:00Z', now)).toBe('3天前') // 9-27 23:30
+    expect(formatRelative('2026-10-01T17:00:00Z', now)).toBe('后天') // 10-2 01:00
+    // Under a day stays in hours, also across midnight.
+    expect(formatRelative('2026-09-29T15:30:00Z', now)).toBe('1小时前')
+    expect(formatRelative('2026-09-28T18:00:00Z', now)).toBe('23小时前')
     expect(formatDuration(42_000)).toBe('42 秒')
     expect(formatDuration(3 * 60_000)).toBe('3 分钟')
     expect(formatDuration(65 * 60_000)).toBe('1 小时 5 分钟')
