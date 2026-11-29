@@ -29,6 +29,33 @@ account, where Claude Duet also inherits account skills and connectors. The conn
 so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
+## Operations connections
+
+Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
+with its own audience; its Managed OAuth registration admits only Claude's callback
+([`infra/access.tf`](../../infra/access.tf), generated from this app's `[[access]]` rules of kind `connection`).
+
+| Connection | Host var | Who may connect | Tools |
+| --- | --- | --- | --- |
+| main | `PUBLIC_HOST` | the owner | the tools above |
+| operations agent | `OPS_HOST` | the owner, or an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret | none yet |
+| owner's operations | `OPS_OWNER_HOST` | the owner | none yet |
+
+- The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
+  accepts a token only when its `aud` is exactly its own application's audience (`OPS_ACCESS_AUDIENCE`,
+  `OPS_OWNER_ACCESS_AUDIENCE`), so a token of one connection is refused on every other. The main connection checks
+  its assertion as before. A host the Worker does not serve is not found; the operations hosts serve only `/mcp`, and
+  the owner's restore call stays on the main connection. A browser Origin must be the connection's own host.
+- Each connection has its own tool registry ([`ops-server.ts`](../worker/src/ops-server.ts)); the main connection
+  lists no `ops_` tool. Both operations connections list none and serve no events until their tools, which reach only
+  Home's operations entrypoint, land in a later release.
+- Neither has a development bypass. Until the exporter records an audience after the Infra apply that creates its
+  application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
+- The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
+  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply.
+- After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
+  anonymous `/mcp` request on every connection's host.
+
 ## Subscription behavior
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name

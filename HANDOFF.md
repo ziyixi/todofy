@@ -298,6 +298,36 @@ with this branch; Home's policy check refuses a policy whose timed bound differs
 `docs(rules): …` (the root and Mail Hero rules on operational switches, and the ops-v1 contract's timed operations,
 `op_paused` and operation rows), needs the owner's approval.
 
+`claude/ops-08a-mcp-connections` (on `claude/ops-09b2-pause`) serves Personal MCP's two operations connections,
+declared by `claude/ops-02-infra-a`, on their own hosts, with no tools yet
+([operations connections](personal-mcp/docs/connection.md#operations-connections)). The request's host alone decides
+the connection (`PUBLIC_HOST` main, `OPS_HOST` the operations agent's, `OPS_OWNER_HOST` the owner's); a host the
+Worker does not serve is not found, and the operations hosts serve only `/mcp`. Each operations connection accepts a
+token only when its `aud` is exactly its own application's audience (edge-auth `audienceMatch: 'exact'`), so a token
+of one connection is refused on every other: the agent's also takes an Access service token listed in the optional
+manual binding `OPS_ACCESS_SERVICE_TOKENS`, the owner's only the owner, and neither has a development bypass. The main
+connection is unchanged. Each connection has its own tool registry: the main one has no `ops_` tool and the two others
+are empty (`ops-server.ts`). `[[access]]` rules of kind `connection` in `personal-mcp/app.toml`
+([service catalog](docs/service-catalog.md)) generate `OPS_HOST`/`OPS_ACCESS_AUDIENCE`,
+`OPS_OWNER_HOST`/`OPS_OWNER_ACCESS_AUDIENCE` and `infra/access.tf`'s connection map (the values
+`claude/ops-02-infra-a` wrote, so its plan is empty); the two new Custom Domains come from the Worker's `hosts` in the
+same file, and each connection's host must be one of them. The drift expectations follow from both. The generator
+takes each recorded audience through its connection, which replaces that branch's temporary allowance; the outputs
+check compares a recorded connection audience with its own `access_aud` key and passes an empty one over, and the
+deploy wrapper refuses a real deploy while a connection's audience is empty, malformed or all zeros, though the dry
+run still runs. After the deploy, `check-access.mjs` expects the managed OAuth challenge on all three hosts, repeating
+while a new Custom Domain's DNS and certificate settle. Tests: `//personal-mcp:check` (including the new
+`runtime_ops_gate_test`, five workerd tests), `//packages/edge-auth:check`, `//tools/service-catalog:check`,
+`//tools/cloud-config:check`, `//infra:check` (its export test runs on Linux CI only), `//.github/scripts:check`,
+Home's `drift_test` and `runtime_drift_test`, and the generator checks.
+It lands after `claude/ops-02-infra-a`'s Infra apply and the export that records both audiences: rebased then,
+`python3.14 tools/cloud-config/generate.py` fills both audiences into `personal-mcp/wrangler.toml` (until then a real
+deploy is refused, naming the empty audience). After the release, check that the release log shows the challenge on
+each of the three connections, that the next configuration check on the Cloudflare page reports no `config_drift` for
+the new Custom Domains and variables, and that an owner login through each new connection in claude.ai lists no tool.
+Each connection's own OAuth (discovery, registration and login, with each token refused on the other connections) and
+the agent's service token are verified for real with the tools of the next branch.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

@@ -138,10 +138,12 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 Personal MCP additionally needs its exact observed OAuth redirect; Newsletter's console needs its authenticated
 runtime path. Those application-specific requirements remain in their own runbooks.
 Personal MCP's two operations connections are separate whole-host applications on further hosts of the same Worker,
-each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-mcp-ops-owner`), created ahead of the
-release that serves them; the generator accepts their recorded audiences before that release. Their Dynamic Client
-Registration admits only Claude's hosted callback. The agent's connection also admits its own service token; its
-credentials leave only through the encrypted one-time handoff, as the inference token's do.
+each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-mcp-ops-owner`). Their map in
+`access.tf` is generated from `personal-mcp/app.toml`'s `[[access]]` rules of kind `connection`; the Worker's
+`OPS_ACCESS_AUDIENCE` and `OPS_OWNER_ACCESS_AUDIENCE` hold the recorded audiences, which the outputs check compares
+with `access_aud` as it does `ACCESS_AUDIENCE` (an empty one, before the exporter records it, names no application).
+Their Dynamic Client Registration admits only Claude's hosted callback. The agent's connection also admits its own
+service token; its credentials leave only through the encrypted one-time handoff, as the inference token's do.
 
 ## Retiring an app
 

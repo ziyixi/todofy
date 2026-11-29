@@ -90,6 +90,25 @@ An owner application may also gate paths on the platform runtime host (`vps.plat
 platform tunnel routes with the same application's audience (`infra/platform.tf`). Only paths under `/api/`, never the
 whole host, which the platform's machine application owns. The Newsletter console is the one user.
 
+A Worker with an owner application may serve further connections, each a whole-host application of its own with its
+own audience, on another of its `hosts` (Personal MCP's two operations connections are the only ones):
+
+```toml
+[[access]]
+key = "example-ops"            # <worker>-<name>, the access_aud key
+kind = "connection"
+worker = "example"
+name = "Example operations"
+host = "example-ops"           # one of the Worker's hosts other than its first
+session = "24h"
+```
+
+The Worker's `[vars]` name the connection by its name: `OPS_HOST` (generated from `host`) and `OPS_ACCESS_AUDIENCE`
+(the recorded audience of `example-ops`, empty until the exporter records it, and the only audience the Worker accepts
+on that host). A connection has no `paths`; the catalog refuses a `*_ACCESS_AUDIENCE` var without its connection, a
+connection without both vars, and a host shared with another connection. Only the Workers in the catalog's
+`CONNECTION_WORKERS` have connections, because `infra/access.tf` renders them into that Worker's own map.
+
 An application's Workers release together under its ID. A Worker released on its own names its unit with
 `release = "<unit>"` (the website's relay is `website-relay`); the unit cannot be another application's ID. The
 release tools ([`deployments.py`](../tools/cloud-release/deployments.py)) read these units, and their Wrangler
@@ -192,10 +211,10 @@ again and GetRegistry does not serve). Its external self-hosted-services entry, 
 remain explicitly maintained outside these regions. The independent cloud-config generator owns public
 [`resource-identities.ts`](../dashboard/worker/src/resource-identities.ts), consumed outside catalog regions.
 
-[`infra/access.tf`](../infra/access.tf) receives the owner application map, including Fleet. It preserves
-Terraform addresses, policy attachments
-and `prevent_destroy`. Policy rules, Fleet's exact machine receipt bypass with independent HMAC authentication,
-the frozen Mail Hero backup application and Platform's separate machine/Tunnel objects stay explicitly
+[`infra/access.tf`](../infra/access.tf) receives the owner application map, including Fleet, and Personal MCP's
+connection map (`personal_mcp_ops_apps`). It preserves Terraform addresses, policy attachments
+and `prevent_destroy`. Policy rules, the connections' OAuth settings and service-token policy, Fleet's exact machine
+receipt bypass with independent HMAC authentication, the frozen Mail Hero backup application and Platform's separate machine/Tunnel objects stay explicitly
 maintained outside catalog regions. The catalog does not take over identity providers or secret values.
 An actual Access change requires the normal reviewed OpenTofu plan and gated apply; generation performs neither.
 
@@ -230,7 +249,8 @@ gateway-only rollout rules. A metadata edit is published only where actual build
    is) rather than copied from another app. Add actual service bindings only when the receiving
    application's contract requires them.
 2. Choose unused entry and Worker positions. Declare existing UI metadata and same-origin probe
-   paths. A Worker with `ACCESS_AUDIENCE` must have its exact Access application key in the manifest.
+   paths. A Worker with `ACCESS_AUDIENCE` must have its exact Access application key in the manifest, and each further
+   `<NAME>_ACCESS_AUDIENCE` its connection.
 3. Regenerate, inspect both output diffs and run the catalog, Wrangler and infrastructure checks.
    Resource creation, identities and secrets remain explicit work in their existing owning files.
 4. Add the application's public root `:check` and tagged `:release` facades with actual dependencies. The static
