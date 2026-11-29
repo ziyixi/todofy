@@ -632,8 +632,9 @@ async function deleteKeys(bucket: R2Bucket, keys: string[]): Promise<void> {
  * Keeps the newest KEEP complete scheduled backups and the newest complete manual one (`current` counts as what it is),
  * every prefix newer than `current` (another object's, never this job's to judge) and the evidence copies they name;
  * deletes every other complete backup older than them, every incomplete prefix older than `current`, and every evidence
- * copy no kept manifest names (the ones this store copied, and the ones the deleted manifests named). A manifest without
- * a trigger is a scheduled backup's. The copies go first, then each deleted backup's manifest and its parts.
+ * copy no kept manifest names (the ones this store copied, and the ones the deleted manifests named). The manual one is
+ * kept whatever its age: only a newer manual one retires it. A manifest without a trigger is a scheduled backup's. The
+ * copies go first, then each deleted backup's manifest and its parts.
  */
 export async function applyRetention(store: Store, bucket: R2Bucket, current: string): Promise<{ deleted: string[]; evidence: number }> {
   const prefixes = (await backupPrefixes(bucket)).sort().reverse();

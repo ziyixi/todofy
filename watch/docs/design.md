@@ -231,7 +231,7 @@ most once an hour and every watch once per UTC day (`pruneGlobal`).
 | `evidence_snapshots` | private R2 capture addresses and hashes | 20 recent captures per watch, plus current rule references |
 | `evidence_deletions` | private object keys awaiting cleanup | drained in batches of 20 by the existing Alarm |
 | `intents` | the sink's inbox (§7): each row's ID, kind, day, state, attempts, code; its frozen request until Tasks created it | 30 days (at most 10 a day) |
-| `backup_evidence` | the evidence objects the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the 30 kept backups name |
+| `backup_evidence` | the evidence objects the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the kept backups name (30 scheduled, the newest manual one) |
 
 A check that finds nothing new writes a few rows (the watch, its host, the URL's fetch time); the day's request count
 is written once per alarm. The schema version in `meta` advances through explicit migration steps.

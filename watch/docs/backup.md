@@ -101,14 +101,17 @@ and SHA-256, and every evidence key the snapshots name with its copy's SHA-256 a
 ## Retention
 
 In code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies. After each new complete
-backup the newest 30 complete ones are kept, and so is any prefix newer than the new one (another object's); every
-older complete backup and every incomplete prefix older than the new one are deleted (a deleted backup loses its
-manifest first, so it is never complete with parts missing). An evidence copy stays while any kept manifest names it
-and is deleted after the last one goes. Retention lists only the
-prefixes under `backups/` (one LIST a day); a complete backup's parts are deleted by the keys its manifest names.
+backup the newest 30 complete scheduled ones are kept and, beside them, the newest complete manual one whatever its
+age: only the next `backup_now` replaces it (a manifest without `trigger` counts as scheduled). So is any prefix newer
+than the new one (another object's); every older complete backup and every incomplete prefix older than the new one
+are deleted (a deleted backup loses its manifest first, so it is never complete with parts missing). An evidence copy
+stays while any kept manifest names it and is deleted after the last one goes. Retention lists only the prefixes
+under `backups/` (one LIST after each backup); a complete backup's parts are deleted by the keys its manifest names.
 
 Watch's own evidence retention is unchanged (the latest 20 captures per watch and the rule references): a copy of a
-capture Watch has pruned stays only as long as a kept backup names it, at most 30 days.
+capture Watch has pruned stays only as long as a kept backup names it, about 30 days, or, when the newest manual
+backup names it, until the next `backup_now` replaces that backup. That backup keeps its rows as long, a watch deleted
+since included.
 
 ## Status and alerts
 
