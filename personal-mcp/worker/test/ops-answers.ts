@@ -37,7 +37,7 @@ export const OPS_ANSWERS: { readonly [M in keyof W.OpsAgentService]: Awaited<Ret
     headline: { usage: null, backups_overdue: null, private: [], not_connected: ['usage', 'backups', 'private'] },
     selftest: null,
   },
-  decide: { ok: false, code: 'home_only', home_path: '/#/ops', item: null, run_id: null },
+  decide: { ok: false, code: 'home_only', home_path: '/#/items', item: null, run_id: null },
   command: { ok: true, code: null, home_path: null, applied: 'agent_mode', until: null, item: null, run_id: null },
   resetSelftest: { ok: true, code: null, item: { ...ITEM, id: 'M-2', etag: 'etag-selftest-1' } },
 };

@@ -1,13 +1,15 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } from '../test/harness'
-import { GEMINI_ITEM, UNREACHABLE_ITEM, analyticsUnavailable, healthy, observedOnly, oneWarning, shell, todofyUnreachable, withCodex, withLinkOnly, type Scenario } from '../test/fixtures'
+import {
+  GEMINI_ITEM, UNREACHABLE_ITEM, healthy, itemSummary, observedOnly, oneWarning, opsInbox, shell, todofyUnreachable, withCodex, withLinkOnly, type Scenario,
+} from '../test/fixtures'
 
 async function showHome(scenario: Scenario) {
   freezeClock()
   const calls = serve(scenario)
   renderApp()
-  await screen.findByRole('region', { name: '业务流程' })
+  await screen.findByRole('region', { name: '需要你处理' })
   return calls
 }
 
@@ -152,66 +154,27 @@ describe('首页', () => {
     expect(within(strip).queryByRole('list')).toBeNull()
   })
 
-  it('lists one line per flow and four mini bars', async () => {
-    await showHome(healthy())
-    const flows = screen.getByRole('region', { name: '业务流程' })
-    const rows = within(flows).getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('#/flows/'))
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
-      '邮件 → 任务：正常，端到端成功 今天 00:06，已监测 5/6',
-      '网站发布：正常，内容检查 今天 00:00，已监测 2/3',
-      '每日 Newsletter：正常，—，已监测 1/2',
-    ])
-    expect(within(flows).getByRole('link', { name: '全部流程 →' })).toHaveAttribute('href', '#/flows')
-
-    const cf = screen.getByRole('region', { name: 'Cloudflare 今日' })
-    const meters = within(cf).getAllByRole('meter')
-    expect(meters.map((meter) => meter.getAttribute('aria-valuetext'))).toEqual([
-      '已用 712 次，上限 100,000 次，0.7%',
-      '已用 7,142 行，上限 5,000,000 行，0.1%',
-      '已用 300 neurons，上限 10,000 neurons，3%，剩余 9,700 neurons',
-      '已用 837 MB，上限 10 GB，8.4%',
-    ])
-    expect(within(cf).getByText('712 / 10 万 ·')).toBeInTheDocument()
-    expect(within(cf).getByText('837 MB / 10 GB ·')).toBeInTheDocument()
-    // Workers AI states the neurons left today (on phones in place of the percent, which the bar shows).
-    const ai = within(cf).getByRole('meter', { name: 'Workers AI neurons' }).closest('li') as HTMLElement
-    expect(within(ai).getByText('剩余 9,700')).toHaveClass('mini-quota-remaining')
-    expect(within(ai).getByText('300 / 1 万 ·')).toHaveClass('mini-quota-amount')
-    expect(within(ai).getByText('3% ·')).toHaveClass('mini-quota-amount')
-    expect(within(ai).getByText('AI neurons')).toHaveClass('name-short')
-    // DO requests left the home bars for Workers AI; it stays on the Cloudflare view.
-    expect(within(cf).queryByRole('meter', { name: 'Durable Objects 请求' })).toBeNull()
-    expect(within(cf).getByRole('link', { name: /5 个 Worker · 今日错误 3/ })).toHaveTextContent('未降载')
+  it('never says 全部正常 over what the inbox has for the owner: it counts it and links to 事项', async () => {
+    const incident = { name: 'opsIncidents/out_of_window', first_at: '2026-09-29T13:00:00.000Z', last_at: '2026-09-29T13:10:00.000Z', count: 1, item: 'opsItems/M-20' }
+    await showHome({ ...healthy(), inbox: opsInbox({ incidents: [incident] }) })
+    expect(screen.queryByText('全部正常')).toBeNull()
+    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ })
+    const link = within(strip).getByRole('link', { name: '有 1 件需要你处理' })
+    expect(link).toHaveAttribute('href', '#/items')
+    // An incident is critical; an item that needs the owner is as severe as it is.
+    expect(link.querySelector('.level-danger')).not.toBeNull()
   })
 
-  it('shows billing-period title, 4 Paid mini bars, and Paid alert copy on 首页 when Paid is active', async () => {
-    const base = healthy()
-    const paidRows = base.cloudflare.usage.alternate_rows ?? []
-    const paidSummaryQuota = ['workers_requests', 'workers_cpu_ms', 'do_duration', 'd1_rows_read']
-      .map((id) => paidRows.find((r) => r.id === id))
-      .filter((r): r is NonNullable<typeof r> => r !== undefined)
-      .map((r) => ({ ...r, breakdown: [] }))
-    await showHome({
-      ...base,
-      home: {
-        ...base.home,
-        cloudflare: {
-          ...base.home.cloudflare,
-          plan: 'paid',
-          billing_period_start: '2026-09-24',
-          billing_period_end: '2026-10-23',
-          quota: paidSummaryQuota,
-        },
-      },
-    })
-    const cf = screen.getByRole('region', { name: 'Cloudflare 本账期' })
-    expect(within(cf).getByText(/账期 2026-09-24 – 2026-10-23 UTC/)).toBeInTheDocument()
-    expect(within(cf).getByRole('meter', { name: 'Workers CPU 时间' })).toHaveAttribute('aria-valuetext', '已用 12,000 ms，上限 30,000,000 ms，0%')
-    expect(within(cf).getByText('3,000 万 ms ·', { exact: false })).toBeInTheDocument()
-    expect(within(cf).getByRole('link', { name: /5 个 Worker · 今日错误 3/ })).toHaveTextContent('Paid 提醒生效')
+  it('counts what needs the owner on 事项 too, as warning while none of it is critical', async () => {
+    freezeClock()
+    serve({ ...healthy(), inbox: opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' })] }) })
+    renderApp('#/items')
+    const strip = await screen.findByRole('region', { name: /^有 2 件需要你处理 ?· 下次巡检 01:30$/ })
+    expect(within(strip).getByRole('link', { name: '有 2 件需要你处理' }).querySelector('.level-warn')).not.toBeNull()
+    expect(screen.queryByText('全部正常')).toBeNull()
   })
 
-  it('shows one warning on its tile, its flow and the strip', async () => {
+  it('shows one warning on its tile and the strip', async () => {
     await showHome(oneWarning())
     const strip = screen.getByRole('region', { name: '1 项需关注' })
     const item = within(strip).getByRole('listitem')
@@ -221,11 +184,6 @@ describe('首页', () => {
     const todofy = within(launcher()).getByRole('button', { name: 'Todofy 状态：需关注，查看详情' })
     expect(todofy).toHaveTextContent('需关注· 24 小时 41 封')
     expect(within(launcher()).getByRole('button', { name: 'Mail Hero 状态：正常，查看详情' })).toBeInTheDocument()
-
-    const flows = screen.getByRole('region', { name: '业务流程' })
-    expect(
-      within(flows).getByRole('link', { name: '邮件 → 任务：需关注，Todofy 摘要：模型预算超过 80%，端到端成功 今天 00:06' }),
-    ).toBeInTheDocument()
   })
 
   it('opens a tile\'s detail sheet from its status line and returns focus', async () => {
@@ -330,17 +288,6 @@ describe('首页', () => {
     expect(screen.queryByText('全部正常')).toBeNull()
   })
 
-  it('says so when Cloudflare usage is unavailable instead of inventing bars', async () => {
-    await showHome(analyticsUnavailable())
-    const cf = screen.getByRole('region', { name: 'Cloudflare 今日' })
-    expect(within(cf).queryAllByRole('meter')).toHaveLength(0)
-    expect(within(cf).getByText('用量无法获取')).toBeInTheDocument()
-    expect(within(cf).getByText('还没有用量数据。')).toBeInTheDocument()
-    // No GraphQL answer yet: no made-up "0 个 Worker · 今日错误 0".
-    expect(within(cf).getByRole('link', { name: /Worker 暂无数据/ })).toBeInTheDocument()
-    expect(within(cf).queryByText(/0 个 Worker/)).not.toBeInTheDocument()
-  })
-
   it('keeps the tiles as links while loading, with same-size skeletons', async () => {
     freezeClock()
     const scenario = healthy()
@@ -357,7 +304,10 @@ describe('首页', () => {
     const scenario = healthy()
     installFetch((call) => (call.path === PATHS.registry ? json(scenario.registry) : apiError(503, 'unavailable', '服务暂时不可用')))
     renderApp()
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法加载首页数据：服务暂时不可用')
+    // The home view's failure and the inbox's are each said once.
+    await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      expect.stringContaining('无法加载首页数据：服务暂时不可用'), expect.stringContaining('无法读取事项：服务暂时不可用'),
+    ]))
     const mail = await within(launcher()).findByRole('button', { name: 'Mail Hero 状态：未知，查看详情' })
     expect(mail).toHaveTextContent('无法获取这一项的数据')
     expect(within(launcher()).getByRole('link', { name: /打开 Mail Hero/ })).toBeInTheDocument()

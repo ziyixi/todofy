@@ -4,7 +4,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status'
 import { vi } from 'vitest'
 import { App } from '../App'
 import { resetViewCacheForTests } from '../api/client'
-import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures'
+import { NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, type Scenario } from './fixtures'
 
 export interface Call {
   method: string
@@ -37,8 +37,8 @@ const CODES: Readonly<Record<number, Code>> = {
  * A google.rpc.Status answer as the Worker writes it (proto/dashboard/ui/v1/errors.proto): `code` is the ErrorInfo
  * reason in lower case (`canary_limit`), `message` the LocalizedMessage.
  */
-export function apiError(status: number, code: string, message = '错误', requestId = '0123456789abcdef'): Response {
-  const error = new RpcError(CODES[status] ?? Code.UNKNOWN, code.toUpperCase(), 'synthetic', { httpStatus: status })
+export function apiError(status: number, code: string, message = '错误', requestId = '0123456789abcdef', metadata: Record<string, string> = {}): Response {
+  const error = new RpcError(CODES[status] ?? Code.UNKNOWN, code.toUpperCase(), 'synthetic', { httpStatus: status, metadata })
   return json(statusBody(error, { domain: 'home.ziyixi.science', requestId, localized: { locale: 'zh-CN', message } }), status)
 }
 
@@ -55,6 +55,9 @@ export const PATHS = {
   guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
   platformOpsKey: '/api/v1/platformOpsKey',
+  inbox: '/api/v1/opsInbox',
+  items: '/api/v1/opsItems',
+  passkeys: '/api/v1/passkeyStatus',
 } as const
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -108,6 +111,10 @@ export function serve(
       if (path === PATHS.cloudflare) return json(current.cloudflare)
       if (path === PATHS.ops) return json(current.ops)
       if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY)
+      if (path === PATHS.inbox) return json(current.inbox ?? opsInbox())
+      if (path === PATHS.items) return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' })
+      if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`) return json(current.item)
+      if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus())
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
     if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home)
@@ -127,3 +134,45 @@ export function renderApp(hash = '') {
     </QueryClientProvider>,
   )
 }
+
+/** 32 synthetic bytes in base64url: a challenge or a proof. */
+export const SECRET = 'BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU'
+
+/**
+ * A browser with WebAuthn whose ceremonies answer synthetic bytes (create() and get(), or a DOMException named `fail`),
+ * and the owner API's passkey ceremonies answered for them: every assertion's proof is SECRET for the purpose asked.
+ */
+export function installAuthenticator(fail?: string) {
+  const bytes = (length: number) => new Uint8Array(length).fill(5).buffer
+  const answer = (response: Record<string, ArrayBuffer | null>) => ({ type: 'public-key', rawId: bytes(16), response })
+  const failing = () => Promise.reject(Object.assign(new Error('synthetic'), { name: fail }))
+  const get = vi.fn(() => (fail === undefined ? Promise.resolve(answer({ clientDataJSON: bytes(8), authenticatorData: bytes(37), signature: bytes(70), userHandle: null }))
+    : failing()))
+  const create = vi.fn(() => (fail === undefined ? Promise.resolve(answer({ clientDataJSON: bytes(8), attestationObject: bytes(32) })) : failing()))
+  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
+  Object.defineProperty(window.navigator, 'credentials', { value: { get, create }, configurable: true })
+  return { get, create }
+}
+
+/** The owner API's answers to the passkey ceremonies (StartPasskeyAssertion, VerifyPasskeyAssertion, the registration). */
+export function passkeyAnswer(call: Call): Response | null {
+  const options = { challenge: SECRET, rp_id: 'home.example.com', timeout_ms: 120_000, expires_at: '2026-09-29T17:03:00.000Z' }
+  switch (call.path) {
+    case '/api/v1/passkeyStatus:startPasskeyAssertion': {
+      const { purpose } = JSON.parse(call.body ?? '{}') as { purpose: unknown }
+      lastPurpose.value = purpose
+      return json({ options: { ...options, allow_credentials: ['BQUFBQUFBQUFBQUFBQUFBQ'] } })
+    }
+    case '/api/v1/passkeyStatus:verifyPasskeyAssertion':
+      return json({ proof: { proof: SECRET, purpose: lastPurpose.value, expires_at: '2026-09-29T17:02:00.000Z' } })
+    case '/api/v1/passkeyStatus:startPasskeyRegistration':
+      return json({ options: { ...options, user_handle: 'aG9tZS1vd25lcg', exclude_credentials: [] } })
+    case '/api/v1/passkeyStatus:finishPasskeyRegistration':
+      return json({ passkey: { name: 'passkeys/BQUFBQUFBQUFBQUFBQUFBQ', label: 'laptop', created_at: '2026-09-29T17:00:00.000Z', last_used_at: null } })
+    default:
+      return null
+  }
+}
+
+const lastPurpose: { value: unknown } = { value: null }
+

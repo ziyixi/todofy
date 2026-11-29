@@ -166,4 +166,4 @@ export type GuardRefusal =
   | 'request_conflict';
 
 /** Where on Home a request only Home takes is made: a relative path, never a host. */
-export const HOME_PATH = '/#/ops';
+export const HOME_PATH = '/#/items';

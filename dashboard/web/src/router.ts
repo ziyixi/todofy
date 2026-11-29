@@ -1,6 +1,6 @@
 /**
- * Hash routes of the four views (docs/design-v2.md §1). Hash routing needs no Worker change behind
- * Access, and the old section anchors of v1 keep working through LEGACY_ANCHORS.
+ * Hash routes of the views (docs/design-v2.md §1) and of 事项 (docs/design.md "Home's pages"). Hash routing needs no
+ * Worker change behind Access, and the old section anchors of v1 keep working through LEGACY_ANCHORS.
  */
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ViewId } from '../../worker/src/api-types.ts'
@@ -10,7 +10,13 @@ export type Route =
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string }
   | { readonly view: 'cloudflare'; readonly script?: string }
   | { readonly view: 'ops' }
+  | { readonly view: 'items'; readonly item?: string; readonly state?: string }
 
+/** A tab: one of the views, or 事项 (which reads the inbox, not a view). */
+export type TabId = ViewId | 'items'
+
+const ITEM_ID = /^M-[1-9][0-9]{0,9}$/
+const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved']
 const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/
 const SCRIPT = /^[a-z0-9][a-z0-9_-]{0,62}$/
 
@@ -42,6 +48,12 @@ export function parseHash(hash: string): Route {
     return script === undefined ? { view: 'cloudflare' } : { view: 'cloudflare', script }
   }
   if (view === 'ops') return { view: 'ops' }
+  if (view === 'items') {
+    // #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state.
+    if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string }
+    if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string)) return { view: 'items', state: rest[1] as string }
+    return { view: 'items' }
+  }
   return { view: 'home' }
 }
 
@@ -57,11 +69,14 @@ export function routeHash(route: Route): string {
       return route.script === undefined ? '#/cloudflare' : `#/cloudflare/worker/${route.script}`
     case 'ops':
       return '#/ops'
+    case 'items':
+      if (route.item !== undefined) return `#/items/${route.item}`
+      return route.state === undefined ? '#/items' : `#/items/state/${route.state}`
   }
 }
 
 /** The tab a route belongs to. */
-export function routeView(route: Route): ViewId {
+export function routeView(route: Route): TabId {
   return route.view
 }
 

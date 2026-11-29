@@ -6,7 +6,7 @@ import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } fr
 const views = (paths: string[]) => paths.filter((path) => !path.startsWith(PATHS.registry))
 
 describe('page shell', () => {
-  it('starts on 首页 with four tabs, the registry and only the visible view', async () => {
+  it('starts on 首页 with five tabs, the registry, the inbox and only the visible view', async () => {
     freezeClock()
     const calls = serve(healthy())
     renderApp()
@@ -14,12 +14,12 @@ describe('page shell', () => {
 
     const nav = screen.getByRole('navigation', { name: '视图' })
     const tabs = within(nav).getAllByRole('link')
-    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/flows', '#/cloudflare', '#/ops'])
-    expect(tabs.map((tab) => tab.querySelector('.visually-hidden')?.textContent)).toEqual(['首页', '业务流程', 'Cloudflare 监控', '操作与记录'])
+    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/items', '#/flows', '#/cloudflare', '#/ops'])
+    expect(tabs.map((tab) => tab.querySelector('.visually-hidden')?.textContent)).toEqual(['首页', '事项', '业务流程', 'Cloudflare 监控', '操作与记录'])
     expect(within(nav).getByRole('link', { name: '首页' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: '业务流程' })).not.toHaveAttribute('aria-current')
 
-    expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.registry])
+    await waitFor(() => expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.inbox, PATHS.registry]))
     for (const call of calls) expect(call.init).toMatchObject({ credentials: 'same-origin', redirect: 'error', cache: 'no-store' })
     expect(document.title).toBe('个人控制台')
     expect(screen.getByText('时区：浏览器本地（Asia/Shanghai）')).toBeInTheDocument()
@@ -48,7 +48,8 @@ describe('page shell', () => {
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1)
     // 操作与记录 also reads the public key Home signs VPS operations with, once per page load.
-    expect(views(calls.map((call) => call.path))).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops, PATHS.platformOpsKey])
+    expect(views(calls.map((call) => call.path)).filter((path) => path !== PATHS.inbox)).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops, PATHS.platformOpsKey])
+    expect(calls.filter((call) => call.path === PATHS.inbox)).toHaveLength(1)
   })
 
   it('maps the v1 section anchors to their views', async () => {
