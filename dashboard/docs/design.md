@@ -250,7 +250,10 @@ button, tabs, list, notice, section and layout (two columns from 960 px, one on 
 dialog and form field. 首页, 事项, 应用 and 备份 use only these; the older pages' own rules (the strip, 流程, 用量's
 tables, 金丝雀) stay in `styles/app.css` until they are rewritten. External fonts, gradients and status-only colour
 meanings are avoided. On a phone the bottom bar holds 首页, 事项, 应用 and 更多 (用量, 备份, 流程) in 60 px plus the safe
-area; from 720 px the six tabs sit in the top bar. `styles/layout.test.ts` pins these rules.
+area; on one of those three, 更多's slot shows that tab (its icon, its name and only its own count); from 720 px the six
+tabs sit in the top bar. Text is never scaled with a chart: 用量's daily chart stretches its bars only, its labels are
+the page's own type. A key or code without a Chinese name is never shown inline, only under a folded 原始计数.
+`styles/layout.test.ts` pins these rules.
 
 | Observation | Level rule |
 | --- | --- |
@@ -845,7 +848,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   and its number (its reason first when it is not ok), opening its page.
 - **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
   the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to 事项. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
+  critical item among them) and links to 事项; beside reminders the strip names the same count. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
   on 首页 and folded under 说明 on the other tabs; a code without any gets no sentence.
 - **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
   that have items), 50 a page by number; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
@@ -858,16 +861,17 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   says it with its reason (an ops-v1 app's own word on its health beside it where that differs; Home's own judged from
   its last tick, as the Worker judges it), and the first three of its numbers (its own number, today's requests, its
   open items, its last backup unless its status shows it reports none, its signals); then 信号 (its signals with their
-  reminders, its modes and every counter; first the entry's own reason when its signals do not show it, a probe's
+  reminders and metrics, its modes and every counter, each by its Chinese name; first the entry's own reason when its signals do not show it, a probe's
   failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
   `dashboard`), 操作 (the catalog's operations its app.toml declares, each with its tier, how a run is undone, its daily
-  limit, its latest runs and who asked, and the owner's path where Home has one: the guard's shed, the canary and the
+  limit, and its description and latest runs with who asked folded under 说明, and the owner's path where Home has one: the guard's shed, the canary and the
   website sync, the first two also when the record cannot be read; every other operation runs through an item's fix
   plan), 备份, 用量 (today's requests, errors and CPU of its Workers, and its storage resources) and 历史事项 (its items
   in any state, newest first, as 事项's cards), and what the registry says about it (with Access and the flows it takes
   part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
-  and Home's own (GetBackupStatus), in 应用's order; the apps that report none are named once. The second copies and
+  and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
+  read (未接入监控, or probed or linked only), are named once with why. The second copies and
   the verifications are added when Home learns them; nothing stands in for them before.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
@@ -889,7 +893,8 @@ code as a sentence: OPS_REFUSED for the guardrails' (`item_changed`, `plan_chang
 PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), with the code in ErrorInfo's
 metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
 and marked as whose they are; operations are named by their app's title (app.toml). The inbox (GetOpsInbox: at most 20
-items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read while 首页 or 事项 is shown, an
+items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read once on any tab for 事项's
+badge, every five minutes while 首页 or 事项 is shown (and again on coming back to them once it is a minute old), an
 app's record (GetAppRecord: at most 16 operations with their 3 latest runs each, and 20 items with a count of the rest)
 while its page is, every five minutes like the views. GetAppRecord reads the app's rows of the operation ledger once
 (no index by app: the policy's audit retention bounds them) and its items through their (app, code, object) key; an
