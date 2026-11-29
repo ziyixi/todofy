@@ -268,7 +268,7 @@ describe('the cross-check with the registry', () => {
     const conditions = (n: number): Json[] => Array.from({ length: n }, (_, i) => ({ metric: 'percent', op: 'lt', value: i }));
     const lists: [(value: JsonObject) => JsonObject, string, Parameters<typeof fieldRules>[0], (n: number) => Json[]][] = [
       [(value) => rule(value, 0), 'signals', RuleSchema.field.signals, codes],
-      [(value) => rule(value, 0), 'explained_by', RuleSchema.field.explainedBy, codes],
+      [(value) => rule(value, 1), 'explained_by', RuleSchema.field.explainedBy, codes],
       [(value) => rule(value, 1), 'conditions', RuleSchema.field.conditions, conditions],
       [(value) => at(value, 'rules', 1, 'disposition'), 'criteria', DispositionSchema.field.criteria, codes],
     ];
@@ -343,6 +343,14 @@ describe('what Home takes from it', () => {
     expect(applicableRule(policy, target('mail-hero', 'synthetic_unknown', {}), NONE)).toBeNull();
     // An app's own rules first, then the any-app rules.
     expect(applicableRule(policy, target('watch', 'synthetic_unreachable', {}), NONE)?.id).toBe('R-home-41');
+  });
+
+  it('refuses explaining codes on a rule whose disposition is not a harmless verdict', async () => {
+    // A rule the agent's verdict on another item could switch on or off would give the same operation a second budget.
+    for (const index of [0, 2, 6]) {
+      await refusedEdit((value) => { rule(value, index).explained_by = ['synthetic_capacity']; });
+    }
+    await expect(parseOpsPolicy(await edited((value) => { rule(value, 1).explained_by = ['synthetic_backup_late']; }), REGISTRY)).resolves.toBeDefined();
   });
 
   it('applies a rule with explaining codes only while one of them is an open item of the same source', async () => {

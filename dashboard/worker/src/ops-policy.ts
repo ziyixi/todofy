@@ -483,6 +483,10 @@ function condition(value: unknown): PolicyCondition {
 function rule(value: unknown): PolicyRule {
   const object = closed(value, ['id', 'app', 'source', 'security', 'signals', 'disposition'], ['conditions', 'explained_by']);
   need(isId(object.id) && typeof object.security === 'boolean');
+  const what = disposition(object.disposition);
+  // Only a harmless verdict is explained by another open item (as the private generator holds): the agent's verdict on
+  // one item never moves another between runnable rules, each with its own attempts.
+  need(object.explained_by === undefined || what.kind === 'harmless');
   return {
     id: object.id,
     app: app(object.app),
@@ -491,7 +495,7 @@ function rule(value: unknown): PolicyRule {
     signals: codes(object.signals, 1, RULE_LISTS.signals),
     conditions: object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
     explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1, RULE_LISTS.explained_by),
-    disposition: disposition(object.disposition),
+    disposition: what,
   };
 }
 
