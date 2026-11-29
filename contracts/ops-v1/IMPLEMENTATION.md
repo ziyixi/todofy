@@ -455,6 +455,11 @@ it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed` (`stor
 stores the job's end. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and write
 nothing.
 
+`backup_verify` is Tasks' (3g) in SubscriptionStore (`backup-verify.ts`): the same refusals, steps, bounds, outcomes
+and status counters and signal, over the manifest's tables and its KV family; `backup_now` is `busy` while it runs.
+Its run's end is recorded in the step that stores it, with its counters also when it failed. Its state is the KV key
+`verify`, one of the backup's excluded state keys: no backup holds it and no restore writes it.
+
 ## 3i. Links
 
 Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and the

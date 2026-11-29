@@ -14,6 +14,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { WorkStore, type WorkAttention } from './work-store.ts';
 import { WorkWatchSource } from './watch-events.ts';
 import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, startManual } from './backup.ts';
+import { lastVerify, runVerify, startVerify, verifyDue, verifyFacts, verifying, verifyProgress } from './backup-verify.ts';
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 
@@ -41,7 +42,7 @@ const SOURCE_INTERVAL_MS = 60_000;
 export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
   private readonly workWatches: WorkWatchSource;
-  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job. */
+  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -85,9 +86,17 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.work = new WorkStore(ctx.storage, attention => { this.queueWorkNotice(attention); });
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(ctx.storage, {
-      facts: () => manualFacts(ctx.storage, this.env.BACKUPS),
+      // A verification runs: a manual backup's cleanup could delete the manual backup it checks.
+      facts: () => {
+        const facts = manualFacts(ctx.storage, this.env.BACKUPS);
+        return { ...facts, active: facts.active || verifying(ctx.storage) };
+      },
       start: (runId, now) => { startManual(ctx.storage, runId, now); },
       progress: runId => manualProgress(ctx.storage, runId),
+    }, {
+      facts: () => verifyFacts(ctx.storage, this.env.BACKUPS),
+      start: (runId, now) => { startVerify(ctx.storage, runId, now); },
+      progress: runId => verifyProgress(ctx.storage, runId),
     });
     void ctx.blockConcurrencyWhile(async () => { await ctx.storage.delete('last_event_request'); });
   }
@@ -313,6 +322,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       last_subscription_at: await this.ctx.storage.get<number>('last_subscription_at') ?? null,
       last_subscription_request: await this.ctx.storage.get<SubscriptionRequest>('last_subscription_request') ?? null,
       ...this.backupView(),
+      verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
       meaning: 'accepted means ChatGPT received the webhook; it does not prove the Dot finished its work.' };
   }
 
@@ -324,7 +334,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const status = await this.status();
     if (this.serving()) {
       const alarm = await this.ctx.storage.getAlarm();
-      const backupAt = restoreUnfinished(this.ctx.storage) ? Infinity : backupStatus(this.ctx.storage, this.env.BACKUPS).due;
+      const backupAt = restoreUnfinished(this.ctx.storage) ? Infinity
+        : Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS));
       if (alarm === null) await this.schedulePending();
       else if (backupAt < alarm) await this.ctx.storage.setAlarm(Math.max(backupAt, Date.now()));
     }
@@ -351,9 +362,14 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return this.runs.read(runId, Date.now());
   }
 
-  /** One step of the backup due at `now` (backup.ts); a manual job's end goes into the run ledger with it. */
-  protected runBackupStep(now: number, bucket = this.env.BACKUPS): Promise<void> {
-    return runBackup(this.ctx.storage, bucket, now, end => { this.runs.finishBackupNow(end, now); });
+  /**
+   * One step of the backup due at `now` (backup.ts), then, while no backup job runs, of a verification
+   * (backup-verify.ts); a run's end goes into the run ledger with the step that stores it.
+   */
+  protected async runBackupStep(now: number, bucket = this.env.BACKUPS): Promise<void> {
+    await runBackup(this.ctx.storage, bucket, now, end => { this.runs.finishRun(end, now); });
+    const held = backupStatus(this.ctx.storage, bucket).facts?.status === 'running';
+    await runVerify(this.ctx.storage, bucket, now, held, end => { this.runs.finishRun(end, now); });
   }
 
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
@@ -532,7 +548,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const checks = this.activeSources().map(name => this.source(name)?.checked_at ?? Date.now());
     if (this.hasWorkSubscription() && this.workWatches.hasLinks()) checks.push(this.workWatches.status().checked_at ?? Date.now());
     const sourceAt = checks.length ? Math.min(...checks) + SOURCE_INTERVAL_MS : null;
-    const backupAt = backupStatus(this.ctx.storage, this.env.BACKUPS).due;
+    const backupAt = Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS));
     const next = [row.next_at, sourceAt, Number.isFinite(backupAt) ? backupAt : null].filter((value): value is number => value !== null);
     if (!next.length) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, Math.min(...next)));

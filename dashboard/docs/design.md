@@ -427,7 +427,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
 | Tasks | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Links | `backup_now` (T1, idempotent, once a UTC day) |
-| Personal MCP | `backup_now` (T1, idempotent, once a UTC day) |
+| Personal MCP | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |

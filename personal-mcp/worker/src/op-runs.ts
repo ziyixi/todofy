@@ -11,7 +11,11 @@
  * run (a refused one too), another input is refused with `run_id_reused`. While a restore is unfinished the store
  * answers no run (store.ts): `unavailable`, with the ledger left as the restore fills it.
  *
- * Personal MCP offers one operation, `backup_now` (no target, no until): the daily backup's job (backup.ts) started at
+ * Personal MCP offers two operations. `backup_verify` (no target, no until; backup-verify.ts) reads the newest complete
+ * backup back from the bucket and checks every part against its manifest; it is refused (never started) with
+ * `invalid_argument`, `backup_unconfigured`, `backup_missing` (no complete backup yet), `daily_cap` and `busy` (a backup
+ * job or a verification runs), and ends `succeeded` (counters `parts`, `rows`, `bytes`, `failed_parts`) or `failed`
+ * with the first problem found. `backup_now` (no target, no until) is the daily backup's job (backup.ts) started at
  * once and marked manual. Nothing pauses while it runs: tool calls, subscriptions and deliveries go on, each step holds
  * the object only for its synchronous read, and a scheduled job that falls due waits for it to end. A manual backup
  * never takes one of the scheduled backups' places: only the newest manual backup is kept beside them; nor does it move
@@ -20,7 +24,8 @@
  * - `backup_unconfigured` without the BACKUPS bucket, the deployment's only backup switch;
  * - `store_empty` when the store holds no rows (a new object waiting for its restore), which no job backs up;
  * - `daily_cap` when a backup_now run already started this UTC day, a failed one included;
- * - `busy` while another job, scheduled or manual, runs;
+ * - `busy` while another job, scheduled or manual, runs, or a verification runs (a manual backup's cleanup could delete
+ *   the manual backup it checks);
  * - `recent_backup` when a complete backup finished less than RECENT_BACKUP_MS ago.
  * An accepted run reads `queued` until the job's first step plans the tables, `running` until it ends, then `succeeded`
  * (counters `rows`, `parts` and `bytes` of its backup) or `failed` (`storage_error`), recorded in the step that stores
@@ -48,6 +53,7 @@ export interface OperationFacts {
 /** The operations SubscriptionStore runs; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  backup_verify: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A started run is kept this long after it started, its end settled first (a run whose job is gone reads run_lost);
@@ -112,20 +118,43 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
   return null;
 }
 
-/** The store's side of backup_now (store.ts, over backup.ts). */
-export interface BackupNowHost {
-  facts(): BackupNowFacts;
-  /** Starts the manual job of the run, inside the ledger's transaction once every check passed. */
+/** What backup_verify reads, at the moment of the decision (backup-verify.ts `verifyFacts`). */
+export interface VerifyFacts {
+  readonly configured: boolean;
+  /** The last complete backup, or null before one. */
+  readonly backup: object | null;
+  /** A backup job or a verification runs. */
+  readonly active: boolean;
+}
+/** Pure: why backup_verify may not start now (a refusal code), or null. */
+export function verifyRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: VerifyFacts, startedToday: number): string | null {
+  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
+  if (!facts.configured) return 'backup_unconfigured';
+  if (facts.backup === null) return 'backup_missing';
+  if (startedToday >= OPERATION_TABLE.backup_verify.perUtcDay) return 'daily_cap';
+  if (facts.active) return 'busy';
+  return null;
+}
+
+/** The store's side of an operation (store.ts, over backup.ts and backup-verify.ts). */
+interface OperationHost<Facts> {
+  facts(): Facts;
+  /** Starts the run's job, inside the ledger's transaction once every check passed. */
   start(runId: string, now: number): void;
   /** The run's job while it is the current one; null once it is not. */
   progress(runId: string): 'queued' | 'running' | null;
 }
-/** How a backup_now job ended (backup.ts `ManualEnd`). */
+export type BackupNowHost = OperationHost<BackupNowFacts>;
+export type VerifyHost = OperationHost<VerifyFacts>;
+/** How a run's job ended (backup.ts `ManualEnd`, backup-verify.ts `VerifyEnd`). */
 export interface RunEnd {
   readonly runId: string;
   readonly succeeded: boolean;
   readonly code: string | null;
+  /** The run's counters; a failed backup_now reports none, a failed verification what it checked. */
   readonly counters: Record<string, number>;
+  /** Whether a failed run keeps its counters (a verification's). */
+  readonly countsOnFailure?: boolean;
 }
 
 interface Storage { readonly sql: SqlStorage; transactionSync<T>(closure: () => T): T }
@@ -152,8 +181,10 @@ function answer(fields: { runId: string; op: string; state: string; code?: strin
 export class OpRunStore {
   private readonly storage: Storage;
   private readonly backupNow: BackupNowHost;
-  constructor(storage: Storage, backupNow: BackupNowHost) {
-    this.storage = storage; this.backupNow = backupNow;
+  private readonly verify: VerifyHost | null;
+  /** Without `verify` (a test of backup_now's ledger alone), backup_verify is refused `unknown_op`. */
+  constructor(storage: Storage, backupNow: BackupNowHost, verify: VerifyHost | null = null) {
+    this.storage = storage; this.backupNow = backupNow; this.verify = verify;
     storage.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs (
       run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL,
       outcome TEXT, code TEXT, finished_at INTEGER, counters TEXT
@@ -180,7 +211,7 @@ export class OpRunStore {
       if (known) return known;
       const started = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM op_runs WHERE op=? AND day=? AND ${STARTED}`,
         request.op, day(now)).one().n;
-      const code = OPERATIONS.includes(request.op) ? backupNowRefusal(request, this.backupNow.facts(), started, now) : 'unknown_op';
+      const code = this.refusal(request, started, now);
       this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
       // An old run without an end is settled as it is read: the current job's run stays, a lost one (a manual backup's
       // own run after a restore of it, which nothing may read again) is recorded failed and goes with the others.
@@ -191,7 +222,7 @@ export class OpRunStore {
       if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       this.storage.sql.exec('INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
         request.runId, key, request.op, day(now), now, code ? 'refused' : null, code, code ? now : null);
-      if (!code) this.backupNow.start(request.runId, now);
+      if (!code) (request.op === 'backup_verify' ? this.verify : this.backupNow)?.start(request.runId, now);
       const row = this.row(request.runId);
       if (row === null) return opsError('unavailable');
       return this.view(row, now);
@@ -202,11 +233,18 @@ export class OpRunStore {
     const row = this.row(runId);
     return row ? this.view(row, now) : null;
   }
-  /** The backup's report of a backup_now job's end, in the transaction that stores it; only the first one is recorded. */
-  finishBackupNow(end: RunEnd, now: number): void {
+  /** Why `request` may not start now, or null: `unknown_op` for an operation this store does not run. */
+  private refusal(request: RunOpInput, started: number, now: number): string | null {
+    if (request.op === 'backup_now') return backupNowRefusal(request, this.backupNow.facts(), started, now);
+    if (request.op === 'backup_verify' && this.verify) return verifyRefusal(request, this.verify.facts(), started);
+    return 'unknown_op';
+  }
+  /** A job's report of its run's end, in the transaction that stores it; only the first one is recorded. */
+  finishRun(end: RunEnd, now: number): void {
     const code = end.succeeded ? null : isCatalogCode(end.code) ? end.code : 'backup_failed';
     this.storage.sql.exec('UPDATE op_runs SET outcome=?,code=?,finished_at=?,counters=? WHERE run_id=? AND outcome IS NULL',
-      end.succeeded ? 'succeeded' : 'failed', code, now, JSON.stringify(end.succeeded ? end.counters : {}), end.runId);
+      end.succeeded ? 'succeeded' : 'failed', code, now, JSON.stringify(end.succeeded || end.countsOnFailure ? end.counters : {}),
+      end.runId);
   }
   private view(row: Row, now: number): catalog.OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
@@ -214,7 +252,8 @@ export class OpRunStore {
       return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at,
         counters: row.counters ? JSON.parse(row.counters) as Record<string, number> : {} });
     }
-    const progress = row.op === 'backup_now' ? this.backupNow.progress(row.run_id) : null;
+    const host = row.op === 'backup_now' ? this.backupNow : row.op === 'backup_verify' ? this.verify : null;
+    const progress = host?.progress(row.run_id) ?? null;
     if (progress) return answer({ ...base, state: progress });
     // The job is gone without its end recorded: a restore of the backup this run was making (whose own ledger read it
     // as running), or a bug. Recorded as failed, so the run never reads as running forever.

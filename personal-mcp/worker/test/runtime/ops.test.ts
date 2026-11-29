@@ -6,7 +6,9 @@
  * new object (which still takes a restore), a running and a recent backup, and the daily cap after a failed run; a run
  * that arrives while a scheduled job's first step awaits R2, refused busy and never overwriting that job; no run while
  * a restore is unfinished, the ledger restored with the store; and the restores of the manual backup itself (its own
- * run lost, still counted toward the day) and of a schema version 1 backup (no ledger). Synthetic rows only.
+ * run lost, still counted toward the day) and of a schema version 1 backup (no ledger). Then backup_verify: the newest
+ * backup read back part by part from the Alarm's steps, backup_now refused while it runs, the status's result, and a
+ * changed part found. Synthetic rows only.
  */
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -284,4 +286,54 @@ it('restores the manual backup itself with its own run lost, and a schema versio
   const legacy = await restore('legacy', scheduled);
   expect(legacy?.verification?.map(item => item.name)).not.toContain('op_runs');
   expect(await rt.call('legacy', 'exec', 'SELECT count(*) AS n FROM op_runs')).toEqual([{ n: 0 }]);
+}, 60_000);
+
+/** Steps the store (a backup step, then a verification's) until the run `id` ended: the run. */
+async function verified(rt: Awaited<ReturnType<typeof start>>, id: string): Promise<catalog.OpRun> {
+  for (let index = 0, at = Date.now(); index < 40; index++, at += CONTINUE_MS) {
+    await rt.call('owner', 'backupStep', at);
+    const run = await rt.run('getOpRun', id);
+    if (run.state !== 'queued' && run.state !== 'running') return run;
+  }
+  throw new Error('The verification did not end');
+}
+const verify = (suffix: string) => ({ ...input(suffix), op: 'backup_verify', reason: 'owner_question' });
+
+it('verifies the newest backup through Ops, part by part from the Alarm, and the status reports it', async () => {
+  const rt = await start();
+  expect(await rt.run('runOp', verify('0000a001'))).toMatchObject({ state: 'refused', code: 'backup_missing' });
+  await rt.call('owner', 'seed', 300, 200);
+  await rt.job('owner', Date.now());
+  const id = `op-${today()}-0000a002`;
+  expect(await rt.run('runOp', verify('0000a002'))).toMatchObject({ run_id: id, op: 'backup_verify', state: 'queued' });
+  // A manual backup waits for it: its cleanup could delete what the run checks.
+  expect(await rt.run('runOp', input('0000a003'))).toMatchObject({ state: 'refused', code: 'busy' });
+  const done = await verified(rt, id);
+  const latest = await json<{ key: string }>(rt.bucket, LATEST);
+  const manifest = await json<{ tables: { rows: number; parts: unknown[] }[]; kv: { rows: number; parts: unknown[] } }>(
+    rt.bucket, `${latest.key}${MANIFEST}`);
+  const families = [...manifest.tables, manifest.kv];
+  expect(done).toMatchObject({ state: 'succeeded', code: null, counters: {
+    parts: families.reduce((sum, family) => sum + family.parts.length, 0),
+    rows: families.reduce((sum, family) => sum + family.rows, 0), failed_parts: 0 } });
+  const status = await rt.status();
+  expect(status.counters).toMatchObject({ backup_verify_ok: 1, backup_verify_at_ms: Date.parse(done.finished_at ?? ''),
+    backup_verify_backup_at_ms: Date.parse(status.last_backup_at ?? '') });
+  expect(status.signals.map(signal => signal.code)).not.toContain('backup_verify_failed');
+  expect(await rt.run('runOp', verify('0000a004'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+}, 60_000);
+
+it('fails a verification that finds a changed part, and reports the problem by its code', async () => {
+  const rt = await start();
+  await rt.call('owner', 'seed', 300, 200);
+  await rt.job('owner', Date.now());
+  const latest = await json<{ key: string }>(rt.bucket, LATEST);
+  const part = (await rt.bucket.list({ prefix: `${latest.key}tables/` })).objects[0]?.key ?? '';
+  await rt.bucket.put(part, 'not the part the manifest names');
+  const id = `op-${today()}-0000b001`;
+  await rt.run('runOp', verify('0000b001'));
+  expect(await verified(rt, id)).toMatchObject({ state: 'failed', code: 'sha256_mismatch', counters: { failed_parts: 1 } });
+  const status = await rt.status();
+  expect(status.counters.backup_verify_ok).toBe(0);
+  expect(status.signals).toContainEqual({ code: 'backup_verify_failed', severity: 'warning', metrics: { sha256_mismatch: 1 } });
 }, 60_000);
