@@ -202,7 +202,8 @@ async def overview_data(env: Any, coordinator: Any) -> dict[str, Any]:
         # The retired switches answer false and no reminder is listed: Home sends the daily reminder.
         "flags": {
             "maintenance_mode": flag(env, "MAINTENANCE_MODE"),
-            "processing_paused": flag(env, "PROCESSING_PAUSED"),
+            # The switch or Home's timed pause_processing, the stricter.
+            "processing_paused": flag(env, "PROCESSING_PAUSED") or coordinator.op_paused(),
             "force_pause_todoist": False,
             "reminder_enabled": False,
         },

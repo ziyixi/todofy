@@ -170,3 +170,36 @@ def test_a_failed_attempt_returns_the_event_to_where_it_was(stack: OpsStack, fre
     }
     time.sleep(2)  # no automatic retry follows
     assert row(stack, event_id)["version"] == 3 and len(fresh_gemini.calls()) == 2
+
+
+def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: OpsStack, fresh_gemini: ModelRouterFake):
+    """pause_processing over the real binding: the hold, its signal, a retry it refuses, and the early end."""
+    from datetime import UTC, datetime
+
+    def at(offset_s: int) -> str:
+        return datetime.fromtimestamp(int(time.time()) + offset_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    pause = op_catalog.PAUSE_PROCESSING
+    run_id = new_run_id()
+    held = op_run(stack, "runOp", run_input(run_id, op=pause, until=at(7200), via="owner_mcp"))
+    assert (held["state"], held["code"], held["effect_until"], held["counters"]) == ("succeeded", None, at(7200), {})
+    status = stack.ops("status")["ok"]
+    [signal] = [item for item in status["signals"] if item["code"] == "op_paused"]
+    assert signal["severity"] == "info" and 7100 <= signal["metrics"]["seconds_left"] <= 7200, signal
+    assert status["modes"]["processing_paused"] is False
+    event_id = seed_stuck(stack)
+    refused = op_run(stack, "runOp", run_input(new_run_id()))
+    assert (refused["state"], refused["code"]) == ("refused", "op_paused")
+    too_far = op_run(stack, "runOp", run_input(new_run_id(), op=pause, until=at(25 * 3600)))
+    assert (too_far["state"], too_far["code"]) == ("refused", "until_too_far")
+
+    end = op_run(stack, "runOp", run_input(new_run_id(), op=pause, until=at(-1)))
+    assert (end["state"], end["effect_until"], end["counters"]) == ("succeeded", None, {"ended": 1})
+    assert all(item["code"] != "op_paused" for item in stack.ops("status")["ok"]["signals"])
+    assert op_run(stack, "getOpRun", run_id) == held, "the earlier run keeps the end it set"
+    # Processing goes on: the stuck mail's run is accepted and completes.
+    fresh_gemini.queue_generate(text_reply("合成摘要", cost=5))
+    retry = new_run_id()
+    op_run(stack, "runOp", run_input(retry))
+    assert wait_run(stack, retry)["state"] == "succeeded"
+    assert row(stack, event_id)["state"] == "complete"

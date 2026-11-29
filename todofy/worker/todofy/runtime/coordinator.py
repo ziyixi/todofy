@@ -295,7 +295,9 @@ class TodofyCore(DurableObject):
         try:
             request = catalog_rules.run_input(ops_rules.loads(input_json))
             run = await op_catalog.run(self, request, now_ms())
-            if run["state"] == catalog_rules.QUEUED:
+            # An accepted run's work, or the mail a pause_processing run's end lets through, starts at once.
+            paused = run["op"] == catalog_rules.PAUSE_PROCESSING and run["state"] == catalog_rules.SUCCEEDED
+            if run["state"] == catalog_rules.QUEUED or paused:
                 await self.wake()
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
@@ -516,6 +518,11 @@ class TodofyCore(DurableObject):
             },
         }
 
+    def op_paused(self) -> bool:
+        """Whether pause_processing's hold is in force (runtime/ops.py): the owner's status shows it like
+        PROCESSING_PAUSED."""
+        return ops.pause(self.sql, now_ms()) is not None
+
     # ---- budgets (also used by reports.py) ------------------------------------------------
 
     def reserve_tokens(self, tokens: int, now: int, limit: int | None = None) -> bool:
@@ -653,7 +660,8 @@ class TodofyCore(DurableObject):
             await storage.setAlarm(resume_at)
             return
         worked = False
-        if flag(env, "PROCESSING_PAUSED"):
+        # PROCESSING_PAUSED or pause_processing's hold (runtime/ops.py), the stricter: summaries wait.
+        if ops.switches(env, self.sql, now_ms()).holds_processing():
             op_catalog.hold(self, now_ms())
         else:
             # Due mail first: a run's attempts take only invocations that mail did not need.
@@ -886,6 +894,11 @@ class TodofyCore(DurableObject):
         if (backup_at := backup.next_run(self.env, self.sql)) is not None:
             # A backup an ops guard holds back is considered again when the guard allows it.
             times.append(max(backup_at, ops.backup_defer_until(self.sql, now) or 0))
-        if not flag(self.env, "PROCESSING_PAUSED") and (due := await ledger.next_wake_at(self.env.DB)) is not None:
+        held = ops.pause(self.sql, now_ms())
+        if held is not None:
+            # pause_processing's end brings the waiting mail back (rounded up to the next second).
+            times.append(-(-held[0] // 1000))
+        waits = flag(self.env, "PROCESSING_PAUSED") or held is not None
+        if not waits and (due := await ledger.next_wake_at(self.env.DB)) is not None:
             times.append(due)
         return max(min(times) * 1000, soon)

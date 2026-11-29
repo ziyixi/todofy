@@ -36,8 +36,11 @@ Do not bypass it with a bare Wrangler deploy.
 Home may run `retry_stuck_events` (ops.catalog.v1, declared in `app.toml`): one more summary attempt for at most ten
 mails whose automatic retries stopped after a model failure, within a model spend cap per run, when no due mail
 waits. A failed attempt leaves the mail where it was. A run spends from the day's Gemini token budget only until the
-day has used half of it, so the rest stays for new mail. See the
-[adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
+day has used half of it, so the rest stays for new mail. Home may also run `pause_processing` (T2): summaries wait
+until the run's `until` (at most 24 hours ahead, always given) as under `TODOFY_PROCESSING_PAUSED`, while mail is
+still taken over and stored; an `until` at or before now ends it at once. The hold lives in the core object's own
+SQLite, adds to the switch and never lifts it; the status reports it as `op_paused`. See the
+[adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (sections 1 and 3).
 
 A weekly backup copies D1 and keeps six completed snapshots. Restore into a new empty database, verify it, then change
 bindings under maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.

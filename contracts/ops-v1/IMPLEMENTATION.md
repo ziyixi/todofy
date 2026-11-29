@@ -208,8 +208,9 @@ a refused one a day, at most 1,000 of each; a repeated `run_id` answers the reco
 `run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.
 
 `todofy/app.toml` declares `retry_stuck_events` as `core/op_catalog.py`'s `OPERATION_TABLE` holds it (T1, idempotent, no
-target or until, three runs a UTC day, any caller, a model spend cap per run); `tests/unit/test_op_catalog_declared.py`
-compares the two. A run takes at most ten real mails in `failed_summary` with a model failure code (`summary_failed`,
+target or until, three runs a UTC day, any caller, a model spend cap per run), and `pause_processing` (T2, expires within
+24 hours, no target, no daily limit, any caller); `tests/unit/test_op_catalog_declared.py` compares the two.
+`retry_stuck_events` takes at most ten real mails in `failed_summary` with a model failure code (`summary_failed`,
 `llm_quota`, `llm_request_rejected`), the least recently written first (a run's failed attempt writes its row, so mail
 that keeps failing goes behind the rest), in one indexed read (`ledger.STUCK`), and gives each one more summary attempt:
 the alarm's usual step, in an invocation no due mail needs, so intake and new mail go on and nothing pauses. A failed
@@ -228,7 +229,19 @@ deployment switched one on meanwhile and `run_expired` after 12 hours; while the
 run for its age, so every attempt's model call is charged to an open run). Counters: `events`, `completed`, `failed`,
 `skipped`, `spent_microusd` (the estimates Model Router reported) and `cost_unknown_attempts` (attempts whose cost is
 unknown, which `spent_microusd` leaves out; on the last mail's attempt it stops nothing, so that run still ends
-`succeeded`).
+`succeeded`). While `pause_processing` holds processing a new run is refused `op_paused` (after `processing_paused`) and
+an unfinished one ends `failed`/`op_paused`.
+
+`pause_processing` holds processing until its `until` (§1), as `PROCESSING_PAUSED` does: intake goes on, mail is
+stored and waits, and the alarm makes no summary step (`Switches.holds_processing`: the switch or the hold). The hold is
+one row of TodofyCore SQLite (`ops_pause`), beside the guard and the run ledger: no D1 statement, never in a weekly
+backup, so a restore into a new database leaves it. The alarm sleeps until its end (or the next tick) and summarizes
+the waiting mail then; an end run wakes it at once. Refusals: `invalid_argument` (a target, or no until),
+`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
+`seconds_left`, `since`) beside the deployment switch's `processing_paused` mode and signal, which it never sets; a held
+canary reads `processing` with `waiting_code` `processing_paused`, the switch's code; the owner status's
+`processing_paused` flag is the switch or the hold. Mail due more than an hour raises `due_backlog`, and held mail
+older than six hours counts in `attention`: the operation's other expected signals.
 
 Unit/golden tests and real workerd scenarios in `//todofy:check` preserve these exclusions, guard bounds and bytes.
 
