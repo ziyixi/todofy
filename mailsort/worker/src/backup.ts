@@ -15,10 +15,11 @@
  * job after the release that bound the bucket, or after a restore). While it runs the pipeline waits (state.ts), so
  * only an owner edit made during the job (a minute or so) may be partly in it. A step stores at most BACKUP_STEP_BYTES
  * of rows; a cursor moves only after its part is stored, so a failed step repeats its pages and overwrites the same
- * keys. BACKUP_MAX_ERRORS failed steps in a row, or a job older than BACKUP_MAX_JOB_MS, fail the job, which starts
- * again BACKUP_FAILED_RETRY_MS later (BACKUP_MAX_FAILED_JOBS times in a row, then at the next daily start). A job never
- * touches another backup's objects. A store without any of the owner's records (a new object before its setup or
- * restore) is not backed up: its empty copy would only push out a good one.
+ * keys. BACKUP_MAX_ERRORS failed steps in a row, or a job older than BACKUP_MAX_JOB_MS, fail the job; a failed
+ * scheduled job starts again BACKUP_FAILED_RETRY_MS later (BACKUP_MAX_FAILED_JOBS times in a row, then at the next
+ * daily start), a failed manual one is not retried. A job never touches another backup's objects. A store without any
+ * of the owner's records (a new object before its setup or restore) is not backed up: its empty copy would only push
+ * out a good one.
  *
  * A manual backup (the ops.catalog.v1 operation backup_now, op-runs.ts) is the same job for one run: the run queues it
  * (`manual` in the state, which holds nothing up) and the next step starts it, before a scheduled job that is due. Its

@@ -67,8 +67,9 @@ class_name = "MailsortState"
 tag = "v1"
 new_sqlite_classes = ["MailsortState"]
 
-# The object's daily backup (worker/src/backup.ts, docs/backup.md): every table, the newest 30 complete copies, in
-# this private bucket, which "Infra apply" created (infra/storage.tf). A restore reads it back (worker/src/restore.ts).
+# The object's daily backup (worker/src/backup.ts, docs/backup.md): every table, the newest 30 complete scheduled
+# copies and the newest manual one, in this private bucket, which "Infra apply" created (infra/storage.tf). A restore
+# reads it back (worker/src/restore.ts).
 [[r2_buckets]]
 binding = "BACKUPS"
 bucket_name = "mailsort-backups"

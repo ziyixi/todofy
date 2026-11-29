@@ -73,8 +73,8 @@ later, starts it before a scheduled job that is due. While it copies (a minute o
 waits exactly as during the daily job: no Gmail sync, model request or label write; the owner's edits go on. It leaves
 the daily start and a failed job's retries where they were (a scheduled job that falls due meanwhile starts once it
 ends), and ends like any job: a success is the newest backup (`latest.json`, `backup_stale` and `backup_failed` clear),
-a failure is the last job failed (`backup_failed`). After a failed job, `backup_failed` stays up while later jobs run,
-until one succeeds.
+a failure is the last job failed (`backup_failed`) and is not retried. After a failed job, `backup_failed` stays up
+while later jobs run, until one succeeds.
 
 It is refused, and starts nothing, without the bucket's binding (`backup_unconfigured`: the deployment's only backup
 switch), on a store without the owner's records (`store_empty`), once a run already started this UTC day, a failed one

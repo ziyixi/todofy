@@ -137,7 +137,7 @@ export const ERRORS_KEPT = 8;
 
 /** The daily job's start, minutes after 00:00 UTC (11:41: apart from Home's half hours and the other apps' jobs). */
 export const BACKUP_RUN_AT_MINUTES = 11 * 60 + 41;
-/** Complete backups kept, the new one included. */
+/** Complete scheduled backups kept, a new scheduled one included; the newest complete manual one is kept beside them. */
 export const BACKUP_KEEP = 30;
 /** A part holds at most this many rows and about this many bytes of NDJSON; a step stores at most STEP_PARTS parts and STEP_BYTES. */
 export const BACKUP_PART_ROWS = 5000;
@@ -150,7 +150,10 @@ export const BACKUP_STEP_RETRY_MS = MINUTE;
 /** Failed steps in a row that fail a job (or a restore); a job running longer than MAX_JOB_MS fails too. */
 export const BACKUP_MAX_ERRORS = 3;
 export const BACKUP_MAX_JOB_MS = 30 * MINUTE;
-/** A failed job starts again this much later, MAX_FAILED_JOBS times in a row, then at the next daily start. */
+/**
+ * A failed scheduled job starts again this much later, MAX_FAILED_JOBS times in a row, then at the next daily start;
+ * a failed manual job is not retried.
+ */
 export const BACKUP_FAILED_RETRY_MS = 6 * HOUR;
 export const BACKUP_MAX_FAILED_JOBS = 3;
 /** A store without the owner's records is not backed up; it is looked at again this much later. */
