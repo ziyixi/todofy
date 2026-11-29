@@ -13,6 +13,7 @@ packages:
   - "model-router/web"
   - "newsletter-console/web"
   - "newsletter-console/worker"
+  - "packages/backup-copy"
   - "packages/model-router-client"
   - "packages/edge-auth"
   - "packages/planning-ui"

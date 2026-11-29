@@ -1,0 +1,21 @@
+{
+  "name": "@ziyixi/backup-copy",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The second copy of an app's newest backup into its Dropbox namespace through Storage's BackupObjects binding, compiled into each app that keeps one.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/backup-copy:typecheck_tests",
+    "test": "bazel test //packages/backup-copy:unit_tests",
+    "check": "bazel test //packages/backup-copy:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,281 @@
+/**
+ * The copy engine (src/copy.ts) over an in-memory bucket and BackupObjects namespace: parts then the manifest, bounded
+ * steps, a create that landed found by its metadata, an existing key, a different one refused, refusals, retries,
+ * shared objects copied once, a newer backup taking the place of a deleted one, and nothing while held. Synthetic only.
+ */
+import { beforeEach, expect, it } from 'vitest';
+import {
+  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, MAX_FAILED_JOBS, OBJECTS_PER_STEP, RETRY_MS, runCopy,
+  type CopyDeps, type CopyState, type Newest,
+} from '../src/index.ts';
+import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
+import { dropboxHash, MemoryBucket, putBackup, source, synthetic } from './helpers.ts';
+
+const T0 = Date.parse('2026-11-28T10:00:00Z');
+const FIRST = 'backups/2026-11-28T100000Z/';
+const SECOND = 'backups/2026-11-29T100000Z/';
+
+let bucket: MemoryBucket;
+let copies: FakeBackupObjects;
+let kv: MemoryKv;
+beforeEach(() => {
+  bucket = new MemoryBucket();
+  copies = new FakeBackupObjects();
+  kv = new MemoryKv();
+});
+
+const newest = (prefix: string, at = T0): Newest => ({ prefix, backup_at: at });
+const deps = (latest: Newest | null, overrides: Partial<CopyDeps> = {}): CopyDeps => ({ kv, copies, source: source(bucket), newest: latest, ...overrides });
+const state = () => kv.get<CopyState>(COPY_KEY);
+const creates = () => copies.calls.filter((call) => call.method === 'create').map((call) => call.key);
+
+/** Runs the copy at each due time from `now` until no job runs; answers the steps taken and the last time. */
+async function drive(latest: Newest | null, now = T0, limit = 50): Promise<{ steps: number; now: number }> {
+  let at = now;
+  for (let calls = 0; calls < limit; calls++) {
+    const due = await runCopy(deps(latest), at);
+    if (!state()?.job) return { steps: calls, now: at };
+    at = Math.max(due, at);
+  }
+  throw new Error('the copy did not end');
+}
+
+it('without the binding or the bucket it does nothing and stores nothing', async () => {
+  putBackup(bucket, FIRST, [10]);
+  expect(await runCopy(deps(newest(FIRST), { copies: undefined }), T0)).toBe(Infinity);
+  expect(await runCopy(deps(newest(FIRST), { source: source(undefined) }), T0)).toBe(Infinity);
+  expect(copyDue(deps(newest(FIRST), { copies: undefined }))).toBe(Infinity);
+  expect(kv.values.size).toBe(0);
+  expect(bucket.reads).toEqual([]);
+});
+
+it('copies the parts in order, then the manifest, byte for byte, OBJECTS_PER_STEP a step', async () => {
+  const manifest = putBackup(bucket, FIRST, Array.from({ length: 23 }, (_, index) => 100 + index));
+  // The first call starts the job; its first step comes a second later.
+  expect(await runCopy(deps(newest(FIRST)), T0)).toBe(T0 + CONTINUE_MS);
+  expect(state()?.job).toMatchObject({ prefix: FIRST, offset: 0 });
+  expect(creates()).toEqual([]);
+  const perStep: number[] = [];
+  let at = T0 + CONTINUE_MS;
+  while (state()?.job) {
+    const before = creates().length;
+    at = await runCopy(deps(newest(FIRST)), at);
+    perStep.push(creates().length - before);
+  }
+  expect(perStep).toEqual([10, 10, 4]);
+  expect(Math.max(...perStep)).toBeLessThanOrEqual(OBJECTS_PER_STEP);
+  expect(creates()).toEqual([...manifest.parts.map((part) => part.key), `${FIRST}manifest.json`]);
+  for (const [key, stored] of bucket.objects) {
+    const copy = copies.objects.get(key);
+    expect(copy?.bytes, key).toEqual(stored.bytes);
+    expect(copy?.hash, key).toBe(dropboxHash(stored.bytes));
+  }
+  expect(state()).toMatchObject({ job: null, failed: null, copied: { prefix: FIRST, backup_at: T0, objects: 24 } });
+  // Nothing more to copy until a newer backup completes.
+  expect(at).toBe(Infinity);
+  expect(copyDue(deps(newest(FIRST)))).toBe(Infinity);
+  expect(await runCopy(deps(newest(FIRST)), T0 + 60_000)).toBe(Infinity);
+  expect(creates()).toHaveLength(24);
+});
+
+it('reads at most STEP_BYTES of objects a step, at least one, and streams a large object in two reads', async () => {
+  const mib = 1 << 20;
+  putBackup(bucket, FIRST, [20 * mib, 20 * mib, 5 * mib, 3 * mib]);
+  await runCopy(deps(newest(FIRST)), T0);
+  const perStep: number[] = [];
+  let at = T0 + CONTINUE_MS;
+  while (state()?.job) {
+    const before = creates().length;
+    at = await runCopy(deps(newest(FIRST)), at);
+    perStep.push(creates().length - before);
+  }
+  // 20 (a second 20 would pass 32 MiB), then 20 + 5 + 3 + the manifest.
+  expect(perStep).toEqual([1, 4]);
+  // A part above 4 MiB is read twice (its hash, then the stream); one that fits a block once; the manifest each step.
+  const reads = (key: string) => bucket.reads.filter((read) => read === key).length;
+  expect(reads(`${FIRST}t/00001.ndjson.gz`)).toBe(2);
+  expect(reads(`${FIRST}t/00004.ndjson.gz`)).toBe(1);
+  expect(reads(`${FIRST}manifest.json`)).toBe(2 + 1);
+  for (const key of [`${FIRST}t/00001.ndjson.gz`, `${FIRST}t/00003.ndjson.gz`]) {
+    const stored = bucket.objects.get(key)?.bytes ?? new Uint8Array();
+    expect(copies.objects.get(key)?.hash).toBe(dropboxHash(stored));
+  }
+});
+
+it('an object that changed between its two reads fails the step, which is tried again', async () => {
+  putBackup(bucket, FIRST, [6 << 20]);
+  await runCopy(deps(newest(FIRST)), T0);
+  const key = `${FIRST}t/00001.ndjson.gz`;
+  const original = bucket.get.bind(bucket);
+  let reads = 0;
+  bucket.get = (name, options) => {
+    if (name === key && ++reads === 2) bucket.put(key, synthetic(6 << 20, 7));
+    return original(name, options);
+  };
+  expect(await runCopy(deps(newest(FIRST)), T0 + CONTINUE_MS)).toBe(T0 + CONTINUE_MS + RETRY_MS);
+  expect(state()?.job).toMatchObject({ errors: 1, stat_first: true, offset: 0 });
+  expect(creates()).toEqual([]);
+});
+
+it('after a create whose answer was lost, the next step finds the object by its metadata and does not send it again', async () => {
+  putBackup(bucket, FIRST, [10, 20, 30]);
+  await runCopy(deps(newest(FIRST)), T0);
+  copies.fault = { create: 1, land: true };
+  const failed = await runCopy(deps(newest(FIRST)), T0 + CONTINUE_MS);
+  expect(failed).toBe(T0 + CONTINUE_MS + RETRY_MS);
+  expect(state()?.job).toMatchObject({ offset: 0, errors: 1, stat_first: true });
+  await drive(newest(FIRST), failed);
+  // The first part was sent once (it landed); the retry read its metadata, then went on.
+  expect(creates()).toEqual([`${FIRST}t/00001.ndjson.gz`, `${FIRST}t/00002.ndjson.gz`, `${FIRST}t/00003.ndjson.gz`, `${FIRST}manifest.json`]);
+  expect(copies.calls.filter((call) => call.method === 'stat').map((call) => call.key)).toEqual([`${FIRST}t/00001.ndjson.gz`]);
+  expect(state()?.copied).toMatchObject({ prefix: FIRST });
+  expect(state()?.job).toBeNull();
+});
+
+it('after a create that failed before it landed, the metadata finds nothing and the object is created', async () => {
+  putBackup(bucket, FIRST, [10]);
+  await runCopy(deps(newest(FIRST)), T0);
+  copies.fault = { create: 1 };
+  const failed = await runCopy(deps(newest(FIRST)), T0 + CONTINUE_MS);
+  await drive(newest(FIRST), failed);
+  expect(creates()).toEqual([`${FIRST}t/00001.ndjson.gz`, `${FIRST}t/00001.ndjson.gz`, `${FIRST}manifest.json`]);
+  expect(copies.objects.has(`${FIRST}t/00001.ndjson.gz`)).toBe(true);
+});
+
+it('an existing key with the same bytes is that object copied before; a different one is refused and never overwritten', async () => {
+  putBackup(bucket, FIRST, [10, 20]);
+  const same = bucket.objects.get(`${FIRST}t/00001.ndjson.gz`)?.bytes ?? new Uint8Array();
+  await copies.preload(`${FIRST}t/00001.ndjson.gz`, same);
+  await copies.preload(`${FIRST}t/00002.ndjson.gz`, synthetic(20, 99));
+  await drive(newest(FIRST));
+  expect(state()).toMatchObject({ job: null, copied: null, failed: { prefix: FIRST, code: 'copy_conflict', jobs: 1, offset: 1 } });
+  expect(copies.objects.get(`${FIRST}t/00002.ndjson.gz`)?.bytes).toEqual(synthetic(20, 99));
+  expect(copies.objects.has(`${FIRST}manifest.json`)).toBe(false);
+});
+
+it('a failed job is tried again from where it stopped an hour later, three times for a backup, then waits for a newer one', async () => {
+  putBackup(bucket, FIRST, [10, 20]);
+  await copies.preload(`${FIRST}t/00002.ndjson.gz`, synthetic(20, 99));
+  let { now } = await drive(newest(FIRST));
+  for (let jobs = 1; jobs < MAX_FAILED_JOBS; jobs++) {
+    expect(copyDue(deps(newest(FIRST)))).toBe(now + FAILED_RETRY_MS);
+    expect(await runCopy(deps(newest(FIRST)), now + FAILED_RETRY_MS - 1)).toBe(now + FAILED_RETRY_MS);
+    expect(state()?.job).toBeNull();
+    const retried = await drive(newest(FIRST), now + FAILED_RETRY_MS);
+    now = retried.now;
+    expect(state()?.failed).toMatchObject({ code: 'copy_conflict', jobs: jobs + 1, offset: 1 });
+  }
+  expect(copyDue(deps(newest(FIRST)))).toBe(Infinity);
+  expect(await runCopy(deps(newest(FIRST)), now + 10 * FAILED_RETRY_MS)).toBe(Infinity);
+  // The retries resumed at the refused part: the first was created once.
+  expect(creates().filter((key) => key === `${FIRST}t/00001.ndjson.gz`)).toHaveLength(1);
+  // A newer backup is copied, and its success clears the failure.
+  putBackup(bucket, SECOND, [10], [], 2);
+  await drive(newest(SECOND, T0 + 86_400_000), now + 10 * FAILED_RETRY_MS);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: SECOND } });
+});
+
+it('three failed steps in a row end the job with storage_error', async () => {
+  putBackup(bucket, FIRST, [10]);
+  await runCopy(deps(newest(FIRST)), T0);
+  copies.fault = { create: MAX_ERRORS };
+  let at = T0 + CONTINUE_MS;
+  for (let step = 1; step <= MAX_ERRORS; step++) at = await runCopy(deps(newest(FIRST)), at);
+  expect(state()).toMatchObject({ job: null, failed: { code: 'storage_error', jobs: 1, offset: 0 } });
+  expect(at).toBe(T0 + CONTINUE_MS + 2 * RETRY_MS + FAILED_RETRY_MS);
+});
+
+it("ends at once on Storage's refusals, and on a key, size or object the backup cannot hold", async () => {
+  const cases: [string, string][] = [
+    ['CALLER_NOT_ALLOWED', 'caller_not_allowed'], ['QUOTA_EXCEEDED', 'quota_exceeded'],
+    ['UPLOAD_TOO_LARGE', 'object_too_large'], ['BAD_REQUEST', 'bad_request'],
+  ];
+  for (const [reason, code] of cases) {
+    bucket = new MemoryBucket();
+    copies = new FakeBackupObjects();
+    kv = new MemoryKv();
+    putBackup(bucket, FIRST, [10]);
+    copies.fault = { create: 1, reason };
+    await drive(newest(FIRST));
+    expect(state()?.failed?.code, reason).toBe(code);
+  }
+  const ending = async (prepare: () => void, code: string) => {
+    bucket = new MemoryBucket();
+    copies = new FakeBackupObjects();
+    kv = new MemoryKv();
+    putBackup(bucket, FIRST, [10, 20]);
+    prepare();
+    await drive(newest(FIRST));
+    expect(state()?.failed?.code).toBe(code);
+    expect(copies.objects.has(`${FIRST}manifest.json`)).toBe(false);
+  };
+  await ending(() => { bucket.objects.delete(`${FIRST}t/00002.ndjson.gz`); }, 'part_missing');
+  await ending(() => { bucket.put(`${FIRST}t/00002.ndjson.gz`, synthetic(21)); }, 'part_mismatch');
+  await ending(() => { bucket.put(`${FIRST}manifest.json`, '{"parts": "no"}'); }, 'manifest_invalid');
+  await ending(() => { bucket.put(`${FIRST}manifest.json`, 'not json'); }, 'manifest_invalid');
+  await ending(() => { bucket.objects.delete(`${FIRST}manifest.json`); }, 'manifest_missing');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [{ key: `${FIRST}../escape`, bytes: 1 }] }));
+  }, 'key_invalid');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [{ key: `${FIRST}huge`, bytes: (32 << 20) + 1 }] }));
+  }, 'object_too_large');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: Array.from({ length: 10_000 }, (_, index) => ({ key: `${FIRST}p${String(index)}`, bytes: 1 })) }));
+  }, 'too_many_objects');
+});
+
+it('a backup deleted for a newer one is left for it, without a failure', async () => {
+  putBackup(bucket, FIRST, [10, 20]);
+  await runCopy(deps(newest(FIRST)), T0);
+  // The retention deleted the first backup once the second completed.
+  putBackup(bucket, SECOND, [30], [], 2);
+  for (const key of [...bucket.objects.keys()]) if (key.startsWith(FIRST)) bucket.objects.delete(key);
+  const later = newest(SECOND, T0 + 3_600_000);
+  const due = await runCopy(deps(later), T0 + CONTINUE_MS);
+  expect(state()).toMatchObject({ failed: null, copied: null, job: { prefix: SECOND, offset: 0 } });
+  expect(due).toBe(T0 + 2 * CONTINUE_MS);
+  await drive(later, due);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: SECOND, backup_at: T0 + 3_600_000 } });
+  expect(creates()).toEqual([`${SECOND}t/00001.ndjson.gz`, `${SECOND}manifest.json`]);
+});
+
+it('copies a shared object once: a later backup skips what the last complete copy named', async () => {
+  putBackup(bucket, FIRST, [10], ['a.json', 'b.json']);
+  await drive(newest(FIRST));
+  putBackup(bucket, SECOND, [10], ['a.json', 'b.json', 'c.json'], 2);
+  await drive(newest(SECOND, T0 + 86_400_000), T0 + 86_400_000);
+  expect(creates().filter((key) => key.startsWith('shared/'))).toEqual(['shared/a.json', 'shared/b.json', 'shared/c.json']);
+  expect(state()?.copied).toMatchObject({ prefix: SECOND, objects: 5 });
+  // Without the last copy's manifest (deleted from the bucket), a shared object already there is found by its create.
+  bucket.objects.delete(`${SECOND}manifest.json`);
+  const revision = copies.objects.get('shared/a.json')?.revision;
+  const third = 'backups/2026-11-30T100000Z/';
+  putBackup(bucket, third, [10], ['a.json'], 3);
+  await drive(newest(third, T0 + 2 * 86_400_000), T0 + 2 * 86_400_000);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: third } });
+  expect(creates().filter((key) => key === 'shared/a.json')).toHaveLength(2);
+  expect(copies.objects.get('shared/a.json')?.revision).toBe(revision);
+});
+
+it('while held it takes no step and starts no job', async () => {
+  putBackup(bucket, FIRST, [10]);
+  expect(await runCopy(deps(newest(FIRST)), T0, true)).toBe(Infinity);
+  expect(state()).toMatchObject({ since: T0, job: null });
+  expect(copyDue(deps(newest(FIRST)), true)).toBe(Infinity);
+  await runCopy(deps(newest(FIRST)), T0);
+  expect(await runCopy(deps(newest(FIRST)), T0 + CONTINUE_MS, true)).toBe(Infinity);
+  expect(creates()).toEqual([]);
+  expect(state()?.job).toMatchObject({ offset: 0, steps: 0 });
+  expect(bucket.reads).toEqual([]);
+});
+
+it('nothing is read while idle: no backup, or the newest one copied', async () => {
+  expect(await runCopy(deps(null), T0)).toBe(Infinity);
+  expect(copyDue(deps(null))).toBe(Infinity);
+  putBackup(bucket, FIRST, [10]);
+  await drive(newest(FIRST));
+  const reads = bucket.reads.length;
+  expect(await runCopy(deps(newest(FIRST)), T0 + 1)).toBe(Infinity);
+  expect(bucket.reads).toHaveLength(reads);
+});

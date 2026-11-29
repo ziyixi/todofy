@@ -83,6 +83,7 @@ filegroup(
         "//model-router:source_audit_files",
         "//newsletter:source_audit_files",
         "//newsletter-console:source_audit_files",
+        "//packages/backup-copy:source_audit_files",
         "//packages/edge-auth:source_audit_files",
         "//packages/model-router-client:source_audit_files",
         "//packages/planning-ui:source_audit_files",

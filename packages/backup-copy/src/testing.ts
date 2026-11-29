@@ -1,0 +1,145 @@
+/**
+ * Test doubles of Storage's BackupObjects for the apps' tests (`@ziyixi/backup-copy/testing`); never in a bundle a
+ * release ships. FakeBackupObjects is an in-memory one for Node; FAKE_BACKUP_OBJECTS_SCRIPT is a Worker module for
+ * Miniflare whose named entrypoint `BackupObjects` the app's binding reaches as it reaches Storage's, through a real
+ * service binding with a streamed body. Both check a create's length and content hash as Storage does, are
+ * create-only (REVISION_CONFLICT), answer storage.objects.v1 wire JSON and record every call; a fault fails the next
+ * creates, after storing the object when `land` (a create whose answer was lost).
+ */
+import { contentHashOf } from './content-hash.ts';
+import type { BackupObjects, CopyKv } from './copy.ts';
+
+export interface FakeCall {
+  readonly method: 'create' | 'stat';
+  readonly key: string;
+  readonly at: number;
+}
+export interface FakeFault {
+  /** The next this many creates reject with `reason` (default UNAVAILABLE). */
+  create?: number;
+  /** Store the object before rejecting: the create landed and its answer was lost. */
+  land?: boolean;
+  reason?: string;
+}
+
+/** An in-memory BackupObjects namespace. */
+export class FakeBackupObjects implements BackupObjects {
+  readonly objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>; hash: string; revision: string }>();
+  readonly calls: FakeCall[] = [];
+  fault: FakeFault = {};
+  private revisions = 0;
+
+  async create(key: string, sizeBytes: number, contentHash: string, body: ReadableStream<Uint8Array>): Promise<unknown> {
+    this.calls.push({ method: 'create', key, at: Date.now() });
+    const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+    if (bytes.byteLength !== sizeBytes) throw new Error('UPLOAD_LENGTH_MISMATCH');
+    if ((await contentHashOf(bytes)) !== contentHash) throw new Error('UPLOAD_HASH_MISMATCH');
+    if ((this.fault.create ?? 0) > 0) {
+      this.fault = { ...this.fault, create: (this.fault.create ?? 0) - 1 };
+      if (this.fault.land === true && !this.objects.has(key)) this.store(key, bytes, contentHash);
+      throw new Error(this.fault.reason ?? 'UNAVAILABLE');
+    }
+    if (this.objects.has(key)) throw new Error('REVISION_CONFLICT');
+    return this.store(key, bytes, contentHash);
+  }
+
+  stat(key: string): Promise<unknown> {
+    this.calls.push({ method: 'stat', key, at: Date.now() });
+    const object = this.objects.get(key);
+    return Promise.resolve(object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null);
+  }
+
+  /** Puts an object without a call, as if an earlier copy (or another writer) made it. */
+  async preload(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    this.store(key, bytes, await contentHashOf(bytes));
+  }
+
+  private store(key: string, bytes: Uint8Array<ArrayBuffer>, hash: string): unknown {
+    this.revisions += 1;
+    const revision = 'r' + String(this.revisions);
+    this.objects.set(key, { bytes, hash, revision });
+    return { key, revision, size_bytes: bytes.byteLength, content_hash: hash };
+  }
+}
+
+/** A key-value storage that copies values in and out, as a Durable Object's does. */
+export class MemoryKv implements CopyKv {
+  readonly values = new Map<string, unknown>();
+  get<T = unknown>(key: string): T | undefined {
+    return structuredClone(this.values.get(key)) as T | undefined;
+  }
+  put(key: string, value: unknown): void {
+    this.values.set(key, structuredClone(value));
+  }
+}
+
+/**
+ * A Worker module (Miniflare `script`, `modules: true`) whose entrypoint `BackupObjects` is the fake namespace, kept in
+ * the isolate. Its fetch handler is the test's view: GET /state answers {calls, objects: [{key, size_bytes,
+ * content_hash}]}, GET /object?key= the bytes, POST /fault a FakeFault, POST /preload?key= puts the body, POST /reset.
+ */
+export const FAKE_BACKUP_OBJECTS_SCRIPT = String.raw`
+import { WorkerEntrypoint } from 'cloudflare:workers';
+const BLOCK = 4 * 1024 * 1024;
+let objects = new Map();
+let calls = [];
+let fault = {};
+let revisions = 0;
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+async function hashOf(data) {
+  const digests = new Uint8Array(Math.ceil(data.byteLength / BLOCK) * 32);
+  for (let at = 0, i = 0; at < data.byteLength; at += BLOCK, i++)
+    digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', data.subarray(at, at + BLOCK))), i * 32);
+  return hex(await crypto.subtle.digest('SHA-256', digests));
+}
+function store(key, bytes, hash) {
+  revisions += 1;
+  const revision = 'r' + revisions;
+  objects.set(key, { bytes, hash, revision });
+  return { key, revision, size_bytes: bytes.byteLength, content_hash: hash };
+}
+export class BackupObjects extends WorkerEntrypoint {
+  async create(key, sizeBytes, contentHash, body) {
+    calls.push({ method: 'create', key, at: Date.now(), props: this.ctx.props ?? null });
+    const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+    if (bytes.byteLength !== sizeBytes) throw new Error('UPLOAD_LENGTH_MISMATCH');
+    if ((await hashOf(bytes)) !== contentHash) throw new Error('UPLOAD_HASH_MISMATCH');
+    if ((fault.create ?? 0) > 0) {
+      fault = { ...fault, create: fault.create - 1 };
+      if (fault.land === true && !objects.has(key)) store(key, bytes, contentHash);
+      throw new Error(fault.reason ?? 'UNAVAILABLE');
+    }
+    if (objects.has(key)) throw new Error('REVISION_CONFLICT');
+    return store(key, bytes, contentHash);
+  }
+  async stat(key) {
+    calls.push({ method: 'stat', key, at: Date.now(), props: this.ctx.props ?? null });
+    const object = objects.get(key);
+    return object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null;
+  }
+}
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/state') return Response.json({ calls, objects: [...objects].map(([key, o]) => ({ key, size_bytes: o.bytes.byteLength, content_hash: o.hash })) });
+    if (url.pathname === '/object') {
+      const object = objects.get(url.searchParams.get('key'));
+      return object ? new Response(object.bytes) : new Response(null, { status: 404 });
+    }
+    if (url.pathname === '/fault') { fault = await request.json(); return new Response(null, { status: 204 }); }
+    if (url.pathname === '/preload') {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      store(url.searchParams.get('key'), bytes, await hashOf(bytes));
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/reset') { objects = new Map(); calls = []; fault = {}; return new Response(null, { status: 204 }); }
+    return new Response(null, { status: 404 });
+  },
+};
+`;
+
+/** The fake's view as its fetch handler answers it (GET /state). */
+export interface FakeState {
+  readonly calls: readonly (FakeCall & { readonly props: unknown })[];
+  readonly objects: readonly { readonly key: string; readonly size_bytes: number; readonly content_hash: string }[];
+}
