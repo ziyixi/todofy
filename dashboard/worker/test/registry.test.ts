@@ -325,6 +325,27 @@ describe('validateRegistry', () => {
     expect(problems(linkOnly)).toContain('entry link-demo: tile_metric latency does not fit status link_only');
   });
 
+  it('needs every status none to declare its reason and a short Chinese note', () => {
+    const declared = REGISTRY.entries.flatMap((e) => (e.status.type === 'none' ? [[e.id, e.status.reason] as const] : []));
+    expect(Object.fromEntries(declared)).toEqual({
+      'platform-runtime': 'via_fleet',
+      'newsletter-console': 'binding_pending',
+      storage: 'binding_pending',
+      'self-hosted': 'resource_only',
+    });
+    for (const [status, problem] of [
+      [{ type: 'none', reason: 'later', note: '合成的说明' }, 'entry storage: unknown reason later for none'],
+      [{ type: 'none', reason: 'binding_pending', note: '' }, 'entry storage: none needs a short Chinese note'],
+      [{ type: 'none', reason: 'binding_pending', note: 'pending' }, 'entry storage: none needs a short Chinese note'],
+      [{ type: 'none', reason: 'binding_pending', note: '长'.repeat(41) }, 'entry storage: none needs a short Chinese note'],
+      [{ type: 'none', reason: 'binding_pending', note: '合成\u200b说明' }, 'entry storage: none needs a short Chinese note'],
+    ] as const) {
+      const r = copy();
+      entry(r, 'storage').status = status as unknown as Mutable<EntryDef>['status'];
+      expect(problems(r), status.note).toContain(problem);
+    }
+  });
+
   it('allows a probe of an Access-protected host only where the login redirect can never pass as healthy', () => {
     type Probe = Mutable<PublicProbe>;
     type Ops = Extract<Mutable<EntryDef>['status'], { type: 'ops_v1' }>;
@@ -422,6 +443,8 @@ describe('validateRegistry', () => {
       expected_signals: [{ source: 'mail-hero', code: 'backup_active' }, { source: 'dashboard', code: 'guard_shed' }],
     };
     expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);
+    // An entry whose Ops entrypoint a later release binds may already declare one (Home reaches none yet).
+    expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'newsletter-console', expected_signals: [] }] })).toEqual([]);
     const cases: [Partial<Mutable<OperationDef>>, string][] = [
       [{ entry: 'nowhere' }, 'operation nowhere:synthetic_run: unknown entry'],
       [{ id: 'Synthetic-Run' }, 'operation mail-hero:Synthetic-Run: id pattern'],
@@ -442,6 +465,8 @@ describe('validateRegistry', () => {
       [{ expected_signals: [{ source: 'dashboard', code: 'a' }, { source: 'dashboard', code: 'a' }] }, 'operation mail-hero:synthetic_run: expected signal twice'],
       [{ entry: 'website' }, 'operation website:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
       [{ entry: 'newsletter' }, 'operation newsletter:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      // Fleet's view of the platform runtime is not an Ops entrypoint Home will bind.
+      [{ entry: 'platform-runtime', expected_signals: [] }, 'operation platform-runtime:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
       [{ method: 'set_guard' }, 'operation mail-hero:synthetic_run: the guard is the T1 operation shed'],
       [{ method: 'set_guard', id: 'shed', undo: 'expires', until_max_hours: 37, expected_signals: [] }, 'operation mail-hero:shed: the guard\'s bound is ops-v1\'s'],
       [{ method: 'set_guard', id: 'shed', entry: 'fleet', undo: 'expires', until_max_hours: 36, expected_signals: [] }, 'operation fleet:shed: set_guard needs a guarded ops_v1 entry'],

@@ -137,6 +137,12 @@ COST_BOUNDS = {"source_requests": 1_000_000, "storage_requests": 1_000_000, "mod
 SIGNALS_MAX = 8
 TITLE_MAX, DESCRIPTION_MAX = 16, 160
 HOME_SOURCE = "dashboard"
+# Why an entry has no status of its own (`none`), always declared: its Ops entrypoint exists and a later Home release
+# binds it (`binding_pending`, the one kind whose operations Home will reach), or Fleet's status shows it (`via_fleet`,
+# a VPS application). Home's own registry check accepts the same reasons and one more for its hand-kept entry that
+# only names a resource. The note says it in a few words of Chinese.
+UNMONITORED_REASONS = {"binding_pending", "via_fleet"}
+UNMONITORED_NOTE_MAX = 40
 
 
 def probe(status: dict, host: str | None, field: str) -> dict:
@@ -231,7 +237,8 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         require(status["type"] == "self", f"{field} Home entry")
     else:
         # ops.catalog.v1 over the entry's Ops binding: an ops_v1 entry, or one Home does not bind yet.
-        require(status["type"] in {"ops_v1", "none"} and status.get("provider") is None, f"{field} Ops entry")
+        require((status["type"] == "ops_v1" or status.get("reason") == "binding_pending") and status.get("provider") is None,
+                f"{field} Ops entry")
     return {"entry": entry["id"], "id": op["id"], "title": title, "description": description, "method": op["method"],
             "tier": op["tier"], "undo": op["undo"], "until_max_hours": until, "target": target, "per_utc_day": per_day,
             "via": via, "cost": cost, "expected_signals": expected}
@@ -382,15 +389,22 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             host = primary_host(configs[worker], f"{app}.entry host", zone) if worker is not None else None
             require("url_path" not in entry or host is not None, f"{app}.entry link")
             entry["url"] = f"https://{host}{route_path(entry['url_path'], f'{app}.url_path')}" if "url_path" in entry else None
-            status = fields(entry["status"], {"type", "provider", "binding", "guard", "probe", "enabled", "max_idle_hours", *PROBE_FIELDS},
+            status = fields(entry["status"], {"type", "provider", "binding", "guard", "probe", "enabled", "max_idle_hours", "reason",
+                                             "note", *PROBE_FIELDS},
                             {"type"}, f"{app}.status")
             status = dict(status)
             kind = status["type"]
             require(isinstance(kind, str) and kind in {"ops_v1", "public_http", "analytics", "self", "none"}, f"{app}.status type")
             shapes = {"ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
                       "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
-                      "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}), "self": ({"type"}, {"type"}), "none": ({"type"}, {"type"})}
+                      "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}), "self": ({"type"}, {"type"}),
+                      "none": ({"type", "reason", "note"}, {"type", "reason", "note"})}
             fields(status, *shapes[kind], f"{app}.status fields")
+            if kind == "none":
+                # Not monitored is declared, never a silent default (docs/service-catalog.md).
+                require(isinstance(status["reason"], str) and status["reason"] in UNMONITORED_REASONS, f"{app}.status reason")
+                require(status["reason"] != "via_fleet" or data["target"] == "vps", f"{app}.status reason")
+                chinese(status["note"], UNMONITORED_NOTE_MAX, f"{app}.status note")
             if kind == "public_http":
                 probe(status, host, f"{app}.probe")
             if kind == "ops_v1" and "probe" in status:

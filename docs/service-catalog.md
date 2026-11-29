@@ -75,6 +75,8 @@ order = 7                      # existing order within a Home group
 position = 12                  # unique order in the complete entry list
 [entries.status]
 type = "none"
+reason = "binding_pending"     # why Home has no status for it yet (table below)
+note = "Ops 入口已就绪，Home 绑定后接入监控"
 
 [[access]]
 key = "example"                # existing owner Access application identity
@@ -134,7 +136,13 @@ Each entry has one status kind:
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate` |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
-| `none` | No direct Home status method for this entry; it must not imply health |
+| `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
+
+A status `none` without a reason fails the catalog, so no entry is 未接入监控 without a declared reason. Home's
+registry check accepts the same two reasons plus `resource_only`, for its hand-kept entry that only names a resource.
+GetRegistry serves only the status type. Self-hosted hosts and home devices have no entry in this public catalog,
+monitored or not: they belong in Home's private catalogue ([setup](../dashboard/docs/setup.md)), whose entries are
+`public_http` or `link_only` today.
 
 Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_active`. `app_only_signals`
 lists existing public counter names that stay in the detail view. This metadata does not add a new
@@ -145,10 +153,11 @@ tile with the Worker's error rate and the probe's latency.
 Newsletter uses `target = "vps"`, its image repository and no `workers` or `access`. Its Home entry (「Newsletter 引擎」)
 uses `ops_v1` through the exact Fleet provider/binding above, with `guard = false`. This reports the latest
 bounded Newsletter business snapshot without Home reaching the VPS or storing a second business ledger. Its owner pages
-are a separate Cloudflare app, the Newsletter console (`newsletter-console`, an `apps` tile with status `none`), which
-reads the engine's own records; Home's engine row opens it.
-Platform is a separate VPS image application with a hidden `platform-runtime` entry and `status.type = "none"`;
-Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
+are a separate Cloudflare app, the Newsletter console (`newsletter-console`, an `apps` tile with status `none`,
+`binding_pending`: its `Ops` entrypoint reports the console's own availability), which reads the engine's own records;
+Home's engine row opens it.
+Platform is a separate VPS image application with a hidden `platform-runtime` entry and `status.type = "none"`
+(`via_fleet`); Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
 never mutable deployment tags. Release targets, heartbeat transport and Kubernetes manifests belong to
 their [architecture/contracts](architecture.md), not to the catalog. Codex gateway is a separate VPS image
 with a Home service entry; Fleet projects its process/release evidence through `CodexGatewayOps` without
@@ -194,7 +203,8 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | `expected_signals` | Optional, at most 8: signals the run itself causes, the application's own (`source` is its entry) or Home's (`dashboard`). They belong to the run and never open an item |
 
 The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
-entry, or one whose status is still `none` because Home does not bind it yet (Home then offers none of them); Home's own
+entry, or one whose status is still `none` with `binding_pending` because Home does not bind it yet (Home then offers
+none of them); Home's own
 operations belong to its own entry. An application with a `run_op` operation names `operations_test`, a test of its own
 (a `.test.ts`/`.test.mjs` file, or a Python Worker's `test_*.py`) that reads its `app.toml` and compares the ids, tier,
 undo, until, target, daily limit and callers (and, for an operation that calls a model, its model spend cap) with the

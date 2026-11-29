@@ -29,6 +29,13 @@ export interface PublicProbe {
   readonly error_rate?: true;
 }
 
+/**
+ * Why an entry has no status of its own (docs/service-catalog.md, `none`): its Ops entrypoint exists and a later
+ * release binds it (the only `none` whose declared operations Home will reach), Fleet's status shows it, or the entry
+ * only names a resource. tools/service-catalog declares the first two; the third is the hand-kept entry below.
+ */
+export type UnmonitoredReason = 'binding_pending' | 'via_fleet' | 'resource_only';
+
 /** Where an entry's own health comes from (docs/design-v2.md §3). Its `type` is RegistryEntry.status_type. */
 export type StatusSource =
   /**
@@ -50,8 +57,8 @@ export type StatusSource =
   | { readonly type: 'self' }
   /** Access-protected or private: a link, never probed (an anonymous probe sees only Access). */
   | { readonly type: 'link_only' }
-  /** Not monitored yet (未接入). */
-  | { readonly type: 'none' };
+  /** Not monitored (未接入), always declared: its reason and a short Chinese note. */
+  | { readonly type: 'none'; readonly reason: UnmonitoredReason; readonly note: string };
 
 /** An entry: its public view without what GetRegistry computes (status_type, host, scripts), and its status source. */
 export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts'> & { readonly status: StatusSource };
