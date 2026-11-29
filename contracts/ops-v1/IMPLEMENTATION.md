@@ -5,6 +5,48 @@ reported counters and deferrable work. IDL and generated codecs live in
 [`proto/ops/v1`](../../proto/ops/v1/ops.proto). Entry points use same-account service bindings, with no public Ops
 route. Each application owns its storage, tests and release.
 
+## 1. Switches and timed operations
+
+**A deployment variable is the hard bound.** An operational switch that comes from a GitHub variable (Mail Hero's
+`FORCE_SEND_PAUSED` and `MAINTENANCE_MODE`, Todofy's `PROCESSING_PAUSED`, mailsort's `MODE`, ...) is still validated
+and injected at every deploy, and a deploy without it is still refused. An app may also keep a runtime state that an
+operation of its catalog sets (ops.catalog.v1); the value it acts on is the stricter of the two. The runtime state can
+only add to the deployment's hold: it never lifts one, and nothing at runtime writes a deployment variable, so a
+restore and maintenance keep relying on them. `modes` reports the deployment variables as before (`deployment-modes.json`
+lists them, present even on a `status_unavailable` status); the runtime state is read from storage and reported as a
+signal.
+
+**A runtime pause always ends by itself.** An operation that pauses work is declared `undo = "expires"` with its
+`until_max_hours`, and every run of it names an `until`:
+
+- No `until`, or a target, is refused `invalid_argument`; an `until` more than `until_max_hours` after the app's clock is
+  refused `until_too_far`. No other refusal is shared: maintenance refuses where the app's other operations are refused
+  in it (Mail Hero, Todofy, Model Router), an end run included, and the pause then ends by itself.
+- An `until` after the app's clock holds the work until then, in place of the operation's pause in force: the last
+  writer wins, so a run can shorten a pause as well as extend it. For Home a shortening run is a loosening like the
+  early end, so Home sends one only as an undo. The run reads `succeeded` at once, `finished_at` its start,
+  `effect_until` its until.
+- **An `until` at or before the app's clock ends the operation's pause now** (the early end). It reads `succeeded`,
+  `effect_until` null, counter `ended` 1 when a pause was in force and 0 when none was (ending nothing is harmless).
+  Home's undo of a timed run is this run; Home's client sends only a future `until` until its undo does.
+- The pause in force is the latest succeeded run's. A finished run is never rewritten: an earlier run whose pause a later
+  one replaced or ended keeps the `effect_until` it set, and a reader takes the latest run of the operation as the one in
+  force.
+- The pause lives in the app's own Durable Object storage beside its run ledger, like the guard. An app whose backups
+  copy that table (Watch) restores a pause whose `until` has mostly passed; elsewhere a new object has none. Losing it
+  ends the pause early; the deployment variable is the hold a restore relies on.
+- While it is in force, `status()` carries the info signal `op_paused` with metric `seconds_left` (rounded up) and
+  `since` when the pause began (a run that replaces a pause in force keeps that beginning). The operation declares it
+  in `expected_signals`, with the warnings the paused work raises. Work the pause stopped resumes at its end without a
+  caller: the effective value is read against the clock (`now < until`), and an app whose scheduler sleeps through a
+  pause wakes it at the `until`.
+- What the pause stops is the operation's alone: work the owner paused stays paused when it ends (Watch's watches the
+  owner paused, Mail Hero's owner switch), and the deployment variable keeps holding whatever it holds.
+
+An operation that changes a mode until someone changes it back (mailsort's `mode_off`, `mode_live`) is declared
+`undo = "manual"` and takes no `until` (`invalid_argument`); its change is the owner's own setting, which the owner UI
+shows and changes.
+
 ## 2. Mail Hero
 
 Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
