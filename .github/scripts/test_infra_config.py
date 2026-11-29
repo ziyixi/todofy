@@ -521,7 +521,9 @@ class MatchesTheApps(unittest.TestCase):
     def test_only_the_router_body_bucket_expires_objects(self):
         """Router's request-body bucket expires its bodies; Router keeps its backups in code, so the backup bucket's
         lifecycle only aborts unfinished uploads. That lifecycle stays declared: the pinned provider's delete never
-        changes Cloudflare, so dropping the block would leave the last applied expiry in force, unmanaged."""
+        changes Cloudflare, so dropping the block would leave the last applied expiry in force, unmanaged. The expiry
+        goes only while Model Router's own code keeps its backups."""
+        assert_router_keeps_its_backups_in_code(self)
         storage = (INFRA / "storage.tf").read_text()
         lifecycles = dict(re.findall(r'^resource "cloudflare_r2_bucket_lifecycle" "(\w+)" \{\n(.*?)^\}', storage, re.S | re.M))
         self.assertEqual(set(lifecycles), {"model_router_request_bodies", "model_router_backups"})
