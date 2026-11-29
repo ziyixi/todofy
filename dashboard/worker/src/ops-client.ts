@@ -182,9 +182,9 @@ export const CALLED_METHODS = {
   mailsort: ['status', 'setGuard', 'runOp', 'getOpRun'],
   recall: ['status', 'setGuard', 'runOp', 'getOpRun'],
   tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  'personal-mcp': ['status', 'setGuard'],
+  'personal-mcp': ['status', 'setGuard', 'runOp', 'getOpRun'],
   'model-router': ['status', 'setGuard', 'runOp', 'getOpRun'],
-  links: ['status', 'setGuard'],
+  links: ['status', 'setGuard', 'runOp', 'getOpRun'],
 } as const;
 
 export type Bindings = Pick<Env, OpsSource['binding']>;

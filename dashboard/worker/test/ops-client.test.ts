@@ -121,7 +121,11 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'model-router', method: 'runOp', call: (env) => runOp(env, 'model-router', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
   { app: 'model-router', method: 'getOpRun', call: (env) => getOpRun(env, 'model-router', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
+  { app: 'links', method: 'runOp', call: (env) => runOp(env, 'links', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'links', method: 'getOpRun', call: (env) => getOpRun(env, 'links', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },
+  { app: 'personal-mcp', method: 'runOp', call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'personal-mcp', method: 'getOpRun', call: (env) => getOpRun(env, 'personal-mcp', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'mail-hero', method: 'status', call: (env) => opsStatus(env, 'mail-hero'), valid: mailHeroOk },
   { app: 'mail-hero', method: 'setGuard', call: (env) => opsSetGuard(env, 'mail-hero', guardInput), valid: guardShedMail },
   { app: 'mail-hero', method: 'startCanary', call: (env) => opsStartCanary(env, { run_id: 'canary-2026-09-29' }), valid: startQueued },
@@ -181,6 +185,8 @@ describe('only the methods of the services each app implements', () => {
     expect([...CALLED_METHODS['model-router']].sort()).toEqual(declaredMethods('model-router'));
     expect([...CALLED_METHODS.recall].sort()).toEqual(declaredMethods('recall'));
     expect([...CALLED_METHODS.mailsort].sort()).toEqual(declaredMethods('mailsort'));
+    expect([...CALLED_METHODS['personal-mcp']].sort()).toEqual(declaredMethods('personal-mcp'));
+    expect([...CALLED_METHODS.links].sort()).toEqual(declaredMethods('links'));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {

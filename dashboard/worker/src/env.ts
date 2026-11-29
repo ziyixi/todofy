@@ -24,6 +24,10 @@ export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, o
 export interface RecallOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** mailsort's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Personal MCP's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface PersonalMcpOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** The links app's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -51,12 +55,18 @@ export interface Env extends OpsPolicySecrets {
   readonly RECALL: Service<RecallOpsEntrypoint>;
   /** Native Tasks health and its operation runs (backup_now); no user content and no operational guard. */
   readonly TASKS: Service<TasksOpsEntrypoint>;
-  /** Personal MCP connection and delivery observations; no owner or business-content API. */
-  readonly PERSONAL_MCP: Service<WatchOpsEntrypoint>;
+  /**
+   * Personal MCP connection and delivery observations and its operation runs (backup_now); no owner or
+   * business-content API.
+   */
+  readonly PERSONAL_MCP: Service<PersonalMcpOpsEntrypoint>;
   /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
   readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
-  /** The links app's Ops entrypoint: its database and its daily backup; no link content and no guard. */
-  readonly LINKS: Service<WatchOpsEntrypoint>;
+  /**
+   * The links app's Ops entrypoint: its database, its daily backup and its operation runs (backup_now); no link
+   * content and no guard.
+   */
+  readonly LINKS: Service<LinksOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and

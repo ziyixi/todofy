@@ -55,9 +55,9 @@ const SERVICES = {
   mailsort: [ops.OpsService, catalog.OpCatalogService],
   recall: [ops.OpsService, catalog.OpCatalogService],
   tasks: [ops.OpsService, catalog.OpCatalogService],
-  'personal-mcp': [ops.OpsService],
+  'personal-mcp': [ops.OpsService, catalog.OpCatalogService],
   'model-router': [ops.OpsService, catalog.OpCatalogService],
-  links: [ops.OpsService],
+  links: [ops.OpsService, catalog.OpCatalogService],
 } as const;
 
 /** The methods of `app`'s Ops entrypoint, sorted: the dashboard calls only these, the stubs expose exactly these. */
