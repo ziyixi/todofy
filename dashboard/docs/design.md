@@ -880,7 +880,7 @@ here calls a provider: the days come from the one GraphQL read a tick already ma
 
 | Table | Contents and bound |
 | --- | --- |
-| `usage_days` | One row per quota line and UTC day: what the account used that day, the read's time, and its three largest consumers by app (a Worker's or a registered resource's entry; a Workers AI model or an unregistered key stays its key). Kept 400 days |
+| `usage_days` | One row per quota line and UTC day: what the account used that day, the read's time, its three largest consumers by app (a Worker's or a registered resource's entry; a Workers AI model or an unregistered key stays its key), and whether a window overlapped it (written with the day or by a later window, so it outlasts the window). Kept 400 days |
 | `usage_windows` | Windows of expected usage: a line or every line, start and end, the extra expected (one line only), who registered it and the run that did. At most 8 open or still to come and 16 rows in all (the oldest ended make room); kept 35 days after their end |
 
 **Days.** A day is written once, when the first successful read of a later UTC day replaces the day's last read. A day

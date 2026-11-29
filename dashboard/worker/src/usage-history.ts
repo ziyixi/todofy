@@ -93,6 +93,11 @@ export interface DayRecord {
   readonly top: readonly Consumer[];
   /** A total line's consumers of the period so far (its next day's growth is taken from them); else null. */
   readonly cum_top: readonly Consumer[] | null;
+  /**
+   * True once a window of the line (or of every line) overlapped the day: written when the day is, or when a later
+   * window covers it, so the day stays explained after the window is pruned.
+   */
+  readonly explained?: true;
 }
 
 export interface WindowRecord {
@@ -418,7 +423,7 @@ interface WindowRow extends Record<string, SqlStorageValue> {
 }
 
 function dayRecord(row: DayRow): DayRecord {
-  const doc = JSON.parse(row.doc) as Pick<DayRecord, 'cum' | 'period' | 'top' | 'cum_top'>;
+  const doc = JSON.parse(row.doc) as Pick<DayRecord, 'cum' | 'period' | 'top' | 'cum_top' | 'explained'>;
   return { quota: row.quota as QuotaLine, day: row.day, used: row.used, read_at: row.read_at, ...doc };
 }
 
@@ -458,12 +463,14 @@ export class UsageStore {
     if (previous.fetched_at === null || previous.day === null || previous.day >= utcDay(now)) return 0;
     const before = new Map(this.daysOn([dayOffset(previous.day, -1)]).map((record) => [record.quota, record]));
     const records = dayRecords(previous, before, this.registry);
+    const windows = this.windows();
     for (const record of records) {
+      const covered = explained(windows, record.quota, dayStart(record.day));
       this.sql.exec(
         `INSERT INTO usage_days (quota, day, used, read_at, doc) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (quota, day) DO UPDATE SET used = excluded.used, read_at = excluded.read_at, doc = excluded.doc`,
         record.quota, record.day, record.used, record.read_at,
-        JSON.stringify({ cum: record.cum, period: record.period, top: record.top, cum_top: record.cum_top }),
+        JSON.stringify({ cum: record.cum, period: record.period, top: record.top, cum_top: record.cum_top, ...(covered ? { explained: true } : {}) }),
       );
     }
     return records.length;
@@ -496,13 +503,17 @@ export class UsageStore {
     const recentDays = Array.from({ length: RATE_DAYS }, (_, k) => dayOffset(today, -(k + 1)));
     const base = baselineDays(yesterday);
     const used = new Map<string, number | null>();
-    for (const record of this.daysOn([...new Set([...recentDays, ...base])])) used.set(`${record.quota}:${record.day}`, record.used);
+    const covered = new Set<string>();
+    for (const record of this.daysOn([...new Set([...recentDays, ...base])])) {
+      used.set(`${record.quota}:${record.day}`, record.used);
+      if (record.explained === true) covered.add(`${record.quota}:${record.day}`);
+    }
     const value = (line: QuotaLine, day: string): number | null => used.get(`${line}:${day}`) ?? null;
     const windows = this.windows();
     const ordered: QuotaLine[] = [FIRST_LINE, ...HISTORY_LINES.filter((line) => line !== FIRST_LINE)];
     const anomalies = ordered.flatMap((line) => {
       const found = anomalyOf(line, yesterday, value(line, yesterday), baselineOf(base.map((day) => value(line, day))), windows);
-      return found === null ? [] : [found];
+      return found === null || covered.has(`${line}:${yesterday}`) ? [] : [found];
     });
     const period = periodOf(plan, usage);
     const forecasts = !fresh || period === null ? [] : ordered.flatMap((line) => {
@@ -529,8 +540,8 @@ export class UsageStore {
       if (record.day < from) continue;
       const baseline = baselineOf(baselineDays(record.day).map((day) => byDay.get(day)?.used ?? null));
       out.push({
-        day: record.day, used: record.used, baseline, high: isHigh(record.used, baseline), explained: explained(windows, line, dayStart(record.day)),
-        partial: false, top: record.top.map(consumerView),
+        day: record.day, used: record.used, baseline, high: isHigh(record.used, baseline),
+        explained: record.explained === true || explained(windows, line, dayStart(record.day)), partial: false, top: record.top.map(consumerView),
       });
     }
     if (usage.day === today) {
@@ -561,6 +572,9 @@ export class UsageStore {
     }
     this.sql.exec('INSERT INTO usage_windows (id, quota, starts_at, ends_at, extra, via, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       window.id, window.quota, window.starts_at, window.ends_at, window.extra, window.via, window.run_id, window.created_at);
+    // The days already written that it overlaps stay explained after it is gone (DayRecord.explained).
+    this.sql.exec("UPDATE usage_days SET doc = json_set(doc, '$.explained', json('true')) WHERE day >= ? AND day <= ? AND (? = ? OR quota = ?)",
+      utcDay(window.starts_at), utcDay(window.ends_at - 1), window.quota, ALL_LINES, window.quota);
     return { ok: true, window };
   }
 

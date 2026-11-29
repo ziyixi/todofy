@@ -2,8 +2,8 @@
  * Home's usage history (src/usage-history.ts, docs/design.md §20) on HomeState's real schema in node:sqlite: a day
  * written when a later day's read replaces its last read (unknown when that read came early), a period's total turned
  * into the day's growth, the retention, the baseline with fewer and with four weeks, the anomaly explained and
- * unexplained, the windows' bounds, count and end, the exhaustion forecast's arithmetic on known answers, the brief's
- * headline and the line an item names. Every value is synthetic.
+ * unexplained (and still explained once the window is gone), the windows' bounds, count and end, the exhaustion
+ * forecast's arithmetic on known answers, the brief's headline and the line an item names. Every value is synthetic.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { ANOMALY_FACTOR, HISTORY_DAYS, WINDOW_KEEP_DAYS, WINDOW_MAX_DAYS, WINDOWS_OPEN_MAX, type QuotaRow } from '../src/api-types.ts';
@@ -186,6 +186,41 @@ describe('the baseline and the anomaly', () => {
     // A window the owner registers over it afterwards explains it.
     const tuesday = Date.parse(`${tuesdays[4] ?? ''}T00:00:00Z`);
     expect(usage.add(window({ starts_at: tuesday + 10 * HOUR, ends_at: tuesday + 12 * HOUR }), wednesday).ok).toBe(true);
+    expect(usage.forecast(read(wednesday), 'paid', [], false, wednesday).anomalies).toEqual([]);
+  });
+
+  it('keeps a day explained once its window is pruned or made room, and marks the written days a later window covers', () => {
+    const usage = store();
+    const tuesday = Date.parse(`${D}T00:00:00Z`);
+    usage.add(window({ id: 'w-day', starts_at: tuesday + 10 * HOUR, ends_at: tuesday + 12 * HOUR }), tuesday + 9 * HOUR);
+    usage.rollover(read(LAST_READ), LAST_READ + HOUR);
+    expect(usage.daysOn([D]).find((day) => day.quota === 'do_requests')).toMatchObject({ explained: true });
+    expect(usage.daysOn([D]).find((day) => day.quota === 'workers_requests')).not.toHaveProperty('explained');
+    // Its window gone with the retention, the history still marks the day.
+    const later = LAST_READ + 36 * DAY;
+    usage.prune(later);
+    expect(usage.windows()).toEqual([]);
+    expect(usage.history('do_requests', 90, NO_USAGE, later).days.find((day) => day.day === D)).toMatchObject({ explained: true });
+    expect(usage.history('workers_requests', 90, NO_USAGE, later).days.find((day) => day.day === D)).toMatchObject({ explained: false });
+    // A window registered afterwards over a written day marks it too (every line's here).
+    usage.add(window({ id: 'w-all', quota: ALL_LINES, starts_at: tuesday, ends_at: tuesday + HOUR }), later);
+    expect(usage.daysOn([D]).every((day) => day.explained === true)).toBe(true);
+  });
+
+  it('keeps yesterday explained when its window made room for later ones the same day', () => {
+    const usage = store();
+    const tuesdays = [0, 7, 14, 21, 28].map((offset) => dayOffset(D, offset));
+    const last = Date.parse(`${tuesdays[4] ?? ''}T00:00:00Z`);
+    usage.add(window({ id: 'w-tuesday', starts_at: last + 10 * HOUR, ends_at: last + 12 * HOUR }), last);
+    [200, 300, 200, 300, 800].forEach((used, index) => {
+      const at = Date.parse(`${tuesdays[index] ?? ''}T23:30:00Z`);
+      usage.rollover(read(at, { doRequests: used }), at + HOUR);
+    });
+    const wednesday = Date.parse(`${dayOffset(D, 29)}T06:00:00Z`);
+    for (let k = 0; k < WINDOWS_KEPT; k++) {
+      usage.add(window({ id: `w-later-${String(k)}`, quota: 'workers_requests', starts_at: last + 13 * HOUR + k, ends_at: last + 14 * HOUR + k }), wednesday);
+    }
+    expect(usage.get('w-tuesday')).toBeNull();
     expect(usage.forecast(read(wednesday), 'paid', [], false, wednesday).anomalies).toEqual([]);
   });
 });
