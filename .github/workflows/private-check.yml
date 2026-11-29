@@ -97,6 +97,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:private)" = "$PRIVATE_REVISION"
           test "$(git -C private rev-parse HEAD)" = "$PRIVATE_REVISION"
+      # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
+      # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
+      - name: Check the private Workers' bindings of Home
+        if: ${{ !inputs.verified }}
+        run: python3 .github/scripts/ops_bindings.py --private private
       - uses: ./.github/actions/setup-bazel
       - name: Install fixed Target Determinator
         run: |

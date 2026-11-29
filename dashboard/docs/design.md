@@ -615,10 +615,13 @@ and measures an Alarm with a full queue against the tick's CPU bounds.
 
 `OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Duet reach the guardrails:
 dashboard.ops.v1 ([`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto)) over a service binding, with a
-count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` =
-`agent` (`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of
-them, or a method its role does not have, is refused (`connection_not_allowed`) before anything is read. CI holds the
-bindings to that (`.github/scripts/test_wrangler_configs.py`). A call's input is read strictly with its schema
+count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` = `agent`
+(`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of them, or
+a method its role does not have, is refused (`connection_not_allowed`) before anything is read. CI holds the bindings to
+that only as far as it reads the configs (`.github/scripts/ops_bindings.py`): `test_wrangler_configs.py` those of this
+repository, and the private gate (`private-check.yml`) the pinned private Workers', which may bind only their own report
+(below). Only Home's own Worker binds HomeState, whose RPC takes the role and the clock as arguments, or an app's `Ops`
+entrypoint, which runs a catalog operation for its caller. A call's input is read strictly with its schema
 (`invalid_input`); HomeState answers it through the guardrails (§14, `worker/src/ops-calls.ts`), refuses every call
 while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
 and, for what only Home takes, Home's relative path. Nothing calls it until Personal MCP's ops tools bind it.
@@ -660,9 +663,9 @@ out of every count and list; the brief names it apart (`selftest`). The syntheti
 policy and the guardrails' registry in memory only, so the compiled policy and its hash are unchanged.
 
 **Reports.** `OpsReportApi` (`worker/src/ops-report.ts`) takes a private app's report, so that Home binds no private
-Worker and no public configuration names one: that app's own private configuration binds it with the props `app`, a
-name the policy reserves (`reserved_apps`, §13); another name, or none, is `connection_not_allowed`, and CI holds that
-no configuration here binds it. A report is codes and numbers only (tasks by state, quality findings by check, the
-backup's age, the headline's numbers), stored whole in HomeState's `state` (`report:<app>`, in its backup) and shown in
-the brief's headline; the answer lists the operations waiting for the app, none while the policy offers a reserved app
-none. Nothing calls it yet.
+Worker and no public configuration names one: that app's own private configuration binds it with the props `app`, a name
+the policy reserves (`reserved_apps`, §13); another name, or none, is `connection_not_allowed`, and CI holds that no
+configuration here binds it and that a private Worker binds it at most once, with its own Worker name. A report is codes
+and numbers only (tasks by state, quality findings by check, the backup's age, the headline's numbers), stored whole in
+HomeState's `state` (`report:<app>`, in its backup) and shown in the brief's headline; the answer lists the operations
+waiting for the app, none while the policy offers a reserved app none. Nothing calls it yet.

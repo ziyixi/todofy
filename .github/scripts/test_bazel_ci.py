@@ -246,6 +246,17 @@ class BazelCI(unittest.TestCase):
                     self.assertIn("PRIVATE_BUILD_SECONDS=", combined)
                     self.assertIn("PRIVATE_TEST_SECONDS=", combined)
 
+    def test_private_check_holds_the_private_workers_to_homes_ops_bindings(self):
+        """The pinned private revision's Worker configs are checked with ops_bindings.py (only an app's own OpsReportApi
+        binding to Home) before the private targets run; it prints no finding, the log being public."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        step = next(step for step in steps if step.get("name") == "Check the private Workers' bindings of Home")
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertEqual(step["run"].strip(), "python3 .github/scripts/ops_bindings.py --private private")
+        self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
+        self.assertLess(steps.index(step), names.index("Build and test private targets"))
+
     def test_private_check_gates_the_compiled_ops_policy_without_keeping_it(self):
         """The pinned private revision's compiled ops policy is checked with Home's parser and registry before the
         private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
