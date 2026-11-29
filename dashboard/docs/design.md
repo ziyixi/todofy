@@ -523,7 +523,9 @@ policy's whitelisted operations until an absolute time capped at the lower of th
 pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an undo
 the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
 relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with
-the passkey of a later release.
+the passkey of a later release. A command's run has no item for its signals to hang under, so its operation's expected
+signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
+on Home does.
 
 **Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, manual
 ones, neither failed, refused, undone nor lost before they were sent; switches lowered through a connection or by
