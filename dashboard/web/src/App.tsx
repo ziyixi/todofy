@@ -1,4 +1,4 @@
-import { Cloud, Gauge, House, Inbox, RefreshCw, Settings2, Workflow, type LucideIcon } from 'lucide-react'
+import { ChartColumn, Gauge, House, Inbox, RefreshCw, Settings2, Workflow, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts'
 import { ApiError } from './api/client'
@@ -30,7 +30,9 @@ const TABS: readonly Tab[] = [
   { view: 'home', label: '首页', icon: House },
   { view: 'items', label: '事项', icon: Inbox },
   { view: 'flows', label: '业务流程', icon: Workflow },
-  { view: 'cloudflare', label: 'Cloudflare', longTail: ' 监控', icon: Cloud },
+  // 用量 replaces Cloudflare 监控 in place (its route stays #/cloudflare): the same account data, its history,
+  // windows of expected usage and forecasts (docs/design.md §20).
+  { view: 'cloudflare', label: '用量', icon: ChartColumn },
   { view: 'ops', label: '操作与记录', icon: Settings2 },
 ]
 

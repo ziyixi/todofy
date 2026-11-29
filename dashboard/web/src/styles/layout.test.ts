@@ -36,7 +36,7 @@ describe('desktop layout from 720 px (F3)', () => {
   it('never breaks a tab label inside a word, and keeps the brand from being squeezed under the tabs', () => {
     expect(rulesIn('min-width: 720px', '.tab').join('\n')).toMatch(/white-space:\s*nowrap/)
     expect(css).toMatch(/\.brand\s*\{[^}]*flex:\s*none/)
-    // Below 960 px the long tail of "Cloudflare 监控" is dropped (the accessible name keeps it).
+    // Below 960 px a tab label's long tail is dropped (the accessible name keeps it).
     expect(rulesIn('max-width: 959px', '.tab-long').join('\n')).toMatch(/display:\s*none/)
   })
 })

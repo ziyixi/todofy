@@ -59,13 +59,17 @@ describe('refresh', () => {
     const calls = serve(healthy())
     renderApp('#/cloudflare')
     await screen.findByRole('heading', { name: '账户额度' })
-    const views = () => calls.filter((call) => call.path !== PATHS.registry).map((call) => call.path)
+    // 用量's history is read with its view, on the same interval.
+    const history = () => calls.filter((call) => call.path.startsWith(PATHS.usageHistory)).length
+    const views = () => calls.filter((call) => call.path !== PATHS.registry && !call.path.startsWith(PATHS.usageHistory)).map((call) => call.path)
     expect(views()).toEqual([PATHS.cloudflare])
+    await waitFor(() => expect(history()).toBe(1))
 
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS - 1_000))
     expect(views()).toHaveLength(1)
     await act(() => vi.advanceTimersByTimeAsync(2_000))
     await waitFor(() => expect(views()).toEqual([PATHS.cloudflare, PATHS.cloudflare]))
+    await waitFor(() => expect(history()).toBe(2))
   })
 
   it('keeps showing the last data when a background update fails', async () => {

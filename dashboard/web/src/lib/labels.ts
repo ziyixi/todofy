@@ -12,6 +12,7 @@ import type {
   OpsSeverity,
   QuotaPeriod,
   QuotaResource,
+  QuotaUnit,
   UsageState,
 } from '../../../worker/src/api-types.ts'
 import type { CanaryBadge, DriftCategory, DriftFinding, DriftState, Level, StatusSourceType } from '../../../worker/src/api-types.ts'
@@ -226,11 +227,19 @@ const SIGNALS: Readonly<Record<string, string>> = {
   do_namespace_duration_high: '单个 Durable Object 命名空间时长偏高',
 }
 
-/** Signal, digest item or banner code → Chinese; `<quota id>_high` / `_projected_high` → Chinese. */
+/**
+ * Signal, digest item or banner code → Chinese; `<quota id>_high` / `_projected_high` / `_anomaly` / `_exhaustion`
+ * (Home's usage history) → Chinese.
+ */
 export function signalLabel(code: string): string {
   if (Object.hasOwn(SIGNALS, code)) return SIGNALS[code] as string
   const offTrack = /^collector_off_track(?:_([a-z0-9_]+))?$/.exec(code)
   if (offTrack) return offTrack[1] ? `collector off track (${offTrack[1]})` : 'collector off track'
+  const history = /^(.+)_(anomaly|exhaustion)$/.exec(code)
+  if (history && isQuotaId(history[1] as string)) {
+    const name = QUOTA[history[1] as QuotaResource]
+    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}${history[2] === 'anomaly' ? '昨天用量异常偏高' : '预计账期内用完'}`
+  }
   const projected = /^(.+)_projected_high$/.exec(code)
   if (projected && isQuotaId(projected[1] as string)) {
     const name = QUOTA[projected[1] as QuotaResource]
@@ -261,6 +270,32 @@ export const QUOTA: Readonly<Record<QuotaResource, string>> = {
   d1_database_max: 'D1 最大单库',
   do_storage: 'Durable Objects SQLite 存储',
   r2_storage: 'R2 存储',
+}
+
+/** Each quota's unit (the Worker's allowances, worker/src/limits.ts), for the usage history, which carries none. */
+export const QUOTA_UNIT: Readonly<Record<QuotaResource, QuotaUnit>> = {
+  workers_requests: 'requests',
+  workers_cpu_ms: 'milliseconds',
+  d1_rows_read: 'rows',
+  d1_rows_written: 'rows',
+  do_requests: 'requests',
+  do_duration: 'gb_seconds',
+  do_rows_read: 'rows',
+  do_rows_written: 'rows',
+  ai_neurons: 'neurons',
+  r2_class_a: 'operations',
+  r2_class_b: 'operations',
+  d1_storage: 'bytes',
+  d1_database_max: 'bytes',
+  do_storage: 'bytes',
+  r2_storage: 'bytes',
+}
+
+/** Who registered a window of expected usage. */
+export const WINDOW_VIA: Readonly<Record<'owner_home' | 'agent' | 'owner_mcp', string>> = {
+  owner_home: '你在 Home 上登记',
+  agent: '运维 agent 登记',
+  owner_mcp: '经 Duet 登记',
 }
 
 export function isQuotaId(value: string): value is QuotaResource {
@@ -622,6 +657,7 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   passkey_refused: '通行密钥验证未通过，请重新验证',
   passkey_required: '这个操作需要先用通行密钥验证',
   ops_refused: '运维护栏拒绝了这个操作，什么也没有改变',
+  usage_window_limit: '已有 8 个未结束的用量窗口，请先结束一个',
   unavailable: '服务暂时不可用',
   internal: '服务出错了，请稍后刷新页面',
 }

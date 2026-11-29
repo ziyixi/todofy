@@ -4,7 +4,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status'
 import { vi } from 'vitest'
 import { App } from '../App'
 import { resetViewCacheForTests } from '../api/client'
-import { NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, type Scenario } from './fixtures'
+import { NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, usageHistory, type Scenario } from './fixtures'
 
 export interface Call {
   method: string
@@ -58,6 +58,7 @@ export const PATHS = {
   inbox: '/api/v1/opsInbox',
   items: '/api/v1/opsItems',
   passkeys: '/api/v1/passkeyStatus',
+  usageHistory: '/api/v1/usageHistory',
 } as const
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -115,6 +116,7 @@ export function serve(
       if (path === PATHS.items) return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' })
       if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`) return json(current.item)
       if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus())
+      if (path === PATHS.usageHistory) return json(current.usageHistory ?? usageHistory())
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
     if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home)

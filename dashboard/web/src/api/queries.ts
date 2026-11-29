@@ -1,5 +1,5 @@
 import { QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
-import type { AttentionItem, CloudflareView, FlowsView, GuardLevel, HomeView, OpsView, QuotaPlan, ShellFields, ViewId } from '../../../worker/src/api-types.ts'
+import type { AttentionItem, CloudflareView, FlowsView, GuardLevel, HomeView, OpsView, QuotaPlan, QuotaResource, ShellFields, ViewId } from '../../../worker/src/api-types.ts'
 import { ApiError, api, type ItemState } from './client'
 import { applyAttentionResult } from './attention-cache'
 
@@ -191,5 +191,20 @@ export function useOpsWrite<I, O>(write: (input: I) => Promise<O>) {
   return useMutation({
     mutationFn: write,
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
+  })
+}
+
+// ---- the usage history -------------------------------------------------------------------------------------
+
+export const usageHistoryKey = (quota: QuotaResource, days: number) => ['v2', 'usageHistory', quota, days] as const
+
+/** 用量's history of one line (GetUsageHistory): read while the tab is shown, every 5 minutes like the views. */
+export function useUsageHistory(quota: QuotaResource, days: number, enabled: boolean) {
+  return useQuery({
+    queryKey: usageHistoryKey(quota, days),
+    queryFn: () => api.usageHistory(quota, days),
+    enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   })
 }

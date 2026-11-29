@@ -31,7 +31,8 @@ import type {
   WorkerRow,
 } from '../../../worker/src/api-types.ts'
 import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts'
-import type { OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { UsageDay } from '../../../worker/src/api-types.ts'
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
 
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
@@ -659,6 +660,8 @@ export interface Scenario {
   items?: OpsItemSummary[]
   item?: OpsItem
   passkeys?: PasskeyStatus
+  /** 用量's history (GetUsageHistory); absent: usageHistory(). */
+  usageHistory?: UsageHistory
 }
 
 function scenario(
@@ -993,5 +996,40 @@ export function passkeyStatus(patch: Partial<PasskeyStatus> = {}): PasskeyStatus
   return {
     name: 'passkeyStatus', registration_open_until: null, max_passkeys: 4,
     passkeys: [{ name: 'passkeys/c3ludGhldGlj', label: 'phone', created_at: '2026-09-20T08:00:00.000Z', last_used_at: '2026-09-28T09:00:00.000Z' }], ...patch,
+  }
+}
+
+/**
+ * 用量's history of Durable Object requests: 30 complete UTC days before NOW (about 3,000 a day, a Monday at 9,600 that a
+ * window explains, yesterday at 12,000 that none does) and today so far; one forecast that runs out, one that lasts;
+ * an open window of the owner's and an ended one of the agent's.
+ */
+export function usageHistory(patch: Partial<UsageHistory> = {}): UsageHistory {
+  const days: UsageDay[] = Array.from({ length: 30 }, (_, k) => {
+    const day = new Date(Date.UTC(2026, 8, 29 - 30 + k)).toISOString().slice(0, 10)
+    const used = k === 29 ? 12_000 : k === 22 ? 9600 : 3000 + (k % 7) * 100
+    const baseline = k >= 28 ? 3000 + (k % 7) * 100 : null
+    return {
+      day, used, baseline, high: k === 29 || k === 22, explained: k === 22, partial: false,
+      top: [{ app: 'mail-hero', name: null, value: Math.round(used * 0.6) }, { app: null, name: 'retired-worker', value: Math.round(used * 0.1) }],
+    }
+  })
+  return {
+    name: 'usageHistory', generated_at: NOW.toISOString(), quota: 'do_requests', first_day: '2026-08-30', plan: 'paid', forecast_at: '2026-09-29T16:30:00.000Z',
+    days: [...days, { day: '2026-09-29', used: 2100, baseline: null, high: false, explained: false, partial: true, top: [] }],
+    windows: [
+      { name: 'usageWindows/w-synthetic-open', quota: 'do_requests', starts_at: '2026-09-29T12:00:00.000Z', ends_at: '2026-10-01T12:00:00.000Z',
+        expected_extra: 40_000, via: 'owner_home', created_at: '2026-09-29T11:00:00.000Z', open: true },
+      { name: 'usageWindows/op-synthetic', quota: null, starts_at: '2026-09-21T00:00:00.000Z', ends_at: '2026-09-22T00:00:00.000Z',
+        expected_extra: null, via: 'agent', created_at: '2026-09-21T00:00:00.000Z', open: false },
+    ],
+    forecasts: [
+      { quota: 'do_requests', used: 700_000, limit: 1_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 25_000, rate_days: 7, window_extra: 40_000,
+        days_left: 10.4, runs_out: true, remaining_at_period_end: -340_000, window_ends_at: '2026-10-01T12:00:00.000Z', remaining_after_window: 165_000, windows: 1 },
+      { quota: 'workers_requests', used: 1_000_000, limit: 10_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 50_000, rate_days: 7, window_extra: 0,
+        days_left: null, runs_out: false, remaining_at_period_end: 7_800_000, window_ends_at: null, remaining_after_window: null, windows: 0 },
+    ],
+    anomalies: [{ quota: 'do_requests', day: '2026-09-28', used: 12_000, baseline: 3100, ratio: 3.9 }],
+    ...patch,
   }
 }
