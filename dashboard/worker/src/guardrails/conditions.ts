@@ -52,13 +52,17 @@ export function guardConditions(switches: Switches, readRows: ReadRows, state: P
 /**
  * The guardrails' retention (HomeState's Alarm), the one place their rows are deleted but at a table's own bound:
  * spent and expired decision tokens and request ids past REQUEST_KEEP_MS always; rounds and the operation ledger past
- * the policy's audit retention only with a valid policy.
+ * the policy's audit retention only with a valid policy. The newest round and the newest normally ended one stay
+ * whatever their age: agent missing counts from them (lease.ts missedSlots), so an agent gone longer than the retention
+ * stays missing instead of reading as one that never checked in.
  */
 export function pruneGuardrails(sql: SqlStorage, state: PolicyState, now: number): void {
   sql.exec('DELETE FROM ops_tokens WHERE expires_at <= ? OR used_at IS NOT NULL', now);
   sql.exec('DELETE FROM ops_requests WHERE at < ?', now - REQUEST_KEEP_MS);
   if (state.policy === null) return;
   const before = now - state.policy.policy.retention.audit_days * DAY_MS;
-  sql.exec('DELETE FROM ops_rounds WHERE started_at < ?', before);
+  sql.exec(`DELETE FROM ops_rounds WHERE started_at < ? AND lease_id NOT IN (
+      SELECT lease_id FROM (SELECT lease_id FROM ops_rounds ORDER BY started_at DESC LIMIT 1)
+      UNION SELECT lease_id FROM (SELECT lease_id FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1))`, before);
   sql.exec('DELETE FROM ops_runs WHERE at < ?', before);
 }

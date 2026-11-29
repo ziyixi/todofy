@@ -1294,7 +1294,25 @@ describe('the audit and the brief', () => {
     expect(h.readRows('SELECT count(*) AS n FROM ops_requests')).toEqual([{ n: 0 }]);
     expect(h.readRows('SELECT count(*) AS n FROM ops_rounds')).toEqual([{ n: 1 }]);
     pruneGuardrails(h.store.storage.sql, h.state, ROUND + 211 * DAY);
-    expect(h.readRows('SELECT (SELECT count(*) FROM ops_rounds) AS rounds, (SELECT count(*) FROM ops_runs) AS runs')).toEqual([{ rounds: 0, runs: 0 }]);
+    // The newest round stays whatever its age (agent missing counts from it).
+    expect(h.readRows('SELECT (SELECT count(*) FROM ops_rounds) AS rounds, (SELECT count(*) FROM ops_runs) AS runs')).toEqual([{ rounds: 1, runs: 0 }]);
+  });
+
+  it('keeps an agent gone past the audit retention missing, the newest rounds kept by the pruning', async () => {
+    const h = await ready();
+    await end(h, await checkIn(h, ROUND), ROUND + MINUTE, 'synthetic_failure');
+    await end(h, await checkIn(h, NEXT_ROUND), NEXT_ROUND + MINUTE);
+    await end(h, await checkIn(h, ROUND + DAY), ROUND + DAY + MINUTE, 'synthetic_failure');
+    const missing = (now: number) => guardConditions(h.guard.switches, h.readRows, h.state, now).some((entry) => entry.code === AGENT_MISSING_CODE);
+    // The fixture keeps the audit 210 days.
+    for (const day of [100, 211, 260]) {
+      const now = ROUND + day * DAY;
+      pruneGuardrails(h.store.storage.sql, h.state, now);
+      expect(missing(now), String(day)).toBe(true);
+      expect(h.guard.briefFacts(now).health.last_round, String(day)).toMatchObject({ result: 'synthetic_failure' });
+    }
+    // The newest round and the newest normally ended one: the older failure went.
+    expect(h.readRows('SELECT outcome FROM ops_rounds ORDER BY started_at')).toEqual([{ outcome: 'ok' }, { outcome: 'synthetic_failure' }]);
   });
 });
 
