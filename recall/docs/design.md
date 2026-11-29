@@ -349,13 +349,14 @@ capture warning. `unsupported_item` waits in the extension and is not counted as
 The same entrypoint answers ops.catalog.v1 (capability `op_catalog`) with one operation, `archive_sync_now` (T1, no
 target or until, once per UTC day for any caller). It brings the alarm forward so the archive's next pass begins
 now, skipping recall's own backoff while keeping a Dropbox Retry-After. The run follows the archive's ordinary
-bounded passes, a minute apart while work remains, and succeeds once one writes every change. It fails with the
-code of the first pass that fails, after which the archive keeps retrying by itself. Capture, uploads, search and
-owner edits continue; nothing at Dropbox is deleted or moved, and the daily hour stays. It is refused while Dropbox
-is not connected, after the day's run, while a run is open or a backlog is already being written, and when nothing
-waits. The run ledger is RecallState's `op_runs` (schema 7): started runs are kept 30 days and refused runs one day,
-at most 100 of each, with its rows charged to the daily budgets. The Dropbox archive holds only the feed, and recall
-has no object restore, so the ledger is in no backup.
+bounded passes, a minute apart while work remains, and succeeds once one writes every change. It fails with the code
+of the first pass that fails, after which the archive keeps retrying by itself. Capture, search and owner edits
+continue; uploads and Dropbox connection changes wait while each pass runs, as for any archive pass (the extension
+keeps uploads in its outbox). Nothing at Dropbox is deleted or moved, and the daily hour stays. It is refused while
+Dropbox is not connected, after the day's run, while a run is open or a backlog is already being written, and when
+nothing waits. The run ledger is RecallState's `op_runs` (schema 7): started runs are kept 30 days and refused runs
+one day, at most 100 of each, with its rows charged to the daily budgets. The Dropbox archive holds only the feed,
+and recall has no object restore, so the ledger is in no backup.
 
 Stopping the extension stops capture; disabling a credential stops its uploads after digest-cache expiry. Dropbox
 disconnect leaves archive files. Code rollback uses the repository release/recovery procedure and must preserve read

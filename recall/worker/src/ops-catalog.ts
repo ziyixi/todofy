@@ -14,10 +14,12 @@
  *
  * The one operation, `archive_sync_now` (no target, no until), starts the archive's next pass to Dropbox now
  * (backup.ts): RecallState brings its alarm forward, and the pass that begins the run skips recall's own backoff after
- * failures but keeps a wait Dropbox asked for (Retry-After: the run stays queued until it ends). The passes are the
- * archive's own, with their bounds (ARCHIVE_SUBREQUESTS calls, ARCHIVE_PASS_MS of wall time each, a minute apart while
- * work is left); captures, uploads, searches and owner edits go on, so nothing pauses. Nothing at Dropbox is deleted or
- * moved, and the daily alarm keeps its hour. It is refused (never started) with
+ * failures but keeps a wait Dropbox asked for (Retry-After: the run stays queued until it ends, and nothing wakes the
+ * alarm before). The passes are the archive's own, with their bounds (ARCHIVE_SUBREQUESTS calls, ARCHIVE_PASS_MS of
+ * wall time each, a minute apart while work is left); captures, searches and owner edits go on, while uploads and the
+ * Dropbox connection's changes wait for each pass as they do for every archive pass (RecallState runs them one at a
+ * time; the extension keeps its uploads in its outbox). Nothing at Dropbox is deleted or moved, and the daily alarm
+ * keeps its hour. It is refused (never started) with
  * - `invalid_argument` when the input names a target or an until;
  * - `archive_not_connected` while Dropbox is not connected (the switch of every archive pass);
  * - `daily_cap` when an archive_sync_now run already started this UTC day (a failed one too);
@@ -28,7 +30,8 @@
  * An accepted run is `queued` until its first pass begins, `running` while the passes that follow leave work, then
  * `succeeded` (counter `passes`) once a pass has written every change, or `failed` (counter `passes`, and the code the
  * pass recorded: a Dropbox or R2 failure, `dropbox_refused`, `archive_not_connected` when the connection went away,
- * `alarm_failed`). The archive goes on retrying by itself after a failed run.
+ * `alarm_failed` when the alarm fails before the pass settles). The archive goes on retrying by itself after a failed
+ * run.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
