@@ -571,6 +571,36 @@ gzip, both as Bazel's node measures them; the JavaScript budget raised from 200 
 `//tools/cloud-config:check` and the generator checks. Landing it re-releases Home, and Personal MCP, whose generated `dashboard.mcp.v1` code takes `dashboard.ui.v1` as
 an input (the release planner was not run).
 
+`claude/ops-17a-backups` (on `claude/ops-21-ui`) is the first part of the backup work.
+Model Router keeps its newest seven complete daily copies in code: after each complete daily copy its Alarm deletes the
+older daily copies and failed jobs' parts in bounded steps, and a manual copy once it started before the oldest daily
+copy kept ([backup](model-router/docs/backup.md)). `claude/ops-18-infra-c`, which drops the backup bucket's seven-day
+expiry, lands after this release, and its `test_only_the_router_body_bucket_expires_objects` also calls
+`assert_router_keeps_its_backups_in_code(self)` from `.github/scripts/test_infra_config.py`. Tasks and Todofy back up
+daily at 10:00 UTC instead of weekly (the next Sunday's slot the weekly releases stored counts as the release day's
+10:00, so the first daily backup comes that day) and keep
+the newest seven complete backups and the newest of each of the last six ISO weeks; their `backup_stale` fires after
+three days, Todofy's shed holds a new backup back for at most 36 hours, and Todofy's backup now holds its ledger (owner
+writes answer 503) for a few minutes every day. Tasks and Personal MCP declare `backup_verify` (T1, once a UTC day): the
+app reads its newest backup back in its own Alarm, at most 20 parts a step and 10,000 in all, checks each part's size,
+SHA-256 and rows against the manifest, and changes nothing; its status then reports `backup_verify_at_ms`,
+`backup_verify_ok` and `backup_verify_backup_at_ms`, and the warning `backup_verify_failed` with each problem counted by
+its code (Home's 备份 shows the last one beside the last backup, on the app's page and on 备份, and names its codes), while `backup_now` is busy during a
+verification. Home runs it only as a run its guardrails accept, and they accept one only when Home's operations policy
+offers it. Home verifies its own backup the same way (`dashboard/worker/src/backup-verify.ts`, its own condition
+`backup_verify_failed`): `backup_verify` is one of Home's own operations (`dashboard/app.toml`, method `home`, T1,
+idempotent, once a UTC day; `HOME_OPERATIONS`), the operation queue starts it with `startBackupVerify`, which only
+records the run, and reads it with `backupVerifyOutcome`, and the Alarm takes its steps after a due backup step and
+before the queue's.
+[docs/backup-second-copies.md](docs/backup-second-copies.md) estimates the requests the second copies (the next part)
+would add. Tests: `//model-router:check`, `//tasks:check`, `//todofy:check`, `//personal-mcp:check`, `//dashboard:check`
+(bundle 267.7 of 270 KiB gzip; the UI's JavaScript 205.7 of 210 KiB gzip, raised from 205; both as Bazel's node
+measures them), `//tools/service-catalog:check`, `//.github/scripts:check`, `//infra:check` and the
+generator checks. It releases Model Router, Tasks, Todofy, Personal MCP and Home. Its last commit, `docs(rules): …` (the
+ops-v1 contract's Tasks and Personal MCP signals and operation runs, and the Model Router and Tasks backup rules), needs
+the owner's approval. After the release: a week later Model Router's bucket holds seven daily copies, and Tasks' and
+Todofy's buckets a backup for each day.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
