@@ -11,7 +11,7 @@ import { parse } from 'smol-toml'
 import { endpoint, environment, message, session } from './native-env.mjs'
 import { idOf, sendMessage } from './owner-api.mjs'
 import { alertSignals, alertSnapshot } from '../src/native/alerts.ts'
-import { ROUTE_BLOCK_COOLDOWN_MS, runJob } from '../src/native/pipeline.ts'
+import { ROUTE_BLOCK_COOLDOWN_MS, ROUTE_BLOCK_MAX_RECHECKS, runJob } from '../src/native/pipeline.ts'
 import { changeDelivery, RETRY_ONCE_SET, RETRY_WINDOW_MS } from '../src/native/api-deliveries.ts'
 import { MAX_RETRIES_PER_RUN } from '../src/native/ops-catalog.ts'
 import { ELIGIBLE_SQL, RETRY_SQL, RETRY_TARGET_SQL, RETRYABLE_ERRORS, RETRYABLE_STATUS_GLOBS, retryFailedDeliveries, retryTarget } from '../src/native/ops-retry.ts'
@@ -286,6 +286,33 @@ test('a route answer to a retried event blocks the default target at once until 
   const later = idOf(sent.data.delivery.name), held = await p.attempt(later, 204)
   assert.deepEqual([held.calls, held.next, (await p.row(later)).state], [0, until, 'pending'])
   assert.equal((await retryTarget(p.env, Date.now())).endpointBlocked, true)
+})
+
+test('a run never takes a revision\'s last automatic recheck, so a route answer to it blocks for one cooldown', async t => {
+  // Due for its last recheck: a route answer there would block the revision until the owner lifts it (pipeline.ts).
+  // That recheck stays with the automatic events and the owner: the run is refused as blocked and sets nothing.
+  const last = world()
+  const left = last.failed({ last_error: 'http_404' })
+  last.sql.exec(`UPDATE endpoint_revisions SET blocked_reason='http_404',blocked_until='${iso(-SECOND)}',blocked_rechecks=${ROUTE_BLOCK_MAX_RECHECKS}`)
+  assert.deepEqual(await retryTarget(last.env, NOW), { sendPaused: false, forwarding: true, endpointPaused: false, endpointBlocked: true, eligible: false })
+  assert.deepEqual(await retryFailedDeliveries(last.env, NOW), [])
+  assert.equal(last.row(left).state, 'failed')
+  // One recheck before it, the retry is that recheck: a 404 blocks the revision for one more cooldown, and the
+  // recheck after it is the last one, which the operation leaves.
+  const p = await pipeline(t)
+  const id = await p.failed()
+  await p.env.DB.prepare("UPDATE endpoint_revisions SET blocked_reason='http_404',blocked_until=?,blocked_rechecks=? WHERE id=?")
+    .bind(new Date(Date.now() - SECOND).toISOString(), ROUTE_BLOCK_MAX_RECHECKS - 1, p.target.current_revision_id).run()
+  assert.equal((await retryTarget(p.env, Date.now())).endpointBlocked, false)
+  assert.deepEqual(await retryFailedDeliveries(p.env, Date.now()), [id])
+  const answer = await p.attempt(id, 404)
+  assert.deepEqual([answer.calls, answer.next, (await p.row(id)).state, (await p.row(id)).last_error], [1, null, 'failed', 'http_404'])
+  const blocked = await p.revision()
+  assert.deepEqual([blocked.blocked_reason, blocked.blocked_rechecks], ['http_404', ROUTE_BLOCK_MAX_RECHECKS])
+  const until = Date.parse(blocked.blocked_until)
+  assert.ok(Math.abs(until - Date.now() - ROUTE_BLOCK_COOLDOWN_MS) < 60_000, 'six hours, not until the owner lifts it')
+  assert.deepEqual(await retryTarget(p.env, until + SECOND), { sendPaused: false, forwarding: true, endpointPaused: false, endpointBlocked: true, eligible: false },
+    'once due, the last recheck is not the operation\'s')
 })
 
 test('the operation repeats the owner\'s retry: the same row as changeDelivery leaves, no new event', async () => {

@@ -419,6 +419,7 @@ ts_source_library(
     name = "native_ops-retry",
     srcs = [":native/ops-retry.ts"],
     deps = [
+        ":module_group_12",
         ":module_group_13",
         ":native_ops-catalog",
         ":native_types",

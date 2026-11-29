@@ -33,9 +33,11 @@
  * in flight, created within the manual retry window and failed with a code a retry may fix (ops-retry.ts
  * RETRYABLE_ERRORS): structural, authentication and policy failures stay failed for the owner. Nothing pauses, but a
  * retry is the owner's single attempt, which has no route grace: a 404, 405 or redirect in answer blocks the default
- * target's revision at once until its automatic recheck six hours later, and new mail to it waits (pipeline.ts). It
- * runs inside runOp: the answer is `succeeded` (counter `retried`) or `failed` (`retry_unavailable`), and while it
- * writes, a snapshot's cut waits for it (`writing`). It is refused (never started) with
+ * target's revision at once until its automatic recheck six hours later, and new mail to it waits (pipeline.ts). As for
+ * any route block, once its eight automatic rechecks are used up it stays blocked until the owner lifts it; a run never
+ * starts on the revision's last recheck. It runs inside runOp: the answer is `succeeded` (counter `retried`) or
+ * `failed` (`retry_unavailable`), and while it writes, a snapshot's cut waits for it (`writing`). It is refused (never
+ * started) with
  * - `invalid_argument` when the input names a target or an until;
  * - `maintenance` in maintenance mode; `force_send_paused` while the deployment variable FORCE_SEND_PAUSED holds
  *   sending (each hold is refused with the name of its ops-v1 signal, so the code says which one to lift);
@@ -43,7 +45,8 @@
  * - `backup_active` while a snapshot holds Mail Hero's write lease; `busy` while another of its runs writes;
  * - after its one D1 read (retryTarget): `send_paused` (the owner's pause), `forwarding_off` (archive mode or no
  *   default target), `endpoint_paused` (the target paused or archived), `endpoint_blocked` (its current revision is
- *   blocked and no automatic recheck is due), `nothing_to_retry` (no delivery qualifies). */
+ *   blocked and no automatic recheck is due, or the recheck due is its last one, which stays with the automatic events
+ *   and the owner), `nothing_to_retry` (no delivery qualifies). */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';

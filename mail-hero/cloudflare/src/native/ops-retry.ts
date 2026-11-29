@@ -15,7 +15,10 @@
  * - its frozen payload kept and the event created within RETRY_WINDOW_MS (the owner's retry window);
  * - its frozen revision the current revision of the default target, in forward mode, sending not paused, the target
  *   neither paused nor archived, the revision not blocked unless its automatic recheck is due (as the scheduler sees
- *   it): a superseded URL or credential is never used again unattended;
+ *   it): a superseded URL or credential is never used again unattended. A revision due for its last automatic recheck
+ *   (ROUTE_BLOCK_MAX_RECHECKS cooldowns used) counts as blocked: a route answer there blocks it until the owner lifts
+ *   it (pipeline.ts deliverJob), so a run never starts on that recheck, which stays with the automatic events and the
+ *   owner;
  * - its last error one a retry may fix (RETRYABLE_ERRORS and RETRYABLE_STATUS_GLOBS). Anything else is structural,
  *   an authentication or a policy failure (a consumer's 4xx refusal of these exact bytes, 401/403, an invalid target
  *   or credential, a payload that fails its hash, an event that was never built) and stays failed for the owner.
@@ -25,12 +28,13 @@
  * is the owner's, past the automatic seven days or 48 attempts. */
 import type { Env } from './types.ts';
 import { RETRY_ONCE_SET, RETRY_WINDOW_MS } from './api-deliveries.ts';
+import { ROUTE_BLOCK_MAX_RECHECKS } from './pipeline.ts';
 import { MAX_RETRIES_PER_RUN, type RetryFacts, type RetryTarget } from './ops-catalog.ts';
 
 /** Failure codes (deliveries.last_error) a retry may fix: an attempt window that ran out (after a pause, a block or a
  * long outage), an attempt whose result is unknown (the consumer dedupes the same event ID), and transient or
- * route-class HTTP results (pipeline.ts deliverJob: 408, 429, 5xx; 404, 405 and redirects, which block a revision only
- * until its automatic recheck). */
+ * route-class HTTP results (pipeline.ts deliverJob: 408, 429, 5xx; 404, 405 and redirects, read as a deploy or routing
+ * gap: they block a revision for cooldowns with automatic rechecks, and for the owner only once those are used up). */
 export const RETRYABLE_ERRORS = ['retry_window_expired', 'result_unknown', 'network_error', 'timeout', 'http_408', 'http_429',
   'http_404', 'http_405'] as const;
 /** The status classes among them, as GLOB patterns: 5xx and 3xx. */
@@ -45,7 +49,7 @@ const ELIGIBLE = `FROM messages m INDEXED BY messages_unsettled_idx
   WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL
     AND m.parse_state='ready' AND m.policy_error IS NULL AND m.needs_review=0
     AND s.mode='forward' AND s.send_paused=0 AND e.paused=0 AND e.archived_at IS NULL
-    AND (r.blocked_reason IS NULL OR (r.blocked_until IS NOT NULL AND r.blocked_until<=?))
+    AND (r.blocked_reason IS NULL OR (r.blocked_until IS NOT NULL AND r.blocked_until<=? AND r.blocked_rechecks<${ROUTE_BLOCK_MAX_RECHECKS}))
     AND d.endpoint_revision_id=r.id AND d.state='failed' AND d.payload_key IS NOT NULL AND d.created_at>=?
     AND ${retryableSQL('d.last_error')}
     AND d.generation=(SELECT max(x.generation) FROM deliveries x WHERE x.message_id=m.id)
@@ -56,7 +60,7 @@ export const ELIGIBLE_SQL = `SELECT d.event_id ${ELIGIBLE}
   ORDER BY d.next_attempt_at,m.received_at,m.id`;
 /** runOp's one read: the owner's pause, the default target and its holds, and whether any delivery qualifies (in no
  * order, so the walk stops at the first). Binds: ELIGIBLE's. */
-export const RETRY_TARGET_SQL = `SELECT s.mode,s.send_paused,s.current_endpoint_id,e.paused,e.archived_at,r.blocked_reason,r.blocked_until,
+export const RETRY_TARGET_SQL = `SELECT s.mode,s.send_paused,s.current_endpoint_id,e.paused,e.archived_at,r.blocked_reason,r.blocked_until,r.blocked_rechecks,
   EXISTS(SELECT 1 ${ELIGIBLE}) eligible
   FROM app_settings s LEFT JOIN webhook_endpoints e ON e.id=s.current_endpoint_id LEFT JOIN endpoint_revisions r ON r.id=e.current_revision_id WHERE s.id=1`;
 /** The pass: one statement, which picks and sets its deliveries pending at once (a delivery that changed in between is
@@ -72,7 +76,8 @@ export function retryFacts(env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSE
   const forceSendPaused = env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1';
   return { maintenance: env.MAINTENANCE_MODE === 'true', forceSendPaused, backupActive };
 }
-/** runOp's one D1 read (RETRY_TARGET_SQL) at the time `now`. */
+/** runOp's one D1 read (RETRY_TARGET_SQL) at the time `now`. The revision is blocked for a run while its block holds
+ * (no recheck due) and when the recheck due is its last one, as ELIGIBLE excludes it. */
 export async function retryTarget(env: Pick<Env, 'DB'>, now: number): Promise<RetryTarget> {
   const row = await env.DB.prepare(RETRY_TARGET_SQL).bind(iso(now), windowStart(now)).first<Record<string, any>>();
   if (!row) throw new Error('settings_unavailable');
@@ -80,7 +85,8 @@ export async function retryTarget(env: Pick<Env, 'DB'>, now: number): Promise<Re
     sendPaused: !!row.send_paused,
     forwarding: row.mode === 'forward' && !!row.current_endpoint_id,
     endpointPaused: !!row.paused || !!row.archived_at,
-    endpointBlocked: !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > now),
+    endpointBlocked: !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > now
+      || Number(row.blocked_rechecks) >= ROUTE_BLOCK_MAX_RECHECKS),
     eligible: !!row.eligible,
   };
 }
