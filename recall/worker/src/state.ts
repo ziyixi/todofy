@@ -17,10 +17,10 @@
  * Uploads, alarm runs and the Dropbox connection's changes go one at a time (they await R2 or Dropbox between their
  * reads and their transactions). The alarm runs once a day (ALARM_HOUR_UTC), a minute later again while work is left
  * (retention.ts, backup.ts), and about an hour after a change while Dropbox is connected (ARCHIVE_INTERVAL_MS: the
- * archive's pass, then the retention window's step), and at once for an accepted archive_sync_now; every call arms one
- * when none is set. Every call but ops-v1's status and the token digests ends by charging the rows it read and wrote
- * to the day's usage (Store.chargeRows), which the daily budgets read. runOp and getOpRun never await between their
- * reads and their writes, so they do not wait for an alarm pass to end.
+ * archive's pass, then the retention window's step), and at once for an accepted archive_sync_now (unless Dropbox asked
+ * to wait); every call arms one when none is set. Every call but ops-v1's status and the token digests ends by
+ * charging the rows it read and wrote to the day's usage (Store.chargeRows), which the daily budgets read. runOp and
+ * getOpRun never await between their reads and their writes, so they do not wait for an alarm pass to end.
  *
  * Tests and local development: with DEV_MANUAL_ALARMS=true the object never arms an alarm and reads a clock the tests
  * set (`setClock`); `step(now)` runs one alarm pass at that clock. `sqlForTests`, `takeRowMeter` and `failNextCommit`
@@ -57,7 +57,7 @@ import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
 import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
-import { OpRunStore, parseRunId, type RunAnswer } from './ops-catalog.ts';
+import { OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
 import { demoteStep, indexOverBudget, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
@@ -355,18 +355,22 @@ export class RecallState extends DurableObject<Env> {
 
   /**
    * runOp (ops.ts read the input strictly): the run ledger's answer (ops-catalog.ts) from a few meta rows and indexed
-   * ledger reads, in one transaction; a queued run brings the alarm forward, whose pass begins it. Its rows count
-   * toward the day's usage.
+   * ledger reads, in one transaction; a queued run brings the alarm forward, whose pass begins it, unless Dropbox asked
+   * to wait (Retry-After): the pass that failed armed the alarm for the wait's end. Its rows count toward the day's
+   * usage.
    */
   async runOp(input: unknown): Promise<catalogWire.OpRun> {
     const now = this.now();
-    let answer: RunAnswer;
+    let answer: { readonly run: catalogWire.OpRun; readonly wake: boolean };
     try {
-      answer = this.transact(() => this.runs.run(input, now, syncFacts(this.store)));
+      answer = this.transact(() => {
+        const { run, queued } = this.runs.run(input, now, syncFacts(this.store));
+        return { run, wake: queued && dropboxAllows(this.store, now) };
+      });
     } finally {
       this.charge();
     }
-    if (answer.queued) await this.wake();
+    if (answer.wake) await this.wake();
     return answer.run;
   }
 

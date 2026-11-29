@@ -165,7 +165,10 @@ function answer(fields: { runId: string; op: string; state: string; code?: strin
   );
 }
 
-/** runOp's answer, and whether a queued run waits for its first pass (RecallState then brings the alarm forward). */
+/**
+ * runOp's answer, and whether a queued run waits for its first pass (RecallState then brings the alarm forward, unless
+ * Dropbox asked to wait).
+ */
 export interface RunAnswer {
   readonly run: catalog.OpRun;
   readonly queued: boolean;

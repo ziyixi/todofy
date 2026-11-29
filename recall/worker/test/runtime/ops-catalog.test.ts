@@ -293,4 +293,31 @@ describe('archive_sync_now with real alarms', () => {
       await h.dispose();
     }
   });
+
+  it('a run accepted while Dropbox asked to wait leaves the alarm at the end of the wait', async () => {
+    const dropbox = new FakeDropbox();
+    const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' }, outbound: (request) => dropbox.handle(request) });
+    const passes = () => h.logs.filter((line) => line.includes('"event":"alarm"')).length;
+    try {
+      // A change before the connection, whose first pass Dropbox asks to wait two minutes.
+      await liveChange(h);
+      dropbox.failNext('/2/files/upload', () => new Response(JSON.stringify({ error_summary: 'too_many_requests/' }), { status: 429, headers: { 'retry-after': '120', 'content-type': 'application/json' } }));
+      await connect(h, dropbox);
+      // The pass armed the alarm for the end of that wait (a status read during the pass may arm the daily run first).
+      const { alarm: wait } = await until(
+        async () => ({ code: (await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup?.errorCode, alarm: await h.alarmAt() }),
+        ({ code, alarm }) => code === 'dropbox_rate_limited' && alarm !== null && alarm > Date.now() + MINUTE && alarm <= Date.now() + 120 * SECOND,
+      );
+      const seen = passes();
+      expect(await h.opsRunOp(input(runId(24)))).toMatchObject({ state: 'queued' });
+      expect(await h.alarmAt()).toBe(wait);
+      expect(await h.opsRunOp(input(runId(24))), 'the same run, asked again').toMatchObject({ state: 'queued' });
+      expect(await h.alarmAt()).toBe(wait);
+      await new Promise((resolve) => setTimeout(resolve, 3 * WAKE_MS));
+      expect(passes(), 'no pass before the wait ends').toBe(seen);
+      expect(await h.opsGetOpRun(runId(24))).toMatchObject({ state: 'queued' });
+    } finally {
+      await h.dispose();
+    }
+  });
 });
