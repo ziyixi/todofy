@@ -211,6 +211,42 @@ describe("Home's self-test item", () => {
     expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: false, code: 'not_yet_available', fixes: [] });
   });
 
+  it('is never handed to a fix run once they open, while a real code change approved the same way is', async () => {
+    // An active policy, both switches up, fix runs open, and room for two code-change approvals.
+    const c = await setUp((value) => { ((value.policy as JsonObject).owner_caps as JsonObject).approve_code_fix = 2; }, true);
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const escalate = async (target: { id: string; etag: string }, rule: string, plan: unknown): Promise<void> => {
+      const started = item(await call(c, 'agent', 'writeItem', { ...round, item_id: target.id, etag: target.etag, event: { kind: 'start' } }));
+      expect(item(await call(c, 'agent', 'writeItem', { ...round, item_id: started.id, etag: started.etag, rule_id: rule, event: { kind: 'escalate', plan } })).state)
+        .toBe('needs_owner');
+    };
+    const approve = async (id: string, n: number, now: number): Promise<void> => {
+      const owner = (await call(c, 'owner', 'readItem', { item_id: id }, now)).owner as {
+        etag: string; approvable: { plan_id: string; fingerprint: string }[]; token: { token: string } | null;
+      };
+      const option = owner.approvable[0];
+      if (option === undefined || owner.token === null) throw new Error('no synthetic option');
+      expect(await call(c, 'owner', 'decide', { request_id: request(n), item_id: id, etag: owner.etag,
+        decision: { kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint, token: owner.token.token } }, now))
+        .toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
+    };
+    // The self-test item's code change is approved first, so it is the older one waiting.
+    const self = await reset(c, 'needs_owner');
+    await escalate(self, 'R-selftest-4', CODE_PLAN);
+    const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-real', metrics: { percent: 99 } });
+    await escalate(real, 'R-mail-hero-43', { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } });
+    expect(outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE))).toBe('ok');
+    await approve(self.id, 5, ROUND + 3 * MINUTE);
+    await approve(real.id, 6, ROUND + 4 * MINUTE);
+    // One merge a day in the fixture: the fix run gets the real item, and the self-test item is never locked.
+    const fixes = await call(c, 'agent', 'readFixes', {}, FIX);
+    expect(fixes).toMatchObject({ ok: true, code: null });
+    expect((fixes.fixes as { item: { id: string } }[]).map((fix) => fix.item.id)).toEqual([real.id]);
+    expect(c.h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: real.number }]);
+    expect(selftestItem(c).state).toBe('approved_pending_fix');
+  });
+
   it('is left out of the overview, the list and every part of the brief but its own', async () => {
     const c = await setUp(draftPolicy);
     setSwitches(c.h, 'read_only', 'read_only');

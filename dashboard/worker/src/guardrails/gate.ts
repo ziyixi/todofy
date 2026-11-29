@@ -582,13 +582,16 @@ export class Guardrails {
 
   /**
    * ops_fix_list: inside a fix-run window, with the agent mode `allow_t1`, the approved code changes not locked, at
-   * most the day's merges left (less the locks out), each locked for the policy's lock maximum.
+   * most the day's merges left (less the locks out), each locked for the policy's lock maximum. Never Home's self-test
+   * item: its code change is synthetic (approved under its read-only exception), and it stays approved until its next
+   * reset.
    */
   async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
-    const waiting = policy === null ? [] : this.readRows<{ number: number }>("SELECT number FROM ops_items WHERE state = 'approved_pending_fix' ORDER BY state_at, number")
-      .map((row) => row.number);
+    const waiting = policy === null ? [] : this.readRows<{ number: number }>(
+      "SELECT number FROM ops_items WHERE state = 'approved_pending_fix' AND NOT (app = ? AND code = ?) ORDER BY state_at, number", HOME_SOURCE, SELFTEST_CODE,
+    ).map((row) => row.number);
     const secrets = await Promise.all(waiting.map(async () => {
       const token = newSecret();
       return { token, hash: await sha256(token), lock_id: newId('f') };
