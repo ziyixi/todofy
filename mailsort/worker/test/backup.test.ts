@@ -523,3 +523,30 @@ it('retention keeps the newest 30 scheduled backups and, beside them, only the n
   await applyRetention(target, newest, 'manual');
   expect(await listed()).toEqual([...scheduled.slice(2), newest].sort());
 });
+
+it('retention keeps the newest manual backup older than every kept scheduled one until a later manual one ends', async () => {
+  const own = new MemoryBucket();
+  const target = own as unknown as R2Bucket;
+  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const scheduled = days.map((day) => `backups/${day}T114100Z/`);
+  const put = async (prefix: string, trigger: 'scheduled' | 'manual') => {
+    await own.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger } });
+    await own.put(`${prefix}meta/00001.ndjson.gz`, 'x');
+  };
+  for (const prefix of scheduled) await put(prefix, 'scheduled');
+  // Older than the oldest scheduled backup, so outside the 30 the retention keeps.
+  const old = `backups/${days[0] ?? ''}T060000Z/`;
+  await put(old, 'manual');
+  const listed = async () => (await target.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
+
+  // A scheduled job ends: the two oldest scheduled ones go, the manual one stays, whatever its age.
+  await applyRetention(target, scheduled.at(-1) ?? '', 'scheduled');
+  expect(await listed()).toEqual([old, ...scheduled.slice(2)].sort());
+
+  // Only a manual job that ends replaces it.
+  const newest = `backups/${days.at(-1) ?? ''}T200000Z/`;
+  await put(newest, 'manual');
+  await applyRetention(target, newest, 'manual');
+  expect(await listed()).toEqual([...scheduled.slice(2), newest].sort());
+  expect([...own.objects.keys()].filter((key) => key.startsWith(old))).toEqual([]);
+});
