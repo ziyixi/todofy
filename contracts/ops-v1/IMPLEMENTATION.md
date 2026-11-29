@@ -395,7 +395,7 @@ kept upload after it; the operation declares both signals.
 creation/completion. TaskJobs supplies backup facts and re-arms or advances its alarm when needed.
 
 Counters: `database_ready`, `change_sequence`, available `inbox_open`, `inbox_oldest_days`, `overdue`, `completed_7d`,
-`review_age_days`, `backup_age_seconds`. Backup stale means eight days without a complete backup (weekly or manual),
+`review_age_days`, `backup_age_seconds`. Backup stale means three days without a complete backup (daily or manual),
 counted from its first step when none exists. Other signals are `gtd_stale`, `backup_failed` and `review_overdue`.
 There is no guard capability; `maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
 
@@ -405,14 +405,14 @@ restore leaves it alone) and answers it; `getOpRun` reads that ledger and the ba
 rejects with `not_found` for a run it has none of. Retention and bounds are Mail Hero's (2.7): a started run 30 days,
 a refused one a day, at most 1,000 of each. `tasks/app.toml` declares `backup_now` as `op-runs.ts`'s
 `OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
-compares the two. `backup_now` starts the weekly backup's own job (`backup-runner.ts`) marked manual, at once from the
+compares the two. `backup_now` starts the daily backup's own job (`backup-runner.ts`) marked manual, at once from the
 Alarm: it writes under `manual/<job start>/`, becomes `latest.json`, and only the newest manual backup is kept beside
-the six weekly ones; it never moves the weekly schedule (a weekly job due meanwhile runs right after it). Nothing
+the daily ones; it never moves the daily schedule (a daily job due meanwhile runs right after it). Nothing
 pauses while it copies (about a minute; owner edits made meanwhile may or may not be in it). A complete manual backup
 is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` (`storage_error`)
-and raises `backup_failed`; neither moves the weekly schedule or its retries. Refusals, in this order:
+and raises `backup_failed`; neither moves the daily schedule or its retries. Refusals, in this order:
 `invalid_argument` (a target or until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all),
-`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a weekly or manual job runs; a weekly
+`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a daily or manual job runs; a daily
 job is stored before its first D1 read, so one that just started counts), `recent_backup` (a complete backup within
 `RECENT_BACKUP_MS`, 20 hours, of `backup-runner.ts`). A run is `queued` until its job planned and `running` until it
 ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it

@@ -1,6 +1,6 @@
 /**
  * TaskJobs, Tasks' scheduled work: a SQLite Durable Object (binding JOBS, one object `jobs-v1`) that arms its own
- * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then one step of the weekly backup
+ * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then one step of the daily backup
  * (backup-runner.ts), and sleeps until the next one: a second later while a backup runs. The GTD day and the review are
  * decided from D1; the object keeps only what it can lose: the time it first ran, the backup's state and the run ledger.
  * Home's Ops.status() calls status(), which arms the Alarm when none is set or brings it forward to a backup due sooner,
@@ -21,7 +21,7 @@ export const JOBS_OBJECT = 'jobs-v1';
 export interface JobsStatus {
   /** When the object first ran (ms). */
   since: number;
-  /** The weekly backup; null without the BACKUPS binding. */
+  /** The daily backup; null without the BACKUPS binding. */
   backup: BackupFacts | null;
 }
 export class TaskJobs extends DurableObject<Env> {
@@ -56,7 +56,7 @@ export class TaskJobs extends DurableObject<Env> {
       since = now;
       await this.ctx.storage.put('since', since);
     }
-    const backup = await backupStatus(this.env, this.ctx.storage);
+    const backup = await backupStatus(this.env, this.ctx.storage, now);
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(now);
     else if (backup.due < alarm) await this.ctx.storage.setAlarm(Math.max(backup.due, now));

@@ -1,5 +1,5 @@
 /**
- * What the weekly backup reads (backup-runner.ts, docs/backup.md): every table a restore needs, with its columns. A
+ * What the daily backup reads (backup-runner.ts, docs/backup.md): every table a restore needs, with its columns. A
  * plan read fixes each table's max rowid, and pages read rowid ranges below it. Rows are never hard-deleted, so the
  * ranges stay stable; tools/backup-restore.ts turns the rows back into SQL.
  */

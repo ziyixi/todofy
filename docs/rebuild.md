@@ -250,7 +250,7 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | 应用 | 恢复来源和边界 |
 | --- | --- |
 | Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；保留事件、对象和投递身份 |
-| Tasks | [每周 R2 / D1 Time Travel](../tasks/docs/backup.md)；核对任务 ID、完成次数和邮件引用。重新导入旧 Todoist 不是当前恢复路径 |
+| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最新 7 份和最近 6 个 ISO 周各最新 1 份，另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用。重新导入旧 Todoist 不是当前恢复路径 |
 | Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；只恢复空对象，在途写入转为历史，不重放 Gmail 副作用 |
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、订阅和游标，业务来源从当前状态继续，不重放缺失历史 |
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |

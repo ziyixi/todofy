@@ -84,7 +84,7 @@ and time zone after a real queue drag; and Enter/Escape deletion without an unin
 
 ## Limits
 
-- Backup and restore of each new table passed locally; the first natural weekly backup that holds a new table is
+- Backup and restore of each new table passed locally; the first natural scheduled backup that holds a new table is
   checked in production separately ([backup](backup.md)).
 - Older periods have no trustworthy commitment denominator, so GTD shows their completion counts without a rate.
 - Screenshots are synthetic and do not establish screen-reader or contrast compliance.

@@ -47,7 +47,7 @@ const WRANGLER = resolve(APP, 'worker/node_modules/.bin/wrangler');
 /** Tasks' own backups, and the ones Todofy made of Tasks before (their `tasks` section). */
 const FORMATS = ['tasks-d1-backup-v1', 'todofy-d1-backup-v1'];
 const BUCKET = 'tasks-backups';
-/** A weekly backup's prefix, or the manual one's (backup_now). */
+/** A daily backup's prefix, or the manual one's (backup_now). */
 const PREFIX = /^(?:backups|manual)\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/;
 /** D1 refuses a statement over 100 KB. A task row holds at most about 50 KB. */
 export const MAX_STATEMENT_BYTES = 90_000;

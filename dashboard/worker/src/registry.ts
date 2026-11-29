@@ -370,7 +370,7 @@ const RESOURCES: readonly ResourceDef[] = [
   // The links app's daily backup Alarm (links/wrangler.toml BACKUP_ALARM).
   { id: 'links-backup', kind: 'do', name: 'LinksBackup', entry: 'links', script: 'links', match: RESOURCE_IDENTITIES['links-backup'] ?? null },
   { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
-  // Tasks' scheduled work (GTD counts, the Sunday review, the weekly backup).
+  // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
   { id: 'tasks-jobs', kind: 'do', name: 'TaskJobs', entry: 'tasks', script: 'tasks', match: RESOURCE_IDENTITIES['tasks-jobs'] ?? null },
   // Created by the watch app's first deploy (W2, 2026-10-02); id read from the account's Durable Object namespace list.
   { id: 'watch-state', kind: 'do', name: 'WatchState', entry: 'watch', script: 'watch', match: RESOURCE_IDENTITIES['watch-state'] ?? null },
@@ -380,7 +380,7 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'todofy-backups', kind: 'r2', name: 'todofy 备份', entry: 'todofy', match: 'todofy-backups' },
   // recall's captured texts (recall/wrangler.toml STORE), created by "Infra apply" before recall's first deploy.
   { id: 'recall-store', kind: 'r2', name: 'recall 正文存储', entry: 'recall', match: 'recall-store' },
-  // Tasks' own weekly backups (tasks/wrangler.toml BACKUPS), created by "Infra apply" before Tasks bound it.
+  // Tasks' own daily backups (tasks/wrangler.toml BACKUPS), created by "Infra apply" before Tasks bound it.
   { id: 'tasks-backups', kind: 'r2', name: 'Tasks 备份', entry: 'tasks', match: 'tasks-backups' },
   // Mailsort's own daily backups (mailsort/wrangler.toml BACKUPS), created by "Infra apply" before mailsort bound it.
   { id: 'mailsort-backups', kind: 'r2', name: 'mailsort 备份', entry: 'mailsort', match: 'mailsort-backups' },
@@ -900,7 +900,7 @@ const OPERATIONS: readonly OperationDef[] = [
     entry: 'tasks',
     id: 'backup_now',
     title: '立即备份',
-    description: '立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每周轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。',
+    description: '立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每日轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。',
     method: 'run_op',
     tier: 'T1',
     undo: 'idempotent',

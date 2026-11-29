@@ -19,7 +19,7 @@ export const REVIEW_OVERDUE_DAYS = 10;
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
 /**
- * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the weekly
+ * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the daily
  * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
  * none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
  * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the one operation
