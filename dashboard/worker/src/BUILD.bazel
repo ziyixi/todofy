@@ -556,6 +556,7 @@ ts_source_library(
         ":guard",
         ":guardrails/conditions",
         ":guardrails/ledger",
+        ":guardrails/rules",
         ":guardrails/schema",
         ":guardrails/switches",
         ":idl",

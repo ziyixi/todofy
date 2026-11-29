@@ -2,13 +2,15 @@
  * Home's operation queue (src/op-queue.ts, docs/design.md §15) on HomeState's real schema in node:sqlite: the ledger's
  * queued runs sent from the Alarm's step, read again with a growing interval until they end, a lost answer read and
  * sent again only when the app has no such run, the app's refusals and Home's own before any call, the bounds of one
- * step, Home's own operations and the guard's runs handed to HomeState (a fake here, the real one in
- * test/runtime/op-queue.test.ts), the results in the audit and on the item, a restore's end, and the verdicts of
- * src/guardrails/verify.ts. Apps are plain objects with the methods of ops.catalog.v1; all values are synthetic.
+ * step, the agent's runs refused before they are sent once it may not act, Home's own operations and the guard's runs handed to HomeState (a
+ * fake here, the real one in test/runtime/op-queue.test.ts), the results in the audit and on the item, a restore's end,
+ * and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the methods of ops.catalog.v1; all values
+ * are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { endRestoredRuns, Ledger, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
+import { Switches, SWITCHES_KEY } from '../src/guardrails/switches.ts';
 import { newId } from '../src/guardrails/tokens.ts';
 import { CLEARED, runVerdict } from '../src/guardrails/verify.ts';
 import { ItemStore } from '../src/items/store.ts';
@@ -17,11 +19,13 @@ import {
   CALLS_MAX, DISPATCH_MAX_AGE_MS, EXPECT_AFTER_MS, HOME_OPERATIONS, HOME_OPS_PER_ALARM, MAX_OUTBOUND_PER_ALARM, OpQueue, POLL_MAX_MS, pollDelay, QUEUE_CALLS_PER_ALARM,
   QUEUE_ROWS_PER_ALARM, queueOutboundPerAlarm, SENDS_MAX, type HomeOperation, type HomeOperations, type RunOutcome,
 } from '../src/op-queue.ts';
+import { parseOpsPolicy, POLICY_MISSING, type PolicyState } from '../src/ops-policy.ts';
 import { outboundPerRefresh, REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 import { contractErrors } from './contract.ts';
 import { bounds, NOW } from './items-fixture.ts';
+import { edited, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
 afterEach(() => {
   closeStores();
@@ -40,6 +44,24 @@ const REG: RegistryDef = {
     expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
   } satisfies OperationDef],
 };
+
+/**
+ * The synthetic policy (test/fixtures/ops-policy.json), approved, listing Home's own operations too, then `edit`ed: the
+ * queue sends the agent's runs only while the agent may act. Its default agent mode is never above read-only: setup
+ * stores allow_t1 as the owner raises it on Home.
+ */
+async function policyState(edit: (value: JsonObject) => void = () => undefined): Promise<PolicyState> {
+  const policy = await parseOpsPolicy(await edited((value) => {
+    value.status = 'approved';
+    for (const op of ['refresh', 'canary_run', 'website_sync']) listAt(value, 'ops').push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+    edit(value);
+  }), REG);
+  return { status: policy.status, policy };
+}
+let POLICY: PolicyState = POLICY_MISSING;
+beforeAll(async () => {
+  POLICY = await policyState();
+});
 
 type Answer = { value: unknown } | { throw: string };
 
@@ -70,17 +92,22 @@ function home(answers: Partial<Record<'start' | 'resume' | 'shed' | 'unshed', Ru
   return { asked, ops };
 }
 
-function setup(mailHero = app(), homeOps = home(), status: unknown = STATUS) {
+function setup(mailHero = app(), homeOps = home(), status: unknown = STATUS, policy: PolicyState = POLICY) {
   const store = homeStore();
   const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
     store.storage.sql.exec<T>(query, ...values).toArray();
   const inbox = new ItemStore(store.storage, readRows, () => bounds());
+  // The agent mode as the owner raised it on Home; lowerAgent stores a lower one.
+  const docs = new Map<string, unknown>([[SWITCHES_KEY, { agent_mode: { value: 'allow_t1', at: NOW, via: 'home', reason: 'synthetic' } }]]);
+  const switches = new Switches({ doc: (key) => docs.get(key) ?? null, putDoc: (key, value) => { docs.set(key, value); } });
   const queue = new OpQueue({
     storage: store.storage, readRows, registry: REG, env: { MAIL_HERO: mailHero.binding } as never, inbox,
-    status: (name) => (name === 'mail-hero' ? status as never : null), home: homeOps.ops,
+    status: (name) => (name === 'mail-hero' ? status as never : null), home: homeOps.ops, policy: () => policy, switches,
   });
   const ledger = new Ledger(store.storage.sql, readRows);
-  return { store, readRows, inbox, queue, ledger, mailHero, homeOps };
+  /** The agent mode as the owner's command or Home's trigger leaves it. */
+  const lowerAgent = (value: 'off' | 'read_only') => { docs.set(SWITCHES_KEY, { agent_mode: { value, at: NOW, via: 'ops_owner', reason: 'command' } }); };
+  return { store, readRows, inbox, queue, ledger, mailHero, homeOps, lowerAgent };
 }
 type Setup = ReturnType<typeof setup>;
 
@@ -272,6 +299,67 @@ describe("an app's run over ops.catalog.v1", () => {
       ['refused', 'no_capability'], ['refused', 'not_offered'], ['refused', 'via_refused'], ['refused', 'dispatch_expired'], ['refused', 'undone'],
     ]);
     expect(t.mailHero.calls).toEqual([]);
+  });
+});
+
+describe("the agent's runs", () => {
+  const item = (t: Setup) => t.inbox.create({ app: 'mail-hero', code: 'synthetic_backup_late', object: '', severity: 'warning', signature: '[]',
+    evidence: { codes: [], metrics: {}, times: {}, ids: {} }, linked_to: null, linked_until: null }, NOW);
+
+  it("are refused before they reach their app while the agent may not act, or the policy no longer offers them", async () => {
+    const draft = await policyState((value) => { value.status = 'draft'; });
+    const planned = await policyState((value) => {
+      const entry = listAt(value, 'ops').find((op) => (op as JsonObject).op === 'backup_now') as JsonObject;
+      entry.planned = true;
+    });
+    // Storage's scan_sizes: the registry declares it, the policy does not list it.
+    const cases: [string, PolicyState, 'off' | 'read_only' | null, Partial<NewLedgerRow>, string][] = [
+      ['stopped', POLICY, 'off', {}, 'agent_off'],
+      ['read-only', POLICY, 'read_only', {}, 'agent_read_only'],
+      ['draft', draft, null, {}, 'agent_read_only'],
+      ['missing', POLICY_MISSING, null, {}, 'agent_off'],
+      ['planned', planned, null, {}, 'not_available'],
+      ['unlisted', POLICY, null, { app: 'storage', op: 'scan_sizes' }, 'op_unknown'],
+    ];
+    for (const [name, policy, mode, fields, held] of cases) {
+      const t = setup(app([{ value: opRun('x', 'queued') }]), home(), STATUS, policy);
+      if (mode !== null) t.lowerAgent(mode);
+      const own = item(t);
+      const run = queued(t, { item: own.number, ...fields });
+      t.inbox.expect(own.number, [{ app: 'mail-hero', code: 'backup_active' }], NOW + HOUR, NOW, run.run_id);
+      await t.queue.step(NOW);
+      expect(row(t, run.run_id), name).toMatchObject({ state: 'refused', code: held, calls: 0, sends: 0, next_at: null });
+      expect(t.mailHero.calls, name).toEqual([]);
+      expect(results(t).map((entry) => entry.result), name).toEqual([held]);
+      expect(t.inbox.get(own.number)?.expects, name).toEqual([]);
+      closeStores();
+    }
+  });
+
+  it("refuses a send again too, and lets the owner's runs and undos go on", async () => {
+    const homeOps = home();
+    const t = setup(app([], [{ throw: 'not_found' }]), homeOps);
+    t.mailHero.binding.runOp = async (input: unknown) => {
+      await Promise.resolve();
+      t.mailHero.calls.push({ method: 'runOp', args: [input] });
+      return opRun((input as { run_id: string }).run_id, 'queued');
+    };
+    // The agent's first send's answer was lost; then the owner stopped the agent.
+    const agent = queued(t);
+    t.ledger.dispatch(agent.run_id, { ...agent, state: 'sent', calls: 1, sends: 1 });
+    const owner = queued(t, { via: 'ops_owner', lease_id: null, request_id: 'r-10', rule_id: null });
+    const shed = queued(t, { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR, via: 'ops_owner', lease_id: null, request_id: 'r-11', rule_id: null });
+    t.ledger.dispatch(shed.run_id, { ...shed, state: 'succeeded', next_at: null, sends: 1 });
+    queued(t, { kind: 'undo', op: 'shed', undo: 'expires', via: 'ops_owner', lease_id: null, request_id: 'r-12', rule_id: null, undo_of: shed.run_id });
+    t.lowerAgent('off');
+    await t.queue.step(NOW);
+    // The agent's run was read (the app has none), and not sent again.
+    expect(t.mailHero.calls.map((call) => [call.method, (call.args[0] as { run_id?: string }).run_id ?? call.args[0]])).toEqual([
+      ['getOpRun', agent.run_id], ['runOp', owner.run_id],
+    ]);
+    expect(row(t, agent.run_id)).toMatchObject({ state: 'refused', code: 'agent_off', sends: 1 });
+    expect(row(t, owner.run_id)).toMatchObject({ state: 'running', sends: 1 });
+    expect(homeOps.asked.map((entry) => entry.method)).toEqual(['unshed']);
   });
 });
 

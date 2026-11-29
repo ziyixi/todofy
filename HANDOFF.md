@@ -168,7 +168,8 @@ to `HOME_OPERATIONS`). Each ended run writes `run_result` to the audit, its coun
 expected signals' time on the item; the agent's item view lists the item's runs with their verification, which waits
 until Home read the item's condition again after the run (`verify_pending` before). One Alarm makes at most
 `queueOutboundPerAlarm()` calls, runs the queue only when no backup step is due and no restore is unfinished, and arms
-itself for the earliest due; a restore ends unfinished runs `lost`. Undo through a connection runs only for a shed so
+itself for the earliest due; a restore ends unfinished runs `lost`. An agent's run not sent yet is refused once the
+agent may not act or the policy no longer offers its operation. Undo through a connection runs only for a shed so
 far. The workerd suite drives the queue through HomeState's probe (`test/stubs/home-queue-probe.js`) and measures an
 Alarm with a full queue.
 Tests: `//dashboard:check` (bundle 179.6 KiB gzip; the budget rises to 185 KiB, for the owner to confirm),

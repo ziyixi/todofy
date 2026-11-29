@@ -19,7 +19,11 @@
  * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
  *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
  *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`: an approval of hours
- *   ago does not act now), and an undo of an operation without one (`undo_not_offered`).
+ *   ago does not act now), and an undo of an operation without one (`undo_not_offered`). An agent's run that has not
+ *   reached its app yet, a send again included, is refused too while the agent may not act (its mode in effect below
+ *   `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy no longer offers its
+ *   operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted and not sent yet; the
+ *   owner's runs and undos go on.
  *
  * Bounds: an Alarm reads at most QUEUE_ROWS_PER_ALARM due rows, makes at most QUEUE_CALLS_PER_ALARM calls of runOp,
  * getOpRun and setGuard and starts at most HOME_OPS_PER_ALARM of Home's own operations, each within its own bound
@@ -30,11 +34,14 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, MAX_OUTBOUND_PER_TICK, type OpsApp } from './api-types.ts';
 import { effectEnd, Ledger, numbers, type Dispatch, type LedgerRow } from './guardrails/ledger.ts';
+import { lookupOp } from './guardrails/rules.ts';
+import type { Switches } from './guardrails/switches.ts';
 import { recordAudit, type AuditRef, type ReadRows } from './items/audit.ts';
 import { isCode, type Via } from './items/schema.ts';
 import type { ItemStorage, ItemStore } from './items/store.ts';
 import { getOpRun, runOp } from './op-catalog-client.ts';
 import type { Bindings } from './ops-client.ts';
+import type { PolicyState } from './ops-policy.ts';
 import { outboundPerRefresh, REGISTRY } from './registry.ts';
 import type { OperationDef, OpVia, RegistryDef } from './registry-types.ts';
 import { HOUR_MS, iso, MINUTE_MS, parseTimestamp } from './time.ts';
@@ -153,6 +160,9 @@ export interface QueueDeps {
   /** The app's last successful status (the capabilities runOp needs), null before one. */
   readonly status: (app: OpsApp) => OpsStatus | null;
   readonly home: HomeOperations;
+  /** HomeState's loaded policy state, and the guardrails' switches: whether the agent's runs may still be sent. */
+  readonly policy: () => PolicyState;
+  readonly switches: Switches;
 }
 
 /** What one Alarm's step did: rows it looked at, ended and left waiting, rows that did not fit its bounds, calls it made. */
@@ -227,6 +237,8 @@ export class OpQueue {
       if (row.undone_at !== null) return this.end(row, { state: 'refused', code: 'undone' }, now);
       if (now - row.at > DISPATCH_MAX_AGE_MS) return this.end(row, { state: 'refused', code: 'dispatch_expired' }, now);
       if (def.via !== null && !def.via.includes(VIA_OF[row.via])) return this.end(row, { state: 'refused', code: 'via_refused' }, now);
+      const refusal = this.agentRefusal(row);
+      if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
     }
     if (row.kind === 'undo') return this.undoStep(row, def, now, budget);
     switch (def.method) {
@@ -263,9 +275,25 @@ export class OpQueue {
     return this.send(again, now);
   }
 
+  /**
+   * Why the agent's run `row` may not reach its app now, or null (any other's: null): the agent may not act (its mode in
+   * effect), or the policy no longer offers the operation.
+   */
+  private agentRefusal(row: LedgerRow): string | null {
+    if (row.via !== 'ops') return null;
+    const state = this.deps.policy();
+    const mode = this.deps.switches.effective('agent_mode', state);
+    if (mode !== 'allow_t1' || state.policy === null) return mode === 'read_only' ? 'agent_read_only' : 'agent_off';
+    const found = lookupOp(state.policy, this.deps.registry, row.app, row.op);
+    return found.ok ? null : found.code;
+  }
+
   /** runOp, written `sent` before the call leaves. */
   private async send(row: LedgerRow, now: number): Promise<Did> {
     if (row.sends >= SENDS_MAX) return this.end(row, { state: 'lost', code: 'no_answer' }, now);
+    // A send again starts the run at the app for the first time (it answered that it has no such run).
+    const refusal = row.sends > 0 ? this.agentRefusal(row) : null;
+    if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
     const app = row.app as OpsApp;
     const sent = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, code: null, next_at: now + pollDelay(row.calls + 1) });
     const answer = await runOp(this.deps.env, app, this.input(sent), this.deps.status(app), now, this.deps.registry);

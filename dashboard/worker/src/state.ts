@@ -343,6 +343,8 @@ export class HomeState extends DurableObject<Env> {
       inbox: this.inbox,
       status: (app) => this.statusDoc(app).status,
       home: this.homeOperations(),
+      policy: () => this.policyState ?? POLICY_MISSING,
+      switches: this.guardSwitches,
     });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);

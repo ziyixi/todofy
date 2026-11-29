@@ -5,10 +5,11 @@
  * and an outbound fetch handler that plays the Cloudflare GraphQL API and the Access certs endpoint. All data is
  * synthetic.
  */
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import type { OpsApp } from '../../src/api-types.ts';
@@ -33,6 +34,46 @@ export function declaredMethodsOf(app: StubApp): string[] {
 
 export async function fixture(path: string): Promise<unknown> {
   return JSON.parse(await readFile(join(CONTRACT, 'fixtures', path), 'utf8')) as unknown;
+}
+
+/** src/ops-policy.ts's text form of the compiled policy. */
+interface PolicyText {
+  readonly canonicalJson: (value: unknown) => string;
+  readonly splitOpsPolicy: (raw: string) => Record<string, string>;
+}
+
+/**
+ * src/ops-policy.ts, imported when the suite runs: its own imports name workerd's SQL types, which this suite's Node
+ * types (runtime/tsconfig.json) do not have, so it is not part of this suite's type check.
+ */
+async function policyText(): Promise<PolicyText> {
+  return await import(pathToFileURL(join(ROOT, 'src/ops-policy.ts')).href) as PolicyText;
+}
+
+/**
+ * OPS_POLICY's secrets for a synthetic policy the agent may act under once the owner raised its mode on Home
+ * (storeAgentMode): test/fixtures/ops-policy.json (none of its values is the private policy's), approved, listing Home's
+ * own operations too, compiled as the generator writes it (test/ops-policy-fixture.ts). The operation queue sends the
+ * agent's runs only while the agent may act.
+ */
+export async function agentPolicyBindings(): Promise<Record<string, string>> {
+  const { canonicalJson, splitOpsPolicy } = await policyText();
+  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<string, unknown> & { ops: unknown[] };
+  delete value.sha256;
+  value.status = 'approved';
+  for (const op of ['refresh', 'canary_run', 'website_sync']) value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+  const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
+  return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
+}
+
+/**
+ * Stores the agent mode `value` in HomeState's `state` as of `at` (src/guardrails/switches.ts): allow_t1 as the owner
+ * raises it on Home (a policy's default is never above read-only), a lower one as the owner's command leaves it.
+ */
+export async function storeAgentMode(home: QueueProbe, value: 'off' | 'read_only' | 'allow_t1', at: number): Promise<void> {
+  const via = value === 'allow_t1' ? 'home' : 'ops_owner';
+  await home.probeSelect('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+    'ops_switches', JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }), at);
 }
 
 /** Default answers of each stub: healthy apps and a queued/delivered/ok canary. */

@@ -567,8 +567,12 @@ runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) and is ne
 Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
 when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
 accepted more than an hour ago (`dispatch_expired`),
-and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An app's refusal or
-failure ends a run with the app's code; a code outside ops-v1's `Code` is kept as `unknown_code`.
+and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An agent's run
+that has not reached its app yet, a send again included, is refused too while the agent may not act (its mode in effect
+below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy no longer offers
+its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted and not sent yet, while the
+owner's runs and undos go on. An app's refusal or failure ends a run with the app's code; a code outside ops-v1's
+`Code` is kept as `unknown_code`.
 
 Each ended run writes one audit row (`run_result`, by the run's own connection, lease or request id and rule; `ok` or
 the code), its counters and its times in the ledger, and moves its expected signals on the item to its end: the end of

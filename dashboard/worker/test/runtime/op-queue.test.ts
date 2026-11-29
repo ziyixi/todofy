@@ -3,7 +3,8 @@
  * test/stubs/home-queue-probe.js, whose wall-clock Alarm stays off and which runs one Alarm at a pinned instant), stub
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
- * sent again with the same run id and input, an app's refusal, a shed through setGuard and its undo, a shed over another
+ * sent again with the same run id and input, an app's refusal, the agent's runs refused once the owner stopped it, a shed
+ * through setGuard and its undo, a shed over another
  * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), an interrupted
  * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
@@ -15,7 +16,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
 import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
-import type { QueueProbe, StubApp } from './harness.ts';
+import { agentPolicyBindings, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
 
 /**
  * src/op-queue.ts's bounds, pinned here (that module reaches src/state.ts, which imports cloudflare:workers, so this Node
@@ -53,16 +54,22 @@ const opRun = (id: string, state: string, fields: Partial<catalog.OpRun> = {}): 
   run_id: id, op: 'backup_now', state, code: null, started_at: '2030-01-01T12:00:01.000Z', finished_at: null, effect_until: null, counters: {}, ...fields,
 });
 
-/** A harness with HomeState's probe, Mail Hero reporting op_catalog, every status read at T by a tick. */
+/**
+ * A harness with HomeState's probe under a policy the agent may act under (agentPolicyBindings), its agent mode raised to
+ * allow_t1, Mail Hero reporting op_catalog, every status read at T by a tick.
+ */
 async function start(options: { backups?: boolean; bindings?: Record<string, string> } = {}): Promise<{ h: FlowHarness; home: QueueProbe }> {
-  const flows = await startFlows({ queueProbe: true, ...options, bindings: { CANARY_UTC_HOUR: '23', DEV_NOW: new Date(T).toISOString(), ...options.bindings } });
+  const flows = await startFlows({ queueProbe: true, ...options, bindings: { CANARY_UTC_HOUR: '23', DEV_NOW: new Date(T).toISOString(),
+    ...(await agentPolicyBindings()), ...options.bindings } });
   h = flows;
   answerProbes(flows);
   await flows.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: ['canary_producer', 'guard', 'op_catalog'] }) });
   await flows.tick(T);
   await all(flows);
   flows.outboundLog.splice(0);
-  return { h: flows, home: await flows.queue() };
+  const home = await flows.queue();
+  await storeAgentMode(home, 'allow_t1', T);
+  return { h: flows, home };
 }
 
 /** Every stub's calls since the last drain, as `app.method` (the stubs' own logs: callsOf is not used beside it). */
@@ -118,6 +125,22 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(await flows.callsOf('mail-hero', 'getOpRun')).toEqual([[lostId]]);
     expect((await runs(home))[0]).toMatchObject({ state: 'running', sends: 2, code: null });
     expect((await home.probeSelect<{ result: string }>("SELECT result FROM ops_audit WHERE op = 'run_result'")).map((entry) => entry.result)).toEqual(['daily_cap']);
+  });
+});
+
+describe("the agent's runs", () => {
+  it("are refused before they reach their app once the owner stopped the agent; the owner's go on", async () => {
+    const { h: flows, home } = await start();
+    const agent = row();
+    const owner = row({ via: 'ops_owner', lease_id: null, request_id: 'r-own', rule_id: null });
+    await home.probeRecord([agent, owner]);
+    // The owner's command lowers the agent mode after the run was accepted, before the next Alarm sends it.
+    await storeAgentMode(home, 'off', T);
+    await flows.answer('mail-hero', 'runOp', { value: opRun(owner.run_id as string, 'queued') });
+    await home.probeAlarm(T + MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'agent_off', calls: 0, sends: 0, next_at: null }, { state: 'running', sends: 1 }]);
+    expect((await flows.callsOf('mail-hero', 'runOp')).map((args) => (args[0] as { run_id: string }).run_id)).toEqual([owner.run_id]);
+    expect(await home.probeSelect("SELECT via, result FROM ops_audit WHERE op = 'run_result'")).toEqual([{ via: 'ops', result: 'agent_off' }]);
   });
 });
 
