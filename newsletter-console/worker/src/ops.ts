@@ -12,9 +12,6 @@ import { ownerAuthConfigured } from './http.ts';
 import { consoleStatus, consoleUrl } from './ops-status.ts';
 import { upstreamOrigin } from './upstream.ts';
 
-/** Where the assets are asked for the page when PUBLIC_HOST is unusable: the binding serves by path. */
-const FALLBACK_URL = 'https://newsletter-console.invalid/';
-
 /** Whether the static assets answer the page, as http.ts asks them for any path that is not the API. */
 async function pageServed(env: Env, url: string): Promise<boolean> {
   try {
@@ -29,10 +26,11 @@ async function pageServed(env: Env, url: string): Promise<boolean> {
 
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
   async status(): Promise<wire.OpsStatus> {
+    // Without a plain PUBLIC_HOST, http.ts answers 404 to every owner request, so the page is not served.
     const uiUrl = consoleUrl(this.env.PUBLIC_HOST);
     const [access, ui] = await Promise.all([
       ownerAuthConfigured(this.env).catch(() => false),
-      pageServed(this.env, uiUrl ?? FALLBACK_URL),
+      uiUrl === null ? Promise.resolve(false) : pageServed(this.env, uiUrl),
     ]);
     return consoleStatus({ access, upstream: upstreamOrigin(this.env.NEWSLETTER_ORIGIN) !== null, ui, uiUrl }, Date.now());
   }

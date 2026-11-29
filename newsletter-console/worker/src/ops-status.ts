@@ -2,7 +2,7 @@
  * contracts/ops-v1 for the Newsletter console (proto/ops/v1/ops.proto): the status its `Ops` entrypoint (ops.ts)
  * answers, written by the wire codec (`toWire`), which checks the contract's rules before a byte leaves. It reports the
  * console's own availability only: whether an owner request can be verified, whether reads have a Newsletter origin
- * to go to, and whether the static assets serve the page. Newsletter itself (the engine, its runs and its Notion
+ * to go to, and whether the page is served on PUBLIC_HOST. Newsletter itself (the engine, its runs and its Notion
  * backup) is Fleet's to report: the console cannot read it without the owner's own login, and never tries. Kept free
  * of `cloudflare:workers` so Node tests import it.
  *
@@ -20,7 +20,8 @@ export interface ConsoleFacts {
   readonly access: boolean;
   /** NEWSLETTER_ORIGIN is the exact https origin reads are forwarded to. */
   readonly upstream: boolean;
-  /** The static assets answered the page with 200 text/html. */
+  /** PUBLIC_HOST is a plain host name (http.ts answers 404 to every other host) and the static assets answered the
+   * page with 200 text/html. */
   readonly ui: boolean;
   /** `https://<PUBLIC_HOST>/`, or null when PUBLIC_HOST is not a plain host name. */
   readonly uiUrl: string | null;

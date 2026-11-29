@@ -52,6 +52,12 @@ describe('Ops', () => {
     expect(h.outbound).toEqual([]);
   });
 
+  it('reports the page unavailable without PUBLIC_HOST, which every owner request is checked against', async () => {
+    const h = await harness({ vars: { PUBLIC_HOST: null } });
+    const { body } = await h.ops('status');
+    expect(body).toMatchObject({ health: 'degraded', ui_url: null, signals: [{ code: 'ui_unavailable', severity: 'critical' }] });
+  });
+
   it('reports the static assets failing outright as unavailable, the rest healthy', async () => {
     const h = await harness({ assets: () => { throw new Error('synthetic assets failure'); } });
     const { body } = await h.ops('status');
