@@ -168,6 +168,15 @@ export function bundle(): Promise<string> {
   return bundled;
 }
 
+/**
+ * The fake BackupObjects Worker module of @ziyixi/backup-copy/testing (option `copies`), loaded by name: that module
+ * names Workers types (R2Bucket), which this Node suite does not type-check against (runtime/tsconfig.json).
+ */
+async function fakeBackupObjectsScript(): Promise<string> {
+  const testing: string = '@ziyixi/backup-copy/testing';
+  return ((await import(testing)) as { FAKE_BACKUP_OBJECTS_SCRIPT: string }).FAKE_BACKUP_OBJECTS_SCRIPT;
+}
+
 let queueProbe: Promise<string> | undefined;
 /** test/stubs/home-queue-probe.js: the real Worker, with HomeState's probe as its object, bundled once per test file. */
 function bundleQueueProbe(): Promise<string> {
@@ -198,6 +207,13 @@ export interface HarnessOptions {
    * in real time (test/runtime/backup.test.ts). Default: no bucket, no backup and no Alarm, as before it was bound.
    */
   readonly backups?: boolean;
+  /**
+   * Adds the worker "storage-copies", a fake BackupObjects (@ziyixi/backup-copy/testing: create-only, its length and
+   * content hash checked, every call recorded) beside the Ops stub "storage", and binds it to "home" as BACKUP_COPIES
+   * with Home's props: HomeState's Alarm then copies its newest backup into it (test/runtime/second-copy.test.ts,
+   * harness.storage()). Default: no binding, no copy.
+   */
+  readonly copies?: boolean;
   /**
    * Adds the worker "op-catalog-probe" (test/stubs/op-catalog-probe.js): Home's ops.catalog.v1 client over the same
    * service bindings "home" has, which nothing in "home" calls yet (test/runtime/op-catalog.test.ts). Default: none.
@@ -248,6 +264,9 @@ export const OPS_BINDINGS: Readonly<Record<OpsBinding, { name: string; entrypoin
   REPORT_NO_APP: { name: 'home', entrypoint: 'OpsReportApi' },
 };
 
+/** The props of Home's BACKUP_COPIES binding (../wrangler.toml), which the fake records with each call. */
+export const HOME_COPY_PROPS = { app: 'home', namespace: 'home-copies' } as const;
+
 export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   PUBLIC_HOST: 'home.example.com',
   ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
@@ -276,6 +295,8 @@ export interface Harness {
   catalog(call: CatalogClientCall): Promise<unknown>;
   /** HomeState's probe (needs `queueProbe`). */
   queue(): Promise<QueueProbe>;
+  /** A request to the fake BackupObjects' own view (needs `copies`): GET /state, /object?key=, POST /fault, /preload?key=. */
+  storage(path: string, init?: RequestInit): Promise<Response>;
   /** Calls `method` of "ops-agent-probe"'s binding `binding` (needs `opsAgent`): the value or the rejection's message. */
   ops(binding: OpsBinding, method: string, input: unknown): Promise<{ ok?: unknown; error?: string }>;
   /**
@@ -291,6 +312,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
+  const fakeCopies = options.copies === true ? await fakeBackupObjectsScript() : null;
   const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links'), storage: await stubScript('storage'), 'newsletter-console': await stubScript('newsletter-console') };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
@@ -324,6 +346,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             LINKS: { name: 'links', entrypoint: 'Ops' },
             STORAGE: { name: 'storage', entrypoint: 'Ops' },
             NEWSLETTER_CONSOLE: { name: 'newsletter-console', entrypoint: 'Ops' },
+            ...(fakeCopies === null ? {} : { BACKUP_COPIES: { name: 'storage-copies', entrypoint: 'BackupObjects', props: HOME_COPY_PROPS } }),
             ASSETS: () => new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
           },
           bindings,
@@ -344,6 +367,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         { name: 'links', modules: true, script: scripts.links, compatibilityDate: '2026-09-08' },
         { name: 'storage', modules: true, script: scripts.storage, compatibilityDate: '2026-09-08' },
         { name: 'newsletter-console', modules: true, script: scripts['newsletter-console'], compatibilityDate: '2026-09-08' },
+        // Storage's BackupObjects, faked (option `copies`): a Worker of its own beside the Ops stub named storage.
+        ...(fakeCopies === null ? [] : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: '2026-09-08' }]),
         ...(probe === null ? [] : [{
           name: 'op-catalog-probe',
           modules: true,
@@ -431,6 +456,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       if (options.queueProbe !== true) throw new Error('startHarness({ queueProbe: true }) runs the probe');
       const namespace = await mf.getDurableObjectNamespace('HOME', 'home');
       return namespace.get(namespace.idFromName('home-v1')) as unknown as QueueProbe;
+    },
+    async storage(path, init) {
+      if (options.copies !== true) throw new Error('startHarness({ copies: true }) adds the fake BackupObjects');
+      return (await mf.getWorker('storage-copies')).fetch(`http://storage${path}`, init as never) as unknown as Promise<Response>;
     },
     async ops(binding, method, input) {
       if (options.opsAgent !== true) throw new Error('startHarness({ opsAgent: true }) adds the ops agent probe');

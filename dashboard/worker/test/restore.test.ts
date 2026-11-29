@@ -2,18 +2,24 @@
  * The restore (src/restore.ts) of HomeState backups (src/backup.ts) on the real schema in node:sqlite and a bucket in
  * memory (test/backup-fixture.ts): its refusals, a round trip row for row into an empty store with the attention sequence
  * moved past the backup's, failed steps repeated without duplicates, a failed restore resumed, a failed verification,
- * HomeState's refusals while a restore runs (a refresh queued behind its start among them), ticks without an R2 call,
- * and GetBackupStatus's answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
+ * HomeState's refusals while a restore runs (a refresh queued behind its start among them), ticks without an R2 or
+ * BackupObjects call (arming a lost Alarm, or one armed later than the second copy's next step), and GetBackupStatus's
+ * answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
  */
 import { gzipSync } from 'node:zlib';
+import { FAILED_RETRY_MS, type BackupObjects, type CopyState } from '@ziyixi/backup-copy';
+import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, sha256Hex, storeIsEmpty } from '../src/backup.ts';
+import {
+  BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, SECOND_COPY_KEY, sha256Hex, storeIsEmpty, type BackupState,
+} from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
   ATTENTION_SEQUENCE_GAP, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
   startRestore,
 } from '../src/restore.ts';
+import { runSecondCopy } from '../src/second-copy.ts';
 import { HomeState } from '../src/state.ts';
 import { MemoryBucket, backupJob, closeStores, dump, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
 import { expectWire } from './wire-conformance.ts';
@@ -318,8 +324,11 @@ describe('a restore', () => {
   });
 });
 
-/** A HomeState on `store` with `bucket` bound and an Alarm in memory; no other binding (an app call fails, no outbound). */
-function homeOn(store: SqliteStore, bucket: MemoryBucket): { home: HomeState; alarm: { at: number | null } } {
+/**
+ * A HomeState on `store` with `bucket` bound, `copies` as BACKUP_COPIES when given and an Alarm in memory; no other
+ * binding (an app call fails, no outbound).
+ */
+function homeOn(store: SqliteStore, bucket: MemoryBucket, copies?: BackupObjects): { home: HomeState; alarm: { at: number | null } } {
   const alarm = { at: null as number | null };
   const storage = {
     ...store.storage,
@@ -328,7 +337,9 @@ function homeOn(store: SqliteStore, bucket: MemoryBucket): { home: HomeState; al
     deleteAlarm: () => { alarm.at = null; return Promise.resolve(); },
   } as unknown as DurableObjectStorage;
   const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
-  const env = { ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket } as unknown as Env;
+  const env = {
+    ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket, ...(copies ? { BACKUP_COPIES: copies } : {}),
+  } as unknown as Env;
   return { home: new HomeState(ctx, env), alarm };
 }
 
@@ -405,6 +416,67 @@ describe('HomeState ticks', () => {
       expect(await home.tick(SLOT + 30 * 60_000)).toEqual({ ran: true });
       expect(alarm.at).toBe(SLOT + 5 * CONTINUE_MS);
       expect(bucket.calls).toEqual({ put: 0, get: 0, list: 0, delete: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("arm the second copy's next step when the Alarm is armed later, never sooner than it is due, and call nothing for it", async () => {
+    const target = homeStore();
+    const bucket = new MemoryBucket();
+    const copies = new FakeBackupObjects();
+    const { home, alarm } = homeOn(target, bucket, copies);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
+    vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
+    const copyState = () => target.storage.kv.get<CopyState>(SECOND_COPY_KEY);
+    const backupState = () => target.storage.kv.get<BackupState>(BACKUP_KEY);
+    /** Runs the copy's steps from `at` until no job runs, each when the last said, as the Alarm would. */
+    const copyAll = async (at: number): Promise<void> => {
+      for (let step = 0; step < 30; step++) {
+        await runSecondCopy(target.storage, bucket.bucket, copies, at);
+        const job = copyState()?.job;
+        if (!job) return;
+        at = job.next_at;
+      }
+      throw new Error('The copy did not end');
+    };
+    /** A tick at `at` with the Alarm armed at `armed`: where it leaves the Alarm, after no R2 or BackupObjects call. */
+    const tickWith = async (at: number, armed: number): Promise<number | null> => {
+      vi.setSystemTime(at);
+      alarm.at = armed;
+      const reads = { ...bucket.calls };
+      const calls = copies.calls.length;
+      expect(await home.tick(at)).toEqual({ ran: true });
+      expect(bucket.calls).toEqual(reads);
+      expect(copies.calls).toHaveLength(calls);
+      return alarm.at;
+    };
+    try {
+      // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), a complete backup, no copy
+      // state yet, and the Alarm armed for the next daily slot. The next tick arms it for the copy's first step.
+      expect(await tickWith(SLOT - 30 * 60_000, SLOT)).toBe(SLOT);
+      const done = (await backupJob(target, bucket, SLOT)).at(-1)?.at ?? 0;
+      expect(done).toBeGreaterThan(SLOT);
+      const next = backupState()?.next_run ?? 0;
+      expect(next).toBe(SLOT + 86_400_000);
+      expect(await tickWith(done + 60_000, next)).toBe(done + 60_000 + CONTINUE_MS);
+      expect(copyState()).toBeUndefined();
+      // Copied: a tick leaves the next slot's Alarm as it is.
+      await copyAll(done + 60_000 + CONTINUE_MS);
+      expect(copyState()?.copied?.prefix).toBe(PREFIX);
+      expect(await tickWith(done + 30 * 60_000, next)).toBe(next);
+
+      // The next day's copy ends failed: a tick arms the Alarm for its retry an hour later, not sooner, then leaves it.
+      const nextDone = (await backupJob(target, bucket, next)).at(-1)?.at ?? 0;
+      const prefix = backupState()?.last_key ?? '';
+      await copies.preload(`${prefix}${MANIFEST}`, new Uint8Array(new TextEncoder().encode('{"other": "synthetic"}')));
+      await copyAll(nextDone + CONTINUE_MS);
+      const failedAt = copyState()?.failed?.at ?? 0;
+      expect(copyState()).toMatchObject({ job: null, failed: { prefix, code: 'copy_conflict', jobs: 1 } });
+      const following = backupState()?.next_run ?? 0;
+      expect(following).toBeGreaterThan(failedAt + FAILED_RETRY_MS);
+      expect(await tickWith(failedAt + 60_000, following)).toBe(failedAt + FAILED_RETRY_MS);
+      expect(await tickWith(failedAt + 30 * 60_000, failedAt + FAILED_RETRY_MS)).toBe(failedAt + FAILED_RETRY_MS);
     } finally {
       vi.useRealTimers();
     }

@@ -76,6 +76,11 @@ describe('labels', () => {
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' })
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
   })
+  it('names the second copy warnings and says the backup in R2 stands', () => {
+    expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
+    expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')
+    for (const source of ['dashboard', 'tasks']) expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响')
+  })
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()
     expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高')

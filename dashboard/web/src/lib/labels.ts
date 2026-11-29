@@ -135,6 +135,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   backup_active: '备份进行中',
   backup_stale: '备份过旧',
   backup_verify_failed: '备份校验未通过',
+  second_copy_failed: '第二副本复制失败',
+  second_copy_stale: '第二副本过旧',
   // Mail Hero
   capacity_70: '存储容量超过 70%',
   capacity_85: '存储容量超过 85%',

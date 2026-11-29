@@ -86,6 +86,9 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'backup_stale':
     case 'backup_failed':
       return { explanation: '没有新的完整成功备份记录，部署成功不能替代数据备份。', next: '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。' }
+    case 'second_copy_failed':
+    case 'second_copy_stale':
+      return { explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。', next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。' }
     case 'backup_verify_failed':
       return { explanation: '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。', next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。' }
     case 'parse_failed':

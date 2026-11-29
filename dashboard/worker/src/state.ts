@@ -2,18 +2,19 @@
  * HomeState: the one SQLite-backed Durable Object ("home-v1") that does all real work
  * (docs/design.md §3–§5, docs/design-v2.md §4–§6): status polling, the public_http probes, the GraphQL usage
  * query and Worker discovery, guard, canary, digest, and the v2 views assembled from its tables. The
- * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up and restores them
- * (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails accepted, Home's own operations
- * among them (homeOperations). The incident inbox (items/) is projected from the digest's conditions in the same steps.
- * The ops agent's and the owner's calls through OpsAgentApi, and a reserved private app's report through OpsReportApi,
- * reach the guardrails (guardrails/gate.ts) through opsCall and opsReport (ops-calls.ts). It keeps the owner's passkeys
- * (passkeys.ts), which a backup leaves out, and the usage history (usage-history.ts): each quota line's UTC days, the
- * windows of expected usage, and the anomalies and exhaustion forecasts judged on them.
+ * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up, copies the newest backup
+ * into Dropbox and restores them (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails
+ * accepted, Home's own operations among them (homeOperations). The incident inbox (items/) is projected from the
+ * digest's conditions in the same steps. The ops agent's and the owner's calls through OpsAgentApi, and a reserved
+ * private app's report through OpsReportApi, reach the guardrails (guardrails/gate.ts) through opsCall and opsReport
+ * (ops-calls.ts). It keeps the owner's passkeys (passkeys.ts), which a backup leaves out, and the usage history
+ * (usage-history.ts): each quota line's UTC days, the windows of expected usage, and the anomalies and exhaustion
+ * forecasts judged on them.
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
- * within MAX_OUTBOUND_PER_ALARM) or one backup or restore step; a v2 view reads at most VIEW_ROWS_READ[view] rows
- * (api-types.ts; tested in workerd).
+ * within MAX_OUTBOUND_PER_ALARM) or one backup, verification, second-copy or restore step; a v2 view reads at most
+ * VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
@@ -42,6 +43,7 @@ import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } 
 import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
+import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
@@ -511,12 +513,13 @@ export class HomeState extends DurableObject<Env> {
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, guard, canary, digest,
    * cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one armed later than a run waiting
-   * in the queue, never runs the queue or calls R2 itself, and does nothing while a restore is unfinished.
+   * in the queue or a second copy due (the first after the release that bound it), never runs the queue, calls R2 or
+   * copies itself, and does nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
       const armed = await this.ctx.storage.getAlarm();
-      if (armed === null || this.queue.nextDue() < armed) await this.scheduleAlarm();
+      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue()) < armed) await this.scheduleAlarm();
       if (restoreUnfinished(this.ctx.storage)) {
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
         return { ran: false };
@@ -1013,10 +1016,11 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * The Alarm runs the backup, its verification (backup-verify.ts), a restore and the operation queue, one bounded step
-   * per invocation, through the serialized chain, so it never interleaves with a tick or a write; it arms itself for the
-   * next step, the next daily job or the next run due, whichever comes first. An object the Worker no longer routes to
-   * (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
+   * The Alarm runs the backup, its verification (backup-verify.ts), its second copy (second-copy.ts), a restore and the
+   * operation queue, one bounded step per invocation, through the serialized chain, so it never interleaves with a tick
+   * or a write; it arms itself for the next step, the next daily job or the next run due, whichever comes first. An
+   * object the Worker no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and
+   * stays quiet.
    */
   override async alarm(): Promise<void> {
     if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
@@ -1034,8 +1038,9 @@ export class HomeState extends DurableObject<Env> {
   /**
    * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
    * store being filled); else the retention, then a backup step when one is due, or else a step of its verification
-   * when one is due (never while a backup job runs: backup-verify.ts verifyDue), or else the queue's step, so an
-   * invocation's calls are one of their bounds, never two.
+   * when one is due (never while a backup job runs: backup-verify.ts verifyDue), or else a step of its second copy when
+   * one is due (never while a backup job runs: second-copy.ts), or else the queue's step, so an invocation's calls are
+   * one of their bounds, never two.
    */
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
@@ -1053,6 +1058,7 @@ export class HomeState extends DurableObject<Env> {
       this.usageHistory.prune(now);
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now) await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      else if (this.secondCopyDue() <= now) await runSecondCopy(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES, now);
       else {
         const step = await this.queue.step(now);
         if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
@@ -1062,17 +1068,22 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Arms the Alarm for the next backup, verification or restore step or the next run due, the only work it does;
-   * without one, disarms it. While a restore is unfinished no run is due.
+   * Arms the Alarm for the next backup, verification, second-copy or restore step or the next run due, the only work it
+   * does; without one, disarms it. While a restore is unfinished no run is due.
    */
   private async scheduleAlarm(): Promise<void> {
     const restore = restoreState(this.ctx.storage);
     const due = restore?.phase === 'running' ? Date.now()
       : restore?.phase === 'failed' ? Infinity
       : Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
-        this.queue.nextDue());
+        this.secondCopyDue(), this.queue.nextDue());
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();
+  }
+
+  /** When the second copy's next step is due (second-copy.ts): Infinity without its binding or with nothing to copy. */
+  private secondCopyDue(): number {
+    return secondCopyDue(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES);
   }
 
   /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
@@ -1541,6 +1552,7 @@ export class HomeState extends DurableObject<Env> {
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
       usageHistory: this.todaysForecast(now),
+      secondCopy: secondCopyFacts(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES),
     });
   }
 

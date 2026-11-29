@@ -3,6 +3,7 @@
  * reached only through their `Ops` entrypoints (contracts/ops-v1), typed by the generated services of
  * proto/ops/v1 that each one implements; nothing here imports app code.
  */
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
@@ -82,6 +83,11 @@ export interface Env extends OpsPolicySecrets {
    * the owner's restore call use it. Absent in tests without a bucket: no backup runs.
    */
   readonly HOME_BACKUPS?: R2Bucket;
+  /**
+   * Storage's BackupObjects, props {app: home, namespace: home-copies}: the second copy of HomeState's newest backup
+   * (second-copy.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
+   */
+  readonly BACKUP_COPIES?: BackupObjects;
   readonly ASSETS: Fetcher;
 
   // vars (committed in ../wrangler.toml; BUILD_SHA, CANARY_ENABLED and PASSKEY_REGISTRATION_UNTIL added at deploy by

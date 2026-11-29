@@ -33,12 +33,14 @@
 // guardrails' Home writes and reads in guardrails/gate.ts, and the descriptors of dashboard.ui.v1's inbox methods) took
 // it to 254.0 KiB gzip. Raised on 2026-11-30 from 260.0 KiB to 270.0 KiB: the usage history
 // (worker/src/usage-history.ts, its owner methods and Home's operation usage_window, and the descriptors of
-// dashboard.ui.v1's usage messages and methods) took it to 264.0 KiB gzip. Raise it only in the commit that needs
-// it, saying why there.
+// dashboard.ui.v1's usage messages and methods) took it to 264.0 KiB gzip. Raised on 2026-11-30 from 270.0 KiB to
+// 275.0 KiB: HomeState's second copy of its backup (worker/src/second-copy.ts with the shared @ziyixi/backup-copy, the
+// copy rules the apps' second copies use) took it from 267.7 KiB to 272.2 KiB gzip. Raise it only in the commit that
+// needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 270 * 1024
+export const BUDGET_GZIP_BYTES = 275 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)

@@ -77,6 +77,7 @@ copied_source_files(
         "registry-types.ts",
         "resource-identities.ts",
         "restore.ts",
+        "second-copy.ts",
         "state.ts",
         "time.ts",
         "usage.ts",
@@ -328,6 +329,15 @@ ts_source_library(
         ":items/schema",
         ":time",
         ":webauthn",
+    ],
+)
+
+ts_source_library(
+    name = "second-copy",
+    srcs = [":second-copy.ts"],
+    deps = [
+        ":backup",
+        "//packages/backup-copy:lib",
     ],
 )
 
@@ -705,11 +715,13 @@ ts_source_library(
         ":registry",
         ":registry-types",
         ":restore",
+        ":second-copy",
         ":time",
         ":usage",
         ":usage-history",
         ":view-body",
         "//contracts:ops-v1/runtime",
+        "//packages/backup-copy:lib",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
@@ -933,6 +945,7 @@ js_library(
         ":registry-types",
         ":resource-identities",
         ":restore",
+        ":second-copy",
         ":time",
         ":usage",
         ":usage-history",

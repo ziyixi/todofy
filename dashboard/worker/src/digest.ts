@@ -5,6 +5,7 @@
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupConditions, type BackupFacts } from './backup.ts';
 import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
@@ -13,6 +14,7 @@ import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
+import { secondCopyConditions } from './second-copy.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
 
@@ -67,6 +69,8 @@ export interface DigestInput {
    * (or absent) when none was computed today.
    */
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
+  /** Its second copy (second-copy.ts): `not_configured` without the binding; absent in tests that predate it. */
+  readonly secondCopy?: CopyFacts | null;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -227,8 +231,10 @@ export function candidates(input: DigestInput): Candidate[] {
     }
   }
 
-  // Home's own backup, like an app's: stale (critical) or the last job failed (warning).
+  // Home's own backup, like an app's: stale (critical) or the last job failed (warning); its second copy failed or
+  // stale (warnings).
   for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
+  for (const condition of secondCopyConditions(input.secondCopy ?? null, now)) out.push({ source: 'dashboard', ...condition });
 
   // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
   if (input.actions !== undefined) out.push(...actionsConditions(input.actions));
