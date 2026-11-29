@@ -325,6 +325,17 @@ whose job is gone reads `failed` (`run_lost`, or `backup_unconfigured` without t
 unfinished, `runOp` and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding
 tests through the entrypoint and the Alarm, the row meter and the CPU test cover it.
 
+`mailsort/app.toml` declares `mode_off` and `mode_live` too (T2, manual, no target or until, no daily limit; `mode_off`
+from any caller, `mode_live` with `via = ["owner_home"]`). Each sets the owner's mode in the settings row exactly as the
+owner's UpdateSettings of `mode` does (a new etag, the next pass soon) and reads `succeeded` at once with counter
+`changed` (0 when the mode was already that one). The mode in force stays the lower of it and the deployment's `MODE`
+ceiling (§1): `mode_off` stops the pipeline, and `mode_live` lets it write labels to Gmail within its own write limits,
+so only the owner starts it on Home: any other caller is refused `owner_home_only`, before any other refusal (as Storage
+refuses its cleanup), and it is refused `mode_limited` while the ceiling is below live. A target or an until is
+`invalid_argument`. Nothing ends them by itself: the owner's settings or the other operation change the mode back, and
+the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force. The settings row is backed up and
+restored like every owner setting.
+
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,

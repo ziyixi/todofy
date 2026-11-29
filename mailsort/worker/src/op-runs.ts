@@ -13,7 +13,7 @@
  * another input is refused with `run_id_reused`. While a restore is unfinished MailsortState answers no run (state.ts):
  * `unavailable`, with the ledger left as the restore fills it.
  *
- * Mailsort offers one operation here, `backup_now` (no target, no until): the daily backup's job (backup.ts) for this
+ * Mailsort offers three operations here. `backup_now` (no target, no until): the daily backup's job (backup.ts) for this
  * run, marked manual, which the next Alarm step starts. While its job copies the store (a minute or so, at most
  * BACKUP_MAX_JOB_MS) the pipeline waits: no Gmail sync, no model request and no label write; the owner's edits go on,
  * exactly as during the daily job. A manual backup never takes one of the scheduled backups' places (only the newest
@@ -32,6 +32,15 @@
  * that stores the job's end. A run whose job is gone without an end reads `failed`: `run_lost` (a restore of the backup
  * the run was making), or `backup_unconfigured` once the bucket's binding is gone, which drops a job still queued. A job
  * already copying when the binding goes stays: its run reads `running` and ends with that job once the binding is back.
+ *
+ * `mode_off` and `mode_live` (T2, no target, no until: undone by hand, the owner's settings or the other operation) set
+ * the owner's mode (settings.ts), exactly as the owner's UpdateSettings of `mode` does; the mode in force stays the
+ * lower of it and the deployment's MAILSORT_MODE ceiling (contracts/ops-v1 IMPLEMENTATION.md §1). `mode_off` stops the
+ * pipeline (no Gmail read or write, no model request), from any caller. `mode_live` lets the pipeline write labels to
+ * Gmail, an outside system, so only the owner starts it on Home: any other caller is refused with `owner_home_only`
+ * (before any other refusal, as Storage refuses its cleanup), and it is refused with `mode_limited` while the ceiling is
+ * below live, so it never asks for more than the deployment allows. Either reads `succeeded` at once with counter
+ * `changed` (0 when the mode was already that one) and is refused with `invalid_argument` for a target or an until.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -39,6 +48,9 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { DAY, HOUR } from './limits.ts';
 import type { Store } from './store.ts';
+
+/** A mailsort mode (env.ts ModeName), named here so the ledger needs none of the pipeline's modules. */
+type ModeName = 'off' | 'shadow' | 'live';
 
 /**
  * What this code holds of an operation, as mailsort/app.toml `[[operations]]` declares it (docs/service-catalog.md
@@ -56,7 +68,24 @@ export interface OperationFacts {
 /** The operations MailsortState runs over ops.catalog.v1; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  mode_off: { tier: 'T2', undo: 'manual', target: null, untilMaxHours: null, perUtcDay: null, via: null },
+  mode_live: { tier: 'T2', undo: 'manual', target: null, untilMaxHours: null, perUtcDay: null, via: ['owner_home'] },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
+/** The owner's mode each mode operation sets. */
+export const MODE_OPERATIONS: Readonly<Record<string, ModeName>> = { mode_off: 'off', mode_live: 'live' };
+
+/**
+ * Pure: why a mode operation may not start now (a refusal code), or null. `ceiling` is the deployment's MAILSORT_MODE.
+ * The caller first: an operation that names its callers (mode_live: `owner_home` only) refuses any other.
+ */
+export function modeRefusal(input: Pick<RunOpInput, 'op' | 'target' | 'until' | 'via'>, ceiling: ModeName): string | null {
+  const facts: OperationFacts | undefined = (OPERATION_TABLE as Readonly<Record<string, OperationFacts>>)[input.op];
+  const allowed: readonly string[] | null = facts?.via ?? null;
+  if (allowed !== null && !allowed.includes(input.via)) return 'owner_home_only';
+  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
+  if (MODE_OPERATIONS[input.op] === 'live' && ceiling !== 'live') return 'mode_limited';
+  return null;
+}
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A started run is kept this long after it started, its end settled first; within it a repeated run_id answers it. */
 export const RUN_RETENTION_MS = 30 * DAY;
@@ -138,6 +167,11 @@ export interface BackupNowHost {
   progress(runId: string): 'queued' | 'running' | null;
   /** Why a run without an end and without a job ended: `run_lost`, or `backup_unconfigured` without the bucket. */
   lost(): string;
+  /** The deployment's MAILSORT_MODE ceiling (env.ts modeCeiling), for the mode operations. */
+  ceiling(): ModeName;
+  /** Sets the owner's mode as UpdateSettings does (settings.ts, a new etag), inside the ledger's transaction; whether it
+   * changed (false when it was already `mode`). */
+  setMode(mode: ModeName, now: number): boolean;
 }
 /** How a backup_now job ended (backup.ts `ManualEnd`). */
 export interface RunEnd {
@@ -234,7 +268,12 @@ export class OpRunStore {
       const known = this.known(request, key, now);
       if (known !== null) return known;
       const started = this.store.count(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, request.op, day(now));
-      const code = OPERATIONS.includes(request.op) ? backupNowRefusal(request, this.host.facts(now), started, now) : 'unknown_op';
+      const mode = MODE_OPERATIONS[request.op];
+      const code = !OPERATIONS.includes(request.op)
+        ? 'unknown_op'
+        : mode !== undefined
+          ? modeRefusal(request, this.host.ceiling())
+          : backupNowRefusal(request, this.host.facts(now), started, now);
       this.store.run(`DELETE FROM op_runs WHERE outcome = 'refused' AND started_at < ?`, now - REFUSED_RETENTION_MS);
       // An old run without an end is settled as it is read (the current job's run stays), then goes with the others.
       for (const row of this.store.all<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL AND started_at < ?`, now - RUN_RETENTION_MS)) this.view(row, now);
@@ -252,7 +291,16 @@ export class OpRunStore {
         code,
         code === null ? null : now,
       );
-      if (code === null) this.host.start(request.runId, now);
+      if (code === null && mode !== undefined) {
+        // The owner's mode, as UpdateSettings writes it; a run that finds it already set changes nothing.
+        const changed = this.host.setMode(mode, now) ? 1 : 0;
+        this.store.run(
+          `UPDATE op_runs SET outcome = 'succeeded', finished_at = ?, counters = ? WHERE run_id = ? AND outcome IS NULL`,
+          now,
+          JSON.stringify({ changed }),
+          request.runId,
+        );
+      } else if (code === null) this.host.start(request.runId, now);
       const row = this.row(request.runId);
       if (row === undefined) throw new LedgerFull();
       return this.view(row, now);

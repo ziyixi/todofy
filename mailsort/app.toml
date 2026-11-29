@@ -62,3 +62,24 @@ tier = "T1"
 undo = "idempotent"
 per_utc_day = 1
 cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+# ops.catalog.v1 (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1, 3d): the owner's mode set to off.
+id = "mode_off"
+title = "关闭分拣"
+description = "把 owner 的模式设为关闭，与在设置里改模式相同：分级流水线停止，不读写 Gmail、不调模型，owner 的修改和备份照常。不会自动恢复，由 owner 在设置里改回或用「切到正式模式」撤销。"
+method = "run_op"
+tier = "T2"
+undo = "manual"
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+
+[[operations]]
+# ops.catalog.v1 (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1, 3d): the owner's mode set to live, under the ceiling.
+id = "mode_live"
+title = "切到正式模式"
+description = "把 owner 的模式设为正式，与在设置里改模式相同：流水线在自身写入上限内把标签写到 Gmail（外部系统）并调用模型。永不超过部署上限 MAILSORT_MODE，上限低于正式时拒绝。不会自动恢复，由 owner 改回或用「关闭分拣」撤销。只能由 owner 在 Home 上发起。"
+method = "run_op"
+tier = "T2"
+undo = "manual"
+via = ["owner_home"]
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }

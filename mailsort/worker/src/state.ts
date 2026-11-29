@@ -36,6 +36,7 @@ import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
 import { restoreUnfinished, runRestore } from './restore.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
+import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
 
 /**
@@ -88,6 +89,13 @@ export class MailsortState extends DurableObject<Env> {
         return null;
       },
       lost: () => (this.env.BACKUPS === undefined ? 'backup_unconfigured' : 'run_lost'),
+      ceiling: () => modeCeiling(this.env),
+      setMode: (mode, now) => {
+        const settings = readSettings(this.store);
+        if (settings.mode === mode) return false;
+        writeSettings(this.store, { ...settings, mode }, now);
+        return true;
+      },
     });
     // The sender hashes a migration to version 5 needs are computed first (hashing is asynchronous); the migration
     // itself is one transaction. An unfinished restore holds the backup's own schema: it migrates when it ends.
@@ -292,6 +300,8 @@ export class MailsortState extends DurableObject<Env> {
       throw error;
     }
     if (run.state === 'queued' || run.state === 'running') await this.ensureAlarm();
+    // A mode operation changed the owner's mode: the next pass runs under it soon, as after UpdateSettings.
+    else if (run.state === 'succeeded' && run.counters.changed === 1) await this.wake();
     return { ok: run };
   }
 
