@@ -194,13 +194,14 @@ export class RecallState extends DurableObject<Env> {
    * Dropbox, then a retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
    * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
-   * backoff (never a wait Dropbox asked for), and is settled by how the pass ended; one accepted while the pass ran
-   * brings the next alarm to now.
+   * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm
+   * fails before that, never after); one accepted while the pass ran brings the next alarm to now.
    */
   step(now: number): Promise<StepResult> {
     return this.serially(async () => {
       if (this.manual()) this.testClock = now;
       let result: StepResult;
+      let settled = false;
       try {
         // Purges and demotions write rows: once today's allowance is spent they wait for the next day.
         const allowed = maintenanceAllowed(this.store, now);
@@ -220,6 +221,7 @@ export class RecallState extends DurableObject<Env> {
         this.transact(() => {
           this.runs.settle(archive.state, passFailure(this.store, now), now);
         });
+        settled = true;
         this.charge();
         // After the pass, so that what it just confirmed counts; within the same maintenance allowance.
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
@@ -235,7 +237,8 @@ export class RecallState extends DurableObject<Env> {
       } catch {
         this.transact(() => {
           this.store.pushError('alarm_failed');
-          this.runs.fail('alarm_failed', now);
+          // Only a failure before the archive pass settled fails the running run; one its pass left running goes on.
+          if (!settled) this.runs.fail('alarm_failed', now);
         });
         result = { next: now + ALARM_BACKLOG_MS, purging: false, demoting: false, retaining: false, deferred: false, archive: 'idle', code: 'alarm_failed' };
       }

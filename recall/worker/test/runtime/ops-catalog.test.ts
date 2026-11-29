@@ -170,25 +170,39 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     expect(await h.opsGetOpRun(runId(8))).toMatchObject({ state: 'succeeded', counters: { passes: 1 } });
   });
 
-  it('refuses busy while the archive writes a backlog, and follows a run over several passes', async () => {
-    const day = t + 4 * DAY;
+  /**
+   * A backlog more than one pass may write, committed at `day`: `count` texts with their blobs in R2, on as many days
+   * before it. `kind` keeps each backlog's page, texts and visits apart.
+   */
+  async function backlog(day: number, kind: number, count: number): Promise<void> {
     await h.clock(day);
-    // A backlog: 40 texts with their blobs in R2, on as many days, more than one pass may write.
     const head = (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'seq'`))[0]?.value ?? '0';
     const bucket = await h.r2();
-    await h.sql(`INSERT INTO pages (id, url, host_key, first_visit_ms, last_visit_ms) VALUES (?, 'https://example.com/backlog', 'com.example.', 0, 0)`, 'b'.repeat(32));
-    const rowid = (await h.sql<{ rowid: number }>(`SELECT rowid FROM pages WHERE id = ?`, 'b'.repeat(32)))[0]?.rowid ?? 0;
-    for (let i = 0; i < 40; i++) {
-      const bytes = gzipSync(`合成正文 ${String(i)}`);
-      const path = `2026/09/${uuid(i + 1, 3)}.txt.gz`;
+    const pageId = kind.toString(16).repeat(32);
+    const url = `https://example.com/backlog-${String(kind)}`;
+    await h.sql(`INSERT INTO pages (id, url, host_key, first_visit_ms, last_visit_ms) VALUES (?, ?, 'com.example.', 0, 0)`, pageId, url);
+    const rowid = (await h.sql<{ rowid: number }>(`SELECT rowid FROM pages WHERE id = ?`, pageId))[0]?.rowid ?? 0;
+    for (let i = 0; i < count; i++) {
+      const bytes = gzipSync(`合成正文 ${String(kind)} ${String(i)}`);
+      const path = `2026/09/${uuid(i + 1, kind)}.txt.gz`;
       await bucket.put(`blobs/${path}`, bytes);
       await h.sql(
         `INSERT INTO documents (id, seq, seq_ms, page_rowid, visit, device_id, device_label, capture_ms, url, title, description, blob_path, sha256, stored_bytes, text_bytes, text_sha256)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'https://example.com/backlog', 'B', '', ?, ?, ?, 20, 'unused')`,
-        uuid(i + 1, 3), Number(head) + i + 1, day - (i + 1) * DAY, rowid, uuid(i + 1, 4), ...DEVICE, day - (i + 1) * DAY, path, sha256(bytes), bytes.byteLength,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'B', '', ?, ?, ?, 20, 'unused')`,
+        uuid(i + 1, kind), Number(head) + i + 1, day - (i + 1) * DAY, rowid, uuid(i + 1, kind + 1), ...DEVICE, day - (i + 1) * DAY, url, path, sha256(bytes), bytes.byteLength,
       );
     }
-    await h.sql(`UPDATE meta SET value = ? WHERE key = 'seq'`, String(Number(head) + 40));
+    await h.sql(`UPDATE meta SET value = ? WHERE key = 'seq'`, String(Number(head) + count));
+  }
+
+  /** The ledger row of a run: still open (outcome null) and how many of its passes settled. */
+  async function ledger(id: string): Promise<{ phase: number; passes: number; outcome: string | null } | undefined> {
+    return (await h.sql<{ phase: number; passes: number; outcome: string | null }>(`SELECT phase, passes, outcome FROM op_runs WHERE run_id = ?`, id))[0];
+  }
+
+  it('refuses busy while the archive writes a backlog, and follows a run over several passes', async () => {
+    const day = t + 4 * DAY;
+    await backlog(day, 3, 40);
     expect(await h.step(day + MINUTE)).toMatchObject({ archive: 'more' });
     expect(await h.opsRunOp(input(runId(9)))).toMatchObject({ state: 'refused', code: 'busy' });
     // The archive fails: no backlog runs by itself any more, so a run may start, and follows the passes it takes.
@@ -242,7 +256,71 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     expect(await h.opsRunOp(input(runId(12))), 'the same run').toMatchObject({ state: 'refused', code: 'busy' });
     expect(await h.opsRunOp(input(runId(13)))).toMatchObject({ state: 'refused', code: 'up_to_date' });
   });
+
+  /**
+   * A run its passes left running, `id` on `day`: a backlog, a failed pass (so that no backlog refuses the run), the run,
+   * and its first pass, which leaves work. Answers the time of the next pass.
+   */
+  async function running(day: number, kind: number, count: number, id: string): Promise<number> {
+    await backlog(day, kind, count);
+    dropbox.failNext('/2/files/upload', () => new Response('', { status: 503 }));
+    expect(await h.step(day + MINUTE)).toMatchObject({ archive: 'retry' });
+    expect(await h.opsRunOp(input(id))).toMatchObject({ state: 'queued' });
+    expect(await h.step(day + 2 * MINUTE)).toMatchObject({ archive: 'more' });
+    expect(await ledger(id)).toEqual({ phase: 1, passes: 1, outcome: null });
+    return day + 3 * MINUTE;
+  }
+
+  /** Runs passes from `from`, a minute apart, until one writes everything; answers how many there were. */
+  async function drain(from: number): Promise<number> {
+    let passes = 0;
+    let result;
+    do {
+      result = await h.step(from + passes * MINUTE);
+      passes += 1;
+    } while (result.archive === 'more' && passes < 20);
+    expect(result.archive).toBe('done');
+    return passes;
+  }
+
+  // The day's usage row is written by every alarm's charges: a trigger on it makes one alarm fail at a chosen point
+  // (test SQL only; RecallState has no hook for it).
+  const FAIL_CHARGES = (when: string) => `CREATE TRIGGER fail_charges BEFORE UPDATE ON usage WHEN ${when} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`;
+
+  it('fails a running run with alarm_failed when the alarm fails before its pass settles', async () => {
+    const id = runId(14);
+    const next = await running(t + 7 * DAY, 5, 40, id);
+    // The alarm's first charge (before its archive pass) fails.
+    await h.sql(FAIL_CHARGES('1'));
+    try {
+      expect(await h.step(next)).toMatchObject({ code: 'alarm_failed' });
+    } finally {
+      await h.sql(`DROP TRIGGER fail_charges`);
+    }
+    expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'failed', code: 'alarm_failed', finished_at: new Date(next).toISOString(), counters: { passes: 1 } });
+    // The archive goes on by itself; the run stays as it ended.
+    await drain(next + MINUTE);
+    expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'failed', code: 'alarm_failed', counters: { passes: 1 } });
+  });
+
+  it('keeps a run running when the alarm fails after its pass settled, and the next passes settle it', async () => {
+    const id = runId(15);
+    // Enough texts that the run's second pass leaves work too.
+    const next = await running(t + 8 * DAY, 7, 100, id);
+    // The charge right after the second pass settled fails (the first charge of that alarm still sees one pass).
+    await h.sql(FAIL_CHARGES(`(SELECT passes FROM op_runs WHERE run_id = '${id}') >= 2`));
+    try {
+      expect(await h.step(next)).toMatchObject({ code: 'alarm_failed' });
+    } finally {
+      await h.sql(`DROP TRIGGER fail_charges`);
+    }
+    expect(await ledger(id), 'its second pass settled, and the run goes on').toEqual({ phase: 1, passes: 2, outcome: null });
+    expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'running', finished_at: null });
+    const passes = await drain(next + MINUTE);
+    expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'succeeded', code: null, counters: { passes: 2 + passes } });
+  });
 });
+
 /** Reads `read` every 100 ms until `done` holds, and fails after `timeoutMs`. */
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 30_000): Promise<T> {
   const start = Date.now();
