@@ -539,20 +539,23 @@ class Files(unittest.TestCase):
     def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id and
-        `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace."""
+        `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs in
+        its Python Worker, todofy-core, under the app's id."""
+        app_of = {"todofy-core": "todofy"}
         bound = {}
         for worker, path in PRODUCTION.items():
             for service in load(path).get("services", []):
                 if service.get("entrypoint") != "BackupObjects":
                     continue
                 with self.subTest(worker=worker):
+                    app = app_of.get(worker, worker)
                     self.assertEqual(service["service"], "storage")
                     self.assertEqual(service["binding"], "BACKUP_COPIES")
                     self.assertEqual(set(service["props"]), {"app", "namespace"})
-                    self.assertEqual(service["props"]["app"], worker)
-                    self.assertEqual(service["props"]["namespace"], worker + "-copies")
+                    self.assertEqual(service["props"]["app"], app)
+                    self.assertEqual(service["props"]["namespace"], app + "-copies")
                     bound[service["props"]["app"]] = service["props"]["namespace"]
-        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch"})
+        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "mail-hero", "todofy"})
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist, bound)
 
@@ -567,8 +570,13 @@ class Files(unittest.TestCase):
             {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
              "props": {"app": "tasks", "namespace": "tasks-copies"}},
         ])
-        # The core uses only the authenticated inference boundary; native task ownership stays in Tasks.
-        self.assertEqual(core["services"], [{"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}}])
+        # The core uses only the authenticated inference boundary, and Storage's create-only BackupObjects for its
+        # backup's second copy; native task ownership stays in Tasks.
+        self.assertEqual(core["services"], [
+            {"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}},
+            {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
+             "props": {"app": "todofy", "namespace": "todofy-copies"}},
+        ])
         self.assertNotIn("services", gateway)
         for config in (core, gateway):
             # Tasks is the only task store: no source switch remains.
