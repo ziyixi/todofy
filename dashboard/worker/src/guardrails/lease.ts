@@ -12,8 +12,9 @@
  *   slot and those after it count. Before the first round ever checked in nothing is judged, and since the agent mode
  *   last changed only the later slots count. Fix runs never count.
  * - A fix run takes no lease: ops_fix_list locks each approved item it hands out, for the policy's lock maximum, with
- *   its own id and token. Its report is taken while the lock holds, whatever the window or the agent mode by then;
- *   CI failures count per approval across runs.
+ *   its own id and token. Its report is taken while the lock is the item's last handout, whatever the window or the
+ *   agent mode by then: under the lock, or after it ended while no newer one was taken (a merge on GitHub can land just
+ *   before its end, and the run reports after its deploy). CI failures count per approval across runs.
  */
 import type { ReadRows } from '../items/audit.ts';
 import type { PolicySection } from '../ops-policy.ts';
@@ -172,10 +173,13 @@ export class Leases {
     item, lockId, tokenHash, now, until, approval, failures);
   }
 
-  /** Whether lock `lockId` with the token of `tokenHash` holds `item` at `now`. */
-  holds(item: number, lockId: string, tokenHash: string, now: number): boolean {
+  /**
+   * Whether lock `lockId` with the token of `tokenHash` is `item`'s last handout: it holds, or it ended and no newer one
+   * replaced it (a report releases it once it is done with).
+   */
+  lastHandout(item: number, lockId: string, tokenHash: string): boolean {
     const lock = this.lock(item);
-    return lock !== null && lock.lock_id === lockId && lock.token_hash === tokenHash && lock.expires_at > now;
+    return lock !== null && lock.lock_id === lockId && lock.token_hash === tokenHash;
   }
 
   /** Counts one CI failure against the item's approval; answers the count. */

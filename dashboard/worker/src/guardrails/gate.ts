@@ -197,6 +197,13 @@ const NO_VERIFICATION: Verification = () => 'missing';
 /** Operations that run only after a green verification of their object. */
 const VERIFIED_OPS: ReadonlySet<string> = new Set(['storage:cleanup_by_manifest']);
 
+/**
+ * An approval's fix-run handouts that may end without a report before it is void and the item returns to the owner:
+ * one to retry a run that died, then the owner decides (a run that merged and never reported must not take it in
+ * every window).
+ */
+export const FIX_UNREPORTED_MAX = 2;
+
 /** An accepted operation's expected signals hold this long when it has no timed end. */
 export const EXPECT_UNTIMED_MS = DAY_MS;
 
@@ -663,9 +670,10 @@ export class Guardrails {
 
   /**
    * ops_fix_list: inside a fix-run window, with the agent mode `allow_t1`, the approved code changes not locked, at
-   * most the day's merges left (less the locks out), each locked for the policy's lock maximum. Never Home's self-test
-   * item: its code change is synthetic (approved under its read-only exception), and it stays approved until its next
-   * reset.
+   * most the day's merges left (handoutsUsed), each locked for the policy's lock maximum. An approval whose handouts
+   * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
+   * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
+   * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset.
    */
   async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
@@ -684,15 +692,22 @@ export class Guardrails {
       if (mode !== 'allow_t1') return this.refuse(ref, null, 'fix_list', now, mode === 'off' ? 'agent_off' : 'agent_read_only');
       if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null) return this.refuse(ref, null, 'fix_list', now, 'out_of_window');
       const locked = this.leases.locked(now);
-      const merged = this.readRows<{ n: number }>("SELECT count(*) AS n FROM ops_audit WHERE op = 'fix_merged' AND result = 'ok' AND at >= ?",
-        this.dayStart(policy, now))[0]?.n ?? 0;
-      let left = policy.policy.fix_run.merges_per_day - merged - locked.size;
+      let left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(this.dayStart(policy, now), now);
       const fixes: FixAssignment[] = [];
       for (const [index, number] of waiting.entries()) {
         const item = this.inbox.get(number);
         const secret = secrets[index];
         if (left <= 0 || item === null || secret === undefined || locked.has(number) || item.state !== 'approved_pending_fix' || item.plan === null
           || item.approved === null) continue;
+        const unreported = this.unreported(number, item.approved.at, now);
+        if (unreported >= FIX_UNREPORTED_MAX) {
+          // Void: back to the owner with the plan it had (its runtime operations were checked when it was written).
+          const voidRef: AuditRef = { via, lease_id: newId('f') };
+          const back = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, voidRef, now, { runtime_ops: planOps(item.plan) });
+          if (!back.ok) throw new Error('guard_inconsistent');
+          this.audit(voidRef, number, 'fix_lock', { count: unreported }, 'reports_missing', now);
+          continue;
+        }
         const approved = optionOf(item, item.approved.plan_id);
         if (approved === undefined) continue;
         const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
@@ -712,9 +727,32 @@ export class Guardrails {
   }
 
   /**
-   * ops_fix_report: under the item's lock, whatever the window or the agent mode: merged (the item waits for its
-   * verification), a CI failure (at the policy's last one the item returns to the owner, the approval void, with the new
-   * plan, or with the plan it had when none Home takes comes with it: `plan_kept`), or failed with a new plan.
+   * The fix-run handouts that take one of the day's merges at `now` (the cap day from `dayStart`): every one taken that
+   * day but those that gave the item back to the owner (fix_failed), whether it reported or not (a merge may have landed
+   * without its report), the merges reported that day by earlier ones, and earlier ones whose lock still holds.
+   */
+  private handoutsUsed(dayStart: number, now: number): number {
+    return this.readRows<{ n: number }>(`SELECT
+        (SELECT count(*) FROM ops_audit l WHERE l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit f
+          WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op = 'fix_failed' AND f.result = 'ok'))
+      + (SELECT count(*) FROM ops_audit m WHERE m.op = 'fix_merged' AND m.result = 'ok' AND m.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit l
+          WHERE l.item = m.item AND l.lease_id = m.lease_id AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?))
+      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ?) AS n`, dayStart, dayStart, dayStart, now, dayStart)[0]?.n ?? 0;
+  }
+
+  /** Item `item`'s handouts since its approval at `since` whose lock ended without any report. */
+  private unreported(item: number, since: number, now: number): number {
+    return this.readRows<{ n: number }>(`SELECT count(*) AS n FROM ops_audit l WHERE l.item = ? AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?
+        AND NOT EXISTS (SELECT 1 FROM ops_audit r WHERE r.item = l.item AND r.lease_id = l.lease_id AND r.op IN ('fix_merged','ci_failed','fix_failed')
+          AND r.result = 'ok')
+        AND NOT EXISTS (SELECT 1 FROM ops_fix_locks k WHERE k.item = l.item AND k.lock_id = l.lease_id AND k.expires_at > ?)`, item, since, now)[0]?.n ?? 0;
+  }
+
+  /**
+   * ops_fix_report: with the lock of the item's last handout (lease.ts lastHandout: it holds, or it ended and no newer
+   * one was taken), whatever the window or the agent mode: merged (the item waits for its verification), a CI failure
+   * (at the policy's last one the item returns to the owner, the approval void, with the new plan, or with the plan it
+   * had when none Home takes comes with it: `plan_kept`), or failed with a new plan.
    */
   async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number; plan_kept?: true }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
@@ -730,7 +768,7 @@ export class Guardrails {
     const ref: AuditRef = { via, lease_id: input.lock_id };
     return this.storage.transactionSync(() => {
       const policy = this.validPolicy();
-      if (!this.leases.holds(number, input.lock_id, hash, now)) return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
+      if (!this.leases.lastHandout(number, input.lock_id, hash)) return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
       if (policy === null) return this.refuse(ref, number, 'fix_report', now, 'agent_off');
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');

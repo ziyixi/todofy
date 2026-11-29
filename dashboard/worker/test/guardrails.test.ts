@@ -305,7 +305,7 @@ describe('the fix runs', () => {
     expect(audit(h).filter((row) => row.op === 'fix_merged').map((row) => JSON.parse(row.params) as unknown)).toEqual([{ commit: 'a'.repeat(40) }, {}]);
   });
 
-  it('refuses a report without the lock, or after it ended', async () => {
+  it('refuses a report without the lock, or once a newer handout took the item', async () => {
     const h = await ready();
     const item = await approvedFix(h);
     const listed = await h.guard.fixList('ops', FIX);
@@ -318,7 +318,56 @@ describe('the fix runs', () => {
       .toBe('item_changed');
     expect(fresh(h, item.number).state).toBe('approved_pending_fix');
     expect(h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: item.number }]);
-    expect(code(await report(lock.token, FIX + 95 * MINUTE))).toBe('lock_invalid');
+    // The next day's handout replaced it: the old lock reports nothing more.
+    const next = await h.guard.fixList('ops', FIX + DAY);
+    expect(next.ok && next.fixes.map((fix) => fix.item.id)).toEqual([item.id]);
+    expect(code(await report(lock.token, FIX + DAY + MINUTE))).toBe('lock_invalid');
+  });
+
+  it("takes a merge reported after its lock ended, once, counts it, and never hands the approval out again", async () => {
+    const h = await ready();
+    const item = await approvedFix(h);
+    const listed = await h.guard.fixList('ops', FIX);
+    const lock = listed.ok ? listed.fixes[0]?.lock : undefined;
+    if (lock === undefined) throw new Error('no lock');
+    const report = (now: number) => h.guard.fixReport('ops', { lock_id: lock.lock_id, token: lock.token, item_id: item.id, etag: fresh(h, item.number).etag,
+      result: 'merged', commit: 'a'.repeat(40) }, now);
+    expect(await report(lock.expires_at + MINUTE)).toMatchObject({ ok: true, item: { state: 'fixed_pending_verify' } });
+    expect(audit(h).filter((row) => row.op === 'fix_merged' && row.result === 'ok')).toHaveLength(1);
+    expect(code(await report(lock.expires_at + 2 * MINUTE))).toBe('lock_invalid');
+    expect(await h.guard.fixList('ops', FIX + DAY)).toEqual({ ok: true, fixes: [] });
+  });
+
+  it("counts a handout that ended without a report against its day's merges, as one that may have merged", async () => {
+    // Two fix-run windows a day, six hours apart, one merge a day in the fixture.
+    const h = await ready((value) => {
+      at(policyOf(value), 'windows').fix_run = { at: ['09:20', '15:20'], close_after_minutes: 25, open_before_minutes: 2 };
+      at(policyOf(value), 'owner_caps').approve_code_fix = 2;
+    });
+    const first = await approvedFix(h, 1);
+    const second = await approvedFix(h, 2);
+    const morning = await h.guard.fixList('ops', FIX);
+    expect(morning.ok && morning.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
+    // Its lock ended unreported: the afternoon's window hands out nothing that day.
+    expect(await h.guard.fixList('ops', FIX + 6 * HOUR)).toEqual({ ok: true, fixes: [] });
+    const tomorrow = await h.guard.fixList('ops', FIX + DAY);
+    expect(tomorrow.ok && tomorrow.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
+    expect(fresh(h, second.number).state).toBe('approved_pending_fix');
+  });
+
+  it('returns an approval to the owner with its plan once its handouts twice ended without a report', async () => {
+    const h = await ready();
+    const item = await approvedFix(h);
+    const before = planOf(item);
+    for (const day of [0, 1]) {
+      const listed = await h.guard.fixList('ops', FIX + day * DAY);
+      expect(listed.ok && listed.fixes.map((fix) => fix.item.id), String(day)).toEqual([item.id]);
+    }
+    expect(await h.guard.fixList('ops', FIX + 2 * DAY)).toEqual({ ok: true, fixes: [] });
+    const back = fresh(h, item.number);
+    expect([back.state, back.approved, back.plan]).toEqual(['needs_owner', null, before]);
+    expect(audit(h).slice(-2).map((row) => [row.op, row.result])).toEqual([['fix_failed', 'ok'], ['fix_lock', 'reports_missing']]);
+    expect(JSON.parse(audit(h).at(-1)?.params ?? '{}')).toEqual({ count: 2 });
   });
 
   it('counts CI failures per approval across runs and returns the item to the owner at the last one, with a new plan', async () => {

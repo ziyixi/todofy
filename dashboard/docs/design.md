@@ -484,13 +484,17 @@ in (before any, from the first round's own slot on; never before the agent mode'
 and opens `agent_missing` at the policy's number, while the agent is not off. The newest round and the newest normally
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
 
-**Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it
-hands out the approved code changes not locked, with their files, at most the day's merges left less the locks out,
-each locked for the policy's lock maximum with its own id and token. `ops_fix_report` is taken under the lock whatever
-the window or the mode: merged (its commit recorded in the audit; the item waits for its verification), a CI failure
-(counted per approval across runs; the policy's last one voids the approval and returns the item to the owner with the
-new diagnosis, or with the plan it had when the report brings none Home takes, `plan_kept`, so the item is never handed
-out again under that approval) or failed with a new plan.
+**Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
+out the approved code changes not locked, with their files, at most the day's merges left, each locked for the policy's
+lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without
+its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
+earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
+the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
+handout, while it holds or after it ended while no newer one was taken, whatever the window or the mode: merged (its
+commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
+policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
+when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
+failed with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the
