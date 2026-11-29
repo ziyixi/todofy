@@ -10,8 +10,8 @@ import { ANOMALY_FACTOR, HISTORY_DAYS, WINDOW_KEEP_DAYS, WINDOW_MAX_DAYS, WINDOW
 import { NO_USAGE, type UsageDoc } from '../src/docs.ts';
 import { REGISTRY } from '../src/registry.ts';
 import {
-  ALL_LINES, anomalyOf, baselineDays, baselineOf, consumersOf, dayOffset, expectedIn, forecastOf, forecastsView, headlineOf, HISTORY_LINES, isHigh, lineOfItem,
-  periodOf, UsageStore, windowStartOf, windowValid, WINDOWS_KEPT, type Forecast, type WindowRecord,
+  ALL_LINES, anomalyOf, baselineDays, baselineOf, consumersOf, dayOffset, daysUntilOut, expectedIn, forecastOf, forecastsView, headlineOf, HISTORY_LINES, isHigh,
+  lineOfItem, periodOf, UsageStore, windowStartOf, windowValid, WINDOWS_KEPT, type Forecast, type WindowRecord,
 } from '../src/usage-history.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 
@@ -311,6 +311,25 @@ describe('the exhaustion forecast', () => {
       rate: 50_000, window_extra: 210_000, days_left: 7.8, runs_out: true, remaining_at_period_end: -110_000,
       window_ends_at: '2026-12-21T00:00:00.000Z', remaining_after_window: 40_000, windows: 1,
     });
+  });
+
+  it("counts a window's expected extra as it falls due, so the days left are when the allowance really runs out", () => {
+    if (period === null) throw new Error('no period');
+    // 600,000 left at 50,000 a day and 700,000 expected over the next seven days: 150,000 a day, 4 days.
+    expect(forecastOf('do_requests', doRow, period, seven, [window({ starts_at: now, ends_at: now + 7 * DAY, extra: 700_000 })], now))
+      .toMatchObject({ runs_out: true, days_left: 4 });
+    // Free's UTC month, 18 days left: 300,000 left at 10,000 a day, and 320,000 expected over two days from day 10. Ten
+    // days use 100,000; the window's two use 340,000, so the rest goes 200/340 of the way into it.
+    const month = periodOf('free', usage);
+    if (month === null) throw new Error('no period');
+    const later = window({ starts_at: now + 10 * DAY, ends_at: now + 12 * DAY, extra: 320_000 });
+    const tenThousand = days([10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
+    expect(forecastOf('do_requests', row('do_requests', 'monthly', 700_000), month, tenThousand, [later], now))
+      .toMatchObject({ rate: 10_000, window_extra: 320_000, runs_out: true, days_left: 11.2 });
+    expect(daysUntilOut([later], 'do_requests', 300_000, 10_000, now, month.end)).toBeCloseTo(10 + (2 * 200_000) / 340_000, 9);
+    // Nothing left is now; a rate of zero and no window last.
+    expect(daysUntilOut([], 'do_requests', 0, 10_000, now, month.end)).toBe(0);
+    expect(daysUntilOut([], 'do_requests', 300_000, 0, now, month.end)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("takes a past window's expected extra out of the days it overlapped, and needs three known days", () => {

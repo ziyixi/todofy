@@ -21,7 +21,7 @@
  * no window of the line (or of every line) overlaps it. The exhaustion forecast of a monthly row of the active plan
  * takes the use per day over the last RATE_DAYS complete days (at least RATE_MIN_DAYS of them), each without what the
  * windows expected that day, and compares what is left of the allowance, less what the windows still expect, with
- * what that rate uses until the period ends.
+ * what that rate uses until the period ends; the days left count each window's extra as it falls due.
  */
 import {
   ANOMALY_FACTOR, BASELINE_WEEKS, DAY_END_SLACK_MS, FIRST_LINE, HISTORY_DAYS, HISTORY_LINES, RATE_DAYS, RATE_MIN_DAYS, WINDOW_AHEAD_DAYS, WINDOW_KEEP_DAYS,
@@ -269,6 +269,28 @@ export function expectedIn(windows: readonly WindowRecord[], line: QuotaLine, fr
   return sum;
 }
 
+/**
+ * Days from `now` until `rate` (a day) and the windows' expected extra of `line`, each spread over its window, use
+ * `remaining`: walked over the windows' starts and ends before `end`, so an extra counts only as it falls due; Infinity
+ * when they do not before `end`.
+ */
+export function daysUntilOut(windows: readonly WindowRecord[], line: QuotaLine, remaining: number, rate: number, now: number, end: number): number {
+  if (remaining <= 0) return 0;
+  const cuts = windows.filter((window) => window.quota === line && window.extra !== null)
+    .flatMap((window) => [window.starts_at, window.ends_at]).filter((at) => at > now && at < end).sort((a, b) => a - b);
+  let from = now;
+  let left = remaining;
+  for (const to of [...cuts, end]) {
+    if (to <= from) continue;
+    // Within a stretch between two cuts the use per instant is constant.
+    const use = (rate * (to - from)) / DAY_MS + expectedIn(windows, line, from, to);
+    if (use >= left) return (from - now + ((to - from) * left) / use) / DAY_MS;
+    left -= use;
+    from = to;
+  }
+  return Infinity;
+}
+
 /** The anomaly of `line` on `day`, or null: a high day no window explains. */
 export function anomalyOf(line: QuotaLine, day: string, used: number | null, baseline: number | null, windows: readonly WindowRecord[]): UsageAnomaly | null {
   if (used === null || baseline === null || !isHigh(used, baseline) || explained(windows, line, dayStart(day))) return null;
@@ -314,8 +336,7 @@ export function forecastOf(
   const remaining = row.limit - row.used;
   const extra = expectedIn(windows, line, now, period.end);
   const periodDaysLeft = (period.end - now) / DAY_MS;
-  const net = remaining - extra;
-  const daysLeft = net <= 0 ? 0 : rate > 0 ? net / rate : Infinity;
+  const daysLeft = daysUntilOut(windows, line, remaining, rate, now, period.end);
   const runsOut = daysLeft < periodDaysLeft;
   const last = windows.filter((window) => covers(window, line) && window.ends_at > now && window.ends_at <= period.end)
     .sort((a, b) => b.ends_at - a.ends_at)[0];

@@ -278,7 +278,8 @@ message UsageForecast {
   ];
   // What the line's open and future windows still expect before the period ends.
   double window_extra = 8 [(google.api.field_behavior) = REQUIRED];
-  // Days until the allowance runs out at that rate, one decimal; null when it lasts to the period's end.
+  // Days until the allowance runs out at that rate, each window's extra counted as it falls due, one decimal; null
+  // when it lasts to the period's end.
   optional double days_left = 9 [(google.api.field_behavior) = REQUIRED];
   // It runs out before the period ends: Home's item `<quota>_exhaustion`.
   bool runs_out = 10 [(google.api.field_behavior) = REQUIRED];
