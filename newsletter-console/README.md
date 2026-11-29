@@ -1,7 +1,8 @@
 # Newsletter 控制台
 
 每日简报的私人只读界面：概览、期刊、运行、来源、模型和备份。Newsletter 的 SQLite 是权威记录，Notion 只是
-异步副本。控制台不能运行、发送、重试或修改任何业务。
+异步副本。控制台不能运行、发送、重试或修改任何业务；Notion 副本的回读核对和强制重试只由 Home 经部署守护进程发起
+（[Notion](../newsletter/docs/notion.md#运维通道的两个操作)），不经控制台。
 
 ```sh
 bazel test //newsletter-console:check
