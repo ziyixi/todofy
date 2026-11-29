@@ -369,6 +369,30 @@ and `ops_run` and `ops_command` dispatch only to catalog operations through Home
 section, and one sentence in ChatGPT's; root `AGENTS.md`: the operations connections' own audiences and what each may
 do, and that they forward only to Home's `OpsAgentApi`), needs the owner's approval.
 
+`claude/ops-09-onboarding` (on `claude/ops-08b-mcp-tools`) does the application side of onboarding the entries Home
+does not monitor. The Newsletter console gets an `Ops` entrypoint (contracts/ops-v1 IMPLEMENTATION.md 3k): `status()`
+reports only its own availability, from the owner surface's own Access verifier (no network), `NEWSLETTER_ORIGIN` and
+its static assets, each missing one a critical signal (`access_not_configured`, `upstream_not_configured`,
+`ui_unavailable`); it reads nothing from Newsletter, whose engine stays Fleet's `NewsletterOps`, writes nothing and
+refuses `setGuard`. A status `none` now declares why the entry is not monitored
+([service catalog](docs/service-catalog.md)): a `reason` and a short Chinese `note`, refused without them by the catalog
+and by Home's registry check. Storage and the console are `binding_pending` (their entrypoints answer; a later
+branch binds both in Home with the `ci.yml` needs and turns them into `ops_v1`), the platform runtime `via_fleet`
+(Fleet's own status already carries its release, drift and cluster signals, so it gets no projection of its own),
+and Home's hand-kept resource entry `resource_only`; only a `binding_pending` entry may declare operations.
+GetRegistry still serves only the status type. Self-hosted hosts and home devices get no public entry: they belong
+in Home's private catalogue. Fleet's `last_backup_at` stays null: the signed host report carries no backup
+observation, and nothing the observer reads records a complete backup of the VPS's state. It becomes real once a
+backup job there (Newsletter's SQLite first) records its last complete copy where the observer can read it; the
+report, Fleet's parser and the projections then take it. A backup time for the platform runtime's release records
+needs the deployment daemon to back them up and report it in `platform.runtime.v1`, which this branch leaves alone.
+Tests: `//tools/service-catalog:check`, `//newsletter-console:check`, `//fleet:check`, `//storage:check`,
+`//dashboard:check` (bundle 222.3 of 225 KiB gzip), `//.github/scripts:check`, `//proto/test:ops_test`,
+`//proto/test/python:test_ops` and the generator checks. It releases Home, the Newsletter console, Storage (its
+manifest only) and Fleet (a comment only). Its last commit, `docs(rules): …` (the ops-v1 contract's transport, modes,
+capabilities and signal tables name the console; the console's rules and the architecture's Home section say what
+its `Ops` entrypoint and a declared `none` are), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
