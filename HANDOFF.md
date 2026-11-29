@@ -1,13 +1,11 @@
 # Handoff
 
-Updated 2026-11-28 UTC. Read [AGENTS](AGENTS.md), then the target application's README/rules.
+Updated 2026-11-29 UTC. Read [AGENTS](AGENTS.md), then the target application's README/rules.
 Documentation entrypoints are in [docs/README](docs/README.md).
 
 ## Current work
 
-Private application follow-ups and release verification are tracked in `private/HANDOFF.md` (branch `chore/private-app-sync-1129d` pins the latest private application commit alongside `packages/research-datasets` Linux heap trimming).
-
-Branch `feat/research-datasets-v2-8` upgrades `packages/research-datasets` to `2.8.0`: physical source gating on unverified news columns in training bundles (`allow_unverified_news=False` by default) with `<= 365` filing-age clipping, exact point-in-time `market_cap_usd` (with `shares_weighted_diluted_q` fallback) and `adv21_usd` persisted in `Anchors`, expanded 10-Q XBRL share-repurchase tags and historical CUSIP short-interest link support, default separation of date-constant macro columns out of cross-sectional `TrainingView.X` into `TrainingView.macro_X` / `JaxTrainingBatch.x_macro` alongside orthogonalized `stock_macro_interactions`, causal `embedding_peer_spillover` (`sec_item1_embeddings`) and `llm_filing_semantics` (`sec_8k_events`, `sec_filing_diffs`) groups, `continuous_feature_scorecard` and `source_coverage_placebo_audit` diagnostics, and one-shot `publish_ml_run` archive upload (`//packages/research-datasets:check` 23/23 targets passed locally).
+Private application follow-ups, release verification and owner items are tracked only in `private/HANDOFF.md`.
 
 `packages/research-datasets` memory, indexing, coverage-slice, period-anchor, panel-benchmark, earnings-projection,
 and vectorized fundamental-factor updates landed on `main` (`75e518c4`) after branch CI passed.
@@ -73,7 +71,7 @@ codes generically. It changes no source, so it publishes no service and no priva
 
 ## Latest verified release
 
-Main `24385f5a` shipped `packages/research-datasets` `2.7.0` (`bd8f33a8`..`24385f5a`: bounded `<= 28 MiB` Zstd/Parquet training-bundle sharding with SHA-256 verification, low-RSS streaming across multi-clock stores/features/labels, causal `ds.training()` / `to_jax()` static tensors, `fundamental_restatement`, and keyless 7×24 crypto macro/beta features), transparent and action-cached `Private Bazel` CI workflows, and pinned private application updates, verified with passing `CI gate`, production deployment, same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green), and live Colab consumer streaming/JAX checks; private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
+Main `01528c74` shipped `packages/research-datasets` `2.8.0` (`dbee3952`..`01528c74`: physical source gating on unverified news columns, exact point-in-time `market_cap_usd` and `adv21_usd` anchors, separated `macro_X` / `x_macro` with `stock_macro_interactions`, causal `embedding_peer_spillover` and `llm_filing_semantics` groups, `continuous_feature_scorecard` and `source_coverage_placebo_audit` diagnostics, one-shot `publish_ml_run` archive upload, and Linux heap trimming) alongside pinned private application updates, verified with passing `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
 
 Shared Worker receipt recovery (`7ef001fe`) adds fixed failure stages, exact committed-result readback and a
 guarded receipt-only path without application redeployment. The old statusless Tasks receipt remains historical
