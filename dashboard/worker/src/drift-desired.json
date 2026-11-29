@@ -1104,6 +1104,11 @@
           "optional": true
         },
         {
+          "name": "BACKUP_OBJECT_CALLERS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "BUILD_SHA",
           "type": "plain_text",
           "source": "deploy"

@@ -37,6 +37,20 @@ describe('running totals and the limit', () => {
     expect(quota.facts()).toEqual({ limit: MAX_QUOTA_BYTES, used: 700, tierBytes: { a: 700, b: 0 }, namespaces: 2, state: 'ok', reconciled: 0 });
   });
 
+  it("starts a BackupObjects namespace at its first tier and keeps the owner's later choice", () => {
+    const { quota } = sqliteStore();
+    quota.startTier('tasks-copies', 'a');
+    expect(quota.row('tasks-copies')).toMatchObject({ tier: 'a', bytes: 0 });
+    quota.add('tasks-copies', 40);
+    quota.setTier('tasks-copies', 'b');
+    quota.startTier('tasks-copies', 'a');
+    expect(quota.row('tasks-copies')).toMatchObject({ tier: 'b', bytes: 40 });
+    // A namespace that already wrote keeps its tier too.
+    quota.add('quant', 10);
+    quota.startTier('quant', 'a');
+    expect(quota.row('quant')).toMatchObject({ tier: 'b', bytes: 10 });
+  });
+
   it('keeps the limit at or below 500 GB, and refuses tier-B writes once the sum reaches it while tier A writes on', () => {
     const { quota } = sqliteStore();
     expect(MAX_QUOTA_BYTES).toBe(500_000_000_000);
