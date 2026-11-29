@@ -618,15 +618,17 @@ registry; without the binding nothing is copied or reported. The bundle budgets 
 96 and Mailsort 160 KiB gzip (175.7, 92.0 and 156.3 measured). Storage's `BACKUP_OBJECT_CALLERS` names the five pairs, and a namespace BackupObjects writes into
 starts at tier A (the owner may set it to B in the console). Nothing deletes a copy; a rolling retention by manifest
 comes later. Mail Hero and Todofy follow in `claude/ops-17b2-copies`, Home in `claude/ops-17c-home-copy`. Release
-order: Storage first (its allowlist), then the five
-apps in any order; an app released before Storage gets `CALLER_NOT_ALLOWED`, which surfaces as `second_copy_failed`
-until Storage is released and its next backup is copied. Tests: `//packages/backup-copy:check`, `//storage:check`,
+order: CI releases Storage (its allowlist) before
+the five apps, whose deploy jobs wait for it; only an app released alone before Storage (an app-only dispatch) gets
+`CALLER_NOT_ALLOWED`, which surfaces as `second_copy_failed` until Storage is released and a retry (an hour later,
+three times for a backup) or the next backup is copied. Tests: `//packages/backup-copy:check`, `//storage:check`,
 `//tasks:check`, `//personal-mcp:check`, `//links:check`, `//mailsort:check`, `//watch:check`,
-`//tools/cloud-config:check`, `//tools/service-catalog:check`, `//.github/scripts:check` and the generator checks. It
-releases Storage, the five apps and Home (drift-desired). Its last commit, `docs(rules): …` (the ops-v1 contract's
-signal rows of the five apps, their backup rules and the architecture's package and Storage rows), needs the owner's
-approval. After the release: each app's next backup appears in its namespace within minutes of completing, and Home's
-status for it shows `second_copy_at_ms`.
+`//dashboard:check`, `//tools/cloud-config:check`,
+`//tools/service-catalog:check`, `//.github/scripts:check` and the generator checks. It releases Storage, the five
+apps and Home (drift-desired). Its last commit, `docs(rules): …` (the ops-v1 contract's signal rows of the five apps,
+their backup rules and the architecture's package and Storage rows), needs the owner's approval. After the release:
+Tasks, Personal MCP, Mailsort and Watch copy their newest existing backup by Home's first status call, and the links
+app its next daily backup within minutes of it completing; Home's status for each then shows `second_copy_at_ms`.
 
 ## Latest verified release
 
