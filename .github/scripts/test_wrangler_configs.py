@@ -343,6 +343,33 @@ def production_reach(block: str) -> list[str]:
     return found
 
 
+def ops_entrypoint_findings(configs: dict[str, dict], personal_mcp: str) -> list[str]:
+    """What breaks the rule of Home's ops entrypoints in `configs` (path -> parsed wrangler config): an OpsAgentApi
+    binding outside Personal MCP's config, of another service, with props other than exactly `role` agent or owner, a
+    role bound twice; any OpsReportApi binding."""
+    findings = []
+    roles = []
+    for path, config in configs.items():
+        for service in config.get("services", []):
+            where = f"{path} {service['binding']}"
+            entrypoint = service.get("entrypoint")
+            if entrypoint == "OpsReportApi":
+                findings.append(f"{where}: OpsReportApi is bound only privately")
+            if entrypoint != "OpsAgentApi":
+                continue
+            if path != personal_mcp:
+                findings.append(f"{where}: not Personal MCP")
+            elif service.get("service") != "home":
+                findings.append(f"{where}: not Home's")
+            elif not isinstance(service.get("props"), dict) or set(service["props"]) != {"role"} or service["props"]["role"] not in {"agent", "owner"}:
+                findings.append(f"{where}: props must be exactly role agent or owner")
+            else:
+                if service["props"]["role"] in roles:
+                    findings.append(f"{path}: role {service['props']['role']} bound twice")
+                roles.append(service["props"]["role"])
+    return findings
+
+
 class Files(unittest.TestCase):
     def test_only_the_known_wrangler_configs_exist(self):
         """One wrangler.toml per Worker, in the folder that names it, plus the runtime-test configs. A stray
@@ -438,6 +465,26 @@ class Files(unittest.TestCase):
             load(PRODUCTION["watch"])["services"],
             [{"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}}],
         )
+
+    def test_only_personal_mcp_binds_homes_ops_entrypoints(self):
+        """Home's OpsAgentApi takes its role only from a binding's props (dashboard/docs/design.md section 16): only
+        Personal MCP binds it, at most once per role, with props `role` agent or owner and nothing else. OpsReportApi
+        takes the reporting app's name the same way and is bound only in a private app's own configuration: no config
+        here binds it. Personal MCP's own bindings arrive with its ops tools; none is needed before."""
+        configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
+        self.assertEqual(ops_entrypoint_findings(configs, PRODUCTION["personal-mcp"]), [])
+        mcp = PRODUCTION["personal-mcp"]
+        agent = {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}}
+        owner = {**agent, "binding": "HOME_OPS_OWNER", "props": {"role": "owner"}}
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, owner]}}, mcp), [])
+        self.assertEqual(ops_entrypoint_findings({"watch/wrangler.toml": {"services": [agent]}}, mcp), ["watch/wrangler.toml HOME_OPS_AGENT: not Personal MCP"])
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, {**owner, "props": {"role": "agent"}}]}}, mcp), [f"{mcp}: role agent bound twice"])
+        for props in ({"role": "admin"}, {}, {"role": "agent", "app": "synthetic"}, None):
+            bad = {key: value for key, value in {**agent, "props": props}.items() if value is not None}
+            self.assertEqual(ops_entrypoint_findings({mcp: {"services": [bad]}}, mcp), [f"{mcp} HOME_OPS_AGENT: props must be exactly role agent or owner"])
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [{**agent, "service": "home-copy"}]}}, mcp), [f"{mcp} HOME_OPS_AGENT: not Home's"])
+        report = {"binding": "HOME_REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic"}}
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [report]}}, mcp), [f"{mcp} HOME_REPORT: OpsReportApi is bound only privately"])
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):
         tasks = load(PRODUCTION["tasks"])
