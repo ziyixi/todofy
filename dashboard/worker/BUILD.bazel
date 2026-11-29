@@ -47,6 +47,7 @@ proto_package(
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/platform/ops/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",

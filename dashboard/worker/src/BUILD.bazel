@@ -65,6 +65,7 @@ copied_source_files(
         "ops-client.ts",
         "ops-policy.ts",
         "ops-report.ts",
+        "platform-ops-client.ts",
         "platform-ops-key.ts",
         "probe.ts",
         "private-catalog.ts",
@@ -267,6 +268,18 @@ ts_source_library(
 ts_source_library(
     name = "platform-ops-key",
     srcs = [":platform-ops-key.ts"],
+)
+
+ts_source_library(
+    name = "platform-ops-client",
+    srcs = [":platform-ops-client.ts"],
+    deps = [
+        ":github-actions",
+        ":registry-types",
+        "//proto/platform/ops/v1:ts",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+    ],
 )
 
 ts_source_library(
@@ -621,6 +634,7 @@ ts_source_library(
         ":items/store",
         ":ops-calls",
         ":ops-policy",
+        ":platform-ops-client",
         ":platform-ops-key",
         ":probe",
         ":private-catalog",
@@ -786,6 +800,7 @@ ts_source_library(
         "//contracts:ops-v1/runtime",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/platform/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
 )
@@ -837,6 +852,8 @@ js_library(
         ":ops-calls",
         ":ops-policy",
         ":ops-report",
+        ":platform-ops-client",
+        ":platform-ops-key",
         ":probe",
         ":private-catalog",
         ":registry",

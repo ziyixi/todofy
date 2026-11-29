@@ -8,6 +8,7 @@ import type { EntryDef, OperationDef, PublicProbe, RegistryDef, UnmonitoredReaso
 import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
 import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
+import { RunOperationRequestSchema } from '@ziyixi/proto/platform/ops/v1/ops_command_service_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { OWNER_ZONE, PLATFORM_SIGNALS, outboundPerRefresh, outboundPerTick, stageScripts } from './registry.ts';
@@ -17,6 +18,8 @@ const isOpsCode = (value: string): boolean => formatMatches(file_ops_v1_ops, 'Co
 const isCatalogCode = (value: string): boolean => formatMatches(file_ops_catalog_v1_op_catalog, 'Code', value);
 /** RunOpInput.via's values, from the IDL. */
 const VIA: ReadonlySet<string> = new Set(fieldRules(RunOpInputSchema.field.via).allowed);
+/** The deployment daemon's closed list of operations (platform.ops.v1 RunOperationRequest.op_id), from the IDL. */
+const PLATFORM_OPS: ReadonlySet<string> = new Set(fieldRules(RunOperationRequestSchema.field.opId).allowed);
 /** The bounds tools/service-catalog/catalog.py applies to `[[operations]]`, checked again on what it generated. */
 export const OPERATION_BOUNDS = {
   title: 16,
@@ -155,6 +158,13 @@ function operationProblems(operation: OperationDef, entry: EntryDef | undefined,
   } else if (operation.method === 'home') {
     // Home's own code (op-queue.ts HOME_OPERATIONS), on Home's own entry only.
     add(status?.type === 'self', `${where}: home needs Home's own entry`);
+  } else if (operation.method === 'platform_op') {
+    // The deployment daemon's signed method (platform-ops-client.ts): one of its own operations, for a VPS app (an entry
+    // whose status Fleet provides), with nothing the daemon takes no part in: a target, an until, a daily limit, callers.
+    add(status?.type === 'ops_v1' && status.provider === 'fleet', `${where}: platform_op needs a VPS app's entry`);
+    add(PLATFORM_OPS.has(operation.id), `${where}: platform_op is one of platform.ops.v1's operations`);
+    add(operation.target === null && operation.until_max_hours === null && operation.per_utc_day === null && operation.via === null,
+      `${where}: platform_op takes no target, until, daily limit or caller restriction`);
   } else {
     add((status?.type === 'none' && status.reason === 'binding_pending') || (status?.type === 'ops_v1' && status.provider === undefined),
       `${where}: run_op needs the entry's own Ops binding (or none yet)`);

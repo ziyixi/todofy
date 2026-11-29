@@ -251,6 +251,9 @@ def generated_files(root: Path) -> dict[str, str]:
             replacements["WEBHOOK_ALLOWED_HOSTS"] = "daily." + profile["zone"]
         if name == "model-router":
             replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        if name == "home":
+            # The deployment daemon's signed operations method (dashboard/worker/src/platform-ops-client.ts).
+            replacements["PLATFORM_OPS_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
         if name == "newsletter-console":
             # Newsletter's read path on the platform runtime host, gated by the console's own Access application, and
             # the public pages the console links to (Fleet for the host, Model Router for each model call's requests).

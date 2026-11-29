@@ -88,6 +88,7 @@ import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_SCHEMA, PlatformOpsKey } from './platform-ops-key.ts';
+import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
@@ -363,6 +364,8 @@ export class HomeState extends DurableObject<Env> {
       inbox: this.inbox,
       status: (app) => this.statusDoc(app).status,
       home: this.homeOperations(),
+      // The deployment daemon's signed method, with this object's key and Home's service token (platform-ops-client.ts).
+      platform: platformOps({ config: env, signer: this.platformKey, registry: this.registry }),
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });

@@ -92,6 +92,7 @@ async function queueStep(c: Calls, now: number): Promise<string[]> {
     storage: c.h.store.storage, readRows: c.h.readRows, registry: TEST_REGISTRY, env: { MAIL_HERO: { runOp: refuse('runOp'), getOpRun: refuse('getOpRun') } } as never,
     inbox: c.h.items, status: () => ({ capabilities: ['op_catalog'] }) as never,
     home: { start: refuse('start'), resume: refuse('resume'), shed: refuse('shed'), unshed: refuse('unshed') }, policy: () => c.h.state, switches: c.h.guard.switches,
+    platform: { run: refuse('run'), get: refuse('get') },
   });
   await queue.step(now);
   return tried;

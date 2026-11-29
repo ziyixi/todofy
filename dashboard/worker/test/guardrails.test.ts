@@ -81,7 +81,7 @@ async function queueStep(h: Harness, now: number): Promise<string[]> {
   const queue = new OpQueue({
     storage: h.store.storage, readRows: h.readRows, registry: TEST_REGISTRY, env: { MAIL_HERO: { runOp, getOpRun: none } } as never, inbox: h.items,
     status: () => ({ capabilities: ['op_catalog'] }) as never, home: { start: none, resume: none, shed: none, unshed: none }, policy: () => h.state,
-    switches: h.guard.switches,
+    switches: h.guard.switches, platform: { run: none, get: none },
   });
   await queue.step(now);
   return sent;

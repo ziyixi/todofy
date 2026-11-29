@@ -141,6 +141,8 @@ copied_source_files(
         "mcp.test.ts",
         "op-catalog-client.test.ts",
         "op-queue.test.ts",
+        "platform-daemon.ts",
+        "platform-ops-client.test.ts",
         "platform-ops-key.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
@@ -734,6 +736,7 @@ proto_vitest_test(
         ":fixtures/ops-policy.json",
         ":items-fixture.ts",
         ":ops-policy-fixture.ts",
+        ":platform-daemon.ts",
         ":raw.d.ts",
     ],
     project = "dashboard/worker",
@@ -753,10 +756,13 @@ proto_vitest_test(
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:platform-ops-client",
+        "//dashboard/worker/src:platform-ops-key",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/platform/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
@@ -941,6 +947,29 @@ proto_vitest_test(
         "//dashboard/worker/src:usage",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "platform-ops-client_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":platform-daemon.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":platform-ops-client.test.ts"],
+    deps = [
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:platform-ops-client",
+        "//dashboard/worker/src:platform-ops-key",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/platform/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
 )
@@ -1238,7 +1267,10 @@ workerd_vitest_test(
     project = "dashboard/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/op-queue.test.ts"],
-    deps = COMMON_TEST_DEPS + ["//proto/ops/catalog/v1:ts"],
+    deps = COMMON_TEST_DEPS + [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/platform/ops/v1:ts",
+    ],
 )
 
 workerd_vitest_test(

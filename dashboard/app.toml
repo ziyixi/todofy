@@ -10,11 +10,13 @@ config = "dashboard/wrangler.toml"
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN"]
 # The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.
 # GITHUB_ACTIONS_TOKEN: the read-only GitHub token of worker/src/github-actions.ts (Actions read on this repository only).
+# PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
 manual_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
   "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
   "PRIVATE_CATALOG", "GITHUB_ACTIONS_TOKEN",
+  "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
@@ -22,6 +24,7 @@ optional_secrets = [
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
   "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
   "PRIVATE_CATALOG", "GITHUB_ACTIONS_TOKEN",
+  "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
 hosts = ["home"]
 entry = "home"

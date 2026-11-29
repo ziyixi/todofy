@@ -61,7 +61,7 @@ test('the Durable Object, its backup bucket, the Ops service bindings and the on
 
 test('account, route, Access and the canary hour', () => {
   const { vars } = config
-  assert.deepEqual(Object.keys(vars).sort(), ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'ACCOUNT_ID', 'CANARY_UTC_HOUR', 'GITHUB_REPOSITORY', 'PUBLIC_HOST'])
+  assert.deepEqual(Object.keys(vars).sort(), ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'ACCOUNT_ID', 'CANARY_UTC_HOUR', 'GITHUB_REPOSITORY', 'PLATFORM_OPS_ORIGIN', 'PUBLIC_HOST'])
   assert.match(config.account_id, /^[a-f0-9]{32}$/)
   assert.equal(vars.ACCOUNT_ID, config.account_id)
   assert.match(vars.PUBLIC_HOST, DOMAIN)
@@ -71,12 +71,15 @@ test('account, route, Access and the canary hour', () => {
   // github-actions.ts reads this repository's workflow runs: `owner/name`, written by tools/cloud-config.
   assert.match(vars.GITHUB_REPOSITORY, /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/)
   assert.match(vars.CANARY_UTC_HOUR, /^(?:[0-9]|1[0-9]|2[0-3])$/)
+  // platform-ops-client.ts's origin: the VPS runtime host only, written by tools/cloud-config.
+  assert.match(vars.PLATFORM_OPS_ORIGIN, /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/)
 })
 
 test('injected values, secrets and dev switches are never committed', () => {
   const names = Object.keys(config.vars)
   for (const { name } of INJECTED) assert.ok(!names.includes(name), name)
-  for (const name of ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', 'CSRF_SIGNING_KEY', 'CF_ANALYTICS_TOKEN']) assert.ok(!names.includes(name), name)
+  for (const name of ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', 'CSRF_SIGNING_KEY', 'CF_ANALYTICS_TOKEN', 'PLATFORM_OPS_TOKEN', 'PLATFORM_OPS_ACCESS_CLIENT_ID',
+    'PLATFORM_OPS_ACCESS_CLIENT_SECRET']) assert.ok(!names.includes(name), name)
   assert.deepEqual(names.filter((name) => name.startsWith('DEV_')), [])
   assert.ok(!readFileSync(CONFIG, 'utf8').split('\n').filter((line) => !line.startsWith('#')).join('\n').includes('@'))
 })
