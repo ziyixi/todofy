@@ -67,6 +67,8 @@
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
+  会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
+  到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。
   canary 不创建任务、摘要、提醒等业务副作用，不进入真实指标；Todofy 经 Router 调用当前邮件模型并记录合成结果。
 - 旧 UI 的兼容回复必须让旧客户端明确提示刷新。保留日期见 [历史兼容表](docs/history.md#owner-api-compatibility)
   和 HANDOFF；不能提前删 410 路由或旧 core RPC。
@@ -78,6 +80,8 @@
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
+  部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
+  从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
 - 本地只用本地绑定与各应用 `.dev.vars`；D1 命令显式 `--local`，开发不得使用 `--remote`。
 - 分支完整通过 `CI gate` 后合并同一 green SHA。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。

@@ -25,6 +25,7 @@
 - CSRF 是固定非空头；旧 v1/旧 CSRF 兼容截至日期以根 [历史表](../docs/history.md) 为准，不能提前移除。`CREDENTIAL_KEY` 继续承担既有加密和动作签名职责。
 - 唯一生产来源为 `wrangler.toml` 顶层；不添加 `[env.*]`、`keep_vars` 或并行生产配置。个人值由 secrets-file 注入，运维开关及 BUILD_SHA 经包装器校验。普通 deploy 不得绕过包装器。
 - 暂停投递继续归档；维护模式还停止新入站与管理写入。原生备份租约继续接收下一快照的新邮件，不能与维护模式混用。
+- Home 的 `pause_sending`（ops.catalog.v1，T2）是叠加在 `FORCE_SEND_PAUSED` 和 owner 开关之上的定时暂停：必须带到期时间、最长 24 小时，到期或提前结束后自动恢复，同样只停投递、继续收件解析归档；状态存于协调器 SQLite，不进 D1 和备份。它从不解除或改写部署变量，`FORCE_SEND_PAUSED` 仍是恢复依赖的硬停。
 
 ## 备份与运维
 
