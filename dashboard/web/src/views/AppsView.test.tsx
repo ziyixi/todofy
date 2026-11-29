@@ -62,7 +62,8 @@ describe('应用', () => {
     expect(within(platform).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#/apps/home'])
     // Home itself is judged from the view's last tick (the home view has no entry for it), never 未知 once it ticked.
     expect(within(platform).getByRole('link', { name: '个人控制台：正常，查看应用页' })).toBeInTheDocument()
-    await waitFor(() => expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.registry]))
+    // The home view, and the inbox once for the 事项 badge.
+    await waitFor(() => expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.inbox, PATHS.registry]))
   })
 
   it("shows an app's page: its status and three numbers, then 信号、操作、备份、用量、历史事项", async () => {

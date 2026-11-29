@@ -155,11 +155,16 @@ describe('首页 inbox', () => {
     expect(JSON.parse(set[0]?.body ?? '{}')).toMatchObject({ value: 'allow_t1', proof: SECRET })
   })
 
-  it('reads the inbox only on 首页 and 事项', async () => {
-    const calls = serve(healthy(), () => apiError(404, 'not_found'))
-    renderApp('#/flows')
-    await screen.findByRole('heading', { level: 1, name: '流程' }).catch(() => undefined)
-    await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/flowsView')).toBe(true))
-    expect(calls.some((call) => call.path === '/api/v1/opsInbox')).toBe(false)
+  it('reads the inbox once on every tab, so a page loaded on 应用、用量、备份 or 流程 has the 事项 badge too', async () => {
+    freezeClock()
+    const inbox = opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' })], incidents: [{ name: 'opsIncidents/out_of_window', first_at: '2026-09-29T13:00:00.000Z', last_at: '2026-09-29T13:10:00.000Z', count: 2, item: 'opsItems/M-20' }] })
+    for (const hash of ['#/apps', '#/apps/todofy', '#/usage', '#/backups', '#/flows']) {
+      const calls = serve({ ...healthy(), inbox }, () => apiError(404, 'not_found'))
+      const { unmount } = renderApp(hash)
+      const nav = await screen.findByRole('navigation', { name: '视图' })
+      expect(await within(nav).findByRole('link', { name: '事项，3 项需关注' }), hash).toBeInTheDocument()
+      expect(calls.filter((call) => call.path === '/api/v1/opsInbox'), hash).toHaveLength(1)
+      unmount()
+    }
   })
 })

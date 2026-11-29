@@ -328,6 +328,7 @@ ts_source_library(
         ":src__api__attention-cache",
         ":src__api__client",
         "//dashboard/web:node_modules/@tanstack/react-query",
+        "//dashboard/web:node_modules/react",
         "//dashboard/worker/src:api_types_web",
     ],
 )

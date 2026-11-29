@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { TabId } from '../router'
-import { MORE_TABS, TabBar, TABS } from './TabBar'
+import { MORE_TABS, moreSlot, TabBar, TABS } from './TabBar'
 
 const NONE: Record<TabId, number> = { home: 0, items: 0, apps: 0, usage: 0, backups: 0, flows: 0 }
 
@@ -31,24 +31,52 @@ describe('the tabs', () => {
     expect(more).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('tab-menu')).toBeNull()
 
+    // A tap or a click opens it and leaves focus on 更多: no choice looks selected before it is made.
     await user.click(more)
     expect(more).toHaveAttribute('aria-expanded', 'true')
     const menu = document.getElementById('tab-menu') as HTMLElement
     expect(within(menu).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#/usage', '#/backups', '#/flows'])
-    // Focus moves to the menu's first choice.
-    expect(within(menu).getByRole('link', { name: '用量' })).toHaveFocus()
+    expect(more).toHaveFocus()
 
     await user.keyboard('{Escape}')
     expect(document.getElementById('tab-menu')).toBeNull()
     expect(more).toHaveFocus()
   })
 
-  it('names 更多 by the current view when it is one of the three, and carries their badges', () => {
-    render(<TabBar current="usage" badges={{ ...NONE, usage: 2, flows: 1, items: 3 }} />)
-    const more = screen.getByRole('button', { name: '更多：用量、备份、流程（当前：用量），3 项需关注' })
+  it('moves focus into the menu when the keyboard opens it', async () => {
+    const user = userEvent.setup()
+    render(<TabBar current="home" badges={NONE} />)
+    const more = screen.getByRole('button', { name: '更多：用量、备份、流程' })
+    more.focus()
+    await user.keyboard('{Enter}')
+    const menu = document.getElementById('tab-menu') as HTMLElement
+    expect(within(menu).getByRole('link', { name: '用量' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(more).toHaveFocus()
+  })
+
+  it('shows the current view in 更多\'s slot with only its own count, never another tab\'s', () => {
+    const { rerender } = render(<TabBar current="usage" badges={{ ...NONE, usage: 2, flows: 1, items: 3 }} />)
+    let more = screen.getByRole('button', { name: '更多：用量、备份、流程（当前：用量），2 项需关注' })
     expect(more).toHaveClass('tab-current')
+    expect(more.querySelector('.tab-badge')).toHaveTextContent('2')
     expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '用量，2 项需关注' })).toHaveAttribute('aria-current', 'page')
+    // 备份 has nothing: its slot has no badge, though 流程 has one (which its menu entry shows).
+    rerender(<TabBar current="backups" badges={{ ...NONE, flows: 1 }} />)
+    more = screen.getByRole('button', { name: '更多：用量、备份、流程（当前：备份）' })
+    expect(more.querySelector('.tab-badge')).toBeNull()
+    expect(more).toHaveTextContent('备份')
+    // Elsewhere 更多 carries the three's counts.
+    rerender(<TabBar current="home" badges={{ ...NONE, usage: 2, flows: 1 }} />)
+    expect(screen.getByRole('button', { name: '更多：用量、备份、流程，3 项需关注' })).not.toHaveClass('tab-current')
+  })
+
+  it("puts the current tab's own icon in 更多's slot, the ellipsis only for 更多 itself", () => {
+    expect(moreSlot('usage', { ...NONE, flows: 4 })).toEqual({ tab: TABS[3], count: 0 })
+    expect(moreSlot('flows', { ...NONE, flows: 4, usage: 1 })).toEqual({ tab: TABS[5], count: 4 })
+    expect(moreSlot('items', { ...NONE, flows: 4, usage: 1, items: 2 })).toEqual({ tab: null, count: 5 })
+    expect(TABS[3]?.icon).not.toBe(TABS[5]?.icon)
   })
 
   it('closes the menu when the view changes', async () => {

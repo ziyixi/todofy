@@ -41,22 +41,33 @@ function Badge({ count }: { count: number }) {
 const badgeText = (count: number) => (count > 0 ? `，${String(count)} 项需关注` : '')
 
 /**
+ * What 更多's slot in the phone's bar shows: 更多 with the three's counts summed; on one of the three that tab itself
+ * (its icon, its name and only its own count), so the slot never carries another tab's count under its name.
+ */
+export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>): { tab: Tab | null; count: number } {
+  const tab = MORE_TABS.find((candidate) => candidate.view === current) ?? null
+  return { tab, count: tab !== null ? badges[tab.view] : MORE_TABS.reduce((sum, candidate) => sum + badges[candidate.view], 0) }
+}
+
+/**
  * The views' tabs. Every tab is a link in one row; on a phone CSS keeps the bar's three and shows 更多 instead of the
- * other three, whose menu lists them (a disclosure: Escape or a choice closes it and focus returns to 更多).
+ * other three, whose menu lists them (a disclosure: Escape or a choice closes it and focus returns to 更多). Opened from
+ * the keyboard, focus moves into the menu; opened by a tap or a click, it stays on 更多 (no ring on a choice not made).
  */
 export function TabBar({ current, badges }: { current: TabId; badges: Readonly<Record<TabId, number>> }) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const inMore = MORE_TABS.find((tab) => tab.view === current)
-  const moreCount = MORE_TABS.reduce((sum, tab) => sum + badges[tab.view], 0)
+  const byKeyboard = useRef(false)
+  const slot = moreSlot(current, badges)
+  const SlotIcon = slot.tab?.icon ?? Ellipsis
 
   // A choice (or any route change) closes the menu.
   useEffect(() => setOpen(false), [current])
 
   useEffect(() => {
     if (!open) return
-    menu.current?.querySelector<HTMLElement>('a')?.focus()
+    if (byKeyboard.current) menu.current?.querySelector<HTMLElement>('a')?.focus()
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -102,20 +113,24 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
       <button
         ref={button}
         type="button"
-        className={`tab tab-more${inMore ? ' tab-current' : ''}`}
+        className={`tab tab-more${slot.tab ? ' tab-current' : ''}`}
         aria-expanded={open}
         aria-controls="tab-menu"
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) => {
+          // A click from Enter or Space has no pointer behind it (detail 0).
+          byKeyboard.current = event.detail === 0
+          setOpen((value) => !value)
+        }}
       >
         <span className="tab-icon-wrap">
-          <Ellipsis size={20} aria-hidden="true" className="tab-icon" />
-          <Badge count={moreCount} />
+          <SlotIcon size={20} aria-hidden="true" className="tab-icon" />
+          <Badge count={slot.count} />
         </span>
-        <span aria-hidden="true">{inMore ? inMore.label : '更多'}</span>
+        <span aria-hidden="true">{slot.tab ? slot.tab.label : '更多'}</span>
         <span className="visually-hidden">
           更多：{MORE_TABS.map((tab) => tab.label).join('、')}
-          {inMore ? `（当前：${inMore.label}）` : ''}
-          {badgeText(moreCount)}
+          {slot.tab ? `（当前：${slot.tab.label}）` : ''}
+          {badgeText(slot.count)}
         </span>
       </button>
       {open ? (

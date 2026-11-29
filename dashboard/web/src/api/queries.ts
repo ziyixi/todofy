@@ -1,4 +1,5 @@
 import { QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import type { AttentionItem, CloudflareView, FlowsView, GuardLevel, HomeView, OpsView, QuotaPlan, QuotaResource, ShellFields, ViewId } from '../../../worker/src/api-types.ts'
 import { ApiError, api, type ItemState } from './client'
 import { applyAttentionResult } from './attention-cache'
@@ -156,9 +157,25 @@ export const itemsKey = (state: ItemState | null) => ['v2', 'opsItems', state ??
 export const itemKey = (id: string) => ['v2', 'opsItem', id] as const
 export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const
 
-/** The inbox (首页, 事项): read while one of them is shown, every 5 minutes like the views. */
-export function useOpsInbox(enabled: boolean) {
-  return useQuery({ queryKey: INBOX_KEY, queryFn: () => api.opsInbox(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
+/**
+ * The inbox: one shared read on every tab, for the 事项 badge (a page loaded on 用量 has it too). It polls every 5
+ * minutes, like the views, only while 首页 or 事项 (`shown`) is on screen; elsewhere it is read once and kept, and coming
+ * back to 首页 or 事项 reads it again when it is stale (as a view's tab does).
+ */
+export function useOpsInbox(shown: boolean) {
+  const query = useQuery({
+    queryKey: INBOX_KEY,
+    queryFn: () => api.opsInbox(),
+    refetchInterval: shown ? VIEW_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
+  })
+  const wasShown = useRef(shown)
+  const { isStale, refetch } = query
+  useEffect(() => {
+    if (shown && !wasShown.current && isStale) void refetch()
+    wasShown.current = shown
+  }, [shown, isStale, refetch])
+  return query
 }
 
 /** The 事项 tab's list: the open items, or those in `state`, a page of 50 at a time. */
