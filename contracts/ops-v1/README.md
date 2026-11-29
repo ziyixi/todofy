@@ -184,12 +184,12 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 - `last_backup_at`: the app's last complete backup, or null.
 - `ui_url`: `https://<owner UI host>/`, or null when the Worker does not know its host.
 - `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`, `op_catalog`; Todofy
-  `canary_consumer`, `guard`, `op_catalog`; Watch `guard`, `op_catalog`; mailsort, recall, Tasks, Personal MCP,
+  `canary_consumer`, `guard`, `op_catalog`; Watch and Personal MCP `guard`, `op_catalog`; mailsort, recall, Tasks,
   Storage, Model Router and the links app `op_catalog`. `op_catalog`: the same `Ops` entrypoint also answers
   `ops.catalog.v1` (operation runs, below). The dashboard checks them before using a feature. Fleet and Newsletter
   monitoring and the Newsletter console expose no capabilities and never accept a quota guard mutation; mailsort,
-  recall, Tasks, Personal MCP, Storage, Model Router and the links app refuse one too (Model Router and mailsort accept
-  only `normal`).
+  recall, Tasks, Storage, Model Router and the links app refuse one too (Model Router and mailsort accept only
+  `normal`).
 
 Signal codes (severity):
 
