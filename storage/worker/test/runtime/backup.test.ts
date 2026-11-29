@@ -109,15 +109,16 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   expect(stopped.restore).toMatchObject({ state: 'running' });
 
   // Until it is done every other request is refused: the console, the Dropbox callback, every application request.
-  for (const response of [
-    await current.owner('overview'),
-    await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', { label: 'Synthetic', namespace: 'quant', access: 'read_write' }),
-    await current.machine('stat', 'sto_' + 'a'.repeat(43), { method: 'POST', body: '{"key":"a"}', headers: { 'content-type': 'application/json' } }),
-    await current.owner('backupStatus:restoreBackup', 'POST', { backup: 'backups/2020-01-01T000000Z/' }),
-  ]) {
+  // Each answer is read as soon as it arrives: Miniflare drops the inner response behind dispatchFetch's, and once that
+  // is collected the body nobody has read yet is cancelled ("Body is unusable").
+  const expectRestoreRunning = async (response: Response) => {
     expect(response.status).toBe(503);
     expect(await reason(response)).toBe('RESTORE_RUNNING');
-  }
+  };
+  await expectRestoreRunning(await current.owner('overview'));
+  await expectRestoreRunning(await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', { label: 'Synthetic', namespace: 'quant', access: 'read_write' }));
+  await expectRestoreRunning(await current.machine('stat', 'sto_' + 'a'.repeat(43), { method: 'POST', body: '{"key":"a"}', headers: { 'content-type': 'application/json' } }));
+  await expectRestoreRunning(await current.owner('backupStatus:restoreBackup', 'POST', { backup: 'backups/2020-01-01T000000Z/' }));
   expect(await current.ops('status')).toMatchObject({ ok: { health: 'down', modes: { maintenance: true } } });
   // Ops answers no run, so the restored run ledger stays as the backup holds it and the verification below adds up.
   expect(await current.ops('runOp', run('00000002'))).toEqual({ error: 'unavailable' });
