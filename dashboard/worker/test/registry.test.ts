@@ -103,7 +103,8 @@ describe('the registry', () => {
       'personal-mcp': 'ops_v1',
       'codex-gateway': 'ops_v1',
       'model-router': 'ops_v1',
-      // The console has no status of its own: its pages read the engine, whose status comes through Fleet.
+      // The console's own Ops entrypoint answers, but Home binds it in a later release (binding_pending); the
+      // engine's status comes through Fleet.
       'newsletter-console': 'none',
       storage: 'none',
     });

@@ -138,11 +138,12 @@ Each entry has one status kind:
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
 
-A status `none` without a reason fails the catalog, so no entry is 未接入监控 without a declared reason. Home's
-registry check accepts the same two reasons plus `resource_only`, for its hand-kept entry that only names a resource.
-GetRegistry serves only the status type. Self-hosted hosts and home devices have no entry in this public catalog,
-monitored or not: they belong in Home's private catalogue ([setup](../dashboard/docs/setup.md)), whose entries are
-`public_http` or `link_only` today.
+A status `none` without a reason and note fails the catalog and Home's registry check, which also accepts
+`resource_only` for its hand-kept entry that only names a resource. The reason and note are declared in code only:
+GetRegistry serves only the status type, so Home's pages still show a bare 未接入监控 for these entries, as they do for
+a `public_http` entry with `enabled = false`, which needs no reason. Self-hosted hosts and home devices have no entry
+in this public catalog, monitored or not: they belong in Home's private catalogue
+([setup](../dashboard/docs/setup.md)), whose entries are `public_http` or `link_only` today.
 
 Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_active`. `app_only_signals`
 lists existing public counter names that stay in the detail view. This metadata does not add a new

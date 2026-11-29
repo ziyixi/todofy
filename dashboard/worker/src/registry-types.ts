@@ -32,7 +32,8 @@ export interface PublicProbe {
 /**
  * Why an entry has no status of its own (docs/service-catalog.md, `none`): its Ops entrypoint exists and a later
  * release binds it (the only `none` whose declared operations Home will reach), Fleet's status shows it, or the entry
- * only names a resource. tools/service-catalog declares the first two; the third is the hand-kept entry below.
+ * only names a resource. tools/service-catalog declares the first two; the third is registry.ts's hand-kept
+ * `self-hosted` entry.
  */
 export type UnmonitoredReason = 'binding_pending' | 'via_fleet' | 'resource_only';
 
