@@ -432,7 +432,7 @@ describe('the cleanup after a manual copy', () => {
     for (let attempt = 1; attempt < MANUAL_ATTEMPTS; attempt++) l.store.cleanupFailed(RUN_ID, attempt, NOW + 2 * HOUR + attempt * MINUTE);
     expect(l.store.cleanup()).toEqual({ runId: RUN_ID, attempts: MANUAL_ATTEMPTS - 1, retryAt: NOW + 2 * HOUR + (MANUAL_ATTEMPTS - 1) * MINUTE });
     l.store.cleanupFailed(RUN_ID, MANUAL_ATTEMPTS, NOW + 3 * HOUR);
-    expect(l.store.cleanup(), 'the bucket lifecycle expires what is left').toBeNull();
+    expect(l.store.cleanup(), 'the next cleanup or the daily prune deletes what is left').toBeNull();
     expect(valid(l.store.read(RUN_ID)).state, 'the run is unchanged').toBe('succeeded');
   });
 });
@@ -578,7 +578,7 @@ describe("the Alarm's manual step", () => {
       now += MANUAL_RETRY_MS;
       expect(await manualStep(l.store, m.host, clock(now))).toBe(true);
     }
-    expect(l.store.cleanup(), 'the bucket lifecycle expires what is left').toBeNull();
+    expect(l.store.cleanup(), 'the next cleanup or the daily prune deletes what is left').toBeNull();
     expect(m.calls.prunes.every((kept) => kept.length === 1 && kept[0] === 'manual/2026-10-14T093000Z/'), 'only the older complete copy is kept').toBe(true);
     expect(valid(l.store.read(failed))).toMatchObject({ state: 'failed', code: 'backup_metadata_page_missing' });
     expect(await manualStep(l.store, m.host, clock(now + MANUAL_RETRY_MS)), "then it is the daily job's turn").toBe(false);

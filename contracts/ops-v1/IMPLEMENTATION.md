@@ -534,7 +534,7 @@ request log with the daily backup's own bounded steps (`backup.ts`) under `manua
 Alarm before a due daily job, which continues after it; inference goes on. The run's row holds the
 job's cursor, so the run and its job are one record. A successful copy is the last complete backup Ops reports; then
 every other `manual/` copy is deleted in bounded steps (only the newest complete one stays, `daily/` is never touched),
-and the bucket's lifecycle expires it like the daily ones. Refusals, in this order: `invalid_argument` (a target or
+and the daily prune deletes it once it started on a day before the oldest daily copy kept. Refusals, in this order: `invalid_argument` (a target or
 until), `maintenance` (the restore runbook keeps maintenance on), `daily_cap` (a run already started this UTC day, a
 failed one included), `busy` (a backup_now job runs, or a daily job advanced within 15 minutes: one whose Alarm retries
 ended is not running), `recent_backup` (a complete backup within `RECENT_BACKUP_MS`, 20 hours). A run is `queued` until

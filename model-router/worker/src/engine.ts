@@ -1,6 +1,8 @@
 /**
  * Model work and bounded backup steps run in the DO's execution budget. The object also keeps the run ledger of
  * ops.catalog.v1 (ops-catalog.ts): Home's backup_now runs a manual copy with the daily copy's steps from the same Alarm.
+ * After a daily copy completes, the same Alarm deletes the copies the code no longer keeps (backup.ts planDailyPrune), a
+ * bounded batch per step once no job is copying.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
@@ -33,7 +35,7 @@ import { embedWorkersAI } from './providers/workers-ai.ts';
 import { estimateCostMicrousd } from './providers/pricing.ts';
 import { timedOut } from './providers/common.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { backupStep, newBackup, pruneManualStep, type BackupCursor } from './backup.ts';
+import { backupStep, newBackup, planDailyPrune, pruneManualStep, pruneStep, type BackupCursor } from './backup.ts';
 import { BACKGROUND_CALLERS, manualStep, OpRunStore, type CallerPause, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
@@ -61,6 +63,11 @@ interface Context {
   expireMs: number;
 }
 export const PRIVATE_INFERENCE_APP = 'private-app';
+/** The daily prune's progress in the object's storage: the copies still to delete, or null while its plan is due. */
+const DAILY_PRUNE_KEY = 'daily-prune';
+interface DailyPrune {
+  doomed: string[] | null;
+}
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
 // is never left outside the pause.
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
@@ -552,7 +559,10 @@ export class RouterEngine extends DurableObject<Env> {
     };
     if (await manualStep(this.runs, manual)) return;
     const cursor = await this.ctx.storage.get<BackupCursor>('backup');
-    if (!cursor) return;
+    if (!cursor) {
+      await this.pruneDaily();
+      return;
+    }
     const step = await backupStep(this.env, cursor);
     if (step.next) {
       await this.ctx.storage.put('backup', { ...step.next, stepped_ms: Date.now() });
@@ -560,6 +570,24 @@ export class RouterEngine extends DurableObject<Env> {
     } else {
       await this.ctx.storage.delete('backup');
       await this.ctx.storage.put('last-backup', { time: Date.now(), ...step.counts });
+      // The copies the code no longer keeps go in the next steps: first the plan, then a bounded batch at a time.
+      await this.ctx.storage.put(DAILY_PRUNE_KEY, { doomed: null } satisfies DailyPrune);
+      await this.wakeAt(Date.now() + 1000);
     }
+  }
+  /**
+   * One step of the prune that follows a complete daily copy, while no job copies: its plan, or a bounded batch of it.
+   * A failed step throws, so the Alarm tries it again; the next complete daily copy plans the prune anew.
+   */
+  private async pruneDaily(): Promise<void> {
+    const prune = await this.ctx.storage.get<DailyPrune>(DAILY_PRUNE_KEY);
+    if (!prune) return;
+    const doomed = prune.doomed === null ? await planDailyPrune(this.env.BACKUPS, null) : await pruneStep(this.env.BACKUPS, prune.doomed);
+    if (!doomed.length) {
+      await this.ctx.storage.delete(DAILY_PRUNE_KEY);
+      return;
+    }
+    await this.ctx.storage.put(DAILY_PRUNE_KEY, { doomed } satisfies DailyPrune);
+    await this.wakeAt(Date.now() + 1000);
   }
 }

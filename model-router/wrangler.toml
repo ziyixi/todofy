@@ -49,7 +49,8 @@ new_sqlite_classes = ["RouterEngine"]
 [ai]
 binding = "AI"
 
-# Daily backup and bounded cleanup; both private buckets expire their objects after seven days.
+# Daily backup and bounded cleanup. The request-body bucket expires bodies after seven days; the code keeps the newest
+# seven complete daily backups (worker/src/backup.ts), not the backup bucket's lifecycle (infra/storage.tf).
 [triggers]
 crons = ["47 4 * * *"]
 

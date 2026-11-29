@@ -85,6 +85,18 @@ def config(worker: str) -> dict:
         return tomllib.load(handle)
 
 
+def assert_router_keeps_its_backups_in_code(test: unittest.TestCase) -> None:
+    """Model Router's Worker keeps its newest daily backups itself (model-router/docs/backup.md): its backup module
+    declares how many and plans and deletes the other copies, and the RouterEngine Alarm runs both after a complete
+    daily copy. Only while this holds may the Router's backup bucket do without an expiry rule."""
+    backup = (REPO / "model-router/worker/src/backup.ts").read_text()
+    engine = (REPO / "model-router/worker/src/engine.ts").read_text()
+    test.assertRegex(backup, r"(?m)^export const DAILY_KEEP = 7;$")
+    for name in ("planDailyPrune", "pruneStep"):
+        test.assertRegex(backup, rf"(?m)^export async function {name}\(")
+        test.assertIn(f"{name}(this.env.BACKUPS", engine)
+
+
 def hcl_map(text: str, name: str) -> dict[str, str]:
     """A flat `name = { "key" = "value" ... }` or `name = { "key" = { ... } }` map from a locals block."""
     match = re.search(rf"^\s*{name}\s*=\s*\{{\n(.*?)^\s*\}}\n", text, re.MULTILINE | re.DOTALL)
@@ -532,6 +544,17 @@ class MatchesTheApps(unittest.TestCase):
         # bucket counts as unregistered from the apply that creates it until the release that binds it.
         extras = tomllib.loads((REPO / "config/account-resources.toml").read_text())["r2"]
         self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras})
+
+    def test_router_keeps_its_own_backups_in_code(self):
+        """Model Router keeps its seven newest daily backups in code, so the expiry rule of its backup bucket is not
+        what keeps them; while one is still declared, it is no shorter than the seven days the bucket had."""
+        assert_router_keeps_its_backups_in_code(self)
+        storage = (INFRA / "storage.tf").read_text()
+        block = re.search(r'^resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" \{\n(.*?)^\}', storage, re.S | re.M)
+        self.assertIsNotNone(block)
+        ages = re.findall(r"delete_objects_transition\s*=\s*\{\s*condition\s*=\s*\{[^}]*max_age\s*=\s*(\d+)", block.group(1))
+        for age in ages:
+            self.assertGreaterEqual(int(age), 7 * 86400)
 
 
 if __name__ == "__main__":

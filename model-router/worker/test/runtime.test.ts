@@ -557,6 +557,31 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     } finally { await isolated.dispose() }
   }, 15000)
 
+  it('keeps the newest seven complete daily copies in code once a daily copy completes, and drops an older manual one', async () => {
+    const isolated = await startHarness()
+    try {
+      const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
+      // Eight earlier complete daily copies, a failed job's parts, and manual copies before and on the oldest day kept.
+      for (const offset of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        await isolated.backups.put(`daily/${day(offset)}/complete.json`, '{}')
+        await isolated.backups.put(`daily/${day(offset)}/requests/00000.ndjson.gz`, '')
+      }
+      await isolated.backups.put(`daily/${day(20)}/requests/00000.ndjson.gz`, '')
+      await isolated.backups.put(`manual/${day(7)}T120000Z/complete.json`, '{}')
+      await isolated.backups.put(`manual/${day(6)}T120000Z/complete.json`, '{}')
+      await isolated.models.generate({ model: gemini, input: 'Synthetic retained backup' })
+      // The first Ops read starts the first daily copy; once it completes, the Alarm prunes the rest in bounded steps.
+      const ops = await isolated.mf.getWorker('router-ops-probe')
+      await ops.fetch(origin)
+      const prefix = newBackup(Date.now()).prefix
+      const copies = async () => [...new Set((await isolated.backups.list()).objects.map((object) => object.key.split('/').slice(0, 2).join('/')))].sort()
+      await expect.poll(copies, { timeout: 15000, interval: 100 }).toEqual([
+        ...[6, 5, 4, 3, 2, 1].map((offset) => `daily/${day(offset)}`), prefix.slice(0, -1), `manual/${day(6)}T120000Z`,
+      ])
+      expect(await isolated.backups.get(`${prefix}complete.json`)).not.toBeNull()
+    } finally { await isolated.dispose() }
+  }, 20000)
+
   it('keeps Ops content-free, reports backup_stale when backup exceeds 26h, and does not offer quota shedding', async () => {
     await harness.models.generate({ model: sol, input: 'Synthetic private Ops input' })
     const ops = await harness.mf.getWorker('router-ops-probe')

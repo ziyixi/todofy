@@ -467,7 +467,7 @@ export class OpRunStore {
   }
   /**
    * The cleanup's step failed `attempts` times in a row, the next tried at `retryAt` (it stops after MANUAL_ATTEMPTS:
-   * the lifecycle expires the rest).
+   * the next run's cleanup deletes the rest, or the daily prune once they are older than every daily copy kept).
    */
   cleanupFailed(runId: string, attempts: number, retryAt: number): void {
     if (attempts >= MANUAL_ATTEMPTS) this.cleaned(runId);
