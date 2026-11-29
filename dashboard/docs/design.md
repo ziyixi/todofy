@@ -431,7 +431,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
 binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
 canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `usage_window` a window
-of expected usage from the run's start to its end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
+of expected usage to the run's end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
 (`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
 declarations and the generated registry equal to it.
 
@@ -909,16 +909,18 @@ names the line that runs out first (one that lasts its period counts the reset a
 at its rate, at most one more period), so a period's last week never reads as running out. `HomeService.ReadUsage`
 answers the forecasts beside the usage for the background callers that yield on it.
 
-**Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to
-explain a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window`
-(§12; T1, ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for
-Duet's `ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): from
-the run's start to its end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line,
-without an amount. EndUsageWindow ends an open one now, its extra cut to the part it lasted, or removes one still to
-come; one an operation registered is then no longer a change in effect. A window changes only what Home reports: the
-days it overlaps open no anomaly item and the forecast counts its extra. It starts, stops or cancels nothing, and the
-guard's shed (§5.3) keeps its own rule; an exhaustion item carries how many windows are open, so the rules can keep
-the agent to reporting while one lasts.
+**Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to explain
+a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window` (§12; T1,
+ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for Duet's
+`ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): to the run's
+end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line, without an amount; from
+the run's start, or, run from a line's anomaly item, from the start of the UTC day that item is about, so the window
+explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open ones,
+and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra cut
+to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in effect.
+A window changes only what Home reports: the days it overlaps open no anomaly item and the forecast counts its extra.
+It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an exhaustion item carries how
+many windows are open, so the rules can keep the agent to reporting while one lasts.
 
 **用量.** The tab Cloudflare 监控 was, at the same route (`#/cloudflare`): after the allowances, the forecasts as cards,
 one line's daily bars (30, 90 or 400 days; the baseline as a tick, high and explained days marked, today so far lighter;

@@ -8,7 +8,8 @@
  * override (never the agent's over the owner's, never over a stop set on Home, never a shorter one), an interrupted
  * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
- * takes), the Alarm shared with the backup (one Alarm, the earliest due), no
+ * takes; a usage window run from a line's anomaly item, which clears the item and passes, and from an exhaustion item,
+ * which does not), the Alarm shared with the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, the outbound bounds of a tick and of
  * an Alarm with a full queue, and a VPS app's run signed by HomeState's own key in workerd and checked by a fake
  * deployment daemon (test/platform-daemon.ts) behind the harness's outbound. All values are synthetic.
@@ -333,6 +334,43 @@ describe("Home's own operations", () => {
       { quota: 'do_requests', starts_at: T, ends_at: T + 6 * HOUR, extra: null, via: 'agent', run_id: byItem.run_id },
       { quota: 'all', starts_at: T + MIN, ends_at: T + 2 * HOUR, extra: null, via: 'owner_mcp', run_id: byCommand.run_id },
     ]);
+  });
+
+  it("usage_window from a line's anomaly item explains the day the item is about, so the item clears and the run passes; from an exhaustion item it fails", async () => {
+    const { h: flows, home } = await start();
+    const day = (offset: number): string => new Date(T + offset * 24 * HOUR).toISOString().slice(0, 10);
+    const doc = JSON.stringify({ cum: null, period: null, top: [], cum_top: null });
+    const store = async (quota: string, offset: number, used: number): Promise<void> => {
+      await home.probeSelect('INSERT INTO usage_days (quota, day, used, read_at, doc) VALUES (?, ?, ?, ?, ?)', quota, day(offset), used,
+        Date.parse(`${day(offset)}T23:30:00Z`), doc);
+    };
+    // T is a Tuesday: four ordinary Mondays of Durable Object requests and a high one yesterday; seven days of R2 Class A
+    // operations at a rate that uses the month's allowance before the month ends.
+    for (const offset of [-29, -22, -15, -8]) await store('do_requests', offset, 1000);
+    await store('do_requests', -1, 5000);
+    for (let offset = -7; offset <= -1; offset++) await store('r2_class_a', offset, 50_000);
+    await flows.tick(T + 30 * MIN);
+    const items = async () => home.probeSelect<{ number: number; code: string; active: number }>(
+      "SELECT number, code, active FROM ops_items WHERE app = 'cloudflare' ORDER BY code");
+    const [anomaly, exhaustion] = await items();
+    expect([anomaly, exhaustion]).toMatchObject([{ code: 'do_requests_anomaly', active: 1 }, { code: 'r2_class_a_exhaustion', active: 1 }]);
+    // Each run as the guardrails record an agent's run of the item's rule.
+    const run = (item: number) => row({ app: 'home', op: 'usage_window', rule_id: 'R-home-41', undo: 'expires', item, at: T + 31 * MIN,
+      until: T + 31 * MIN + 6 * HOUR, params: { until: T + 31 * MIN + 6 * HOUR } });
+    await home.probeRecord([run(anomaly?.number ?? 0), run(exhaustion?.number ?? 0)]);
+    await home.probeAlarm(T + 31 * MIN);
+    await home.probeAlarm(T + 32 * MIN);
+    // The anomaly's window starts at yesterday's start; the other one now.
+    expect(await home.probeSelect('SELECT quota, starts_at FROM usage_windows ORDER BY quota')).toEqual([
+      { quota: 'do_requests', starts_at: Date.parse(`${day(-1)}T00:00:00Z`) }, { quota: 'r2_class_a', starts_at: T + 32 * MIN },
+    ]);
+    // The next tick reads both conditions again: the verdicts on Home's item page.
+    await flows.tick(T + 60 * MIN);
+    expect((await items()).map(({ code, active }) => [code, active])).toEqual([['do_requests_anomaly', 0], ['r2_class_a_exhaustion', 1]]);
+    const verdict = async (number: number | undefined): Promise<unknown> =>
+      ((await (await flows.fetch(`/api/v1/opsItems/M-${String(number)}`)).json()) as { runs: { verify: string }[] }).runs.map((entry) => entry.verify);
+    expect(await verdict(anomaly?.number)).toEqual(['passed']);
+    expect(await verdict(exhaustion?.number)).toEqual(['failed']);
   });
 
   it("switch_quota_plan: the owner's on Home switches the plan; any other caller is refused before anything runs", async () => {

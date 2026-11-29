@@ -106,8 +106,9 @@ export interface HomeOperationFacts {
  *   one only read again.
  * - `switch_quota_plan`: the quota plan switched to the other one (Workers Free's daily allowances or Paid's monthly
  *   inclusions), the guard and the digest judged again; only the owner asks it, on Home.
- * - `usage_window`: a window of expected usage from the run's start to its end (usage-history.ts), for the line of the
- *   run's item or every line, without an amount; it only changes what Home reports, and ends by itself.
+ * - `usage_window`: a window of expected usage from the run's start (from the day before's start when run from a line's
+ *   anomaly item, usage-history.ts windowStartOf) to its end, for the line of the run's item or every line, without an
+ *   amount; it only changes what Home reports, and ends by itself.
  */
 export const HOME_OPERATIONS = {
   refresh: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },

@@ -9,8 +9,9 @@
  *   period's total (Workers CPU of the Paid billing period, R2 operations of the UTC month) is the growth since the
  *   day before's row, or the total on the period's first day, and unknown (null) without the day before.
  * - `usage_windows`: windows of expected usage, registered by the owner on Home (a line or every line, from–to and the
- *   extra expected) or by Home's operation `usage_window` (the agent's or Duet's: from now to the run's end, the line
- *   of the run's item or every line, no amount). At most WINDOWS_OPEN_MAX open or still to come; an ended one is kept
+ *   extra expected) or by Home's operation `usage_window` (the agent's or Duet's: to the run's end, the line of the
+ *   run's item or every line, no amount; from now, or from the day a line's anomaly item is about, windowStartOf). At
+ *   most WINDOWS_OPEN_MAX open or still to come; an ended one is kept
  *   WINDOW_KEEP_DAYS. A window changes only what Home reports: it starts, stops and cancels nothing.
  *
  * The judgements, each on a line: a day's baseline is the median of the same weekday in the BASELINE_WEEKS weeks before
@@ -589,4 +590,15 @@ export function lineOfItem(item: { readonly app: string; readonly code: string }
   if (item === null || item.app !== 'cloudflare') return ALL_LINES;
   const line = HISTORY_LINES.find((candidate) => item.code.startsWith(`${candidate}_`));
   return line ?? ALL_LINES;
+}
+
+/**
+ * Where Home's operation `usage_window` run at `now` from `item` starts its window: from a line's anomaly item (the high
+ * day before, `<line>_anomaly`) at that UTC day's start, so the window explains the day the item is about and the item
+ * clears; else now. No other usage item clears by a window: an exhaustion item only counts it, and the `_high` items
+ * read the allowance itself.
+ */
+export function windowStartOf(item: { readonly app: string; readonly code: string } | null, now: number): number {
+  const line = lineOfItem(item);
+  return line !== ALL_LINES && item?.code === `${line}_anomaly` ? dayStart(dayOffset(utcDay(now), -1)) : now;
 }

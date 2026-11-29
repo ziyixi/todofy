@@ -11,7 +11,7 @@ import { NO_USAGE, type UsageDoc } from '../src/docs.ts';
 import { REGISTRY } from '../src/registry.ts';
 import {
   ALL_LINES, anomalyOf, baselineDays, baselineOf, consumersOf, dayOffset, expectedIn, forecastOf, forecastsView, headlineOf, HISTORY_LINES, isHigh, lineOfItem,
-  periodOf, UsageStore, windowValid, WINDOWS_KEPT, type Forecast, type WindowRecord,
+  periodOf, UsageStore, windowStartOf, windowValid, WINDOWS_KEPT, type Forecast, type WindowRecord,
 } from '../src/usage-history.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 
@@ -310,5 +310,14 @@ describe('the line an item names for Home\'s operation usage_window', () => {
     expect(lineOfItem({ app: 'mail-hero', code: 'do_requests_high' })).toBe(ALL_LINES);
     expect(lineOfItem(null)).toBe(ALL_LINES);
     expect(HISTORY_LINES).not.toContain('r2_storage');
+  });
+
+  it("starts at the UTC day before's start from a line's anomaly item, the day the item is about, else now", () => {
+    const now = Date.parse('2026-12-10T00:20:00Z');
+    expect(windowStartOf({ app: 'cloudflare', code: 'do_requests_anomaly' }, now)).toBe(Date.parse('2026-12-09T00:00:00Z'));
+    expect(windowStartOf({ app: 'cloudflare', code: 'do_requests_exhaustion' }, now)).toBe(now);
+    expect(windowStartOf({ app: 'cloudflare', code: 'do_requests_high' }, now)).toBe(now);
+    expect(windowStartOf({ app: 'mail-hero', code: 'do_requests_anomaly' }, now)).toBe(now);
+    expect(windowStartOf(null, now)).toBe(now);
   });
 });

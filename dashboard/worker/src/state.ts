@@ -117,8 +117,8 @@ import type { DesiredState } from './drift.ts';
 import { HOUR_MS, MINUTE_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, iso, isoOrNull, utcDay, utcMonthStart } from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
 import {
-  ALL_LINES, forecastsView, headlineOf, lineOfItem, USAGE_SCHEMA, UsageStore, windowValid, windowView, type ForecastDoc, type QuotaLine, type WindowAsk,
-  type WindowVia,
+  ALL_LINES, forecastsView, headlineOf, lineOfItem, USAGE_SCHEMA, UsageStore, windowStartOf, windowValid, windowView, type ForecastDoc, type QuotaLine,
+  type WindowAsk, type WindowVia,
 } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
 import { cloudflareResponse, flowsResponse, fnv1a, homeResponse, opsResponse, serializeView, shell } from './views.ts';
@@ -1156,16 +1156,17 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Home's operation `usage_window`: a window of expected usage from now to the run's end (within the operation's bound),
-   * for the line of the run's item or every line, without an amount; the forecasts and the digest judged again.
+   * Home's operation `usage_window`: a window of expected usage to the run's end (within the operation's bound), for the
+   * line of the run's item or every line, without an amount, from now or, run from a line's anomaly item, from the UTC
+   * day the item is about (usage-history.ts windowStartOf); the forecasts and the digest judged again.
    */
   private usageWindowRun(run: LedgerRow, now: number): RunOutcome {
     const end = run.until === null ? null : Math.min(run.until, now + HOME_OPERATIONS.usage_window.until_max_hours * HOUR_MS);
     if (end === null || end <= now) return { state: 'refused', code: 'dispatch_expired' };
     const item = run.item === null ? null : this.inbox.get(run.item);
     const via: WindowVia = run.via === 'ops' ? 'agent' : run.via === 'ops_owner' ? 'owner_mcp' : 'owner_home';
-    const added = this.usageHistory.add({ id: run.run_id, quota: lineOfItem(item), starts_at: now, ends_at: end, extra: null, via, run_id: run.run_id,
-      created_at: now }, now);
+    const added = this.usageHistory.add({ id: run.run_id, quota: lineOfItem(item), starts_at: windowStartOf(item, now), ends_at: end, extra: null, via,
+      run_id: run.run_id, created_at: now }, now);
     if (!added.ok) return { state: 'refused', code: added.code };
     this.usageChanged(now);
     return { state: 'succeeded', started_at: now, effect_until: end, counters: { all_lines: added.window.quota === ALL_LINES ? 1 : 0 } };
