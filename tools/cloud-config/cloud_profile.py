@@ -130,6 +130,28 @@ def deployment_urls(profile: dict) -> dict[str, str]:
     }
 
 
+# A Worker's further Access connections: app.toml [[access]] rules of kind "connection", keyed "<worker>-<name>", each a
+# whole-host application beside the Worker's own with an audience of its own. The Worker's [vars] name each by its
+# name: <NAME>_HOST (the connection's host) and <NAME>_ACCESS_AUDIENCE (its exact audience; empty until the Infra apply
+# that creates the application records it). catalog.py, generate.py and infra_state.py share these two functions.
+CONNECTION_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+CONNECTION_AUDIENCE = re.compile(r"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)_ACCESS_AUDIENCE")
+
+
+def connection_vars(worker: str, key: str) -> tuple[str, str]:
+    """The [vars] names of the connection `key` of `worker`: (its host, its audience)."""
+    require(isinstance(worker, str) and isinstance(key, str) and key.startswith(worker + "-")
+            and CONNECTION_NAME.fullmatch(key[len(worker) + 1:]) is not None, "Access connection key")
+    name = key[len(worker) + 1:].upper().replace("-", "_")
+    return name + "_HOST", name + "_ACCESS_AUDIENCE"
+
+
+def connection_key(worker: str, variable: str) -> str | None:
+    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other var."""
+    match = CONNECTION_AUDIENCE.fullmatch(variable)
+    return None if match is None else worker + "-" + match.group(1).lower().replace("_", "-")
+
+
 SECRET_FIELDS = ("personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets")
 # The owner's Access identity: the only bindings a Worker may borrow from another Worker's map (identity_from).
 IDENTITY_SECRETS = frozenset({"ACCESS_OWNER", "ACCESS_OWNER_ALIASES"})

@@ -301,6 +301,69 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(catalog.CatalogError):
                 load(mutation)
 
+    def test_personal_mcp_has_its_own_application_and_its_two_operations_connections(self):
+        """One owner application on its first host, and two connections on its other hosts (infra/access.tf renders them
+        into Personal MCP's operations applications), each with an audience of its own."""
+        rules = [rule for rule in catalog.load_catalog().access if rule["worker"] == "personal-mcp"]
+        self.assertEqual([(rule["key"], rule["kind"], rule["destinations"], rule["session"]) for rule in rules], [
+            ("personal-mcp", "owner", ["mcp.ziyixi.science"], "24h"),
+            ("personal-mcp-ops", "connection", ["mcp-ops.ziyixi.science"], "24h"),
+            ("personal-mcp-ops-owner", "connection", ["mcp-owner.ziyixi.science"], "24h"),
+        ])
+        region = catalog.connections_region(catalog.load_catalog())
+        self.assertEqual(region.splitlines(), [
+            '    "personal-mcp-ops"       = { name = "Personal MCP operations", domain = "mcp-ops.ziyixi.science", session = "24h" }',
+            '    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", domain = "mcp-owner.ziyixi.science", session = "24h" }',
+        ])
+        self.assertNotIn("personal-mcp-ops", catalog.owner_region(catalog.load_catalog()))
+
+    # A Worker with a further Access connection on its second host (CONNECTION_WORKERS names it in the tests below).
+    OWNER_RULE = '\n[[access]]\nkey = "demo"\nkind = "owner"\nworker = "demo"\nname = "Demo"\npaths = [""]\nsession = "24h"\n'
+    CONNECTION_RULE = ('\n[[access]]\nkey = "demo-ops"\nkind = "connection"\nworker = "demo"\nname = "Demo operations"\n'
+                       'host = "demo-ops"\nsession = "24h"\n')
+    CONNECTION = OWNER_RULE + CONNECTION_RULE
+    CONNECTION_CONFIG = CONFIG.replace('[[routes]]\npattern = "demo.ziyixi.science"\ncustom_domain = true\n',
+                                       '[[routes]]\npattern = "demo.ziyixi.science"\ncustom_domain = true\n'
+                                       '[[routes]]\npattern = "demo-ops.ziyixi.science"\ncustom_domain = true\n') + (
+        'ACCESS_AUDIENCE = "synthetic-audience"\nOPS_HOST = "demo-ops.ziyixi.science"\nOPS_ACCESS_AUDIENCE = ""\n')
+
+    def connection_catalog(self, manifest=None, config=None):
+        manifest = DEMO.replace('hosts = ["demo"]', 'hosts = ["demo", "demo-ops"]') + self.CONNECTION if manifest is None else manifest
+        with mock.patch.object(catalog, "CONNECTION_WORKERS", frozenset({"demo"})):
+            return catalog.load_catalog(self.fixture(manifest, self.CONNECTION_CONFIG if config is None else config))
+
+    def test_a_connection_gates_another_host_of_its_worker_with_its_own_vars(self):
+        loaded = self.connection_catalog()
+        connection = next(rule for rule in loaded.access if rule["kind"] == "connection")
+        self.assertEqual((connection["key"], connection["destinations"]), ("demo-ops", ["demo-ops.ziyixi.science"]))
+        self.assertNotIn("host", connection)
+        manifest = DEMO.replace('hosts = ["demo"]', 'hosts = ["demo", "demo-ops"]') + self.CONNECTION
+        refused = {
+            "a Worker outside CONNECTION_WORKERS": (None, None, False),
+            "paths": (manifest.replace('host = "demo-ops"\n', 'host = "demo-ops"\npaths = [""]\n'), None, True),
+            "runtime paths": (manifest.replace('host = "demo-ops"\n', 'host = "demo-ops"\nruntime_paths = ["/api/x/*"]\n'), None, True),
+            "no host": (manifest.replace('host = "demo-ops"\n', ''), None, True),
+            "the primary host": (manifest.replace('host = "demo-ops"', 'host = "demo"'), None, True),
+            "a host the Worker lacks": (manifest.replace('host = "demo-ops"', 'host = "other"'), None, True),
+            "another key shape": (manifest.replace('key = "demo-ops"', 'key = "ops-demo"'), None, True),
+            "no owner application": (manifest.replace(self.OWNER_RULE, ""),
+                                     self.CONNECTION_CONFIG.replace('ACCESS_AUDIENCE = "synthetic-audience"\n', ''), True),
+            "a host on an owner rule": (manifest.replace('paths = [""]\nsession', 'paths = [""]\nhost = "demo"\nsession'), None, True),
+            "no audience var": (None, self.CONNECTION_CONFIG.replace('OPS_ACCESS_AUDIENCE = ""\n', ''), True),
+            "no host var": (None, self.CONNECTION_CONFIG.replace('OPS_HOST = "demo-ops.ziyixi.science"\n', ''), True),
+            "another host in the var": (None, self.CONNECTION_CONFIG.replace('OPS_HOST = "demo-ops.', 'OPS_HOST = "demo.'), True),
+            "an audience var with no connection": (None, self.CONNECTION_CONFIG + 'OTHER_ACCESS_AUDIENCE = ""\n', True),
+        }
+        for label, (changed, config, listed) in refused.items():
+            with self.subTest(mutation=label), self.assertRaises(catalog.CatalogError):
+                if listed:
+                    self.connection_catalog(changed, config)
+                else:
+                    catalog.load_catalog(self.fixture(manifest, self.CONNECTION_CONFIG))
+        twice = manifest + self.CONNECTION_RULE.replace('key = "demo-ops"', 'key = "demo-ops-two"')
+        with self.assertRaises(catalog.CatalogError):
+            self.connection_catalog(twice, self.CONNECTION_CONFIG + 'OPS_TWO_HOST = "demo-ops.ziyixi.science"\nOPS_TWO_ACCESS_AUDIENCE = ""\n')
+
     def test_an_audience_requires_catalog_access_application(self):
         root = self.fixture(config=CONFIG + 'ACCESS_AUDIENCE = "synthetic-audience"\n')
         with self.assertRaisesRegex(catalog.CatalogError, 'Access application coverage'):

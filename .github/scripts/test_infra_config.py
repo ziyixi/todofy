@@ -451,6 +451,32 @@ class MatchesTheApps(unittest.TestCase):
                 with self.subTest(worker=worker):
                     self.assertIn(config(worker)["name"], keys)
 
+    def test_every_further_audience_a_worker_checks_has_its_connection_application_on_its_host(self):
+        """A Worker's <NAME>_ACCESS_AUDIENCE (cloud_profile.connection_vars) is the audience of its own connection's
+        application, keyed <worker>-<name> like the access_aud output, whose domain is that Worker's <NAME>_HOST: one of
+        its Custom Domains. Only Personal MCP has such connections, its two operations connections."""
+        from cloud_profile import connection_key, connection_vars
+
+        connections = {key: re.search(r'domain = "([^"]+)"', value).group(1)
+                       for key, value in hcl_map((INFRA / "access.tf").read_text(), "personal_mcp_ops_apps").items()}
+        found = set()
+        for worker in PRODUCTION:
+            variables = config(worker).get("vars", {})
+            hosts = {route["pattern"] for route in config(worker).get("routes", [])}
+            for variable in variables:
+                key = connection_key(config(worker)["name"], variable)
+                if key is None:
+                    continue
+                with self.subTest(worker=worker, variable=variable):
+                    host_var, audience_var = connection_vars(config(worker)["name"], key)
+                    self.assertEqual(audience_var, variable)
+                    self.assertIn(key, connections)
+                    self.assertEqual(connections[key], variables[host_var])
+                    self.assertIn(variables[host_var], hosts)
+                    found.add(key)
+        self.assertEqual(found, set(connections))
+        self.assertEqual(found, {"personal-mcp-ops", "personal-mcp-ops-owner"})
+
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
     # Storage bind their backup buckets. Until bound, each is registered in config/account-resources.toml.

@@ -823,6 +823,8 @@
       "workers_dev": false,
       "preview_urls": false,
       "custom_domains": [
+        "mcp-ops.ziyixi.science",
+        "mcp-owner.ziyixi.science",
         "mcp.ziyixi.science"
       ],
       "routes": [],
@@ -867,6 +869,32 @@
         {
           "name": "HOME",
           "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "OPS_ACCESS_AUDIENCE",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "OPS_ACCESS_SERVICE_TOKENS",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "OPS_HOST",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "OPS_OWNER_ACCESS_AUDIENCE",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "OPS_OWNER_HOST",
+          "type": "plain_text",
           "source": "config"
         },
         {

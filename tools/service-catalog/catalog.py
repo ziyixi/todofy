@@ -22,9 +22,14 @@ except ModuleNotFoundError:
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
-from cloud_profile import ProfileError, image_repositories, load_profile, worker_secret_specs  # noqa: E402
+from cloud_profile import (  # noqa: E402
+    ProfileError, connection_key, connection_vars, image_repositories, load_profile, worker_secret_specs,
+)
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
+# The Workers whose further Access connections infra/access.tf declares: Personal MCP's two operations connections,
+# rendered into its own applications (Managed OAuth admitting only Claude's callback; the agent's service token).
+CONNECTION_WORKERS = frozenset({"personal-mcp"})
 SKIP_DIRS = {".git", ".venv", "node_modules", "dist", "out", "uiassets", ".next", ".wrangler"}
 
 
@@ -349,7 +354,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             configs[script] = config
             workers.append({"script": script, "config": worker["config"], "entry": identifier(worker["entry"], f"{app}.worker entry"),
                             "role": text(worker["role"], f"{app}.worker role"), "position": position, "app": app,
-                            "release": release})
+                            "release": release, "hosts": hosts})
         for raw in data["entries"]:
             entry = fields(raw, {"id", "name", "description", "group", "icon", "accent", "worker", "url_path", "access",
                                  "status", "tile_metric", "app_only_signals", "order", "position"},
@@ -425,16 +430,21 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             own.append(entry)
         ops.extend(operations(data, app, own))
         for raw in data.get("access", []):
-            rule = fields(raw, {"key", "kind", "worker", "name", "paths", "session", "runtime_paths"},
-                          {"key", "kind", "worker", "name", "paths", "session"}, f"{app}.access rule")
+            rule = fields(raw, {"key", "kind", "worker", "name", "paths", "session", "runtime_paths", "host"},
+                          {"key", "kind", "worker", "name", "session"}, f"{app}.access rule")
             rule = dict(rule)
             identifier(rule["key"], f"{app}.access key")
             require(not any(old["key"] == rule["key"] for old in access), f"{app}.access key")
-            require(isinstance(rule["kind"], str) and rule["kind"] == "owner", f"{app}.access kind")
+            require(isinstance(rule["kind"], str) and rule["kind"] in {"owner", "connection"}, f"{app}.access kind")
             identifier(rule["worker"], f"{app}.access worker")
             require(any(w["script"] == rule["worker"] and w["app"] == app for w in workers), f"{app}.access worker")
             text(rule["name"], f"{app}.access name")
             require(isinstance(rule["session"], str) and rule["session"] in {"6h", "24h", "168h"}, f"{app}.access session")
+            if rule["kind"] == "connection":
+                access.append(connection(rule, next(w for w in workers if w["script"] == rule["worker"]),
+                                         configs[rule["worker"]], zone, bootstrap, app))
+                continue
+            require("paths" in rule and "host" not in rule, f"{app}.access fields")
             require(isinstance(rule["paths"], list) and bool(rule["paths"]) and all(isinstance(p, str) for p in rule["paths"])
                     and len(set(rule["paths"])) == len(rule["paths"]), f"{app}.access paths")
             host = primary_host(configs[rule["worker"]], f"{app}.access host", zone)
@@ -459,6 +469,14 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         config = configs[worker["script"]]
         if config.get("vars", {}).get("ACCESS_AUDIENCE"):
             require(any(rule["worker"] == worker["script"] and rule["key"] == worker["script"] for rule in access), "Access application coverage")
+        # Every further audience the Worker checks is one of its declared connections (connection() checks the other
+        # direction), and a Worker with connections has its own owner application too.
+        for variable in config.get("vars", {}):
+            key = connection_key(worker["script"], variable)
+            if key is not None:
+                require(any(rule["kind"] == "connection" and rule["key"] == key for rule in access), "Access connection coverage")
+        if any(rule["kind"] == "connection" and rule["worker"] == worker["script"] for rule in access):
+            require(any(rule["kind"] == "owner" and rule["worker"] == worker["script"] for rule in access), "Access connection owner")
         host = primary_host(config, "worker host", zone)
         if host is not None:
             entry = next(e for e in entries if e["id"] == worker["entry"])
@@ -466,7 +484,9 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             monitored_service = entry["group"] == "services" and entry["url"] is None and entry["status"]["type"] == "ops_v1"
             require(worker["script"] == "home" or linked or monitored_service, "visible entry coverage")
     for rule in access:
-        require(rule["key"] == rule["worker"], "owner Access identity")
+        require(rule["kind"] != "owner" or rule["key"] == rule["worker"], "owner Access identity")
+    connection_hosts = [rule["destinations"][0] for rule in access if rule["kind"] == "connection"]
+    require(len(connection_hosts) == len(set(connection_hosts)), "Access connection host")
     # The guard is an operation too: every entry Home guards declares `shed`, and only those (operation() checks the
     # other direction).
     shed = {op["entry"] for op in ops if op["method"] == "set_guard"}
@@ -481,6 +501,27 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     position = {entry["id"]: entry["position"] for entry in entries}
     return Catalog(root, apps, configs, sorted(workers, key=lambda w: w["position"]), sorted(entries, key=lambda e: e["position"]), access,
                    sorted(ops, key=lambda op: position[op["entry"]]))
+
+
+def connection(rule: dict, worker: dict, config: dict, zone: str, bootstrap: bool, app: str) -> dict:
+    """A further whole-host Access application of an owner Worker with an audience of its own: one of the Worker's other
+    hosts, which the Worker's [vars] name (cloud_profile.connection_vars). No paths: a connection gates its whole host."""
+    require("host" in rule and "paths" not in rule and "runtime_paths" not in rule, f"{app}.access connection fields")
+    require(rule["worker"] in CONNECTION_WORKERS, f"{app}.access connection worker")
+    label = rule.pop("host")
+    require(isinstance(label, str), f"{app}.access connection host")
+    host = label + "." + zone if label else zone
+    require(host in worker["hosts"][1:], f"{app}.access connection host")
+    try:
+        host_var, audience_var = connection_vars(rule["worker"], rule["key"])
+    except ProfileError as error:
+        raise CatalogError(f"Invalid service catalog field: {app}.access connection key") from error
+    variables = config.get("vars", {})
+    # The bootstrap catalog renders HCL for a fresh profile; generation writes the host into the config afterwards.
+    require(isinstance(variables.get(host_var), str) and (bootstrap or variables[host_var] == host), f"{app}.access connection host var")
+    require(isinstance(variables.get(audience_var), str), f"{app}.access connection audience var")
+    rule["destinations"] = [host]
+    return rule
 
 
 def ts(value: object) -> str:
@@ -529,6 +570,15 @@ def owner_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def connections_region(catalog: Catalog) -> str:
+    """The further connections' applications (infra/access.tf `personal_mcp_ops_apps`), keyed like the access_aud output."""
+    rules = [rule for rule in catalog.access if rule["kind"] == "connection"]
+    width = max((len(json.dumps(rule["key"])) for rule in rules), default=0)
+    return "\n".join(f'    {json.dumps(rule["key"]).ljust(width)} = {{ name = {json.dumps(rule["name"])}, '
+                     f'domain = {json.dumps(rule["destinations"][0])}, session = {json.dumps(rule["session"])} }}'
+                     for rule in rules)
+
+
 def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     start, end = f"{prefix} BEGIN service-catalog {name}", f"{prefix} END service-catalog {name}"
     require(original.count(start + "\n") == original.count(end + "\n") == 1, f"generated region {name}")
@@ -539,7 +589,8 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
 
 def access_file(catalog: Catalog) -> str:
     """Render the same Access HCL for normal generation and private initial bootstrap."""
-    return replace_region((catalog.root / "infra/access.tf").read_text(), "owner", owner_region(catalog), "    #")
+    code = replace_region((catalog.root / "infra/access.tf").read_text(), "owner", owner_region(catalog), "    #")
+    return replace_region(code, "connections", connections_region(catalog), "    #")
 
 
 def generated_files(catalog: Catalog) -> dict[str, str]:

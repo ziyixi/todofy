@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 
 from cloud_profile import (
     ProfileError,
+    connection_vars,
     image_repositories,
     load_profile,
     load_resources,
@@ -77,6 +78,22 @@ def production_workers(root: Path) -> dict[str, list[str]]:
                 for label in labels) and len(labels) == len(set(labels)), "production host labels")
             result[relative] = labels
     require(bool(result), "production config coverage")
+    return result
+
+
+def access_connections(root: Path) -> dict[str, list[tuple[str, str]]]:
+    """Each Worker's further Access connections (app.toml [[access]] rules of kind "connection"), in manifest order:
+    (key, host label). catalog.py validates the rules in full; this reads only what generation writes."""
+    result: dict[str, list[tuple[str, str]]] = {}
+    for manifest in sorted(root.glob("*/app.toml")):
+        for rule in read_public(manifest).get("access", []):
+            if not isinstance(rule, dict) or rule.get("kind") != "connection":
+                continue
+            worker, key, label = rule.get("worker"), rule.get("key"), rule.get("host")
+            connection_vars(worker, key)
+            require(isinstance(label, str) and all(key != seen for rules in result.values() for seen, _ in rules),
+                    "Access connection")
+            result.setdefault(worker, []).append((key, label))
     return result
 
 
@@ -208,6 +225,7 @@ def generated_files(root: Path) -> dict[str, str]:
     profile, resources = load_profile(root), load_resources(root)
     outputs = {}
     used_audiences, used_databases = set(), set()
+    connections = access_connections(root)
     for relative, labels in production_workers(root).items():
         path = root / relative
         config = read_public(path)
@@ -253,6 +271,18 @@ def generated_files(root: Path) -> dict[str, str]:
             require(name in resources["access_audiences"], "Access audience coverage")
             used_audiences.add(name)
             text = literal_field(text, "ACCESS_AUDIENCE", resources["access_audiences"][name], "vars")
+        # A further connection's own host and audience (cloud_profile.connection_vars). Its audience exists only after
+        # the Infra apply that creates its application: until the exporter records it the field stays empty, which names
+        # no application (the deploy wrapper refuses a real deploy and infra_state.py's outputs check passes it over).
+        for key, label in connections.pop(name, []):
+            require(label in labels[1:], "Access connection host")
+            host_var, audience_var = connection_vars(name, key)
+            require(host_var in variables and audience_var in variables, "Access connection vars")
+            text = literal_field(text, host_var, label + "." + profile["zone"] if label else profile["zone"], "vars")
+            audience = resources["access_audiences"].get(key, "")
+            if audience:
+                used_audiences.add(key)
+            text = literal_field(text, audience_var, audience, "vars")
         if name == "fleet":
             text = literal_field(text, "HOST_KEY", profile["vps"]["observer_node_key"], "vars")
         for database in config.get("d1_databases", []):
@@ -265,11 +295,7 @@ def generated_files(root: Path) -> dict[str, str]:
     for baked in ("codex-gateway", "newsletter-console"):
         if baked in resources["access_audiences"]:
             used_audiences.add(baked)
-    # Personal MCP's two operations connections: recorded after the Infra apply that creates their applications, ahead
-    # of the Personal MCP release that takes them.
-    for ahead in ("personal-mcp-ops", "personal-mcp-ops-owner"):
-        if ahead in resources["access_audiences"]:
-            used_audiences.add(ahead)
+    require(not connections, "Access connection worker")
     require(used_audiences == set(resources["access_audiences"]), "Access audience coverage")
     require(used_databases == set(resources["d1_databases"]), "D1 identity coverage")
     outputs[IDENTITY_MODULE] = identity_module(profile, resources)

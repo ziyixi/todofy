@@ -17,9 +17,10 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
 - runs `tofu init` with the S3 backend and `tofu plan -detailed-exitcode -out`, sending tofu's own output to
   a 0600 log inside a private work directory outside the repository, never to the terminal;
 - reads `tofu show -json` into memory (never to disk) and prints tools/infra-plan-summary's summary only;
-- checks the planned outputs (outputs.tf) against the apps' production wrangler.toml files: every ACCESS_AUDIENCE,
-  D1 database_id and R2 bucket_name must equal what the managed objects hold (names only are printed); a map entry
-  that only the apply decides (a new Access application's AUD) passes while no production config names it;
+- checks the planned outputs (outputs.tf) against the apps' production wrangler.toml files: every ACCESS_AUDIENCE (and
+  each further connection's <NAME>_ACCESS_AUDIENCE), D1 database_id and R2 bucket_name must equal what the managed
+  objects hold (names only are printed); a map entry that only the apply decides (a new Access application's AUD)
+  passes while no production config names it, and a connection's empty audience names none yet;
 - `apply` (README.md "Apply"): runs only inside the "Infra apply" workflow dispatched on main (accident-proofing,
   not a security boundary). Copies the encrypted state object to a dated key in the same private bucket, plans,
   refuses before any write unless the plan passes every gate (no delete/replace/forget unless confirmed, only
@@ -158,7 +159,7 @@ FINGERPRINT_DIGITS = 12
 sys.path[:0] = [str(REPO / "tools" / "cloud-config"), str(REPO / "tools" / "service-catalog"),
                str(REPO / "tools" / "cloud-bootstrap")]
 from generate import production_workers  # noqa: E402
-from cloud_profile import load_profile, load_resources  # noqa: E402
+from cloud_profile import connection_key, load_profile, load_resources  # noqa: E402
 
 if tomllib is not None:
     FROZEN_OBJECTS = {"cloudflare_zero_trust_access_application.mail_hero_backup":
@@ -694,6 +695,18 @@ def output_problems(outputs: dict[str, Any], configs: dict[str, dict]) -> list[s
                             "(its AUD is known only after the apply)")
         elif audience is not None and aud.get(name) != audience:
             problems.append(f"{path}: vars.ACCESS_AUDIENCE differs from access_aud for its Worker")
+        # A further Access connection of the same Worker (cloud_profile.connection_vars) has its own access_aud key. Its
+        # audience stays empty until the exporter records it after the apply that creates its application, and an empty
+        # value names no application yet (the deploy wrapper refuses a real deploy while it is empty).
+        for variable, value in sorted((config.get("vars") or {}).items()):
+            key = connection_key(name, variable) if isinstance(name, str) else None
+            if key is None or value == "":
+                continue
+            if aud.get(key) is UNKNOWN:
+                problems.append(f"{path}: vars.{variable} names an Access application this plan creates "
+                                "(its AUD is known only after the apply)")
+            elif aud.get(key) != value:
+                problems.append(f"{path}: vars.{variable} differs from access_aud for its connection")
         for database in config.get("d1_databases") or []:
             database_id = d1.get(database.get("database_name"))
             if database_id is UNKNOWN:
