@@ -9,7 +9,8 @@
  * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
  * takes; a usage window run from a line's anomaly item, which clears the item and passes, and from an exhaustion item,
- * which does not), the Alarm shared with the backup (one Alarm, the earliest due), no
+ * which does not; an interrupted usage window, the open windows' cap and a window ended on 用量), the Alarm shared with
+ * the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, the outbound bounds of a tick and of
  * an Alarm with a full queue, and a VPS app's run signed by HomeState's own key in workerd and checked by a fake
  * deployment daemon (test/platform-daemon.ts) behind the harness's outbound. All values are synthetic.
@@ -371,6 +372,50 @@ describe("Home's own operations", () => {
       ((await (await flows.fetch(`/api/v1/opsItems/M-${String(number)}`)).json()) as { runs: { verify: string }[] }).runs.map((entry) => entry.verify);
     expect(await verdict(anomaly?.number)).toEqual(['passed']);
     expect(await verdict(exhaustion?.number)).toEqual(['failed']);
+  });
+
+  it('usage_window interrupted: found by its run id it started, else it never did; past the open windows Home keeps it is refused', async () => {
+    const { home } = await start();
+    const window = (fields: Record<string, unknown>) => row({ app: 'home', op: 'usage_window', rule_id: 'R-home-41', undo: 'expires', until: T + 6 * HOUR,
+      params: { until: T + 6 * HOUR }, ...fields });
+    // Both starts wrote `sent`, then the isolate went away: one after writing its window, one before.
+    const written = window({});
+    const lost = window({});
+    await home.probeRecord([written, lost]);
+    for (const run of [written, lost]) {
+      await home.probeSelect("UPDATE ops_runs SET state = 'sent', calls = 1, sends = 1, next_at = ? WHERE run_id = ?", T + MIN, run.run_id);
+    }
+    await home.probeSelect("INSERT INTO usage_windows (id, quota, starts_at, ends_at, extra, via, run_id, created_at) VALUES (?, 'all', ?, ?, NULL, 'agent', ?, ?)",
+      written.run_id, T, T + 6 * HOUR, written.run_id, T);
+    await home.probeAlarm(T + MIN);
+    await home.probeAlarm(T + 2 * MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'succeeded', effect_until: T + 6 * HOUR }, { state: 'lost', code: 'interrupted' }]);
+    // Seven more open windows make eight: the next run is refused and writes none.
+    for (let k = 0; k < 7; k++) {
+      await home.probeSelect("INSERT INTO usage_windows (id, quota, starts_at, ends_at, extra, via, run_id, created_at) VALUES (?, 'all', ?, ?, NULL, 'owner_home', NULL, ?)",
+        `w-synthetic-${String(k)}`, T, T + 2 * HOUR, T);
+    }
+    const refused = window({ at: T + 3 * MIN });
+    await home.probeRecord([refused]);
+    await home.probeAlarm(T + 3 * MIN);
+    expect((await runs(home))[2]).toMatchObject({ state: 'refused', code: 'window_limit' });
+    expect(await home.probeSelect('SELECT id FROM usage_windows WHERE run_id = ?', refused.run_id)).toEqual([]);
+  });
+
+  it("usage_window ended on 用量: the run is undone and no longer a change in effect", async () => {
+    const { h: flows, home } = await start();
+    // Under way at the owner's instant (DEV_NOW is T).
+    const run = row({ app: 'home', op: 'usage_window', rule_id: 'R-home-41', undo: 'expires', at: T - 30 * MIN, until: T + 5 * HOUR, params: { until: T + 5 * HOUR } });
+    await home.probeRecord([run]);
+    await home.probeAlarm(T - 30 * MIN);
+    const changes = async (): Promise<unknown[]> =>
+      ((await (await flows.fetch('/api/v1/opsInbox')).json()) as { changes: { name: string }[] }).changes.map((change) => change.name);
+    expect(await changes()).toEqual([`opsChanges/${String(run.run_id)}`]);
+    const ended = await flows.post(`/api/v1/usageWindows/${String(run.run_id)}:end`, { request_id: uuid() });
+    expect(ended.status).toBe(200);
+    expect(await home.probeSelect('SELECT ends_at FROM usage_windows WHERE run_id = ?', run.run_id)).toEqual([{ ends_at: T }]);
+    expect(await home.probeSelect('SELECT undone_at FROM ops_runs WHERE run_id = ?', run.run_id)).toEqual([{ undone_at: T }]);
+    expect(await changes()).toEqual([]);
   });
 
   it("switch_quota_plan: the owner's on Home switches the plan; any other caller is refused before anything runs", async () => {
