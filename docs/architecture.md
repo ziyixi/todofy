@@ -115,7 +115,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Application | Authority and important boundary |
 | --- | --- |
 | Mail Hero | One-address ingress, private R2 mail, D1 lifecycle and DO alarms. Retries preserve frozen event bytes/identity/target. Native daily backup; no VPS collector. |
-| Todofy | Thin TS gateway and private Python DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. |
+| Todofy | Thin TS gateway and private Python DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. Daily D1 backups, the newest also in Dropbox through `BackupObjects` over JS RPC. |
 | Tasks | Native task/planning store and PWA, bounded private APIs, TaskJobs scheduling and its own backup. |
 | Links | Public/private short links and owner launcher. Anonymous resolve is one primary-key read, zero writes/logs, 302/no-store; no enumeration. Independent backup Alarm. |
 | Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to Dots. Notifications contain only permitted metadata, never watched text/URL. |
