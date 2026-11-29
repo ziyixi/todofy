@@ -735,11 +735,12 @@ jobs:
 
   links-deploy:
     name: Links deploy
-    needs: [changes, gate]
+    needs: [changes, gate, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.links_deploy == 'true' }}
     permissions:
@@ -756,12 +757,13 @@ jobs:
 
   tasks-deploy:
     name: Tasks deploy
-    needs: [changes, gate, todofy-deploy]
+    needs: [changes, gate, todofy-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.tasks_deploy == 'true' }}
     permissions:
@@ -777,12 +779,13 @@ jobs:
 
   watch-deploy:
     name: Watch deploy
-    needs: [changes, gate, tasks-deploy]
+    needs: [changes, gate, tasks-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.watch_deploy == 'true' }}
     permissions:
@@ -798,12 +801,13 @@ jobs:
 
   mailsort-deploy:
     name: Mailsort deploy
-    needs: [changes, gate, model-router-deploy]
+    needs: [changes, gate, model-router-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && needs.gate.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mailsort_deploy == 'true' }}
     permissions:
@@ -981,7 +985,7 @@ jobs:
 
   personal-mcp-deploy:
     name: Personal MCP deploy
-    needs: [changes, gate, tasks-deploy, todofy-deploy, recall-deploy, watch-deploy]
+    needs: [changes, gate, tasks-deploy, todofy-deploy, recall-deploy, watch-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -990,6 +994,7 @@ jobs:
       && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
       && (needs.recall-deploy.result == 'success' || needs.recall-deploy.result == 'skipped')
       && (needs.watch-deploy.result == 'success' || needs.changes.outputs.watch_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.personal_mcp_deploy == 'true' }}
     permissions:
