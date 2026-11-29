@@ -66,4 +66,6 @@ enum ErrorReason {
   // on Home: the item changed since the page read it, its plan changed, the policy is unavailable, an incident keeps
   // the switch down, ... (the closed code in ErrorInfo's metadata `code`). Nothing changed.
   ERROR_REASON_OPS_REFUSED = 16;
+  // FAILED_PRECONDITION (400): eight windows of expected usage are already open or still to come; end one first.
+  ERROR_REASON_USAGE_WINDOW_LIMIT = 17;
 }

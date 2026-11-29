@@ -317,6 +317,24 @@ describe("Home's own operations", () => {
     expect(await runs(home)).toMatchObject([{ state: 'succeeded' }]);
   });
 
+  it("usage_window: a window of expected usage from the run's start to its end, of its item's line or of every line", async () => {
+    const { home } = await start();
+    const item = await home.probeItem({ app: 'cloudflare', code: 'do_requests_exhaustion', object: '', severity: 'warning', signature: '["synthetic"]',
+      evidence: { codes: [], metrics: {}, times: {}, ids: {} }, linked_to: null, linked_until: null }, T);
+    const byItem = row({ app: 'home', op: 'usage_window', rule_id: 'R-home-41', undo: 'expires', until: T + 6 * HOUR, params: { until: T + 6 * HOUR }, item: item.number });
+    const byCommand = row({ app: 'home', op: 'usage_window', undo: 'expires', via: 'ops_owner', lease_id: null, request_id: 'r-mcp', rule_id: null, until: T + 2 * HOUR,
+      params: { until: T + 2 * HOUR } });
+    await home.probeRecord([byItem, byCommand]);
+    await home.probeAlarm(T);
+    // Home's own operations start one per Alarm.
+    await home.probeAlarm(T + MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'succeeded', effect_until: T + 6 * HOUR }, { state: 'succeeded', effect_until: T + 2 * HOUR }]);
+    expect(await home.probeSelect('SELECT quota, starts_at, ends_at, extra, via, run_id FROM usage_windows ORDER BY ends_at DESC')).toEqual([
+      { quota: 'do_requests', starts_at: T, ends_at: T + 6 * HOUR, extra: null, via: 'agent', run_id: byItem.run_id },
+      { quota: 'all', starts_at: T + MIN, ends_at: T + 2 * HOUR, extra: null, via: 'owner_mcp', run_id: byCommand.run_id },
+    ]);
+  });
+
   it("switch_quota_plan: the owner's on Home switches the plan; any other caller is refused before anything runs", async () => {
     const { home } = await start();
     await home.probeRecord([

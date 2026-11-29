@@ -31,11 +31,14 @@
 // library) and their dashboard.ui.v1 descriptors took the measured bundle from 232.2 KiB to 242.4 KiB gzip. Raised
 // on 2026-11-30 from 245.0 KiB to 260.0 KiB: Home's pages of the incident inbox (worker/src/ops-home.ts, the
 // guardrails' Home writes and reads in guardrails/gate.ts, and the descriptors of dashboard.ui.v1's inbox methods) took
-// it to 254.0 KiB gzip. Raise it only in the commit that needs it, saying why there.
+// it to 254.0 KiB gzip. Raised on 2026-11-30 from 260.0 KiB to 270.0 KiB: the usage history
+// (worker/src/usage-history.ts, its owner methods and Home's operation usage_window, and the descriptors of
+// dashboard.ui.v1's usage messages and methods) took it to 264.0 KiB gzip. Raise it only in the commit that needs
+// it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 260 * 1024
+export const BUDGET_GZIP_BYTES = 270 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)

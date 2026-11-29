@@ -9,8 +9,9 @@
  *   before it leaves (a bug throws, never a wrong answer).
  * - The brief (items/brief.ts): the open items and the audit window without Home's self-test item, the guardrails'
  *   changes and health, Home's last tick, the brief's own previous reads (recorded by this read, its only write) and the
- *   headline: no usage forecast yet (not connected), the open items whose backup is stale as the overdue backups, and the
- *   reserved apps' reported numbers. Its window starts at the asked `since`, or the previous full read (at most
+ *   headline: the usage line that runs out first at its recent rate (usage-history.ts headlineOf; not connected before
+ *   Home computed a forecast today), the open items whose backup is stale as the overdue backups, and the reserved apps'
+ *   reported numbers. Its window starts at the asked `since`, or the previous full read (at most
  *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, and is read without the
  *   rows of the security class's items, so up to ACTIVITY_MAX others fill it, and those rows are counted over the whole
  *   window.
@@ -79,6 +80,8 @@ export interface OpsCallsDeps {
   readonly putReport: (app: string, report: StoredReport, now: number) => void;
   /** Whether the fix runs' tools answer; FIX_RUNS_OPEN but in tests. */
   readonly fixRunsOpen?: boolean;
+  /** The usage line that runs out first at `now` and in how many days (usage-history.ts headlineOf); null: no forecast. */
+  readonly usageHeadline?: (now: number) => { readonly row: string; readonly days_left: number } | null;
 }
 
 /** An answer of its schema, checked the way a reader reads it; one that breaks a rule is a bug and throws. */
@@ -222,7 +225,7 @@ export class OpsCalls {
     const state = this.deps.policy();
     return answer(ReadOverviewResponseSchema, {
       generated_at: iso(now), agent_mode: this.deps.switches.effective('agent_mode', state) as AgentMode, states: this.deps.inbox.stateCounts(),
-      headline: headlineView(this.headline(this.realItems())) as W.Headline,
+      headline: headlineView(this.headline(this.realItems(), now)) as W.Headline,
     } satisfies W.ReadOverviewResponse);
   }
 
@@ -351,7 +354,9 @@ export class OpsCalls {
         if (only(given, ['app', 'note'])) command = { kind: given.kind, app: given.app, note: given.note };
         break;
       case 'usage_window':
-        if (only(given, [])) command = { kind: given.kind };
+        if (only(given, ['hours', 'until'])) {
+          command = { kind: given.kind, ...(given.hours === undefined ? {} : { hours: given.hours }), ...(given.until === undefined ? {} : { until: given.until }) };
+        }
         break;
     }
     const empty = { applied: null, until: null, item: null, run_id: null };
@@ -379,14 +384,14 @@ export class OpsCalls {
     return this.deps.inbox.open().filter((item) => !isSelftest(item));
   }
 
-  private headline(items: readonly Item[]): HeadlineFacts {
+  private headline(items: readonly Item[], now: number): HeadlineFacts {
     const state = this.deps.policy();
     const reported = (state.policy?.reserved_apps ?? []).flatMap((app) => {
       const stored = this.deps.report(app);
       return stored === null ? [] : [Object.entries(stored.report.headline).map(([code, value]) => ({ code, value }))];
     });
     return {
-      usage: null,
+      usage: this.deps.usageHeadline?.(now) ?? null,
       backups_overdue: items.filter((item) => item.code === 'backup_stale' && item.active).length,
       private: reported.length === 0 ? null : reported.flat(),
     };
@@ -444,7 +449,7 @@ export class OpsCalls {
       now, mode: input.mode, policy, since, items, activity: this.window(since, ACTIVITY_MAX + 1, hidden.items), activity_security: hidden.security,
       activity_counts: this.counts(since, skip), activity_refused: this.refused(since, hidden.items), changes: facts.changes,
       health: { ...facts.health, last_tick_at: this.deps.lastTickAt(), last_read_at: reads.last_read_at, renewal_due: [] },
-      headline: this.headline(items), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
+      headline: this.headline(items, now), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
     });
     return answer(ReadBriefResponseSchema, brief);
   }

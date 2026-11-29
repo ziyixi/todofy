@@ -1,6 +1,7 @@
-// The account's Workers Free usage as the dashboard reads it from Cloudflare's GraphQL Analytics API
-// (dashboard/docs/design.md §7, limits.md): one row per quota, its largest contributors, and the read's own
-// state. Output messages only; the wire rules of attention.proto apply.
+// The account's usage as the dashboard reads it from Cloudflare's GraphQL Analytics API (dashboard/docs/design.md §7,
+// limits.md): one row per quota of the active plan, its largest contributors, and the read's own state; and Home's
+// usage history (design.md §20): each quota line's days, the windows of expected usage, the exhaustion forecasts and
+// the last day's anomalies. Output messages only; the wire rules of attention.proto apply.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: timestamps are strings, as in the ops-v1 answers these views embed. --)
@@ -31,6 +32,11 @@ option (common.wire.v1.formats) = {
   name: "Day"
   pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
   description: "A UTC calendar day, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
+  name: "UsageWindowName"
+  pattern: "usageWindows/[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+  description: "A window of expected usage: usageWindows/ and its id."
 };
 
 // The usage read of the current UTC day and month.
@@ -152,6 +158,164 @@ message QuotaBreakdownItem {
   // The registry resource `name` maps to (GetRegistry names it); unset for an unregistered or unclassified
   // storage item (the UI shows 未登记 or 未归类) and for script and model items.
   optional string resource = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One quota line's UTC day in Home's usage history (dashboard/docs/design.md §20): what the account used that day,
+// the day's baseline, and its largest consumers by app.
+message UsageDay {
+  // The UTC day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // What the account used that day, in the line's unit; null when Home could not tell (a line read as a period's
+  // total, Workers CPU and R2 operations, without the day before it).
+  optional double used = 2 [(google.api.field_behavior) = REQUIRED];
+  // The median of the same weekday in the four weeks before; null without all four.
+  optional double baseline = 3 [(google.api.field_behavior) = REQUIRED];
+  // Above three times its baseline.
+  bool high = 4 [(google.api.field_behavior) = REQUIRED];
+  // A window of expected usage of the line (or of every line) overlapped the day, so a high day opens no item.
+  bool explained = 5 [(google.api.field_behavior) = REQUIRED];
+  // Today so far, as of the last read: not a whole day, and never judged.
+  bool partial = 6 [(google.api.field_behavior) = REQUIRED];
+  // The largest consumers, at most 3: of the day's own breakdown, or the growth since the day before of a line read
+  // as a period's total; the breakdown keeps the five largest measured keys only.
+  repeated UsageConsumer top = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 3
+  ];
+}
+
+// A consumer of a day's usage: a registered app, or a measured key Home maps to none.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: `name` is the contributor's GraphQL key, not a resource name. --)
+message UsageConsumer {
+  // The registry entry (GetRegistry names it); unset for a key no registered Worker or resource is.
+  optional string app = 1 [(google.api.field_behavior) = REQUIRED];
+  // The measured key (a script, a storage identifier, a Workers AI model, `unknown`); unset with an app.
+  optional string name = 2 [(google.api.field_behavior) = REQUIRED];
+  // Its usage, in the line's unit.
+  double value = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A window of expected usage (dashboard/docs/design.md §20): while it lasts Home only reports. A high day it overlaps
+// opens no item, and the exhaustion forecast takes its expected extra out of the recent rate and counts what is left
+// of it. It starts or stops nothing.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: the resource is defined in dashboard_ui_service.proto (UsageWindow); the window is shown
+//     only inside UsageHistory. --)
+message UsageWindow {
+  // `usageWindows/<id>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "UsageWindowName"
+  ];
+  // The line it is for; unset: every line.
+  optional QuotaResource quota = 2 [(google.api.field_behavior) = REQUIRED];
+  // When it starts.
+  string starts_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it ends (by itself, or when the owner ended it).
+  string ends_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The use expected on top of the usual over the whole window, in the line's unit; null: not stated (a window of
+  // every line, and the agent's and Duet's, which take no amount).
+  optional double expected_extra = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Who registered it: the owner on Home, or Home's operation `usage_window` for the agent or for Duet.
+  string via = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "owner_home",
+        "agent",
+        "owner_mcp"
+      ]
+    }
+  ];
+  // When it was registered.
+  string created_at = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // It has not ended yet.
+  bool open = 8 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A quota line's exhaustion forecast in the active plan's period (dashboard/docs/design.md §20): the recent daily
+// rate, without the windows' expected extra, against what is left of the allowance.
+message UsageForecast {
+  // The line: a monthly row of the active plan.
+  QuotaResource quota = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The period's use so far, as of the last read.
+  double used = 2 [(google.api.field_behavior) = REQUIRED];
+  // The period's allowance.
+  double limit = 3 [(google.api.field_behavior) = REQUIRED];
+  // The period's last UTC day.
+  string period_end = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // Days until the period ends, one decimal.
+  double period_days_left = 5 [(google.api.field_behavior) = REQUIRED];
+  // The use per day over the last complete days, the windows' expected extra on them taken out.
+  double rate = 6 [(google.api.field_behavior) = REQUIRED];
+  // How many complete days the rate is over (three to seven).
+  int32 rate_days = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+  // What the line's open and future windows still expect before the period ends.
+  double window_extra = 8 [(google.api.field_behavior) = REQUIRED];
+  // Days until the allowance runs out at that rate, one decimal; null when it lasts to the period's end.
+  optional double days_left = 9 [(google.api.field_behavior) = REQUIRED];
+  // It runs out before the period ends: Home's item `<quota>_exhaustion`.
+  bool runs_out = 10 [(google.api.field_behavior) = REQUIRED];
+  // What is left when the period ends, at that rate and with the windows' extra; negative: the projected overrun.
+  double remaining_at_period_end = 11 [(google.api.field_behavior) = REQUIRED];
+  // The end of the line's last open window that ends within the period; null without one.
+  optional string window_ends_at = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // What is left when that window ends; null without one.
+  optional double remaining_after_window = 13 [(google.api.field_behavior) = REQUIRED];
+  // The windows of the line (or of every line) open now.
+  int32 windows = 14 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// The last complete UTC day of a line above three times its baseline, which no window explains: Home's item
+// `<quota>_anomaly` while that day is yesterday.
+message UsageAnomaly {
+  // The line.
+  QuotaResource quota = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The day.
+  string day = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // What the account used that day.
+  double used = 3 [(google.api.field_behavior) = REQUIRED];
+  // The day's baseline.
+  double baseline = 4 [(google.api.field_behavior) = REQUIRED];
+  // used / baseline, one decimal.
+  double ratio = 5 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The Workers Free quotas the dashboard tracks.

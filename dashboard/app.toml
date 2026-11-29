@@ -95,3 +95,13 @@ tier = "T2"
 undo = "manual"
 via = ["owner_home"]
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "usage_window"
+title = "登记用量窗口"
+description = "登记一段预期的高用量：从现在起，最长 72 小时；由事项发起时只针对该事项的额度行，否则针对全部额度行。期间这些额度的用量异常不生成事项，耗尽预测照常；不记预计增量，不启停任何工作。"
+method = "home"
+tier = "T1"
+undo = "expires"
+until_max_hours = 72
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }

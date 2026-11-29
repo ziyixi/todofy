@@ -79,6 +79,7 @@ copied_source_files(
         "state.ts",
         "time.ts",
         "usage.ts",
+        "usage-history.ts",
         "view-body.ts",
         "views.ts",
         "webauthn.ts",
@@ -198,6 +199,21 @@ ts_source_library(
         ":idl",
         ":limits",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "usage-history",
+    srcs = [":usage-history.ts"],
+    deps = [
+        ":api-types",
+        ":docs",
+        ":idl",
+        ":items/audit",
+        ":registry",
+        ":registry-types",
+        ":time",
+        ":usage",
     ],
 )
 
@@ -685,9 +701,11 @@ ts_source_library(
         ":restore",
         ":time",
         ":usage",
+        ":usage-history",
         ":view-body",
         "//contracts:ops-v1/runtime",
         "//proto/dashboard/mcp/v1:ts",
+        "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
@@ -762,6 +780,8 @@ ts_source_library(
         ":private-catalog",
         ":registry",
         ":restore",
+        ":time",
+        ":usage-history",
         ":view-body",
         "//proto/common/errors/v1:ts",
         "//proto/dashboard/ui/v1:ts",
@@ -909,6 +929,7 @@ js_library(
         ":restore",
         ":time",
         ":usage",
+        ":usage-history",
         ":view-body",
         ":webauthn",
     ],

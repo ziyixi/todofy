@@ -14,6 +14,7 @@ import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
+import type { ForecastDoc } from './usage-history.ts';
 
 /** A usage fetch failing for this long becomes `usage_unavailable`. */
 export const USAGE_UNAVAILABLE_AFTER_MS = 2 * HOUR_MS;
@@ -61,6 +62,11 @@ export interface DigestInput {
   readonly backup?: BackupFacts | null;
   /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
   readonly actions?: ActionsDoc;
+  /**
+   * The usage history's judgements (usage-history.ts), computed today: yesterday's anomalies and the forecasts; null
+   * (or absent) when none was computed today.
+   */
+  readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -173,6 +179,34 @@ export function candidates(input: DigestInput): Candidate[] {
           },
         });
       }
+    }
+  }
+
+  // The usage history (docs/design.md §20): yesterday's high day of a line that no window explains, and a line that
+  // runs out before its period ends at its recent rate (judged only on a fresh read).
+  for (const anomaly of input.usageHistory?.anomalies ?? []) {
+    out.push({ source: 'cloudflare', code: `${anomaly.quota}_anomaly`, severity: 'warning', metrics: { used: anomaly.used, baseline: anomaly.baseline, ratio: anomaly.ratio } });
+  }
+  if (usage.fresh) {
+    for (const forecast of input.usageHistory?.forecasts ?? []) {
+      if (!forecast.runs_out) continue;
+      out.push({
+        source: 'cloudflare',
+        code: `${forecast.quota}_exhaustion`,
+        severity: 'warning',
+        metrics: {
+          days_left: forecast.days_left ?? 0,
+          period_days_left: forecast.period_days_left,
+          used: forecast.used,
+          limit: forecast.limit,
+          rate: forecast.rate,
+          rate_days: forecast.rate_days,
+          remaining_at_period_end: forecast.remaining_at_period_end,
+          window_extra: forecast.window_extra,
+          windows: forecast.windows,
+          ...(forecast.remaining_after_window === null ? {} : { remaining_after_window: forecast.remaining_after_window }),
+        },
+      });
     }
   }
 

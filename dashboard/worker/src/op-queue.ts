@@ -80,6 +80,9 @@ export const EXPECT_AFTER_MS = HOUR_MS;
 /** The outbound calls one start of the canary makes at most: Mail Hero's and Todofy's statuses when due, and startCanary. */
 export const CANARY_START_CALLS = 3;
 
+/** The longest window of expected usage Home's operation `usage_window` registers (the owner's on Home may last longer). */
+export const USAGE_WINDOW_MAX_HOURS = 72;
+
 /** What Home's own code holds of each of its operations, as dashboard/app.toml `[[operations]]` declares them. */
 export interface HomeOperationFacts {
   readonly tier: 'T1' | 'T2';
@@ -103,12 +106,15 @@ export interface HomeOperationFacts {
  *   one only read again.
  * - `switch_quota_plan`: the quota plan switched to the other one (Workers Free's daily allowances or Paid's monthly
  *   inclusions), the guard and the digest judged again; only the owner asks it, on Home.
+ * - `usage_window`: a window of expected usage from the run's start to its end (usage-history.ts), for the line of the
+ *   run's item or every line, without an amount; it only changes what Home reports, and ends by itself.
  */
 export const HOME_OPERATIONS = {
   refresh: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
   canary_run: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: CANARY_MANUAL_PER_DAY, via: null },
   website_sync: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
   switch_quota_plan: { tier: 'T2', undo: 'manual', until_max_hours: null, target: null, per_utc_day: null, via: ['owner_home'] },
+  usage_window: { tier: 'T1', undo: 'expires', until_max_hours: USAGE_WINDOW_MAX_HOURS, target: null, per_utc_day: null, via: null },
 } as const satisfies Readonly<Record<string, HomeOperationFacts>>;
 export type HomeOperation = keyof typeof HOME_OPERATIONS;
 
@@ -128,11 +134,13 @@ export function homeOperationCalls(op: HomeOperation, registry: RegistryDef = RE
     case 'switch_quota_plan':
       // The guard's setGuard on each guarded app that needs it.
       return registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
+    case 'usage_window':
+      return 0;
   }
 }
 
 /** The calls a resumed run of Home's operation `op` makes: a website request is read again; the others read Home's own state. */
-const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, canary_run: 0, website_sync: 1, switch_quota_plan: 0 };
+const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, canary_run: 0, website_sync: 1, switch_quota_plan: 0, usage_window: 0 };
 
 /** The outbound calls one Alarm's queue step makes at most. */
 export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number {

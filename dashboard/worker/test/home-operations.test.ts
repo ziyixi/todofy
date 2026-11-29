@@ -65,5 +65,6 @@ describe("Home's own operations", () => {
     expect(homeOperationCalls('canary_run')).toBe(3);
     expect(homeOperationCalls('website_sync')).toBe(1);
     expect(homeOperationCalls('switch_quota_plan')).toBe(REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length);
+    expect(homeOperationCalls('usage_window')).toBe(0);
   });
 });

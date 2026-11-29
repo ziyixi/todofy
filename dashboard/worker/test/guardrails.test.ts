@@ -1132,7 +1132,7 @@ describe("the owner's approval", () => {
       Object.assign(at(policyOf(value), 'owner_caps'), { total: 0 });
       policyOf(value).auto_read_only = { agent_mode: ['out_of_window'], mcp_command: ['cap_exhausted'] };
     });
-    expect(code(await lowering.guard.command('ops_owner', { request_id: request(1), command: { kind: 'usage_window' } }, ROUND))).toBe('cap_exhausted');
+    expect(code(await lowering.guard.command('ops_owner', { request_id: request(1), command: { kind: 'usage_window', hours: 2 } }, ROUND))).toBe('cap_exhausted');
     expect(switches(lowering).mcp_command).toMatchObject({ value: 'read_only', reason: 'cap_exhausted' });
   });
 
@@ -1404,12 +1404,35 @@ describe("the owner's commands", () => {
     const h = await ready();
     expect(code(await command(h, 1, { kind: 'tighten', app: 'mail-hero', op: 'backup_now', hours: 1 }))).toBe('not_whitelisted');
     expect(code(await command(h, 2, { kind: 'tighten', app: 'dashboard', op: 'synthetic_refresh', hours: 1 }))).toBe('not_yet_available');
-    expect(code(await command(h, 3, { kind: 'usage_window' }))).toBe('not_yet_available');
+    // A usage window takes its end, as any tightening.
+    expect(code(await command(h, 3, { kind: 'usage_window' }))).toBe('invalid_input');
     expect(await command(h, 4, { kind: 'tighten', app: 'dashboard', op: 'synthetic_switch', hours: 1 })).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
     // That request lowered the command switch; as the owner raised it again on Home:
     expect(switches(h).mcp_command?.value).toBe('read_only');
     setSwitches(h, 'allow_t1', 'allow');
     expect(code(await command(h, 5, { kind: 'tighten', app: 'mail-hero', op: 'drop_everything', hours: 1 }))).toBe('op_unknown');
+  });
+
+  it("registers Home's window of expected usage by its own kind, capped like a tightening, while the policy offers it", async () => {
+    const window = (value: JsonObject): void => {
+      listAt(value, 'ops').push({ agent_per_day: 1, app: 'home', effects: [], op: 'usage_window', tier: 'T1', undo: 'expires', until_max_hours: 72 });
+      listAt(at(at(value, 'policy'), 'ops_command'), 'ops').push({ app: 'home', op: 'usage_window' });
+    };
+    const h = await ready(window);
+    expect(await command(h, 1, { kind: 'usage_window', hours: 2 })).toMatchObject({ ok: true, applied: 'usage_window', until: ROUND + 2 * HOUR });
+    // Capped at the lower of the operation's 72 hours and the policy's pause cap.
+    expect(await command(h, 2, { kind: 'usage_window', hours: 100 }, ROUND + MINUTE)).toMatchObject({ ok: true, until: ROUND + MINUTE + 20 * HOUR });
+    expect(h.readRows("SELECT app, op, via, item, until FROM ops_runs WHERE op = 'usage_window' ORDER BY at")).toEqual([
+      { app: 'home', op: 'usage_window', via: 'ops_owner', item: null, until: ROUND + 2 * HOUR },
+      { app: 'home', op: 'usage_window', via: 'ops_owner', item: null, until: ROUND + MINUTE + 20 * HOUR },
+    ]);
+    expect(code(await command(h, 3, { kind: 'usage_window', hours: 2, app: 'dashboard' }))).toBe('invalid_input');
+    // Planned in the policy, it is not offered yet.
+    const planned = await ready((value) => {
+      window(value);
+      Object.assign(listAt(value, 'ops').at(-1) as JsonObject, { planned: true });
+    });
+    expect(code(await command(planned, 1, { kind: 'usage_window', hours: 2 }))).toBe('not_yet_available');
   });
 
   it('undoes a change made through a connection, never one made on Home, and only a shed so far', async () => {

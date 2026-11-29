@@ -66,7 +66,7 @@ describe('the daily job', () => {
     // back a removed passkey.
     expect(EXCLUDED_TABLES).toEqual(['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys']);
     expect(storeTables(store.storage.sql).map((table) => table.name)).toEqual(['attention_occurrences', 'canary_runs', 'guard_applied', 'item_since',
-      'ops_audit', 'ops_fix_locks', 'ops_items', 'ops_requests', 'ops_rounds', 'ops_runs', 'state', 'website_sync_requests']);
+      'ops_audit', 'ops_fix_locks', 'ops_items', 'ops_requests', 'ops_rounds', 'ops_runs', 'state', 'usage_days', 'usage_windows', 'website_sync_requests']);
     // The guardrails' one-time tokens are never data: a store holding only them is empty.
     store.database.prepare("INSERT INTO ops_tokens (hash, item, etag, issued_at, expires_at) VALUES ('synthetic', 1, 'i1-a', 0, 1)").run();
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
@@ -100,8 +100,8 @@ describe('the daily job', () => {
     expect(first.state?.job?.prefix).toBe(PREFIX);
     // The fewest rows first (then by name), so the small tables share the first step.
     expect(first.state?.job?.tables?.map((table) => table.name)).toEqual(
-      ['ops_fix_locks', 'ops_requests', 'ops_rounds', 'ops_runs', 'guard_applied', 'website_sync_requests', 'ops_audit', 'ops_items', 'item_since', 'state',
-        'attention_occurrences', 'canary_runs']);
+      ['ops_fix_locks', 'ops_requests', 'ops_rounds', 'ops_runs', 'usage_days', 'usage_windows', 'guard_applied', 'website_sync_requests', 'ops_audit',
+        'ops_items', 'item_since', 'state', 'attention_occurrences', 'canary_runs']);
     expect(backupStatus(store.storage, bucket.bucket).facts?.status).toBe('running');
     // Rows written after the plan are not in this backup.
     store.database.prepare("INSERT INTO website_sync_requests (request_id, at, answer) VALUES ('late', 1, '{}')").run();
@@ -155,7 +155,7 @@ describe('the daily job', () => {
     expect(failed.state?.job?.errors).toBe(1);
     // The guardrails' tables hold no rows here: done without a part.
     expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual(
-      ['ops_fix_locks', 'ops_requests', 'ops_rounds', 'ops_runs', 'guard_applied']);
+      ['ops_fix_locks', 'ops_requests', 'ops_rounds', 'ops_runs', 'usage_days', 'usage_windows', 'guard_applied']);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);

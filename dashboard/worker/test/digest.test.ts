@@ -151,6 +151,25 @@ describe('digest items', () => {
     ]);
   });
 
+  it("reports the usage history's anomaly of yesterday, and a line that runs out before its period ends on a fresh read only", () => {
+    const forecast = {
+      quota: 'do_requests' as const, used: 700_000, limit: 1_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 25_000, rate_days: 7, window_extra: 0,
+      days_left: 12, runs_out: true, remaining_at_period_end: -300_000, window_ends_at: null, remaining_after_window: null, windows: 0, period_days: 30,
+    };
+    const usageHistory = {
+      anomalies: [{ quota: 'workers_requests' as const, day: '2026-09-28', used: 9000, baseline: 2000, ratio: 4.5 }],
+      forecasts: [forecast, { ...forecast, quota: 'd1_rows_read' as const, runs_out: false, days_left: null }],
+    };
+    expect(items({ usageHistory }).map((item) => [item.source, item.code, item.severity, item.metrics])).toEqual([
+      ['cloudflare', 'do_requests_exhaustion', 'warning', { days_left: 12, period_days_left: 24, used: 700_000, limit: 1_000_000, rate: 25_000, rate_days: 7,
+        remaining_at_period_end: -300_000, window_extra: 0, windows: 0 }],
+      ['cloudflare', 'workers_requests_anomaly', 'warning', { used: 9000, baseline: 2000, ratio: 4.5 }],
+    ]);
+    const stale = { configured: true, fresh: false, rows: [], fetched_at: NOW - 3 * 3_600_000, consecutive_failures: 0, last_http_status: 200 };
+    expect(items({ usageHistory, usage: stale }).map((item) => item.code)).toEqual(['workers_requests_anomaly']);
+    expect(items({ usageHistory: null })).toEqual([]);
+  });
+
   it('reports stopped cron ticks (none completed for 75 minutes, or none ever)', () => {
     expect(items({ lastTickAt: NOW - 75 * 60_000 })).toEqual([]);
     expect(items({ lastTickAt: NOW - 3 * 3_600_000 })).toEqual([

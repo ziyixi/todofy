@@ -7,7 +7,8 @@
  * among them (homeOperations). The incident inbox (items/) is projected from the digest's conditions in the same steps.
  * The ops agent's and the owner's calls through OpsAgentApi, and a reserved private app's report through OpsReportApi,
  * reach the guardrails (guardrails/gate.ts) through opsCall and opsReport (ops-calls.ts). It keeps the owner's passkeys
- * (passkeys.ts), which a backup leaves out.
+ * (passkeys.ts), which a backup leaves out, and the usage history (usage-history.ts): each quota line's UTC days, the
+ * windows of expected usage, and the anomalies and exhaustion forecasts judged on them.
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
@@ -100,6 +101,7 @@ import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
@@ -114,6 +116,10 @@ import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { HOUR_MS, MINUTE_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, iso, isoOrNull, utcDay, utcMonthStart } from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
+import {
+  ALL_LINES, forecastsView, headlineOf, lineOfItem, USAGE_SCHEMA, UsageStore, windowValid, windowView, type ForecastDoc, type QuotaLine, type WindowAsk,
+  type WindowVia,
+} from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
 import { cloudflareResponse, flowsResponse, fnv1a, homeResponse, opsResponse, serializeView, shell } from './views.ts';
 
@@ -243,6 +249,7 @@ export const SCHEMA = [
   ...GUARD_SCHEMA,
   PLATFORM_OPS_KEY_SCHEMA,
   ...PASSKEY_SCHEMA,
+  ...USAGE_SCHEMA,
 ];
 
 /**
@@ -276,6 +283,11 @@ export type FinishRegistrationOutcome = PasskeyOutcome<{ readonly passkey: Passk
 export type StartAssertionOutcome = PasskeyOutcome<{ readonly options: RequestOptions }>;
 export type VerifyAssertionOutcome = PasskeyOutcome<{ readonly proof: ProofView }>;
 export type RemovePasskeyOutcome = PasskeyOutcome<{ readonly status: PasskeyStatusView }>;
+/** The usage windows' owner writes (AddUsageWindow, EndUsageWindow): the method output's wire JSON text, or a refusal. */
+export type UsageWindowOutcome = { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' | 'window_not_found' | 'request_id_reused' };
+/** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
+export const USAGE_FORECAST_KEY = 'usage_forecast';
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -288,7 +300,8 @@ export const REQUEST_LOG_KEY = 'request_log';
 export const REQUEST_LOG_MAX = 16;
 export const REQUEST_LOG_TTL_MS = 24 * 60 * MINUTE_MS;
 type RequestMethod =
-  | 'run_canary' | 'override_guard' | 'switch_quota_plan' | 'dismiss_attention' | 'restore_attention' | 'website_sync' | 'rotate_platform_ops_key';
+  | 'run_canary' | 'override_guard' | 'switch_quota_plan' | 'dismiss_attention' | 'restore_attention' | 'website_sync' | 'rotate_platform_ops_key'
+  | 'add_usage_window' | 'end_usage_window';
 interface RequestLogEntry {
   readonly id: string;
   readonly method: RequestMethod;
@@ -360,6 +373,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly passkeys: Passkeys;
   /** Home's pages of the inbox (ops-home.ts), on the same guardrails as OpsAgentApi's calls. */
   private readonly home: OpsHome;
+  /** The usage history's tables (usage-history.ts). */
+  private readonly usageHistory: UsageStore;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
   private readonly desiredHash: string;
@@ -401,6 +416,7 @@ export class HomeState extends DurableObject<Env> {
     const guardrails = new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
       registry: guarded, proofs: this.passkeys });
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
+    this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
     this.home = new OpsHome({ guardrails, registry: guarded, inbox: this.inbox, readRows, policy: () => this.policyState ?? POLICY_MISSING, lastTickAt });
     this.calls = new OpsCalls({
       guardrails,
@@ -413,6 +429,7 @@ export class HomeState extends DurableObject<Env> {
       report: (app) => this.doc<StoredReport>(`${REPORT_PREFIX}${app}`),
       putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
       fixRunsOpen: FIX_RUNS_OPEN,
+      usageHeadline: (now) => headlineOf(this.todaysForecast(now)?.forecasts ?? []),
     });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
@@ -466,7 +483,10 @@ export class HomeState extends DurableObject<Env> {
     });
   }
 
-  /** Private service-binding read: current cached Usage projection (never triggers GraphQL). */
+  /**
+   * Private service-binding read: current cached Usage projection and the exhaustion forecasts the last tick computed
+   * today (never triggers GraphQL).
+   */
   readUsage(at: number | null = null): Promise<ReadUsageResponse> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
@@ -479,7 +499,8 @@ export class HomeState extends DurableObject<Env> {
           rows: withBreakdownResources(raw.rows, this.registry),
           ...(raw.alternate_rows === undefined ? {} : { alternate_rows: withBreakdownResources(raw.alternate_rows, this.registry) }),
         };
-        return toWire(ReadUsageResponseSchema, fromWire(ReadUsageResponseSchema, { usage }).message);
+        const forecasts = forecastsView(this.todaysForecast(now)?.forecasts ?? []);
+        return toWire(ReadUsageResponseSchema, fromWire(ReadUsageResponseSchema, { usage, forecasts }).message);
       } finally {
         this.readCache = null;
       }
@@ -516,6 +537,7 @@ export class HomeState extends DurableObject<Env> {
         observed[app] = due.includes(app) ? polled[app] : doc.ok === true ? doc.status : null;
       }
       const usage = await this.pollUsage(now);
+      this.refreshForecast(now);
       const drift = await this.runDrift(now).catch(() => {
         // Never expected (every remote failure is a code); the rest of the tick must still run.
         console.log(JSON.stringify({ event: 'drift', outcome: 'exception' }));
@@ -678,6 +700,7 @@ export class HomeState extends DurableObject<Env> {
         now,
       );
       const guard = await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
+      this.refreshForecast(now);
       this.runDigest(now, meta.last_tick_at);
       console.log(JSON.stringify({ event: 'quota_plan', plan, guard: guard.desired.level, guard_calls: guard.calls }));
       const view = this.buildView('cloudflare', now, false) as CloudflareView;
@@ -850,6 +873,79 @@ export class HomeState extends DurableObject<Env> {
     });
   }
 
+  // ---- the usage history (usage-history.ts; docs/design.md §20) ---------------------------------
+
+  /**
+   * GetUsageHistory: `line`'s complete days of the last `days` UTC days and today so far, the first day held, the
+   * windows kept, and today's forecasts and anomalies; the wire JSON text. Reads HomeState's tables only.
+   */
+  usageHistoryView(line: QuotaLine, days: number, at: number | null = null): Promise<string> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      const now = at ?? Date.now();
+      const history = this.usageHistory.history(line, days, this.doc<UsageDoc>('usage') ?? NO_USAGE, now);
+      const forecast = this.todaysForecast(now);
+      const value = {
+        name: 'usageHistory', generated_at: iso(now), quota: line, days: history.days, first_day: history.first_day, windows: history.windows,
+        forecasts: forecastsView(forecast?.forecasts ?? []), anomalies: forecast?.anomalies ?? [], forecast_at: isoOrNull(forecast?.at), plan: this.activePlan(),
+      };
+      return JSON.stringify(toWire(UsageHistorySchema, fromWire(UsageHistorySchema, value).message));
+    });
+  }
+
+  /**
+   * AddUsageWindow: the owner's window of expected usage (usage-history.ts windowValid), then the forecasts and the
+   * digest judged again. A request_id already answered answers the first answer (AIP-155).
+   */
+  addUsageWindow(ask: WindowAsk, requestId: string, at: number | null = null): Promise<UsageWindowOutcome> {
+    return this.serialize((): UsageWindowOutcome => {
+      this.refuseWhileRestoring();
+      const now = at ?? Date.now();
+      const inputKey = JSON.stringify([ask.quota, ask.starts_at, ask.ends_at, ask.extra]);
+      const replay = this.replay(requestId, 'add_usage_window', now, inputKey);
+      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
+      if (replay !== null) return { ok: true, body: replay as string };
+      if (!windowValid(ask, now)) return { ok: false, code: 'invalid_window' };
+      const added = this.usageHistory.add({ id: `w-${crypto.randomUUID()}`, ...ask, via: 'owner_home', run_id: null, created_at: now }, now);
+      if (!added.ok) return { ok: false, code: added.code };
+      this.usageChanged(now);
+      const body = JSON.stringify(toWire(AddUsageWindowResponseSchema, fromWire(AddUsageWindowResponseSchema, { window: windowView(added.window, now) }).message));
+      this.remember(requestId, 'add_usage_window', body, now, inputKey);
+      return { ok: true, body };
+    });
+  }
+
+  /**
+   * EndUsageWindow: ends an open window now, or removes one still to come; one an operation registered is then no longer
+   * a change in effect. The forecasts and the digest judged again.
+   */
+  endUsageWindow(name: string, requestId: string, at: number | null = null): Promise<UsageWindowOutcome> {
+    return this.serialize((): UsageWindowOutcome => {
+      this.refuseWhileRestoring();
+      const now = at ?? Date.now();
+      const replay = this.replay(requestId, 'end_usage_window', now, name);
+      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
+      if (replay !== null) return { ok: true, body: replay as string };
+      const id = name.startsWith(WINDOW_NAME_PREFIX) ? name.slice(WINDOW_NAME_PREFIX.length) : '';
+      const before = this.usageHistory.get(id);
+      const ended = this.usageHistory.end(id, now);
+      if (!ended.ok) return { ok: false, code: 'window_not_found' };
+      if (before?.run_id != null) this.queue.ledger.markUndone(before.run_id, now);
+      this.usageChanged(now);
+      const window = ended.window === null ? null : windowView(ended.window, now);
+      const body = JSON.stringify(toWire(EndUsageWindowResponseSchema, fromWire(EndUsageWindowResponseSchema, { window }).message));
+      this.remember(requestId, 'end_usage_window', body, now, name);
+      return { ok: true, body };
+    });
+  }
+
+  /** After a window changed: the forecasts, the digest and the views' revision. */
+  private usageChanged(now: number): void {
+    this.refreshForecast(now);
+    this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
+    this.bumpRev(now);
+  }
+
   // ---- backup and restore (backup.ts, restore.ts; docs/backup.md) -------------------------------
 
   /** GetBackupStatus: the daily job and the last restore, from the object's own state; answers while a restore runs. */
@@ -942,9 +1038,11 @@ export class HomeState extends DurableObject<Env> {
         return;
       }
     } else {
-      // The inbox's and the guardrails' retention run before each step (items/store.ts, guardrails/conditions.ts).
+      // The inbox's, the guardrails' and the usage history's retention run before each step (items/store.ts,
+      // guardrails/conditions.ts, usage-history.ts).
       this.inbox.prune(now);
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
+      this.usageHistory.prune(now);
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else {
         const step = await this.queue.step(now);
@@ -997,6 +1095,8 @@ export class HomeState extends DurableObject<Env> {
         return this.websiteRun(run, now);
       case 'switch_quota_plan':
         return this.switchPlanRun(now);
+      case 'usage_window':
+        return this.usageWindowRun(run, now);
     }
   }
 
@@ -1007,6 +1107,11 @@ export class HomeState extends DurableObject<Env> {
         return this.canaryRunState(run);
       case 'website_sync':
         return this.websiteRun(run, now);
+      case 'usage_window': {
+        // Its window is written in one step with nothing sent: found, it started; else it never did.
+        const window = this.usageHistory.byRun(run.run_id);
+        return window === null ? { state: 'lost', code: 'interrupted' } : { state: 'succeeded', started_at: window.created_at, effect_until: window.ends_at };
+      }
       case 'refresh':
       case 'switch_quota_plan':
         return { state: 'lost', code: 'interrupted' };
@@ -1050,12 +1155,29 @@ export class HomeState extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Home's operation `usage_window`: a window of expected usage from now to the run's end (within the operation's bound),
+   * for the line of the run's item or every line, without an amount; the forecasts and the digest judged again.
+   */
+  private usageWindowRun(run: LedgerRow, now: number): RunOutcome {
+    const end = run.until === null ? null : Math.min(run.until, now + HOME_OPERATIONS.usage_window.until_max_hours * HOUR_MS);
+    if (end === null || end <= now) return { state: 'refused', code: 'dispatch_expired' };
+    const item = run.item === null ? null : this.inbox.get(run.item);
+    const via: WindowVia = run.via === 'ops' ? 'agent' : run.via === 'ops_owner' ? 'owner_mcp' : 'owner_home';
+    const added = this.usageHistory.add({ id: run.run_id, quota: lineOfItem(item), starts_at: now, ends_at: end, extra: null, via, run_id: run.run_id,
+      created_at: now }, now);
+    if (!added.ok) return { state: 'refused', code: added.code };
+    this.usageChanged(now);
+    return { state: 'succeeded', started_at: now, effect_until: end, counters: { all_lines: added.window.quota === ALL_LINES ? 1 : 0 } };
+  }
+
   /** SwitchQuotaPlan's work toward the other plan (the anchor day unchanged): the guard and the digest judged again. */
   private async switchPlanRun(now: number): Promise<RunOutcome> {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     const plan: QuotaPlan = this.activePlan() === 'paid' ? 'free' : 'paid';
     this.putDoc('meta', { ...meta, quota_plan: plan, rev: (meta.rev ?? 0) + 1 }, now);
     await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
+    this.refreshForecast(now);
     this.runDigest(now, meta.last_tick_at);
     return { state: 'succeeded', counters: { paid: plan === 'paid' ? 1 : 0 } };
   }
@@ -1152,6 +1274,8 @@ export class HomeState extends DurableObject<Env> {
     });
     let doc: UsageDoc;
     if (result.ok) {
+      // The previous read was its day's last when this one is of a later day: that day goes into the history.
+      this.usageHistory.rollover(previous, now);
       doc = {
         fetched_at: now,
         day: utcDay(now),
@@ -1399,7 +1523,24 @@ export class HomeState extends DurableObject<Env> {
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
+      usageHistory: this.todaysForecast(now),
     });
+  }
+
+  /**
+   * The usage history's judgements at `now` (usage-history.ts): yesterday's anomalies of every line and, on a fresh read,
+   * the forecasts of the active plan's monthly rows; stored for the digest, the brief and the reads of the day.
+   */
+  private refreshForecast(now: number): void {
+    const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+    const plan = this.activePlan();
+    this.putDoc(USAGE_FORECAST_KEY, this.usageHistory.forecast(usage, plan, this.activeRows(usage), usageFresh(usage, now), now), now);
+  }
+
+  /** The judgements computed today, or null (none since the UTC day began: a tick computes them first). */
+  private todaysForecast(now: number): ForecastDoc | null {
+    const doc = this.doc<ForecastDoc>(USAGE_FORECAST_KEY);
+    return doc !== null && doc.day === utcDay(now) ? doc : null;
   }
 
   /**
@@ -1486,7 +1627,10 @@ export class HomeState extends DurableObject<Env> {
     } else {
       const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
       const due = analyticsConfigured(this.env) && (usage.last_attempt_at === null || now - usage.last_attempt_at >= CLOUDFLARE_REFRESH_MIN_MS || now < usage.last_attempt_at);
-      if (due) await this.pollUsage(now);
+      if (due) {
+        await this.pollUsage(now);
+        this.refreshForecast(now);
+      }
       const drift = await this.runDrift(now, true);
       if (!due && drift.calls === 0) return false;
     }
@@ -1947,6 +2091,9 @@ export class HomeState extends DurableObject<Env> {
     return map;
   }
 }
+
+/** A usage window's name (dashboard.ui.v1 UsageWindowName): the prefix and its id. */
+const WINDOW_NAME_PREFIX = 'usageWindows/';
 
 /** The guardrails' run ids (guardrails/tokens.ts newId): `op-` and a UUID, ops.catalog.v1's OpRunId and the website relay's request id. */
 const QUEUE_RUN_PREFIX = 'op-';

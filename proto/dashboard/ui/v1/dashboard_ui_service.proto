@@ -102,6 +102,11 @@ option (common.wire.v1.formats) = {
   description: "A raw 32-byte Ed25519 public key in unpadded base64url (RFC 4648 section 5)."
 };
 option (common.wire.v1.formats) = {
+  name: "Day"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "A UTC calendar day, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
   name: "PasskeyName"
   pattern: "passkeys/[A-Za-z0-9_-]{2,340}"
   description: "A registered passkey: passkeys/ and its WebAuthn credential ID in unpadded base64url."
@@ -197,6 +202,11 @@ option (common.wire.v1.formats) = {
   description: "A root cause an agent wrote: its evidence, timeline and code locations."
 };
 option (common.wire.v1.formats) = {
+  name: "UsageWindowName"
+  pattern: "usageWindows/[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+  description: "A window of expected usage: usageWindows/ and its id."
+};
+option (common.wire.v1.formats) = {
   name: "AttentionEtag"
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
@@ -209,6 +219,14 @@ option (google.api.resource_definition) = {
   singular: "guard"
   plural: "guards"
 };
+// A window of expected usage (`usageWindows/<id>`, UsageWindow): shown inside UsageHistory; AddUsageWindow registers
+// one and EndUsageWindow ends one.
+option (google.api.resource_definition) = {
+  type: "home.ziyixi.science/UsageWindow"
+  pattern: "usageWindows/{usage_window}"
+  singular: "usageWindow"
+  plural: "usageWindows"
+};
 // A canary (`canaries/mail-todofy`): an end-to-end check bound to a flow. Shown inside the flows and ops views
 // (FlowCanaryView, CanaryView); RunCanary starts a manual run.
 option (google.api.resource_definition) = {
@@ -219,12 +237,12 @@ option (google.api.resource_definition) = {
 };
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary, HomeState's own backup, the public key of its VPS operations signing key, the owner's passkeys
-// and the incident inbox's pages.
+// manual canary, HomeState's own backup, the public key of its VPS operations signing key, the owner's passkeys,
+// the incident inbox's pages and the usage history.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
-//     CanaryView), the passkeys inside PasskeyStatus, and the switches, changes and incidents inside OpsInbox; a Get
-//     of one alone would have no caller. --)
+//     CanaryView), the passkeys inside PasskeyStatus, the switches, changes and incidents inside OpsInbox, and the
+//     usage windows inside UsageHistory; a Get of one alone would have no caller. --)
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: ListOpsItems answers the items as a list shows them (OpsItemSummary); the item in full
 //     is one GetOpsItem. --)
@@ -541,6 +559,38 @@ service DashboardUiService {
   rpc ClearOpsIncident(ClearOpsIncidentRequest) returns (ClearOpsIncidentResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=opsIncidents/*}:clear"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // Home's usage history (AIP-131, a singleton; dashboard/docs/design.md §20): one quota line's days with their
+  // baselines and largest consumers, the windows of expected usage, the exhaustion forecasts and the last day's
+  // anomalies. Read once per call from HomeState's tables, bounded; it calls no provider.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetUsageHistory(GetUsageHistoryRequest) returns (UsageHistory) {
+    option (google.api.http) = {get: "/api/v1/{name=usageHistory}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Registers a window of expected usage (AIP-136) for one line or every line: from a time no earlier than seven
+  // days ago to at most fourteen days later, starting within thirty days, with the extra the owner expects (only for
+  // one line); otherwise BAD_REQUEST. At most eight windows are open or still to come (USAGE_WINDOW_LIMIT). Takes a
+  // `request_id`.
+  rpc AddUsageWindow(AddUsageWindowRequest) returns (AddUsageWindowResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=usageHistory}:addUsageWindow"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,starts_at,ends_at";
+  }
+
+  // Ends a window of expected usage now (AIP-136), or removes one that has not started; the agent's and Duet's too.
+  // An ended window is NOT_FOUND. Takes a `request_id`.
+  rpc EndUsageWindow(EndUsageWindowRequest) returns (EndUsageWindowResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=usageWindows/*}:end"
       body: "*"
     };
     option (google.api.method_signature) = "name";
@@ -2323,6 +2373,151 @@ message ClearOpsIncidentResponse {
     (google.api.resource_reference).type = "home.ziyixi.science/OpsIncident",
     (common.wire.v1.field).format = "OpsIncidentName"
   ];
+}
+
+// Home's usage history (dashboard/docs/design.md §20), a singleton (AIP-156): one quota line's UTC days, the windows
+// of expected usage, the active plan's exhaustion forecasts and the last complete day's anomalies. Codes, numbers,
+// days and times only.
+message UsageHistory {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/UsageHistory"
+    pattern: "usageHistory"
+    singular: "usageHistory"
+    plural: "usageHistories"
+  };
+
+  // Always `usageHistory`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When HomeState read it.
+  string generated_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The line `days` describe.
+  QuotaResource quota = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Its days, oldest first: the complete days asked for that Home holds, then today so far (`partial`).
+  repeated UsageDay days = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 401
+  ];
+  // The first UTC day Home holds of the line (it keeps 400); null: none yet. A day is judged only with all four weeks
+  // before it.
+  optional string first_day = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The windows open, still to come or ended in the last 35 days, the latest start first.
+  repeated UsageWindow windows = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 16
+  ];
+  // The forecasts of the active plan's monthly lines, Durable Object requests first; none while the last read is
+  // not fresh, or for a line with fewer than three complete days.
+  repeated UsageForecast forecasts = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 15
+  ];
+  // Yesterday's lines above three times their baseline that no window explains.
+  repeated UsageAnomaly anomalies = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 15
+  ];
+  // When Home computed the forecasts and the anomalies (each tick, and after a window or the plan changed); null:
+  // never.
+  optional string forecast_at = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The plan whose allowances the forecasts use.
+  QuotaPlan plan = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of GetUsageHistory.
+// (-- api-linter: core::0131::request-unknown-fields=disabled
+//     aip.dev/not-precedent: `quota` and `days` choose the line and how far back its days go. --)
+message GetUsageHistoryRequest {
+  // `usageHistory`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/UsageHistory"
+  ];
+  // The line; absent: Durable Object requests.
+  optional QuotaResource quota = 2 [(google.api.field_behavior) = OPTIONAL];
+  // How many UTC days back from today, at most 400; 0 means 90.
+  int32 days = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      minimum: 0
+      maximum: 400
+    }
+  ];
+}
+
+// Input of AddUsageWindow.
+message AddUsageWindowRequest {
+  // `usageHistory`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/UsageHistory"
+  ];
+  // The line; absent: every line.
+  optional QuotaResource quota = 2 [(google.api.field_behavior) = OPTIONAL];
+  // When it starts.
+  string starts_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it ends.
+  string ends_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The use expected on top of the usual over the whole window, in the line's unit; only with `quota`.
+  optional double expected_extra = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The idempotency key (AIP-155); required here.
+  string request_id = 6 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of AddUsageWindow.
+message AddUsageWindowResponse {
+  // The window as Home keeps it.
+  UsageWindow window = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of EndUsageWindow.
+message EndUsageWindowRequest {
+  // `usageWindows/<id>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/UsageWindow",
+    (common.wire.v1.field).format = "UsageWindowName"
+  ];
+  // The idempotency key (AIP-155); required here.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Output of EndUsageWindow.
+message EndUsageWindowResponse {
+  // The window as it ended; null when it had not started and is gone.
+  optional UsageWindow window = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The action a passkey's proof is for (PasskeyPurpose.kind).

@@ -45,6 +45,13 @@ message ReadUsageResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // The exhaustion forecasts Home computed with its last tick (dashboard/docs/design.md §20), Durable Object requests
+  // first: the recent rate without the windows' expected extra against what is left of the period's allowance. Empty
+  // while the last read is not fresh or before Home holds three complete days of a line.
+  repeated dashboard.ui.v1.UsageForecast forecasts = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 15
+  ];
 }
 
 // A cursor over episode creation, independent of owner dismiss and restore operations.

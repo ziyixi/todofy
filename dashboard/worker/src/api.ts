@@ -21,13 +21,13 @@ import {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
-import { QuotaPlan, QuotaPlanSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
+import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
-import type { ViewId } from './api-types.ts';
+import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
 import { registryBody } from './registry.ts';
@@ -39,8 +39,10 @@ import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
 import {
   HOME_OBJECT, type AttentionMutationOutcome, type FinishRegistrationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView,
   type RemovePasskeyOutcome, type RestoreBackupOutcome, type RotatePlatformOpsKeyOutcome, type StartAssertionOutcome, type StartCanaryOutcome,
-  type StartRegistrationOutcome, type SwitchQuotaPlanOutcome, type VerifyAssertionOutcome, type WebsiteSyncOutcome,
+  type StartRegistrationOutcome, type SwitchQuotaPlanOutcome, type UsageWindowOutcome, type VerifyAssertionOutcome, type WebsiteSyncOutcome,
 } from './state.ts';
+import { ALL_LINES, FIRST_LINE, isQuotaLine, type QuotaLine, type WindowQuota } from './usage-history.ts';
+import { parseTimestamp } from './time.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
@@ -88,6 +90,7 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   PASSKEY_REFUSED: { code: Code.PERMISSION_DENIED, message: "the authenticator's answer was refused", zh: '通行密钥验证未通过，请重新验证' },
   PASSKEY_REQUIRED: { code: Code.PERMISSION_DENIED, message: 'this action needs a passkey proof for exactly it', zh: '这个操作需要先用通行密钥验证' },
   OPS_REFUSED: { code: Code.FAILED_PRECONDITION, message: "the incident inbox's guardrails refused it", zh: '运维护栏拒绝了这个操作，什么也没有改变' },
+  USAGE_WINDOW_LIMIT: { code: Code.FAILED_PRECONDITION, message: 'eight usage windows are open or to come', zh: '已有 8 个未结束的用量窗口，请先结束一个' },
 };
 
 /** RestoreBackup's refusals (restore.ts) as reasons. */
@@ -181,6 +184,30 @@ export const CANARY_NAMES: readonly string[] = ['canaries/mail-todofy'];
 
 const GUARD_LEVELS = wireEnum(GuardLevelSchema, GuardLevel);
 const QUOTA_PLANS = wireEnum(QuotaPlanSchema, QuotaPlan);
+const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource);
+const USAGE_HISTORY = 'usageHistory';
+
+/** A request's quota line (a QuotaResource the history keeps), `fallback` when absent; BAD_REQUEST for a storage row. */
+function quotaLineOf<F extends QuotaLine | typeof ALL_LINES>(quota: QuotaResource | undefined, fallback: F): QuotaLine | F {
+  if (quota === undefined) return fallback;
+  const name = QUOTA_RESOURCES.name(quota);
+  if (name === null || !isQuotaLine(name)) throw dashboardError('BAD_REQUEST');
+  return name;
+}
+
+/** A usage window write's answer, or its refusal thrown. */
+function usageWindowAnswer(result: UsageWindowOutcome): PreEncoded {
+  if (result.ok) return new PreEncoded(result.body);
+  switch (result.code) {
+    case 'window_limit':
+      throw dashboardError('USAGE_WINDOW_LIMIT');
+    case 'window_not_found':
+      throw dashboardError('NOT_FOUND');
+    case 'invalid_window':
+    case 'request_id_reused':
+      throw dashboardError('BAD_REQUEST');
+  }
+}
 
 function home(env: Env): DurableObjectStub<HomeState> {
   return env.HOME.get(env.HOME.idFromName(HOME_OBJECT));
@@ -398,6 +425,30 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(() => home(ctx.env).clearOpsIncident(request.name, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>);
     return opsAnswer(ClearOpsIncidentResponseSchema, result);
+  },
+
+  async getUsageHistory(request, ctx) {
+    if (request.name !== USAGE_HISTORY) throw dashboardError('NOT_FOUND');
+    const line = quotaLineOf(request.quota, FIRST_LINE);
+    const days = request.days === 0 ? HISTORY_DAYS_DEFAULT : request.days;
+    const body = await callHome(() => home(ctx.env).usageHistoryView(line, days, ctx.at));
+    return new PreEncoded(body);
+  },
+
+  async addUsageWindow(request, ctx) {
+    if (request.name !== USAGE_HISTORY) throw dashboardError('NOT_FOUND');
+    const requestId = requiredRequestId(request.requestId);
+    const quota: WindowQuota = quotaLineOf(request.quota, ALL_LINES);
+    const startsAt = parseTimestamp(request.startsAt);
+    const endsAt = parseTimestamp(request.endsAt);
+    if (startsAt === null || endsAt === null) throw dashboardError('BAD_REQUEST');
+    const ask = { quota, starts_at: startsAt, ends_at: endsAt, extra: request.expectedExtra ?? null };
+    return usageWindowAnswer(await callHome(() => home(ctx.env).addUsageWindow(ask, requestId, ctx.at) as Promise<UsageWindowOutcome>));
+  },
+
+  async endUsageWindow(request, ctx) {
+    const requestId = requiredRequestId(request.requestId);
+    return usageWindowAnswer(await callHome(() => home(ctx.env).endUsageWindow(request.name, requestId, ctx.at) as Promise<UsageWindowOutcome>));
   },
 
   async runCanary(request, ctx) {
