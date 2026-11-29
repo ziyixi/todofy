@@ -44,7 +44,7 @@ describe('用量', () => {
   it("draws one line's days with their baselines, says which were high, and lists them newest first", async () => {
     const calls = await show()
     const history = section('每日用量')
-    expect(within(history).getByText(/昨天（9月28日，UTC）Durable Objects 请求用了 12,000 次，是基线 3,100 次的 3.9 倍/)).toBeInTheDocument()
+    expect(history).toHaveTextContent(/昨天（9月28日，UTC）Durable Objects 请求用了 12,000 次，是基线 3,100 次的 3.9 倍/)
     expect(within(history).getByRole('img')).toHaveAccessibleName('Durable Objects 请求，8月30日 至 9月29日，最高 12,000 次，2 天偏高')
     const rows = within(within(history).getByRole('table', { name: '逐日用量' })).getAllByRole('row')
     expect(rows[1]).toHaveTextContent('2026-09-29（今天到现在）')
@@ -103,7 +103,9 @@ describe('用量', () => {
     await user.click(within(form).getByRole('button', { name: '登记' }))
     expect(await within(form).findByText('已登记。')).toBeInTheDocument()
     const body = JSON.parse(added[0]?.body ?? '{}') as Record<string, unknown>
-    expect(body).toMatchObject({ name: 'usageHistory', quota: 'do_requests', expected_extra: 25000 })
+    // The resource name is the path's (`usageHistory:addUsageWindow`), not the body's.
+    expect(added[0]?.path).toBe('/api/v1/usageHistory:addUsageWindow')
+    expect(body).toMatchObject({ quota: 'do_requests', expected_extra: 25000 })
     expect(Date.parse(String(body.ends_at)) - Date.parse(String(body.starts_at))).toBe(24 * 3_600_000)
     // Every line takes no amount; a refusal reads as its sentence.
     await user.selectOptions(within(form).getByLabelText('额度'), 'all')

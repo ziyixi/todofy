@@ -114,7 +114,7 @@ function Forecasts({ history, now }: { history: UsageHistory; now: Date }) {
 function AnomalyNotice({ anomaly }: { anomaly: UsageAnomaly }) {
   return (
     <Notice tone="warn">
-      昨天（{formatUtcDay(anomaly.day)}，UTC）{QUOTA[anomaly.quota]}用了 {amount(anomaly.quota, anomaly.used)}，是基线 {amount(anomaly.quota, anomaly.baseline)} 的{' '}
+      昨天（{formatUtcDay(anomaly.day)}，UTC）{QUOTA[anomaly.quota]}用了 {amount(anomaly.quota, anomaly.used)}，是基线 {amount(anomaly.quota, anomaly.baseline)}的{' '}
       {formatNumber(anomaly.ratio)} 倍，没有预期窗口能解释，已生成事项。
     </Notice>
   )
