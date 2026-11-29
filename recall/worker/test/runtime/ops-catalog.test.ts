@@ -6,7 +6,9 @@
 // itself; one that waits for Dropbox's Retry-After; a run over several passes; and the rows its calls read and write.
 // runOp does not wait for a running pass: the outbound hook holds the fake Dropbox's upload while a test calls it, so a
 // run accepted while a pass after a failure is in flight begins a second after that pass (not at its next alarm), and
-// one asked for while a healthy pass writes is refused `busy`. Every day here is a UTC day of the object's own clock.
+// one asked for while a healthy pass writes is refused `busy`. Every day here is a UTC day of the object's own clock,
+// except in the last block: there real alarms on the real clock show that runOp itself brings the alarm forward, which
+// the manual alarms of the other tests never arm.
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WAKE_MS } from '../../src/limits.ts';
@@ -239,5 +241,56 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     expect(result.next).toBeGreaterThan(day + MINUTE + WAKE_MS);
     expect(await h.opsRunOp(input(runId(12))), 'the same run').toMatchObject({ state: 'refused', code: 'busy' });
     expect(await h.opsRunOp(input(runId(13)))).toMatchObject({ state: 'refused', code: 'up_to_date' });
+  });
+});
+/** Reads `read` every 100 ms until `done` holds, and fails after `timeoutMs`. */
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 30_000): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() - start > timeoutMs) throw new Error('timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** One new visit on the real clock: a change waiting for the archive. */
+async function liveChange(h: Harness): Promise<void> {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  expect((await h.upload(batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], { sentMs: now }))).status).toBe(200);
+}
+
+describe('archive_sync_now with real alarms', () => {
+  /** How long a run's pass may take to come: far less than the hour the archive's own pass waits after a change. */
+  const SOON_MS = 20 * SECOND;
+
+  it('an accepted run brings the alarm forward and its pass settles it at once; a refused one brings nothing forward', async () => {
+    const dropbox = new FakeDropbox();
+    const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' }, outbound: (request) => dropbox.handle(request) });
+    try {
+      // The connection's first pass comes a second later, writes state.json and arms the daily run.
+      await connect(h, dropbox);
+      const armed = await until(() => h.alarmAt(), (alarm) => alarm !== null && alarm > Date.now() + SOON_MS);
+      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+      expect(await h.opsRunOp(input(runId(21)))).toMatchObject({ state: 'refused', code: 'up_to_date' });
+      expect(await h.alarmAt(), 'a refused run').toBe(armed);
+      // A change: the archive's own pass would come within the hour.
+      await liveChange(h);
+      expect(((await h.alarmAt()) ?? 0) - Date.now()).toBeGreaterThan(2 * SOON_MS);
+      const asked = Date.now();
+      expect(await h.opsRunOp(input(runId(22)))).toMatchObject({ state: 'queued' });
+      const run = await until(() => h.opsGetOpRun(runId(22)), (answer) => answer['state'] !== 'queued' && answer['state'] !== 'running', SOON_MS);
+      expect(run).toMatchObject({ state: 'succeeded', counters: { passes: 1 } });
+      expect(Date.parse(String(run['finished_at'])) - asked, 'its pass came at once').toBeLessThan(SOON_MS);
+      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+      // The day's run is spent: the next one is refused and the alarm stays at the archive's own hourly pass.
+      await liveChange(h);
+      const hourly = await h.alarmAt();
+      expect(await h.opsRunOp(input(runId(23)))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+      expect(await h.alarmAt(), 'a refused run').toBe(hourly);
+    } finally {
+      await h.dispose();
+    }
   });
 });
