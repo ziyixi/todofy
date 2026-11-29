@@ -84,7 +84,8 @@ export interface Env extends OpsPolicySecrets {
   readonly HOME_BACKUPS?: R2Bucket;
   readonly ASSETS: Fetcher;
 
-  // vars (committed in ../wrangler.toml; BUILD_SHA and CANARY_ENABLED added at deploy by deploy/deploy-vars.mjs)
+  // vars (committed in ../wrangler.toml; BUILD_SHA, CANARY_ENABLED and PASSKEY_REGISTRATION_UNTIL added at deploy by
+  // deploy/deploy-vars.mjs)
   /** The dashboard's own host, e.g. home.ziyixi.science: the CSRF Origin. */
   readonly PUBLIC_HOST: string;
   readonly ACCESS_ISSUER: string;
@@ -102,6 +103,11 @@ export interface Env extends OpsPolicySecrets {
    * already in progress is still polled to its end. Any other value counts as `false`.
    */
   readonly CANARY_ENABLED?: string;
+  /**
+   * When the passkey registration window closes (passkeys.ts passkeyRegistrationUntil): an RFC 3339 UTC instant, or
+   * `closed` (the GitHub variable DASHBOARD_PASSKEY_REGISTRATION_UNTIL, added at deploy by deploy/deploy-vars.mjs).
+   */
+  readonly PASSKEY_REGISTRATION_UNTIL?: string;
   readonly BUILD_SHA?: string;
 
   // secrets

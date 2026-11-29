@@ -61,9 +61,10 @@ describe('the daily job', () => {
   it("takes every table but SQLite's, Cloudflare's and the excluded ones, and writes nothing for an empty store", async () => {
     const store = homeStore();
     const bucket = new MemoryBucket();
-    // The guardrails' one-time tokens and the private key of the VPS operations method (src/platform-ops-key.ts): it
-    // never leaves HomeState.
-    expect(EXCLUDED_TABLES).toEqual(['ops_tokens', 'platform_ops_key']);
+    // The guardrails' one-time tokens, the private key of the VPS operations method (src/platform-ops-key.ts), which
+    // never leaves HomeState, and the owner's passkeys (src/passkeys.ts): a restore of an older backup must not bring
+    // back a removed passkey.
+    expect(EXCLUDED_TABLES).toEqual(['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys']);
     expect(storeTables(store.storage.sql).map((table) => table.name)).toEqual(['attention_occurrences', 'canary_runs', 'guard_applied', 'item_since',
       'ops_audit', 'ops_fix_locks', 'ops_items', 'ops_requests', 'ops_rounds', 'ops_runs', 'state', 'website_sync_requests']);
     // The guardrails' one-time tokens are never data: a store holding only them is empty.
@@ -71,6 +72,8 @@ describe('the daily job', () => {
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
     // Nor does the signing key make a store non-empty: the owner may read (and so make) it before a restore.
     store.database.exec(`INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, 'home_000000000001', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`);
+    // A registered passkey does not make a store non-empty: the owner may register one before a restore.
+    store.database.exec(`INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('c3ludGhldGlj', '${'A'.repeat(87)}', 0, 'phone', 1)`);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
     // Nothing without the binding.
     await runBackup(store.storage, undefined, SLOT);
@@ -87,6 +90,7 @@ describe('the daily job', () => {
     const bucket = new MemoryBucket();
     seed(store.database);
     store.database.exec(`INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, 'home_000000000001', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`);
+    store.database.exec(`INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('c3ludGhldGlj', '${'A'.repeat(87)}', 0, 'phone', 1)`);
     const source = dump(store.database);
     // No backup state yet: due at once.
     expect(backupStatus(store.storage, bucket.bucket)).toEqual({ facts: { status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0 }, due: 0 });
@@ -122,7 +126,7 @@ describe('the daily job', () => {
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
 
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
-    expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: '2026-11-28T05:47:00Z', excluded: { tables: ['ops_tokens', 'platform_ops_key'] } });
+    expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: '2026-11-28T05:47:00Z', excluded: { tables: ['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys'] } });
     expect(manifest.tables.map((table) => table.name)).toEqual(Object.keys(source).filter((name) => name !== '_cf_KV' && !EXCLUDED_TABLES.includes(name)));
     for (const table of manifest.tables) {
       expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));

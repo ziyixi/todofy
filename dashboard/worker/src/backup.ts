@@ -32,6 +32,7 @@
 import type { OpsSeverity } from './api-types.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
+import { PASSKEY_TABLES } from './passkeys.ts';
 
 export const BACKUP_FORMAT = 'home-backup-v1';
 /**
@@ -39,9 +40,10 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * incident inbox's ops_items and ops_audit (items/schema.ts); a version-1 backup restores with them empty. 3: the
  * guardrails' ops_rounds, ops_runs, ops_requests and ops_fix_locks (guardrails/schema.ts); an older backup restores
  * with them empty. 4: the signing key of the VPS operations method, platform_ops_key (platform-ops-key.ts), which a
- * backup leaves out; an older backup restores as before.
+ * backup leaves out; an older backup restores as before. 5: the passkeys' passkeys and passkey_challenges
+ * (passkeys.ts), which a backup leaves out too; an older backup restores as before.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
@@ -65,11 +67,13 @@ const MAX_LIST_PAGES = 10;
 export const BACKUP_KEY = 'backup';
 export const RESTORE_KEY = 'restore';
 /**
- * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens, and the private key
- * Home signs the VPS operations method with (platform-ops-key.ts): it never leaves this object, and a restored store
- * makes a key of its own, whose public key the owner installs on the VPS again (docs/backup.md).
+ * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
+ * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store
+ * makes a key of its own, whose public key the owner installs on the VPS again; and the owner's passkeys and their
+ * challenges (passkeys.ts). A restored store has no passkey, so one the owner removed after the backup never comes
+ * back; the owner registers again in a registration window (docs/backup.md).
  */
-export const EXCLUDED_TABLES: readonly string[] = [...GUARD_EXCLUDED_TABLES, ...PLATFORM_OPS_KEY_TABLES];
+export const EXCLUDED_TABLES: readonly string[] = [...GUARD_EXCLUDED_TABLES, ...PLATFORM_OPS_KEY_TABLES, ...PASSKEY_TABLES];
 
 export type BackupStorage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
 export interface BackupPart {

@@ -509,7 +509,7 @@ describe('CSRF and mutations', () => {
     expect(parseStatus(500, JSON.parse(text))?.reason).toBe('INTERNAL');
   });
 
-  it('reads at most 1 KiB of a chunked body (no Content-Length) and never buffers the rest', async () => {
+  it('reads at most 2 KiB of a chunked body (no Content-Length) and never buffers the rest', async () => {
     const { env, calls } = makeEnv();
     const pair = await csrf(env);
     let pulled = 0;
@@ -546,7 +546,7 @@ describe('CSRF and mutations', () => {
     expect(ok.status).toBe(200);
     expect(calls.guard).toEqual(['mail-hero:shed:null']);
     // A declared length above the limit or a malformed one is refused before reading.
-    for (const length of ['1025', 'abc', '-1']) {
+    for (const length of ['2049', 'abc', '-1']) {
       const refused = await mutate(env, PATHS.guard, { level: 'shed', app: 'mail-hero' }, { csrf: pair, headers: { 'content-length': length } });
       expect(refused.status, length).toBe(400);
     }

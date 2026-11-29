@@ -102,6 +102,25 @@ describe('a restore', () => {
     expect(target.database.prepare('SELECT key_id FROM platform_ops_key').all()).toEqual([{ key_id: 'home_00000000000b' }]);
   });
 
+  it('leaves the passkeys out: the target keeps its own, and no backup brings one back', async () => {
+    const passkey = (id: string) => `INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('${id}', '${'A'.repeat(87)}', 0, 'phone', 1)`;
+    const source = homeStore();
+    seed(source.database, 50);
+    // A passkey the owner may have removed since this backup.
+    source.database.exec(passkey('c291cmNl'));
+    const bucket = new MemoryBucket();
+    const steps = await backupJob(source, bucket, SLOT);
+    const prefix = steps.at(-1)?.state?.last_key ?? '';
+    expect(json<Manifest>(bucket, `${prefix}${MANIFEST}`).tables.map((table) => table.name)).not.toContain('passkeys');
+    // Registered on the new store before its restore: the store is still empty.
+    const target = homeStore();
+    target.database.exec(passkey('dGFyZ2V0'));
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)?.phase).toBe('done');
+    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([{ credential_id: 'dGFyZ2V0' }]);
+  });
+
   it('fills an empty store row for row from the newest backup, and moves the attention sequence past the backup', async () => {
     const { source, bucket } = await backedUp(1200, [AUDIT]);
     // Not part of the seed: an AUTOINCREMENT table whose sequence is past its last row.
@@ -303,7 +322,9 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.startCanary(SLOT), () => home.setGuardOverride('mail-hero', 'shed', SLOT), () => home.switchQuotaPlan('free', SLOT),
         () => home.requestWebsiteSync(request, SLOT), () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
         () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT), () => home.platformOpsKey(SLOT),
-        () => home.rotatePlatformOpsKey()]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
+        () => home.rotatePlatformOpsKey(), () => home.passkeyStatus(SLOT),
+        () => home.startPasskeyRegistration(SLOT), () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
+        () => home.removePasskey('passkeys/AAAA', '', SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.
       alarm.at = null;
       expect(await home.tick(SLOT)).toEqual({ ran: false });

@@ -15,8 +15,8 @@
  * Errors are google.rpc.Status bodies (proto/dashboard/ui/v1/errors.proto, common/errors/v1/errors.proto), logged as
  * one line with the request ID, status and reason only. A failed dependency (HomeState, Access's keys) is
  * UNAVAILABLE, which the UI may repeat; anything else unexpected is a bug, INTERNAL. Private headers on every
- * response. Workers Free gives this handler 10 ms of CPU, so it never reads more than a 1 KiB body (a chunked upload
- * is cut off after 1 KiB) and never decodes a view: HomeState serializes each one once (api.ts).
+ * response. Workers Free gives this handler 10 ms of CPU, so it never reads more than a 2 KiB body (a chunked upload
+ * is cut off after 2 KiB) and never decodes a view: HomeState serializes each one once (api.ts).
  */
 import {
   STRICT_CSP,
@@ -35,7 +35,11 @@ import { buildSha, devNow, publicHost } from './config.ts';
 import type { Env } from './env.ts';
 import { homeCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
 
-export const MAX_BODY_BYTES = 1024;
+/**
+ * The largest request body: 1 KiB until the passkey ceremonies, whose answers are base64url bytes within passkeys.ts'
+ * bounds (FinishPasskeyRegistration at most about 1.8 KiB).
+ */
+export const MAX_BODY_BYTES = 2048;
 /** Access signing keys are cached for 10 minutes (the SPEC's stricter default; Todofy uses 1 h). */
 export const JWKS_TTL_MS = 600_000;
 export const JWKS_REFRESH_COOLDOWN_MS = 60_000;
