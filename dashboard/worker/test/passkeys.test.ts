@@ -1,10 +1,11 @@
 /**
  * Home's passkeys in Node (src/webauthn.ts, src/passkeys.ts) on HomeState's passkey tables in node:sqlite
  * (test/backup-fixture.ts), with a synthetic P-256 authenticator made in the test (test/passkey-authenticator.ts):
- * base64url, the CBOR subset and DER signatures; a registration and an assertion end to end; and every refusal: the
- * window, the cap, the origin, the RP ID, UP and UV, the attestation format and key, a replayed, expired or foreign
- * challenge, an unknown credential, a counter regression, a bad signature, oversized input, and a proof's single use,
- * expiry and purpose; and the deployment's registration window variable. Synthetic values only.
+ * base64url, the CBOR subset and DER signatures; a known-answer registration and assertion made outside the repository;
+ * a registration and an assertion end to end; and every refusal: the window, the cap, the origin, the RP ID, UP and UV,
+ * the attestation format and key, a replayed, expired or foreign challenge, an unknown credential, a counter
+ * regression, a bad signature, oversized input, and a proof's single use, expiry and purpose; and the deployment's
+ * registration window variable. Synthetic values only.
  */
 import { FinishPasskeyRegistrationRequestSchema, PasskeyCreationOptionsSchema, PasskeyRequestOptionsSchema, PasskeyStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { fieldRules } from '@ziyixi/proto/wire-json';
@@ -18,7 +19,7 @@ import { EXCLUDED_TABLES } from '../src/backup.ts';
 import { publicHost } from '../src/config.ts';
 import { SCHEMA } from '../src/state.ts';
 import {
-  CborError, decodeCbor, derToRaw, fromBase64Url, MAX_CLIENT_DATA_BYTES, readClientData, toBase64Url,
+  CborError, checkAssertion, decodeCbor, derToRaw, fromBase64Url, MAX_CLIENT_DATA_BYTES, readAttestation, readClientData, toBase64Url,
 } from '../src/webauthn.ts';
 import { sqliteStore } from './backup-fixture.ts';
 import { cbor, clientData, FLAGS, rawToDer, SyntheticAuthenticator, type CborInput, type Registration } from './passkey-authenticator.ts';
@@ -141,6 +142,63 @@ describe('the WebAuthn building blocks', () => {
       { kind: 'switch', setting: 'Bad Name', value: 'x' }, { kind: 'switch', setting: 'synthetic_switch' }, { kind: 'remove_passkey', passkey: 'AAAA' },
       { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' }, { kind: 'other' }, null, [],
     ]) expect(purposeKey(purpose), JSON.stringify(purpose)).toBeNull();
+  });
+});
+
+/**
+ * Fixed bytes made once outside this repository, not by test/passkey-authenticator.ts: a P-256 key from node:crypto
+ * (its private half was not kept), the COSE key, authenticator data and attestationObject written by hand in hex, and
+ * two DER signatures from node:crypto's sign('sha256', …) over the assertion, of 72 bytes (r and s each with a leading
+ * zero) and 70 bytes (neither). They pin the byte layouts webauthn.ts reads against another implementation's.
+ */
+describe('a known-answer vector', () => {
+  const bytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
+  const text = (json: string) => Uint8Array.from(new TextEncoder().encode(json));
+  const RP_ID = 'kat.example.org';
+  const KAT_ORIGIN = `https://${RP_ID}`;
+  const X = 'bf5f5f0ebde2aa56f3dfee6b6acbe18d44b6fecdb792c6c9a9a9521b89222c96';
+  const Y = 'e80af444a253855ea86927dbbe452fb02e0d75ead4e57cfabb92528efe7b42cd';
+  /** SHA-256 of RP_ID. */
+  const RP_ID_HASH = '068013bf26881c6a77cce64993394d852dad28782e619d56ac03c296e6e55693';
+  /** "kat-credential-1" */
+  const CREDENTIAL_ID = '6b61742d63726564656e7469616c2d31';
+  const COSE_KEY = `a5010203262001215820${X}225820${Y}`;
+  // rpIdHash, flags UP|UV|AT, sign count 0, a zero AAGUID, the credential ID's length and ID, then the COSE key.
+  const REGISTRATION_AUTH_DATA = `${RP_ID_HASH}45${'00'.repeat(4)}${'00'.repeat(16)}0010${CREDENTIAL_ID}${COSE_KEY}`;
+  // {"fmt": "none", "attStmt": {}, "authData": h'…' (148 bytes)}: 178 bytes.
+  const ATTESTATION_OBJECT = `a363666d74646e6f6e656761747453746d74a06861757468446174615894${REGISTRATION_AUTH_DATA}`;
+  const REGISTRATION_CLIENT_DATA = '{"type":"webauthn.create","challenge":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","origin":"https://kat.example.org","crossOrigin":false}';
+  const ASSERTION_CLIENT_DATA = '{"type":"webauthn.get","challenge":"__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA","origin":"https://kat.example.org","crossOrigin":false}';
+  // rpIdHash, flags UP|UV, sign count 7.
+  const ASSERTION_AUTH_DATA = `${RP_ID_HASH}0500000007`;
+  const SIGNATURE_72 = '30460221008ae131644dea83dc5c609f076598819c49dd1d415a90110f71c68965aff27707022100cc36221879e5972c480342bca8ed83df611e1fab909991531ff2ba953d4d4dc2';
+  const SIGNATURE_70 = '3044022061ec998eba19f253c18cee109ee82cfd88beca9babe89840a19ba05a65143c6a0220423a665c62e9cfb8d3d07dff28a101486eee312368e0565f59a6b7bb3d701355';
+
+  it('reads the registration: its client data, the key and the sign count', async () => {
+    expect(bytes(ATTESTATION_OBJECT)).toHaveLength(178);
+    expect(readClientData(text(REGISTRATION_CLIENT_DATA), 'webauthn.create', KAT_ORIGIN))
+      .toEqual({ ok: true, challenge: Uint8Array.from({ length: 32 }, (_, index) => index) });
+    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), RP_ID)).toEqual({ ok: true, publicKey: bytes(`04${X}${Y}`), signCount: 0 });
+    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), HOST)).toEqual({ ok: false, code: 'rp_id_mismatch' });
+  });
+
+  it('verifies both DER signatures of the assertion and refuses a changed byte', async () => {
+    const publicKey = bytes(`04${X}${Y}`);
+    expect(readClientData(text(ASSERTION_CLIENT_DATA), 'webauthn.get', KAT_ORIGIN))
+      .toEqual({ ok: true, challenge: Uint8Array.from({ length: 32 }, (_, index) => 0xff - index) });
+    const assertion = (signature: Uint8Array, authenticatorData = ASSERTION_AUTH_DATA) =>
+      ({ authenticatorData: bytes(authenticatorData), clientDataJson: text(ASSERTION_CLIENT_DATA), signature });
+    for (const [hex, length] of [[SIGNATURE_72, 72], [SIGNATURE_70, 70]] as const) {
+      expect(bytes(hex)).toHaveLength(length);
+      expect(await checkAssertion(assertion(bytes(hex)), publicKey, 0, RP_ID), hex).toEqual({ ok: true, signCount: 7 });
+      const changed = bytes(hex);
+      changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 0x01;
+      expect(await checkAssertion(assertion(changed), publicKey, 0, RP_ID), hex).toEqual({ ok: false, code: 'signature_invalid' });
+    }
+    // The signature does not cover another sign count; x and y swapped are off the curve; the stored count must grow.
+    expect(await checkAssertion(assertion(bytes(SIGNATURE_72), `${RP_ID_HASH}0500000008`), publicKey, 0, RP_ID)).toEqual({ ok: false, code: 'signature_invalid' });
+    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), bytes(`04${Y}${X}`), 0, RP_ID)).toEqual({ ok: false, code: 'key_unsupported' });
+    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), publicKey, 7, RP_ID)).toEqual({ ok: false, code: 'counter_regression' });
   });
 });
 

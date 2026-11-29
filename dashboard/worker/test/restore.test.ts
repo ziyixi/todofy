@@ -74,6 +74,32 @@ describe('refusals', () => {
     expect(await startRestore(target.storage, racing.bucket, PREFIX, SLOT)).toEqual({ ok: false, code: 'store_not_empty' });
     expect(restoreState(target.storage)).toBeUndefined();
   });
+
+  it('refuses a manifest that lists a table a backup leaves out, or one the store lacks, with its parts in place', async () => {
+    const { bucket } = await backedUp();
+    const target = homeStore();
+    // Registered on the new store before its restore: the store is still empty.
+    target.database.exec(`INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('dGFyZ2V0', '${'A'.repeat(87)}', 0, 'phone', 1)`);
+    const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
+    const crafted: [string, string[]][] = [
+      ['passkeys', ['rowid', 'credential_id', 'public_key', 'sign_count', 'label', 'created_at', 'last_used_at']],
+      ['passkey_challenges', ['rowid', 'challenge_hash', 'ceremony', 'purpose', 'issued_at', 'expires_at', 'used_at', 'credential_id', 'proof_hash',
+        'proof_expires_at', 'proof_used_at']],
+      ['unknown_table', ['rowid', 'note']],
+    ];
+    // Each manifest stays under the backup's own prefix with every part inside it, so only the table check can refuse it.
+    for (const [name, columns] of crafted) {
+      const part = { key: `${PREFIX}${name}-00000.ndjson.gz`, rows: 1, bytes: 64, sha256: '0'.repeat(64) };
+      const table = { name, sql: '', columns, max_rowid: 1, sequence: null, rows: 1, bytes: 64, parts: [part] };
+      await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, tables: [...manifest.tables, table] }));
+      expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT), name).toEqual({ ok: false, code: 'backup_unsupported' });
+    }
+    expect(restoreState(target.storage)).toBeUndefined();
+    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([{ credential_id: 'dGFyZ2V0' }]);
+    // The manifest as the backup wrote it starts.
+    await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify(manifest));
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+  });
 });
 
 describe('a restore', () => {
