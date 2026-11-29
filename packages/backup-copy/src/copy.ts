@@ -249,7 +249,7 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
   }
   const listed = deps.source.objects(await manifest.text(), job.prefix);
   if (typeof listed === 'string') return listed;
-  if (listed.length >= MAX_OBJECTS) return 'too_many_objects';
+  if (listed.length > MAX_OBJECTS) return 'too_many_objects';
   const plan: readonly SourceObject[] = [...listed, { key: manifestKey, bytes: manifest.size }];
   const shared = state.copied && listed.some((entry) => entry.shared === true)
     ? await sharedBefore(deps.source, bucket, state.copied.prefix) : new Set<string>();

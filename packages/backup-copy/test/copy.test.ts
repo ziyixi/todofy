@@ -5,7 +5,8 @@
  */
 import { beforeEach, expect, it } from 'vitest';
 import {
-  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, MAX_FAILED_JOBS, OBJECTS_PER_STEP, RETRY_MS, runCopy,
+  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, MAX_FAILED_JOBS, MAX_OBJECTS, OBJECTS_PER_STEP, RETRY_MS,
+  runCopy,
   type CopyDeps, type CopyState, type Newest,
 } from '../src/index.ts';
 import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
@@ -220,9 +221,10 @@ it("ends at once on Storage's refusals, and on a key, size or object the backup 
   await ending(() => {
     bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [{ key: `${FIRST}huge`, bytes: (32 << 20) + 1 }] }));
   }, 'object_too_large');
-  await ending(() => {
-    bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: Array.from({ length: 10_000 }, (_, index) => ({ key: `${FIRST}p${String(index)}`, bytes: 1 })) }));
-  }, 'too_many_objects');
+  const named = (length: number) => JSON.stringify({ parts: Array.from({ length }, (_, index) => ({ key: `${FIRST}p${String(index)}`, bytes: 1 })) });
+  await ending(() => { bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS + 1)); }, 'too_many_objects');
+  // Exactly MAX_OBJECTS named objects (the apps' own verification accepts as many) pass the cap: here none is there.
+  await ending(() => { bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS)); }, 'part_missing');
 });
 
 it('a backup deleted for a newer one is left for it, without a failure', async () => {
