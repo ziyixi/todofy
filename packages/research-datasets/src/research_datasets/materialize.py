@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import hashlib
 import json
 import re
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
 from importlib import resources
@@ -971,6 +974,9 @@ def materialize(
         _clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
+        if sys.platform.startswith("linux"):
+            with suppress(Exception):
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
         stores = Stores.load(stores_dir, mmap=True)
         anchors = stores.anchors
 
@@ -1092,6 +1098,9 @@ def materialize(
             _clear_version_cache(version)
             gc.collect()
             pa.default_memory_pool().release_unused()
+            if sys.platform.startswith("linux"):
+                with suppress(Exception):
+                    ctypes.CDLL("libc.so.6").malloc_trim(0)
 
     if mat is not None and all_cols:
         X = pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
@@ -1100,6 +1109,9 @@ def materialize(
     del mat, ctx
     gc.collect()
     pa.default_memory_pool().release_unused()
+    if sys.platform.startswith("linux"):
+        with suppress(Exception):
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
 
     y_df: pd.DataFrame | None = None
     if include_labels and "daily_returns" in _candidates.families(version):
