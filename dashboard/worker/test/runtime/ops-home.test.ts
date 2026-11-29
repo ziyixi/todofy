@@ -7,14 +7,14 @@
  * replayed one refused as PASSKEY_REQUIRED with their codes), a switch down without and up only with a proof, an
  * incident (seeded through HomeState's probe) cleared only with a proof for exactly it (none, another incident's and a
  * replayed one refused) while it holds its switch down, a guardrails' refusal as OPS_REFUSED with its code, the inbox
- * read, and Origin and CSRF on every new mutation. Synthetic values only.
+ * read, an app's record (GetAppRecord), and Origin and CSRF on every new mutation. Synthetic values only.
  */
 import {
-  ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, OpsInboxSchema, OpsItemSchema, SetOpsSwitchResponseSchema,
+  AppRecordSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, OpsInboxSchema, OpsItemSchema, SetOpsSwitchResponseSchema,
   StartPasskeyAssertionResponseSchema, StartPasskeyRegistrationResponseSchema, VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type {
-  DecideOpsItemResponse, OpsInbox, OpsItem, PasskeyPurpose, SetOpsSwitchResponse, StartPasskeyAssertionResponse, StartPasskeyRegistrationResponse,
+  AppRecord, DecideOpsItemResponse, OpsInbox, OpsItem, PasskeyPurpose, SetOpsSwitchResponse, StartPasskeyAssertionResponse, StartPasskeyRegistrationResponse,
   VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
@@ -192,4 +192,17 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
     expect(await refusal(foreign), path).toMatchObject({ status: 403, reason: 'CSRF_FAILED' });
   }
   expect((await answer<OpsInbox>(await home.fetch('/api/v1/opsInbox'), OpsInboxSchema)).switches[0]).toMatchObject({ stored: null });
+});
+
+it("reads an app's record: Home's declared operations and items, never the self-test's; an unknown entry is NOT_FOUND", async () => {
+  const home = await start();
+  await needsOwner(home);
+  const record = await answer<AppRecord>(await home.fetch('/api/v1/appRecords/home'), AppRecordSchema);
+  expect(record.name).toBe('appRecords/home');
+  expect(record.operations.map((operation) => operation.id)).toEqual(['refresh', 'canary_run', 'website_sync', 'switch_quota_plan', 'usage_window']);
+  expect(record.operations.find((operation) => operation.id === 'switch_quota_plan')).toMatchObject({ tier: 'T2', home_only: true, runs: [] });
+  // The self-test item and its synthetic operations' runs belong to no page of an app.
+  expect(record.items).toEqual([]);
+  expect(record.items_omitted).toBe(0);
+  expect(await refusal(await home.fetch('/api/v1/appRecords/no-such-app'))).toMatchObject({ status: 404, reason: 'NOT_FOUND' });
 });

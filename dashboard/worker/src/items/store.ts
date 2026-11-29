@@ -160,6 +160,16 @@ export class ItemStore {
       ORDER BY number LIMIT ?`, filter.app ?? null, filter.app ?? null, filter.after ?? 0, filter.limit + 1).map(fromRow);
   }
 
+  /**
+   * `app`'s items in any state (not Home's self-test item), newest first: at most `limit`, and how many it has in all.
+   * The (app, code, object) key's index finds them.
+   */
+  ofApp(app: string, limit: number): { readonly items: Item[]; readonly total: number } {
+    const items = this.readRows<ItemRow>(`SELECT * FROM ops_items WHERE app = ? AND ${NOT_SELFTEST} ORDER BY number DESC LIMIT ?`, app, limit).map(fromRow);
+    const total = this.readRows<{ n: number }>(`SELECT count(*) AS n FROM ops_items WHERE app = ? AND ${NOT_SELFTEST}`, app)[0]?.n ?? 0;
+    return { items, total };
+  }
+
   /** The items by state, closed ones and Home's self-test item left out. */
   stateCounts(): Record<string, number> {
     const rows = this.readRows<{ state: string; n: number }>(`SELECT state, count(*) AS n FROM ops_items WHERE state != 'closed' AND ${NOT_SELFTEST}

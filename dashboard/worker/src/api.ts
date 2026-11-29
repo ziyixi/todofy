@@ -14,7 +14,7 @@ import type { OpsApp } from './api-types.ts';
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
-  BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, ListOpsItemsResponseSchema,
+  AppRecordSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, ListOpsItemsResponseSchema,
   OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
@@ -154,11 +154,11 @@ const OPS_INBOX = 'opsInbox';
 
 /**
  * A refusal of the inbox's pages (ops-home.ts) as a reason: a passkey proof's (or its absence) PASSKEY_REQUIRED, an
- * unknown item NOT_FOUND, a malformed request BAD_REQUEST, any other of the guardrails' OPS_REFUSED; the closed code
+ * unknown item or app NOT_FOUND, a malformed request BAD_REQUEST, any other of the guardrails' OPS_REFUSED; the closed code
  * rides in ErrorInfo's metadata `code`.
  */
 export function opsError(refusal: { readonly code: string; readonly proof: boolean }): RpcError {
-  if (refusal.code === 'item_not_found') return dashboardError('NOT_FOUND');
+  if (refusal.code === 'item_not_found' || refusal.code === 'not_found') return dashboardError('NOT_FOUND');
   if (refusal.code === 'invalid_input') return dashboardError('BAD_REQUEST');
   return dashboardError(refusal.proof ? 'PASSKEY_REQUIRED' : 'OPS_REFUSED', {}, { code: refusal.code });
 }
@@ -396,6 +396,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async getOpsItem(request, ctx) {
     const result = await callHome(() => home(ctx.env).opsItem(request.name, ctx.at) as Promise<HomeAnswer<unknown>>);
     return opsAnswer(OpsItemSchema, result);
+  },
+
+  async getAppRecord(request, ctx) {
+    const result = await callHome(() => home(ctx.env).appRecord(request.name, ctx.at) as Promise<HomeAnswer<unknown>>);
+    return opsAnswer(AppRecordSchema, result);
   },
 
   async decideOpsItem(request, ctx) {

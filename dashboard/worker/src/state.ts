@@ -848,6 +848,12 @@ export class HomeState extends DurableObject<Env> {
       return this.home.item(name, at ?? Date.now());
     });
   }
+  appRecord(name: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.home.record(name, at ?? Date.now());
+    });
+  }
   decideOpsItem(input: HomeDecision, at: number | null = null): Promise<HomeAnswer<unknown>> {
     return this.serialize(() => {
       this.refuseWhileRestoring();

@@ -2,15 +2,17 @@
  * What HomeState answers Home's pages of the incident inbox (src/ops-home.ts), on HomeState's real schema and the
  * guardrails over it (guardrails-fixture.ts), under the synthetic policy only: the inbox (what needs the owner, the
  * agent's work, the changes, the switches, the incidents, the health), a page of items, one item in full, and the
- * owner's writes as the connection `home`, a passkey proof's refusal told apart from the others. Every answer is
+ * owner's writes as the connection `home`, a passkey proof's refusal told apart from the others; an app's record (its
+ * operations with their latest runs, and its items). Every answer is
  * checked against its dashboard.ui.v1 schema by the module itself. The workerd suite (runtime/ops-home.test.ts) calls
  * the same through the owner API.
  */
 import { afterAll, describe, expect, it } from 'vitest';
+import { withSelftestOps } from '../src/guardrails/selftest.ts';
 import { SWITCHES_KEY } from '../src/guardrails/switches.ts';
 import { SELFTEST_CODE, type Item } from '../src/items/schema.ts';
 import { BRIEF_READS_KEY } from '../src/items/store.ts';
-import { NEEDS_OWNER_MAX, OpsHome } from '../src/ops-home.ts';
+import { APP_ITEMS_MAX, APP_RUNS_MAX, NEEDS_OWNER_MAX, OpsHome } from '../src/ops-home.ts';
 import { closeStores } from './backup-fixture.ts';
 import { checkIn, DAY, draft, harness, HOUR, MINUTE, newItem, request, ROUND, setSwitches, TEST_REGISTRY, type Harness } from './guardrails-fixture.ts';
 
@@ -139,6 +141,65 @@ describe('the items', () => {
     expect(full.history.map((row) => [row.via, row.op, row.result])).toEqual([['ops', 'escalate', 'ok'], ['ops', 'start', 'ok']]);
     expect(home.item('opsItems/M-999', ROUND)).toEqual({ ok: false, code: 'item_not_found', proof: false });
     expect(home.item('M-1', ROUND)).toEqual({ ok: false, code: 'invalid_input', proof: false });
+  });
+});
+
+describe("an app's record", () => {
+  /** A ledger row of mail-hero's `op` at `at`: a run unless `kind` says otherwise. */
+  function ledger(h: Harness, id: string, op: string, at: number, kind = 'run', state = 'succeeded', item: number | null = null): void {
+    h.store.storage.sql.exec(`INSERT INTO ops_runs (run_id, at, via, request_id, item, kind, app, op, tier, undo, params, state, code, finished_at)
+      VALUES (?, ?, 'ops', ?, ?, ?, 'mail-hero', ?, 'T1', 'idempotent', '{}', ?, ?, ?)`, id, at, request(at % 997), item, kind, op, state,
+    state === 'refused' ? 'daily_cap' : null, state === 'queued' ? null : at + MINUTE);
+  }
+
+  it("lists the app's operations with their latest runs, newest first, and its items in any state", async () => {
+    const { h, home } = await setUp();
+    const first = newItem(h, 'synthetic_slow', { object: 'plan-a' });
+    const second = newItem(h, 'synthetic_other', { object: 'plan-b' });
+    h.items.update(first, { state: 'closed' });
+    newItem(h, 'synthetic_slow', { app: 'todofy' });
+    for (let n = 0; n < APP_RUNS_MAX + 2; n++) ledger(h, `op-backup-${String(n)}`, 'backup_now', ROUND + n * HOUR, 'run', 'succeeded', first.number);
+    ledger(h, 'op-retry-proposal', 'retry_failed_deliveries', ROUND, 'proposal', 'proposed');
+    ledger(h, 'op-retry-refused', 'retry_failed_deliveries', ROUND + MINUTE, 'run', 'refused');
+    ledger(h, 'op-shed-undo', 'shed', ROUND, 'undo');
+
+    const record = value(home.record('appRecords/mail-hero', ROUND + DAY));
+    expect(record.name).toBe('appRecords/mail-hero');
+    // Every operation mail-hero declares, in its app.toml's order (the tests' synthetic declarations after them).
+    expect(record.operations.map((operation) => operation.id)).toEqual(TEST_REGISTRY.operations.filter((operation) => operation.entry === 'mail-hero')
+      .map((operation) => operation.id));
+    const backup = record.operations.find((operation) => operation.id === 'backup_now');
+    expect(backup).toMatchObject({ title: '立即备份', tier: 'T1', undo: 'idempotent', until_max_hours: null, per_utc_day: 1, home_only: false });
+    // Its latest runs only, newest first, with the item each was run for.
+    expect(backup?.runs.map((run) => run.run_id)).toEqual(['op-backup-4', 'op-backup-3', 'op-backup-2']);
+    expect(backup?.runs[0]).toMatchObject({ via: 'ops', item: `opsItems/${first.id}`, state: 'succeeded', code: null, finished_at: new Date(ROUND + 4 * HOUR + MINUTE).toISOString() });
+    // A refused run is a run; a proposal and an undo are not.
+    expect(record.operations.find((operation) => operation.id === 'retry_failed_deliveries')?.runs).toEqual([{ run_id: 'op-retry-refused', via: 'ops', item: null,
+      state: 'refused', code: 'daily_cap', at: new Date(ROUND + MINUTE).toISOString(), finished_at: new Date(ROUND + 2 * MINUTE).toISOString() }]);
+    expect(record.operations.find((operation) => operation.id === 'shed')).toMatchObject({ undo: 'expires', until_max_hours: 36, runs: [] });
+    // The app's items in any state, newest first; another app's are not listed.
+    expect(record.items.map((item) => [item.name, item.state])).toEqual([[`opsItems/${second.id}`, 'new'], [`opsItems/${first.id}`, 'closed']]);
+    expect(record.items_omitted).toBe(0);
+  });
+
+  it("answers Home's own operations without the self-test's, bounds the items, and refuses an unknown entry", async () => {
+    const { h } = await setUp();
+    // As HomeState builds it: the registry with the self-test item's synthetic operations declared on Home's entry.
+    const home = new OpsHome({ guardrails: h.guard, registry: withSelftestOps(TEST_REGISTRY), inbox: h.items, readRows: h.readRows, policy: () => h.state,
+      lastTickAt: () => null });
+    h.items.create({ app: 'dashboard', code: SELFTEST_CODE, object: '', severity: 'info', signature: '[]', evidence: { codes: [], metrics: {}, times: {}, ids: {} },
+      linked_to: null, linked_until: null }, ROUND);
+    for (let n = 0; n < APP_ITEMS_MAX + 2; n++) newItem(h, 'synthetic_slow', { app: 'dashboard', object: `plan-${String(n)}` });
+    const own = value(home.record('appRecords/home', ROUND));
+    expect(own.operations.map((operation) => operation.id)).toContain('usage_window');
+    expect(own.operations.some((operation) => operation.title === '自检')).toBe(false);
+    expect(own.operations.find((operation) => operation.id === 'switch_quota_plan')).toMatchObject({ tier: 'T2', undo: 'manual', home_only: true });
+    // Home's items are its source's (`dashboard`); the self-test item is never listed.
+    expect(own.items).toHaveLength(APP_ITEMS_MAX);
+    expect(own.items_omitted).toBe(2);
+    expect(own.items.every((item) => item.app === 'dashboard' && item.code !== SELFTEST_CODE)).toBe(true);
+    expect(home.record('appRecords/no-such-app', ROUND)).toEqual({ ok: false, code: 'not_found', proof: false });
+    expect(home.record('opsItems/M-1', ROUND)).toEqual({ ok: false, code: 'not_found', proof: false });
   });
 });
 
