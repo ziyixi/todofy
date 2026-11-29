@@ -79,6 +79,7 @@ import { observedConditions, projectItems, type InboxCondition } from './items/p
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
+import { withSelftest } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
@@ -1551,8 +1552,9 @@ export class HomeState extends DurableObject<Env> {
    */
   private loadPolicy(): Promise<void> {
     this.policyLoad ??= loadOpsPolicy(this.env, this.registry).then((state) => {
-      this.policyState = state;
-      this.policyBounds = inboxPolicy(state);
+      // With Home's self-test rules and operations, in memory only (guardrails/selftest.ts).
+      this.policyState = withSelftest(state);
+      this.policyBounds = inboxPolicy(this.policyState);
       if (state.status === 'invalid') console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
     });
     return this.policyLoad;

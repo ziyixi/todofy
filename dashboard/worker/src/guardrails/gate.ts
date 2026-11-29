@@ -19,6 +19,10 @@
  * an owner's question's operation, a code change that touches a guarded path, a security item: the passkey of a later
  * release) with Home's path. ops_command takes only tightening (command.ts).
  *
+ * Home's self-test item (selftest.ts) is the exception to the switches: the agent writes it at the agent mode
+ * `read_only` and the owner at the command switch `read_only` (neither at `off`), and `ops_selftest` creates or resets
+ * it from either connection.
+ *
  * A request only Home or the owner may make, a cap used up and an `/ops` check-in outside its windows lower the
  * switch concerned when the policy says so, and open Home's own items (switches.ts, conditions). Nothing here calls an
  * app: an accepted run waits `queued` in the ledger for the operation queue (../op-queue.ts), which runs it from
@@ -28,9 +32,10 @@
 import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
 import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
 import {
-  checkNote, isCode, isId, isSource, ITEMS_MAX, NO_EVIDENCE, parseItemId, type FixPlan, type Item, type PlanOption, type Scalar, type Via,
+  checkNote, isCode, isId, isSelftest, isSource, ITEMS_MAX, NO_EVIDENCE, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption, type Scalar,
+  type Via,
 } from '../items/schema.ts';
-import type { ItemOutcome, ItemStorage, ItemStore } from '../items/store.ts';
+import { newEtag, type ItemOutcome, type ItemStorage, type ItemStore } from '../items/store.ts';
 import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
 import { securityOf, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
@@ -47,6 +52,7 @@ import {
   targetOf, touchesGuarded, type Offered,
 } from './rules.ts';
 import { HOME_PATH, type GuardRefusal, type RunState } from './schema.ts';
+import { isSelftestScenario, selftestEvidence } from './selftest.ts';
 import { SWITCH_ORDER, Switches, type DocStore, type SwitchName } from './switches.ts';
 import { DecisionTokens, isSecret, newId, newSecret, sha256 } from './tokens.ts';
 import { CLEARED, observedAfter, runVerdict, type RunVerdict, type VerifySpec } from './verify.ts';
@@ -120,6 +126,11 @@ export interface DecideInput {
 export interface CommandInput {
   readonly request_id: string;
   readonly command: unknown;
+}
+export interface SelftestInput {
+  readonly request_id: string;
+  /** One of selftest.ts SELFTEST_SCENARIOS. */
+  readonly scenario: unknown;
 }
 
 /** A fix plan handed to a fix run, with the item's lock: the approved option and the files it may touch. */
@@ -283,12 +294,15 @@ export class Guardrails {
     this.switches.incident(name === 'agent_mode' ? 'agent_cap' : 'owner_cap', now);
   }
 
-  /** The agent's write check: a running lease of the caller's, and the agent mode `allow_t1`. */
-  private agentWrite(lease: LeaseRef, tokenHash: string, now: number): GuardCode | null {
+  /**
+   * The agent's write check: a running lease of the caller's, and the agent mode `allow_t1` (`read_only` too on Home's
+   * self-test item).
+   */
+  private agentWrite(lease: LeaseRef, tokenHash: string, now: number, selftest: boolean): GuardCode | null {
     const held = this.leases.check(lease.lease_id, tokenHash, now);
     if (held !== 'ok') return held;
     const mode = this.switches.effective('agent_mode', this.state());
-    return mode === 'allow_t1' ? null : mode === 'off' ? 'agent_off' : 'agent_read_only';
+    return mode === 'allow_t1' || (selftest && mode === 'read_only') ? null : mode === 'off' ? 'agent_off' : 'agent_read_only';
   }
 
   private validPolicy(): OpsPolicy | null {
@@ -420,7 +434,7 @@ export class Guardrails {
       : await sealPlan(this.proposalDraft(policy, proposal, input.plan), before);
     const ref: AuditRef = { via, lease_id: input.lease_id, rule_id: input.rule_id };
     return this.storage.transactionSync(() => {
-      const denied = this.agentWrite(input, hash, now);
+      const denied = this.agentWrite(input, hash, now, before !== null && isSelftest(before));
       if (denied !== null) return this.refuse(ref, number, input.op_id, now, denied);
       if (policy === null) return this.refuse(ref, number, input.op_id, now, 'agent_off');
       // An operation outside the catalog is a T3 request: never the agent's.
@@ -527,7 +541,7 @@ export class Guardrails {
     const sealed = event.kind === 'escalate' && before !== null ? await sealPlan(event.plan, before) : null;
     const ref: AuditRef = { via, lease_id: input.lease_id, ...(input.rule_id === undefined ? {} : { rule_id: input.rule_id }) };
     return this.storage.transactionSync(() => {
-      const denied = this.agentWrite(input, hash, now);
+      const denied = this.agentWrite(input, hash, now, before !== null && isSelftest(before));
       if (denied !== null) return this.refuse(ref, number, event.kind, now, denied);
       const policy = this.validPolicy();
       if (policy === null) return this.refuse(ref, number, event.kind, now, 'agent_off');
@@ -695,7 +709,8 @@ export class Guardrails {
 
   /**
    * `/ops-owner`'s ops_item_get: a security item only as Home's pointer; any other with its plan, what may be
-   * approved, and while the switch allows it and something may be, a one-time decision token bound to this version.
+   * approved, and while the switch allows it (`read_only` on Home's self-test item) and something may be, a one-time
+   * decision token bound to this version.
    */
   async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
@@ -714,7 +729,7 @@ export class Guardrails {
       const approvable = item.state !== 'needs_owner' ? [] : options(item.plan).filter((option) => option.type !== 'owner_only').map((option) => ({
         plan_id: option.plan_id, fingerprint: option.fingerprint, home_only: this.approvalHomeOnly(policy, item, option),
       }));
-      const issue = via === 'ops_owner' && policy !== null && command === 'allow' && approvable.length > 0;
+      const issue = via === 'ops_owner' && policy !== null && (command === 'allow' || (command === 'read_only' && isSelftest(item))) && approvable.length > 0;
       if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
       return {
         ok: true, id: item.id, security: false, etag: item.etag, app: item.app, code: item.code, severity: item.severity, state: item.state,
@@ -791,7 +806,8 @@ export class Guardrails {
     const policy = state.policy;
     if (via === 'ops_owner') {
       const command = this.switches.effective('mcp_command', state);
-      if (command !== 'allow') return this.refuse(ref, number, op, now, command === 'off' ? 'switch_off' : 'switch_read_only');
+      const selftest = command === 'read_only' && before !== null && isSelftest(before);
+      if (command !== 'allow' && !selftest) return this.refuse(ref, number, op, now, command === 'off' ? 'switch_off' : 'switch_read_only');
     }
     if (policy === null) return this.refuse(ref, number, op, now, 'policy_unavailable');
     const item = this.inbox.get(number);
@@ -996,6 +1012,44 @@ export class Guardrails {
     const item = this.inbox.update(created, { owner_note: note, active: false });
     this.audit(ref, item.number, OWNER_QUESTION, {}, 'ok', now);
     return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
+  }
+
+  // ---- Home's self-test item ---------------------------------------------------------------------------------
+
+  /**
+   * ops_selftest, from either connection while its switch is not `off` and a policy is loaded: Home's self-test item
+   * for `scenario` (selftest.ts), created, or the one there is reset to `new` with a new etag, its runs gone from the
+   * ledger (their caps and attempts with them: they did nothing) and its lock released. The reset itself counts
+   * towards no cap.
+   */
+  selftest(via: Via, input: SelftestInput, now: number): Outcome<{ item: ItemRef }> {
+    if (via !== 'ops' && via !== 'ops_owner') return refused('connection_not_allowed');
+    if (!isObject(input) || !isId(input.request_id) || !isSelftestScenario(input.scenario)) return refused('invalid_input');
+    const scenario = input.scenario;
+    return this.storage.transactionSync(() => {
+      const ref: AuditRef = { via, request_id: input.request_id };
+      const state = this.state();
+      if (state.policy === null) return this.refuse(ref, null, 'selftest', now, via === 'ops' ? 'agent_off' : 'policy_unavailable');
+      const level = this.switches.effective(via === 'ops' ? 'agent_mode' : 'mcp_command', state);
+      if (level === 'off') return this.refuse(ref, null, 'selftest', now, via === 'ops' ? 'agent_off' : 'switch_off');
+      const evidence = selftestEvidence(scenario);
+      const signature = JSON.stringify([SELFTEST_CODE, scenario, now]);
+      let item = this.inbox.find(HOME_SOURCE, SELFTEST_CODE);
+      if (item === null) {
+        if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now)) return this.refuse(ref, null, 'selftest', now, 'not_available');
+        item = this.inbox.create({ app: HOME_SOURCE, code: SELFTEST_CODE, object: '', severity: 'info', signature, evidence, linked_to: null, linked_until: null }, now);
+      } else {
+        this.storage.sql.exec('DELETE FROM ops_runs WHERE item = ?', item.number);
+        this.leases.release(item.number);
+        item = this.inbox.update(item, {
+          state: 'new', etag: newEtag(), severity: 'info', signature, active: true, opened_at: now, critical_at: null, last_seen: now, state_at: now,
+          attempts: [], harmless_until: null, shelved_until: null, reason: null, evidence, plan: null, approved: null, owner_note: null, expects: [],
+          linked_to: null, linked_until: null,
+        });
+      }
+      this.audit(ref, item.number, 'selftest', { scenario }, 'ok', now);
+      return { ok: true, item: itemRef(item) };
+    });
   }
 
   // ---- what Home reads of them ----------------------------------------------------------------------------

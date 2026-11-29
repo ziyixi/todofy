@@ -41,6 +41,7 @@ copied_source_files(
         "guardrails/ledger.ts",
         "guardrails/rules.ts",
         "guardrails/schema.ts",
+        "guardrails/selftest.ts",
         "guardrails/switches.ts",
         "guardrails/tokens.ts",
         "guardrails/verify.ts",
@@ -374,6 +375,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/selftest",
+    srcs = [":guardrails/selftest.ts"],
+    deps = [
+        ":guardrails/rules",
+        ":items/schema",
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
     name = "guardrails/ledger",
     srcs = [":guardrails/ledger.ts"],
     deps = [
@@ -474,6 +486,7 @@ ts_source_library(
         ":guardrails/ledger",
         ":guardrails/rules",
         ":guardrails/schema",
+        ":guardrails/selftest",
         ":guardrails/switches",
         ":guardrails/tokens",
         ":guardrails/verify",
@@ -558,6 +571,7 @@ ts_source_library(
         ":guardrails/ledger",
         ":guardrails/rules",
         ":guardrails/schema",
+        ":guardrails/selftest",
         ":guardrails/switches",
         ":idl",
         ":items/audit",
@@ -732,6 +746,7 @@ js_library(
         ":guardrails/ledger",
         ":guardrails/rules",
         ":guardrails/schema",
+        ":guardrails/selftest",
         ":guardrails/switches",
         ":guardrails/tokens",
         ":guardrails/verify",

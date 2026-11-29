@@ -15,7 +15,7 @@
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
 import { actorOf, decide, EVENT_KINDS, type DecideContext, type ItemEvent, type Refusal } from './machine.ts';
 import {
-  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, OPEN_STATES,
+  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, OPEN_STATES, SELFTEST_CODE,
   type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
 } from './schema.ts';
 import type { OpsSeverity } from '../api-types.ts';
@@ -37,6 +37,8 @@ interface ItemRow extends Record<string, SqlStorageValue> {
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['attempts', 'evidence', 'plan', 'approved', 'owner_note', 'expects']);
 const OPEN_SQL = OPEN_STATES.map((state) => `'${state}'`).join(',');
+/** Every item but Home's self-test item (schema.ts isSelftest), which no retention or eviction touches. */
+const NOT_SELFTEST = `NOT (app = 'dashboard' AND code = '${SELFTEST_CODE}')`;
 
 function parsed<T>(text: string | null, empty: T): T {
   return text === null ? empty : JSON.parse(text) as T;
@@ -252,7 +254,7 @@ export class ItemStore {
   evict(now: number): boolean {
     const policy = this.policy();
     if (policy === null) return false;
-    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ?
+    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ? AND ${NOT_SELFTEST}
       ORDER BY state_at, number LIMIT 1`, now - policy.attempt_window_ms)[0];
     if (row === undefined) return false;
     this.storage.sql.exec('DELETE FROM ops_items WHERE number = ?', row.number);
@@ -267,7 +269,8 @@ export class ItemStore {
   prune(now: number): void {
     const policy = this.policy();
     if (policy === null) return;
-    this.storage.sql.exec("DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ?", now - policy.closed_item_ms);
+    this.storage.sql.exec(`DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ? AND ${NOT_SELFTEST}`,
+      now - policy.closed_item_ms);
     pruneAudit(this.storage.sql, now - policy.audit_ms);
   }
 

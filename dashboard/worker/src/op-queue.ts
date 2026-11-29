@@ -16,6 +16,8 @@
  *   Home's operations are its existing code paths. A start found `sent` on a later Alarm was interrupted: it is resumed
  *   only where that is safe to repeat (a shed, a website request, a canary already created), else it ends `lost`
  *   (`interrupted`) and never runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) instead.
+ * - Home's synthetic self-test operations (guardrails/selftest.ts) do nothing: their runs end `succeeded` at once, with
+ *   no call (an agent's is refused while the agent is off).
  * - Before any call a run is refused, with Home's code, when the registry no longer declares its operation
  *   (`not_offered`), when it was undone before it was sent (`undone`), when the declaration refuses its caller
  *   (`via_refused`), when it was accepted more than DISPATCH_MAX_AGE_MS ago (`dispatch_expired`, a send again included:
@@ -35,6 +37,7 @@ import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, MAX_OUTBOUND_PER_TICK, type OpsApp } from './api-types.ts';
 import { effectEnd, Ledger, numbers, type Dispatch, type LedgerRow } from './guardrails/ledger.ts';
 import { lookupOp } from './guardrails/rules.ts';
+import { isSelftestOp } from './guardrails/selftest.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { recordAudit, type AuditRef, type ReadRows } from './items/audit.ts';
 import { isCode, type Via } from './items/schema.ts';
@@ -233,6 +236,7 @@ export class OpQueue {
   }
 
   private advance(row: LedgerRow, now: number, budget: Budget): Promise<Did> | Did {
+    if (isSelftestOp(row.app, row.op)) return this.selftestStep(row, now);
     const def = this.deps.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op);
     if (def === undefined) return this.end(row, { state: 'refused', code: 'not_offered' }, now);
     if (row.state === 'queued') {
@@ -371,6 +375,16 @@ export class OpQueue {
       state: 'running', code, started_at: outcome.started_at ?? row.started_at ?? now,
       effect_until: outcome.effect_until ?? row.effect_until, counters: outcome.counters ?? row.counters,
     }), now);
+  }
+
+  /**
+   * A run of Home's synthetic self-test operations (guardrails/selftest.ts): nothing to do and no call, so it ends at
+   * once, `succeeded`; the agent's not while the agent is off (`agent_off`), and an undo is not offered.
+   */
+  private selftestStep(row: LedgerRow, now: number): Did {
+    if (row.kind === 'undo') return this.end(row, { state: 'refused', code: 'undo_not_offered' }, now);
+    if (row.via === 'ops' && this.deps.switches.effective('agent_mode', this.deps.policy()) === 'off') return this.end(row, { state: 'refused', code: 'agent_off' }, now);
+    return this.end(row, { state: 'succeeded', started_at: now, finished_at: now }, now);
   }
 
   // ---- the ledger, the audit and the item ---------------------------------------------------------------------
