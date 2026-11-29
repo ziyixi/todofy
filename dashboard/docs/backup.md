@@ -19,13 +19,15 @@ creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit` and the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
-  `ops_fix_locks`, with each row's rowid (schema version 4; a version-1 backup restores with the inbox empty, a
+  `ops_fix_locks`, with each row's rowid (schema version 5; a version-1 backup restores with the inbox empty, a
   version-2 one with the guardrails' tables empty). A table added later is backed up without a change to the backup;
-  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out: the guardrails' one-time decision tokens
-  (`ops_tokens`) and the private key Home signs the VPS operations method with (`platform_ops_key`), which a restore
-  must not bring back and which never make a store non-empty. Left out as well:
-  SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's
-  own state. The Alarm is not data: a restored store sets its own.
+  `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
+  (`ops_tokens`), which a restore must not bring back; the private key Home signs the VPS operations method with
+  (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`
+  ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a passkey the owner
+  removed after it; none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
+  `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The Alarm is not data: a
+  restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
@@ -58,7 +60,7 @@ without the restore's move past them (below). Restore the newest backup from bef
 ## Restore
 
 A restore runs inside the object (`worker/src/restore.ts`), from its own bucket, and only into an empty HomeState: no
-row in any table a backup holds. The owner starts it with one call; the Alarm then loads the backup in steps a second
+row in any table a backup holds (a passkey registered on the new store does not count, and stays). The owner starts it with one call; the Alarm then loads the backup in steps a second
 apart, each up to 4 MiB of rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and
 row count, inserted with its rowids, read back and compared, and the cursor moves, in one transaction: a failed step
 repeats the part without duplicates. Three failed steps in a row fail the restore; the same call resumes it.
@@ -104,6 +106,9 @@ format, schema version, table or column this release does not have).
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
+5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
+   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home, then close the window.
+   Until then every Home-only action is refused.
 
 ### After a restore: five hazards
 
@@ -151,6 +156,7 @@ their states and its audit (a decision after the backup is gone; the next tick p
 - The apps' own data, which stays in each app and its own backups.
 - Access, the Worker secrets and the private catalogue, which the normal release supplies.
 - The VPS signing key: a new one, whose public key goes onto the VPS again (above).
+- The owner's passkeys, which the owner registers again (step 5).
 
 ## Rehearse locally
 

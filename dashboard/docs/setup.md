@@ -49,6 +49,14 @@ Home sends nothing; without the key installed the daemon refuses every request (
 with that application's authorized release; already-running isolates do not read GitHub settings dynamically.
 Shared owner-identity changes require checking the actual consumers through their release dependencies.
 
+`DASHBOARD_PASSKEY_REGISTRATION_UNTIL` opens the passkey registration window ([passkeys](design.md#18-passkeys)):
+`closed` (also when unset or empty), or the RFC 3339 UTC instant, in whole seconds, at which the window closes, at most
+24 hours after the release that sends it. An instant already past sends `closed`; anything else fails the release. To
+register a passkey: set it to an instant an hour or so ahead, release Home, register on Home before that instant, then
+set it back to `closed` and release again (the window also closes by itself at its instant). Then check that
+`GET /api/v1/passkeyStatus` lists only the passkeys you registered.
+Removing a passkey takes a proof by a registered passkey, or an open window.
+
 Private services register in Home through the optional `PRIVATE_CATALOG` Worker secret, without publishing their
 names or configuration in this repository. The Home release and the production reconciliation job each generate it on
 the runner from the selected source's exact private gitlink and delete the file afterwards; no workflow reads a
