@@ -258,9 +258,11 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
-Tasks、Personal MCP、Links、Mailsort 和 Watch 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
+Tasks、Personal MCP、Links、Mailsort、Watch 和 Todofy 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）：R2 丢失时，把对应命名空间里的 `backups/<job start>/`
-（Watch 另加清单列出的 `evidence/`）下载进新桶，再按各应用手册恢复。
+（Watch 另加清单列出的 `evidence/`）下载进新桶，再按各应用手册恢复。Mail Hero 的快照也有一份，对象文件在命名空间
+根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/` 和它的 manifest 列出的 `objects/…` 放回同一快照目录，
+就是原快照，再按 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
 已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Mailsort、MCP、Watch、Links、Home 的完整恢复

@@ -517,20 +517,22 @@ nothing; the engine is Fleet's `NewsletterOps`. No counters, capabilities or bac
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Mail Hero, Todofy)
 
-These five apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
-(binding `BACKUP_COPIES`, `@ziyixi/backup-copy`; [docs/backup-second-copies.md](../../docs/backup-second-copies.md)).
+These seven apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
+(binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, and Todofy's Python `core/second_copy.py` with the same rules;
+[docs/backup-second-copies.md](../../docs/backup-second-copies.md)).
 With the binding, `status()` also carries `second_copy_at_ms` (when the newest complete copy's manifest was created)
 and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and two app-only warnings:
 `second_copy_failed` (metrics: the code of the last copy job that ended failed, while none completed after it:
 `storage_error`, `caller_not_allowed`, `quota_exceeded`, `object_too_large`, `bad_request`, `key_invalid`,
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`) and
 `second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
-app's `backup_stale` three days ago, or there is none three days after the copy found its binding). Without the
-binding nothing is reported. Each reads only its object's key-value key `second_copy` and the backup state the status
-already reads; the links app's `status()` makes one more call to its backup object, which reads `state.json` once, and
-only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
+app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
+binding). Without the binding nothing is reported. Each reads only its object's copy state (the key-value key
+`second_copy`, Mail Hero's also `second_copy_newest`; Todofy's the SQLite row `second_copy_state`) and the backup
+state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,
+which reads `state.json` once, and only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
 through an operation; a restore never reads it.
 
 ## Fleet, Newsletter and Codex gateway
