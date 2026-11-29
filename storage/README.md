@@ -278,7 +278,7 @@ second copy of its backups in Dropbox through a service binding, without an appl
 of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
-Watch and Todofy, each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
+Watch, Todofy and Home, each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
 with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
 Todofy's Python Worker calls it over JS RPC like the others. Mail Hero's copy is not bound yet: it waits for a rolling
 retention, since its namespace would keep the mail Mail Hero's own retention deletes. Second copies are

@@ -130,6 +130,14 @@ binding = "NEWSLETTER_CONSOLE"
 service = "newsletter-console"
 entrypoint = "Ops"
 
+# The second copy of HomeState's newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props
+# name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "home", namespace = "home-copies" }
+
 # One trigger, every half hour: status, usage, guard, canary, digest (the usage history's day and forecast with it).
 [triggers]
 crons = ["*/30 * * * *"]

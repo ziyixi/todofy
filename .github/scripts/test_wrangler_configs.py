@@ -428,12 +428,14 @@ class Files(unittest.TestCase):
         [binding] = gateway["durable_objects"]["bindings"]
         self.assertIn(binding["script_name"], PRODUCTION)
         self.assertEqual(binding["script_name"], "todofy-core")
-        # Home reaches every app through its Ops entrypoint and the website relay also through its WebsiteSync. It
-        # creates no task in Tasks, so no binding reaches Tasks' TaskInbox.
+        # Home reaches every app through its Ops entrypoint and the website relay also through its WebsiteSync, and
+        # Storage also through BackupObjects for its own backup's second copy. It creates no task in Tasks, so no
+        # binding reaches Tasks' TaskInbox.
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
-                expected = {"NEWSLETTER": "NewsletterOps", "CODEX_GATEWAY": "CodexGatewayOps", "WEBSITE_SYNC": "WebsiteSync"}.get(service["binding"], "Ops")
+                expected = {"NEWSLETTER": "NewsletterOps", "CODEX_GATEWAY": "CodexGatewayOps", "WEBSITE_SYNC": "WebsiteSync",
+                            "BACKUP_COPIES": "BackupObjects"}.get(service["binding"], "Ops")
                 self.assertEqual(service["entrypoint"], expected)
                 if expected in {"NewsletterOps", "CodexGatewayOps"}:
                     self.assertEqual(service["service"], "fleet")
@@ -555,7 +557,7 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["props"]["app"], app)
                     self.assertEqual(service["props"]["namespace"], app + "-copies")
                     bound[service["props"]["app"]] = service["props"]["namespace"]
-        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "todofy"})
+        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "todofy", "home"})
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist, bound)
 
