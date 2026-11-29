@@ -91,7 +91,8 @@ The UI labels this a straight-line estimate.
 - `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
   bounded drift steps and the one GitHub Actions read (`ACTIONS_CALLS_PER_TICK`); the digest makes no call. Tests pin
   it below `MAX_OUTBOUND_PER_TICK` (37 of 45: Workers Free's 50 subrequests, nothing of Paid's); adding an app must
-  preserve that bound.
+  preserve that bound. The operation queue's calls (an app's runOp and getOpRun, the deployment daemon's RunOperation
+  and GetOperation) happen in the Alarm, at most `queueOutboundPerAlarm()` an invocation, never in a tick.
 - GraphQL responses are capped at one megabyte; fetches have deadlines. Usage refresh attempts are at most one per
   minute. Scheduled ticks are half-hourly; every producer status is attempted at most once per ten minutes.
 - View sizes and actual SQLite reads are checked separately for ordinary fixtures and retained-decision stress.
