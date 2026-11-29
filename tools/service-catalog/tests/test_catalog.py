@@ -87,10 +87,12 @@ class CatalogTests(unittest.TestCase):
         # beside it.
         probe = {key: value for key, value in next(e for e in existing if e["id"] == "links")["status"].items()
                  if key not in {"type", "enabled"}}
+        # Both copy their newest backup into Dropbox, and report its two warnings in their details (2026-11-28).
+        copies = ["second_copy_failed", "second_copy_stale"]
         monitored = {"links": {"status": {"type": "ops_v1", "binding": "LINKS", "guard": False, "probe": probe},
-                               "app_only_signals": ["backup_stale", "backup_failed"]},
+                               "app_only_signals": ["backup_stale", "backup_failed", *copies]},
                      # Watch's own daily backup adds its two signals to the app-only list (2026-10-28).
-                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed"]}}
+                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed", *copies]}}
         existing = [entry | monitored.get(entry["id"], {}) for entry in existing]
         existing_ids = {entry["id"] for entry in existing}
         entries = [{key: entry[key] for key in keys} for entry in loaded.entries if entry["id"] in existing_ids]

@@ -89,7 +89,7 @@ const ENTRIES: readonly EntryDef[] = [
       probe: { url: 'https://s.ziyixi.science/robots.txt', expect: [200], content_type: 'text/plain', outside_access: true, error_rate: true },
     },
     tile_metric: { kind: 'latency' },
-    app_only_signals: ['backup_stale', 'backup_failed'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
     order: 6,
   },
   {
@@ -103,7 +103,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'WATCH', guard: true },
     tile_metric: { kind: 'counter', name: 'changes_new' },
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
     order: 7,
   },
   {
@@ -206,7 +206,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['backup_stale', 'backup_failed'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
     order: 9,
   },
   {
@@ -234,7 +234,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TASKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale'],
     order: 30,
   },
   {
@@ -248,7 +248,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: false },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale'],
     order: 4,
   },
   {
