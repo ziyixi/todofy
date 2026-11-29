@@ -582,6 +582,7 @@ proto_vitest_test(
         ":fixtures/ops-policy.json",
         ":guardrails-fixture.ts",
         ":ops-policy-fixture.ts",
+        ":platform-daemon.ts",
         ":raw.d.ts",
     ],
     project = "dashboard/worker",
@@ -605,9 +606,13 @@ proto_vitest_test(
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:platform-ops-client",
+        "//dashboard/worker/src:platform-ops-key",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
         "//proto/ops/v1:ts",
+        "//proto/platform/ops/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 

@@ -16,7 +16,7 @@
  * `*` any characters within one; it covers the files it matches and everything under them.
  */
 import type { Item } from '../items/schema.ts';
-import { applicableRule, type OpsPolicy, type PolicyOp, type PolicyPlan, type PolicyRule } from '../ops-policy.ts';
+import { applicableRule, isNotionReplicaOp, notionReplicaOnly, type OpsPolicy, type PolicyOp, type PolicyPlan, type PolicyRule } from '../ops-policy.ts';
 import type { OperationDef, RegistryDef } from '../registry-types.ts';
 import type { GuardRefusal } from './schema.ts';
 
@@ -121,11 +121,13 @@ export function citesRule(rule: PolicyRule | null, ruleId: string | undefined): 
  * The runtime operations a fix plan for `item` may recommend (`<target>:<op>`, the target as items/schema.ts
  * PlanOption writes it): the proposal's operation of a `t2_proposal` rule, the plan `ops` of a `needs_owner` rule or of
  * a `t1_op` rule's fallback, in the rule's app; for an owner's question, the offered T2 operations of the item's own
- * app; none otherwise.
+ * app; none otherwise. Newsletter's Notion operations only on an item that holds Notion replica writes alone
+ * (ops-policy.ts NOTION_REPLICA_OPS), an owner's question never.
  */
-export function runtimeOps(policy: OpsPolicy, registry: RegistryDef, item: Pick<Item, 'app' | 'code'>, rule: PolicyRule | null): Set<string> {
+export function runtimeOps(policy: OpsPolicy, registry: RegistryDef, item: Pick<Item, 'app' | 'code' | 'evidence'>, rule: PolicyRule | null): Set<string> {
   const allowed = new Set<string>();
   const add = (app: string, op: string): void => {
+    if (isNotionReplicaOp(app, op) && !notionReplicaOnly(item)) return;
     const found = lookupOp(policy, registry, app, op);
     if (found.ok && found.op.policy.tier === 'T2') allowed.add(`${sourceOf(app)}:${op}`);
   };

@@ -373,6 +373,13 @@ test_suite(
     ],
 )
 
+# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
+filegroup(
+    name = "operations_test",
+    srcs = ["//newsletter/tests:test_op_catalog_declared.py"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
+)
+
 filegroup(
     name = "config",
     srcs = [

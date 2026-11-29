@@ -3,6 +3,8 @@ version = 1
 id = "newsletter"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
+# The test that holds the `[[operations]]` below equal to the routes that run them (newsletter/src/newsletter/ops_api.py).
+operations_test = "newsletter/tests/test_op_catalog_declared.py"
 
 [[entries]]
 id = "newsletter"
@@ -28,3 +30,26 @@ type = "ops_v1"
 provider = "fleet"
 binding = "NEWSLETTER"
 guard = false
+
+# The engine's two Notion operations (docs/notion.md "运维通道的两个操作"). Home runs them through the deployment daemon's
+# signed platform.ops.v1 method, which calls the route of the same id here; neither takes a parameter: the engine
+# settles each uncertain write by its stable sync key. Neither touches a delivery, packet or workflow attempt, whose
+# unknown outcomes stay the owner's, nor causes a signal of its own. A call reads Notion at most 322 times: one check of
+# the two data sources, then at most 16 reads of at most 20 pages each.
+[[operations]]
+id = "newsletter_notion_reconcile"
+title = "回读核对 Notion"
+description = "让引擎立即回读结果未知的 Notion 创建和追加：读到已落地的补记确认，其余保持待核对。不写 Notion，不碰投递、packet 和 workflow attempt；不带参数，结论由引擎按同步键得出。调用期间（至多 150 秒）后台 Notion 同步和部署排空等它结束。"
+method = "platform_op"
+tier = "T1"
+undo = "idempotent"
+cost = { source_requests = 322, model_microusd = 0 }
+
+[[operations]]
+id = "newsletter_notion_retry"
+title = "强制重试 Notion 写入"
+description = "同样回读；读到未落地、且已待核对至少 30 分钟的写入立即交还后台同步重写，不等自动重试。不碰投递、packet 和 workflow attempt；不带参数。调用期间（至多 150 秒）后台 Notion 同步和部署排空等它结束。"
+method = "platform_op"
+tier = "T2"
+undo = "manual"
+cost = { source_requests = 322, model_microusd = 0 }
