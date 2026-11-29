@@ -420,6 +420,18 @@ ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or 
 ended, or at the latest when the next run starts. Without the `BACKUPS` binding a stored manual job's run reads
 `failed` (`backup_unconfigured`) and the next Alarm drops the job.
 
+`backup_verify` (T1, idempotent, no target or until, once a UTC day, any caller; `backup-verify.ts`) reads the newest
+complete backup back from the bucket in the Worker: from the Alarm, a step a second apart while no backup job runs,
+each step reading the manifest and at most 20 parts (16 MiB), at most 10,000 parts in all. Each part must exist and
+match the manifest's size, SHA-256 and row count; it creates and deletes nothing, and only counts and codes leave it.
+Refusals: `invalid_argument`, `backup_unconfigured`, `backup_missing` (no complete backup yet), `daily_cap`, `busy` (a
+backup job or a verification runs); `backup_now` is also `busy` while a verification runs. The run ends `succeeded`
+(counters `parts`, `rows`, `bytes`, `failed_parts`) or `failed` with the first problem (`manifest_missing`,
+`manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error` after three
+failed steps in a row, `backup_unconfigured`). The status then carries `backup_verify_at_ms`, `backup_verify_ok` (1 or
+0) and `backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the
+warning `backup_verify_failed`, whose metrics count each problem by its code.
+
 ## 3h. Personal MCP
 
 `personal-mcp/worker/src/ops.ts` reads SubscriptionStore's bounded subscription, delivery, source and Work counts,

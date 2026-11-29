@@ -22,7 +22,7 @@ group = "apps"
 icon = "list-checks"
 accent = "green"
 access = true
-app_only_signals = ["backup_stale", "backup_failed"]
+app_only_signals = ["backup_stale", "backup_failed", "backup_verify_failed"]
 order = 30
 worker = "tasks"
 url_path = "/"
@@ -46,6 +46,16 @@ session = "168h"
 id = "backup_now"
 title = "立即备份"
 description = "立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每日轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。"
+method = "run_op"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "backup_verify"
+title = "校验备份"
+description = "在 Tasks 自己的 Worker 里读回最新一份完整备份，按清单逐个分片核对大小、SHA-256 和行数（最多 10,000 个分片），不建不删任何对象，内容不离开 Tasks；结果计入下一次状态。备份或校验进行中拒绝，每个 UTC 日最多一次。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"

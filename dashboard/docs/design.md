@@ -425,7 +425,7 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day); `pause_sending` (T2, expires, 24 h) |
 | Todofy | `shed` (T1, expires, 36 h); `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run); `pause_processing` (T2, expires, 24 h) |
 | Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
-| Tasks | `backup_now` (T1, idempotent, once a UTC day) |
+| Tasks | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Links | `backup_now` (T1, idempotent, once a UTC day) |
 | Personal MCP | `backup_now` (T1, idempotent, once a UTC day) |
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
@@ -871,8 +871,9 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
   and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
-  read (未接入监控, or probed or linked only), are named once with why. The second copies and
-  the verifications are added when Home learns them; nothing stands in for them before.
+  read (未接入监控, or probed or linked only), are named once with why. An app's newest verification is a fact of
+  its card once one ended (已校验，未演练 when it passed: the backup was read back, no restore was drilled); the second
+  copies are added when Home learns them; nothing stands in for them before.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).

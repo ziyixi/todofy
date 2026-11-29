@@ -134,6 +134,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   source_unavailable: '来源状态读取失败',
   backup_active: '备份进行中',
   backup_stale: '备份过旧',
+  backup_verify_failed: '备份校验未通过',
   // Mail Hero
   capacity_70: '存储容量超过 70%',
   capacity_85: '存储容量超过 85%',
@@ -474,6 +475,10 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   gemini_token_budget: { label: '模型 token 预算', kind: 'tokens' },
   gemini_calls: { label: '模型调用', kind: 'count' },
   backup_age_seconds: { label: '距上次备份', kind: 'seconds' },
+  // Tasks' and Personal MCP's backup verification (备份 shows them as one fact)
+  backup_verify_at_ms: { label: '上次备份校验时间', kind: 'count' },
+  backup_verify_ok: { label: '上次备份校验通过', kind: 'count' },
+  backup_verify_backup_at_ms: { label: '被校验备份完成时间', kind: 'count' },
   carryover_open: { label: '前几天仍待处理的邮件', kind: 'count' },
   // Tasks' GTD counts (its daily row, counts only)
   inbox_open: { label: '收件箱开放', kind: 'count' },

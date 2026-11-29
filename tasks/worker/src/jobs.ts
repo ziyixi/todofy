@@ -7,12 +7,15 @@
  * so a lost Alarm comes back at the next tick and a newly bound bucket gets its first backup then.
  *
  * It also hosts ops.catalog.v1 (op-runs.ts) for Ops.runOp and Ops.getOpRun: the run ledger in its SQLite (`op_runs`)
- * and the one operation, backup_now, which starts a manual backup job (backup-runner.ts) and arms the Alarm at once.
- * The ledger and the backup's state are this object's, not D1's: no backup holds them and a restore leaves them alone.
+ * and two operations, each arming the Alarm at once: backup_now starts a manual backup job (backup-runner.ts), and
+ * backup_verify reads the newest complete backup back and checks it (backup-verify.ts), a step per wake while no backup
+ * job runs. The ledger, the backup's state and the last verification are this object's, not D1's: no backup holds them
+ * and a restore leaves them alone.
  */
 import { DurableObject } from 'cloudflare:workers';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { backupNowHost, backupStatus, runBackup, type BackupFacts } from './backup-runner.ts';
+import { backupNowHost, backupStatus, runBackup, STATE_KEY, type BackupFacts, type BackupState } from './backup-runner.ts';
+import { runVerify, verifyHost, verifying, verifyStatus, type VerifyResult } from './backup-verify.ts';
 import type { Env } from './env.ts';
 import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
@@ -23,16 +26,22 @@ export interface JobsStatus {
   since: number;
   /** The daily backup; null without the BACKUPS binding. */
   backup: BackupFacts | null;
+  /** The last verification of a backup that ended; null before one, or without the BACKUPS binding. */
+  verify: VerifyResult | null;
 }
 export class TaskJobs extends DurableObject<Env> {
   private readonly runs: OpRunStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const hosts: Record<OperationId, OpHost> = { backup_now: backupNowHost(env, ctx.storage.kv) };
+    const kv = ctx.storage.kv;
+    const hosts: Record<OperationId, OpHost> = {
+      backup_now: backupNowHost(env, kv, () => verifying(kv)),
+      backup_verify: verifyHost(env, kv, STATE_KEY),
+    };
     this.runs = new OpRunStore(ctx.storage, hosts);
   }
 
-  /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started backup arms the Alarm at once. */
+  /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started one arms the Alarm at once. */
   async runOp(input: unknown): Promise<catalog.OpRun> {
     const now = Date.now();
     const run = this.runs.run(input, now);
@@ -60,15 +69,18 @@ export class TaskJobs extends DurableObject<Env> {
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(now);
     else if (backup.due < alarm) await this.ctx.storage.setAlarm(Math.max(backup.due, now));
-    return { since, backup: backup.facts };
+    return { since, backup: backup.facts, verify: await verifyStatus(this.env, this.ctx.storage) };
   }
 
   override async alarm(): Promise<void> {
     const now = Date.now();
     const settled = (work: Promise<number>) => work.catch(() => now + RETRY_MS);
-    // One after the other: the jobs read at most 9 D1 statements and a backup step 30, under Free's 50 together.
+    // One after the other: the jobs read at most 9 D1 statements and a backup step 30, under Free's 50 together. A
+    // verification step reads R2 only, and waits while a backup job runs, so a wake never adds its reads to a backup's.
     const jobs = await settled(runJobs(this.env, now));
     const backup = await settled(runBackup(this.env, this.ctx.storage, now));
-    await this.ctx.storage.setAlarm(Math.min(jobs, backup));
+    const running = !!(await this.ctx.storage.get<BackupState>(STATE_KEY))?.job;
+    const verify = await settled(runVerify(this.env, this.ctx.storage, now, running));
+    await this.ctx.storage.setAlarm(Math.min(jobs, backup, verify));
   }
 }

@@ -10,7 +10,7 @@ import { PasskeysPanel } from '../components/PasskeysPanel'
 import { PlatformKeyPanel } from '../components/PlatformKeyPanel'
 import { EntryIcon } from '../components/status'
 import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } from '../components/ui'
-import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
+import { appBackup, appVerification, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
 import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status'
 import { formatNumber, formatRelative } from '../lib/format'
 import { appGroups, entryOf, readIn, type Reg } from '../lib/registry'
@@ -168,7 +168,7 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
           {self ? <PlatformKeyPanel now={now} /> : null}
         </Column>
         <Column>
-          <BackupSection backup={backup} now={now} />
+          <BackupSection backup={backup} verification={self ? null : appVerification(card)} now={now} />
           <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} />
           <ItemsSection reg={reg} record={record} now={now} />
           <AboutSection reg={reg} entry={entry} />

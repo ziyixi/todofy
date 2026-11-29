@@ -71,6 +71,33 @@ object's Alarm, marked manual:
   The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state, not D1: no backup holds it, a
   restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
 
+## Verification (`backup_verify`)
+
+Home's operation `backup_verify` (`tasks/app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete
+backup still reads back as its manifest says, without restoring it. It runs in the jobs object, so no content leaves
+Tasks, and it creates and deletes nothing:
+
+- The run fixes the backup it checks when it starts (the one `latest.json` names). The jobs object's Alarm then takes
+  a step a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB),
+  and checks that each part exists, has the manifest's size and SHA-256, and gunzips to its row count. A manifest of
+  more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is tried again a minute later;
+  three in a row end the run `storage_error`.
+- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
+  `failed_parts`, or `failed` with the first problem found: `manifest_missing`, `manifest_invalid`, `too_many_parts`,
+  `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or `backup_unconfigured` when the binding went
+  away meanwhile.
+- It is refused with `invalid_argument` for a target or an until, `backup_unconfigured` without the bucket,
+  `backup_missing` before the first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a
+  backup job or another verification runs. While it runs, `backup_now` is refused `busy` too: a manual backup's cleanup
+  could delete the manual backup it checks.
+- Home's Tasks status then reports `backup_verify_at_ms` (when it ended), `backup_verify_ok` (1 or 0) and
+  `backup_verify_backup_at_ms` (when the checked backup completed, as `last_backup_at` reported it), and while the last
+  verification failed the warning `backup_verify_failed`, whose metrics count each problem by its code. The result
+  stays in the jobs object (`verify`, beside the backup's state) until the next verification ends.
+
+A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
+that as below.
+
 ## Recent mistake: Time Travel (within 7 days)
 
 From `tasks/worker`, find the time just before the mistake and restore the database in place:

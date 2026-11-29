@@ -7,10 +7,12 @@
 // usage history (components/UsagePanel.tsx and the descriptors of its messages and methods): 190.9 -> 197.2 KiB.
 // Raised to 205 KiB on 2026-11-29 for the app pages' review fixes (Home's own level and conditions, the entry's own
 // reason on every page, run codes in words, the shared item card, the owner's controls without the record): 200.5 KiB
-// as Bazel's node measures it, over the 200 it had.
+// as Bazel's node measures it, over the 200 it had. Raised to 210 KiB on 2026-11-30 for the backup verifications on 备份
+// and an app's page (Tasks', Personal MCP's and Home's own: the fact, its warning and every code a verification's run
+// or warning carries in words): 205.7 KiB as Bazel's node measures it, over the 205 it had.
 import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
 
-export const JS_BUDGET_GZIP_BYTES = 205 * 1024
+export const JS_BUDGET_GZIP_BYTES = 210 * 1024
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
 export const jsSize = assetsJsSize

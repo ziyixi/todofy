@@ -8,7 +8,8 @@
  * jobs.ts), beside the backup's state: not D1, so never in a backup, and a restore into a new database leaves it as it
  * is. A run is idempotent per run_id while it is kept (a started run 30 days, a refused one a day): the same input
  * answers the same run (a refused one too), another input is refused with `run_id_reused`. Each operation's refusals,
- * its start and its progress belong to its host (backup-runner.ts `backupNowHost`); the ledger records the answer once
+ * its start and its progress belong to its host (backup-runner.ts `backupNowHost`, backup-verify.ts `verifyHost`);
+ * the ledger records the answer once
  * a run ended, the first time a read finds it ended or, at the latest, when the operation's next run starts.
  */
 import { create } from '@ziyixi/proto/protobuf';
@@ -39,10 +40,11 @@ export interface OperationFacts {
   readonly perUtcDay: number | null;
   readonly via: readonly catalog.RunOpInput['via'][] | null;
 }
-/** The operations TaskJobs hosts (jobs.ts keys its hosts by this table, backup-runner.ts reads the daily cap here and
- * refuses a target and an until itself); any other op is refused with `unknown_op`. */
+/** The operations TaskJobs hosts (jobs.ts keys its hosts by this table; backup-runner.ts and backup-verify.ts read the
+ * daily cap here and refuse a target and an until themselves); any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  backup_verify: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export type OperationId = keyof typeof OPERATION_TABLE;
 

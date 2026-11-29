@@ -143,6 +143,23 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "backup-verify_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":backup-verify.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//tasks/worker/src:backup-runner",
+        "//tasks/worker/src:backup-verify",
+        "//tasks/worker/src:env",
+        "//tasks/worker/src:op-runs",
+    ],
+)
+
+proto_vitest_test(
     name = "op-runs_test",
     config = "//tasks/worker:test_config",
     data = COMMON_TEST_DATA + [

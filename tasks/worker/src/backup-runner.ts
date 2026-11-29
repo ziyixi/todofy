@@ -490,7 +490,8 @@ export interface SyncBackupStore {
 /**
  * Why backup_now may not start now (a refusal code), or null, in this order: `invalid_argument` (a target or an
  * until), `backup_unconfigured` (no BACKUPS binding: Tasks then makes no backup at all, its only backup switch),
- * `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a daily or manual job runs) and
+ * `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a daily or manual job runs, or with
+ * `verifying` a backup_verify run checks the newest backup, which a manual backup's cleanup could delete) and
  * `recent_backup` (a complete backup finished within RECENT_BACKUP_MS). `startedToday` counts this UTC day's runs
  * that were not refused.
  */
@@ -500,11 +501,12 @@ export function backupNowRefusal(
   state: BackupState | undefined,
   startedToday: number,
   now: number,
+  verifying = false,
 ): string | null {
   if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
   if (!env.BACKUPS) return 'backup_unconfigured';
   if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
-  if (state?.job) return 'busy';
+  if (state?.job || verifying) return 'busy';
   if (state?.last_backup_at != null && now - state.last_backup_at < RECENT_BACKUP_MS) return 'recent_backup';
   return null;
 }
@@ -532,10 +534,14 @@ export function manualProgress(state: BackupState | undefined, runId: string): P
  * Without the binding a stored manual job runs no further step (runBackup drops it at the next Alarm), so its run
  * reads failed with `backup_unconfigured` at once.
  */
-export function backupNowHost(env: Pick<Env, 'BACKUPS'>, store: SyncBackupStore): OpHost {
+export function backupNowHost(
+  env: Pick<Env, 'BACKUPS'>,
+  store: SyncBackupStore,
+  verifying: () => boolean = () => false,
+): OpHost {
   const state = () => store.get(STATE_KEY) as BackupState | undefined;
   return {
-    refusal: (request, startedToday, now) => backupNowRefusal(env, request, state(), startedToday, now),
+    refusal: (request, startedToday, now) => backupNowRefusal(env, request, state(), startedToday, now, verifying()),
     start: (request, now) => {
       store.put(STATE_KEY, startManualBackup(state(), request.runId, now));
     },
