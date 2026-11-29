@@ -931,6 +931,26 @@ describe("the owner's approval", () => {
       ROUND + HOUR)).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
   });
 
+  it("keeps every decision on a security item to Home, with the etag the agent's view gives", async () => {
+    const decisions = [{ kind: 'shelve', until: ROUND + DAY }, { kind: 'close', reason: 'synthetic_done' }, { kind: 'owner_done' }, { kind: 'reject' }] as const;
+    for (const [n, decision] of decisions.entries()) {
+      const h = await ready();
+      const lease = await checkIn(h);
+      const gap = await escalate(h, lease, newItem(h, 'synthetic_gap', { app: 'dashboard' }), draft({ target: 'dashboard' }), 'R-home-42');
+      await end(h, lease, ROUND + 2 * MINUTE);
+      const view = h.guard.agentItem('ops', gap.id, ROUND + HOUR);
+      if (!view.ok) throw new Error(view.code);
+      expect(await h.guard.decide('ops_owner', { request_id: request(n + 1), item_id: gap.id, etag: view.item.etag, decision }, ROUND + HOUR), decision.kind)
+        .toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
+      expect(fresh(h, gap.number).state, decision.kind).toBe('needs_owner');
+      expect(switches(h).mcp_command, decision.kind).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+      // On Home the owner decides it.
+      expect(code(await h.guard.decide('home', { request_id: request(n + 9), item_id: gap.id, etag: view.item.etag, decision }, ROUND + HOUR)), decision.kind)
+        .toBe('ok');
+      closeStores();
+    }
+  });
+
   it('refuses a cleanup while the latest verification of its namespace is not green', async () => {
     const h = await ready();
     const lease = await checkIn(h);

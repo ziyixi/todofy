@@ -516,8 +516,9 @@ tell sessions apart: the wait only keeps one session that holds both connections
 once, never one that outlasts the lease, so keeping `/ops` out of the owner's own account stays the real separation. Through `/ops-owner` a
 Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's
 guarded paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it)
-and a security item answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command
-switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
+and every decision on a security item (approval, rejection, shelving, closing, done: the owner's view never gives its
+etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the command switch when the
+policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
 release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
 nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
 through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its

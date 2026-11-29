@@ -834,6 +834,12 @@ export class Guardrails {
     const item = this.inbox.get(number);
     if (item === null) return this.refuse(ref, number, op, now, 'item_not_found');
     if (item.etag !== etag || before?.etag !== item.etag) return this.refuse(ref, number, op, now, 'item_changed');
+    // A security item is Home's for every decision: `/ops-owner` never reads its etag (ownerItem), so one that names it
+    // brought it from elsewhere.
+    if (via === 'ops_owner' && this.security(policy, item)) {
+      this.forbidden('mcp_command', now);
+      return this.refuse(ref, number, op, now, 'security_home_only', true);
+    }
     if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), kind)) {
       this.exhausted('mcp_command', now);
       return this.refuse(ref, number, op, now, 'cap_exhausted');
@@ -849,10 +855,6 @@ export class Guardrails {
       return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
     }
     const option = optionOf(item, decision.plan_id);
-    if (via === 'ops_owner' && this.security(policy, item)) {
-      this.forbidden('mcp_command', now);
-      return this.refuse(ref, number, op, now, 'security_home_only', true);
-    }
     if (via === 'ops_owner' && option !== undefined && this.approvalHomeOnly(policy, item, option)) {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, number, op, now, 'home_only', true);
