@@ -210,6 +210,12 @@ function options(plan: FixPlan | null): PlanOption[] {
   return plan === null ? [] : [plan.recommendation, ...plan.alternatives];
 }
 
+/** Whether `rule`'s disposition runs or proposes `op`. */
+function namesOp(rule: PolicyRule | null, op: string): boolean {
+  const what = rule?.disposition;
+  return (what?.kind === 't1_op' || what?.kind === 't2_proposal') && what.op === op;
+}
+
 /** The `<target>:<op>` keys of `plan`'s runtime options. */
 function planOps(plan: FixPlan): Set<string> {
   return new Set(options(plan).filter((option) => option.type === 'runtime_op').map((option) => `${option.target}:${option.op}`));
@@ -425,6 +431,11 @@ export class Guardrails {
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(ref, number, input.op_id, now, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, input.op_id, now, 'item_changed');
+      // A Home-only operation the rule that applies does not name is a request only Home may make, of any app's.
+      if (!namesOp(rule, input.op_id) && policy.policy.home_only.ops.some((entry) => entry.op === input.op_id)) {
+        this.forbidden('agent_mode', now);
+        return this.refuse(ref, number, input.op_id, now, 'home_only');
+      }
       if (item.code === OWNER_QUESTION) return this.refuse(ref, number, input.op_id, now, 'owner_question');
       if (rule === null || !citesRule(rule, input.rule_id)) return this.refuse(ref, number, input.op_id, now, 'rule_mismatch');
       const what = rule.disposition;

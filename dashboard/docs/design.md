@@ -487,8 +487,10 @@ object, with the rule's end within the operation's bound, records an attempt, th
 operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2 proposal of its `t2_proposal` rule: the
 agent's text, with the rule's operation, target and end. A plan's runtime operations are those its rule names, an
 owner's question (`owner_question`) is diagnosed and planned only, and its runtime operations are approved only on
-Home. An operation the policy does not list is outside the catalog (`op_unknown`, a T3 request); one it lists as
-planned, or the registry does not declare, is `not_available`.
+Home. An operation the policy does not list is outside the catalog (`op_unknown`, a T3 request), and a Home-only one
+the rule that applies does not name (of any app) is a request only Home may make (`home_only`): either lowers the agent
+mode when the policy's triggers name such a request. One it lists as planned, or the registry does not declare, is
+`not_available`.
 
 **Counts.** Automatic attempts per item and rule within the policy's attempt window, across a close and a reopen;
 operations per round, per app and day, T1 runs per day and the agent's runs of each operation per day, a whitelisted

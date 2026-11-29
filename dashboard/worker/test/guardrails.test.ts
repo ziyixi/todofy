@@ -1215,6 +1215,29 @@ describe('every refusal code', () => {
     expect(code(await run(h, lease, newItem(h, 'synthetic_backup_late'), 'R-mail-hero-41', 'rotate_credentials'))).toBe('op_unknown');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
   });
+
+  it('answers home_only for a Home-only operation the rule does not name, a request that lowers the agent mode where the policy says so', async () => {
+    const proposes = { app: 'home', disposition: { hint: 'Synthetic: propose the switch.', kind: 't2_proposal', max_attempts: 1, op: 'synthetic_switch' },
+      id: 'R-home-46', security: false, signals: ['synthetic_toggle'], source: 'dashboard' };
+    const h = await ready((value) => {
+      policyOf(value).auto_read_only = { agent_mode: ['forbidden_request'], mcp_command: ['cap_exhausted'] };
+      listAt(value, 'rules').push(proposes);
+    });
+    const lease = await checkIn(h);
+    // Home's own and another app's, under a rule that names neither.
+    expect(code(await run(h, lease, newItem(h, 'synthetic_backup_late'), 'R-mail-hero-41', 'synthetic_switch'))).toBe('home_only');
+    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+    setSwitches(h, 'allow_t1', 'allow');
+    expect(code(await run(h, lease, newItem(h, 'synthetic_backup_late', { object: 'b' }), 'R-mail-hero-41', 'synthetic_repair'))).toBe('home_only');
+    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+    // A rule that proposes one leaves its approval to Home: the proposal is taken, and nothing is lowered.
+    setSwitches(h, 'allow_t1', 'allow');
+    const toggle = newItem(h, 'synthetic_toggle', { app: 'dashboard' });
+    expect(await run(h, lease, toggle, 'R-home-46', 'synthetic_switch', ROUND + MINUTE, draft()))
+      .toMatchObject({ ok: true, kind: 'proposal', item: { state: 'needs_owner' } });
+    expect(switches(h).agent_mode?.value).toBe('allow_t1');
+    expect(h.readRows('SELECT op, kind FROM ops_runs')).toEqual([{ op: 'synthetic_switch', kind: 'proposal' }]);
+  });
 });
 
 /** Every code the guardrails answer: all but the inbox's own `actor_not_allowed`, which no connection reaches. */
