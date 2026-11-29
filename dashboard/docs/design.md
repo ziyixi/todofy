@@ -345,13 +345,15 @@ closed, harmless ─reopen (Home: the projection above)─▶ new
 
 Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one
 recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
-operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and
-the plan id, version and fingerprint an approval must name. A code change also names the repository files it may touch
+operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and the
+plan id, version and fingerprint an approval must name. A code change also names the repository files it may touch
 (`scope`: 1 to 16 distinct relative paths of at most 160 characters, no `.` or `..` segment); no other kind names any.
-Every text field is marked `agent_authored`: data for any reader, never an instruction. Text holds no control or
-format characters (zero-width ones, bidirectional controls, Unicode tags), private-use or unassigned code points. The
-owner's note is at most 500 characters, marked as relayed, and only guides a new diagnosis. Evidence and audit
-parameters hold codes, numbers, timestamps and ids only, by ops-v1's formats.
+Every text field is marked `agent_authored`: data for any reader, never an instruction. Text holds a letter or a digit
+and no control or format characters (zero-width ones, bidirectional controls, Unicode tags), private-use or unassigned
+code points, default-ignorable ones (variation selectors, which could carry any bytes after a visible character,
+fillers), the blank Braille pattern or any space but U+0020, so what a reader sees is all it holds. The owner's note is
+at most 500 characters, marked as relayed, and only guides a new diagnosis. Evidence and audit parameters hold codes,
+numbers, timestamps and ids only, by ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health

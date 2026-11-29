@@ -293,13 +293,20 @@ const isScalar = (value: unknown): value is Scalar => isNumber(value) || typeof 
 /**
  * Characters a reader may not see, or that change how the text around them reads: control and format characters
  * (zero-width ones, bidirectional controls and Unicode tags among them), private-use and unassigned code points, lone
- * surrogates, and the line and paragraph separators.
+ * surrogates, the line and paragraph separators, every default-ignorable code point (variation selectors, which can
+ * carry any bytes after a visible character, the combining grapheme joiner, Hangul fillers), the blank Braille pattern,
+ * and every space but U+0020 (widths a reader cannot tell apart).
  */
-const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u{2028}\u{2029}]/u;
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2028}\u{2029}\u{2800}\u{A0}\u{1680}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
+/** A letter or a digit: text without one reads blank, or as nothing but marks. */
+const LEGIBLE = /[\p{L}\p{N}]/u;
 
-/** Plain text of 1 to `max` characters (code points), none of them UNSAFE but, with `multiline`, a newline. */
+/**
+ * Plain text of 1 to `max` characters (code points) with a letter or a digit, none of them UNSAFE but, with `multiline`,
+ * a newline.
+ */
 export function isText(value: unknown, max: number, multiline = false): value is string {
-  return typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max && !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value);
+  return typeof value === 'string' && LEGIBLE.test(value) && Array.from(value).length <= max && !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value);
 }
 
 function agentText(value: unknown, max: number, multiline: boolean): AgentText | null {
