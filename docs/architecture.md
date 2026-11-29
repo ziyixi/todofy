@@ -85,6 +85,9 @@ Planning components/date rules are packages, not services. The [Tasks design](..
 Home is a launcher and content-free operations view, not a second administrator of app storage. It uses registered
 Ops/service bindings, fixed public probes and bounded platform metadata. HomeState performs scheduled observation,
 canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing caching rules.
+Home may forward an operation of the catalog to its app through that app's Ops entrypoint, as its guardrails accept it
+(the ops agent's T1 run, the owner's approval or command); the app performs the operation itself, and Home keeps only
+the run's codes, numbers and ids, never business content.
 
 It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status; Home
 does not SSH to the VPS. Website reachability and content-sync evidence are separate observations. Missing, stale

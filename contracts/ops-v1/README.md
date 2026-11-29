@@ -289,6 +289,17 @@ operation the registry declares, never with an input the declaration contradicts
 The guard is declared there too, as the operation `shed` of every guard-capable app: Home reaches it through
 `setGuard`, never as a run.
 
+A T1 operation keeps this contract's conditions: it ends by itself or is harmless to repeat; it never stops ingest,
+parsing, webhook intake, delivery or its retries, or real processing (as a shed never does), though while it runs it
+may make parsing, delivery or owner writes wait within the bound its declaration states, intake going on, as
+`backup_now`'s write lease of at most 30 minutes does; it has no business side effect (as the canary has none); and it
+changes no mode a deployment variable sets; Newsletter still has no VPS command surface. An operation that would break
+one of them is T2, and so is one whose effect is to pause intake, delivery or processing, even one that expires. Home
+runs a T1 operation for the ops agent only under the policy's rule for the item, and a T2 one only once the owner
+approved it (through `/ops-owner` with the option's fingerprint and a one-time token, or on Home), never on the
+agent's word ([dashboard design §14](../../dashboard/docs/design.md#14-guardrails)); the app still performs every run
+itself.
+
 | App | Operations | Writes |
 | --- | --- | --- |
 | Mail Hero | `backup_now` (no target, no until) | its run ledger (coordinator SQLite) and one native backup snapshot, which holds Mail Hero's write lease for up to 30 minutes: parsing, delivery and owner writes wait, intake continues |
