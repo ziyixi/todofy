@@ -601,6 +601,33 @@ ops-v1 contract's Tasks and Personal MCP signals and operation runs, and the Mod
 the owner's approval. After the release: a week later Model Router's bucket holds seven daily copies, and Tasks' and
 Todofy's buckets a backup for each day.
 
+`claude/ops-17b-copies` (on `claude/ops-17a-backups`) is the first part of the second backup copies
+([layout and request estimate](docs/backup-second-copies.md)). The new shared library `packages/backup-copy` copies an
+app's newest complete backup from its own bucket into its Dropbox namespace through Storage's `BackupObjects`: the
+objects its manifest names in order and the manifest last, each under its key in the bucket, at most ten objects or
+32 MiB a step from the app's own Alarm, never while a backup job or a restore runs; each object is read once, or twice
+above one 4 MiB content-hash block, never held whole. A key already there with the same content hash is taken as
+copied, one with other content ends the copy `copy_conflict` and is never overwritten; a failed step resumes at its
+object after reading its metadata, and a failed copy is tried again an hour later, three times for a backup. Tasks,
+Personal MCP, the links app, Mailsort and Watch bind it as `BACKUP_COPIES` (props `{ app, namespace }`,
+`<app>-copies`); Watch's evidence copies go under `evidence/`, each once. Their state is each object's key
+`second_copy`, in no backup (Personal MCP adds it to its backup's excluded KV keys). Each status reports the copy, and
+ops-v1 the counters `second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code
+counted) and `second_copy_stale` (the copied backup older than the app's three days), both app-only in Home's
+registry; without the binding nothing is copied or reported. The bundle budgets rise for it: Tasks 180, the links app
+96 and Mailsort 160 KiB gzip (175.7, 92.0 and 156.3 measured). Storage's `BACKUP_OBJECT_CALLERS` names the five pairs, and a namespace BackupObjects writes into
+starts at tier A (the owner may set it to B in the console). Nothing deletes a copy; a rolling retention by manifest
+comes later. Mail Hero and Todofy follow in `claude/ops-17b2-copies`, Home in `claude/ops-17c-home-copy`. Release
+order: Storage first (its allowlist), then the five
+apps in any order; an app released before Storage gets `CALLER_NOT_ALLOWED`, which surfaces as `second_copy_failed`
+until Storage is released and its next backup is copied. Tests: `//packages/backup-copy:check`, `//storage:check`,
+`//tasks:check`, `//personal-mcp:check`, `//links:check`, `//mailsort:check`, `//watch:check`,
+`//tools/cloud-config:check`, `//tools/service-catalog:check`, `//.github/scripts:check` and the generator checks. It
+releases Storage, the five apps and Home (drift-desired). Its last commit, `docs(rules): …` (the ops-v1 contract's
+signal rows of the five apps, their backup rules and the architecture's package and Storage rows), needs the owner's
+approval. After the release: each app's next backup appears in its namespace within minutes of completing, and Home's
+status for it shows `second_copy_at_ms`.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
