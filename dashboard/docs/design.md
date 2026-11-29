@@ -490,13 +490,15 @@ out again under that approval) or failed with a new plan.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the
-operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2 proposal of its `t2_proposal` rule: the
-agent's text, with the rule's operation, target and end. A plan's runtime operations are those its rule names, an
-owner's question (`owner_question`) is diagnosed and planned only, and its runtime operations are approved only on
-Home. An operation the policy does not list is outside the catalog (`op_unknown`, a T3 request), and a Home-only one
-the rule that applies does not name (of any app) is a request only Home may make (`home_only`): either lowers the agent
-mode when the policy's triggers name such a request. One it lists as planned, or the registry does not declare, is
-`not_available`.
+operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2
+proposal of its `t2_proposal` rule: the agent's text, with the rule's operation, target and end. A plan that names its
+`t2_proposal` rule's operation is that rule's proposal whichever write carries it (an escalation or a fix run's new plan
+too): within the rule's hours, its attempts and the round's cap, and recorded as one; its approval runs within the
+rule's hours. A plan's runtime operations are those its rule names, an owner's question (`owner_question`) is diagnosed
+and planned only, and its runtime operations are approved only on Home. An operation the policy does not list is outside
+the catalog (`op_unknown`, a T3 request), and a Home-only one the rule that applies does not name (of any app) is a
+request only Home may make (`home_only`): either lowers the agent mode when the policy's triggers name such a request.
+One it lists as planned, or the registry does not declare, is `not_available`.
 
 **Counts.** Automatic attempts per item and rule within the policy's attempt window, across a close and a reopen;
 operations per round, per app and day, T1 runs per day and the agent's runs of each operation per day, a whitelisted

@@ -554,6 +554,49 @@ describe('the rule that applies to the item', () => {
     expect(h.readRows('SELECT kind, state, until FROM ops_runs')).toEqual([{ kind: 'proposal', state: 'proposed', until: null }]);
   });
 
+  it("takes a plan naming a t2_proposal rule's operation as that rule's proposal, whichever write carries it", async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const pause = (params: JsonObject): JsonObject => ({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params });
+    // ops_run's alternatives keep within the rule's hours (6 in the fixture) as its recommendation does.
+    const other = newItem(h, 'synthetic_stuck', { object: 'other' });
+    expect(code(await run(h, lease, other, 'R-mail-hero-45', 'synthetic_pause', ROUND + MINUTE, draft({}, [pause({ hours: 20 })])))).toBe('invalid_input');
+    const item = newItem(h, 'synthetic_stuck');
+    expect(code(await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: { kind: 'start' } }, ROUND + MINUTE))).toBe('ok');
+    const escalate = async (plan: unknown, now: number, round = lease) => {
+      const current = fresh(h, item.number);
+      return code(await h.guard.update('ops', { ...round, item_id: current.id, etag: current.etag, rule_id: 'R-mail-hero-45', event: { kind: 'escalate', plan } },
+        now));
+    };
+    // Through ops_item_update: within the rule's hours, and an attempt of the rule and an operation of the round.
+    expect(await escalate(draft(pause({ hours: 20 })), ROUND + MINUTE)).toBe('invalid_input');
+    expect(await escalate(draft(pause({})), ROUND + MINUTE)).toBe('ok');
+    expect(h.readRows('SELECT kind, rule_id, lease_id, state FROM ops_runs')).toEqual([
+      { kind: 'proposal', rule_id: 'R-mail-hero-45', lease_id: lease.lease_id, state: 'proposed' },
+    ]);
+    await end(h, lease, ROUND + 2 * MINUTE);
+    // Approved without hours, it runs for the rule's, never the operation's bound.
+    const { plan_id, fingerprint } = planOf(fresh(h, item.number)).recommendation;
+    expect(await approve(h, item, plan_id, fingerprint, 1)).toMatchObject({ ok: true, item: { state: 'in_progress' } });
+    expect(h.readRows("SELECT until FROM ops_runs WHERE kind = 'run'")).toEqual([{ until: ROUND + HOUR + 6 * HOUR }]);
+    // Its one attempt is used: neither write proposes it again.
+    const next = await checkIn(h, NEXT_ROUND);
+    expect(await escalate(draft(pause({ hours: 3 })), NEXT_ROUND + MINUTE, next)).toBe('attempts_exhausted');
+    expect(code(await run(h, next, fresh(h, item.number), 'R-mail-hero-45', 'synthetic_pause', NEXT_ROUND + MINUTE, draft()))).toBe('attempts_exhausted');
+  });
+
+  it("counts a plan naming a t2_proposal rule's operation towards the round's cap", async () => {
+    const h = await ready((value) => { at(policyOf(value), 'agent_caps').ops_per_round = 1; });
+    const lease = await checkIn(h);
+    expect(code(await run(h, lease, newItem(h, 'synthetic_backup_late'), 'R-mail-hero-41', 'backup_now'))).toBe('ok');
+    const item = newItem(h, 'synthetic_stuck');
+    expect(code(await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: { kind: 'start' } }, ROUND + MINUTE))).toBe('ok');
+    const current = fresh(h, item.number);
+    expect(code(await h.guard.update('ops', { ...lease, item_id: current.id, etag: current.etag, rule_id: 'R-mail-hero-45', event: { kind: 'escalate',
+      plan: draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: {} }) } }, ROUND + 2 * MINUTE))).toBe('cap_exhausted');
+    expect(fresh(h, item.number).state).toBe('in_progress');
+  });
+
   it("lets a plan recommend only the runtime operations its rule names, Home's for any app's item included", async () => {
     const h = await ready();
     const lease = await checkIn(h);

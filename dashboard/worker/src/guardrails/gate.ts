@@ -235,6 +235,16 @@ function planOps(plan: FixPlan): Set<string> {
   return new Set(options(plan).filter((option) => option.type === 'runtime_op').map((option) => `${option.target}:${option.op}`));
 }
 
+/**
+ * The most hours `app`'s `op` may run for under `rule`: its bound, within a `t2_proposal` rule's own hours for the
+ * rule's operation (ops_run's proposal takes them; any plan naming that operation and its approval keep within them).
+ */
+function hoursBound(rule: PolicyRule | null, app: string, op: string, bound: number | null): number | null {
+  const what = rule?.disposition;
+  if (rule === null || bound === null || what?.kind !== 't2_proposal' || what.op !== op || opAppOf(rule) !== app || what.hours === null) return bound;
+  return Math.min(what.hours, bound);
+}
+
 /** A request's hash for its id (idempotency.ts): its fields, keys sorted, without the id. */
 async function digestOf(value: unknown): Promise<string> {
   const sorted = (entry: unknown): unknown => {
@@ -323,17 +333,55 @@ export class Guardrails {
 
   /**
    * Checks a sealed plan's runtime options against what the rule allows and their bounds: only `hours` for an
-   * operation that expires, within its bound; no parameters for any other option.
+   * operation that expires, within its bound (hoursBound: the item's `rule`'s own for its proposal's operation); no
+   * parameters for any other option.
    */
-  private planBounded(policy: OpsPolicy, plan: FixPlan): boolean {
+  private planBounded(policy: OpsPolicy, plan: FixPlan, rule: PolicyRule | null): boolean {
     return options(plan).every((option) => {
       const hours = hoursOf(option.params);
       if (option.type !== 'runtime_op') return hours === null;
       if (hours === 'invalid') return false;
-      const found = lookupOp(policy, this.registry, appOfSource(option.target), option.op);
+      const app = appOfSource(option.target);
+      const found = lookupOp(policy, this.registry, app, option.op);
       if (!found.ok) return hours === null;
-      return hours === null || (found.op.def.until_max_hours !== null && hours <= found.op.def.until_max_hours);
+      const bound = hoursBound(rule, app, option.op, found.op.def.until_max_hours);
+      return hours === null || (bound !== null && hours <= bound);
     });
+  }
+
+  /**
+   * The operation of the item's `t2_proposal` rule that a plan names, or null: such a plan is the rule's proposal,
+   * whichever write carries it (ops_run, ops_item_update's escalate, a fix run's new plan), so it is bounded and counted
+   * as one (proposalDenied, recordProposal).
+   */
+  private proposalOp(policy: OpsPolicy, rule: PolicyRule | null, plan: FixPlan): Offered | null {
+    const what = rule?.disposition;
+    if (rule === null || what?.kind !== 't2_proposal') return null;
+    const app = opAppOf(rule);
+    if (!options(plan).some((option) => option.type === 'runtime_op' && option.op === what.op && option.target === sourceOf(app))) return null;
+    const found = lookupOp(policy, this.registry, app, what.op);
+    return found.ok ? found.op : null;
+  }
+
+  /** Why a proposal of `op` on `item` under `rule` in round (or lock) `leaseId` is refused, as ops_run's: its attempts, the round's cap. */
+  private proposalDenied(policy: OpsPolicy, item: Item, rule: PolicyRule, op: Offered, leaseId: string, now: number): GuardCode | null {
+    if (targetOf(op.def, item) === undefined) return 'target_missing';
+    if (this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS) >= attemptsAllowed(policy, rule)) return 'attempts_exhausted';
+    if (agentCapHit(policy, this.ledger.counts(this.dayStart(policy, now), leaseId, op.policy.app, op.policy.op), op.policy, 'proposal') !== null) {
+      this.exhausted('agent_mode', now);
+      return 'cap_exhausted';
+    }
+    return null;
+  }
+
+  /** Records a proposal of `op` on `item` under `rule` (an attempt, the round's), as ops_run does. */
+  private recordProposal(item: Item, rule: PolicyRule, op: Offered, leaseId: string, now: number): void {
+    this.ledger.record({
+      run_id: newId('op'), at: now, via: 'ops', lease_id: leaseId, request_id: null, item: item.number, rule_id: rule.id, kind: 'proposal', app: op.policy.app,
+      op: op.policy.op, tier: op.policy.tier, undo: op.def.undo, target: targetOf(op.def, item) ?? null, until: null, params: {}, undo_of: null,
+      state: 'proposed', baseline: item.evidence.metrics,
+    });
+    this.inbox.recordAttempt(item.number, now);
   }
 
   /** Records expected signals of `op` (and the rule's) on `item` until `until`, as run `runId`'s (their time follows its end). */
@@ -496,7 +544,7 @@ export class Guardrails {
         return this.refuse(ref, number, input.op_id, now, 'opposite_op');
       }
       if (kind === 'proposal' && sealed === null) return this.refuse(ref, number, input.op_id, now, 'plan_incomplete');
-      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed)) return this.refuse(ref, number, input.op_id, now, 'invalid_input');
+      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, input.op_id, now, 'invalid_input');
       const allowed = this.allowedOps(policy, item);
       if (kind === 'proposal') {
         // The machine's own judgement of the plan (its runtime operations among the rule's), before anything is written.
@@ -579,12 +627,17 @@ export class Guardrails {
         ? this.ledger.runsOf(item.number, 1)[0] : undefined;
       if (last !== undefined && this.verdict(policy, last, item) === 'pending') return this.refuse(ref, number, event.kind, now, 'verify_pending');
       let machine: ItemEvent;
+      let proposal: Offered | null = null;
       switch (event.kind) {
-        case 'escalate':
+        case 'escalate': {
           if (sealed === null) return this.refuse(ref, number, event.kind, now, 'plan_incomplete');
-          if (!this.planBounded(policy, sealed)) return this.refuse(ref, number, event.kind, now, 'invalid_input');
+          if (!this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, event.kind, now, 'invalid_input');
+          proposal = this.proposalOp(policy, rule, sealed);
+          const denied = rule === null || proposal === null ? null : this.proposalDenied(policy, item, rule, proposal, input.lease_id, now);
+          if (denied !== null) return this.refuse(ref, number, event.kind, now, denied);
           machine = { kind: 'escalate', plan: sealed };
           break;
+        }
         case 'harmless':
           machine = { kind: 'harmless', reason: event.reason };
           break;
@@ -592,7 +645,9 @@ export class Guardrails {
           machine = { kind: event.kind };
       }
       const outcome = this.inbox.step(number, item.etag, machine, ref, now, { runtime_ops: this.allowedOps(policy, item) });
-      return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
+      if (!outcome.ok) return refused(outcome.code);
+      if (rule !== null && proposal !== null) this.recordProposal(item, rule, proposal, input.lease_id, now);
+      return { ok: true, item: itemRef(outcome.item) };
     });
   }
 
@@ -685,11 +740,15 @@ export class Guardrails {
       }
       // The policy's last CI failure voids the approval whatever the report carries; a run that only gives up needs its plan.
       const capped = input.result === 'ci_failed';
-      const unplanned: GuardCode | null = sealed === null ? 'plan_incomplete' : this.planBounded(policy, sealed) ? null : 'invalid_input';
+      const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+      const proposal = sealed === null ? null : this.proposalOp(policy, rule, sealed);
+      const unplanned: GuardCode | null = sealed === null ? 'plan_incomplete' : !this.planBounded(policy, sealed, rule) ? 'invalid_input'
+        : rule === null || proposal === null ? null : this.proposalDenied(policy, item, rule, proposal, input.lock_id, now);
       if (unplanned !== null && !capped) return this.refuse(ref, number, 'fix_failed', now, unplanned);
       let failed: ItemOutcome | null = null;
       if (sealed !== null && unplanned === null) {
         failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, { runtime_ops: this.allowedOps(policy, item) });
+        if (failed.ok && rule !== null && proposal !== null) this.recordProposal(item, rule, proposal, input.lock_id, now);
       } else {
         this.audit(ref, number, 'fix_failed', {}, unplanned ?? 'plan_incomplete', now);
       }
@@ -889,7 +948,7 @@ export class Guardrails {
         return this.refuse(approval, number, op, now, 'opposite_op');
       }
       const hours = hoursOf(option.params);
-      const bound = found.op.def.until_max_hours;
+      const bound = hoursBound(rule, app, option.op, found.op.def.until_max_hours);
       const until = found.op.def.undo === 'expires' && bound !== null ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS : null;
       run = { offered: found.op, target, until };
     }
