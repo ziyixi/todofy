@@ -1172,6 +1172,32 @@ describe('the switches', () => {
   });
 });
 
+describe('a switch lowered without a valid policy', () => {
+  it("stores nothing a policy that comes back would hold above its default, and keeps lowering one stored above", async () => {
+    const h = await harness();
+    const valid = h.state;
+    // The fixture's default command switch is off: no owner read goes through.
+    expect(h.guard.switches.effective('mcp_command', valid)).toBe('off');
+    h.state = POLICY_MISSING;
+    expect(h.guard.switches.effective('mcp_command', h.state)).toBe('read_only');
+    const lower = (n: number, to: string) => h.guard.command('ops_owner', { request_id: request(n), command: { kind: 'switch', switch: 'mcp_command', to } }, ROUND);
+    expect(code(await lower(1, 'read_only'))).toBe('ok');
+    expect(switches(h).mcp_command).toBeUndefined();
+    h.state = valid;
+    expect(h.guard.switches.effective('mcp_command', h.state)).toBe('off');
+    expect(code(await h.guard.ownerItem('ops_owner', 'M-1', ROUND))).toBe('switch_off');
+    // Off is below any default, so it is stored.
+    h.state = POLICY_MISSING;
+    expect(code(await lower(2, 'off'))).toBe('ok');
+    expect(switches(h).mcp_command).toMatchObject({ value: 'off', via: 'ops_owner' });
+    // A value stored above the cap is lowered to it and kept, so that it never comes back.
+    setSwitches(h, 'allow_t1', 'allow');
+    expect(code(await lower(3, 'read_only'))).toBe('ok');
+    h.state = valid;
+    expect(switches(h).mcp_command).toMatchObject({ value: 'read_only', via: 'ops_owner' });
+  });
+});
+
 describe('a switch that would not change', () => {
   it("keeps when, through which connection and why it last changed, and the agent-missing count", async () => {
     const h = await harness();
@@ -1509,6 +1535,27 @@ describe('properties', () => {
         previous = now;
       }
       expect(effectiveAgentMode(h.state, h.guard.switches.stored().agent_mode?.value as never)).toBe(previous.agent_mode);
+    }
+  });
+
+  it('keeps every switch at or below the valid policy\'s value through commands while the policy comes and goes', async () => {
+    const next = random(23);
+    const names: SwitchName[] = ['agent_mode', 'mcp_command'];
+    for (let round = 0; round < 6; round++) {
+      // Nothing stored: the fixture's defaults (both off) hold under the valid policy.
+      const h = await harness();
+      const valid = h.state;
+      const effective = (key: SwitchName) => h.guard.switches.effective(key, valid);
+      let previous: Record<SwitchName, SwitchValue> = { agent_mode: effective('agent_mode'), mcp_command: effective('mcp_command') };
+      for (let n = 0; n < 16; n++) {
+        h.state = next() < 0.5 ? valid : POLICY_MISSING;
+        const name = names[Math.floor(next() * 2)] ?? 'agent_mode';
+        const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
+        await h.guard.command('ops_owner', { request_id: request(round * 100 + n), command: { kind: 'switch', switch: name, to } }, ROUND + n);
+        const now: Record<SwitchName, SwitchValue> = { agent_mode: effective('agent_mode'), mcp_command: effective('mcp_command') };
+        for (const key of names) expect(lowerOf(key, now[key], previous[key]), `${key} ${String(n)}`).toBe(now[key]);
+        previous = now;
+      }
     }
   });
 });

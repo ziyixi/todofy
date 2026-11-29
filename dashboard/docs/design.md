@@ -528,12 +528,13 @@ that bound a refusal's goes first, then a write no cap counts, a counted one las
 switches push a counted write out of the count.
 
 **Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
-already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger), one of the
-policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the policy's
-pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an undo
-the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
-relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with
-the passkey of a later release. A command's run has no item for its signals to hang under, so its operation's expected
+already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger; without a valid
+policy a switch with no stored value is stored only at `off`, never above the default of a policy that comes back), one
+of the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the
+policy's pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an
+undo the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
+relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with the
+passkey of a later release. A command's run has no item for its signals to hang under, so its operation's expected
 signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
 on Home does.
 

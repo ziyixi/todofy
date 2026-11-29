@@ -99,17 +99,18 @@ export class Switches {
 
   /**
    * Stores `name` as the lower of `to` and its value now (stored, or the policy's default), so lowering never raises
-   * it; answers that value. Without a valid policy there is no default: `to` is kept only below read-only. Nothing is
-   * stored when it equals the stored value: when, through which connection and why the switch last changed stay, and
-   * the agent-missing count starts again only on a change.
+   * it. Without a valid policy and nothing stored there is no value to lower from: only the lowest (`off`) is stored,
+   * since any other could stand above the default of the policy that comes back. Nothing is stored when it equals the
+   * stored value: when, through which connection and why the switch last changed stay, and the agent-missing count
+   * starts again only on a change.
    */
-  lower(name: SwitchName, to: SwitchValue, state: PolicyState, via: Via | 'system', reason: string, now: number): SwitchValue {
+  lower(name: SwitchName, to: SwitchValue, state: PolicyState, via: Via | 'system', reason: string, now: number): void {
     const doc = this.stored();
-    const defaults = state.policy?.policy.defaults;
     const stored = doc[name]?.value;
-    const value = lowerOf(name, stored ?? (defaults === undefined ? 'read_only' : defaults[name]), to);
+    const base = stored ?? state.policy?.policy.defaults[name];
+    if (base === undefined && to !== 'off') return;
+    const value = base === undefined ? to : lowerOf(name, base, to);
     if (value !== stored) this.docs.putDoc(SWITCHES_KEY, { ...doc, [name]: { value, at: now, via, reason } }, now);
-    return value;
   }
 
   /** Lowers `name` to read-only for `trigger` when the policy lists it for that switch; answers whether it lists it. */
