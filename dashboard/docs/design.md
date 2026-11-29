@@ -883,13 +883,14 @@ here calls a provider: the days come from the one GraphQL read a tick already ma
 | `usage_days` | One row per quota line and UTC day: what the account used that day, the read's time, and its three largest consumers by app (a Worker's or a registered resource's entry; a Workers AI model or an unregistered key stays its key). Kept 400 days |
 | `usage_windows` | Windows of expected usage: a line or every line, start and end, the extra expected (one line only), who registered it and the run that did. At most 8 open or still to come and 16 rows in all (the oldest ended make room); kept 35 days after their end |
 
-**Days.** A day is written once, when the first successful read of a later UTC day replaces the day's last read, so
-a day misses at most its last half hour and a failed read only moves the write later. A line Cloudflare reports per day
-(Worker requests, D1 and Durable Object rows, Durable Object requests and duration, Workers AI neurons) is that read's
-value. Workers CPU (Paid's billing period) and R2 operations (the UTC month) are read only as a period's total: their
-day is the growth since the day before's row, its consumers the growth of those in both days' five largest, the total
-itself on the period's first day, and unknown (null) without the day before. Storage rows are sizes and have no days.
-The Alarm prunes both tables with the inbox's and the guardrails' retention.
+**Days.** A day is written once, when the first successful read of a later UTC day replaces the day's last read. A day
+whose last read came more than an hour before its end (failed reads, a restore) is unknown (null), and so is a
+period-total line's next day; a known day misses at most its last hour. A line Cloudflare reports per day (Worker
+requests, D1 and Durable Object rows, Durable Object requests and duration, Workers AI neurons) is that read's value.
+Workers CPU (Paid's billing period) and R2 operations (the UTC month) are read only as a period's total: their day is
+the growth since the day before's row, its consumers the growth of those in both days' five largest, the total itself
+on the period's first day, and unknown (null) without the day before. Storage rows are sizes and have no days. The
+Alarm prunes both tables with the inbox's and the guardrails' retention.
 
 **Baseline and anomaly.** A day's baseline is the median of the same weekday in the four weeks before it; without all
 four nothing is judged, so the first four weeks only forecast. A complete day above three times a baseline above zero

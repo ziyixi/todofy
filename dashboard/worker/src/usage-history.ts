@@ -4,10 +4,12 @@
  *
  * - `usage_days`: one row per quota line and UTC day, what the account used that day and its largest consumers by app,
  *   kept HISTORY_DAYS. A day is written once, when the first successful read of a later day replaces the day's last
- *   read (`rollover`): ticks are half-hourly, so a day's row misses at most its last half hour. A line Cloudflare
+ *   read (`rollover`). Ticks are half-hourly: a day whose last read came more than DAY_END_SLACK_MS before its end
+ *   (failed reads, a restore) is unknown (null), so a known day misses at most that last stretch. A line Cloudflare
  *   reports per day (requests, rows, Durable Object duration, neurons) is that read's value; a line it reports only as a
  *   period's total (Workers CPU of the Paid billing period, R2 operations of the UTC month) is the growth since the
- *   day before's row, or the total on the period's first day, and unknown (null) without the day before.
+ *   day before's row, or the total on the period's first day, and unknown (null) without the day before or when that
+ *   day's last read was early too.
  * - `usage_windows`: windows of expected usage, registered by the owner on Home (a line or every line, from–to and the
  *   extra expected) or by Home's operation `usage_window` (the agent's or Duet's: to the run's end, the line of the
  *   run's item or every line, no amount; from now, or from the day a line's anomaly item is about, windowStartOf). At
@@ -22,8 +24,8 @@
  * what that rate uses until the period ends.
  */
 import {
-  ANOMALY_FACTOR, BASELINE_WEEKS, FIRST_LINE, HISTORY_DAYS, HISTORY_LINES, RATE_DAYS, RATE_MIN_DAYS, WINDOW_AHEAD_DAYS, WINDOW_KEEP_DAYS, WINDOW_MAX_DAYS, WINDOW_PAST_DAYS,
-  WINDOWS_OPEN_MAX,
+  ANOMALY_FACTOR, BASELINE_WEEKS, DAY_END_SLACK_MS, FIRST_LINE, HISTORY_DAYS, HISTORY_LINES, RATE_DAYS, RATE_MIN_DAYS, WINDOW_AHEAD_DAYS, WINDOW_KEEP_DAYS,
+  WINDOW_MAX_DAYS, WINDOW_PAST_DAYS, WINDOWS_OPEN_MAX,
 } from './api-types.ts';
 import type { QuotaPlan, QuotaRow, UsageAnomaly, UsageConsumer, UsageDay, UsageForecast, UsageWindow } from './api-types.ts';
 import type { UsageDoc } from './docs.ts';
@@ -131,6 +133,11 @@ function dayStart(day: string): number {
   return Date.parse(`${day}T00:00:00Z`);
 }
 
+/** Whether a read of `day` at `at` came late enough to stand for the whole day (DAY_END_SLACK_MS). */
+function readLate(day: string, at: number): boolean {
+  return at >= dayStart(day) + DAY_MS - DAY_END_SLACK_MS;
+}
+
 // ---- a day of a line ------------------------------------------------------------------------------------------
 
 /** How a read measures a line: the day's own value, or a period's total (its first day); null when it does not. */
@@ -182,18 +189,21 @@ function growth(now: readonly Consumer[], before: readonly Consumer[]): Consumer
 
 /**
  * The day rows of `doc`'s read (its UTC day), each line it measures: the day's own value with its largest consumers, or
- * a period's total's growth since `before` (that line's row of the day before, same period), or the total itself on
- * the period's first day.
+ * a period's total's growth since `before` (that line's row of the day before, same period, read late that day), or the
+ * total itself on the period's first day. `over`: the day is over, so a read early in it leaves its value unknown (the
+ * period's total is kept); today so far is not over.
  */
-export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayRecord>, registry: RegistryDef): DayRecord[] {
+export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayRecord>, registry: RegistryDef, over = true): DayRecord[] {
   if (doc.fetched_at === null || doc.day === null) return [];
+  const whole = !over || readLate(doc.day, doc.fetched_at);
   const out: DayRecord[] = [];
   for (const line of HISTORY_LINES) {
     const read = measured(doc, line);
     if (read === null) continue;
     const base = { quota: line, day: doc.day, read_at: doc.fetched_at };
     if (!read.total) {
-      out.push({ ...base, used: read.row.used, cum: null, period: null, top: read.row.used === null ? [] : consumersOf(read.row, registry, TOP_MAX), cum_top: null });
+      const used = whole ? read.row.used : null;
+      out.push({ ...base, used, cum: null, period: null, top: used === null ? [] : consumersOf(read.row, registry, TOP_MAX), cum_top: null });
       continue;
     }
     const all = consumersOf(read.row, registry);
@@ -201,10 +211,11 @@ export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayReco
     const total = read.row.used;
     let used: number | null = null;
     let top: Consumer[] = [];
-    if (total !== null && doc.day === read.period) {
+    if (whole && total !== null && doc.day === read.period) {
       used = total;
       top = all.slice(0, TOP_MAX);
-    } else if (total !== null && prior !== undefined && prior.period === read.period && prior.cum !== null && prior.day === dayOffset(doc.day, -1)) {
+    } else if (whole && total !== null && prior !== undefined && prior.period === read.period && prior.cum !== null && prior.day === dayOffset(doc.day, -1)
+      && readLate(prior.day, prior.read_at)) {
       used = round1(Math.max(0, total - prior.cum));
       top = growth(all, prior.cum_top ?? []);
     }
@@ -524,7 +535,8 @@ export class UsageStore {
     }
     if (usage.day === today) {
       const before = byDay.get(dayOffset(today, -1));
-      const current = dayRecords(usage, before === undefined ? new Map() : new Map([[line, before]]), this.registry).find((record) => record.quota === line);
+      const current = dayRecords(usage, before === undefined ? new Map() : new Map([[line, before]]), this.registry, false)
+        .find((record) => record.quota === line);
       if (current !== undefined) {
         out.push({ day: today, used: current.used, baseline: null, high: false, explained: explained(windows, line, dayStart(today)), partial: true,
           top: current.top.map(consumerView) });

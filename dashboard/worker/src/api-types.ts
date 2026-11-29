@@ -452,6 +452,11 @@ export const BASELINE_WEEKS = 4;
 export const ANOMALY_FACTOR = 3;
 export const RATE_DAYS = 7;
 export const RATE_MIN_DAYS = 3;
+/**
+ * A day is known only from a last read at most this long before its end (one failed half-hourly read at the end still
+ * counts): an earlier one (failed reads, a restore) leaves the day unknown, and a period-total line's next day too.
+ */
+export const DAY_END_SLACK_MS = 3_600_000;
 /** The days GetUsageHistory answers when asked for none. */
 export const HISTORY_DAYS_DEFAULT = 90;
 /**

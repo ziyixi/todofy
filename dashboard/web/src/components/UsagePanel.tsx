@@ -75,9 +75,9 @@ export function UsagePanel({ reg, now }: { reg: Reg; now: Date }) {
         </div>
         {data && data.quota === line ? <DailyHistory reg={reg} history={data} /> : <p className="empty">正在读取…</p>}
         <p className="small muted">
-          每根柱是一个 UTC 日，取当天最后一次读取（每半小时一次，最多少算最后半小时）；最右边浅色的是今天到现在。横线是基线：前 {BASELINE_WEEKS}{' '}
-          周同一星期几的中位数，不足 {BASELINE_WEEKS} 周不判断；超过基线 {ANOMALY_FACTOR} 倍的日子标为偏高，没有窗口覆盖时第二天生成事项。Workers CPU 和 R2
-          操作按账期或自然月累计读取，用前后两天之差算当天，缺前一天就空着。
+          每根柱是一个 UTC 日，取当天最后一次读取（每半小时一次；最后一次读取离当天结束超过一小时的日子记为未知）；最右边浅色的是今天到现在。横线是基线：前{' '}
+          {BASELINE_WEEKS} 周同一星期几的中位数，不足 {BASELINE_WEEKS} 周不判断；超过基线 {ANOMALY_FACTOR} 倍的日子标为偏高，没有窗口覆盖时第二天生成事项。Workers
+          CPU 和 R2 操作按账期或自然月累计读取，用前后两天之差算当天，缺前一天或前一天未知就空着。
         </p>
       </section>
       {data ? <WindowsSection windows={data.windows} now={now} /> : null}

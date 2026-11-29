@@ -168,8 +168,9 @@ message UsageDay {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Day"
   ];
-  // What the account used that day, in the line's unit; null when Home could not tell (a line read as a period's
-  // total, Workers CPU and R2 operations, without the day before it).
+  // What the account used that day, in the line's unit; null when Home could not tell: the day's last read came more
+  // than an hour before its end, or a line read as a period's total (Workers CPU and R2 operations) lacks the day
+  // before it or that day's last read came early too.
   optional double used = 2 [(google.api.field_behavior) = REQUIRED];
   // The median of the same weekday in the four weeks before; null without all four.
   optional double baseline = 3 [(google.api.field_behavior) = REQUIRED];

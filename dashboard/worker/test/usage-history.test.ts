@@ -1,9 +1,9 @@
 /**
  * Home's usage history (src/usage-history.ts, docs/design.md §20) on HomeState's real schema in node:sqlite: a day
- * written when a later day's read replaces its last read, a period's total turned into the day's growth, the
- * retention, the baseline with fewer and with four weeks, the anomaly explained and unexplained, the windows' bounds,
- * count and end, the exhaustion forecast's arithmetic on known answers, the brief's headline and the line an item
- * names. Every value is synthetic.
+ * written when a later day's read replaces its last read (unknown when that read came early), a period's total turned
+ * into the day's growth, the retention, the baseline with fewer and with four weeks, the anomaly explained and
+ * unexplained, the windows' bounds, count and end, the exhaustion forecast's arithmetic on known answers, the brief's
+ * headline and the line an item names. Every value is synthetic.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { ANOMALY_FACTOR, HISTORY_DAYS, WINDOW_KEEP_DAYS, WINDOW_MAX_DAYS, WINDOWS_OPEN_MAX, type QuotaRow } from '../src/api-types.ts';
@@ -94,6 +94,25 @@ describe('the days', () => {
     // Two days on with no row between: the growth spans both, so the day is unknown.
     usage.rollover(read(LAST_READ + 3 * DAY, { cpu: 2_500_000 }), LAST_READ + 4 * DAY);
     expect(usage.daysOn([dayOffset(D, 3)]).find((day) => day.quota === 'workers_cpu_ms')).toMatchObject({ used: null, cum: 2_500_000 });
+  });
+
+  it("leaves a day unknown when its last read came over an hour before its end, and a period's total's next day too", () => {
+    const usage = store();
+    // Reads failed from 05:00 on: the next day's first read writes the 05:00 one.
+    const early = Date.parse(`${D}T05:00:00Z`);
+    usage.rollover(read(early, { doRequests: 300, cpu: 1_000_000 }), Date.parse('2026-12-02T00:00:00Z'));
+    const day = usage.daysOn([D]);
+    expect(day.find((record) => record.quota === 'do_requests')).toMatchObject({ used: null, top: [], read_at: early });
+    expect(day.find((record) => record.quota === 'workers_cpu_ms')).toMatchObject({ used: null, cum: 1_000_000 });
+    // The next day is read to its end, but its growth would span the hours the day before missed.
+    usage.rollover(read(LAST_READ + DAY, { cpu: 1_600_000 }), LAST_READ + 2 * DAY);
+    const next = usage.daysOn([dayOffset(D, 1)]);
+    expect(next.find((record) => record.quota === 'workers_cpu_ms')).toMatchObject({ used: null, cum: 1_600_000 });
+    expect(next.find((record) => record.quota === 'do_requests')).toMatchObject({ used: 900 });
+    // One failed read at the end (the last one at 23:00) still leaves the day known.
+    const late = store();
+    late.rollover(read(LAST_READ - 30 * 60_000, { doRequests: 700 }), LAST_READ + DAY);
+    expect(late.daysOn([D]).find((record) => record.quota === 'do_requests')).toMatchObject({ used: 700 });
   });
 
   it(`prunes days older than ${String(HISTORY_DAYS)} days and windows ended more than ${String(WINDOW_KEEP_DAYS)} days ago`, () => {
