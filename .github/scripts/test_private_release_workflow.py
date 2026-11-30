@@ -17,6 +17,12 @@ ENTRY_STEP = "Run the pinned private release entry point"
 
 
 class PrivateReleaseWorkflow(unittest.TestCase):
+    def test_artifact_check_is_manual_and_reuses_checked_main_private_context(self):
+        operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
+        self.assertIn("artifact-check", operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"])
+        self.assertIn("github.ref == 'refs/heads/main'", operations["jobs"]["operate"]["if"])
+        self.assertEqual(operations["jobs"]["operate"]["uses"], "./.github/workflows/private-release.yml")
+
     def setUp(self):
         self.jobs = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         self.context = {
@@ -160,6 +166,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         ))]
         self.assertEqual(len(setup), 3)
         cluster_only = {
+            "artifact-check",
             "k3s-check",
             "k3s-plan",
             "k3s-apply",
@@ -349,6 +356,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_every_operation_captures_private_output_and_preserves_the_exit_status(self):
         private_output = '{"event":"synthetic","source":"synthetic-private-source"}\n'
         operations = (
+            "artifact-check",
             "release",
             "publish",
             "finish-worker",
@@ -375,7 +383,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     with self.subTest(operation=operation, status=status):
                         result, captured, left = self.operate(directory, operation, status, private_output)
                         self.assertEqual(result.returncode, status)
-                        outcome = ("PRIVATE_PUBLICATION" if operation in {"release", "publish", "finish-worker"}
+                        outcome = ("PRIVATE_ARTIFACT_CHECK" if operation == "artifact-check" else "PRIVATE_PUBLICATION" if operation in {"release", "publish", "finish-worker"}
                                    else "PRIVATE_OPERATION")
                         expected = f"::error::{outcome}_FAILED\n" if status else f"::notice::{outcome}_COMPLETE\n"
                         self.assertEqual(result.stdout + result.stderr, expected)
