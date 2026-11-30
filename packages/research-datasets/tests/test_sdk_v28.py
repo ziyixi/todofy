@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +30,12 @@ from research_datasets import (
 )
 from research_datasets.groups.domain import build_llm_filing_semantics
 from research_datasets.ml_publish import unpack_model_bundle_archive
-from research_datasets.training import load_training_bundle, slice_training_view
+from research_datasets.stores import PriceStore, build_price_store
+from research_datasets.training import (
+    SEQ_PRICE_CHANNELS,
+    load_training_bundle,
+    slice_training_view,
+)
 from tests.test_sdk_v26 import ASSET_2, CIK_2, _make_price_rows
 from tests.test_sdk_v27 import _build_rich_synthetic_version
 from tests.test_stores_and_materialize import (
@@ -45,6 +51,157 @@ CIK_3 = "0000000003"
 
 
 class SdkV28Tests(unittest.TestCase):
+    def test_sequence_missing_channels_survive_local_and_prebuilt_price_views(
+        self,
+    ) -> None:
+        sessions = _nyse_sessions(date(2024, 1, 2), 60)
+        recipe = {
+            "schema_version": 1,
+            "sampling": "weekly",
+            "time_policy": "public_reconstructed",
+            "horizons_trading_days": [5],
+            "feature_groups": {
+                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]}
+            },
+        }
+        for canonical in (False, True):
+            with (
+                self.subTest(canonical=canonical),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                version = _build_rich_synthetic_version(sessions=sessions)
+                version._client = SimpleNamespace(cache_dir=root / "cache")
+                adjusted = version._prices_adj
+                adjusted.loc[
+                    adjusted.asset_id.eq(ASSET_1)
+                    & adjusted.date.eq(sessions[30].isoformat()),
+                    "close",
+                ] = np.nan
+                # vwap is not a modeled sequence channel. A missing high affects
+                # hl_range_ratio even when the independent canonical return exists.
+                raw = version._prices_raw
+                raw["vwap"] = np.nan
+                raw.loc[
+                    raw.asset_id.eq(ASSET_1) & raw.date.eq(sessions[34].isoformat()),
+                    "high",
+                ] = np.nan
+                local = load_training_bundle(
+                    version, progress=False, recipe_yaml=recipe
+                )
+                bundle_dir = root / "bundle"
+                metadata = build_server_training_bundle(
+                    version,
+                    bundle_dir,
+                    recipe_yaml=recipe,
+                    cache_dir=root / "server-cache",
+                )
+                prefix = f"datasets/{version.id}/training/{metadata['bundle_id']}"
+                archive = root / prefix
+                archive.parent.mkdir(parents=True)
+                bundle_dir.rename(archive)
+                descriptor = {"key": f"{prefix}/bundle.json", **metadata["bundle_json"]}
+                manifest = {
+                    **version.manifest,
+                    "training_bundle": {"bundle_json": descriptor},
+                }
+                (root / f"datasets/{version.id}/manifest.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+                frozen_bytes = {
+                    path.name: path.read_bytes() for path in archive.iterdir()
+                }
+                frozen = load_training_bundle(
+                    research_datasets.load_local(root, version.id), progress=False
+                )
+                vendor_prices = None
+                if not canonical:
+                    vendor = _SyntheticVersion(
+                        calendar=sessions,
+                        universe=version._universe,
+                        families={},
+                        prices_adj=adjusted,
+                        prices_raw=raw,
+                    )
+                    vendor_prices = build_price_store(
+                        vendor,
+                        local.price_store.assets,
+                        sessions,
+                        benchmark_id=ASSET_SPY,
+                    )
+                    vendor_prices.save(root / "vendor-store")
+                reference = None
+                for prebuilt, loaded in enumerate((local, frozen)):
+                    view = slice_training_view(
+                        loaded,
+                        as_of=sessions[44],
+                        fit_end=sessions[24],
+                        pad_to=128,
+                    )
+                    batch = view.to_jax(pad_to=128, horizons=(5,), as_jax=False)
+                    if vendor_prices is not None:
+                        batch = replace(
+                            batch,
+                            _price_store=PriceStore.load(root / "vendor-store")
+                            if prebuilt
+                            else vendor_prices,
+                        )
+                    sequence = batch.seq_window_batch([-1], window=40)["x_seq"]
+                    self.assertEqual(sequence.shape, (1, 128, 40, 7))
+                    self.assertTrue(np.isfinite(sequence).all())
+                    prices = batch._price_store
+                    self.assertEqual(set(prices.assets), set(version.resolve()))
+                    subject = prices.assets.index(ASSET_1)
+                    control = prices.assets.index(ASSET_2)
+                    slots = batch.asset_idx[-1]
+                    subject_slot = int(np.flatnonzero(slots == subject)[0])
+                    control_slot = int(np.flatnonzero(slots == control)[0])
+                    self.assertTrue(batch.valid_mask[-1, subject_slot])
+                    self.assertTrue(batch.valid_mask[-1, control_slot])
+                    end = int(batch.session_idx[-1])
+
+                    def at(day_index, end=end):
+                        return 39 - (end - day_index)
+
+                    for day_index in (30, 31):
+                        self.assertEqual(
+                            np.isfinite(prices.channel("ret_1d")[subject, day_index]),
+                            canonical,
+                        )
+                        self.assertEqual(
+                            sequence[0, subject_slot, at(day_index), -1],
+                            0.0 if canonical else 1.0,
+                        )
+                    self.assertEqual(prices.channel("bar_invalid")[subject, 31], 0)
+                    self.assertEqual(sequence[0, subject_slot, at(29), -1], 0)
+                    self.assertEqual(sequence[0, subject_slot, at(32), -1], 0)
+                    self.assertEqual(sequence[0, subject_slot, at(34), -1], 1)
+                    self.assertTrue(
+                        (sequence[0, control_slot, at(29) : at(35), -1] == 0).all()
+                    )
+                    # The aggregate seventh indicator does not erase other finite
+                    # numeric channels on a partially unavailable sequence row.
+                    for day_index in (31, 34):
+                        for channel_index, name in enumerate(SEQ_PRICE_CHANNELS):
+                            value = prices.channel(name)[subject, day_index]
+                            mean, std = batch._seq_stats.get(name, (0.0, 1.0))
+                            expected = np.clip((value - mean) / max(std, 1e-6), -8, 8)
+                            if not np.isfinite(expected):
+                                expected = 0.0
+                            self.assertAlmostEqual(
+                                sequence[0, subject_slot, at(day_index), channel_index],
+                                expected,
+                                places=5,
+                            )
+                    if reference is None:
+                        reference = sequence.copy()
+                    else:
+                        np.testing.assert_array_equal(sequence, reference)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in archive.iterdir()},
+                    frozen_bytes,
+                )
+
     def test_explicit_next_session_keeps_frozen_training_and_adds_only_forecast_anchor(
         self,
     ) -> None:

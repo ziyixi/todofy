@@ -82,6 +82,20 @@ and sets `view.transform_state["sec_semantics"]` to `"unknown_provenance"`. Pass
 Before imputing model inputs, use `np.isfinite` to retain each feature's validity; `valid_mask` describes
 sample slots and does not replace feature validity.
 
+### Price-sequence validity
+
+`TrainingView.to_jax().seq_window_batch(...)` retains its `[B, pad_to, window, 7]` shape: six numeric
+features followed by one aggregate invalid-step indicator. That last value is 1 when the source bar is
+invalid or any requested sequence feature is non-finite. It summarizes feature availability for each
+step. Numeric normalization and missing-value placeholders retain their existing values.
+
+A missing vendor-adjusted close can also leave the following session's return unavailable. The indicator
+preserves that missingness even when the following bar is valid. Missing fields outside the six sequence
+features do not invalidate the step; an independent canonical total-return basis remains valid when all
+six requested features are available. Securities stay in scope. Prebuilt stores retaining non-finite values
+receive the same reader behavior; missingness already erased into finite zeros cannot be reconstructed.
+Historical archive bytes and bundle formats are unchanged.
+
 ### 2.8.3 forecast entry
 
 `ds.training(as_of=..., fit_end=..., next_session=...)` and `ds.materialize(..., next_session=...)` accept a caller-confirmed
