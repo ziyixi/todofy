@@ -54,7 +54,7 @@ describe('应用', () => {
     const apps = await screen.findByRole('region', { name: '应用' })
     const mail = await within(apps).findByRole('link', { name: 'Mail Hero：正常，今日收件 37，查看应用页' })
     expect(mail).toHaveAttribute('href', '#/apps/mail-hero')
-    // The same card grid as 首页's at every width; the description is the one extra, shown from 720 px (base.css .card-desc).
+    // The same card grid as 首页's at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
     expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
     expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/)
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.

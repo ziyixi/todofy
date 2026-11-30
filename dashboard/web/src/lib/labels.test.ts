@@ -66,7 +66,14 @@ describe('labels', () => {
     }
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions')
     expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401')
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('rate_limited 为 0 的 403')
+    // The metric by its Chinese name, as the item shows it, never its key.
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('「被限流」为 0 的 403')
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).not.toContain('rate_limited')
+    // Every metric the Actions items carry (worker github-actions.ts actionsConditions) has its name.
+    for (const name of ['failure', 'timed_out', 'startup_failure', 'run_id', 'workflow_id', 'consecutive_failures', 'http_status', 'rate_limited']) {
+      expect(isKnownCounter(name), name).toBe(true)
+    }
+    expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' })
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
   })
   it('names every quota resource', () => {
@@ -222,5 +229,25 @@ describe('labels', () => {
     expect(runCodeLabel('busy')).toBe('繁忙')
     expect(runCodeLabel('http_503')).toBe('HTTP 503')
     expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic')
+  })
+
+  it("words every code a VPS app's run can end with: the signed channel's and the daemon's receipt", () => {
+    // worker/src/platform-ops-client.ts PlatformOpsCode
+    for (const code of [
+      'not_offered', 'not_configured', 'invalid_input', 'timeout', 'unavailable', 'invalid_output', 'access_denied', 'unauthorized', 'signature_invalid',
+      'request_expired', 'nonce_reused', 'not_found',
+    ]) expect(runCodeLabel(code), code).not.toBe(code)
+    // The daemon's receipt (platform/src/personal_cloud/deployment/ops_commands.py) and Newsletter's answers through it.
+    for (const code of [
+      'busy', 'interrupted', 'internal', 'newsletter_unavailable', 'newsletter_unauthorized', 'newsletter_draining', 'newsletter_invalid_answer',
+      'notion_disabled', 'notion_unavailable',
+    ]) expect(runCodeLabel(code), code).not.toBe(code)
+    // interrupted and internal are not the daemon's alone, and unauthorized is as generic, so none names the daemon or
+    // the channel: Home's own refresh, switch_quota_plan, usage_window and canary_run end lost (`interrupted`,
+    // worker/src/state.ts resumeOperation), and a Storage cleanup run fails with `internal` (storage/worker/src/cleanup.ts).
+    for (const code of ['interrupted', 'internal', 'unauthorized']) expect(runCodeLabel(code), code).not.toMatch(/守护进程|运维/)
+    expect(runCodeLabel('interrupted')).toBe('运行中断，不会再执行')
+    expect(runCodeLabel('internal')).toBe('内部出错')
+    expect(runCodeLabel('signature_invalid')).toBe('签名未通过：VPS 上没有装这把公钥')
   })
 })

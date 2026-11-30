@@ -336,6 +336,28 @@ export function RawCounts({ entries }: { entries: readonly (readonly [string, nu
 }
 
 /**
+ * Short parts of one line separated by "·" (a title's id and name, a level and its reason): a part wraps whole, and the
+ * part that starts a line drops its "·" (base.css .parts clips it), so no line ends or starts with one. The stylesheet
+ * draws the separators; the text keeps them for a screen reader, unseen.
+ */
+export function Parts({ children, className = '' }: { children: readonly ReactNode[]; className?: string }) {
+  const shown = children.filter((child) => child !== null && child !== undefined && child !== false && child !== '')
+  return (
+    <span className={`parts ${className}`.trim()}>
+      <span className="parts-row">
+        {shown.map((child, index) => (
+          // A caller's parts are fixed in number and order: the index is their identity.
+          <span key={index} className="part">
+            {index > 0 ? <span className="visually-hidden"> · </span> : null}
+            {child}
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
+/**
  * Numeric metrics of a signal or digest item in one quiet line, each by its Chinese name and in its unit ("等待投递 3 ·
  * 比例 82.4%"); a key without a name goes under 原始计数, never inline.
  */

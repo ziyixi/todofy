@@ -4,7 +4,7 @@ import type { Flow as FlowDef, FlowState, FlowsView as FlowsViewData, Stage as S
 import { CanaryDays, CanaryFacts, CanaryHistory, CanaryToday } from '../components/Canary'
 import { SignalActions, dismissedFor, useAttention } from '../components/AttentionActions'
 import { LevelMark, LevelShape } from '../components/status'
-import { Metrics, Pill, RawCounts, Time } from '../components/ui'
+import { Metrics, Parts, Pill, RawCounts, Time } from '../components/ui'
 import { flowMark, freshnessText } from '../lib/flows'
 import { formatDayHour, formatDayTime, formatNumber, formatPercent, utcHourWithLocal } from '../lib/format'
 import { CANARY_BADGE, LEVEL, SEVERITY, counterShort, isKnownCounter, reasonLabel, signalLabel } from '../lib/labels'
@@ -167,7 +167,7 @@ function CanaryBlock({ flow, state, now }: { flow: FlowDef; state: FlowState; no
   return (
     <section className="canary-block" aria-labelledby={headingId}>
       <h4 id={headingId}>
-        金丝雀 · <span className="nowrap">每天 {utcHourWithLocal(canary.hour_utc, now)} 定时</span>
+        <Parts>{['金丝雀', <span key="when" className="nowrap">每天 {utcHourWithLocal(canary.hour_utc, now)} 定时</span>]}</Parts>
       </h4>
       <CanaryDays canary={canary} now={now} />
       <CanaryToday canary={canary} now={now} />
@@ -227,7 +227,7 @@ function FlowCard({
         <div className="flow-title">
           <h3 id={titleId}>{flow.name}</h3>
           {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} word={word} className="level-badge" />}
-          {coverage ? <span className="small muted nowrap">{coverage}</span> : null}
+          {coverage ? <span className="small muted nowrap flow-coverage">{coverage}</span> : null}
         </div>
         <button
           type="button"

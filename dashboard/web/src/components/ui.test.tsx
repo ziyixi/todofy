@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { LevelMark } from './status'
-import { Button, Card, CardLink, Empty, Fact, Facts, Filters, Grid, Metrics, More, Pill, RawCounts, Row, Rows, Section, Stats, Table } from './ui'
+import { Button, Card, CardLink, Empty, Fact, Facts, Filters, Grid, Metrics, More, Parts, Pill, RawCounts, Row, Rows, Section, Stats, Table } from './ui'
 
 /** The base components (styles/base.css): what each renders and how it is named for assistive technology. */
 describe('base components', () => {
@@ -108,6 +108,16 @@ describe('base components', () => {
     expect(screen.getByText('说明').closest('details')).toHaveClass('more')
     expect(screen.getByText('上次完整备份').closest('dl')).toHaveClass('facts', 'facts-stacked')
     expect(screen.getByRole('list', { name: '合成卡片' })).toHaveClass('grid', 'grid-fit')
+  })
+
+  it('Parts: each part whole, the "·" between them drawn by the stylesheet and kept unseen for a screen reader', () => {
+    const { container } = render(<p>{<Parts>{['M-4', null, '浏览记录', false]}</Parts>}</p>)
+    const parts = container.querySelectorAll('.parts > .parts-row > .part')
+    expect(Array.from(parts, (part) => part.textContent)).toEqual(['M-4', ' · 浏览记录'])
+    // The only separator in the text is the unseen one; the visible "·" is the part's ::before.
+    expect(parts[0]?.querySelector('.visually-hidden')).toBeNull()
+    expect(parts[1]?.querySelector('.visually-hidden')).toHaveTextContent('·')
+    expect(container).toHaveTextContent('M-4 · 浏览记录')
   })
 
   it('Pill: an info word (处理中, 新发现) has the ⓘ mark; the pause bars are only 已暂停', () => {

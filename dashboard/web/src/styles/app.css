@@ -1024,6 +1024,13 @@
   font-size: 1rem;
 }
 
+/* 已监测 n/m: on a phone always its own line under the name and its mark, never sometimes beside them. */
+@media (max-width: 719px) {
+  .flow-coverage {
+    flex-basis: 100%;
+  }
+}
+
 .flow-card-open .flow-head h3 {
   font-size: var(--text-l);
 }
@@ -1539,10 +1546,12 @@
   }
 }
 
-/* Compact quota rows: amount, estimate and links share the line under the bar. */
+/* Compact quota rows: amount, estimate and links share the line under the bar. A quota's lines start at its top, so the
+   quotas of one row keep their names, bars and amounts level however tall the row's tallest one is. */
 .quota {
   flex-direction: row;
   flex-wrap: wrap;
+  align-content: flex-start;
   column-gap: var(--space-3);
   row-gap: 4px;
 }
@@ -1552,8 +1561,10 @@
   flex-basis: 100%;
 }
 
+/* The amount keeps its line ("300 neurons / 10,000 neurons"): when it and the link do not fit side by side, the link
+   moves under it. */
 .quota-meta {
-  flex: 1 1 12em;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1585,9 +1596,10 @@
 
 /* The chart: a plot box whose SVG stretches to it (its strokes unscaled), and HTML labels in the page's own small size, so
    neither a wide desktop nor a phone scales the text. The y labels sit in a fixed gutter on the left; the first and last
-   day labels end inside the box. A phone's plot is as tall as a desktop's, never a thin strip. */
+   day labels end inside the box, which keeps a margin on the right so the last bar never touches the panel's edge. A
+   phone's plot is as tall as a desktop's, never a thin strip. */
 .usage-chart {
-  padding-left: 4.5em;
+  padding: 0 var(--space-3) 0 4.5em;
   font-size: var(--text-xs);
 }
 

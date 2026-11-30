@@ -528,6 +528,11 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   oldest_age_seconds: { label: '最久待处理', kind: 'seconds' },
   rpc_code: { label: 'RPC 错误码', kind: 'id' },
   run_id: { label: '运行编号', kind: 'id' },
+  // GitHub Actions on main (worker github-actions.ts): the failed run's conclusion as 1, its workflow; the reads' failures
+  failure: { label: '失败（1 是）', kind: 'count' },
+  startup_failure: { label: '未能启动（1 是）', kind: 'count' },
+  workflow_id: { label: '工作流编号', kind: 'id' },
+  rate_limited: { label: '被限流（1 是）', kind: 'count' },
   // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
   minutes_since: { label: '距上次检查（分钟）', kind: 'count' },
   total: { label: '差异合计', kind: 'count' },

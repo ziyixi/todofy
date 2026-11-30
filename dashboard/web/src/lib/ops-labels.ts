@@ -228,6 +228,24 @@ const RUN_CODES: Readonly<Record<string, string>> = {
   canary_disabled: '金丝雀已关闭',
   no_capability: '应用不支持操作目录',
   unknown_code: '应用答了无法识别的码',
+  // A VPS app's run through the deployment daemon (worker platform-ops-client.ts): the channel's refusals
+  access_denied: 'Access 没有放行 Home 的服务令牌',
+  unauthorized: '令牌被拒绝',
+  signature_invalid: '签名未通过：VPS 上没有装这把公钥',
+  request_expired: '请求已过期',
+  nonce_reused: '这次运行的编号已用过',
+  // ... and the daemon's receipt of the operation (platform/src/personal_cloud/deployment/ops_commands.py). interrupted
+  // and internal are not the daemon's alone, so their words name no daemon: Home's own operations lost to an interrupted
+  // call end `interrupted` (worker/src/state.ts resumeOperation), a failed Storage cleanup run `internal`; unauthorized
+  // (above), as generic a code, names no operations bearer.
+  interrupted: '运行中断，不会再执行',
+  internal: '内部出错',
+  newsletter_unavailable: 'Newsletter 暂时不可用',
+  newsletter_unauthorized: 'Newsletter 拒绝了运维令牌',
+  newsletter_draining: 'Newsletter 正在发布，暂不接受操作',
+  newsletter_invalid_answer: 'Newsletter 的回答格式无效',
+  notion_disabled: 'Newsletter 没有启用 Notion 备份',
+  notion_unavailable: 'Notion 暂时不可用',
 }
 
 /**

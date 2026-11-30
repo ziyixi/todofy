@@ -460,14 +460,34 @@ a.card-link.card-compact > .chevron {
   right: var(--space-2);
 }
 
-/* An app's one-line description (应用): from 720 px, where its card is wide enough. */
+/* An app's one-line description (应用): at most two lines on a phone, where its card is two to a row. */
 .card-desc {
-  display: none;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 @media (min-width: 720px) {
   .card-desc {
     display: block;
+  }
+}
+
+/* On a phone a small card's chevron and 2px of the icon's gap give their room to the name ("Newsletter 引擎" on one
+   line): the whole card is the link, and the page's cards say so by their border and hover. */
+@media (max-width: 719px) {
+  a.card-link.card-compact {
+    padding-right: var(--space-3);
+  }
+
+  a.card-link.card-compact > .chevron {
+    display: none;
+  }
+
+  .card-compact > .cluster {
+    column-gap: calc(var(--space-2) - 2px);
   }
 }
 
@@ -1262,6 +1282,41 @@ a.card-link.card-compact > .chevron {
 
 .dots > li::before {
   content: '·';
+  position: absolute;
+  left: 0;
+  width: 1em;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Parts of one line separated by "·" (components/ui.tsx Parts): as .dots, inline. A part wraps whole and keeps a CJK
+   phrase together; the "·" before the part that starts a line is clipped, and the clip sits 4px out so a focus ring
+   (2px outline, 2px offset) stays whole. */
+.parts {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+.parts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-left: -1em;
+}
+
+.part {
+  position: relative;
+  padding-left: 1em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.part::before {
+  content: '·';
+  content: '·' / '';
   position: absolute;
   left: 0;
   width: 1em;

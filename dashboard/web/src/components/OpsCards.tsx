@@ -13,7 +13,7 @@ import {
 import { nameOf, sourceHash, type Reg } from '../lib/registry'
 import { routeHash } from '../router'
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions'
-import { Button, Card, CardLink, Empty, Pill, Row, Rows, Section, type CardTone } from './ui'
+import { Button, Card, CardLink, Empty, Parts, Pill, Row, Rows, Section, type CardTone } from './ui'
 
 const itemHash = (name: string): string => routeHash({ view: 'items', item: itemIdOf(name) })
 
@@ -122,12 +122,12 @@ export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes
 export function ItemCard({ reg, item, now, withApp = true }: { reg: Reg; item: OpsItemSummary; now: Date; withApp?: boolean }) {
   const id = itemIdOf(item.name)
   const state = ITEM_STATE[item.state]
-  const name = withApp ? `${id} · ${nameOf(reg, item.app)}` : id
   return (
     <li>
       <CardLink href={itemHash(item.name)} label={`${withApp ? `${id}：${nameOf(reg, item.app)}，` : `${id}：`}${state.label}`} tone={toneOf(item.severity)}>
         <span className="card-head">
-          <span className="card-title">{name}</span>
+          {/* The id and the app wrap as whole parts: never "M-4 ·" above its app. */}
+          <span className="card-title">{withApp ? <Parts>{[id, nameOf(reg, item.app)]}</Parts> : id}</span>
           <Pill tone={state.tone}>{state.label}</Pill>
         </span>
         <span className="wrap">{item.conclusion ?? reasonLabel(item.code)}</span>
@@ -152,7 +152,7 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
     <article className={`card card-tone-${toneOf(item.severity) ?? 'info'}`} aria-labelledby={`card-${id}`}>
       <header className="card-head">
         <h3 id={`card-${id}`} className="card-title">
-          <a href={itemHash(item.name)}>{id}</a> · <SourceName reg={reg} source={item.app} />
+          <Parts>{[<a key="id" href={itemHash(item.name)}>{id}</a>, <SourceName key="app" reg={reg} source={item.app} />]}</Parts>
         </h3>
         <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>
       </header>

@@ -174,7 +174,8 @@ describe('流程', () => {
 
   it('shows the canary inside the mail flow: 14 days, today and its scope verbatim', async () => {
     await showFlows(oneWarning())
-    const canary = within(card('邮件 → 任务')).getByRole('region', { name: /^金丝雀 · 每天 16:00 UTC（本地 00:00） ?定时$/ })
+    // Its heading's two parts wrap whole (components/ui.tsx Parts); the name keeps their unseen "·".
+    const canary = within(card('邮件 → 任务')).getByRole('region', { name: /^金丝雀 ?· ?每天 16:00 UTC（本地 00:00） ?定时$/ })
     const list = within(canary).getByRole('list', { name: '近 14 天金丝雀结果（按 UTC 日）' })
     // Real list semantics (F8): 14 listitems, each holding one named cell.
     expect(within(list).getAllByRole('listitem')).toHaveLength(14)

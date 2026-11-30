@@ -559,10 +559,16 @@ one card each, opening its page; the strip explains a code only when it has guid
 design tokens, light only (the dark scheme and `color-scheme: light dark` are gone), and base components
 (`dashboard/web/src/styles/base.css`, `components/ui.tsx`); `styles/ops.css` is gone. The owner API adds the read
 GetAppRecord (an app's operations with their latest runs, and its items). The usage panel's own tests were in no test
-suite; they now run in `//dashboard:check`. Tests: `//dashboard:check` (bundle 252.4 of 260 KiB gzip, Bazel's node 253.7;
-the UI's JavaScript 199.3 of 205 KiB gzip, Bazel's node 200.5, the budget raised from 200 for the app pages' review
-fixes), `//proto:check`, `//.github/scripts:check` and the generator
-checks. Landing it re-releases Home, and Personal MCP, whose generated `dashboard.mcp.v1` code takes `dashboard.ui.v1` as
+suite; they now run in `//dashboard:check`. Every code `claude/ops-10-home-bindings` and
+`claude/ops-14-home-signed-client` bring to a page reads in words: the GitHub Actions items' metrics, and a VPS run's
+code (the signed channel's refusals, the daemon's receipt, Newsletter's answers through it). The parts of a line wrap
+whole and no line keeps a dangling 「·」 (an item's id and app, an app card's level and reason, the canary's heading); on a
+phone 应用's cards show their description (two lines at most) and give the chevron's room to the name, and a flow's
+已监测 n/m has a line of its own; the quotas of a row stay level, an amount keeps its line, and the daily chart keeps a
+margin on its right. Tests: `//dashboard:check` (bundle 265.3 of 270 KiB gzip, the UI's JavaScript 204.9 of 205 KiB
+gzip, both as Bazel's node measures them; the JavaScript budget raised from 200 for the app pages' review fixes),
+`//proto:check`, `//.github/scripts:check`, `//contracts:check`, `//tools/service-catalog:check`,
+`//tools/cloud-config:check` and the generator checks. Landing it re-releases Home, and Personal MCP, whose generated `dashboard.mcp.v1` code takes `dashboard.ui.v1` as
 an input (the release planner was not run).
 
 ## Latest verified release

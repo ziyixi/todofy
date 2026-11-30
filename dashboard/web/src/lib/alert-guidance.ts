@@ -28,7 +28,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_unavailable':
       return {
         explanation: 'Home 连续读取 GitHub Actions 失败，main 上工作流的结论暂时无法确认；失败越多，下一次读取等得越久。',
-        next: '看 rate_limited：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或 rate_limited 为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
+        next: '看「被限流」：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或「被限流」为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
       }
     case 'newsletter_config_failed':
       return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开 Fleet 查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }

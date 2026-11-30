@@ -114,8 +114,30 @@ describe('the PR21 polish (screens/h21)', () => {
     expect(base).toMatch(/:focus-visible \{/)
   })
 
-  it("hides 应用's descriptions on a phone, where its cards are two to a row as on 首页", () => {
-    expect(topRules(base, '.card-desc').join('\n')).toMatch(/display:\s*none/)
+  it("shows 应用's descriptions on a phone too, two lines at most, and gives a small card's chevron to its name there", () => {
+    expect(topRules(base, '.card-desc').join('\n')).toMatch(/-webkit-line-clamp:\s*2/)
+    expect(topRules(base, '.card-desc').join('\n')).not.toMatch(/display:\s*none/)
     expect(rulesIn(base, 'min-width: 720px', '.card-desc').join('\n')).toMatch(/display:\s*block/)
+    expect(rulesIn(base, 'max-width: 719px', 'a.card-link.card-compact > .chevron').join('\n')).toMatch(/display:\s*none/)
+  })
+})
+
+describe('the small items after the join (STACK「第三波 C/D/E 完成」)', () => {
+  it('wraps the parts of a line whole, dropping the "·" that would start or end a line, and keeps the focus ring', () => {
+    expect(topRules(base, '.parts').join('\n')).toMatch(/overflow:\s*hidden/)
+    expect(topRules(base, '.parts').join('\n')).toMatch(/padding:\s*var\(--space-1\)/)
+    expect(topRules(base, '.parts-row').join('\n')).toMatch(/margin-left:\s*-1em/)
+    expect(topRules(base, '.part').join('\n')).toMatch(/word-break:\s*keep-all/)
+    expect(topRules(base, '.part::before').join('\n')).toMatch(/left:\s*0/)
+  })
+
+  it('keeps a quota row level, its amount on one line, and a margin right of the daily chart', () => {
+    expect(topRules(app, '.quota').join('\n')).toMatch(/align-content:\s*flex-start/)
+    expect(topRules(app, '.quota-meta').join('\n')).toMatch(/flex:\s*1 1 auto/)
+    expect(topRules(app, '.usage-chart').join('\n')).toMatch(/padding:\s*0 var\(--space-3\) 0 4\.5em/)
+  })
+
+  it("puts a flow's 已监测 n/m on its own line on a phone", () => {
+    expect(rulesIn(app, 'max-width: 719px', '.flow-coverage').join('\n')).toMatch(/flex-basis:\s*100%/)
   })
 })
