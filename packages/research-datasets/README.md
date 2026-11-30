@@ -3,7 +3,7 @@
 Install directly into Google Colab or any Python 3.11+ environment:
 
 ```bash
-pip install -q "https://github.com/ziyixi/todofy/archive/252e066a23b3244b8941fdad6774be656af0fb4e.zip#subdirectory=packages/research-datasets"
+pip install -q "https://github.com/ziyixi/todofy/archive/594cda47f5f134e4bf19cbbfe6f80cd1b4d4696d.zip#subdirectory=packages/research-datasets"
 ```
 
 This command pins the reviewed source commit. The archive installation needs no GitHub login.
