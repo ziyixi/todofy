@@ -1,15 +1,15 @@
 # Handoff
 
-Updated 2026-11-29 UTC. Read [AGENTS](AGENTS.md), then the target application's README/rules.
+Updated 2026-11-30 UTC. Read [AGENTS](AGENTS.md), then the target application's README/rules.
 Documentation entrypoints are in [docs/README](docs/README.md).
 
 ## Current work
 
 Private application follow-ups, release verification and owner items are tracked only in `private/HANDOFF.md`.
 
-Branch `codex/research-anchor-sdk` adds an explicit next-session forecast anchor in research-datasets 2.8.3.
-The 25 SDK Bazel targets passed. The old frozen bytes and default history remain covered by the compatibility
-tests. Publish the checked source before dependent consumers select its new option.
+Research-datasets 2.8.3 adds an explicit next-session forecast anchor. The reviewed SDK source merged on
+main after its exact branch gate passed. All 25 SDK Bazel targets passed, including frozen artifact
+readability and default history. Release verification continues with the updated private source.
 
 Branch `codex/model-workspace-sdk` prepares research-datasets 2.8.2. It adds model upload, verified model
 retrieval and immutable run context helpers. All 25 SDK Bazel targets passed locally. Check the exact branch
