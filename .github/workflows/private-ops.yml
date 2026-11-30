@@ -15,6 +15,7 @@ on:
           - finish-worker
           - verify
           - data-check
+          - artifact-check
           - cache-reset
           - restore-check
           - runtime-restart
@@ -28,7 +29,7 @@ on:
           - k3s-plan
           - k3s-apply
       expect:
-        description: Reviewed infrastructure plan fingerprint for infra-apply
+        description: Reviewed plan fingerprint or exact running source identity for checks
         type: string
         default: ''
       manifests:
