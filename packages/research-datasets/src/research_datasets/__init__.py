@@ -137,6 +137,8 @@ from .materialize import (
     materialize,
     validate_recipe,
 )
+from .ml_models import load_bound_model, publish_bound_model
+from .ml_pipeline import WeeklyRunContext, weekly_run_context
 from .ml_publish import (
     MAX_PUBLISH_BYTES,
     build_model_bundle_archive,
@@ -280,6 +282,7 @@ __all__ = [
     "Stores",
     "TrainingView",
     "Version",
+    "WeeklyRunContext",
     "__version__",
     "asof_join",
     "asset_at",
@@ -317,6 +320,7 @@ __all__ = [
     "is_sec_business_day",
     "label_announcement_flags",
     "load",
+    "load_bound_model",
     "load_local",
     "market_etf_features",
     "material_from_version",
@@ -331,6 +335,7 @@ __all__ = [
     "prepare",
     "prepare_fundamental_features",
     "prepare_fundamental_ratios",
+    "publish_bound_model",
     "publish_ml_run",
     "reference_features",
     "register_feature_group",
@@ -352,5 +357,6 @@ __all__ = [
     "us_federal_holidays",
     "validate_recipe",
     "valuation",
+    "weekly_run_context",
     "welch_beta_252d",
 ]

@@ -3,7 +3,7 @@
 Install directly into Google Colab or any Python 3.11+ environment:
 
 ```bash
-pip install -q "https://github.com/ziyixi/todofy/archive/59a9012331304f24aee279bb65c5b2d234f30515.zip#subdirectory=packages/research-datasets"
+pip install -q "https://github.com/ziyixi/todofy/archive/252e066a23b3244b8941fdad6774be656af0fb4e.zip#subdirectory=packages/research-datasets"
 ```
 
 This command pins the reviewed source commit. The archive installation needs no GitHub login.
@@ -46,6 +46,22 @@ panel = ds.panel(
     time_policy="public_reconstructed",
 )
 ```
+
+### 2.8.2 model packages and assigned run context
+
+`publish_bound_model(source, *, base_url, write_key, version_id, revision, notebook_sha256)` uploads an opaque
+model package in shards of at most 24 MiB and returns the server-confirmed binding. `base_url` is the complete ML
+endpoint root, such as `https://models.example.test/ml/v1`; the helper appends only its model routes.
+`load_bound_model(version_id, revision, *, base_url, write_key, destination)` downloads that exact revision's
+model and verifies its complete SHA-256 before replacing the destination. Both accept an optional request `timeout`.
+These calls use a caller-owned model write key, separate from dataset read keys. Credentials are never sent through
+redirects; the endpoint requires HTTPS or a loopback HTTP URL.
+
+`weekly_run_context()` reads the runner's fixed `RESEARCH_RUN_ID`, `RESEARCH_VERSION_ID`, `RESEARCH_DATASET_ID`,
+`RESEARCH_NOTEBOOK_SHA256` and `RESEARCH_NOTEBOOK_REVISION`, plus optional `RESEARCH_COMPANION_ROLE`. It returns
+a frozen `WeeklyRunContext`, returns `None` when no run was assigned, and rejects an incomplete assigned identity.
+Use its exact identifiers when publishing model artifacts and run results. Existing dataset and 2.8.1 SEC-feature
+semantics are unchanged.
 
 ### 2.8.1 SEC semantics in training matrices
 

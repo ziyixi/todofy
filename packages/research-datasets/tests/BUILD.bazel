@@ -364,6 +364,24 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_ml_models",
+    size = "small",
+    srcs = ["test_ml_models.py"],
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_ml_models"],
+    deps = ["//packages/research-datasets/src/research_datasets:library"],
+)
+
+unittest_test(
+    name = "test_ml_pipeline",
+    size = "small",
+    srcs = ["test_ml_pipeline.py"],
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_ml_pipeline"],
+    deps = ["//packages/research-datasets/src/research_datasets:library"],
+)
+
+unittest_test(
     name = "test_sdk_v28",
     size = "medium",
     srcs = [
@@ -397,6 +415,8 @@ test_suite(
         ":test_fundamentals_truncation",
         ":test_industry",
         ":test_labels",
+        ":test_ml_models",
+        ":test_ml_pipeline",
         ":test_prepare",
         ":test_regressions",
         ":test_release_features",

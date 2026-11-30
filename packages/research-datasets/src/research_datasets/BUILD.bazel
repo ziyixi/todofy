@@ -26,6 +26,8 @@ py_library(
         "industry.py",
         "labels.py",
         "materialize.py",
+        "ml_models.py",
+        "ml_pipeline.py",
         "ml_publish.py",
         "panels.py",
         "price_reader.py",
