@@ -454,6 +454,7 @@ def _build_anchors(
         universe=universe,
         keep_non_members=False,
         benchmark=benchmark,
+        next_session=cal.next_session,
     )
     if cands.empty:
         raise ValueError("No candidate rows: no selected security is a member in range")
@@ -768,6 +769,7 @@ def materialize(
     start: str | date | None = None,
     end: str | date | None = None,
     max_date: str | date | None = None,
+    next_session: str | date | None = None,
     sampling: str | None = None,
     time_policy: str | None = None,
     universe: str = "pit",
@@ -780,7 +782,11 @@ def materialize(
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> MaterializedDataset:
-    """Materialize untruncated Stores + incrementally cached Feature Groups from a YAML recipe."""
+    """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
+
+    The caller supplies a confirmed next trading session. No future source rows or labels
+    are created, and omitting it preserves historical completed-period sampling.
+    """
     t0 = time.perf_counter()
 
     def _emit(phase: str, step: str, done: int, total: int) -> None:
@@ -802,6 +808,15 @@ def materialize(
         int(h) for h in recipe.get("horizons_trading_days", DEFAULT_HORIZONS)
     )
     max_d = clocks.day(max_date) if max_date is not None else None
+    next_d = clocks.day(next_session) if next_session is not None else None
+    if (
+        next_d is not None
+        and max_d is not None
+        and max_d < clocks.day(version.calendar[-1])
+    ):
+        raise ValueError(
+            "next_session requires the latest frozen calendar, not an earlier max_date"
+        )
     eff_end: str | date | None = end
     if max_d is not None:
         eff_end = min(clocks.day(end), max_d) if end is not None else max_d
@@ -834,6 +849,7 @@ def materialize(
             "benchmark": bench_id or "",
             "deduplicate_issuers": bool(deduplicate_issuers),
             "include_news_events": bool(include_news_events),
+            **({"next_session": next_d.isoformat()} if next_d is not None else {}),
         },
         sort_keys=True,
     )
@@ -847,7 +863,7 @@ def materialize(
         if max_d is not None
         else version.calendar
     )
-    cal = _candidates.calendar(version, cal_sessions)
+    cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
     dedup_dropped = 0
     if (stores_dir / "anchors.meta.json").is_file() and (
         stores_dir / "price_store.meta.json"
@@ -1171,6 +1187,8 @@ def materialize(
         "columns": len(all_cols),
         "elapsed_seconds": round(time.perf_counter() - t0, 3),
     }
+    if next_d is not None:
+        report["next_session"] = next_d.isoformat()
     return MaterializedDataset(
         dataset_id=str(version.id),
         manifest_sha256=str(version.manifest_sha256),

@@ -390,8 +390,10 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.8.1", True),
             ("2.8.2rc1", True),
             ("2.8.2", True),
-            ("2.8.3rc1", False),
-            ("2.8.3", False),
+            ("2.8.3rc1", True),
+            ("2.8.3", True),
+            ("2.8.4rc1", False),
+            ("2.8.4", False),
             ("2.9.0", False),
             ("next", False),
         ):
@@ -415,6 +417,17 @@ class ContractRegressionTest(unittest.TestCase):
             with self.assertRaises(research_datasets.DatasetError) as caught:
                 research_datasets.check_manifest(
                     {"schema_version": 2, "client_min_version": "2.8.2"}
+                )
+        self.assertEqual(caught.exception.reason, "CLIENT_TOO_OLD")
+
+    def test_previous_282_client_still_rejects_newer_minimum(self) -> None:
+        with mock.patch("research_datasets.client.__version__", "2.8.2"):
+            research_datasets.check_manifest(
+                {"schema_version": 2, "client_min_version": "2.8.2"}
+            )
+            with self.assertRaises(research_datasets.DatasetError) as caught:
+                research_datasets.check_manifest(
+                    {"schema_version": 2, "client_min_version": "2.8.3"}
                 )
         self.assertEqual(caught.exception.reason, "CLIENT_TOO_OLD")
 

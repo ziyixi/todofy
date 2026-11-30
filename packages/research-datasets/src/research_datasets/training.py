@@ -1444,10 +1444,11 @@ def load_training_bundle(
     *,
     progress: bool = True,
     recipe_yaml: str | Mapping[str, Any] | None = None,
+    next_session: str | date | None = None,
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
     desc = training_bundle_descriptor(dataset.manifest)
-    if desc is not None and recipe_yaml is None:
+    if desc is not None and recipe_yaml is None and next_session is None:
         prefetch_training_bundle(dataset, progress=progress)
         client = dataset._client
         b_path = client._artifact(desc["bundle_json"])
@@ -1559,6 +1560,7 @@ def load_training_bundle(
             benchmark=eff_bench,
             include_stores=True,
             include_labels=True,
+            next_session=next_session,
         )
         assert mat.stores is not None and mat.y is not None
         anc_df = mat.anchors.frame.copy()
@@ -1587,6 +1589,8 @@ def load_training_bundle(
         bundle_id = (
             f"local-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{mat.recipe_sha256[:12]}"
         )
+        if next_session is not None:
+            bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = TRAINING_FEATURE_SEMANTICS_VERSION
 
     sig_ords = np.array(

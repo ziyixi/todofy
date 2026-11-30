@@ -1010,13 +1010,19 @@ class Dataset:
         *,
         as_of: str | date | None = None,
         fit_end: str | date | None = None,
+        next_session: str | date | None = None,
         pad_to: int = 1280,
         recipe_yaml: str | Mapping[str, Any] | None = None,
         include_stores: bool = True,
         exclude_macro_from_X: bool = True,
         progress: bool | None = None,
     ) -> Any:
-        """Zero-leakage <50 ms RAM training view with Tier-2 <= fit_end scaling and JAX TPU tensors."""
+        """Causal training view; explicit next_session locally adds the last forecast-only anchor.
+
+        Supply a confirmed next trading session to rebuild from frozen source families.
+        The published training bundle and the default historical view remain unchanged.
+        """
+        from . import clocks
         from .training import load_training_bundle, slice_training_view
 
         cache_key = (
@@ -1024,6 +1030,9 @@ class Dataset:
             if recipe_yaml is None
             else hashlib.sha256(str(recipe_yaml).encode("utf-8")).hexdigest()
         )
+        if next_session is not None:
+            next_session = clocks.day(next_session).isoformat()
+            cache_key += f":next-session:{next_session}"
         loaded = self._training_bundle_cache.get(cache_key)
         if loaded is None:
             show_progress = (
@@ -1032,7 +1041,10 @@ class Dataset:
                 else bool(progress)
             )
             loaded = load_training_bundle(
-                self, progress=show_progress, recipe_yaml=recipe_yaml
+                self,
+                progress=show_progress,
+                recipe_yaml=recipe_yaml,
+                next_session=next_session,
             )
             self._training_bundle_cache[cache_key] = loaded
         return slice_training_view(
@@ -3015,6 +3027,7 @@ class Dataset:
         start: str | date | None = None,
         end: str | date | None = None,
         max_date: str | date | None = None,
+        next_session: str | date | None = None,
         sampling: str | None = None,
         time_policy: str | None = None,
         universe: str = "pit",
@@ -3035,6 +3048,7 @@ class Dataset:
             start=start,
             end=end,
             max_date=max_date,
+            next_session=next_session,
             sampling=sampling,
             time_policy=time_policy,
             universe=universe,
