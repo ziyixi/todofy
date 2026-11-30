@@ -1776,7 +1776,7 @@ class JaxTrainingBatch:
         window: int = 250,
         as_jax: bool = False,
     ) -> dict[str, Any]:
-        """Extract causal ``[B, pad_to, window, 7]`` sequence tensor (6 channels + bar_invalid)."""
+        """Extract ``[B, pad_to, window, 7]``: six features and one aggregate invalid-step indicator."""
         if self._price_store is None:
             raise ValueError("PriceStore is unavailable on this training view")
         w_idx = np.asarray(week_indices, dtype=np.int64)
@@ -1828,7 +1828,12 @@ class JaxTrainingBatch:
             )
             norm_seg = np.clip(norm_seg, -8.0, 8.0)
             out[bi, act_ok, pad_left:, : len(SEQ_PRICE_CHANNELS)] = norm_seg
-            out[bi, act_ok, pad_left:, len(SEQ_PRICE_CHANNELS)] = bad.astype(np.float32)
+            # A missing modeled channel can outlive the invalid price bar (for
+            # example the next return still needs yesterday's missing close).
+            step_bad = bad | (~np.isfinite(raw_seg)).any(axis=-1)
+            out[bi, act_ok, pad_left:, len(SEQ_PRICE_CHANNELS)] = step_bad.astype(
+                np.float32
+            )
 
         result: dict[str, Any] = {
             "x_seq": out,
