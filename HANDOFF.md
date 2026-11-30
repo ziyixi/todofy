@@ -5,7 +5,7 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 
 ## Current work
 
-The private application update and its verification are tracked in `private/HANDOFF.md`.
+The private application follow-up and its verification are tracked in `private/HANDOFF.md`.
 
 Research-datasets 2.8.3 adds an explicit next-session forecast anchor. The reviewed SDK source merged on
 main after its exact branch gate passed. All 25 SDK Bazel targets passed, including frozen artifact
