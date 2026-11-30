@@ -7,6 +7,10 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 
 Private application follow-ups, release verification and owner items are tracked only in `private/HANDOFF.md`.
 
+Branch `codex/research-anchor-sdk` adds an explicit next-session forecast anchor in research-datasets 2.8.3.
+The 25 SDK Bazel targets passed. The old frozen bytes and default history remain covered by the compatibility
+tests. Publish the checked source before dependent consumers select its new option.
+
 Branch `codex/model-workspace-sdk` prepares research-datasets 2.8.2. It adds model upload, verified model
 retrieval and immutable run context helpers. All 25 SDK Bazel targets passed locally. Check the exact branch
 SHA before publishing and pin that source for its consumers.

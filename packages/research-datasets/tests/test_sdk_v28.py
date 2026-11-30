@@ -45,6 +45,161 @@ CIK_3 = "0000000003"
 
 
 class SdkV28Tests(unittest.TestCase):
+    def test_explicit_next_session_keeps_frozen_training_and_adds_only_forecast_anchor(
+        self,
+    ) -> None:
+        cutoff, following, fit_end = (
+            date(2024, 8, 30),
+            date(2024, 9, 3),
+            date(2024, 8, 23),
+        )
+        sessions = [
+            day
+            for day in pd.bdate_range("2024-01-02", cutoff).date
+            if day not in research_datasets.nyse_holidays(day.year)
+        ]
+        version = _build_rich_synthetic_version(sessions=sessions)
+        recipe = {
+            "schema_version": 1,
+            "name": "forecast-boundary",
+            "sampling": "weekly",
+            "time_policy": "public_reconstructed",
+            "horizons_trading_days": [5, 21, 63],
+            "feature_groups": {
+                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]},
+                "fundamental_restatement": {"enabled": True},
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle_dir = root / "frozen-bundle"
+            metadata = build_server_training_bundle(
+                version, bundle_dir, recipe_yaml=recipe, cache_dir=root / "server-cache"
+            )
+            frozen_bytes = {
+                path.name: path.read_bytes()
+                for path in bundle_dir.iterdir()
+                if path.is_file()
+            }
+            artifact_reads = []
+
+            def artifact(item, **kwargs):
+                artifact_reads.append(item["key"])
+                return bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
+
+            version.manifest["research_recipe"] = {
+                "training_bundle": {
+                    **metadata,
+                    "bundle_json": {
+                        "key": "training/bundle.json",
+                        **metadata["bundle_json"],
+                    },
+                }
+            }
+            version.recipe_yaml = lambda: recipe
+            version._client = SimpleNamespace(
+                cache_dir=root / "client-cache",
+                quiet=True,
+                _artifact=artifact,
+                _artifact_cached=lambda _: True,
+            )
+            version._training_bundle_cache = {}
+            version._df_cache = {}
+            version.clear_cache = lambda: research_datasets.Dataset.clear_cache(version)
+            historical = research_datasets.Dataset.training(
+                version, as_of=cutoff, fit_end=fit_end, pad_to=128, progress=False
+            )
+            self.assertEqual(historical.anchors["signal_session"].max(), fit_end)
+            reads = len(artifact_reads)
+            forecast = research_datasets.Dataset.training(
+                version,
+                as_of=cutoff,
+                fit_end=fit_end,
+                pad_to=128,
+                next_session=following,
+                progress=False,
+            )
+            self.assertEqual(len(artifact_reads), reads)
+            self.assertEqual(forecast.anchors["signal_session"].max(), cutoff)
+            latest = forecast.anchors["signal_session"] == cutoff
+            self.assertTrue(latest.any())
+            self.assertEqual(
+                set(forecast.anchors.loc[latest, "entry_session"]), {following}
+            )
+            for horizon in (5, 21, 63):
+                self.assertTrue(
+                    forecast.y.loc[latest, f"h{horizon}_asset_return"].isna().all()
+                )
+                self.assertFalse(forecast.y.loc[latest, f"trainable_{horizon}d"].any())
+            self.assertEqual(tuple(forecast.price_store.sessions), tuple(sessions))
+            self.assertEqual(tuple(forecast.macro_store.sessions), tuple(sessions))
+            self.assertEqual(len(forecast.ind_ff12), len(forecast.anchors))
+            self.assertEqual(forecast.transform_state, historical.transform_state)
+            pd.testing.assert_frame_equal(
+                forecast.anchors.iloc[: len(historical.anchors)].drop(columns="row_id"),
+                historical.anchors.drop(columns="row_id"),
+            )
+            pd.testing.assert_frame_equal(
+                forecast.X.iloc[: len(historical.X)], historical.X
+            )
+            batch = forecast.to_jax(pad_to=128, horizons=(5, 21, 63), as_jax=False)
+            self.assertEqual(batch.signal_sessions[-1], cutoff)
+            self.assertTrue(batch.valid_mask[-1].any())
+            self.assertFalse(batch.trainable_mask[-1].any())
+            self.assertFalse(batch.risk_mask[-1].any())
+            again = research_datasets.Dataset.training(
+                version, as_of=cutoff, fit_end=fit_end, pad_to=128, progress=False
+            )
+            pd.testing.assert_frame_equal(again.anchors, historical.anchors)
+            pd.testing.assert_frame_equal(again.X, historical.X)
+            self.assertNotEqual(forecast.bundle_id, historical.bundle_id)
+            self.assertEqual(
+                frozen_bytes,
+                {
+                    path.name: path.read_bytes()
+                    for path in bundle_dir.iterdir()
+                    if path.is_file()
+                },
+            )
+            research_datasets.Dataset.training(
+                version,
+                as_of=cutoff,
+                fit_end=fit_end,
+                pad_to=128,
+                next_session=following.isoformat(),
+                progress=False,
+            )
+            self.assertEqual(len(version._training_bundle_cache), 2)
+            live_fit = research_datasets.Dataset.training(
+                version,
+                as_of=cutoff,
+                fit_end=cutoff,
+                next_session=following,
+                pad_to=128,
+                progress=False,
+            )
+            self.assertEqual(live_fit.transform_state["fit_end"], cutoff.isoformat())
+            self.assertEqual(
+                live_fit.transform_state["fit_session_idx"], len(sessions) - 1
+            )
+            for horizon in (5, 21, 63):
+                self.assertFalse(live_fit.y.loc[latest, f"trainable_{horizon}d"].any())
+            warm = research_datasets.Dataset.materialize(
+                version, recipe, cache_dir=root / "client-cache", next_session=following
+            )
+            self.assertEqual(warm.report["next_session"], following.isoformat())
+            self.assertEqual(warm.anchors.frame["signal_session"].max(), cutoff)
+            cache_keys = set(version._training_bundle_cache)
+            with self.assertRaisesRegex(ValueError, "next_session"):
+                research_datasets.Dataset.training(
+                    version, next_session=cutoff, progress=False
+                )
+            with self.assertRaisesRegex(ValueError, "max_date"):
+                research_datasets.Dataset.materialize(
+                    version, recipe, max_date=fit_end, next_session=following
+                )
+            self.assertEqual(set(version._training_bundle_cache), cache_keys)
+
     def test_sec_unknown_survives_materialization_frozen_bundle_and_jax(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 80)
         ver = _build_rich_synthetic_version(sessions=sessions)
@@ -326,7 +481,7 @@ class SdkV28Tests(unittest.TestCase):
                 )
 
     def test_version_and_unverified_news_physical_gate(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.8.2")
+        self.assertEqual(research_datasets.__version__, "2.8.3")
         sessions = _nyse_sessions(date(2024, 1, 2), 90)
         ver = _build_rich_synthetic_version(sessions=sessions)
         anchors_df = pd.DataFrame(

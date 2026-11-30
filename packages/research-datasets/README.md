@@ -3,7 +3,7 @@
 Install directly into Google Colab or any Python 3.11+ environment:
 
 ```bash
-pip install -q "https://github.com/ziyixi/todofy/archive/252e066a23b3244b8941fdad6774be656af0fb4e.zip#subdirectory=packages/research-datasets"
+pip install -q "https://github.com/ziyixi/todofy/archive/594cda47f5f134e4bf19cbbfe6f80cd1b4d4696d.zip#subdirectory=packages/research-datasets"
 ```
 
 This command pins the reviewed source commit. The archive installation needs no GitHub login.
@@ -81,6 +81,18 @@ and sets `view.transform_state["sec_semantics"]` to `"unknown_provenance"`. Pass
 `ds.training(recipe_yaml=...)` to rebuild from the frozen source families. Historical artifacts are unchanged.
 Before imputing model inputs, use `np.isfinite` to retain each feature's validity; `valid_mask` describes
 sample slots and does not replace feature validity.
+
+### 2.8.3 forecast entry
+
+`ds.training(as_of=..., fit_end=..., next_session=...)` and `ds.materialize(..., next_session=...)` accept a caller-confirmed
+next trading date. This lets the last frozen signal complete its week or month and gives it a future entry clock.
+The date must come from a confirmed exchange calendar; the SDK does not choose a next weekday. Source sessions,
+prices and forward labels stay frozen. The last forecast row's targets remain missing and its trainable masks false.
+
+An explicit `next_session` rebuilds locally from the pinned recipe and frozen source families, using a separate cache
+and local view identity. This can read more source data and use more CPU than a prebuilt bundle. Omitting it keeps the
+existing historical/prebuilt view. Checkpoints should retain the normalized recipe and next date, and pin samples by
+`(asset_id, signal_session)`; `row_id` is a view-local pointer. The prebuilt bundle files and their format are unchanged.
 
 ### 2.0 reading rules
 
