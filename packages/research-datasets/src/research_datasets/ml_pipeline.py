@@ -20,7 +20,7 @@ class WeeklyRunContext:
 
 
 def weekly_run_context() -> WeeklyRunContext | None:
-    """Return the assigned identity, or None for a manually launched notebook."""
+    """Return the assigned identity, or None for an unassigned notebook."""
     run_id = os.environ.get("RESEARCH_RUN_ID")
     if run_id is None:
         return None
