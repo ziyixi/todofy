@@ -11,8 +11,9 @@
  * private key; the owner API answers the key id and the public key only.
  *
  * The key id is `home_` and the first 12 hex digits of the public key's SHA-256: a `Code` of the daemon, and a
- * fingerprint the owner can compare with what the VPS holds. A new key in place of this one (rotation) is an action
- * only Home takes, with the owner's passkey, which a later release adds: until then it is refused (`passkey_required`).
+ * fingerprint the owner can compare with what the VPS holds. A new key in place of this one (rotate) is an action only
+ * Home takes, with a proof of the owner's passkey for replacing exactly the stored key (passkeys.ts, purpose
+ * `rotate_platform_ops_key` with its id), so a page that showed an older key replaces nothing.
  */
 
 export const PLATFORM_OPS_KEY_TABLE = 'platform_ops_key';
@@ -131,8 +132,30 @@ export class PlatformOpsKey {
     return { key_id: signer.key_id, signature: base64url(new Uint8Array(await crypto.subtle.sign(ED25519, signer.key, bytes))) };
   }
 
-  /** A new key in place of this one: only Home, with the owner's passkey, which a later release adds. */
-  rotate(): { readonly ok: false; readonly code: 'passkey_required' } {
-    return { ok: false, code: 'passkey_required' };
+  /**
+   * A new key in place of the stored one, only when `spend` passes for the stored key's id: the caller spends the
+   * owner's passkey proof for exactly that key there (an empty id before the first key, which no proof is for). The
+   * pair is made before the transaction (WebCrypto is asynchronous); inside it the proof is spent and the row replaced,
+   * so of two rotations with one proof only the first replaces the key. Answers the new key's public part, or the
+   * proof's refusal; the old key signs nothing more.
+   */
+  async rotate<R extends string>(spend: (keyId: string) => 'ok' | R, now: number): Promise<{ readonly ok: true; readonly key: PlatformOpsPublicKey } | { readonly ok: false; readonly code: R }> {
+    const made = await this.#make();
+    const publicRaw = new Uint8Array(made.public_raw);
+    const keyId = await keyIdOf(publicRaw);
+    const refused = this.#storage.transactionSync((): R | null => {
+      const check = spend(this.#row()?.key_id ?? '');
+      if (check !== 'ok') return check;
+      this.#storage.sql.exec(
+        `UPDATE ${PLATFORM_OPS_KEY_TABLE} SET key_id = ?, public_key = ?, private_key = ?, created_at = ? WHERE slot = 1`,
+        keyId, base64url(publicRaw), base64url(made.private_pkcs8), now,
+      );
+      return null;
+    });
+    if (refused !== null) return { ok: false, code: refused };
+    this.#signer = null;
+    const key = this.stored();
+    if (key === null) throw new Error('platform_ops_key_missing');
+    return { ok: true, key };
   }
 }

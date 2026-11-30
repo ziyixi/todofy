@@ -727,9 +727,12 @@ key never leaves the object: the backup leaves the table out and a restore never
 [backup](backup.md)), nothing serves or logs it, and the owner API answers the public part only: GetPlatformOpsKey
 (`GET /api/v1/platformOpsKey`: the key id, `home_` and 12 hex digits of the public key's SHA-256, the raw public key in
 unpadded base64url and when it was made). 操作与记录 shows them in a card, whose button copies the key as the one JSON
-entry the daemon's installed keys take. A new key in place of this one (RotatePlatformOpsKey) is an action only Home
-takes, with the owner's passkey; this release cannot take a passkey, so it is always `PASSKEY_REQUIRED` and changes
-nothing.
+entry the daemon's installed keys take. A new key in place of this one (RotatePlatformOpsKey, the card's 更换密钥) is
+an action only Home takes, with a passkey proof for exactly the stored key (purpose `rotate_platform_ops_key` with its
+`key_id`, §18): the proof is spent and the row replaced in one transaction, after the new pair is made, so a page that
+showed an older key replaces nothing; a repeated `request_id` answers the key the first request made. The old key
+signs nothing more, and the daemon refuses Home (`signature_invalid`) until the owner installs the new public key and
+removes the old one.
 
 **The client.** `worker/src/platform-ops-client.ts` sends a request only for an operation the registry declares with
 `platform_op`, and only with all of the channel's settings: `PLATFORM_OPS_ORIGIN` (the runtime host, written by
@@ -791,11 +794,13 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   | `switch`: setting a switch to a value | `setting`, `value` |
   | `clear_incident`: clearing one of the guardrails' incidents | `incident` |
   | `remove_passkey`: removing a passkey | `passkey` |
+  | `rotate_platform_ops_key`: replacing the VPS operations signing key (§17) | `key_id`, the key in place |
 
   VerifyPasskeyAssertion spends the challenge on the first answer that names it, a refused one included, checks the
   signature with the registered key and records the sign count, then answers a proof: 32 random bytes, valid once for
   2 minutes. HomeState keeps challenges and proofs only as hashes.
-- **The proof's consumer** is the action the purpose names (the guardrails on Home's pages, §19). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
+- **The proof's consumer** is the action the purpose names (the guardrails on Home's pages, §19; the VPS signing key,
+  §17). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
   `consumeProof(hash, purpose, now)` with the purpose built from what the action acts on, never from the proof; the
   answer is `ok` or `proof_unknown`, `proof_expired`, `proof_used` or `purpose_mismatch`, and the first check spends the
   proof, a mismatched one too. A proof of a passkey removed since is unknown.

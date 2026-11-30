@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
 import { degradedApps, guardShed, healthy, oneWarning, PLATFORM_OPS_KEY, status, todofyUnreachable, withLinkOnly, type Scenario } from '../test/fixtures'
-import { freezeClock, renderApp, serve } from '../test/harness'
+import { freezeClock, installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, type Call } from '../test/harness'
 
 async function showOps(scenario: Scenario) {
   freezeClock()
@@ -128,6 +128,34 @@ describe('操作与记录', () => {
     await user.click(within(card).getByRole('button', { name: '复制公钥' }))
     expect(await within(card).findByText('已复制')).toBeInTheDocument()
     expect(await navigator.clipboard.readText()).toBe(`{"${PLATFORM_OPS_KEY.key_id}":"${PLATFORM_OPS_KEY.public_key}"}`)
+  })
+
+  it('replaces the key only with a passkey proof for exactly the key shown, then shows the new one', async () => {
+    const next = { ...PLATFORM_OPS_KEY, key_id: 'home_ba9876543210', public_key: 'bmV3LXN5bnRoZXRpYy1wdWJsaWMta2V5LWZvci11aQA' }
+    const rotations: Call[] = []
+    const assertions: Call[] = []
+    installAuthenticator()
+    freezeClock()
+    serve(healthy(), (call) => {
+      if (call.path === '/api/v1/platformOpsKey:rotate') {
+        rotations.push(call)
+        return json(next)
+      }
+      if (call.path.endsWith(':startPasskeyAssertion')) assertions.push(call)
+      return passkeyAnswer(call) ?? json({})
+    })
+    const user = userEvent.setup()
+    renderApp('#/ops')
+    const card = await screen.findByRole('region', { name: 'VPS 运维签名' })
+    await user.click(await within(card).findByRole('button', { name: '更换密钥' }))
+    const dialog = screen.getByRole('dialog', { name: '更换 VPS 运维签名密钥' })
+    expect(dialog).toHaveTextContent(PLATFORM_OPS_KEY.key_id)
+    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }))
+    await waitFor(() => expect(rotations).toHaveLength(1))
+    expect(JSON.parse(assertions[0]?.body ?? '{}')).toEqual({ purpose: { kind: 'rotate_platform_ops_key', key_id: PLATFORM_OPS_KEY.key_id } })
+    expect(JSON.parse(rotations[0]?.body ?? '{}')).toMatchObject({ proof: SECRET, request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string })
+    expect(await within(card).findByText(next.key_id)).toBeInTheDocument()
+    expect(within(card).getByText(/已换成新密钥/)).toBeInTheDocument()
   })
 
   it('names a link-only entry of the registry as such', async () => {

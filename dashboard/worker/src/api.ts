@@ -38,8 +38,8 @@ import type { HomeAnswer } from './ops-home.ts';
 import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
 import {
   HOME_OBJECT, type AttentionMutationOutcome, type FinishRegistrationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView,
-  type RemovePasskeyOutcome, type RestoreBackupOutcome, type StartAssertionOutcome, type StartCanaryOutcome, type StartRegistrationOutcome,
-  type SwitchQuotaPlanOutcome, type VerifyAssertionOutcome, type WebsiteSyncOutcome,
+  type RemovePasskeyOutcome, type RestoreBackupOutcome, type RotatePlatformOpsKeyOutcome, type StartAssertionOutcome, type StartCanaryOutcome,
+  type StartRegistrationOutcome, type SwitchQuotaPlanOutcome, type VerifyAssertionOutcome, type WebsiteSyncOutcome,
 } from './state.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
@@ -298,11 +298,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     return ownAnswer(PlatformOpsKeySchema, key);
   },
 
-  /** Only Home takes it, with the owner's passkey, which this release cannot take yet: never a new key. */
+  /** Only Home takes it, with a proof of the owner's passkey for replacing exactly the stored key. */
   async rotatePlatformOpsKey(request, ctx) {
     if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
-    await callHome(() => home(ctx.env).rotatePlatformOpsKey() as unknown as Promise<unknown>);
-    throw dashboardError('PASSKEY_REQUIRED');
+    const requestId = requiredRequestId(request.requestId);
+    const result = await callHome(() => home(ctx.env).rotatePlatformOpsKey(request.proof, requestId, ctx.at) as unknown as Promise<RotatePlatformOpsKeyOutcome>);
+    if (!result.ok) throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
+    return ownAnswer(PlatformOpsKeySchema, result.key);
   },
 
   async getPasskeyStatus(request, ctx) {

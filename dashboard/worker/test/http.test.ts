@@ -164,7 +164,9 @@ function makeEnv(
     backupStatus: vi.fn(() => BACKUP_STATUS),
     restoreBackup: vi.fn(() => Promise.resolve(answers.restoreBackup ?? { ok: true, status: BACKUP_STATUS })),
     platformOpsKey: vi.fn(() => Promise.resolve(PLATFORM_OPS_KEY)),
-    rotatePlatformOpsKey: vi.fn(() => Promise.resolve({ ok: false, code: 'passkey_required' })),
+    rotatePlatformOpsKey: vi.fn<(proof: string | undefined, requestId: string, at: number | null) => Promise<unknown>>(
+      () => Promise.resolve({ ok: false, code: 'passkey_required' }),
+    ),
     tick: vi.fn(() => Promise.resolve({ ran: true })),
     view: vi.fn((view: string, refresh: boolean, ifNoneMatch: string | null, at: number | null) => {
       calls.views.push(`${view}:${String(refresh)}`);
@@ -845,20 +847,31 @@ describe('HomeState backup', () => {
 });
 
 describe('the VPS operations signing key', () => {
-  it('serves its public part, and refuses a rotation as a write that needs the passkey', async () => {
+  it('serves its public part, and rotates it as a write with a request id and the passkey proof HomeState checks', async () => {
     const { env, stub } = makeEnv();
     const key = await call(env, PATHS.platformOpsKey);
     expect(key.status).toBe(200);
     expectPrivate(key);
     expect(JSON.parse(expectWire(PlatformOpsKeySchema, await key.text()))).toEqual(PLATFORM_OPS_KEY);
-    // A write like every other: Origin and the custom header first, then HomeState's refusal.
-    const forged = await mutate(env, PATHS.rotatePlatformOpsKey, {}, { origin: 'https://elsewhere.example.com' });
+    // A write like every other: Origin and the custom header first, then its request id, then HomeState.
+    const forged = await mutate(env, PATHS.rotatePlatformOpsKey, { request_id: REQUEST_ID }, { origin: 'https://elsewhere.example.com' });
     expect(await reasonOf(forged)).toBe('CSRF_FAILED');
+    expect(await reasonOf(await mutate(env, PATHS.rotatePlatformOpsKey, {}))).toBe('BAD_REQUEST');
     expect(stub.rotatePlatformOpsKey).not.toHaveBeenCalled();
-    const rotated = await mutate(env, PATHS.rotatePlatformOpsKey, {});
-    expect(rotated.status).toBe(403);
-    expect(await reasonOf(rotated)).toBe('PASSKEY_REQUIRED');
-    expect(stub.rotatePlatformOpsKey).toHaveBeenCalledTimes(1);
+    // HomeState's refusal of the proof, with its code.
+    const refused = await mutate(env, PATHS.rotatePlatformOpsKey, { request_id: REQUEST_ID });
+    expect(refused.status).toBe(403);
+    expect(parseStatus(403, await refused.clone().json())?.metadata['code']).toBe('passkey_required');
+    expect(await reasonOf(refused)).toBe('PASSKEY_REQUIRED');
+    expect(stub.rotatePlatformOpsKey).toHaveBeenLastCalledWith(undefined, REQUEST_ID, null);
+    // A new key, with the proof passed on as it came.
+    const proof = 'B'.repeat(43);
+    const next = { ...PLATFORM_OPS_KEY, key_id: 'home_ba9876543210', public_key: 'C'.repeat(43) };
+    stub.rotatePlatformOpsKey.mockResolvedValueOnce({ ok: true, key: next });
+    const rotated = await mutate(env, PATHS.rotatePlatformOpsKey, { proof, request_id: REQUEST_ID });
+    expect(rotated.status).toBe(200);
+    expect(JSON.parse(expectWire(PlatformOpsKeySchema, await rotated.text()))).toEqual(next);
+    expect(stub.rotatePlatformOpsKey).toHaveBeenLastCalledWith(proof, REQUEST_ID, null);
   });
 });
 

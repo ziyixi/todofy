@@ -3,16 +3,17 @@
  * the owner API's passkey methods over the loopback dev bypass at DEV_NOW (flows.ts), answered by a synthetic P-256
  * authenticator made in the test (test/passkey-authenticator.ts), with workerd's own WebCrypto verifying. A
  * registration only while the deployment's window is open; an assertion's single-use proof for its purpose; the
- * refusals as reasons with their closed codes; a removal with a proof once the window is closed; the CSRF check of every
+ * refusals as reasons with their closed codes; a removal with a proof once the window is closed; a new VPS operations
+ * signing key only with a proof for exactly the key in place (src/platform-ops-key.ts); the CSRF check of every
  * ceremony; and bodies within the owner API's limit. Synthetic values only.
  */
 import {
-  FinishPasskeyRegistrationResponseSchema, PasskeyStatusSchema, RemovePasskeyResponseSchema, StartPasskeyAssertionResponseSchema,
+  FinishPasskeyRegistrationResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema, StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema, VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type {
-  FinishPasskeyRegistrationResponse, PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, StartPasskeyAssertionResponse, StartPasskeyRegistrationResponse,
-  VerifyPasskeyAssertionResponse,
+  FinishPasskeyRegistrationResponse, PasskeyPurpose, PasskeyStatus, PlatformOpsKey, RemovePasskeyResponse, StartPasskeyAssertionResponse,
+  StartPasskeyRegistrationResponse, VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
@@ -33,6 +34,8 @@ const PATHS = {
   startAssertion: '/api/v1/passkeyStatus:startPasskeyAssertion',
   verifyAssertion: '/api/v1/passkeyStatus:verifyPasskeyAssertion',
   remove: (name: string) => `/api/v1/${name}:remove`,
+  platformOpsKey: '/api/v1/platformOpsKey',
+  rotate: '/api/v1/platformOpsKey:rotate',
 } as const;
 /** A synthetic plan option of a synthetic item. */
 const APPROVE: PasskeyPurpose = { kind: 'approve', item: 'M-3', plan_id: 'plan-synthetic-1', fingerprint: '0123456789abcdef' };
@@ -169,6 +172,38 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
   const removed = await answer<RemovePasskeyResponse>(await home.post(PATHS.remove(name), { proof: removal.proof.proof }), RemovePasskeyResponseSchema);
   expect(removed.passkey_status.passkeys.map((passkey) => passkey.name)).toEqual([`passkeys/${laptop.id}`]);
   expect((await status(home)).passkeys).toHaveLength(1);
+});
+
+it('replaces the VPS operations signing key only with a proof for exactly the key in place, once per request id', async () => {
+  const home = await start();
+  const authenticator = await SyntheticAuthenticator.create();
+  expect((await register(home, authenticator)).status).toBe(200);
+  const first = await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema);
+  const proofFor = async (purpose: PasskeyPurpose): Promise<string> =>
+    (await answer<VerifyPasskeyAssertionResponse>(await assert(home, authenticator, purpose), VerifyPasskeyAssertionResponseSchema)).proof.proof;
+  const rotation: PasskeyPurpose = { kind: 'rotate_platform_ops_key', key_id: first.key_id ?? '' };
+  const rotate = (body: object) => home.post(PATHS.rotate, { request_id: '00000000-0000-4000-8000-00000000000a', ...body });
+
+  // No proof, a proof for another action (spent), the same proof again: the key stays.
+  expect(await refusal(await rotate({}))).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'passkey_required' });
+  const approval = await proofFor(APPROVE);
+  expect(await refusal(await rotate({ proof: approval }))).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'purpose_mismatch' });
+  expect(await refusal(await rotate({ proof: approval }))).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'proof_used' });
+  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(first);
+
+  // A proof for this key: a new pair, made with workerd's WebCrypto; the request again answers it and rotates nothing.
+  const proof = await proofFor(rotation);
+  const second = await answer<PlatformOpsKey>(await rotate({ proof }), PlatformOpsKeySchema);
+  expect(second.key_id).toMatch(/^home_[0-9a-f]{12}$/);
+  expect(second.key_id).not.toBe(first.key_id);
+  expect(second.public_key).not.toBe(first.public_key);
+  expect(await answer<PlatformOpsKey>(await rotate({ proof }), PlatformOpsKeySchema)).toEqual(second);
+  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
+  // A page that still shows the first key: its proof replaces nothing.
+  const stale = await proofFor(rotation);
+  const later = home.post(PATHS.rotate, { proof: stale, request_id: '00000000-0000-4000-8000-00000000000b' });
+  expect(await refusal(await later)).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'purpose_mismatch' });
+  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
 });
 
 it('checks Origin and the CSRF header on every ceremony before reading its body', async () => {

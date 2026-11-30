@@ -699,8 +699,11 @@ ts_source_library(
     name = "src__components__PlatformKeyCard",
     srcs = [":components/PlatformKeyCard.tsx"],
     deps = [
+        ":src__api__client",
         ":src__api__queries",
+        ":src__components__OpsActions",
         ":src__components__ui",
+        "//dashboard/web:node_modules/@tanstack/react-query",
         "//dashboard/web:node_modules/react",
     ],
 )

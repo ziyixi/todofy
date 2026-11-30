@@ -32,11 +32,14 @@
  * | RunCanary             | POST /api/v1/canaries/mail-todofy:run | DO             | CSRF + Origin; request_id      |
  * | RequestWebsiteSync    | POST /api/v1/websiteSync:request      | DO             | CSRF + Origin; request_id      |
  * | GetPlatformOpsKey     | GET  /api/v1/platformOpsKey           | DO, 1 call     | 1 row; the first read makes it |
- * | RotatePlatformOpsKey  | POST /api/v1/platformOpsKey:rotate    | DO             | CSRF + Origin; always refused  |
+ * | RotatePlatformOpsKey  | POST /api/v1/platformOpsKey:rotate    | DO             | CSRF + Origin; request_id      |
  *
  * The views carry `ETag: "<rev>-<hash>"` (the hash covers the body except generated_at) and answer 304 to a matching
  * If-None-Match; sizes are a normal day's (VIEW_BODY_BUDGET, VIEW_BODY_MAX for a bad day), rows are VIEW_ROWS_READ
  * (measured in workerd).
+ *
+ * RotatePlatformOpsKey also spends a proof of the owner's passkey for replacing exactly the stored key (purpose
+ * `rotate_platform_ops_key` with its key_id, passkeys.ts).
  */
 import type {
   Attention,

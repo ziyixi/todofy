@@ -81,7 +81,10 @@ import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
-import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView, type PasskeyView, type ProofView, type RegistrationInput, type RequestOptions } from './passkeys.ts';
+import {
+  hashProof, PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView,
+  type PasskeyView, type ProofCheck, type ProofRefusal, type ProofView, type RegistrationInput, type RequestOptions,
+} from './passkeys.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import { Guardrails } from './guardrails/gate.ts';
@@ -262,6 +265,10 @@ export interface PlatformOpsKeyView {
   readonly public_key: string;
   readonly created_at: string;
 }
+/** RotatePlatformOpsKey's answer: the new key, or why none (a passkey proof's refusal, a request_id another method used). */
+export type RotatePlatformOpsKeyOutcome =
+  | { readonly ok: true; readonly key: PlatformOpsKeyView }
+  | { readonly ok: false; readonly code: ProofRefusal | 'passkey_required' | 'request_id_reused' };
 
 /** The passkey RPCs' answers (passkeys.ts): the wire JSON of the method's output, or a closed refusal code. */
 export type StartRegistrationOutcome = PasskeyOutcome<{ readonly options: CreationOptions }>;
@@ -280,7 +287,8 @@ export type RemovePasskeyOutcome = PasskeyOutcome<{ readonly status: PasskeyStat
 export const REQUEST_LOG_KEY = 'request_log';
 export const REQUEST_LOG_MAX = 16;
 export const REQUEST_LOG_TTL_MS = 24 * 60 * MINUTE_MS;
-type RequestMethod = 'run_canary' | 'override_guard' | 'switch_quota_plan' | 'dismiss_attention' | 'restore_attention' | 'website_sync';
+type RequestMethod =
+  | 'run_canary' | 'override_guard' | 'switch_quota_plan' | 'dismiss_attention' | 'restore_attention' | 'website_sync' | 'rotate_platform_ops_key';
 interface RequestLogEntry {
   readonly id: string;
   readonly method: RequestMethod;
@@ -876,11 +884,28 @@ export class HomeState extends DurableObject<Env> {
     });
   }
 
-  /** RotatePlatformOpsKey: a new key only on Home with the owner's passkey, which a later release adds; refused until then. */
-  rotatePlatformOpsKey(): Promise<{ readonly ok: false; readonly code: 'passkey_required' }> {
-    return this.serialize(() => {
+  /**
+   * RotatePlatformOpsKey: a new key in place of the stored one, only with a proof of the owner's passkey for replacing
+   * exactly that key (purpose `rotate_platform_ops_key` with its id), spent in the key's own transaction. A repeated
+   * request_id answers the key the first request made.
+   */
+  rotatePlatformOpsKey(proof: string | undefined, requestId: string, at: number | null = null): Promise<RotatePlatformOpsKeyOutcome> {
+    return this.serialize(async (): Promise<RotatePlatformOpsKeyOutcome> => {
       this.refuseWhileRestoring();
-      return this.platformKey.rotate();
+      const now = at ?? Date.now();
+      const replay = this.replay(requestId, 'rotate_platform_ops_key', now);
+      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
+      if (replay !== null) return { ok: true, key: replay as PlatformOpsKeyView };
+      const hash = proof === undefined ? null : await hashProof(proof);
+      const rotated = await this.platformKey.rotate((keyId): ProofCheck | 'passkey_required' => {
+        if (proof === undefined) return 'passkey_required';
+        return hash === null ? 'proof_unknown' : this.passkeys.consumeProof(hash, { kind: 'rotate_platform_ops_key', key_id: keyId }, now);
+      }, now);
+      if (!rotated.ok) return rotated;
+      const key: PlatformOpsKeyView = { name: 'platformOpsKey', key_id: rotated.key.key_id, public_key: rotated.key.public_key, created_at: iso(rotated.key.created_at) };
+      this.remember(requestId, 'rotate_platform_ops_key', key, now);
+      console.log(JSON.stringify({ event: 'platform_ops_key_rotated', key_id: key.key_id }));
+      return { ok: true, key };
     });
   }
 

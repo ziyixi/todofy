@@ -397,7 +397,9 @@ service DashboardUiService {
   }
 
   // Makes a new key in place of the current one (AIP-136): an action only Home takes, with a proof of the owner's
-  // passkey, which this release cannot take yet, so it is always PASSKEY_REQUIRED and changes nothing.
+  // passkey for replacing exactly that key (purpose `rotate_platform_ops_key` with its `key_id`; PASSKEY_REQUIRED
+  // otherwise, with ErrorInfo's metadata `code`). The old key signs nothing more: the daemon refuses Home's requests
+  // until the owner installs the new public key on the VPS. Takes a `request_id`.
   // (-- api-linter: core::0136::response-message-name=disabled
   //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -690,6 +692,16 @@ message RotatePlatformOpsKeyRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/PlatformOpsKey"
+  ];
+  // A passkey proof for replacing exactly the current key; a proof for a key replaced since replaces nothing.
+  optional string proof = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // The idempotency key (AIP-155); required here: a repeated request answers the key the first one made.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
   ];
 }
 
@@ -1025,6 +1037,11 @@ message PasskeyPurpose {
         "owner_cap"
       ]
     }
+  ];
+  // `rotate_platform_ops_key`: the id of the VPS operations signing key to replace (the current one).
+  optional string key_id = 9 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PlatformOpsKeyId"
   ];
 }
 
@@ -2322,4 +2339,6 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_REMOVE_PASSKEY = 4;
   // Clearing one of the guardrails' incidents (an ops-round call outside its windows, a cap used up).
   PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT = 5;
+  // Replacing Home's VPS operations signing key (RotatePlatformOpsKey).
+  PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY = 6;
 }

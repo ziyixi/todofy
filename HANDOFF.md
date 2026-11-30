@@ -501,7 +501,11 @@ exactly that option (`approve`, or `home_op` for what only Home takes), spent af
 once and up only with a proof and while no incident that lowered it is open; an incident cleared only with a proof of
 the new purpose `clear_incident`; a change in effect undone (a shed so far). The owner API adds GetOpsInbox,
 ListOpsItems, GetOpsItem, DecideOpsItem, SetOpsSwitch, UndoOpsChange and ClearOpsIncident and the reason OPS_REFUSED
-(its code in ErrorInfo's metadata); `/ops-owner`'s pointer for what only Home takes becomes `/#/items`. Tests:
+(its code in ErrorInfo's metadata); `/ops-owner`'s pointer for what only Home takes becomes `/#/items`. The VPS
+operations signing key is now replaced only with a passkey proof for exactly the key in place (purpose
+`rotate_platform_ops_key` with its `key_id`; RotatePlatformOpsKey takes the proof and a `request_id`, 更换密钥 on the
+key's card), instead of always answering `PASSKEY_REQUIRED`; after a rotation the owner installs the new public key on
+the VPS, removes the old one and restarts `platform-runtime`. Tests:
 `//dashboard:check` (bundle 254.0 of 260 KiB gzip, raised from 245; the UI's JavaScript 190.9 of 192 KiB gzip; both as Bazel's node
 measures them),
 `//proto:check`, `//.github/scripts:check`, `//contracts:check` and the generator checks. Landing it re-releases Home,

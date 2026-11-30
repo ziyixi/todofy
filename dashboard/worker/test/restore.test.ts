@@ -348,7 +348,7 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.startCanary(SLOT), () => home.setGuardOverride('mail-hero', 'shed', SLOT), () => home.switchQuotaPlan('free', SLOT),
         () => home.requestWebsiteSync(request, SLOT), () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
         () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT), () => home.platformOpsKey(SLOT),
-        () => home.rotatePlatformOpsKey(), () => home.passkeyStatus(SLOT),
+        () => home.rotatePlatformOpsKey(undefined, request, SLOT), () => home.passkeyStatus(SLOT),
         () => home.startPasskeyRegistration(SLOT), () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
         () => home.removePasskey('passkeys/AAAA', '', SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.

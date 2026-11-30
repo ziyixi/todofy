@@ -138,11 +138,14 @@ describe('the WebAuthn building blocks', () => {
     expect(purposeKey({ kind: 'switch', setting: 'synthetic_switch', value: 'synthetic_level' })).toBe('["switch","synthetic_switch","synthetic_level"]');
     expect(purposeKey({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' })).toBe('["remove_passkey","passkeys/AAAA"]');
     expect(purposeKey({ kind: 'clear_incident', incident: 'synthetic_incident' })).toBe('["clear_incident","synthetic_incident"]');
+    expect(purposeKey({ kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab' })).toBe('["rotate_platform_ops_key","home_0123456789ab"]');
     for (const purpose of [
       { ...APPROVE, item: '17' }, { ...APPROVE, fingerprint: 'XYZ' }, { ...APPROVE, plan_id: '' }, { ...APPROVE, extra: 1 },
       { kind: 'switch', setting: 'Bad Name', value: 'x' }, { kind: 'switch', setting: 'synthetic_switch' }, { kind: 'remove_passkey', passkey: 'AAAA' },
       { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' }, { kind: 'clear_incident', incident: 'Bad Name' },
-      { kind: 'clear_incident', incident: 'synthetic_incident', setting: 'x' }, { kind: 'other' }, null, [],
+      { kind: 'clear_incident', incident: 'synthetic_incident', setting: 'x' }, { kind: 'rotate_platform_ops_key', key_id: '' },
+      { kind: 'rotate_platform_ops_key', key_id: 'home_0123' }, { kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab', passkey: 'passkeys/AAAA' },
+      { kind: 'other' }, null, [],
     ]) expect(purposeKey(purpose), JSON.stringify(purpose)).toBeNull();
   });
 });
