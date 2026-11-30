@@ -5,10 +5,7 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 
 ## Current work
 
-Branch `codex/private-input-evidence` keeps the existing sequence shape and marks missing modeled
-channels in its aggregate indicator. The three affected SDK Bazel targets passed locally.
-
-The private application candidate and pending release checks are tracked in `private/HANDOFF.md`.
+The private application update and its release checks are tracked in `private/HANDOFF.md`.
 
 Research-datasets 2.8.3 adds an explicit next-session forecast anchor. The reviewed SDK source merged on
 main after its exact branch gate passed. All 25 SDK Bazel targets passed, including frozen artifact
