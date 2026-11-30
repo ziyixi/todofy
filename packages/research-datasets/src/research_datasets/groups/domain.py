@@ -1400,6 +1400,19 @@ _LLM_FILING_SEMANTIC_COLS: tuple[str, ...] = (
 )
 
 
+def _unknown_sec_semantics(frame: pd.DataFrame) -> np.ndarray:
+    if "model_id" not in frame.columns:
+        return np.zeros(len(frame), dtype=bool)
+    model = frame["model_id"].fillna("").astype(str)
+    verified = model.isin(
+        ("deterministic:verified_empty", "deterministic:verified_unchanged")
+    )
+    return (
+        model.isin(("fetch_unavailable", "failed", "unknown_provenance"))
+        | (model.str.startswith("deterministic:") & ~verified)
+    ).to_numpy(dtype=bool)
+
+
 @register_feature_group(
     "llm_filing_semantics",
     columns=_LLM_FILING_SEMANTIC_COLS,
@@ -1460,13 +1473,17 @@ def build_llm_filing_semantics(
                 mat_v = np.column_stack(
                     [
                         pd.to_numeric(
-                            grp[c] if c in grp.columns else 0.0, errors="coerce"
-                        )
-                        .fillna(0.0)
-                        .to_numpy(dtype=np.float64)
+                            grp[c]
+                            if c in grp.columns
+                            else pd.Series(np.nan, index=grp.index),
+                            errors="coerce",
+                        ).to_numpy(dtype=np.float64)
                         for c in ev8k_cols
                     ]
                 )
+                # One unavailable filing makes its decayed sum unknown, including
+                # legacy zero markers whose source evidence was never recorded.
+                mat_v[_unknown_sec_semantics(grp)] = np.nan
                 by_cik_8k[str(cik_k)] = (grp["_av"].to_numpy(dtype=np.int64), mat_v)
 
             cutoff_90d = 90 * 86_400_000_000_000
@@ -1537,8 +1554,21 @@ def build_llm_filing_semantics(
                         for c in diff_cols
                     ]
                 )
-                # Forward-fill across 10-K (Item 1A) and 10-Q (MD&A) within each CIK's causal filing stream
-                mat_d = pd.DataFrame(mat_d).ffill().to_numpy(dtype=np.float64)
+                mat_d[_unknown_sec_semantics(grp)] = np.nan
+                # Only an unrelated section inherits its previous value. A new
+                # observation of the same section replaces it even when missing.
+                previous = np.full(len(diff_cols), np.nan, dtype=np.float64)
+                for i, row in enumerate(grp.to_dict("records")):
+                    section = str(row.get("section") or "")
+                    form = str(row.get("form") or "").upper().removesuffix("/A")
+                    if section == "item_1a_risk_factors" or form == "10-K":
+                        relevant = [0, 1, 4]
+                    elif section == "item_2_mdna" or form == "10-Q":
+                        relevant = [2, 3, 4]
+                    else:
+                        relevant = list(range(len(diff_cols)))
+                    previous[relevant] = mat_d[i, relevant]
+                    mat_d[i] = previous
                 by_cik_diff[str(cik_k)] = (grp["_av"].to_numpy(dtype=np.int64), mat_d)
 
             for r_i in range(n):

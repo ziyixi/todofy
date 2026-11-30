@@ -47,6 +47,25 @@ panel = ds.panel(
 )
 ```
 
+### 2.8.1 SEC semantics in training matrices
+
+`llm_filing_semantics` preserves unavailable or failed extraction as `NaN` through materialization,
+frozen training shards, `TrainingView.X`, and `to_jax().x_tab`. Verified zeros remain valid. This also applies
+to columns whose entire history is unknown. Existing normalization of valid values is unchanged.
+
+Only `deterministic:verified_empty` and `deterministic:verified_unchanged` establish verified deterministic
+zeros. Historical `deterministic:empty`, `deterministic:unchanged`, and failure markers lack that evidence
+and are treated as unknown when rebuilding from source families. A missing 8-K score makes its 90-day
+decayed aggregate unknown. A new 10-K Item 1A or 10-Q MD&A observation replaces that section's previous
+scores, including when extraction failed; the other section retains its last observation.
+
+New bundles use `tb-v2-…` and `feature_semantics_version: 2`. Older precomputed bundles remain readable,
+but their lost missingness cannot be recovered from `X`. Loading one with SEC features emits a warning
+and sets `view.transform_state["sec_semantics"]` to `"unknown_provenance"`. Pass the recipe explicitly to
+`ds.training(recipe_yaml=...)` to rebuild from the frozen source families. Historical artifacts are unchanged.
+Before imputing model inputs, use `np.isfinite` to retain each feature's validity; `valid_mask` describes
+sample slots and does not replace feature validity.
+
 ### 2.0 reading rules
 
 - `time_policy` is required: `public_reconstructed` (training and live) or `observed_content` (audit).

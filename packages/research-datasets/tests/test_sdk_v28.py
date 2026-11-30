@@ -14,6 +14,7 @@ import threading
 import unittest
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -26,6 +27,7 @@ from research_datasets import (
     publish_ml_run,
     source_coverage_placebo_audit,
 )
+from research_datasets.groups.domain import build_llm_filing_semantics
 from research_datasets.ml_publish import unpack_model_bundle_archive
 from research_datasets.training import load_training_bundle, slice_training_view
 from tests.test_sdk_v26 import ASSET_2, CIK_2, _make_price_rows
@@ -43,8 +45,288 @@ CIK_3 = "0000000003"
 
 
 class SdkV28Tests(unittest.TestCase):
+    def test_sec_unknown_survives_materialization_frozen_bundle_and_jax(self) -> None:
+        sessions = _nyse_sessions(date(2024, 1, 2), 80)
+        ver = _build_rich_synthetic_version(sessions=sessions)
+        ev_cols = (
+            "ev8k_mna_sentiment",
+            "ev8k_exec_departure_sev",
+            "ev8k_buyback_pct_mcap",
+            "ev8k_guidance_shock",
+            "ev8k_distress_litigation",
+        )
+        diff_cols = (
+            "diff_item1a_new_risk_sev",
+            "diff_item1a_tone_shift",
+            "diff_mdna_margin_driver",
+            "diff_mdna_acct_policy_chg",
+            "diff_substantive_chg_ratio",
+        )
+
+        def diff_row(
+            day: int, form: str, model: str, value: float | None
+        ) -> dict[str, Any]:
+            is_k = form == "10-K"
+            return {
+                "accession": f"diff-{day}",
+                "cik": CIK_1,
+                "form": form,
+                "section": "item_1a_risk_factors" if is_k else "item_2_mdna",
+                "accepted_at": f"{sessions[day].isoformat()}T17:00:00Z",
+                "model_id": model,
+                **{
+                    c: value if (i < 2) == is_k or i == 4 else None
+                    for i, c in enumerate(diff_cols)
+                },
+            }
+
+        families = {
+            "sec_8k_events": pd.DataFrame(
+                [
+                    {
+                        "accession": "unknown",
+                        "cik": CIK_1,
+                        "accepted_at": f"{sessions[10].isoformat()}T17:00:00Z",
+                        "model_id": "fetch_unavailable",
+                        **dict.fromkeys(ev_cols, None),
+                    },
+                    {
+                        "accession": "known-zero",
+                        "cik": CIK_2,
+                        "accepted_at": f"{sessions[10].isoformat()}T17:00:00Z",
+                        "model_id": "deterministic:verified_empty",
+                        **dict.fromkeys(ev_cols, 0.0),
+                    },
+                    {
+                        "accession": "later-signal",
+                        "cik": CIK_2,
+                        "accepted_at": f"{sessions[28].isoformat()}T17:00:00Z",
+                        "model_id": "synthetic-model",
+                        **dict.fromkeys(ev_cols, 100.0),
+                    },
+                ]
+            ),
+            "sec_filing_diffs": pd.DataFrame(
+                [
+                    diff_row(5, "10-K", "synthetic-model", 0.6),
+                    diff_row(10, "10-Q", "synthetic-model", 0.4),
+                    diff_row(15, "10-K", "fetch_unavailable", None),
+                    diff_row(20, "10-Q", "deterministic:verified_unchanged", 0.0),
+                    diff_row(25, "10-K", "deterministic:verified_unchanged", 0.0),
+                    diff_row(35, "10-Q", "failed", None),
+                    diff_row(40, "10-K", "synthetic-model", 0.9),
+                ]
+            ),
+        }
+        for name, frame in families.items():
+            ver._families[name] = frame
+            ver.manifest["data_families"][name] = {
+                "schema_version": 1,
+                "rows": len(frame),
+            }
+        recipe = {
+            "schema_version": 1,
+            "name": "sec-missingness",
+            "sampling": "daily",
+            "time_policy": "public_reconstructed",
+            "horizons_trading_days": [5],
+            "feature_groups": {"llm_filing_semantics": {"enabled": True}},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ver._client = SimpleNamespace(cache_dir=root / "cache")
+            mat = research_datasets.materialize(ver, recipe_yaml=recipe)
+
+            def raw_value(day: int, col: str) -> float:
+                rows = (mat.anchors.frame["asset_id"] == ASSET_1) & (
+                    mat.anchors.frame["signal_session"] == sessions[day]
+                )
+                return float(mat.X.loc[rows, col].iloc[0])
+
+            self.assertAlmostEqual(raw_value(12, diff_cols[0]), 0.6, places=6)
+            self.assertAlmostEqual(raw_value(12, diff_cols[2]), 0.4, places=6)
+            self.assertTrue(math.isnan(raw_value(17, diff_cols[0])))
+            self.assertAlmostEqual(raw_value(17, diff_cols[2]), 0.4, places=6)
+            self.assertTrue(math.isnan(raw_value(22, diff_cols[0])))
+            self.assertEqual(raw_value(22, diff_cols[2]), 0.0)
+            self.assertEqual(raw_value(27, diff_cols[0]), 0.0)
+            self.assertTrue(math.isnan(raw_value(37, diff_cols[2])))
+            self.assertEqual(raw_value(37, diff_cols[0]), 0.0)
+            self.assertTrue(math.isnan(raw_value(42, diff_cols[2])))
+            self.assertAlmostEqual(raw_value(42, diff_cols[0]), 0.9, places=6)
+
+            warm = research_datasets.materialize(ver, recipe_yaml=recipe)
+            self.assertEqual(warm.report["cached_groups"], ["llm_filing_semantics"])
+            pd.testing.assert_frame_equal(mat.X, warm.X)
+
+            local = load_training_bundle(ver, progress=False, recipe_yaml=recipe)
+            bundle_dir = root / "bundle"
+            meta = build_server_training_bundle(ver, bundle_dir, recipe_yaml=recipe)
+            key_prefix = f"datasets/{ver.id}/training/{meta['bundle_id']}"
+            archive_dir = root / key_prefix
+            archive_dir.parent.mkdir(parents=True)
+            bundle_dir.rename(archive_dir)
+            descriptor = {"key": f"{key_prefix}/bundle.json", **meta["bundle_json"]}
+            manifest = {**ver.manifest, "training_bundle": {"bundle_json": descriptor}}
+            manifest_path = root / f"datasets/{ver.id}/manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            ds = research_datasets.load_local(root, ver.id)
+            frozen = load_training_bundle(ds, progress=False)
+            self.assertTrue(frozen.bundle_id.startswith("tb-v2-"))
+
+            for loaded in (local, frozen):
+                for use_csr in (True, False):
+                    if not use_csr:
+                        loaded.sparse_csr.clear()
+                        loaded.sparse_fit_cache.clear()
+                    view = slice_training_view(
+                        loaded, as_of=sessions[30], fit_end=sessions[12], pad_to=128
+                    )
+                    unknown = (view.anchors["asset_id"] == ASSET_1) & (
+                        view.anchors["signal_session"] == sessions[17]
+                    )
+                    known = (view.anchors["asset_id"] == ASSET_2) & (
+                        view.anchors["signal_session"] == sessions[17]
+                    )
+                    self.assertTrue(
+                        view.X.loc[unknown, list(ev_cols)].isna().all().all()
+                    )
+                    self.assertTrue(
+                        (view.X.loc[known, list(ev_cols)] == 0.0).all().all()
+                    )
+                    self.assertTrue(view.X.loc[unknown, diff_cols[0]].isna().all())
+                    batch = view.to_jax(as_jax=False)
+                    week = batch.signal_sessions.index(sessions[17])
+                    slot_unknown = int(
+                        np.flatnonzero(
+                            batch.asset_idx[week]
+                            == view.anchors.loc[unknown, "asset_idx"].iloc[0]
+                        )[0]
+                    )
+                    slot_known = int(
+                        np.flatnonzero(
+                            batch.asset_idx[week]
+                            == view.anchors.loc[known, "asset_idx"].iloc[0]
+                        )[0]
+                    )
+                    for col in ev_cols:
+                        j = batch.feature_names.index(col)
+                        self.assertTrue(
+                            math.isnan(float(batch.x_tab[week, slot_unknown, j]))
+                        )
+                        self.assertEqual(float(batch.x_tab[week, slot_known, j]), 0.0)
+                    self.assertTrue(
+                        math.isnan(
+                            float(
+                                batch.x_tab[
+                                    week,
+                                    slot_unknown,
+                                    batch.feature_names.index(diff_cols[0]),
+                                ]
+                            )
+                        )
+                    )
+                    self.assertEqual(
+                        view.transform_state["sparse_scales"][ev_cols[0]], 1.0
+                    )
+                    self.assertEqual(view.transform_state["sec_semantics"], "preserved")
+
+            public_view = ds.training(
+                as_of=sessions[30], fit_end=sessions[12], pad_to=128, progress=False
+            )
+            pd.testing.assert_frame_equal(public_view.X, view.X)
+
+            # Old immutable bundles remain readable, with their unrecoverable
+            # source ambiguity exposed to callers instead of relabelled as fixed.
+            old_meta = json.loads((archive_dir / "bundle.json").read_text())
+            old_meta.pop("feature_semantics_version")
+            legacy_path = archive_dir / "legacy-bundle.json"
+            legacy_payload = json.dumps(old_meta).encode()
+            legacy_path.write_bytes(legacy_payload)
+            manifest["training_bundle"]["bundle_json"] = {
+                "key": f"{key_prefix}/{legacy_path.name}",
+                "sha256": hashlib.sha256(legacy_payload).hexdigest(),
+                "size_bytes": len(legacy_payload),
+            }
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            legacy_ds = research_datasets.load_local(root, ver.id)
+            with self.assertWarnsRegex(UserWarning, "unknown_provenance"):
+                legacy_view = legacy_ds.training(
+                    as_of=sessions[30],
+                    fit_end=sessions[12],
+                    pad_to=128,
+                    progress=False,
+                )
+            self.assertEqual(
+                legacy_view.transform_state["sec_semantics"], "unknown_provenance"
+            )
+
+    def test_sec_legacy_zero_markers_are_unknown_and_verified_zeros_remain_known(
+        self,
+    ) -> None:
+        ev_cols = (
+            "ev8k_mna_sentiment",
+            "ev8k_exec_departure_sev",
+            "ev8k_buyback_pct_mcap",
+            "ev8k_guidance_shock",
+            "ev8k_distress_litigation",
+        )
+        diff_cols = (
+            "diff_item1a_new_risk_sev",
+            "diff_item1a_tone_shift",
+            "diff_mdna_margin_driver",
+            "diff_mdna_acct_policy_chg",
+            "diff_substantive_chg_ratio",
+        )
+        for model_id, known in (
+            ("deterministic:empty", False),
+            ("deterministic:unchanged", False),
+            ("deterministic:failed", False),
+            ("deterministic:parse_failed", False),
+            ("fetch_unavailable", False),
+            ("failed", False),
+            ("deterministic:verified_empty", True),
+            ("deterministic:verified_unchanged", True),
+            ("synthetic-model", True),
+        ):
+            with self.subTest(model_id=model_id):
+                af = pd.DataFrame({"decision_at": ["2024-02-02T11:00:00Z"]})
+                common = {
+                    "cik": CIK_1,
+                    "accepted_at": "2024-02-01T17:00:00Z",
+                    "model_id": model_id,
+                }
+                frames = {
+                    "sec_8k_events": pd.DataFrame(
+                        [{**common, **dict.fromkeys(ev_cols, 0.0)}]
+                    ),
+                    "sec_filing_diffs": pd.DataFrame(
+                        [{**common, **dict.fromkeys(diff_cols, 0.0)}]
+                    ),
+                }
+                ctx = SimpleNamespace(
+                    stores=SimpleNamespace(anchors=SimpleNamespace(frame=af)),
+                    families=set(frames),
+                    ciks=pd.Series([CIK_1]),
+                    time_policy="public_reconstructed",
+                    version=SimpleNamespace(family=frames.__getitem__),
+                )
+                result = build_llm_filing_semantics(ctx, {})
+                if known:
+                    self.assertTrue((result == 0.0).all().all())
+                else:
+                    self.assertTrue(result.isna().all().all())
+                # Entirely unknown SEC columns must stay visible through Tier 1.
+                anchors = pd.DataFrame({"signal_session": [date(2024, 2, 1)]})
+                transformed, _ = research_datasets.build_tier1_features(result, anchors)
+                pd.testing.assert_index_equal(transformed.columns[:-1], result.columns)
+                self.assertEqual(
+                    bool(transformed[list(ev_cols + diff_cols)].isna().all().all()),
+                    not known,
+                )
+
     def test_version_and_unverified_news_physical_gate(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.8.0")
+        self.assertEqual(research_datasets.__version__, "2.8.1")
         sessions = _nyse_sessions(date(2024, 1, 2), 90)
         ver = _build_rich_synthetic_version(sessions=sessions)
         anchors_df = pd.DataFrame(

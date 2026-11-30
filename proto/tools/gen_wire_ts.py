@@ -152,7 +152,10 @@ class FileWriter:
                 record = "{ " + " ".join(f"readonly {key}: {value};" for key in keys) + f" }} & {record}"
             text = record
         elif field["label"] == "LABEL_REPEATED":
-            text = f"readonly {self.value_type(field, view.allowed, open_list, where)}[]"
+            element = self.value_type(field, view.allowed, open_list, where)
+            if " | " in element:
+                element = f"({element})"
+            text = f"readonly {element}[]"
         else:
             text = self.value_type(field, view.allowed, open_list, where)
         if view.presence == "absent":
