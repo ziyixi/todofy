@@ -209,8 +209,13 @@ test("Home's status arms the jobs object's Alarm and reports the newest day and 
   const first = (await (await jobs.fetch('https://jobs.internal/')).json()) as { since: number };
   const again = (await (await jobs.fetch('https://jobs.internal/')).json()) as { since: number };
   expect(again.since).toBe(first.since);
-  // The newest counted day, three days old by the real clock.
-  const counted = Date.now() - 3 * DAY;
+  // Ops runs in workerd on the real clock, after the fixed-clock review checks above.
+  const now = Date.now();
+  await harness.db
+    .prepare("UPDATE tasks SET completed_at=? WHERE id=(SELECT task_id FROM weekly_reviews WHERE week='2026-W43')")
+    .bind(now - 2 * DAY)
+    .run();
+  const counted = now - 3 * DAY;
   await harness.db.batch(
     [
       ['all', 9, 1, 3, 4],
@@ -231,7 +236,7 @@ test("Home's status arms the jobs object's Alarm and reports the newest day and 
     signals: { code: string; severity: string; metrics: Record<string, number> }[];
   };
   expect(status.counters).toMatchObject({ inbox_open: 5, inbox_oldest_days: 12, overdue: 3, completed_7d: 4 });
-  expect(status.counters.review_age_days).toBeGreaterThanOrEqual(0);
+  expect(status.counters.review_age_days).toBe(2);
   expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'warning', metrics: { age_hours: 72 } }]);
   expect(status.health).toBe('degraded');
 });

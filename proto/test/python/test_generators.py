@@ -149,6 +149,20 @@ class WireTypesTest(unittest.TestCase):
         self.assertIn("put(input: M): Promise<M>;", self.source)
         self.assertIn("declare module '../../wire-json.ts' {\n  interface WireTypes {\n    'ops.v1.M': M;", self.source)
 
+    def test_repeated_closed_literals_are_a_readonly_array_of_the_union(self) -> None:
+        file = union_file()
+        file["messageType"][1]["field"].append(
+            {
+                "name": "states",
+                "number": 2,
+                "label": "LABEL_REPEATED",
+                "type": "TYPE_STRING",
+                "options": {"[common.wire.v1.field]": {"allowed": ["active", "paused"]}},
+            }
+        )
+        source = gen_wire_ts.generate({"file": [file]})["ops/v1/m_wire.ts"]
+        self.assertIn("readonly states?: readonly ('active' | 'paused')[];", source)
+
     def test_only_the_listed_packages_get_wire_types(self) -> None:
         self.assertEqual(gen_wire_ts.generate({"file": [union_file("other.v1")]}), {})
 

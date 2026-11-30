@@ -7,6 +7,14 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 
 Private application follow-ups, release verification and owner items are tracked only in `private/HANDOFF.md`.
 
+Branch `codex/workbench-platform` prepares research-datasets 2.8.1 and a wire type generation fix.
+The SDK distinguishes missing source inputs from verified zeros through materialization, frozen bundles
+and training tensors. Existing frozen artifacts stay readable under their documented provenance.
+Publish the SDK source before pointing any consumer at the new minimum client. The SDK suite and
+generator regression passed locally. The branch gate found a wall-clock dependency in the Tasks review
+fixture and a private fixture issue. Both corrections passed the four affected Bazel targets locally.
+Recheck the branch gate on the new SHA before merging or releasing dependent changes.
+
 `packages/research-datasets` memory, indexing, coverage-slice, period-anchor, panel-benchmark, earnings-projection,
 and vectorized fundamental-factor updates landed on `main` (`75e518c4`) after branch CI passed.
 

@@ -18,6 +18,7 @@ import math
 import shutil
 import sys
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -36,6 +37,7 @@ from .materialize import MaterializedDataset, materialize, validate_recipe
 from .stores import PRICE_CHANNELS, MacroStore, PriceStore
 
 TRAINING_BUNDLE_SCHEMA_VERSION = 1
+TRAINING_FEATURE_SEMANTICS_VERSION = 2
 DEFAULT_JAX_HORIZONS: tuple[int, ...] = (5, 10, 21, 63)
 DEFAULT_PAD_TO = 1280
 # Keep every server training shard safely below collector/StorageRPC MAX_OBJECT_BYTES (32 MiB).
@@ -223,6 +225,12 @@ def _is_blocked_unverified_news(name: str, *, allow_unverified_news: bool) -> bo
 
 # Type D market-wide regime features (identical across all stocks on a given date).
 _TYPE_D_PREFIXES: tuple[str, ...] = ("ref_", "etf_", "crypto_")
+
+
+def _is_sec_semantic_feature(name: str) -> bool:
+    return name.startswith(("ev8k_", "diff_item1a_", "diff_mdna_")) or name == (
+        "diff_substantive_chg_ratio"
+    )
 
 
 def _classify_feature(name: str) -> str:
@@ -437,7 +445,11 @@ def build_tier1_features(
         arr = _clip_physical_domain(out_name, arr)
 
         # Drop strictly empty (0% finite) placeholder columns.
-        if out_name != "ind_ff12_code" and not np.any(np.isfinite(arr)):
+        if (
+            out_name != "ind_ff12_code"
+            and not _is_sec_semantic_feature(out_name)
+            and not np.any(np.isfinite(arr))
+        ):
             col_types["dropped"].append(out_name)
             continue
 
@@ -448,6 +460,8 @@ def build_tier1_features(
         elif ctype == "tier1_a1":
             gr = gauss_rank_cross_section(arr, sessions, cs_mask)
             out_cols[out_name] = np.where(np.isfinite(gr), gr, 0.0).astype(np.float32)
+            if _is_sec_semantic_feature(out_name):
+                out_cols[out_name][~np.isfinite(arr)] = np.nan
             col_types["tier1_a1"].append(out_name)
         elif ctype == "tier1_a2":
             gr = _sector_gauss_rank(arr, sessions, ind_codes, cs_mask)
@@ -647,7 +661,11 @@ def _transform_tier1_column(
     arr = _clip_physical_domain(out_name, arr)
 
     # Drop strictly empty (0% finite) placeholder columns.
-    if out_name != "ind_ff12_code" and not np.any(np.isfinite(arr)):
+    if (
+        out_name != "ind_ff12_code"
+        and not _is_sec_semantic_feature(out_name)
+        and not np.any(np.isfinite(arr))
+    ):
         return out_name, "dropped", None
 
     ctype = _classify_feature(out_name)
@@ -655,10 +673,13 @@ def _transform_tier1_column(
         return "ind_ff12_code", "categorical", ind_codes.astype(np.float32)
     if ctype == "tier1_a1":
         gr = gauss_rank_cross_section(arr, sessions, cs_mask)
+        scaled = np.where(np.isfinite(gr), gr, 0.0).astype(np.float32)
+        if _is_sec_semantic_feature(out_name):
+            scaled[~np.isfinite(arr)] = np.nan
         return (
             out_name,
             "tier1_a1",
-            np.where(np.isfinite(gr), gr, 0.0).astype(np.float32),
+            scaled,
         )
     if ctype == "tier1_a2":
         gr = _sector_gauss_rank(arr, sessions, ind_codes, cs_mask)
@@ -1111,9 +1132,10 @@ def build_server_training_bundle(
         )
     )
 
-    bundle_id = f"tb-v1-{r_sha[:12]}"
+    bundle_id = f"tb-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{r_sha[:12]}"
     bundle_meta: dict[str, Any] = {
         "schema_version": TRAINING_BUNDLE_SCHEMA_VERSION,
+        "feature_semantics_version": TRAINING_FEATURE_SEMANTICS_VERSION,
         "bundle_id": bundle_id,
         "dataset_id": str(dataset.id),
         "recipe_sha256": r_sha,
@@ -1365,6 +1387,7 @@ class _LoadedTrainingBundle:
     sparse_fit_cache: dict[tuple[str, int], tuple[float, np.ndarray]] = field(
         default_factory=dict, repr=False
     )
+    feature_semantics_version: int = TRAINING_FEATURE_SEMANTICS_VERSION
 
 
 def _compute_causal_macro_z(macro_store: MacroStore) -> dict[str, np.ndarray]:
@@ -1512,6 +1535,17 @@ def load_training_bundle(
         horizons = tuple(int(h) for h in meta["horizons"])
         col_types = {k: list(v) for k, v in meta["column_types"].items()}
         bundle_id = str(meta["bundle_id"])
+        feature_semantics_version = int(meta.get("feature_semantics_version", 1))
+        if feature_semantics_version < 2 and any(
+            _is_sec_semantic_feature(str(c)) for c in x_df.columns
+        ):
+            warnings.warn(
+                "Legacy training bundle has unknown_provenance SEC missingness; "
+                "its precomputed zeros cannot be repaired from X. Pass recipe_yaml "
+                "to training() to rebuild from the frozen source families.",
+                UserWarning,
+                stacklevel=2,
+            )
     else:
         # Fallback for datasets without server pre-materialized bundles or custom recipes.
         eff_bench: str | None = "SPY"
@@ -1550,7 +1584,10 @@ def load_training_bundle(
         )
         price_store = mat.stores.prices
         macro_store = mat.stores.macro
-        bundle_id = f"local-{mat.recipe_sha256[:12]}"
+        bundle_id = (
+            f"local-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{mat.recipe_sha256[:12]}"
+        )
+        feature_semantics_version = TRAINING_FEATURE_SEMANTICS_VERSION
 
     sig_ords = np.array(
         [clocks.day(d).toordinal() for d in anc_df["signal_session"]], dtype=np.int32
@@ -1599,7 +1636,10 @@ def load_training_bundle(
     for col in feat_cols:
         arr = np.ascontiguousarray(x_df[col].to_numpy(dtype=np.float32, copy=True))
         if col in tier1_set:
-            np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+            if _is_sec_semantic_feature(col):
+                arr[~np.isfinite(arr)] = np.nan
+            else:
+                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
             x_cols_np[col] = arr
         elif col in macro_set:
             # Strictly causal expanding Z-score depends only on <= t: precompute once for 0-copy slicing
@@ -1695,6 +1735,7 @@ def load_training_bundle(
         sparse_csr=sparse_csr,
         binary_prefix=binary_prefix,
         seq_prefix=seq_prefix,
+        feature_semantics_version=feature_semantics_version,
     )
 
 
@@ -2127,6 +2168,8 @@ def slice_training_view(
             sparse_scales[col] = scale
             inv_s = np.float32(1.0 / scale)
             full_scaled = np.zeros(n_total, dtype=np.float32)
+            if _is_sec_semantic_feature(col):
+                full_scaled[~np.isfinite(loaded.x_cols_np[col])] = np.nan
             if len(nz_idx) > 0:
                 buf = abs_nz * inv_s
                 np.log1p(buf, out=buf)
@@ -2148,7 +2191,11 @@ def slice_training_view(
                 scale = 1.0
             sparse_scales[col] = scale
             fin = np.isfinite(vals)
-            scaled = np.zeros(n_cut, dtype=np.float32)
+            scaled = np.full(
+                n_cut,
+                np.nan if _is_sec_semantic_feature(col) else 0.0,
+                dtype=np.float32,
+            )
             if fin.any():
                 vf = vals[fin]
                 inv_s = np.float32(1.0 / scale)
@@ -2298,6 +2345,12 @@ def slice_training_view(
         "max_session_idx": max_s_idx,
         "fit_session_idx": fit_s_idx,
         "exclude_macro_from_X": bool(exclude_macro_from_X),
+        "feature_semantics_version": loaded.feature_semantics_version,
+        "sec_semantics": (
+            "preserved"
+            if loaded.feature_semantics_version >= 2
+            else "unknown_provenance"
+        ),
     }
     return TrainingView(
         dataset_id=loaded.dataset_id,
