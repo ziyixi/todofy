@@ -131,6 +131,12 @@ describe('labels', () => {
     for (const job of shedWatch.deferred) expect(deferredJobLabel(job)).not.toBe(job)
   })
 
+  it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
+    expect(deferredJobLabel('source_checks')).toBe('事件来源检查')
+    expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查')
+    expect(signalLabel('guard_shed')).toBe('降载中')
+  })
+
   it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
     expect(counterShort('used_tokens', 2_460_000)).toBe('已用 token 2,460,000')
     expect(counterShort('budget_tokens', 3_000_000)).toBe('token 预算 3,000,000')

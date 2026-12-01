@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CanaryRun } from '../../../worker/src/api-types.ts'
-import type { GuardView } from '../../../worker/src/api-types.ts'
+import type { GuardAppView, GuardView } from '../../../worker/src/api-types.ts'
 import { canaryActive, canaryDisabled, guardShed, healthy, type Scenario } from '../test/fixtures'
 import { apiError, freezeClock, json, renderApp, serve, type Call, type Handler, PATHS } from '../test/harness'
 import { canaryConfirmText } from './CanaryRun'
@@ -165,6 +165,17 @@ describe('the canary run and the guard on the apps\' pages', () => {
     await waitFor(() => expect(within(actions).getAllByRole('alert').some(item => item.textContent?.includes('Todofy下发失败'))).toBe(true))
     expect(posts(calls)).toHaveLength(1)
     expect(JSON.parse(posts(calls)[0]?.body ?? '{}')).toMatchObject({ app: 'todofy', level: 'shed' })
+  })
+
+  it("states what Personal MCP's shed defers, and what it never does", async () => {
+    const scenario = healthy()
+    const normal = scenario.ops.guard.apps.todofy as GuardAppView
+    const guard: GuardView = { ...scenario.ops.guard, apps: { ...scenario.ops.guard.apps, 'personal-mcp': { ...normal, last_call_at: null } } }
+    const { actions, user } = await open({ ...scenario, ops: { ...scenario.ops, guard } }, () => json({ guard }), 'personal-mcp')
+    await user.click(await within(actions).findByRole('button', { name: '个人 MCP：延后 24 小时' }))
+    const dialog = screen.getByRole('dialog', { name: '个人 MCP：延后非关键工作？' })
+    expect(dialog).toHaveTextContent('检查间隔延长到 15 分钟')
+    expect(dialog).toHaveTextContent('工具调用、订阅、回调投递与重试和备份不受影响')
   })
 
   it('restores only Mail Hero and states the automatic override expiry', async () => {

@@ -713,11 +713,11 @@ website sync, and Recall's archive, its only backup, so deferring it would only 
 (Storage's copies, Fleet's reports, and Recall's uploads, which `pause_capture` covers), or real processing (Mailsort's
 pass, and Model Router's inference, whose non-interactive callers `pause_background_callers` already pauses); a shed
 never stops intake or real processing. The DO requests those checks cause land in Tasks', Todofy's, Home's and
-Watch's objects as well as Personal MCP's own, so a high count there can be Personal MCP's polling. Home's pages show
-the two deferred job codes (`source_checks`, `work_watch_checks`) untranslated until its labels name them, so that
-label change lands with this branch or in an earlier Home release. Tests:
+Watch's objects as well as Personal MCP's own, so a high count there can be Personal MCP's polling. Home's pages name
+the two deferred job codes (`source_checks` 事件来源检查, `work_watch_checks` Watch 动态检查), and its confirmation of
+a shed on Personal MCP's page says what it defers and what it never does. Tests:
 `//personal-mcp:check`, `//dashboard:check`, `//tools/service-catalog:check`, `//contracts:check` and the generator
-checks. It releases Personal MCP and Home (registry). Its last commit, `docs(rules): …` (the ops-v1 contract's
+checks. It releases Personal MCP and Home (registry and labels). Its last commit, `docs(rules): …` (the ops-v1 contract's
 capabilities sentence and Personal MCP's polling rule), needs the owner's approval.
 
 ## Latest verified release
