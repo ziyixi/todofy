@@ -1,8 +1,10 @@
 import { QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb'
 import { wireEnum } from '@ziyixi/proto/wire-json'
 import {
+  COPY_STATUS,
   QUOTA,
   canaryCodeLabel,
+  copyFailureLabel,
   counterInfo,
   counterShort,
   counterValue,
@@ -80,6 +82,21 @@ describe('labels', () => {
     expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
     expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')
     for (const source of ['dashboard', 'tasks']) expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响')
+  })
+  it("names every code a second copy's job fails with, its states and its warnings' metrics", () => {
+    // @ziyixi/backup-copy COPY_FAILURES and COPY_STATUSES (but `ok`, which 备份 shows as the copy's time).
+    for (const code of [
+      'storage_error', 'caller_not_allowed', 'quota_exceeded', 'object_too_large', 'bad_request', 'key_invalid', 'copy_conflict', 'part_missing',
+      'part_mismatch', 'manifest_missing', 'manifest_invalid', 'too_many_objects',
+    ]) {
+      expect(copyFailureLabel(code), code).not.toBe(code)
+      // second_copy_failed's metric is the same code.
+      expect(isKnownCounter(code), code).toBe(true)
+    }
+    expect(Object.keys(COPY_STATUS)).toEqual(['not_configured', 'waiting', 'copying', 'failed'])
+    expect(copyFailureLabel('quota_exceeded')).toBe('Dropbox 配额已满')
+    expect(copyFailureLabel('something_new')).toBe('something_new')
+    for (const metric of ['age_seconds', 'has_copy']) expect(isKnownCounter(metric), metric).toBe(true)
   })
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()

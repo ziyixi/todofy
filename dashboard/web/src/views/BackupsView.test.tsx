@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
-import { backupStatus, healthy, status, type Scenario } from '../test/fixtures'
+import { backupStatus, healthy, NOW, status, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve, PATHS } from '../test/harness'
 
 /** mail-hero's backup past its age, Todofy's last job failed, the watch app reports none, Fleet unread. */
@@ -68,7 +68,64 @@ describe('备份', () => {
     freezeClock()
     serve(healthy())
     renderApp('#/backups')
+    const grid = await screen.findByRole('list', { name: '各应用的备份' })
+    // The overview has Home's own copy (made) and nothing of the apps': their cards say nothing of either.
+    const own = within(grid).getByRole('region', { name: '个人控制台' })
+    expect(await within(own).findByText('第二副本')).toBeInTheDocument()
+    expect(own).not.toHaveTextContent(/校验|演练/)
+    for (const card of within(grid).getAllByRole('region').filter((region) => region !== own)) expect(card).not.toHaveTextContent(/副本|校验|演练/)
+  })
+
+  it('says nothing of the copies or verifications while the overview cannot be read', async () => {
+    freezeClock()
+    const calls = serve({ ...healthy(), overview: null })
+    renderApp('#/backups')
     await screen.findByRole('list', { name: '各应用的备份' })
+    await waitFor(() => expect(calls.some((call) => call.path === PATHS.backupOverview)).toBe(true))
     expect(screen.queryByText(/副本|校验|演练/)).toBeNull()
+  })
+
+  it("shows each backup's second copy and newest verification as the overview answers them", async () => {
+    freezeClock()
+    const mail = status.mailHeroOk.last_backup_at as string
+    const at = NOW.toISOString()
+    serve({
+      ...mixed(),
+      overview: {
+        name: 'backupOverview',
+        apps: [
+          {
+            entry: 'mail-hero', status_at: at, last_backup_at: mail,
+            second_copy: { status: null, copied_at: '2026-09-25T03:20:00.000Z', backup_at: '2026-09-25T03:10:00.000Z', failure: '', stale: true },
+            verification: { result: 'passed', finished_at: '2026-09-29T04:00:00.000Z', backup_at: mail },
+          },
+          {
+            entry: 'todofy', status_at: at, last_backup_at: status.todofyOk.last_backup_at,
+            second_copy: { status: null, copied_at: null, backup_at: null, failure: 'caller_not_allowed', stale: false }, verification: null,
+          },
+          { entry: 'watch', status_at: at, last_backup_at: null, second_copy: null, verification: null },
+          {
+            entry: 'home', status_at: null, last_backup_at: null,
+            second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false },
+            verification: { result: 'failed', finished_at: '2026-09-29T15:00:00.000Z', backup_at: '2026-09-28T16:00:00.000Z' },
+          },
+        ],
+      },
+    })
+    renderApp('#/backups')
+    const grid = await screen.findByRole('list', { name: '各应用的备份' })
+    const card = (name: string) => within(within(grid).getByRole('region', { name }))
+    const fact = (name: string, label: string) => card(name).getByText(label).closest('.fact') as HTMLElement
+    await card('Mail Hero').findByText('第二副本')
+    // A card's facts: the last complete backup, then its copy, then its verification.
+    expect(card('Mail Hero').getAllByRole('term').map((term) => term.textContent)).toEqual(['上次完整备份', '第二副本', '备份校验'])
+    expect(fact('Mail Hero', '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00.000Z')
+    expect(fact('Mail Hero', '第二副本')).toHaveTextContent(/过旧$/)
+    expect(fact('Mail Hero', '备份校验')).toHaveTextContent(/^备份校验已校验，未演练 · /)
+    expect(fact('Mail Hero', '备份校验')).not.toHaveTextContent('不是最新')
+    expect(fact('Todofy', '第二副本')).toHaveTextContent('第二副本复制失败：Storage 还没有允许它复制')
+    expect(card('Todofy').queryByText('备份校验')).toBeNull()
+    expect(fact('个人控制台', '第二副本')).toHaveTextContent('第二副本未配置')
+    expect(fact('个人控制台', '备份校验')).toHaveTextContent(/^备份校验校验未通过 · /)
   })
 })

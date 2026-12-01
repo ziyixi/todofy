@@ -215,6 +215,7 @@ export function useOpsWrite<I, O>(write: (input: I) => Promise<O>) {
 
 export const appRecordKey = (entry: string) => ['v2', 'appRecord', entry] as const
 export const BACKUP_STATUS_KEY = ['v2', 'backupStatus'] as const
+export const BACKUP_OVERVIEW_KEY = ['v2', 'backupOverview'] as const
 
 /** An app's page beyond its status (GetAppRecord): read while the page is shown, every 5 minutes like the views. */
 export function useAppRecord(entry: string | null) {
@@ -230,6 +231,11 @@ export function useAppRecord(entry: string | null) {
 /** Home's own backup (GetBackupStatus), on 备份 and on Home's own page. */
 export function useBackupStatus(enabled: boolean) {
   return useQuery({ queryKey: BACKUP_STATUS_KEY, queryFn: () => api.backupStatus(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
+}
+
+/** Every backup's second copy and newest verification (GetBackupOverview), on 备份 and on an app's page. */
+export function useBackupOverview(enabled: boolean) {
+  return useQuery({ queryKey: BACKUP_OVERVIEW_KEY, queryFn: () => api.backupOverview(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
 }
 
 // ---- the usage history -------------------------------------------------------------------------------------

@@ -32,7 +32,7 @@ import type {
 } from '../../../worker/src/api-types.ts'
 import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts'
 import type {
-  AppRecord, BackupStatus, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
+  AppBackup, AppRecord, BackupOverview, BackupStatus, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { UsageDay } from '../../../worker/src/api-types.ts'
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
@@ -668,6 +668,8 @@ export interface Scenario {
   records?: Readonly<Record<string, AppRecord | null>>
   /** Home's own backup (GetBackupStatus); absent: backupStatus(). */
   backup?: BackupStatus
+  /** Every backup's second copy and verification (GetBackupOverview); absent: backupOverview(); null: the read fails. */
+  overview?: BackupOverview | null
 }
 
 function scenario(
@@ -1068,5 +1070,18 @@ export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
     second_copy: { status: 'ok', copied_at: '2026-09-29T16:00:20.000Z', backup_at: '2026-09-29T16:00:00.000Z', failure: '', stale: false },
     verification: null,
     ...patch,
+  }
+}
+
+/**
+ * GetBackupOverview: Home's own entry as backupStatus() has it (its copy made, no verification), then `apps` (an app
+ * that reports neither its copy nor a verification has an entry of nulls on Home's real answer; leaving it out here
+ * shows the same).
+ */
+export function backupOverview(apps: readonly AppBackup[] = []): BackupOverview {
+  const own = backupStatus()
+  return {
+    name: 'backupOverview',
+    apps: [...apps, { entry: 'home', status_at: null, last_backup_at: own.last_backup_at, second_copy: own.second_copy, verification: own.verification }],
   }
 }

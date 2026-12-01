@@ -683,9 +683,12 @@ is unfinished; the tick only arms the Alarm when a copy is due before it. The st
 raises its own `second_copy_failed` and `second_copy_stale` (warnings, source `dashboard`), which its pages name;
 GetBackupStatus also answers `second_copy` and the newest `verification`. `GetBackupOverview`
 (`GET /api/v1/backupOverview`) answers Home's own and each ops-v1 app's last complete backup, second copy and newest
-verification, from the stored statuses and HomeState's state, with no app call, at most 32 entries; no page renders it
-yet. Storage's `BACKUP_OBJECT_CALLERS` names the new pair, and CI releases Storage before Home. The Worker bundle is
-273.5 KiB gzip (Bazel's node), its budget raised from 270 to 275 KiB. Tests: `//dashboard:check` (unit and workerd
+verification, from the stored statuses and HomeState's state, with no app call, at most 32 entries; 备份 and each
+app's page show the copy and the verification beside the last complete backup, in words (a failure's code, 过旧,
+已校验，未演练), and nothing for what an app does not report, and 全部计数 no longer lists their counters as numbers.
+Storage's `BACKUP_OBJECT_CALLERS` names the new pair, and CI already releases Storage before Home
+(`claude/ops-10-home-bindings` made Dashboard deploy need Storage deploy). The Worker bundle is
+273.5 KiB gzip (Bazel's node), its budget raised from 270 to 275 KiB; the UI's JavaScript 206.9 of 210 KiB gzip. Tests: `//dashboard:check` (unit and workerd
 second-copy and overview tests, the API CPU test with the overview), `//storage:check`, `//packages/backup-copy:check`,
 `//.github/scripts:check`, `//tools/cloud-config:check`, `//tools/service-catalog:check`, `//proto:check` and the
 generator checks. It releases Storage, Home and Personal MCP (`dashboard.ui.v1` changed); there is no `docs(rules)`

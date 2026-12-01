@@ -6,14 +6,15 @@
  * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); every other
  * operation runs through an item's fix plan.
  */
-import type { AppRecord, AppOperation } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { AppBackup, AppRecord, AppOperation, SecondCopy } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { AppDetail, AttentionItem, CloudflareView, EntryState, OpsSeverity, OpsStatus, OpsView, RegistryEntry, ResourceRow, WebsiteSyncStatus } from '../../../worker/src/api-types.ts'
 import { toApiError } from '../api/client'
-import { VERIFY_COUNTERS, type BackupState, type Verification } from '../lib/backup'
+import { BACKUP_FACT_COUNTERS, type BackupState } from '../lib/backup'
 import { statusLine } from '../lib/entry-status'
 import { formatBytesDecimal, formatCpu, formatNumber, formatPercent, formatRelative, formatTime } from '../lib/format'
 import {
-  HEALTH, SEVERITY, STATUS_SOURCE, appErrorLabel, counterInfo, counterValue, isKnownCounter, modeInfo, reasonLabel, signalLabel, type Tone,
+  COPY_STATUS, HEALTH, SEVERITY, STATUS_SOURCE, appErrorLabel, copyFailureLabel, counterInfo, counterValue, isKnownCounter, modeInfo, reasonLabel, signalLabel,
+  type Tone,
 } from '../lib/labels'
 import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels'
 import { appHash, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry'
@@ -161,10 +162,10 @@ function Modes({ status }: { status: OpsStatus }) {
 
 function Counters({ status }: { status: OpsStatus }) {
   // Personal MCP's counters are its connection's facts above; Newsletter's configuration clocks are in 内容配置; a
-  // backup verification's are one fact under 备份.
+  // backup's verification and second copy are facts under 备份.
   if (status.app === 'personal-mcp') return null
   const counters = Object.entries(status.counters).filter(
-    ([key]) => (status.app !== 'newsletter' || !key.startsWith('newsletter_config_')) && !VERIFY_COUNTERS.has(key),
+    ([key]) => (status.app !== 'newsletter' || !key.startsWith('newsletter_config_')) && !BACKUP_FACT_COUNTERS.has(key),
   )
   if (counters.length === 0) return null
   const known = counters.filter(([key]) => isKnownCounter(key))
@@ -290,10 +291,10 @@ export function OperationsSection({ reg, entry, record, ops, now }: {
 // ---- 备份 ------------------------------------------------------------------------------------------------------
 
 /**
- * 备份: the app's last complete backup as it reports it, and its newest verification once one ended. The second copy is
- * added here (and on 备份) when Home learns it; nothing is shown for it before.
+ * 备份: the app's last complete backup as it reports it, then its second copy and newest verification as
+ * GetBackupOverview answers them (`extra`; nothing for them before it answers, or for what the app does not report).
  */
-export function BackupSection({ backup, verification, now }: { backup: BackupState; verification: Verification | null; now: Date }) {
+export function BackupSection({ backup, extra, now }: { backup: BackupState; extra: AppBackup | undefined; now: Date }) {
   return (
     <Section id="app-backup" title="备份" aside={<a href={routeHash({ view: 'backups' })}>全部备份 →</a>}>
       <Facts>
@@ -301,7 +302,7 @@ export function BackupSection({ backup, verification, now }: { backup: BackupSta
           <Pill tone={backup.tone}>{backup.label}</Pill>
         </Fact>
         <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
-        <VerificationFact verification={verification} lastBackupAt={backup.at} now={now} />
+        <BackupExtraFacts extra={extra} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
     </Section>
@@ -309,17 +310,47 @@ export function BackupSection({ backup, verification, now }: { backup: BackupSta
 }
 
 /**
- * The newest verification as one fact, none before the first: a passed one is 已校验，未演练 (it read the backup back, no
- * restore was drilled), and says so when the backup it checked is not the newest.
+ * A backup's second copy and newest verification as facts (GetBackupOverview's AppBackup), each only when reported: an
+ * app's copy once it made one or failed, Home's own always (未配置 without the binding), a verification once one ended.
+ * A passed verification is 已校验，未演练: it read the backup back, no restore was drilled.
  */
-export function VerificationFact({ verification, lastBackupAt, now }: { verification: Verification | null; lastBackupAt: string | null; now: Date }) {
-  if (verification === null) return null
-  const older = lastBackupAt !== null && Date.parse(verification.backupAt) < Date.parse(lastBackupAt)
+export function BackupExtraFacts({ extra, lastBackupAt, now }: { extra: AppBackup | undefined; lastBackupAt: string | null; now: Date }) {
+  const copy = extra?.second_copy ?? null
+  const verification = extra?.verification ?? null
+  const older = verification !== null && lastBackupAt !== null && Date.parse(verification.backup_at) < Date.parse(lastBackupAt)
   return (
-    <Fact label="备份校验">
-      {verification.passed ? '已校验，未演练' : '校验未通过'} · <Time iso={verification.at} now={now} />
-      {older ? <span className="muted"> · 校验的不是最新一份</span> : null}
-    </Fact>
+    <>
+      {copy !== null ? (
+        <Fact label="第二副本">
+          <CopyWords copy={copy} now={now} />
+        </Fact>
+      ) : null}
+      {verification !== null ? (
+        <Fact label="备份校验">
+          {verification.result === 'passed' ? '已校验，未演练' : <span className="text-warn">校验未通过</span>} · <Time iso={verification.finished_at} now={now} />
+          {older ? <span className="muted"> · 校验的不是最新一份</span> : null}
+        </Fact>
+      ) : null}
+    </>
+  )
+}
+
+/** A second copy in words: a failure or a state other than done first, then when its newest complete copy was made. */
+function CopyWords({ copy, now }: { copy: SecondCopy; now: Date }) {
+  const failed = copy.failure !== '' ? `复制失败：${copyFailureLabel(copy.failure)}` : null
+  const state = failed ?? (copy.status !== null && copy.status !== 'ok' ? COPY_STATUS[copy.status] ?? copy.status : null)
+  const warn = failed !== null || copy.status === 'failed'
+  return (
+    <>
+      {state !== null ? <span className={warn ? 'text-warn' : undefined}>{state}</span> : null}
+      {copy.copied_at !== null ? (
+        <>
+          {state !== null ? ' · 上一份 ' : null}
+          <Time iso={copy.copied_at} now={now} />
+        </>
+      ) : state === null ? '还没有完整的副本' : null}
+      {copy.stale ? <span className="text-warn">{copy.copied_at !== null ? ' · 过旧' : '（已超过时限）'}</span> : null}
+    </>
   )
 }
 

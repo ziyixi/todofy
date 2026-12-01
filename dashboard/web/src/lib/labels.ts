@@ -477,10 +477,12 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   gemini_token_budget: { label: '模型 token 预算', kind: 'tokens' },
   gemini_calls: { label: '模型调用', kind: 'count' },
   backup_age_seconds: { label: '距上次备份', kind: 'seconds' },
-  // Tasks' and Personal MCP's backup verification (备份 shows them as one fact)
+  // A backup's verification and second copy (备份 shows them as facts, never as numbers)
   backup_verify_at_ms: { label: '上次备份校验时间', kind: 'count' },
   backup_verify_ok: { label: '上次备份校验通过', kind: 'count' },
   backup_verify_backup_at_ms: { label: '被校验备份完成时间', kind: 'count' },
+  second_copy_at_ms: { label: '第二副本完成时间', kind: 'count' },
+  second_copy_backup_at_ms: { label: '第二副本所含备份时间', kind: 'count' },
   // backup_verify_failed's metrics: each problem the verification found, counted by its code
   manifest_missing: { label: '清单缺失', kind: 'count' },
   manifest_invalid: { label: '清单无效', kind: 'count' },
@@ -488,7 +490,17 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   part_missing: { label: '缺失的分片', kind: 'count' },
   sha256_mismatch: { label: 'SHA-256 不符的分片', kind: 'count' },
   rows_mismatch: { label: '行数不符的分片', kind: 'count' },
-  storage_error: { label: '读取出错', kind: 'count' },
+  storage_error: { label: '存储读写出错', kind: 'count' },
+  // second_copy_failed's metric: the code the copy's job failed with; second_copy_stale's
+  caller_not_allowed: { label: 'Storage 未允许', kind: 'count' },
+  quota_exceeded: { label: 'Dropbox 配额已满', kind: 'count' },
+  object_too_large: { label: '对象过大', kind: 'count' },
+  bad_request: { label: '请求无效', kind: 'count' },
+  key_invalid: { label: '对象键无效', kind: 'count' },
+  copy_conflict: { label: '同名对象内容不同', kind: 'count' },
+  part_mismatch: { label: '分片与清单不符', kind: 'count' },
+  too_many_objects: { label: '对象过多', kind: 'count' },
+  has_copy: { label: '有副本（1 是）', kind: 'count' },
   carryover_open: { label: '前几天仍待处理的邮件', kind: 'count' },
   // Tasks' GTD counts (its daily row, counts only)
   inbox_open: { label: '收件箱开放', kind: 'count' },
@@ -655,6 +667,34 @@ const GUARD_REASONS: Readonly<Record<string, string>> = {
   owner_clear: '手动解除',
   quota_normal: '配额正常',
   usage_unknown: '无最新用量，不会自动降载',
+}
+
+/** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
+export const COPY_STATUS: Readonly<Record<string, string>> = {
+  not_configured: '未配置',
+  waiting: '等待复制',
+  copying: '正在复制',
+  failed: '复制失败',
+}
+
+/** The code a second copy's job failed with (@ziyixi/backup-copy COPY_FAILURES) in words; an unknown one as it is. */
+const COPY_FAILURES: Readonly<Record<string, string>> = {
+  storage_error: 'Storage 出错',
+  caller_not_allowed: 'Storage 还没有允许它复制',
+  quota_exceeded: 'Dropbox 配额已满',
+  object_too_large: '对象过大',
+  bad_request: '请求无效',
+  key_invalid: '对象键无效',
+  copy_conflict: 'Dropbox 里同名对象内容不同',
+  part_missing: '备份的分片缺失',
+  part_mismatch: '分片与清单不符',
+  manifest_missing: '备份清单缺失',
+  manifest_invalid: '备份清单无效',
+  too_many_objects: '对象过多',
+}
+
+export function copyFailureLabel(code: string): string {
+  return Object.hasOwn(COPY_FAILURES, code) ? (COPY_FAILURES[code] as string) : code
 }
 
 /** `quota_<resource id>` → "配额：<resource>"; unknown reasons stay raw. */

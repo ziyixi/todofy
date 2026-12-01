@@ -125,6 +125,9 @@ counters `second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`,
 `backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`),
 with the time Home read it; what an app does not report is null, never guessed. Home's come from HomeState's own
 state. It reads one stored status per app and the KV and calls no app; it is refused while a restore is unfinished.
+备份 and each app's page show the copy (its time, or why there is none: 未配置, 等待复制, 正在复制, a failure's code in
+words, 过旧) and the verification (已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing
+for a null.
 
 ## A recent mistake
 

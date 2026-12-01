@@ -51,10 +51,10 @@ describe('page shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '备份' })).toBeInTheDocument()
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1)
-    // 用量 also reads its usage history, once, while it is shown; 备份 Home's own backup. The list of apps reads the home
-    // view again (this test's client keeps nothing fresh; the page's keeps a view a minute).
+    // 用量 also reads its usage history, once, while it is shown; 备份 Home's own backup and the backup overview. The list
+    // of apps reads the home view again (this test's client keeps nothing fresh; the page's keeps a view a minute).
     const paths = views(calls.map((call) => call.path))
-    expect(paths.filter((path) => path !== PATHS.inbox && path !== PATHS.backupStatus && !path.startsWith(PATHS.usageHistory)))
+    expect(paths.filter((path) => path !== PATHS.inbox && path !== PATHS.backupStatus && path !== PATHS.backupOverview && !path.startsWith(PATHS.usageHistory)))
       .toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.home, PATHS.ops])
     expect(paths.filter((path) => path.startsWith(PATHS.usageHistory))).toEqual([`${PATHS.usageHistory}?quota=do_requests&days=30`])
     expect(calls.filter((call) => call.path === PATHS.inbox)).toHaveLength(1)

@@ -878,9 +878,10 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
   and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
-  read (未接入监控, or probed or linked only), are named once with why. An app's newest verification is a fact of
-  its card once one ended (已校验，未演练 when it passed: the backup was read back, no restore was drilled); the second
-  copies are added when Home learns them; nothing stands in for them before.
+  read (未接入监控, or probed or linked only), are named once with why. Each card adds its second copy and newest
+  verification as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); 已校验，未演练 when a
+  verification passed: the backup was read back, no restore was drilled), and nothing for what is not reported; an
+  app's page shows the same under 备份.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).
