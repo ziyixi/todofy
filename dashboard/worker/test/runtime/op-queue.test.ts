@@ -9,8 +9,8 @@
  * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
  * takes; a usage window run from a line's anomaly item, which clears the item and passes, and from an exhaustion item,
- * which does not; an interrupted usage window, the open windows' cap and a window ended on 用量), the Alarm shared with
- * the backup (one Alarm, the earliest due), no
+ * which does not; an interrupted usage window, the open windows' cap and a window ended on 用量; a backup
+ * verification's steps in the Alarm), the Alarm shared with the backup (one Alarm, the earliest due), no
  * queue work while a restore is unfinished, a tick that never runs the queue, the outbound bounds of a tick and of
  * an Alarm with a full queue, and a VPS app's run signed by HomeState's own key in workerd and checked by a fake
  * deployment daemon (test/platform-daemon.ts) behind the harness's outbound. All values are synthetic.
@@ -427,6 +427,41 @@ describe("Home's own operations", () => {
     await home.probeAlarm(T);
     expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'via_refused' }, { state: 'succeeded', counters: '{"paid":1}' }]);
     expect(await home.probeDoc('meta')).toMatchObject({ quota_plan: 'paid' });
+  });
+
+  it("backup_verify: the queue's start only records it, the Alarm checks the backup in its own steps, a later read ends it", async () => {
+    const { h: flows, home } = await start({ backups: true });
+    const bucket = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    // The first backup's steps (the store has rows and no backup yet).
+    let at = T;
+    for (let step = 0; step < 6 && (await bucket.get('latest.json')) === null; step++) await home.probeAlarm((at += 2000));
+    expect(await bucket.get('latest.json')).not.toBeNull();
+    const keys = (await bucket.list()).objects.map((object) => object.key);
+    await all(flows);
+    const owner = { app: 'home', op: 'backup_verify', via: 'home', lease_id: null, rule_id: null };
+    await home.probeRecord([row({ ...owner, request_id: 'r-verify-1', at })]);
+    await home.probeAlarm(at);
+    // No call: the run waits for the verification's first step, armed before the queue's next read.
+    expect(await all(flows)).toEqual([]);
+    const [started] = await runs(home);
+    expect(started).toMatchObject({ state: 'running', calls: 1 });
+    const read = started?.next_at ?? 0;
+    expect(await home.probeArmed()).toBe(at);
+    // Its steps a second apart, in place of the queue's, until the next Alarm is the queue's read.
+    for (let step = 1; step <= 5 && (await home.probeArmed()) !== read; step++) await home.probeAlarm(at + step * 1000);
+    expect(await home.probeArmed()).toBe(read);
+    expect(await runs(home)).toMatchObject([{ state: 'running', calls: 1 }]);
+    await home.probeAlarm(read);
+    const [ended] = await runs(home);
+    expect(ended).toMatchObject({ state: 'succeeded', code: null });
+    const counters = JSON.parse(ended?.counters ?? '{}') as Record<string, number>;
+    expect(counters).toMatchObject({ failed_parts: 0 });
+    expect(counters.parts).toBeGreaterThan(0);
+    // It created and deleted nothing; a second run the same UTC day is refused.
+    expect((await bucket.list()).objects.map((object) => object.key)).toEqual(keys);
+    await home.probeRecord([row({ ...owner, request_id: 'r-verify-2', at: read })]);
+    await home.probeAlarm(read + 1000);
+    expect((await runs(home))[1]).toMatchObject({ state: 'refused', code: 'daily_cap' });
   });
 });
 

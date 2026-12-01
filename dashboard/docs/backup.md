@@ -53,6 +53,32 @@ creates the bucket (`infra/storage.tf`).
 The bucket holds Home's observations and receipts: codes, counts and times, no business content. Keep it private and
 keep downloads outside the repository.
 
+## Verification (`backup_verify`)
+
+`worker/src/backup-verify.ts` checks that the newest complete backup still reads back as its manifest says, without
+restoring it, in HomeState: no content leaves Home, and it creates and deletes nothing. It is Home's own operation
+`backup_verify` (T1, idempotent, once a UTC day), declared in `dashboard/app.toml` (method `home`): Home's operation
+queue starts it (`startBackupVerify`) and reads its run (`backupVerifyOutcome`) on later Alarms, as its other own
+operations ([design](design.md) §15).
+
+- A run fixes the backup it checks when it starts (the one `latest.json` names). The Alarm then takes a step a second
+  apart, in place of the queue's step and never while a backup job or a restore runs: each step reads the manifest
+  and at most 20 parts (16 MiB), and checks that each part exists, has the manifest's size and SHA-256, and gunzips to
+  its row count. A manifest of more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is
+  tried again a minute later; three in a row end the run `storage_error`.
+- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
+  `failed_parts`, or `failed` with the first problem found and the same counters: `manifest_missing`,
+  `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or
+  `backup_unconfigured`. A start is refused with `backup_unconfigured` without the bucket, `backup_missing` before the
+  first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a backup job, a restore or
+  another verification runs.
+- The last verification stays in HomeState's KV (`verify`; the backup holds SQL tables only). While it failed, Home
+  raises its own condition `backup_verify_failed` (warning, source `dashboard`), whose metrics count each problem by
+  its code, until a later verification passes.
+
+A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
+that as below.
+
 ## A recent mistake
 
 Cloudflare keeps 30 days of point-in-time history for SQLite Durable Objects, but only the object itself can use it.

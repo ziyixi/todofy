@@ -479,6 +479,14 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   backup_verify_at_ms: { label: '上次备份校验时间', kind: 'count' },
   backup_verify_ok: { label: '上次备份校验通过', kind: 'count' },
   backup_verify_backup_at_ms: { label: '被校验备份完成时间', kind: 'count' },
+  // backup_verify_failed's metrics: each problem the verification found, counted by its code
+  manifest_missing: { label: '清单缺失', kind: 'count' },
+  manifest_invalid: { label: '清单无效', kind: 'count' },
+  too_many_parts: { label: '分片过多', kind: 'count' },
+  part_missing: { label: '缺失的分片', kind: 'count' },
+  sha256_mismatch: { label: 'SHA-256 不符的分片', kind: 'count' },
+  rows_mismatch: { label: '行数不符的分片', kind: 'count' },
+  storage_error: { label: '读取出错', kind: 'count' },
   carryover_open: { label: '前几天仍待处理的邮件', kind: 'count' },
   // Tasks' GTD counts (its daily row, counts only)
   inbox_open: { label: '收件箱开放', kind: 'count' },

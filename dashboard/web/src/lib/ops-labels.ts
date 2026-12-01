@@ -246,6 +246,19 @@ const RUN_CODES: Readonly<Record<string, string>> = {
   newsletter_invalid_answer: 'Newsletter 的回答格式无效',
   notion_disabled: 'Newsletter 没有启用 Notion 备份',
   notion_unavailable: 'Notion 暂时不可用',
+  // A backup verification's (backup_verify: Home's own, Tasks', Personal MCP's): its refusals, and the first problem
+  // found when it failed
+  backup_unconfigured: '没有绑定备份桶',
+  backup_missing: '还没有完整备份',
+  run_lost: '没有这次运行的记录',
+  invalid_argument: '参数无效',
+  manifest_missing: '清单缺失',
+  manifest_invalid: '清单无效',
+  too_many_parts: '分片过多',
+  part_missing: '分片缺失',
+  sha256_mismatch: 'SHA-256 与清单不符',
+  rows_mismatch: '行数与清单不符',
+  storage_error: '多次读取备份桶失败',
 }
 
 /**

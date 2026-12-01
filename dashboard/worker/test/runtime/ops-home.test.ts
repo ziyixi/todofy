@@ -199,7 +199,7 @@ it("reads an app's record: Home's declared operations and items, never the self-
   await needsOwner(home);
   const record = await answer<AppRecord>(await home.fetch('/api/v1/appRecords/home'), AppRecordSchema);
   expect(record.name).toBe('appRecords/home');
-  expect(record.operations.map((operation) => operation.id)).toEqual(['refresh', 'canary_run', 'website_sync', 'switch_quota_plan', 'usage_window']);
+  expect(record.operations.map((operation) => operation.id)).toEqual(['refresh', 'canary_run', 'website_sync', 'switch_quota_plan', 'usage_window', 'backup_verify']);
   expect(record.operations.find((operation) => operation.id === 'switch_quota_plan')).toMatchObject({ tier: 'T2', home_only: true, runs: [] });
   // The self-test item and its synthetic operations' runs belong to no page of an app.
   expect(record.items).toEqual([]);

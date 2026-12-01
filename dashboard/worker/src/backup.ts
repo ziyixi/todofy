@@ -30,6 +30,7 @@
  * Logs carry keys, counts and codes only, never row content.
  */
 import type { OpsSeverity } from './api-types.ts';
+import type { VerifyResult } from './backup-verify.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
@@ -65,9 +66,11 @@ export const BACKUP_STALE_MS = 72 * HOUR_MS;
 /** 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 47;
 const MAX_LIST_PAGES = 10;
-/** The KV keys of the job's and a restore's own state (HomeState's KV holds nothing else). */
+/** The KV keys of the job's, a restore's and a verification's own state (HomeState's KV holds nothing else). */
 export const BACKUP_KEY = 'backup';
 export const RESTORE_KEY = 'restore';
+/** The last backup verification and the one running (backup-verify.ts). */
+export const VERIFY_KEY = 'verify';
 /**
  * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
  * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store
@@ -128,10 +131,12 @@ export interface BackupFacts {
   since: number | null;
   /** Failed jobs since the last complete one, a retry job running included. */
   failed_jobs: number;
+  /** The newest verification that ended (backup-verify.ts), once there is one. */
+  verify?: VerifyResult;
 }
 /** One of Home's own conditions about its backup (digest.ts adds the source). */
 export interface BackupCondition {
-  readonly code: 'backup_stale' | 'backup_failed';
+  readonly code: 'backup_stale' | 'backup_failed' | 'backup_verify_failed';
   readonly severity: OpsSeverity;
   readonly metrics: Readonly<Record<string, number>>;
 }
@@ -199,19 +204,22 @@ function newJob(now: number): Job {
 export function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefined): { facts: BackupFacts | null; due: number } {
   if (!bucket) return { facts: null, due: Infinity };
   const state = storage.kv.get<BackupState>(BACKUP_KEY);
-  if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0 }, due: 0 };
+  const last = storage.kv.get<{ last: VerifyResult | null }>(VERIFY_KEY)?.last ?? null;
+  const verify = last === null ? {} : { verify: last };
+  if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null, failed_jobs: 0, ...verify }, due: 0 };
   return {
     facts: { status: state.job ? 'running' : state.status, last_backup_at: state.last_backup_at, last_key: state.last_key, since: state.since,
-      failed_jobs: state.failed_jobs },
+      failed_jobs: state.failed_jobs, ...verify },
     due: state.job ? state.job.next_at : state.next_run,
   };
 }
 
 /**
  * Home's own conditions (digest.ts, source `dashboard`): backup_stale (critical) and backup_failed (warning), as Personal
- * MCP's Ops reports its own. Nothing without the binding. backup_failed holds from a failed job until a job completes,
- * through the retry jobs too (Personal MCP's clears while one runs): a reminder that closed and opened again around each
- * retry would take a new attention occurrence number every time.
+ * MCP's Ops reports its own, and backup_verify_failed (warning) while the last verification failed. Nothing without the
+ * binding. backup_failed holds from a failed job until a job completes, through the retry jobs too (Personal MCP's
+ * clears while one runs): a reminder that closed and opened again around each retry would take a new attention
+ * occurrence number every time.
  */
 export function backupConditions(facts: BackupFacts | null, now: number): BackupCondition[] {
   const out: BackupCondition[] = [];
@@ -221,6 +229,9 @@ export function backupConditions(facts: BackupFacts | null, now: number): Backup
   if (since !== null && now - since > BACKUP_STALE_MS) out.push({ code: 'backup_stale', severity: 'critical',
     metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
   if ((facts?.failed_jobs ?? 0) > 0) out.push({ code: 'backup_failed', severity: 'warning', metrics: {} });
+  // The last verification failed (backup-verify.ts): each problem's count by its code, until a later one passes.
+  const verify = facts?.verify;
+  if (verify !== undefined && verify.code !== null) out.push({ code: 'backup_verify_failed', severity: 'warning', metrics: { ...verify.failures } });
   return out;
 }
 
