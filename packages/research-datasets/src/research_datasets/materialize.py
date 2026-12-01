@@ -781,6 +781,8 @@ def materialize(
     return_matrix: bool = True,
     on_progress: Callable[[str, str, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    _preloaded_price_store: PriceStore | None = None,
+    _preloaded_macro_store: Any | None = None,
 ) -> MaterializedDataset:
     """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
 
@@ -865,26 +867,47 @@ def materialize(
     )
     cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
     dedup_dropped = 0
-    if (stores_dir / "anchors.meta.json").is_file() and (
-        stores_dir / "price_store.meta.json"
-    ).is_file():
+    want_bench_idx = all_assets.index(bench_id) if bench_id in all_assets else -1
+    use_preloaded_price = (
+        _preloaded_price_store is not None
+        and max_d is None
+        and tuple(_preloaded_price_store.sessions) == tuple(cal.days)
+        and list(_preloaded_price_store.assets) == all_assets
+        and int(_preloaded_price_store.benchmark_idx) == want_bench_idx
+    )
+    use_preloaded_macro = (
+        _preloaded_macro_store is not None
+        and max_d is None
+        and tuple(_preloaded_macro_store.sessions) == tuple(cal.days)
+        and str(getattr(_preloaded_macro_store, "time_policy", "")) == eff_policy
+    )
+    if (
+        not use_preloaded_price
+        and not use_preloaded_macro
+        and (stores_dir / "anchors.meta.json").is_file()
+        and (stores_dir / "price_store.meta.json").is_file()
+    ):
         _emit("building_stores", "cache_hit", 5, 5)
         stores = Stores.load(stores_dir, mmap=True)
         anchors = stores.anchors
     else:
         _check_cancel()
         _emit("building_stores", "PriceStore", 1, 5)
-        pstore = build_price_store(
-            version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d
-        )
-        # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
-        # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
-        pstore.save(stores_dir)
-        del pstore
-        _clear_version_cache(version)
-        gc.collect()
-        pa.default_memory_pool().release_unused()
-        pstore = PriceStore.load(stores_dir, mmap=True)
+        if use_preloaded_price:
+            assert _preloaded_price_store is not None
+            pstore = _preloaded_price_store
+        else:
+            pstore = build_price_store(
+                version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d
+            )
+            # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
+            # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
+            pstore.save(stores_dir)
+            del pstore
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
+            pstore = PriceStore.load(stores_dir, mmap=True)
 
         asset_pos = {aid: idx for idx, aid in enumerate(pstore.assets)}
         # Map each CIK to its primary active asset_idx for Event-Time Cross-Binding
@@ -943,18 +966,21 @@ def materialize(
 
         _check_cancel()
         _emit("building_stores", "MacroStore", 4, 5)
-        mstore = build_macro_store(
-            version,
-            cal.days,
-            time_policy=eff_policy,
-            cal=cal,
-            price_store=pstore,
-            max_date=max_d,
-        )
-        mstore.save(stores_dir)
-        _clear_version_cache(version)
-        gc.collect()
-        pa.default_memory_pool().release_unused()
+        if use_preloaded_macro:
+            mstore = _preloaded_macro_store
+        else:
+            mstore = build_macro_store(
+                version,
+                cal.days,
+                time_policy=eff_policy,
+                cal=cal,
+                price_store=pstore,
+                max_date=max_d,
+            )
+            mstore.save(stores_dir)
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
 
         _check_cancel()
         _emit("building_stores", "Anchors", 5, 5)
@@ -984,17 +1010,18 @@ def materialize(
         )
         if max_d is not None:
             stores.assert_cutoff(max_d)
-        # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
-        anchors.save(stores_dir)
-        del pstore, fstore, estore, mstore, anchors, stores
-        _clear_version_cache(version)
-        gc.collect()
-        pa.default_memory_pool().release_unused()
-        if sys.platform.startswith("linux"):
-            with suppress(Exception):
-                ctypes.CDLL("libc.so.6").malloc_trim(0)
-        stores = Stores.load(stores_dir, mmap=True)
-        anchors = stores.anchors
+        if not use_preloaded_price and not use_preloaded_macro:
+            # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
+            anchors.save(stores_dir)
+            del pstore, fstore, estore, mstore, anchors, stores
+            _clear_version_cache(version)
+            gc.collect()
+            pa.default_memory_pool().release_unused()
+            if sys.platform.startswith("linux"):
+                with suppress(Exception):
+                    ctypes.CDLL("libc.so.6").malloc_trim(0)
+            stores = Stores.load(stores_dir, mmap=True)
+            anchors = stores.anchors
 
     if max_d is not None:
         stores.assert_cutoff(max_d)

@@ -14,12 +14,14 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -354,6 +356,16 @@ class LocalClient:
             on_chunk(int(item.get("size_bytes", 0)))
         return path
 
+    def _artifacts(
+        self,
+        items: Sequence[Mapping[str, Any]],
+        *,
+        max_workers: int = 8,
+        on_chunk: Any = None,
+    ) -> list[Path]:
+        del max_workers
+        return [self._artifact(item, on_chunk=on_chunk) for item in items]
+
     def _part(self, item: Mapping[str, Any]) -> Path:
         sha, size = item.get("sha256"), item.get("size_bytes")
         if (
@@ -469,6 +481,7 @@ class Client:
         self.base_url, self.cache_dir = base_url, cache_dir
         self.max_requests, self.quiet = max_requests, quiet
         self._opener = urllib.request.build_opener(_NoRedirect)
+        self._lock = threading.Lock()
         self._stats = {"requests": 0, "bytes": 0, "cached_parts": 0}
         self._verified: set[str] = set()
         self._versions: dict[str, Dataset] = {}
@@ -494,13 +507,14 @@ class Client:
         )
         chunk_size = (256 * 1024) if on_chunk is not None else (1 << 20)
         for attempt in range(attempts):
-            if self._stats["requests"] >= self.max_requests:
-                raise DatasetError(
-                    "SESSION_BUDGET",
-                    f"本会话已发出 {self._stats['requests']} 个请求（上限 {self.max_requests}）。"
-                    "请把多个证券合并成一次读取，不要逐个循环；确有需要可用 connect(max_requests=...) 放宽。",
-                )
-            self._stats["requests"] += 1
+            with self._lock:
+                if self._stats["requests"] >= self.max_requests:
+                    raise DatasetError(
+                        "SESSION_BUDGET",
+                        f"本会话已发出 {self._stats['requests']} 个请求（上限 {self.max_requests}）。"
+                        "请把多个证券合并成一次读取，不要逐个循环；确有需要可用 connect(max_requests=...) 放宽。",
+                    )
+                self._stats["requests"] += 1
             request = urllib.request.Request(
                 url, data=data, headers=headers, method="POST" if data else "GET"
             )
@@ -519,14 +533,16 @@ class Client:
                         )
                     if target is None:
                         payload = response.read()
-                        self._stats["bytes"] += len(payload)
+                        with self._lock:
+                            self._stats["bytes"] += len(payload)
                         return payload, response.headers
                     with open(target, "wb") as output:
                         while chunk := response.read(chunk_size):
                             output.write(chunk)
-                            self._stats["bytes"] += len(chunk)
-                            if on_chunk is not None:
-                                on_chunk(len(chunk))
+                            with self._lock:
+                                self._stats["bytes"] += len(chunk)
+                                if on_chunk is not None:
+                                    on_chunk(len(chunk))
                     expected = response.headers.get("content-length", "")
                     size = os.path.getsize(target)
                     if expected.isdigit() and int(expected) != size:
@@ -592,40 +608,85 @@ class Client:
         path, sha, size = self._artifact_path(item)
         if not path.exists() or path.stat().st_size != size:
             return False
-        if sha in self._verified or _sha256(path) == sha:
-            self._verified.add(sha)
+        with self._lock:
+            verified = sha in self._verified
+        if verified or _sha256(path) == sha:
+            with self._lock:
+                self._verified.add(sha)
             return True
         path.unlink(missing_ok=True)
-        self._verified.discard(sha)
+        with self._lock:
+            self._verified.discard(sha)
         return False
 
     def _artifact(self, item: Mapping[str, Any], *, on_chunk: Any = None) -> Path:
         """An immutable artifact named by its manifest SHA-256: verified once per session, then read from the cache."""
         path, sha, size = self._artifact_path(item)
         if path.exists():
-            if path.stat().st_size == size and (
-                sha in self._verified or _sha256(path) == sha
-            ):
-                self._verified.add(sha)
-                self._stats["cached_parts"] += 1
+            with self._lock:
+                verified = sha in self._verified
+            if path.stat().st_size == size and (verified or _sha256(path) == sha):
+                with self._lock:
+                    self._verified.add(sha)
+                    self._stats["cached_parts"] += 1
                 return path
             path.unlink(missing_ok=True)
-            self._verified.discard(sha)
-        partial = path.with_name(path.name + ".partial")
-        self._request(
-            "artifact?" + urllib.parse.urlencode({"key": item["key"]}),
-            target=partial,
-            on_chunk=on_chunk,
-        )
-        if partial.stat().st_size != size or _sha256(partial) != sha:
-            partial.unlink(missing_ok=True)
-            raise DatasetError(
-                "INTEGRITY",
-                f"{item['key']} 的 SHA-256 或大小与 manifest 不一致，已丢弃。",
+            with self._lock:
+                self._verified.discard(sha)
+        partial = path.with_name(f"{path.name}.{threading.get_ident()}.partial")
+        try:
+            self._request(
+                "artifact?" + urllib.parse.urlencode({"key": item["key"]}),
+                target=partial,
+                on_chunk=on_chunk,
             )
-        partial.replace(path)
-        self._verified.add(sha)
+            if partial.stat().st_size != size or _sha256(partial) != sha:
+                raise DatasetError(
+                    "INTEGRITY",
+                    f"{item['key']} 的 SHA-256 或大小与 manifest 不一致，已丢弃。",
+                )
+            partial.replace(path)
+        except Exception:
+            partial.unlink(missing_ok=True)
+            raise
+        with self._lock:
+            self._verified.add(sha)
         return path
+
+    def _artifacts(
+        self,
+        items: Sequence[Mapping[str, Any]],
+        *,
+        max_workers: int = 8,
+        on_chunk: Any = None,
+    ) -> list[Path]:
+        """Download and verify multiple immutable artifacts, using bounded threads for cache misses."""
+        if len(items) <= 1 or max_workers <= 1:
+            return [self._artifact(item, on_chunk=on_chunk) for item in items]
+        unique_missing: dict[tuple[str, str], Mapping[str, Any]] = {}
+        for item in items:
+            if not self._artifact_cached(item):
+                unique_missing.setdefault(
+                    (str(item.get("sha256") or ""), str(item.get("key") or "")), item
+                )
+        fetched: dict[tuple[str, str], Path] = {}
+        if len(unique_missing) > 1:
+            workers = min(max_workers, len(unique_missing))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                future_map = {
+                    key: pool.submit(self._artifact, item, on_chunk=on_chunk)
+                    for key, item in unique_missing.items()
+                }
+                for key, future in future_map.items():
+                    fetched[key] = future.result()
+        out: list[Path] = []
+        for item in items:
+            key = (str(item.get("sha256") or ""), str(item.get("key") or ""))
+            if key in fetched:
+                out.append(fetched[key])
+            else:
+                out.append(self._artifact(item, on_chunk=on_chunk))
+        return out
 
     def _part(self, item: Mapping[str, Any]) -> Path:
         """An immutable Parquet part named by its manifest SHA-256."""
@@ -1056,10 +1117,18 @@ class Dataset:
             exclude_macro_from_X=exclude_macro_from_X,
         )
 
+    def _fetch_parts(self, items: Sequence[Mapping[str, Any]]) -> list[str]:
+        batch = getattr(self._client, "_artifacts", None)
+        if callable(batch) and len(items) > 1:
+            return [str(p) for p in batch(items)]
+        return [str(self._client._part(item)) for item in items]
+
     def preload(self, families: Sequence[str] | None = None) -> Dataset:
         """Download and verify Parquet parts for frozen families up front."""
-        for item in self._parts("all") + self._parts("raw"):
-            self._client._part(item)
+        all_items: list[Mapping[str, Any]] = [
+            *self._parts("all"),
+            *self._parts("raw"),
+        ]
         available = self.manifest.get("data_families", {})
         target_families = (
             list(families)
@@ -1067,8 +1136,8 @@ class Dataset:
             else [f for f in DATA_FAMILIES if f in available]
         )
         for family in target_families:
-            for item in self._family_parts(family):
-                self._client._part(item)
+            all_items.extend(self._family_parts(family))
+        self._fetch_parts(all_items)
         return self
 
     @property
@@ -1575,7 +1644,7 @@ class Dataset:
             )
             self._df_cache[cache_key] = frame
             return _copy_frame(frame)
-        paths = [str(self._client._part(item)) for item in parts]
+        paths = self._fetch_parts(parts)
         ds = pads.dataset(paths, format="parquet")
         names = set(ds.schema.names)
         if family == "event_observations":
@@ -1648,10 +1717,7 @@ class Dataset:
 
     def files(self, adjusted: bool = True) -> list[str]:
         """Local paths of every part of one price basis (downloaded once), e.g. for duckdb.read_parquet."""
-        return [
-            str(self._client._part(item))
-            for item in self._parts("all" if adjusted else "raw")
-        ]
+        return self._fetch_parts(self._parts("all" if adjusted else "raw"))
 
     def prices(
         self,
@@ -1710,7 +1776,7 @@ class Dataset:
 
         before = self._client._mark()
         parts = self._parts("all" if adj_bool else "raw", None if whole else ids)
-        paths = [str(self._client._part(item)) for item in parts]
+        paths = self._fetch_parts(parts)
         clauses = [] if whole else [pads.field("asset_id").isin(ids)]
         if start_s:
             clauses.append(pads.field("date") >= start_s)
@@ -1758,10 +1824,9 @@ class Dataset:
             self._require_family("events")
         before = self._client._mark()
         start_s, end_s = _range(start, end)
-        paths = [
-            str(self._client._part(item))
-            for item in self._family_parts("events", start=start_s, end=end_s)
-        ]
+        paths = self._fetch_parts(
+            self._family_parts("events", start=start_s, end=end_s)
+        )
         if not paths:
             return pd.DataFrame()
         wanted = (

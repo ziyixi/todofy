@@ -1314,6 +1314,186 @@ class SdkV28Tests(unittest.TestCase):
             )
         )
 
+    def test_saturday_final_anchor_append_matches_full_cold_materialization_bit_for_bit(
+        self,
+    ) -> None:
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        from research_datasets import training as rd_training
+
+        sessions = _nyse_sessions(date(2024, 1, 2), 80)
+        # Ensure cutoff lands on a Friday so next_session is Monday (Saturday weekly freeze).
+        while sessions[-1].weekday() != 4:
+            sessions = sessions[:-1]
+        cutoff = sessions[-1]
+        following = cutoff + timedelta(days=3)
+        recipe = {
+            "schema_version": 1,
+            "sampling": "weekly",
+            "time_policy": "public_reconstructed",
+            "horizons_trading_days": [5, 21, 63],
+            "feature_groups": {
+                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]},
+                "llm_filing_semantics": {"enabled": True},
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle_dir = root / "server-bundle"
+            base_ver = _build_rich_synthetic_version(sessions=sessions)
+            base_ver._client = SimpleNamespace(cache_dir=root / "build-cache")
+            metadata = research_datasets.build_server_training_bundle(
+                base_ver,
+                bundle_dir,
+                recipe_yaml=recipe,
+                benchmark="SPY",
+                x_rows_per_part=200,
+                price_shard_raw_bytes=1024 * 1024,
+            )
+
+            # Ground truth: full cold materialize (no server training bundle in manifest).
+            cold_ver = _build_rich_synthetic_version(sessions=sessions)
+            cold_ver.recipe_yaml = lambda: recipe
+            cold_ver._client = SimpleNamespace(
+                cache_dir=root / "cold-cache", quiet=True
+            )
+            cold_ver._training_bundle_cache = {}
+            cold_ver._df_cache = {}
+            cold_view = research_datasets.Dataset.training(
+                cold_ver,
+                as_of=cutoff,
+                fit_end=cutoff,
+                recipe_yaml=recipe,
+                next_session=following,
+                pad_to=128,
+                progress=False,
+            )
+
+            # Fast path: cold cache + server v2 bundle -> appends only the final Friday anchor.
+            fast_ver = _build_rich_synthetic_version(sessions=sessions)
+            fast_ver.recipe_yaml = lambda: recipe
+            fast_ver.manifest["research_recipe"] = {
+                "training_bundle": {
+                    **metadata,
+                    "bundle_json": {
+                        "key": "training/bundle.json",
+                        **metadata["bundle_json"],
+                    },
+                }
+            }
+            fast_ver._client = SimpleNamespace(
+                cache_dir=root / "fast-cache",
+                quiet=True,
+                _artifact=lambda item, on_chunk=None: (
+                    bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
+                ),
+                _artifact_cached=lambda _: True,
+            )
+            fast_ver._training_bundle_cache = {}
+            fast_ver._df_cache = {}
+
+            calls: list[dict[str, Any]] = []
+            real_materialize = rd_training.materialize
+
+            def spy_materialize(*args, **kwargs):
+                calls.append(dict(kwargs))
+                return real_materialize(*args, **kwargs)
+
+            with patch.object(rd_training, "materialize", side_effect=spy_materialize):
+                fast_view = research_datasets.Dataset.training(
+                    fast_ver,
+                    as_of=cutoff,
+                    fit_end=cutoff,
+                    recipe_yaml=recipe,
+                    next_session=following,
+                    pad_to=128,
+                    progress=False,
+                )
+
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["start"], cutoff)
+            self.assertEqual(calls[0]["end"], cutoff)
+            self.assertIsNotNone(calls[0]["_preloaded_price_store"])
+            self.assertIsNotNone(calls[0]["_preloaded_macro_store"])
+            self.assertTrue(fast_view.bundle_id.startswith("tb-v2-"))
+            self.assertTrue(
+                fast_view.bundle_id.endswith(f"-next-{following.isoformat()}")
+            )
+            pd.testing.assert_frame_equal(
+                fast_view.anchors.drop(columns="row_id"),
+                cold_view.anchors.drop(columns="row_id"),
+            )
+            pd.testing.assert_frame_equal(fast_view.X, cold_view.X)
+            pd.testing.assert_frame_equal(fast_view.y, cold_view.y)
+            self.assertEqual(fast_view.transform_state, cold_view.transform_state)
+
+    def test_client_parallel_artifacts_downloads_and_verifies_concurrently(
+        self,
+    ) -> None:
+        import threading
+        import urllib.parse
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        payloads = {
+            f"parts/part-{i}.parquet": f"synthetic-shard-{i}".encode() * 64
+            for i in range(6)
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                key = q.get("key", [""])[0]
+                body = payloads.get(key)
+                if body is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                client = research_datasets.Client(
+                    "synthetic-key",
+                    f"http://127.0.0.1:{port}",
+                    Path(tmp),
+                    max_requests=20,
+                    quiet=True,
+                )
+                items = [
+                    {
+                        "key": key,
+                        "sha256": hashlib.sha256(body).hexdigest(),
+                        "size_bytes": len(body),
+                    }
+                    for key, body in payloads.items()
+                ]
+                paths = client._artifacts(items, max_workers=4)
+                self.assertEqual(len(paths), 6)
+                for p, (_, body) in zip(paths, payloads.items()):
+                    self.assertEqual(p.read_bytes(), body)
+                self.assertEqual(client.usage()["requests"], 6)
+                self.assertEqual(client.usage()["cached_parts"], 0)
+                # Second call serves all 6 from local cache with zero extra requests.
+                paths2 = client._artifacts(items, max_workers=4)
+                self.assertEqual(paths2, paths)
+                self.assertEqual(client.usage()["requests"], 6)
+                self.assertEqual(client.usage()["cached_parts"], 6)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
