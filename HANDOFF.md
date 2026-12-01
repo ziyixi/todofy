@@ -5,7 +5,7 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 
 ## Current work
 
-The pending private application update, merge order and release checks are tracked in `private/HANDOFF.md`.
+See [the private handoff](private/HANDOFF.md) for the pending private application update and release checks.
 
 Research-datasets 2.8.3 adds an explicit next-session forecast anchor. The reviewed SDK source merged on
 main after its exact branch gate passed. All 25 SDK Bazel targets passed, including frozen artifact
