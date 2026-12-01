@@ -1321,18 +1321,22 @@ def prefetch_training_bundle(
     )
     downloaded_bytes = 0
     try:
-        for item in missing:
-            short = str(item["key"]).rsplit("/", 1)[-1]
-            if bar is not None:
-                bar.set_postfix_str(short)
 
-            def _on_chunk(n_bytes: int, _bar: Any = bar) -> None:
-                nonlocal downloaded_bytes
-                downloaded_bytes += n_bytes
-                if _bar is not None:
-                    _bar.update(n_bytes)
+        def _on_chunk(n_bytes: int, _bar: Any = bar) -> None:
+            nonlocal downloaded_bytes
+            downloaded_bytes += n_bytes
+            if _bar is not None:
+                _bar.update(n_bytes)
 
-            client._artifact(item, on_chunk=_on_chunk)
+        batch = getattr(client, "_artifacts", None)
+        if callable(batch) and len(missing) > 1:
+            batch(missing, on_chunk=_on_chunk)
+        else:
+            for item in missing:
+                short = str(item["key"]).rsplit("/", 1)[-1]
+                if bar is not None:
+                    bar.set_postfix_str(short)
+                client._artifact(item, on_chunk=_on_chunk)
     finally:
         if bar is not None:
             bar.close()
@@ -1388,6 +1392,8 @@ class _LoadedTrainingBundle:
         default_factory=dict, repr=False
     )
     feature_semantics_version: int = TRAINING_FEATURE_SEMANTICS_VERSION
+    recipe_sha256: str | None = None
+    sampling: str | None = None
 
 
 def _compute_causal_macro_z(macro_store: MacroStore) -> dict[str, np.ndarray]:
@@ -1439,19 +1445,53 @@ def _extract_exit_ordinals(
     return out
 
 
-def _next_session_preserves_anchors(
+def _anchor_reuse_mode(
     dataset: Any, sampling: str, next_session: str | date
-) -> bool:
-    """Return True when next_session adds no new sampled anchor and alters no entry clock."""
+) -> tuple[str, date | None]:
+    """Classify how next_session affects sampled anchors relative to the frozen bundle."""
     cal_base = candidates.calendar(dataset, dataset.calendar, next_session=None)
     cal_next = candidates.calendar(dataset, dataset.calendar, next_session=next_session)
     pos_base = candidates.sample_positions(cal_base.days, sampling, None)
     pos_next = candidates.sample_positions(
         cal_next.days, sampling, cal_next.next_session
     )
-    if not np.array_equal(pos_base, pos_next):
-        return False
-    return not (len(pos_next) > 0 and int(pos_next[-1]) >= len(cal_next.days) - 1)
+    if np.array_equal(pos_base, pos_next):
+        if len(pos_next) == 0 or int(pos_next[-1]) < len(cal_next.days) - 1:
+            return "exact", None
+        return "fallback", None
+    if (
+        sampling in {"weekly", "monthly"}
+        and len(pos_next) == len(pos_base) + 1
+        and np.array_equal(pos_next[:-1], pos_base)
+        and int(pos_next[-1]) == len(cal_next.days) - 1
+    ):
+        return "append_final_anchor", cal_next.days[-1]
+    return "fallback", None
+
+
+def _bundle_reuse_mode(
+    dataset: Any,
+    meta: Mapping[str, Any],
+    *,
+    recipe_yaml: str | Mapping[str, Any] | None,
+    next_session: str | date | None,
+) -> tuple[str, date | None]:
+    """Classify server bundle reuse against verified bundle metadata."""
+    if recipe_yaml is None and next_session is None:
+        return "exact", None
+    if (
+        int(meta.get("feature_semantics_version", 1))
+        < TRAINING_FEATURE_SEMANTICS_VERSION
+    ):
+        return "fallback", None
+    if recipe_yaml is not None:
+        _, _, requested_sha = validate_recipe(recipe_yaml)
+        if meta.get("recipe_sha256") != requested_sha:
+            return "fallback", None
+    if next_session is not None:
+        sampling = str(meta.get("sampling") or "weekly")
+        return _anchor_reuse_mode(dataset, sampling, next_session)
+    return "exact", None
 
 
 def _bundle_matches_request(
@@ -1462,51 +1502,285 @@ def _bundle_matches_request(
     next_session: str | date | None,
 ) -> bool:
     """Return True only when the pre-materialized bundle matches the request identically."""
-    if recipe_yaml is None and next_session is None:
-        return True
-    if (
-        int(meta.get("feature_semantics_version", 1))
-        < TRAINING_FEATURE_SEMANTICS_VERSION
-    ):
-        return False
-    if recipe_yaml is not None:
-        _, _, requested_sha = validate_recipe(recipe_yaml)
-        if meta.get("recipe_sha256") != requested_sha:
-            return False
-    if next_session is not None:
-        sampling = str(meta.get("sampling") or "weekly")
-        if not _next_session_preserves_anchors(dataset, sampling, next_session):
-            return False
-    return True
+    mode, _ = _bundle_reuse_mode(
+        dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session
+    )
+    return mode == "exact"
 
 
-def _may_reuse_server_bundle(
+def _prefilter_reuse_mode(
     dataset: Any,
     desc: Mapping[str, Any] | None,
     *,
     recipe_yaml: str | Mapping[str, Any] | None,
     next_session: str | date | None,
-) -> bool:
-    """Zero-I/O prefilter before reading bundle.json to check reuse."""
+) -> tuple[str, date | None, str | None, str]:
+    """Zero-I/O prefilter before reading bundle.json."""
     if desc is None:
-        return False
+        return "fallback", None, None, "weekly"
     if recipe_yaml is None and next_session is None:
-        return True
+        return "exact", None, None, str(desc.get("sampling") or "weekly")
     req_recipe: Mapping[str, Any] | None = None
+    requested_sha: str | None = None
     if recipe_yaml is not None:
         req_recipe, _, requested_sha = validate_recipe(recipe_yaml)
         desc_sha = desc.get("recipe_sha256")
         if isinstance(desc_sha, str) and desc_sha and desc_sha != requested_sha:
-            return False
+            return "fallback", None, requested_sha, "weekly"
+    sampling = str(
+        desc.get("sampling")
+        or (req_recipe.get("sampling") if req_recipe is not None else None)
+        or "weekly"
+    )
     if next_session is not None:
-        sampling = str(
-            desc.get("sampling")
-            or (req_recipe.get("sampling") if req_recipe is not None else None)
-            or "weekly"
+        mode, tail_day = _anchor_reuse_mode(dataset, sampling, next_session)
+        return mode, tail_day, requested_sha, sampling
+    return "exact", None, requested_sha, sampling
+
+
+def _resolve_default_benchmark(dataset: Any) -> str | None:
+    eff_bench: str | None = "SPY"
+    try:
+        dataset.resolve(eff_bench)
+    except (DatasetError, KeyError, ValueError):
+        eff_bench = None
+    return eff_bench
+
+
+def _materialize_final_anchor_tail(
+    dataset: Any,
+    *,
+    last_day: date,
+    recipe_yaml: str | Mapping[str, Any] | None,
+    next_session: str | date,
+    price_store: PriceStore,
+    macro_store: MacroStore,
+    horizons: tuple[int, ...],
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Materialize only the single final forecast anchor using preloaded Price/Macro stores."""
+    tail_mat = materialize(
+        dataset,
+        recipe_yaml=recipe_yaml,
+        start=last_day,
+        end=last_day,
+        benchmark=_resolve_default_benchmark(dataset),
+        include_stores=False,
+        include_labels=True,
+        next_session=next_session,
+        _preloaded_price_store=price_store,
+        _preloaded_macro_store=macro_store,
+    )
+    assert tail_mat.y is not None
+    tail_anc = tail_mat.anchors.frame.copy()
+    news_cfg = (tail_mat.recipe.get("feature_groups") or {}).get("news_intensity") or {}
+    tail_x, _ = build_tier1_features(
+        tail_mat.X,
+        tail_anc,
+        allow_unverified_news=bool(news_cfg.get("verified_delisted_coverage", False)),
+    )
+    tail_labels = _compact_labels_frame(tail_mat.y, horizons)
+    if "signal_session" in tail_labels.columns:
+        tail_labels["signal_session"] = pd.Series(
+            [clocks.day(v) for v in tail_labels["signal_session"]],
+            index=tail_labels.index,
+            dtype=object,
         )
-        if not _next_session_preserves_anchors(dataset, sampling, next_session):
-            return False
-    return True
+    return tail_anc, tail_x, tail_labels
+
+
+def _append_final_anchor_to_loaded(
+    base: _LoadedTrainingBundle,
+    tail_anc: pd.DataFrame,
+    tail_x: pd.DataFrame,
+    tail_labels: pd.DataFrame,
+    *,
+    next_session: str | date,
+) -> _LoadedTrainingBundle | None:
+    """Return a new _LoadedTrainingBundle with one strictly later anchor appended."""
+    if tail_anc.empty:
+        return None
+    tail_sig_ords = np.array(
+        [clocks.day(d).toordinal() for d in tail_anc["signal_session"]], dtype=np.int32
+    )
+    tail_a_idx = tail_anc["asset_idx"].to_numpy(dtype=np.int32, copy=True)
+    if len(base.sig_ordinals) > 0 and int(tail_sig_ords.min()) <= int(
+        base.sig_ordinals[-1]
+    ):
+        return None
+    if len(tail_sig_ords) > 1:
+        order = np.lexsort((tail_a_idx, tail_sig_ords))
+        tail_anc = tail_anc.iloc[order].reset_index(drop=True)
+        tail_x = tail_x.iloc[order].reset_index(drop=True)
+        tail_labels = tail_labels.iloc[order].reset_index(drop=True)
+        tail_sig_ords = tail_sig_ords[order]
+        tail_a_idx = tail_a_idx[order]
+
+    expected_x = set(base.x_tier1_cols)
+    actual_x = {c for c in tail_x.columns if c != "ind_ff12_code"}
+    if actual_x != expected_x or not set(base.labels_cols_order).issubset(
+        tail_labels.columns
+    ):
+        return None
+
+    tail_anc_aligned = tail_anc.copy()
+    if "row_id" in base.anchors_df.columns:
+        tail_anc_aligned["row_id"] = np.arange(
+            len(base.anchors_df),
+            len(base.anchors_df) + len(tail_anc_aligned),
+            dtype=np.int64,
+        )
+    for col in base.anchors_df.columns:
+        if col not in tail_anc_aligned.columns:
+            return None
+    anc_df = pd.concat(
+        [base.anchors_df, tail_anc_aligned[list(base.anchors_df.columns)]],
+        ignore_index=True,
+    )
+
+    if "ind_ff12_code" in tail_x.columns:
+        raw_ind = pd.to_numeric(tail_x["ind_ff12_code"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+        tail_ind = np.where(
+            np.isfinite(raw_ind) & (raw_ind >= 0) & (raw_ind < 12),
+            raw_ind.astype(np.int32),
+            12,
+        )
+    else:
+        tail_ind = np.full(len(tail_anc_aligned), 12, dtype=np.int32)
+    ind_ff12 = np.ascontiguousarray(np.concatenate([base.ind_ff12, tail_ind]))
+
+    tail_si = tail_anc_aligned["session_idx"].to_numpy(dtype=np.int32, copy=True)
+    tail_in_uni = (
+        tail_anc_aligned["in_universe"].fillna(True).to_numpy(dtype=bool, copy=True)
+    )
+    tail_is_bench = (
+        tail_anc_aligned["is_benchmark"].fillna(False).to_numpy(dtype=bool, copy=True)
+    )
+    tail_fit_ok = tail_in_uni & (~tail_is_bench)
+
+    tier1_set = set(base.col_types.get("tier1_a1", ())) | set(
+        base.col_types.get("tier1_a2", ())
+    )
+    bin_set = set(base.col_types.get("tier2_c_binary", ()))
+    sparse_set = set(base.col_types.get("tier2_c_sparse", ()))
+    macro_set = set(base.col_types.get("tier2_d_macro", ()))
+    n_macro = base.macro_store.data.shape[0]
+    ok_s_tail = (tail_si >= 0) & (tail_si < n_macro) if n_macro > 0 else None
+    ok_s_any = bool(ok_s_tail.any()) if ok_s_tail is not None else False
+    n_base = len(base.anchors_df)
+    n_tail = len(tail_anc_aligned)
+
+    x_cols_np: dict[str, np.ndarray] = {}
+    sparse_csr: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+    binary_prefix: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for col in base.x_tier1_cols:
+        arr = np.ascontiguousarray(tail_x[col].to_numpy(dtype=np.float32, copy=True))
+        if col in tier1_set:
+            if _is_sec_semantic_feature(col):
+                arr[~np.isfinite(arr)] = np.nan
+            else:
+                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        elif col in macro_set:
+            cz = base.macro_causal_z.get(col)
+            if cz is not None and ok_s_tail is not None:
+                out_m = np.zeros(n_tail, dtype=np.float32)
+                if ok_s_any:
+                    out_m[ok_s_tail] = cz[tail_si[ok_s_tail]]
+                arr = out_m
+            else:
+                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        elif col in bin_set:
+            fin_fit = np.isfinite(arr) & tail_fit_ok
+            pos_fit = fin_fit & (arr > 0.5)
+            base_pos, base_fin = base.binary_prefix[col]
+            pos_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
+            fin_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
+            pos_csum[: n_base + 1] = base_pos
+            fin_csum[: n_base + 1] = base_fin
+            pos_csum[n_base + 1 :] = base_pos[-1] + np.cumsum(pos_fit, dtype=np.int32)
+            fin_csum[n_base + 1 :] = base_fin[-1] + np.cumsum(fin_fit, dtype=np.int32)
+            binary_prefix[col] = (pos_csum, fin_csum)
+            np.nan_to_num(arr, copy=False, nan=0.0, posinf=1.0, neginf=0.0)
+        elif col in sparse_set:
+            nz_mask = np.isfinite(arr) & (arr != 0.0)
+            nz_rel = np.flatnonzero(nz_mask).astype(np.int32)
+            nz_v = np.ascontiguousarray(arr[nz_rel], dtype=np.float32)
+            b_idx, b_abs, b_sign, b_ok = base.sparse_csr[col]
+            sparse_csr[col] = (
+                np.ascontiguousarray(np.concatenate([b_idx, nz_rel + n_base])),
+                np.ascontiguousarray(np.concatenate([b_abs, np.abs(nz_v)])),
+                np.ascontiguousarray(np.concatenate([b_sign, np.sign(nz_v)])),
+                np.ascontiguousarray(np.concatenate([b_ok, tail_fit_ok[nz_rel]])),
+            )
+        else:
+            np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        x_cols_np[col] = np.ascontiguousarray(
+            np.concatenate([base.x_cols_np[col], arr])
+        )
+
+    labels_cols_np: dict[str, np.ndarray] = {}
+    for col in base.labels_cols_order:
+        ser = tail_labels[col]
+        if col.startswith("trainable_"):
+            tail_arr = np.ascontiguousarray(
+                ser.fillna(False).to_numpy(dtype=bool, copy=True)
+            )
+        elif pd.api.types.is_float_dtype(ser.dtype) or np.issubdtype(
+            base.labels_cols_np[col].dtype, np.floating
+        ):
+            tail_arr = np.ascontiguousarray(
+                pd.to_numeric(ser, errors="coerce").to_numpy(
+                    dtype=np.float32, copy=True
+                )
+            )
+        else:
+            tail_arr = ser.to_numpy(copy=True)
+        labels_cols_np[col] = np.ascontiguousarray(
+            np.concatenate([base.labels_cols_np[col], tail_arr])
+        )
+
+    tail_exits = _extract_exit_ordinals(tail_labels, base.horizons)
+    label_exit_ords = {
+        h: np.ascontiguousarray(
+            np.concatenate([base.label_exit_ords[h], tail_exits[h]])
+        )
+        for h in base.horizons
+    }
+    return _LoadedTrainingBundle(
+        dataset_id=base.dataset_id,
+        bundle_id=f"{base.bundle_id}-next-{clocks.day(next_session).isoformat()}",
+        anchors_df=anc_df,
+        sig_ordinals=np.ascontiguousarray(
+            np.concatenate([base.sig_ordinals, tail_sig_ords])
+        ),
+        asset_idx=np.ascontiguousarray(np.concatenate([base.asset_idx, tail_a_idx])),
+        session_idx=np.ascontiguousarray(np.concatenate([base.session_idx, tail_si])),
+        in_universe=np.ascontiguousarray(
+            np.concatenate([base.in_universe, tail_in_uni])
+        ),
+        is_benchmark=np.ascontiguousarray(
+            np.concatenate([base.is_benchmark, tail_is_bench])
+        ),
+        x_cols_np=x_cols_np,
+        x_tier1_cols=base.x_tier1_cols,
+        ind_ff12=ind_ff12,
+        col_types=base.col_types,
+        labels_cols_np=labels_cols_np,
+        labels_cols_order=base.labels_cols_order,
+        horizons=base.horizons,
+        label_exit_ords=label_exit_ords,
+        price_store=base.price_store,
+        macro_store=base.macro_store,
+        session_ordinals=base.session_ordinals,
+        macro_causal_z=base.macro_causal_z,
+        sparse_csr=sparse_csr,
+        binary_prefix=binary_prefix,
+        seq_prefix=base.seq_prefix,
+        feature_semantics_version=base.feature_semantics_version,
+        recipe_sha256=base.recipe_sha256,
+        sampling=base.sampling,
+    )
 
 
 def load_training_bundle(
@@ -1518,19 +1792,66 @@ def load_training_bundle(
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
     desc = training_bundle_descriptor(dataset.manifest)
+    prefilter_mode, prefilter_tail_day, requested_sha, prefilter_sampling = (
+        _prefilter_reuse_mode(
+            dataset, desc, recipe_yaml=recipe_yaml, next_session=next_session
+        )
+    )
+    if prefilter_mode == "append_final_anchor" and next_session is not None:
+        assert prefilter_tail_day is not None
+        cached_base = getattr(dataset, "_training_bundle_cache", {}).get("__default__")
+        if (
+            isinstance(cached_base, _LoadedTrainingBundle)
+            and cached_base.feature_semantics_version
+            >= TRAINING_FEATURE_SEMANTICS_VERSION
+            and (requested_sha is None or cached_base.recipe_sha256 == requested_sha)
+            and (
+                cached_base.sampling is None
+                or cached_base.sampling == prefilter_sampling
+            )
+        ):
+            tail_anc, tail_x, tail_labels = _materialize_final_anchor_tail(
+                dataset,
+                last_day=prefilter_tail_day,
+                recipe_yaml=recipe_yaml,
+                next_session=next_session,
+                price_store=cached_base.price_store,
+                macro_store=cached_base.macro_store,
+                horizons=cached_base.horizons,
+            )
+            combined = _append_final_anchor_to_loaded(
+                cached_base,
+                tail_anc,
+                tail_x,
+                tail_labels,
+                next_session=next_session,
+            )
+            if combined is not None:
+                return combined
+
     meta: Mapping[str, Any] | None = None
-    reuse_server_bundle = False
-    if _may_reuse_server_bundle(
-        dataset, desc, recipe_yaml=recipe_yaml, next_session=next_session
-    ):
+    reuse_mode = "fallback"
+    tail_day: date | None = None
+    if prefilter_mode != "fallback":
         assert desc is not None
         client = dataset._client
         b_path = client._artifact(desc["bundle_json"])
         meta = json.loads(b_path.read_text(encoding="utf-8"))
-        reuse_server_bundle = _bundle_matches_request(
+        reuse_mode, tail_day = _bundle_reuse_mode(
             dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session
         )
-    if desc is not None and meta is not None and reuse_server_bundle:
+    bundle_recipe_sha: str | None = None
+    bundle_sampling: str | None = None
+    loaded_from_server = False
+    if (
+        desc is not None
+        and meta is not None
+        and reuse_mode
+        in {
+            "exact",
+            "append_final_anchor",
+        }
+    ):
         prefetch_training_bundle(dataset, progress=progress)
         client = dataset._client
         key_prefix = str(desc["bundle_json"]["key"]).rsplit("/", 1)[0]
@@ -1619,6 +1940,11 @@ def load_training_bundle(
         if next_session is not None:
             bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = int(meta.get("feature_semantics_version", 1))
+        bundle_recipe_sha = (
+            str(meta["recipe_sha256"]) if meta.get("recipe_sha256") else None
+        )
+        bundle_sampling = str(meta["sampling"]) if meta.get("sampling") else None
+        loaded_from_server = True
         if feature_semantics_version < 2 and any(
             _is_sec_semantic_feature(str(c)) for c in x_df.columns
         ):
@@ -1629,17 +1955,43 @@ def load_training_bundle(
                 UserWarning,
                 stacklevel=2,
             )
-    else:
+        if reuse_mode == "append_final_anchor" and next_session is not None:
+            assert tail_day is not None
+            tail_anc, tail_x, tail_labels = _materialize_final_anchor_tail(
+                dataset,
+                last_day=tail_day,
+                recipe_yaml=recipe_yaml,
+                next_session=next_session,
+                price_store=price_store,
+                macro_store=macro_store,
+                horizons=horizons,
+            )
+            if (
+                not tail_anc.empty
+                and set(tail_x.columns) == set(x_df.columns)
+                and set(labels_df.columns).issubset(tail_labels.columns)
+                and set(anc_df.columns).issubset(tail_anc.columns)
+            ):
+                tail_anc_aligned = tail_anc.copy()
+                if "row_id" in anc_df.columns:
+                    tail_anc_aligned["row_id"] = np.arange(
+                        len(anc_df), len(anc_df) + len(tail_anc_aligned), dtype=np.int64
+                    )
+                anc_df = pd.concat(
+                    [anc_df, tail_anc_aligned[list(anc_df.columns)]], ignore_index=True
+                )
+                x_df = pd.concat([x_df, tail_x[list(x_df.columns)]], ignore_index=True)
+                labels_df = pd.concat(
+                    [labels_df, tail_labels[list(labels_df.columns)]], ignore_index=True
+                )
+            else:
+                loaded_from_server = False
+    if not loaded_from_server:
         # Fallback for datasets without server pre-materialized bundles or custom recipes.
-        eff_bench: str | None = "SPY"
-        try:
-            dataset.resolve(eff_bench)
-        except (DatasetError, KeyError, ValueError):
-            eff_bench = None
         mat: MaterializedDataset = materialize(
             dataset,
             recipe_yaml=recipe_yaml,
-            benchmark=eff_bench,
+            benchmark=_resolve_default_benchmark(dataset),
             include_stores=True,
             include_labels=True,
             next_session=next_session,
@@ -1674,6 +2026,8 @@ def load_training_bundle(
         if next_session is not None:
             bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = TRAINING_FEATURE_SEMANTICS_VERSION
+        bundle_recipe_sha = mat.recipe_sha256
+        bundle_sampling = str(mat.anchors.sampling)
 
     sig_ords = np.array(
         [clocks.day(d).toordinal() for d in anc_df["signal_session"]], dtype=np.int32
@@ -1822,6 +2176,8 @@ def load_training_bundle(
         binary_prefix=binary_prefix,
         seq_prefix=seq_prefix,
         feature_semantics_version=feature_semantics_version,
+        recipe_sha256=bundle_recipe_sha,
+        sampling=bundle_sampling,
     )
 
 
