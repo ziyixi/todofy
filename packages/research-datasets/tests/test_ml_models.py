@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from research_datasets import (
     DatasetError,
+    __version__,
     load_bound_model,
     ml_models,
     publish_bound_model,
@@ -41,6 +42,11 @@ class ModelEndpoint:
         self.calls.append(request.full_url)
         if request.get_header("Authorization") != "Bearer synthetic-write-key":
             raise AssertionError("A caller-owned model key is required")
+        if (
+            request.get_header("User-agent")
+            != f"Todofy-Research-Datasets/{__version__}"
+        ):
+            raise AssertionError("Model requests must send the SDK User-Agent")
         url = urllib.parse.urlsplit(request.full_url)
         if url.path.endswith("/models/shards"):
             data = request.data

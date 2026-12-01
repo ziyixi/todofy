@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .client import DatasetError, _NoRedirect
+from .constants import __version__
 
 SHARD_BYTES = 24 * 1024 * 1024
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -81,7 +82,11 @@ def _open(
     media_type: str = "application/json",
     timeout: float = 120.0,
 ):
-    headers = {"Authorization": f"Bearer {write_key}", "Accept-Encoding": "identity"}
+    headers = {
+        "Authorization": f"Bearer {write_key}",
+        "Accept-Encoding": "identity",
+        "User-Agent": f"Todofy-Research-Datasets/{__version__}",
+    }
     if body is not None:
         headers.update(
             {
