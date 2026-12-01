@@ -30,7 +30,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import clocks
+from . import candidates, clocks
 from .client import DatasetError
 from .labels import gauss_rank_cross_section, norm_ppf_vec
 from .materialize import MaterializedDataset, materialize, validate_recipe
@@ -1439,6 +1439,76 @@ def _extract_exit_ordinals(
     return out
 
 
+def _next_session_preserves_anchors(
+    dataset: Any, sampling: str, next_session: str | date
+) -> bool:
+    """Return True when next_session adds no new sampled anchor and alters no entry clock."""
+    cal_base = candidates.calendar(dataset, dataset.calendar, next_session=None)
+    cal_next = candidates.calendar(dataset, dataset.calendar, next_session=next_session)
+    pos_base = candidates.sample_positions(cal_base.days, sampling, None)
+    pos_next = candidates.sample_positions(
+        cal_next.days, sampling, cal_next.next_session
+    )
+    if not np.array_equal(pos_base, pos_next):
+        return False
+    return not (len(pos_next) > 0 and int(pos_next[-1]) >= len(cal_next.days) - 1)
+
+
+def _bundle_matches_request(
+    dataset: Any,
+    meta: Mapping[str, Any],
+    *,
+    recipe_yaml: str | Mapping[str, Any] | None,
+    next_session: str | date | None,
+) -> bool:
+    """Return True only when the pre-materialized bundle matches the request identically."""
+    if recipe_yaml is None and next_session is None:
+        return True
+    if (
+        int(meta.get("feature_semantics_version", 1))
+        < TRAINING_FEATURE_SEMANTICS_VERSION
+    ):
+        return False
+    if recipe_yaml is not None:
+        _, _, requested_sha = validate_recipe(recipe_yaml)
+        if meta.get("recipe_sha256") != requested_sha:
+            return False
+    if next_session is not None:
+        sampling = str(meta.get("sampling") or "weekly")
+        if not _next_session_preserves_anchors(dataset, sampling, next_session):
+            return False
+    return True
+
+
+def _may_reuse_server_bundle(
+    dataset: Any,
+    desc: Mapping[str, Any] | None,
+    *,
+    recipe_yaml: str | Mapping[str, Any] | None,
+    next_session: str | date | None,
+) -> bool:
+    """Zero-I/O prefilter before reading bundle.json to check reuse."""
+    if desc is None:
+        return False
+    if recipe_yaml is None and next_session is None:
+        return True
+    req_recipe: Mapping[str, Any] | None = None
+    if recipe_yaml is not None:
+        req_recipe, _, requested_sha = validate_recipe(recipe_yaml)
+        desc_sha = desc.get("recipe_sha256")
+        if isinstance(desc_sha, str) and desc_sha and desc_sha != requested_sha:
+            return False
+    if next_session is not None:
+        sampling = str(
+            desc.get("sampling")
+            or (req_recipe.get("sampling") if req_recipe is not None else None)
+            or "weekly"
+        )
+        if not _next_session_preserves_anchors(dataset, sampling, next_session):
+            return False
+    return True
+
+
 def load_training_bundle(
     dataset: Any,
     *,
@@ -1448,11 +1518,21 @@ def load_training_bundle(
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
     desc = training_bundle_descriptor(dataset.manifest)
-    if desc is not None and recipe_yaml is None and next_session is None:
-        prefetch_training_bundle(dataset, progress=progress)
+    meta: Mapping[str, Any] | None = None
+    reuse_server_bundle = False
+    if _may_reuse_server_bundle(
+        dataset, desc, recipe_yaml=recipe_yaml, next_session=next_session
+    ):
+        assert desc is not None
         client = dataset._client
         b_path = client._artifact(desc["bundle_json"])
         meta = json.loads(b_path.read_text(encoding="utf-8"))
+        reuse_server_bundle = _bundle_matches_request(
+            dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session
+        )
+    if desc is not None and meta is not None and reuse_server_bundle:
+        prefetch_training_bundle(dataset, progress=progress)
+        client = dataset._client
         key_prefix = str(desc["bundle_json"]["key"]).rsplit("/", 1)[0]
         arts = meta["artifacts"]
 
@@ -1536,6 +1616,8 @@ def load_training_bundle(
         horizons = tuple(int(h) for h in meta["horizons"])
         col_types = {k: list(v) for k, v in meta["column_types"].items()}
         bundle_id = str(meta["bundle_id"])
+        if next_session is not None:
+            bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = int(meta.get("feature_semantics_version", 1))
         if feature_semantics_version < 2 and any(
             _is_sec_semantic_feature(str(c)) for c in x_df.columns

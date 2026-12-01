@@ -1219,6 +1219,101 @@ class SdkV28Tests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_bundle_matches_request_reuses_identical_v2_bundle_only(self) -> None:
+        from types import SimpleNamespace
+
+        from research_datasets.materialize import (
+            ensure_builtin_groups_loaded,
+            validate_recipe,
+        )
+        from research_datasets.training import (
+            TRAINING_FEATURE_SEMANTICS_VERSION,
+            _bundle_matches_request,
+        )
+
+        ensure_builtin_groups_loaded()
+        _, norm_yaml, recipe_sha = validate_recipe(
+            {
+                "schema_version": 1,
+                "sampling": "weekly",
+                "feature_groups": {
+                    "price_momentum_reversal": {"enabled": True, "windows": [1, 5]}
+                },
+            }
+        )
+        # Monday cutoff (2026-11-30) has last completed weekly anchor Friday 2026-11-27.
+        dataset = SimpleNamespace(
+            calendar=[
+                date(2026, 11, 20),
+                date(2026, 11, 23),
+                date(2026, 11, 27),
+                date(2026, 11, 30),
+            ],
+            manifest={},
+            family=lambda *_a, **_kw: pd.DataFrame(),
+        )
+        meta_v2 = {
+            "feature_semantics_version": TRAINING_FEATURE_SEMANTICS_VERSION,
+            "recipe_sha256": recipe_sha,
+            "sampling": "weekly",
+        }
+        # Same recipe + same-ISO-week next_session (Tue 2026-12-01) adds no anchor.
+        self.assertTrue(
+            _bundle_matches_request(
+                dataset,
+                meta_v2,
+                recipe_yaml=norm_yaml,
+                next_session="2026-12-01",
+            )
+        )
+        # Modified recipe must fall back to local materialize.
+        self.assertFalse(
+            _bundle_matches_request(
+                dataset,
+                meta_v2,
+                recipe_yaml={
+                    "schema_version": 1,
+                    "sampling": "weekly",
+                    "feature_groups": {
+                        "price_momentum_reversal": {"enabled": True, "windows": [1, 10]}
+                    },
+                },
+                next_session="2026-12-01",
+            )
+        )
+        # Legacy v1 bundle with explicit recipe must fall back to v2 local materialize.
+        self.assertFalse(
+            _bundle_matches_request(
+                dataset,
+                {**meta_v2, "feature_semantics_version": 1},
+                recipe_yaml=norm_yaml,
+                next_session=None,
+            )
+        )
+        # Next-week next_session on a Friday cutoff adds a live anchor -> must fall back.
+        friday_dataset = SimpleNamespace(
+            calendar=[date(2026, 11, 20), date(2026, 11, 27)],
+            manifest={},
+            family=lambda *_a, **_kw: pd.DataFrame(),
+        )
+        self.assertFalse(
+            _bundle_matches_request(
+                friday_dataset,
+                meta_v2,
+                recipe_yaml=norm_yaml,
+                next_session="2026-11-30",
+            )
+        )
+        # Daily sampling with next_session changes the final anchor's decision clock -> fall back.
+        self.assertFalse(
+            _bundle_matches_request(
+                dataset,
+                {**meta_v2, "sampling": "daily"},
+                recipe_yaml=norm_yaml,
+                next_session="2026-12-01",
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
