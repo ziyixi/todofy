@@ -57,14 +57,19 @@ export function fitsDeclaration(operation: OperationDef, input: catalog.RunOpInp
   return operation.via === null || operation.via.includes(input.via);
 }
 
+/** A newer OpRun.state this consumer keeps: a Code (the file's own content rule), never free text. */
+const STATE_CODE = /^[a-z][a-z0-9_]{0,47}$/;
+
 /**
  * An OpRun as this consumer keeps it (ops-client.ts `conform`: the contract's bounds, unknown fields dropped, a newer
- * state kept), when it is the run asked for (`runId`, and `op` when known). callOps bounds the raw answer.
+ * state kept when it is a Code), when it is the run asked for (`runId`, and `op` when known). callOps bounds the raw
+ * answer. The Code check lives here, not in the IDL: ops.catalog.v1 is published, and its open list may not change.
  */
 export function asOpRun(runId: string, op: string | null): Conformer<catalog.OpRun> {
   return (value) => {
     const run = conform(OpRunSchema, value);
-    return run !== null && run.run_id === runId && (op === null || run.op === op) ? run : null;
+    if (run === null || !STATE_CODE.test(run.state)) return null;
+    return run.run_id === runId && (op === null || run.op === op) ? run : null;
   };
 }
 
