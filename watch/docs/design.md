@@ -310,7 +310,9 @@ watch's name, URL, page text or a diff. Its one write: it arms the alarm when no
 daily) and `daily_sweep` (the sweep of every watch's bounds waits for the shed's end); an owner's check, a pending
 change's confirmation, previews, the owner API and the notifications go on. With capability `op_catalog` the same
 entrypoint answers ops.catalog.v1 (`worker/src/op-runs.ts`): `runOp` and `getOpRun` of `backup_now`, a manual run of
-the daily backup's job whose ledger is WatchState's table `op_runs` ([backup.md](backup.md) "Manual backups").
+the daily backup's job whose ledger is WatchState's table `op_runs` ([backup.md](backup.md) "Manual backups"), and of
+`pause_checks`, a pause of every scheduled check until its `until` (at most 24 hours; an `until` at or before now ends
+it): the scheduler then takes only the owner's own checks, changes no watch, and reports `op_paused` until the end.
 
 ### Private work monitoring
 

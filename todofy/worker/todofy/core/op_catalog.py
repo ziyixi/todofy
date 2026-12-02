@@ -7,11 +7,11 @@ Inputs are read strictly with the contract's rules (``from_wire``) and every ans
 ``run_id`` while the ledger keeps it (a started run RUN_RETENTION_MS, a refused one REFUSED_RETENTION_MS): the same
 input answers the same run, a refused one too; another input is refused with ``run_id_reused``.
 
-Todofy offers one operation, ``retry_stuck_events`` (no target, no until). Its run takes at most MAX_EVENTS events whose
-automatic retries stopped after a model failure (``failed_summary`` with a code of MODEL_FAILURE_CODES, real mail only),
-the least recently written first (mail a run just tried goes behind the rest, so mail that keeps failing never holds
-newer mail back), and gives each one more summary attempt: the alarm's usual step, one event an invocation and only when
-no due mail waits, so intake and new mail go on. An attempt that fails puts the event back where it was
+Todofy offers two operations. ``retry_stuck_events`` (no target, no until): its run takes at most MAX_EVENTS events
+whose automatic retries stopped after a model failure (``failed_summary`` with a code of MODEL_FAILURE_CODES, real mail
+only), the least recently written first (mail a run just tried goes behind the rest, so mail that keeps failing never
+holds newer mail back), and gives each one more summary attempt: the alarm's usual step, one event an invocation and
+only when no due mail waits, so intake and new mail go on. An attempt that fails puts the event back where it was
 (``failed_summary``, the new code), and so does the next alarm's recovery for an attempt the object lost midway
 (``summary_failed``): a run never starts another round of automatic retries. Nothing pauses.
 
@@ -36,7 +36,18 @@ deployment turned a switch on meanwhile; ``run_expired`` after RUN_EXPIRY_MS). C
 ``completed``, ``failed`` (attempted, still failing), ``skipped`` (no longer stuck when its turn came),
 ``spent_microusd`` (the estimates Model Router reported) and ``cost_unknown_attempts`` (attempts whose cost it did not
 report, or that the object lost after their call may have run; ``spent_microusd`` leaves them out); on a stopped run the
-rest were not attempted.
+rest were not attempted. While ``pause_processing`` holds processing, a new run is refused ``op_paused`` (after
+``processing_paused``) and an unfinished one ends ``op_paused``.
+
+``pause_processing`` (T2, no target, an until within PAUSE_MAX_HOURS) holds processing until its until, as the
+deployment switch ``PROCESSING_PAUSED`` does: mail is still taken over and stored, summaries wait. What the alarm obeys
+is the switch or this hold, the stricter (contracts/ops-v1 IMPLEMENTATION.md section 1). The hold lives in the object's
+SQLite (runtime/ops.py ``ops_pause``) beside the guard: never D1 or a backup, so a new database leaves it and the switch
+stays the hold a restore relies on. A run whose until is after now holds processing until then, in place of the hold in
+force (the last writer wins, sooner or later); one whose until is at or before now ends the hold now (counter ``ended``,
+1 when one was in force). Either reads ``succeeded`` at once, a holding run with ``effect_until``. It is refused with
+``invalid_argument`` (a target, or no until), ``until_too_far`` (more than PAUSE_MAX_HOURS ahead) and ``maintenance``
+(an end too: the hold then ends by itself).
 """
 
 import json
@@ -47,11 +58,16 @@ from typing import Any, NoReturn
 from ziyixi_proto.ops.catalog.v1 import op_catalog_pb as pb
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 
-from .ops import InvalidInput, OpsError, compact, timestamp_ms
+from .ops import InvalidInput, OpsError, compact, parse_timestamp_ms, timestamp_ms
 from .vocab import MODEL_FAILURE_CODES, EventState
 
-DAY_MS = 86_400_000
+HOUR_MS = 3_600_000
+DAY_MS = 24 * HOUR_MS
 RETRY_STUCK_EVENTS = "retry_stuck_events"
+PAUSE_PROCESSING = "pause_processing"
+# The longest hold of one pause_processing run: mail waits a day at most, and the next UTC day's Gemini budget is still
+# whole when it ends.
+PAUSE_MAX_HOURS = 24
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +96,15 @@ OPERATION_TABLE = {
         per_utc_day=3,
         via=None,
         model_microusd=200_000,
+    ),
+    PAUSE_PROCESSING: Operation(
+        tier="T2",
+        undo="expires",
+        target=None,
+        until_max_hours=PAUSE_MAX_HOURS,
+        per_utc_day=None,
+        via=None,
+        model_microusd=0,
     ),
 }
 # The events one run takes: with the alarm's one step an invocation, a run ends within minutes once no mail waits.
@@ -149,6 +174,7 @@ class Facts:
     started_today: int  # this UTC day's runs of the op that were not refused
     active: bool  # a run is queued or running
     budget_fits: bool  # the run's share of the day's token budget still holds one summary
+    op_paused: bool = False  # pause_processing holds processing
 
 
 def refusal(request: pb.RunOpInput, facts: Facts, stuck: int | None) -> str | None:
@@ -163,6 +189,8 @@ def refusal(request: pb.RunOpInput, facts: Facts, stuck: int | None) -> str | No
         return "maintenance"
     if facts.processing_paused:
         return "processing_paused"
+    if facts.op_paused:
+        return "op_paused"
     if operation.per_utc_day is not None and facts.started_today >= operation.per_utc_day:
         return "daily_cap"
     if facts.active:
@@ -172,6 +200,37 @@ def refusal(request: pb.RunOpInput, facts: Facts, stuck: int | None) -> str | No
     if stuck == 0:
         return "nothing_stuck"
     return None
+
+
+def pause_refusal(request: pb.RunOpInput, *, maintenance: bool, now_ms: int) -> str | None:
+    """Why a pause_processing run may not start (a refusal code), or None. An until at or before ``now_ms`` ends the
+    hold."""
+    if request.target is not None or request.until is None:
+        return "invalid_argument"
+    if until_ms(request) > now_ms + PAUSE_MAX_HOURS * HOUR_MS:
+        return "until_too_far"
+    if maintenance:
+        return "maintenance"
+    return None
+
+
+def until_ms(request: pb.RunOpInput) -> int:
+    """The run's until, epoch ms (the codec has checked its format)."""
+    assert request.until is not None
+    return parse_timestamp_ms(request.until)
+
+
+def effect_until_ms(op: str, outcome: str | None, key: str, started_ms: int) -> int | None:
+    """A succeeded pause_processing run's end of its hold: its until when after the run started, None for an end run
+    (and for every other run). A later run that replaced or ended the hold leaves this as the run set it: the hold in
+    force is the latest run's."""
+    if op != PAUSE_PROCESSING or outcome != SUCCEEDED:
+        return None
+    until = json.loads(key).get("until")
+    if not isinstance(until, str):
+        return None
+    ms = parse_timestamp_ms(until)
+    return ms if ms > started_ms else None
 
 
 def retryable(state: str, code: str, *, canary: bool) -> bool:
@@ -282,9 +341,10 @@ def answer(
     started_ms: int,
     code: str | None = None,
     finished_ms: int | None = None,
+    effect_until: int | None = None,
     counters: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """OpRun as wire JSON (the codec checks every rule before it leaves)."""
+    """OpRun as wire JSON (the codec checks every rule before it leaves); ``effect_until`` epoch ms."""
     return to_wire(
         pb.OpRun(
             run_id=run_id,
@@ -293,6 +353,7 @@ def answer(
             code=code,
             started_at=timestamp_ms(started_ms),
             finished_at=None if finished_ms is None else timestamp_ms(finished_ms),
+            effect_until=None if effect_until is None else timestamp_ms(effect_until),
             counters={name: float(value) for name, value in (counters or {}).items()},
         )
     )

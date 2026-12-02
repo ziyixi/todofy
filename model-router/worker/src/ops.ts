@@ -1,8 +1,8 @@
 /**
  * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
- * counts and RouterEngine's backup facts; no guard. With capability `op_catalog` the same entrypoint answers
- * ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly here and answered by
- * RouterEngine's run ledger (ops-catalog.ts), which runs backup_now.
+ * counts, RouterEngine's backup facts and pause_background_callers' pause; no guard. With capability `op_catalog` the
+ * same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly
+ * here and answered by RouterEngine's run ledger (ops-catalog.ts), which runs backup_now and pause_background_callers.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
@@ -34,11 +34,16 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .bind(now - 2 * DAY, now - 15 * 60000)
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
+    const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
     const backupStale = backupAge > 26 * 3600;
     const signals = [];
     if (stuck?.stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stuck.stale } });
     if (backupStale) signals.push({ code: 'backup_stale', severity: Severity.WARNING, metrics: { age_hours: Math.floor(backupAge / 3600) } });
+    // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
+    if (pause) {
+      signals.push({ code: 'op_paused', severity: Severity.INFO, metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) }, since: new Date(pause.since).toISOString() });
+    }
     return toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {
@@ -46,7 +51,8 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
         app: 'model-router',
         generatedAt: new Date(now).toISOString(),
         uiUrl: `https://${this.env.PUBLIC_HOST}/`,
-        health: signals.length ? Health.DEGRADED : Health.OK,
+        // An info signal (the pause) never degrades.
+        health: signals.some((signal) => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
         capabilities: [...MODEL_ROUTER_CAPABILITIES],
         ...(backup.completedMs ? { lastBackupAt: new Date(backup.completedMs).toISOString() } : {}),
         modes: { maintenance: this.env.MAINTENANCE_MODE === 'true' },

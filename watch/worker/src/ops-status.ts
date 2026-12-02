@@ -35,6 +35,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { backupFacts, backupOps } from './backup.ts';
+import { activePause } from './op-runs.ts';
 import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
 import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
@@ -213,6 +214,9 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
     if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
       signals.push(signal('guard_shed', Severity.INFO, { seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)) }));
     }
+    // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
+    const pause = activePause(store, now);
+    if (pause !== null) signals.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
     // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
     const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
     for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));

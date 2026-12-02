@@ -32,7 +32,7 @@ Ops canary带顶层run_id标记，稳定幂等，沿用真实接管路径。消�
 
 ## 暂停与恢复
 
-- Mail Hero目标暂停、全局send_paused或FORCE_SEND_PAUSED：继续收件解析，暂不发出消费者请求。
+- Mail Hero目标暂停、全局send_paused、FORCE_SEND_PAUSED或Home的定时 `pause_sending`：继续收件解析，暂不发出消费者请求。
 - Mail Hero维护模式还停止新入站、管理修改和Alarm，不能用来代替普通投递暂停。
 - Todofy PROCESSING_PAUSED：仍持久接管并回204，处理留在Todofy账本。
 - Todofy维护：回503并带Retry-After，Mail Hero在原窗口内退避；长维护前可暂停目标。

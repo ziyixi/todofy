@@ -5,6 +5,48 @@ reported counters and deferrable work. IDL and generated codecs live in
 [`proto/ops/v1`](../../proto/ops/v1/ops.proto). Entry points use same-account service bindings, with no public Ops
 route. Each application owns its storage, tests and release.
 
+## 1. Switches and timed operations
+
+**A deployment variable is the hard bound.** An operational switch that comes from a GitHub variable (Mail Hero's
+`FORCE_SEND_PAUSED` and `MAINTENANCE_MODE`, Todofy's `PROCESSING_PAUSED`, mailsort's `MODE`, ...) is still validated
+and injected at every deploy, and a deploy without it is still refused. An app may also keep a runtime state that an
+operation of its catalog sets (ops.catalog.v1); the value it acts on is the stricter of the two. The runtime state can
+only add to the deployment's hold: it never lifts one, and nothing at runtime writes a deployment variable, so a
+restore and maintenance keep relying on them. `modes` reports the deployment variables as before (`deployment-modes.json`
+lists them, present even on a `status_unavailable` status); the runtime state is read from storage and reported as a
+signal.
+
+**A runtime pause always ends by itself.** An operation that pauses work is declared `undo = "expires"` with its
+`until_max_hours`, and every run of it names an `until`:
+
+- No `until`, or a target, is refused `invalid_argument`; an `until` more than `until_max_hours` after the app's clock is
+  refused `until_too_far`. No other refusal is shared: maintenance refuses where the app's other operations are refused
+  in it (Mail Hero, Todofy, Model Router), an end run included, and the pause then ends by itself.
+- An `until` after the app's clock holds the work until then, in place of the operation's pause in force: the last
+  writer wins, so a run can shorten a pause as well as extend it. For Home a shortening run is a loosening like the
+  early end, so Home sends one only as an undo. The run reads `succeeded` at once, `finished_at` its start,
+  `effect_until` its until.
+- **An `until` at or before the app's clock ends the operation's pause now** (the early end). It reads `succeeded`,
+  `effect_until` null, counter `ended` 1 when a pause was in force and 0 when none was (ending nothing is harmless).
+  Home's undo of a timed run is this run; Home's client sends only a future `until` until its undo does.
+- The pause in force is the latest succeeded run's. A finished run is never rewritten: an earlier run whose pause a later
+  one replaced or ended keeps the `effect_until` it set, and a reader takes the latest run of the operation as the one in
+  force.
+- The pause lives in the app's own Durable Object storage beside its run ledger, like the guard. An app whose backups
+  copy that table (Watch) restores a pause whose `until` has mostly passed; elsewhere a new object has none. Losing it
+  ends the pause early; the deployment variable is the hold a restore relies on.
+- While it is in force, `status()` carries the info signal `op_paused` with metric `seconds_left` (rounded up) and
+  `since` when the pause began (a run that replaces a pause in force keeps that beginning). The operation declares it
+  in `expected_signals`, with the warnings the paused work raises. Work the pause stopped resumes at its end without a
+  caller: the effective value is read against the clock (`now < until`), and an app whose scheduler sleeps through a
+  pause wakes it at the `until`.
+- What the pause stops is the operation's alone: work the owner paused stays paused when it ends (Watch's watches the
+  owner paused, Mail Hero's owner switch), and the deployment variable keeps holding whatever it holds.
+
+An operation that changes a mode until someone changes it back (mailsort's `mode_off`, `mode_live`) is declared
+`undo = "manual"` and takes no `until` (`invalid_argument`); its change is the owner's own setting, which the owner UI
+shows and changes.
+
 ## 2. Mail Hero
 
 Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
@@ -66,8 +108,8 @@ started and 1,000 refused runs fit those windows, each bound apart: beyond one, 
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 
 `mail-hero/app.toml` declares `backup_now` and `retry_failed_deliveries` as `ops-catalog.ts`'s `OPERATION_TABLE` holds
-them (both T1, idempotent, no target or until, any caller; once and four times a UTC day); `test/ops-catalog.test.mjs`
-compares the two.
+them (both T1, idempotent, no target or until, any caller; once and four times a UTC day), and `pause_sending` (T2,
+expires within 24 hours, no target, no daily limit, any caller); `test/ops-catalog.test.mjs` compares the two.
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
 received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
@@ -113,7 +155,22 @@ Refusals, checked in this order: `invalid_argument`, `maintenance`, `force_send_
 owner's pause), `forwarding_off`, `endpoint_paused` (paused or archived), `endpoint_blocked` (blocked with no recheck
 due, or due for its last automatic recheck, which stays with the automatic events and the owner) and
 `nothing_to_retry`. A run whose object restarted while its statement was in flight reads `failed` with `run_lost` and
-is never run again under its `run_id`.
+is never run again under its `run_id`. While `pause_sending` holds sending it is refused `op_paused`, after
+`force_send_paused`.
+
+`pause_sending` holds consumer delivery until its `until` (§1), as `FORCE_SEND_PAUSED` does: intake, parsing and
+archiving go on, new mail's events are created and wait, a delivery job that comes due ends held (`deliverJob`) and the
+repair pass schedules it again after the hold. Sending obeys the deployment variable, this hold, the owner's switch and
+the target's pause together. The hold is one row of coordinator SQLite (`ops_pause`), beside the ledger and outside D1
+and every backup, so it costs no D1 statement and no write lease, and a backup or restore never carries it. The
+coordinator's alarm is due at its end, which clears it and makes the repair pass due at once; an end run does the same,
+so held deliveries go out within a minute or two of either. A held delivery's automatic window (seven days or 48
+attempts) keeps running, which the 24-hour bound keeps to a day. Refusals: `invalid_argument` (a target, or no until),
+`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
+`seconds_left`, `since`) from the same coordinator request; `startCanary` answers `paused` with reason `send_paused`,
+the hold above the owner's switch as for `FORCE_SEND_PAUSED`, `canaryDelivery` a held canary `paused`, and the owner API shows sending held (`effective_send_paused`,
+a waiting delivery's effective state `paused`), each with one coordinator read (`GET /ops/pause`) and no D1 statement.
+A held mail older than an hour raises `pending_stale`, the operation's second expected signal.
 
 ## 3. Todofy
 
@@ -151,8 +208,9 @@ a refused one a day, at most 1,000 of each; a repeated `run_id` answers the reco
 `run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.
 
 `todofy/app.toml` declares `retry_stuck_events` as `core/op_catalog.py`'s `OPERATION_TABLE` holds it (T1, idempotent, no
-target or until, three runs a UTC day, any caller, a model spend cap per run); `tests/unit/test_op_catalog_declared.py`
-compares the two. A run takes at most ten real mails in `failed_summary` with a model failure code (`summary_failed`,
+target or until, three runs a UTC day, any caller, a model spend cap per run), and `pause_processing` (T2, expires within
+24 hours, no target, no daily limit, any caller); `tests/unit/test_op_catalog_declared.py` compares the two.
+`retry_stuck_events` takes at most ten real mails in `failed_summary` with a model failure code (`summary_failed`,
 `llm_quota`, `llm_request_rejected`), the least recently written first (a run's failed attempt writes its row, so mail
 that keeps failing goes behind the rest), in one indexed read (`ledger.STUCK`), and gives each one more summary attempt:
 the alarm's usual step, in an invocation no due mail needs, so intake and new mail go on and nothing pauses. A failed
@@ -171,7 +229,19 @@ deployment switched one on meanwhile and `run_expired` after 12 hours; while the
 run for its age, so every attempt's model call is charged to an open run). Counters: `events`, `completed`, `failed`,
 `skipped`, `spent_microusd` (the estimates Model Router reported) and `cost_unknown_attempts` (attempts whose cost is
 unknown, which `spent_microusd` leaves out; on the last mail's attempt it stops nothing, so that run still ends
-`succeeded`).
+`succeeded`). While `pause_processing` holds processing a new run is refused `op_paused` (after `processing_paused`) and
+an unfinished one ends `failed`/`op_paused`.
+
+`pause_processing` holds processing until its `until` (§1), as `PROCESSING_PAUSED` does: intake goes on, mail is
+stored and waits, and the alarm makes no summary step (`Switches.holds_processing`: the switch or the hold). The hold is
+one row of TodofyCore SQLite (`ops_pause`), beside the guard and the run ledger: no D1 statement, never in a weekly
+backup, so a restore into a new database leaves it. The alarm sleeps until its end (or the next tick) and summarizes
+the waiting mail then; an end run wakes it at once. Refusals: `invalid_argument` (a target, or no until),
+`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
+`seconds_left`, `since`) beside the deployment switch's `processing_paused` mode and signal, which it never sets; a held
+canary reads `processing` with `waiting_code` `processing_paused`, the switch's code; the owner status's
+`processing_paused` flag is the switch or the hold. Mail due more than an hour raises `due_backlog`, and held mail
+older than six hours counts in `attention`: the operation's other expected signals.
 
 Unit/golden tests and real workerd scenarios in `//todofy:check` preserve these exclusions, guard bounds and bytes.
 
@@ -211,6 +281,19 @@ gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). 
 and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding tests through the
 entrypoint and the Alarm, the row meter and the CPU test cover it.
 
+`watch/app.toml` declares `pause_checks` too (T2, expires within 24 hours, no target, no daily limit, any caller). It
+pauses the scheduled checks of every watch until its `until` (§1): the scheduler takes only the watches the owner
+asked to check (`check_requested`), so no scheduled check and no pending change's confirmation runs, while the owner's
+"check now", previews, notifications to Tasks, the sweep and backups go on, and the alarm sleeps until the pause's end
+or the next owner check. Every run of it wakes the alarm, so the pass after a run that shortens or ends the pause arms
+the next alarm from the pause now in force. It changes no watch: a watch the owner paused stays paused at its end, one
+the owner resumes meanwhile is checked after it, and the watches it held are due at its end. The pause is three `meta`
+rows (`checks_paused_run`, `checks_paused_until`, `checks_paused_since`) beside the guard's, so the daily backup holds
+them like the guard and a restore brings back a pause whose `until` has mostly passed. A run is `succeeded` at once;
+refusals: `invalid_argument` (a target, or no until) and `until_too_far` (more than 24 hours ahead); while a restore is
+unfinished it is `unavailable` like every run. `status()` reports `op_paused` (info, `seconds_left`, `since`); the
+scheduler keeps passing, so `scheduler_stale` does not rise.
+
 ## 3d. Mailsort
 
 Sources: `mailsort/worker/src/ops.ts` and `ops-status.ts`, over MailsortState SQLite and backup facts.
@@ -241,6 +324,17 @@ within 20 hours). A run is `queued` until the Alarm starts its job, `running` un
 whose job is gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). While a restore is
 unfinished, `runOp` and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding
 tests through the entrypoint and the Alarm, the row meter and the CPU test cover it.
+
+`mailsort/app.toml` declares `mode_off` and `mode_live` too (T2, manual, no target or until, no daily limit; `mode_off`
+from any caller, `mode_live` with `via = ["owner_home"]`). Each sets the owner's mode in the settings row exactly as the
+owner's UpdateSettings of `mode` does (a new etag, the next pass soon) and reads `succeeded` at once with counter
+`changed` (0 when the mode was already that one). The mode in force stays the lower of it and the deployment's `MODE`
+ceiling (§1): `mode_off` stops the pipeline, and `mode_live` lets it write labels to Gmail within its own write limits,
+so only the owner starts it on Home: any other caller is refused `owner_home_only`, before any other refusal (as Storage
+refuses its cleanup), and it is refused `mode_limited` while the ceiling is below live. A target or an until is
+`invalid_argument`. Nothing ends them by itself: the owner's settings or the other operation change the mode back, and
+the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force. The settings row is backed up and
+restored like every owner setting.
 
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
@@ -283,6 +377,17 @@ running, the last left work, or a new target is being written again), and `up_to
 `state.json` is already in Dropbox). Recall has no maintenance mode, restore mode or other switch: the Dropbox
 connection is the switch of every pass. Unit tests on node:sqlite and a real-binding test through the entrypoint, the
 alarm and a fake Dropbox cover it. The CPU test measures `runOp` and `getOpRun`.
+
+`recall/app.toml` declares `pause_capture` too (T2, expires within 12 hours, no target, no daily limit, any caller):
+the shortest bound of the timed operations, because what it stops is lost. Until its `until` (§1) RecallState reads
+each upload strictly and answers it with every item accepted and the owner's denylist, so the extension drops the
+items, and keeps nothing: no row is written and no object put. Search, owner edits, the change feed and the archive go
+on, so a pause leaves nothing for the archive to catch up. The pause is three meta rows (`capture_paused_run`,
+`capture_paused_until`, `capture_paused_since`); a run's row records the `ended` count of an end run in `passes`. A run
+is `succeeded` at once and never makes `archive_sync_now` busy; refusals: `invalid_argument` (a target, or no until) and
+`until_too_far`. `status()` reports `op_paused` (info, `seconds_left`, `since`). A desktop's heartbeats are dropped
+too, so its device row keeps its last kept upload: `device_stale` can rise during a pause and lasts until the first
+kept upload after it; the operation declares both signals.
 
 ## 3g. Tasks
 
@@ -425,6 +530,25 @@ the Alarm's first step, `running` until the copy ends, then `succeeded` (counter
 or `failed` after five failed steps in a row, a minute apart (the run's row holds the next attempt's time, and an
 earlier Alarm takes no step; a step's own code, e.g. `backup_retained_body_missing`, else `storage_error`). There is
 no automatic-backup switch to honour: the daily copy always runs.
+
+`model-router/app.toml` declares `pause_background_callers` too (T2, expires within 24 hours, no target, no daily limit,
+any caller). Until its `until` (§1) every new call of a non-interactive caller (`BACKGROUND_CALLERS`: the `mailsort`,
+`todofy` bindings and the Newsletter credential) is answered `UNAVAILABLE` with reason
+`MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's console, calls
+already running and the closing of a conversation go on. Each caller retries in its own way, with no inference IDL
+change: mailsort reads the reason and defers its whole pass, spending no mail's attempts, 5 minutes doubling to an hour
+(it does not read the header), so it resumes within an hour of the end. The Python client keeps only the code, so Todofy
+retries each mail on its own backoff, up to 256 minutes inside its 12-attempt, 7-day window, and a 24-hour pause fails
+no mail; its mail can resume up to that backoff after the end, mail waiting more than six hours raises `attention`, and
+each refused attempt's token reservation is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`,
+at worst `LLM_BUDGET_EXHAUSTED` until the next UTC day). Newsletter's editor fails that edit as unavailable.
+`expected_signals` names only Model Router's or Home's signals, so Home's rules explain these. The pause is one row of
+RouterEngine SQLite (`ops_pause`) beside the ledger: no D1 statement, never in a backup. The engine checks it for the
+calls it handles. The private app's stateless route is not held: it reaches no Durable Object, and reading the pause
+there would add an engine request per isolate every half minute while the private app's pump runs, which paces itself
+by Home's usage instead. Refusals: `invalid_argument` (a target,
+or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
+(info, `seconds_left`, `since`), and health now counts only warning and critical signals.
 
 ## Checks and compatibility
 

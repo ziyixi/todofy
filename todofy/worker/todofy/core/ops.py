@@ -230,9 +230,15 @@ def completed_run(finished: bool, next_at: int, now: int, continue_after: int) -
 
 
 def canary_result(
-    row: Mapping[str, Any] | None, *, maintenance: bool, processing_paused: bool, backup_active: bool
+    row: Mapping[str, Any] | None,
+    *,
+    maintenance: bool,
+    processing_paused: bool,
+    backup_active: bool,
+    op_paused: bool = False,
 ) -> dict[str, Any]:
-    """CanaryResult of one ledger row (``state``, ``last_error_code``, ``updated_at``, ``canary_run_id``)."""
+    """CanaryResult of one ledger row (``state``, ``last_error_code``, ``updated_at``, ``canary_run_id``).
+    ``op_paused``: the operation pause_processing holds processing (core/op_catalog.py)."""
     state = pb.CanaryResult_State
     if row is None or row["canary_run_id"] is None:
         return to_wire(pb.CanaryResult(state=state.NOT_SEEN))
@@ -241,7 +247,8 @@ def canary_result(
         waiting = None
         if maintenance:
             waiting = "maintenance"
-        elif processing_paused:
+        elif processing_paused or op_paused:
+            # pause_processing's hold waits like the switch it adds to (the contract's closed waiting codes).
             waiting = "processing_paused"
         elif backup_active:
             waiting = "backup_active"
@@ -260,9 +267,9 @@ def canary_result(
 # ---- status ----------------------------------------------------------------------------
 
 
-def signal(code: str, severity: Severity, **metrics: int | float) -> pb.Signal:
-    """One active condition, its metrics in the order given (the contract keeps it)."""
-    return pb.Signal(code=code, severity=wire_member(pb.Severity, str(severity)), metrics=metrics)
+def signal(code: str, severity: Severity, since: str | None = None, **metrics: int | float) -> pb.Signal:
+    """One active condition, its metrics in the order given (the contract keeps it), ``since`` when it began."""
+    return pb.Signal(code=code, severity=wire_member(pb.Severity, str(severity)), metrics=metrics, since=since)
 
 
 def _rank(signal: pb.Signal) -> int:
@@ -315,6 +322,8 @@ class Facts:
     last_backup_at: int | None
     guard: Guard
     public_host: str
+    # pause_processing's hold in force (epoch ms): its end and when it began; None without one.
+    op_pause: tuple[int, int] | None = None
 
 
 def status(facts: Facts) -> dict[str, Any]:
@@ -358,6 +367,11 @@ def status(facts: Facts) -> dict[str, Any]:
     if facts.guard.shed(now * 1000):
         assert facts.guard.until_ms is not None
         signals.append(signal("guard_shed", Severity.INFO, seconds_left=max(facts.guard.until_ms // 1000 - now, 0)))
+    if facts.op_pause is not None and facts.op_pause[0] > now * 1000:
+        # pause_processing's hold (contracts/ops-v1 IMPLEMENTATION.md section 1): seconds left, rounded up.
+        until, since = facts.op_pause
+        seconds_left = -(-(until - now * 1000) // 1000)
+        signals.append(signal("op_paused", Severity.INFO, since=timestamp_ms(since), seconds_left=seconds_left))
     signals = ordered(signals)
     counters = {
         "active_events": facts.active_events,
@@ -399,8 +413,16 @@ def modes(facts: Any, backup_active: bool | None) -> dict[str, bool]:
 
 @dataclass(frozen=True, slots=True)
 class Switches:
+    """The deployment switches (MAINTENANCE_MODE, PROCESSING_PAUSED) and the hold of the operation pause_processing,
+    which adds to PROCESSING_PAUSED and never lifts it (contracts/ops-v1 IMPLEMENTATION.md section 1)."""
+
     maintenance: bool
     processing_paused: bool
+    op_paused: bool = False
+
+    def holds_processing(self) -> bool:
+        """Whether summaries wait: the switch or the operation's hold, the stricter."""
+        return self.processing_paused or self.op_paused
 
 
 def unavailable_status(now: int, switches: Switches, guard: Guard, public_host: str) -> dict[str, Any]:

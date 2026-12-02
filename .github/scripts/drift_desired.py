@@ -19,6 +19,11 @@ or a secret. Sources:
   (owner-machine secrets, put by the owner with `wrangler secret put` and never in GitHub, are expected as
   optional manual secrets).
 
+A wrapper --var of kind `toggle` is an operational switch: the deployment's hard bound, which the release injects
+on every deploy and the wrapper refuses to deploy without. An app may keep a stricter runtime state an operation sets
+(contracts/ops-v1 IMPLEMENTATION.md section 1); that state lives in the app's own storage, never in a binding, so it
+is not configuration and never a drift finding, and the desired binding of the switch stays a plain_text var.
+
 A wrapper --var of kind `personal` (or `optional`, a personal value that may be unset) is listed under
 `personal`: it must be a `secret_text` binding on the live Worker, and the drift check reports any other type
 as a finding. Every wrapper writes its personal values with --secrets-file today, so they are wanted as

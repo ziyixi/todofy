@@ -19,7 +19,9 @@
  * the pages and sites, each new or changed visit and document with the feed's next seq, and the index rows. If the
  * transaction fails after an R2 put, a retry writes the same key again; nothing refers to an object before its row. A
  * text the transaction does not keep after all (its page deleted by the owner while the puts ran) is deleted again.
- * Uploads are refused with 429 once today's rows written pass the daily budget.
+ * Uploads are refused with 429 once today's rows written pass the daily budget. While Home's pause_capture holds
+ * (ops-catalog.ts), an upload is read and answered as taken (every item accepted, so the extension drops them) and nothing
+ * is stored or written: what is captured meanwhile is lost.
  *
  * Logs hold the batch ID, counts and codes only: never a URL, host, title or text.
  */
@@ -58,6 +60,8 @@ export interface IngestContext {
   readonly requestId: string;
   /** Test hook: throws between the R2 puts and the transaction (DEV_MANUAL_ALARMS only). */
   readonly failBeforeCommit?: () => boolean;
+  /** pause_capture holds (ops-catalog.ts activePause): the upload is answered and nothing of it is kept. */
+  readonly paused?: boolean;
 }
 
 /** The device of a batch, as every record it writes names it. */
@@ -633,7 +637,7 @@ export function skipKnownTexts(store: Store, entries: readonly { outcome: Outcom
 export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promise<MachineAnswer> {
   const { store, now } = ctx;
   const day = utcDay(now);
-  if (store.usage(day).rows_written >= DAILY_ROW_BUDGET) return overBudget(ctx, day);
+  if (ctx.paused !== true && store.usage(day).rows_written >= DAILY_ROW_BUDGET) return overBudget(ctx, day);
 
   let envelope: Envelope;
   try {
@@ -643,6 +647,17 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
     throw error;
   }
   const denylist = readDenylist(store);
+  if (ctx.paused === true) {
+    // pause_capture: a well-formed batch is taken and dropped, no row and no object written (counts only in the log).
+    console.log(JSON.stringify({ event: 'upload', batch_id: envelope.batchId, request_id: ctx.requestId, dropped: envelope.items.length, code: 'capture_paused' }));
+    const result = create(IngestResultSchema, {
+      acceptedCount: envelope.items.length,
+      denylistPatterns: [...denylist.patterns],
+      denylistEtag: denylist.etag,
+      siteOnlyPatterns: [...denylist.siteOnly],
+    });
+    return machineJson(JSON.stringify(toWire(IngestResultSchema, result)));
+  }
   const planning: Planning = { envelope, patterns: ownerPatterns(denylist), ownHosts: ctx.ownHosts, skewMs: envelope.sentMs - now };
   const entries: { readonly id: string; outcome: Outcome }[] = [];
   for (const raw of envelope.items) entries.push({ id: rawItemId(raw), outcome: await planItem(raw, planning) });

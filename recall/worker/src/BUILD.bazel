@@ -358,6 +358,7 @@ ts_source_library(
         ":backup",
         ":ingest",
         ":limits",
+        ":ops-catalog",
         ":status",
         ":store",
         "//proto/ops/v1:ts",

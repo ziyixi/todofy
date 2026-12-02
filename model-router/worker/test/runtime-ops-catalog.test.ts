@@ -6,7 +6,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { gunzipSync } from 'node:zlib'
-import { startHarness, origin } from './runtime-harness.ts'
+import { parseStatus } from '@ziyixi/proto/rpc-status'
+import { machineToken, startHarness, origin } from './runtime-harness.ts'
 import { manualPrefix, newBackup, type BackupComplete } from '../src/backup.ts'
 
 type Harness = Awaited<ReturnType<typeof startHarness>>
@@ -142,3 +143,47 @@ it('is refused in maintenance, where a restore runs, and the refusal is read bac
     expect(await keys(h, 'manual/')).toEqual([])
   } finally { await h.dispose() }
 }, 30000)
+
+describe('pause_background_callers through the Ops binding', () => {
+  let h: Harness
+  beforeAll(async () => { h = await startHarness() })
+  afterAll(async () => { await h.dispose() })
+  const generate = '/api/model/v1/generations:generate'
+  const pause = (runId: string, until: number) =>
+    ({ run_id: runId, op: 'pause_background_callers', target: null, until: new Date(until).toISOString(), reason: 'model_spend_high', via: 'owner_home' })
+  const reason = async (response: { status: number; json(): Promise<unknown> }) => parseStatus(response.status, await response.json())?.reason
+
+  it('refuses the background callers new calls until its end, the owner\'s console goes on, and an until at or before now ends it', async () => {
+    const held = await runOp(h, pause('op-2026-11-28-0000c001', Date.now() + 2 * HOUR))
+    expect([held.body.state, held.body.code, held.body.counters]).toEqual(['succeeded', null, {}])
+    const paused = (await ops<{ health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] }>(h, '/')).body
+    const signal = paused.signals.find((item) => item.code === 'op_paused')
+    expect(signal?.severity).toBe('info')
+    expect(signal?.metrics.seconds_left).toBeGreaterThan(7000)
+    expect(paused.health, 'an info signal never degrades').toBe('ok')
+
+    for (const app of ['todofy', 'mailsort']) {
+      const response = await h.caller(app, generate, { model: gemini, input: 'Synthetic paused input' })
+      expect(response.status, app).toBe(503)
+      expect(Number(response.headers.get('retry-after')), app).toBeGreaterThan(7000)
+      expect(await reason(response), app).toBe('MODEL_MAINTENANCE')
+    }
+    // The private app's stateless route reaches no Durable Object, so the pause does not hold it.
+    const privateCall = await h.caller('private-app', generate, { model: gemini, input: 'Synthetic unpaused input' })
+    expect(privateCall.status).not.toBe(503)
+    expect(await reason(privateCall)).not.toBe('MODEL_MAINTENANCE')
+    const newsletter = await h.mf.dispatchFetch(origin + generate, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` },
+      body: JSON.stringify({ model: 'gpt-5.3-codex', input: 'Synthetic paused input' }) })
+    expect([newsletter.status, await reason(newsletter)]).toEqual([503, 'MODEL_MAINTENANCE'])
+    // The owner's console is interactive: it goes on.
+    expect((await h.models.generate({ model: gemini, input: 'Synthetic owner input' })).output).toBeTruthy()
+
+    const end = await runOp(h, pause('op-2026-11-28-0000c002', Date.now() - 1000))
+    expect([end.body.state, end.body.counters]).toEqual(['succeeded', { ended: 1 }])
+    expect((await status(h)).signals.map((item) => item.code)).not.toContain('op_paused')
+    const again = await h.caller('todofy', generate, { model: gemini, input: 'Synthetic resumed input' })
+    expect(again.status).toBe(200)
+    const tooFar = await runOp(h, pause('op-2026-11-28-0000c003', Date.now() + 25 * HOUR))
+    expect([tooFar.body.state, tooFar.body.code]).toEqual(['refused', 'until_too_far'])
+  })
+})

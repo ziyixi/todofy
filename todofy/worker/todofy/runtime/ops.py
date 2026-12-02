@@ -1,9 +1,10 @@
 """The ops-v1 surface inside TodofyCore (contracts/ops-v1; core/ops.py has the rules).
 
 The gateway's ``Ops`` entrypoint calls the coordinator's ``ops_*`` RPC methods, which use
-this module. State lives in the object's SQLite only (not D1, not in backups): the guard
-and the last run of each deferrable job. Losing it reads as a normal guard and jobs that
-may run now.
+this module. State lives in the object's SQLite only (not D1, not in backups): the guard,
+the last run of each deferrable job and the hold of the operation pause_processing. Losing
+it reads as a normal guard, jobs that may run now and no hold (PROCESSING_PAUSED still
+holds what it holds).
 
 D1 budget: ``status`` runs one batch of five bounded reads (STATUS_STATEMENTS); ``canary``
 one primary-key read; ``set_guard`` none.
@@ -26,12 +27,46 @@ DO_SCHEMA = (
     " reason TEXT, until INTEGER, set_at INTEGER)",
     # The last run of each deferrable job (Unix seconds), for its bound.
     "CREATE TABLE IF NOT EXISTS ops_job_runs (job TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    # pause_processing's hold (core/op_catalog.py): at most one row, epoch ms; in force while now < until.
+    "CREATE TABLE IF NOT EXISTS ops_pause (op TEXT PRIMARY KEY, run_id TEXT NOT NULL, until INTEGER NOT NULL,"
+    " since INTEGER NOT NULL) WITHOUT ROWID",
 )
 STATUS_STATEMENTS = 5
 
 
-def switches(env: Any) -> core.Switches:
-    return core.Switches(maintenance=flag(env, "MAINTENANCE_MODE"), processing_paused=flag(env, "PROCESSING_PAUSED"))
+def switches(env: Any, store: Any = None, now_ms: int | None = None) -> core.Switches:
+    """The deployment switches, and with ``store`` the hold of pause_processing at ``now_ms``."""
+    held = store is not None and now_ms is not None and pause(store, now_ms) is not None
+    return core.Switches(
+        maintenance=flag(env, "MAINTENANCE_MODE"), processing_paused=flag(env, "PROCESSING_PAUSED"), op_paused=held
+    )
+
+
+# ---- pause_processing's hold ---------------------------------------------------------------
+
+
+def pause(store: Any, now_ms: int) -> tuple[int, int] | None:
+    """The hold in force at ``now_ms``: (until, since) in epoch ms, or None."""
+    rows = store.exec("SELECT until, since FROM ops_pause WHERE op = 'pause_processing'").toArray()
+    if not rows or int(rows[0].until) <= now_ms:
+        return None
+    return int(rows[0].until), int(rows[0].since)
+
+
+def set_pause(store: Any, run_id: str, until_ms: int, now_ms: int) -> dict[str, int]:
+    """A pause_processing run: hold processing until ``until_ms`` (in place of the hold in force, keeping its
+    beginning), or end the hold when ``until_ms`` is at or before ``now_ms``. Answers the run's counters."""
+    current = pause(store, now_ms)
+    if until_ms > now_ms:
+        store.exec(
+            "INSERT OR REPLACE INTO ops_pause (op, run_id, until, since) VALUES ('pause_processing', ?, ?, ?)",
+            run_id,
+            until_ms,
+            now_ms if current is None else current[1],
+        )
+        return {}
+    store.exec("DELETE FROM ops_pause WHERE op = 'pause_processing'")
+    return {"ended": 0 if current is None else 1}
 
 
 # ---- guard ---------------------------------------------------------------------------------
@@ -112,6 +147,7 @@ async def canary(env: Any, store: Any, event_id: str, now: int) -> dict[str, Any
         maintenance=flag(env, "MAINTENANCE_MODE"),
         processing_paused=flag(env, "PROCESSING_PAUSED"),
         backup_active=backup.holds_ledger(env, store, now),
+        op_paused=pause(store, now * 1000) is not None,
     )
 
 
@@ -151,6 +187,7 @@ async def status(env: Any, coordinator: Any, now: int) -> dict[str, Any]:
             last_backup_at=state["last_backup_at"],
             guard=guard(store),
             public_host=var(env, "TODOFY_PUBLIC_HOST"),
+            op_pause=pause(store, now * 1000),
         )
     )
 

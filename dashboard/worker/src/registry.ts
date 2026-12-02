@@ -220,7 +220,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'RECALL', guard: false },
     tile_metric: null,
-    app_only_signals: [],
+    app_only_signals: ['device_stale'],
     order: 10,
   },
   {
@@ -597,6 +597,21 @@ const OPERATIONS: readonly OperationDef[] = [
     expected_signals: [{ source: 'mail-hero', code: 'pending_stale' }],
   },
   {
+    entry: 'mail-hero',
+    id: 'pause_sending',
+    title: '暂停投递',
+    description: '到期前暂停向消费者投递（同部署变量 FORCE_SEND_PAUSED），收件、解析和归档照常；必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束。只叠加在部署变量和 owner 的暂停之上，不解除它们；维护模式时拒绝。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 24,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'mail-hero', code: 'op_paused' }, { source: 'mail-hero', code: 'pending_stale' }],
+  },
+  {
     entry: 'todofy',
     id: 'shed',
     title: '延后后台任务',
@@ -625,6 +640,21 @@ const OPERATIONS: readonly OperationDef[] = [
     via: null,
     cost: { source_requests: 0, storage_requests: null, model_microusd: 200000 },
     expected_signals: [],
+  },
+  {
+    entry: 'todofy',
+    id: 'pause_processing',
+    title: '暂停处理',
+    description: '到期前暂停摘要处理（同部署变量 PROCESSING_PAUSED），收件和保存照常，邮件等待；必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束。只叠加在部署变量之上，不解除它；维护模式时拒绝。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 24,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'todofy', code: 'op_paused' }, { source: 'todofy', code: 'due_backlog' }, { source: 'todofy', code: 'attention' }],
   },
   {
     entry: 'links',
@@ -670,6 +700,21 @@ const OPERATIONS: readonly OperationDef[] = [
     via: null,
     cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
     expected_signals: [],
+  },
+  {
+    entry: 'watch',
+    id: 'pause_checks',
+    title: '暂停全部检查',
+    description: '到期前暂停所有定时检查和待确认变化的复查，owner 的立即检查、通知 Tasks、清扫和备份照常；不改任何监视，到期或提前结束后只恢复本操作暂停的检查，owner 暂停的保持暂停。必须带到期时间，最长 24 小时，到期时间不晚于现在即提前结束。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 24,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'watch', code: 'op_paused' }],
   },
   {
     entry: 'home',
@@ -747,6 +792,36 @@ const OPERATIONS: readonly OperationDef[] = [
     expected_signals: [],
   },
   {
+    entry: 'mailsort',
+    id: 'mode_off',
+    title: '关闭分拣',
+    description: '把 owner 的模式设为关闭，与在设置里改模式相同：分级流水线停止，不读写 Gmail、不调模型，owner 的修改和备份照常。不会自动恢复，由 owner 在设置里改回或用「切到正式模式」撤销。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
+    entry: 'mailsort',
+    id: 'mode_live',
+    title: '切到正式模式',
+    description: '把 owner 的模式设为正式，与在设置里改模式相同：流水线在自身写入上限内把标签写到 Gmail（外部系统）并调用模型。永不超过部署上限 MAILSORT_MODE，上限低于正式时拒绝。不会自动恢复，由 owner 改回或用「关闭分拣」撤销。只能由 owner 在 Home 上发起。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: null,
+    via: ['owner_home'],
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
     entry: 'recall',
     id: 'archive_sync_now',
     title: '立即同步归档',
@@ -760,6 +835,21 @@ const OPERATIONS: readonly OperationDef[] = [
     via: null,
     cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
     expected_signals: [],
+  },
+  {
+    entry: 'recall',
+    id: 'pause_capture',
+    title: '暂停采集',
+    description: '到期前不再记录扩展上传的浏览和正文：上传照常应答并被丢弃，期间采集的内容永久丢失、之后无法补回；搜索、编辑和归档照常。必须带到期时间，最长 12 小时，到期自动恢复，到期时间不晚于现在即提前结束。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 12,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'recall', code: 'op_paused' }, { source: 'recall', code: 'device_stale' }],
   },
   {
     entry: 'tasks',
@@ -805,6 +895,21 @@ const OPERATIONS: readonly OperationDef[] = [
     via: null,
     cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
     expected_signals: [],
+  },
+  {
+    entry: 'model-router',
+    id: 'pause_background_callers',
+    title: '暂停后台调用方',
+    description: '到期前拒绝非交互调用方（应用绑定、Newsletter 与私有应用）的新推理，答可重试的暂时不可用；owner 控制台、进行中的调用和关闭会话照常。必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束；维护模式时拒绝。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'expires',
+    until_max_hours: 24,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'model-router', code: 'op_paused' }],
   },
   {
     entry: 'storage',
@@ -866,9 +971,10 @@ export const REGISTRY: RegistryDef = {
 
 /**
  * Signals every ops_v1 entry may emit that belong to the platform rather than a stage: reachability
- * (`status_unavailable`) and the guard (`guard_shed`), shown on the tile and in 操作与记录.
+ * (`status_unavailable`), the guard (`guard_shed`) and an operation's timed pause (`op_paused`, contracts/ops-v1
+ * IMPLEMENTATION.md §1), shown on the tile and in 操作与记录.
  */
-export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed'];
+export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused'];
 
 // ---- lookups ----------------------------------------------------------------------------------------
 

@@ -382,15 +382,15 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 
 | Entry | Operations |
 | --- | --- |
-| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day) |
-| Todofy | `shed` (T1, expires, 36 h); `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run) |
-| Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
+| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day); `pause_sending` (T2, expires, 24 h) |
+| Todofy | `shed` (T1, expires, 36 h); `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run); `pause_processing` (T2, expires, 24 h) |
+| Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
 | Tasks | `backup_now` (T1, idempotent, once a UTC day) |
 | Links | `backup_now` (T1, idempotent, once a UTC day) |
 | Personal MCP | `backup_now` (T1, idempotent, once a UTC day) |
-| Model Router | `backup_now` (T1, idempotent, once a UTC day) |
-| Recall | `archive_sync_now` (T1, idempotent, once a UTC day) |
-| Mailsort | `backup_now` (T1, idempotent, once a UTC day) |
+| Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
+| Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
+| Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only). Its status is still `none`: Home binds its Ops entrypoint in a later release |
 | Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
@@ -407,7 +407,12 @@ nothing about whether a run may start; that is its caller's (the guardrails of a
 answers `not_offered` for an operation the registry does not declare for that app as a run (Home's 未上线),
 `no_capability` when the app's last successful status lacks `op_catalog`, and `invalid_input` for an input the
 contract refuses or the declaration contradicts: a target without a target kind or none for one, an until for an
-operation that does not expire or beyond its bound, a caller the app refuses. An answer must be the run asked for
+operation that does not expire, none for one that does, one not after now or beyond its bound, a caller the app
+refuses. So it sends no early end of a timed operation (an until at or before now, contracts/ops-v1 IMPLEMENTATION.md
+§1) until an undo of Home's sends one. A future until earlier than the `effect_until` of that operation's latest
+succeeded run shortens the pause in force, which is a loosening like an early end. The client cannot see the pause in
+force, so the guardrails that call it refuse such a run, whether it comes through `/ops` or `/ops-owner`, as they never
+shorten a shed in force; only an explicit undo of Home's shortens or ends a pause. An answer must be the run asked for
 and is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
 outcome is ops-client's closed codes. Only the operation queue calls the client, from the Alarm (§15), so a tick's

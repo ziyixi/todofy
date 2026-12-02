@@ -203,7 +203,10 @@ Home's private Ops binding exposes fresh mode/auth/pending counts and selected-p
 warnings apply only while Claude is selected. It also reports the last backup's age and time, `backup_stale` (critical,
 3 days) and `backup_failed` (warning), app-only signals. With capability `op_catalog` it runs Home's `backup_now`
 (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run, kept apart from the 30 scheduled copies, with the
-pipeline waiting while it copies ([backup](backup.md#manual-backups-backup_now)).
+pipeline waiting while it copies ([backup](backup.md#manual-backups-backup_now)). With the owner's approval it also
+runs `mode_off` and `mode_live`, which set the owner's mode as the settings do (no expiry; the settings change it
+back); `mode_live`, which writes labels to Gmail, runs only when the owner starts it on Home (`owner_home_only`
+otherwise), never asks for more than the deployment's `MODE` allows and is refused `mode_limited` below live.
 It no longer declares the account Workers AI guard capability:
 shedding unrelated free-model usage cannot switch or stop Mailsort's model. The manual batch card consumes the fresh status after Start and reads status every 30 seconds only while
 its batch is active and visible. It cancels on hide/leave/completion and refreshes once on visible return.

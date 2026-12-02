@@ -96,7 +96,7 @@ never credential, subject, body or model content.
 | `setup()` | Content-free configured facts for owner integration status |
 | `mail(method, request_json)` | One private `todofy.mail.v1` request |
 | `ops_status`, `ops_set_guard`, `ops_canary_result` | Content-free ops-v1 status/guard/canary contract |
-| `ops_run_op(input_json)`, `ops_get_op_run(run_id)` | ops.catalog.v1 runs (`retry_stuck_events`); the core keeps the run ledger in its own SQLite |
+| `ops_run_op(input_json)`, `ops_get_op_run(run_id)` | ops.catalog.v1 runs (`retry_stuck_events`, `pause_processing`); the core keeps the run ledger and the pause in its own SQLite |
 
 `owner_ui` returns wire JSON in `{ok,next_cursor}` or `{error,detail,retry_after}`. The gateway passes successful bytes
 through except list pages, where it adds the opaque page token. Page tokens are bound to the original filters.

@@ -14,6 +14,16 @@ export const bad = (message: string, code = 'invalid_request'): never => { throw
 export const missing = (): never => { throw new HttpError(404, 'not_found', '记录不存在') }
 export const gone = (): never => { throw new HttpError(410, 'content_deleted', '内容已删除') }
 export const paused = (env: Env) => env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1'
+/** pause_sending's hold in force (ops-catalog.ts), read from the coordinator: its end (epoch ms), or null. A read that
+ * fails answers null: a held delivery still waits, the coordinator enforcing the hold itself (pipeline.ts deliverJob). */
+export async function sendPauseUntil(env: Pick<Env, 'COORDINATOR'>): Promise<number | null> {
+  try {
+    const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch('https://coordinator/ops/pause', { method: 'GET', signal: AbortSignal.timeout(3000) })
+    if (!response.ok) return null
+    const value = await response.json() as { until?: unknown }
+    return typeof value.until === 'number' && Number.isFinite(value.until) ? value.until : null
+  } catch { return null }
+}
 export function uuid(value: unknown, field = 'ID'): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) bad(`${field} 无效`)
   return value as string
@@ -71,18 +81,21 @@ d.next_attempt_at,d.delivered_at,d.last_error,d.generation,d.replay_of_event_id,
 (m.content_deleted_at IS NOT NULL) content_deleted,(m.canary_run_id IS NOT NULL) canary,e.paused endpoint_paused,s.send_paused global_paused,r.blocked_reason,r.blocked_until
 FROM deliveries d JOIN messages m ON m.id=d.message_id JOIN endpoint_revisions r ON r.id=d.endpoint_revision_id
 JOIN webhook_endpoints e ON e.id=r.endpoint_id JOIN app_settings s ON s.id=1`
-export function deliveryJSON(env: Env, row: Row): Row {
+/** A delivery row for the owner API. `opPaused`: pause_sending's hold is in force (sendPauseUntil), a hold like the
+ * deployment's FORCE_SEND_PAUSED. */
+export function deliveryJSON(env: Env, row: Row, opPaused = false): Row {
   const { endpoint_paused, global_paused, blocked_reason, blocked_until, ...value } = row
   value.content_deleted = !!value.content_deleted
   // A contracts/ops-v1 canary (synthetic); the UI labels it.
   value.canary = !!value.canary
   // An expired cooldown is not a pause: the scheduler sends on the next attempt.
   const blocked = blocked_reason && (!blocked_until || Date.parse(blocked_until) > Date.now())
-  value.effective_state = ['pending', 'retry_wait'].includes(value.state) && (endpoint_paused || global_paused || blocked || paused(env)) ? 'paused' : value.state
+  value.effective_state = ['pending', 'retry_wait'].includes(value.state) && (endpoint_paused || global_paused || blocked || paused(env) || opPaused) ? 'paused' : value.state
   return value
 }
 export async function delivery(env: Env, id: string): Promise<Row> {
-  return deliveryJSON(env, await required(env, deliverySelect + ' WHERE d.event_id=?', id))
+  const row = await required(env, deliverySelect + ' WHERE d.event_id=?', id)
+  return deliveryJSON(env, row, ['pending', 'retry_wait'].includes(row.state) && await sendPauseUntil(env) !== null)
 }
 
 export const endpointSelect = `SELECT e.id,e.label,r.url,r.auth_type,(r.credential_ciphertext IS NOT NULL) credential_configured,

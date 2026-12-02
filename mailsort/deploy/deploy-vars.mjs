@@ -3,7 +3,9 @@
 // core (tools/cloud-config/worker-deploy.mjs: the rules, the commands and why they refuse):
 //
 // - with `wrangler deploy --var NAME:value`: MODE (the GitHub variable MAILSORT_MODE: `live`, `shadow` or `off`, the
-//   highest mode the deployment allows: the emergency switch) and BUILD_SHA (the commit);
+//   highest mode the deployment allows: the emergency switch, which the owner's mode and the ops.catalog.v1 operations
+//   mode_off and mode_live set below it but never above, contracts/ops-v1 IMPLEMENTATION.md §1) and BUILD_SHA (the
+//   commit);
 // - with `--secrets-file`: the owner's addresses (inputs MAILSORT_ACCESS_OWNER, MAILSORT_ACCESS_OWNER_ALIASES, masked
 //   in the public Actions log). The deploy job fills them from the dashboard's DASHBOARD_ACCESS_OWNER(_ALIASES) (the
 //   same owner, like the watch app).

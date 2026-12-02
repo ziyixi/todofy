@@ -7,13 +7,16 @@ import { HttpError, signToken, verifyToken } from './security.ts'
 import { wake } from './pipeline.ts'
 import { lifecycleStorage, resolvedFloorSQL, resolvedTerminalSQL, safeTerminalSQL } from './lifecycle.ts'
 import { alertOverview, parseStatus } from './alerts.ts'
-import { bad, boolean, conflict, missing, now, paused, required, uuid, type Row } from './api-common.ts'
+import { bad, boolean, conflict, missing, now, paused, required, sendPauseUntil, uuid, type Row } from './api-common.ts'
 
 export async function currentSettings(env: Env): Promise<Row> {
   const result = await env.DB.prepare(`SELECT version,mode,current_endpoint_id,send_paused,retention_days,lifecycle_policy_version,raw_retention_days,content_retention_days,ledger_retention_days,resolved_retention_days,logical_bytes,logical_limit_bytes,last_backup_at FROM app_settings WHERE id=1`).all<Row>()
   const value = result.results[0] || missing()
   const databaseBytes = Number.isFinite(result.meta.size_after) ? result.meta.size_after : null
-  return { ...value, send_paused: !!value.send_paused, effective_send_paused: !!value.send_paused || paused(env) || env.MAINTENANCE_MODE === 'true', receive_address: env.RECEIVE_ADDRESS, maintenance_mode: env.MAINTENANCE_MODE === 'true', database_bytes: databaseBytes }
+  // The hold sending obeys: the owner's pause, the deployment's FORCE_SEND_PAUSED, pause_sending's (the coordinator's,
+  // read only when the others leave sending on) and maintenance, the strictest.
+  const held = !!value.send_paused || paused(env) || env.MAINTENANCE_MODE === 'true' || await sendPauseUntil(env) !== null
+  return { ...value, send_paused: !!value.send_paused, effective_send_paused: held, receive_address: env.RECEIVE_ADDRESS, maintenance_mode: env.MAINTENANCE_MODE === 'true', database_bytes: databaseBytes }
 }
 
 export async function schedulerStatus(env: Env): Promise<Row> {

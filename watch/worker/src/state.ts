@@ -322,9 +322,11 @@ export class WatchState extends DurableObject<Env> {
 
   /**
    * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops, which read the input strictly first: the ledger records or
-   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. While a restore
-   * is unfinished it answers `unavailable` before the ledger is read or written: `op_runs` is a table the restore fills
-   * and then counts against the backup's manifest.
+   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. A pause_checks
+   * run brings it forward too: the alarm a pass armed while a pause held waits for that pause's end (or the idle cap), so
+   * a run that ends or shortens it would otherwise leave the scheduled checks waiting; the next pass arms the alarm from
+   * the pause now in force. While a restore is unfinished it answers `unavailable` before the ledger is read or written:
+   * `op_runs` is a table the restore fills and then counts against the backup's manifest.
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
     if (restoreBlocking(this.store)) return { error: 'unavailable' };
@@ -336,7 +338,7 @@ export class WatchState extends DurableObject<Env> {
       if (error instanceof LedgerFull) return { error: 'unavailable' };
       throw error;
     }
-    if (run.state === 'queued' || run.state === 'running') await this.wake();
+    if (run.state === 'queued' || run.state === 'running' || (run.op === 'pause_checks' && run.state === 'succeeded')) await this.wake();
     return { ok: run };
   }
 

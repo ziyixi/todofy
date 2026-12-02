@@ -9,13 +9,17 @@ The object runs one call at a time between awaits, so each sequence below withou
 the ledger again after its one D1 read before it records the run. While the alarm runs, only its own step ends a run
 for its age (``run_expired``): a runOp or getOpRun then reads an expired run as it is (a new one is refused ``busy``),
 so no other call ends the run between an attempt's begin and its end, and every model call is charged to an open run.
-The switches are deployment variables, fixed for an object's life, and the alarm makes no attempt under one, so a
-switch may end a run at any call.
+The switches are deployment variables, fixed for an object's life, and pause_processing's hold (runtime/ops.py); the
+alarm makes no attempt under either, so a switch or the hold may end a run at any call.
+
+A pause_processing run (core/op_catalog.py) reads nothing outside the object: it sets or ends the hold and ends in the
+same sequence, its counters kept in its row's ``work``.
 
 D1 budget: runOp makes one indexed read (``ledger.STUCK``, at most MAX_EVENTS rows) only for a run every other rule
 lets start; getOpRun none; each step of a run one primary-key read plus the summary's own statements.
 """
 
+import json
 from typing import Any
 
 from todofy.core import op_catalog as rules
@@ -24,7 +28,7 @@ from todofy.core.sql import ledger as ledger_sql
 from todofy.runtime import ledger
 from todofy.runtime.config import source_id
 from todofy.runtime.interop import now_ms as clock_ms
-from todofy.runtime.ops import switches
+from todofy.runtime.ops import set_pause, switches
 
 DO_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS op_runs (run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL,"
@@ -45,8 +49,12 @@ class LedgerFull(Exception):
 
 
 def _held(switch: ops_rules.Switches) -> str | None:
-    """The switch that stops a run's work, as its code."""
-    return "maintenance" if switch.maintenance else "processing_paused" if switch.processing_paused else None
+    """The switch (or pause_processing's hold) that stops a run's work, as its code."""
+    if switch.maintenance:
+        return "maintenance"
+    if switch.processing_paused:
+        return "processing_paused"
+    return "op_paused" if switch.op_paused else None
 
 
 class OpRuns:
@@ -150,8 +158,18 @@ class OpRuns:
         """The run's OpRun as it is now (an unfinished one a switch or its age stops ends first)."""
         if row.outcome is None and self.stop(row, now_ms, switch):
             row = self.row(row.run_id)
-        work = rules.Work.of(row.work)
         base = {"run_id": row.run_id, "op": row.op, "started_ms": int(row.started_ms)}
+        if row.op == rules.PAUSE_PROCESSING:
+            # Ended when recorded; its counters are its work.
+            return rules.answer(
+                **base,
+                state=row.outcome,
+                code=row.code,
+                finished_ms=int(row.finished_ms),
+                effect_until=rules.effect_until_ms(row.op, row.outcome, row.input, int(row.started_ms)),
+                counters=json.loads(row.work or "{}"),
+            )
+        work = rules.Work.of(row.work)
         if row.outcome is None:
             return rules.answer(**base, state=rules.active_state(work), counters=work.counters())
         return rules.answer(
@@ -169,10 +187,12 @@ class OpRuns:
 async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
     """runOp: the recorded run of this run_id, or a new run that is refused or accepted (the caller wakes the alarm
     for an accepted one). Raises LedgerFull."""
-    env, runs, switch = core.env, OpRuns(core.sql, expire=not core.running), switches(core.env)
+    env, runs, switch = core.env, OpRuns(core.sql, expire=not core.running), switches(core.env, core.sql, now_ms)
     key = rules.input_key(request)
     if (known := runs.known(request, key, now_ms, switch)) is not None:
         return known
+    if request.op == rules.PAUSE_PROCESSING:
+        return _pause(core, runs, request, key, now_ms, switch)
 
     def facts() -> rules.Facts:
         op_known = request.op in rules.OPERATION_TABLE
@@ -180,6 +200,7 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
             maintenance=switch.maintenance,
             processing_paused=switch.processing_paused,
             started_today=runs.started_today(request.op, now_ms) if op_known else 0,
+            op_paused=switch.op_paused,
             active=_unfinished(runs, now_ms, switch),
             budget_fits=core.run_fits_budget(now_ms // 1000),
         )
@@ -197,11 +218,28 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
     return runs.view(row, now_ms, switch)
 
 
+def _pause(core: Any, runs: OpRuns, request: Any, key: str, now_ms: int, switch: ops_rules.Switches) -> dict[str, Any]:
+    """A new pause_processing run: refused, or recorded with the hold it set or ended, in one sequence."""
+    code = rules.pause_refusal(request, maintenance=switch.maintenance, now_ms=now_ms)
+    row = runs.record(request, key, code, [], now_ms)
+    if code is None:
+        counters = set_pause(core.sql, request.run_id, rules.until_ms(request), now_ms)
+        core.sql.exec(
+            "UPDATE op_runs SET outcome = ?, finished_ms = ?, work = ? WHERE run_id = ? AND outcome IS NULL",
+            rules.SUCCEEDED,
+            now_ms,
+            json.dumps(counters, separators=(",", ":")),
+            request.run_id,
+        )
+        row = runs.row(request.run_id)
+    return runs.view(row, now_ms, switch)
+
+
 def read(core: Any, run_id: str, now_ms: int) -> dict[str, Any] | None:
     """getOpRun: the run's current state, or None when the ledger has none (never started, or pruned)."""
     runs = OpRuns(core.sql, expire=not core.running)
     row = runs.row(run_id)
-    return None if row is None else runs.view(row, now_ms, switches(core.env))
+    return None if row is None else runs.view(row, now_ms, switches(core.env, core.sql, now_ms))
 
 
 def _unfinished(runs: OpRuns, now_ms: int, switch: ops_rules.Switches) -> bool:
@@ -213,10 +251,10 @@ def _unfinished(runs: OpRuns, now_ms: int, switch: ops_rules.Switches) -> bool:
 
 
 def hold(core: Any, now_ms: int) -> None:
-    """The alarm under a switch: end the unfinished run (the switch's code), as a read of it would."""
+    """The alarm under a switch or pause_processing's hold: end the unfinished run (its code), as a read of it would."""
     runs = OpRuns(core.sql)
     if (row := runs.open_run()) is not None:
-        runs.stop(row, now_ms, switches(core.env))
+        runs.stop(row, now_ms, switches(core.env, core.sql, now_ms))
 
 
 def current_event(core: Any) -> str | None:
@@ -262,7 +300,7 @@ async def step(core: Any, now_ms: int) -> bool:
     soon)."""
     env, runs = core.env, OpRuns(core.sql)
     row = runs.open_run()
-    if row is None or runs.stop(row, now_ms, switches(env)):
+    if row is None or runs.stop(row, now_ms, switches(env, core.sql, now_ms)):
         return row is not None
     work = rules.Work.of(row.work)
     if work.current is not None:

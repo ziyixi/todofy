@@ -26,6 +26,7 @@ vi.mock('cloudflare:workers', () => ({
 import { backupDue, backupFacts, backupRunning, dropManual, manualFacts, manualProgress, queueManual } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
+  activePause,
   backupNowRefusal,
   InvalidInput,
   LedgerFull,
@@ -35,6 +36,7 @@ import {
   OpRunStore,
   parseRunId,
   parseRunOpInput,
+  pauseRefusal,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
@@ -141,9 +143,71 @@ describe('the operations watch/app.toml declares', () => {
         { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
-      // The backup reads the object and writes its own buckets: no outside source, no model.
-      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
     }
+    // The backup reads the object and writes its own buckets: no outside source, no model. The pause writes three meta
+    // rows of the object and nothing else.
+    const costs = Object.fromEntries(manifest.operations.map((op) => [op.id, op.cost]));
+    expect(costs.backup_now).toEqual({ source_requests: 0, model_microusd: 0 });
+    expect(costs.pause_checks).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
+    // pause_checks takes always an until within its bound, never a target, from whoever asks, with no daily limit.
+    const bound = OPERATION_TABLE.pause_checks.untilMaxHours * HOUR;
+    expect(pauseRefusal({ until: iso(NOW + bound) }, NOW)).toBeNull();
+    expect(pauseRefusal({ until: iso(NOW + bound + 1000) }, NOW)).toBe('until_too_far');
+    expect(pauseRefusal({}, NOW)).toBe('invalid_argument');
+    expect(pauseRefusal({ target: 'synthetic-target', until: iso(NOW + HOUR) }, NOW)).toBe('invalid_argument');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) {
+      expect(valid(ledger().runs.run(pauseInput('op-2026-11-28-0000bbbb', NOW + HOUR, { via }), NOW)).state, via).toBe('succeeded');
+    }
+    const many = ledger();
+    for (let i = 0; i < 12; i++) expect(many.runs.run(pauseInput(`op-2026-11-28-0000c${String(i).padStart(3, '0')}`, NOW + HOUR), NOW + i).state).toBe('succeeded');
+  });
+});
+
+const pauseInput = (runId: string, until: number | null, extra: Record<string, unknown> = {}) =>
+  input(runId, { op: 'pause_checks', until: until === null ? null : iso(until), reason: 'watches_broken', ...extra });
+
+describe('pause_checks', () => {
+  it('pauses until its until, a later run replacing it, and an until at or before now ends it', () => {
+    const { runs, store, host } = ledger();
+    expect(activePause(store, NOW)).toBeNull();
+    const paused = valid(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 2 * HOUR), NOW));
+    expect(paused).toEqual({
+      run_id: 'op-2026-11-28-0000d001', op: 'pause_checks', state: 'succeeded', code: null, started_at: iso(NOW), finished_at: iso(NOW),
+      effect_until: iso(NOW + 2 * HOUR), counters: {},
+    });
+    expect(activePause(store, NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
+    expect(host.started).toEqual([]);
+    expect(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 2 * HOUR), NOW + 1000)).toEqual(paused);
+    expect(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 3 * HOUR), NOW + 1000).code).toBe('run_id_reused');
+    // A later run replaces it (later here), keeping its beginning; the earlier run keeps the end it set.
+    const later = valid(runs.run(pauseInput('op-2026-11-28-0000d002', NOW + 5 * HOUR), NOW + HOUR));
+    expect(later.effect_until).toBe(iso(NOW + 5 * HOUR));
+    expect(activePause(store, NOW + 3 * HOUR)).toEqual({ until: NOW + 5 * HOUR, since: NOW });
+    expect(runs.read('op-2026-11-28-0000d001', NOW + 3 * HOUR)?.effect_until).toBe(iso(NOW + 2 * HOUR));
+    const end = valid(runs.run(pauseInput('op-2026-11-28-0000d003', NOW + 3 * HOUR), NOW + 3 * HOUR));
+    expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
+    expect(activePause(store, NOW + 3 * HOUR)).toBeNull();
+    expect(runs.run(pauseInput('op-2026-11-28-0000d004', NOW), NOW + 3 * HOUR).counters).toEqual({ ended: 0 });
+    // Refused runs change no pause.
+    runs.run(pauseInput('op-2026-11-28-0000d005', NOW + 4 * HOUR), NOW + 3 * HOUR);
+    for (const [runId, until, extra, code] of [
+      ['op-2026-11-28-0000d006', null, {}, 'invalid_argument'],
+      ['op-2026-11-28-0000d007', NOW + 4 * HOUR, { target: 'synthetic-target' }, 'invalid_argument'],
+      ['op-2026-11-28-0000d008', NOW + 28 * HOUR, {}, 'until_too_far'],
+    ] as const) {
+      const refused = valid(runs.run(pauseInput(runId, until, extra), NOW + 3 * HOUR));
+      expect([refused.state, refused.code, refused.effect_until], code).toEqual(['refused', code, null]);
+      expect(activePause(store, NOW + 3 * HOUR)).toEqual({ until: NOW + 4 * HOUR, since: NOW + 3 * HOUR });
+    }
+  });
+
+  it('holds every scheduled check but the owner\'s, and its end needs no caller', () => {
+    const { runs, store } = ledger();
+    expect(store.dueWatches(NOW, 10, null, true)).toEqual([]);
+    runs.run(pauseInput('op-2026-11-28-0000e001', NOW + HOUR), NOW);
+    expect(activePause(store, NOW + HOUR - 1)).not.toBeNull();
+    expect(activePause(store, NOW + HOUR)).toBeNull();
+    expect(OPERATION_TABLE.pause_checks.untilMaxHours).toBe(24);
   });
 });
 
@@ -268,7 +332,7 @@ describe('the run ledger', () => {
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {
     const { runs, host } = ledger();
-    expect(valid(runs.run(input('op-2026-11-28-0000aaaa', { op: 'pause_checks' }), NOW))).toMatchObject({ state: 'refused', code: 'unknown_op' });
+    expect(valid(runs.run(input('op-2026-11-28-0000aaaa', { op: 'reboot_everything' }), NOW))).toMatchObject({ state: 'refused', code: 'unknown_op' });
     expect(host.started).toEqual([]);
     for (const bad of [input('x'), input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }), input('op-2026-11-28-0000aaaa', { via: 'cron' }), { ...input('op-2026-11-28-0000aaaa'), extra: 1 }, null]) {
       expect(() => runs.run(bad, NOW), JSON.stringify(bad)).toThrow(InvalidInput);

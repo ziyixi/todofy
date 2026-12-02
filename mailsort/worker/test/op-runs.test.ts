@@ -31,6 +31,7 @@ import {
   LedgerFull,
   MAX_REFUSED,
   MAX_RUNS,
+  modeRefusal,
   OPERATION_TABLE,
   OPERATIONS,
   OpRunStore,
@@ -111,6 +112,9 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
     started: [] as string[],
     progress: 'queued' as 'queued' | 'running' | null,
     lost: 'run_lost',
+    ceiling: 'live' as 'off' | 'shadow' | 'live',
+    mode: 'shadow' as 'off' | 'shadow' | 'live',
+    modeWrites: 0,
   };
   const runs = new OpRunStore(store, transact, {
     facts: () => host.facts,
@@ -120,6 +124,13 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
     },
     progress: () => host.progress,
     lost: () => host.lost,
+    ceiling: () => host.ceiling,
+    setMode: (mode) => {
+      if (host.mode === mode) return false;
+      host.mode = mode;
+      host.modeWrites += 1;
+      return true;
+    },
   });
   const ids = () => (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
   return { runs, host, db, ids, store };
@@ -163,10 +174,57 @@ describe('the operations mailsort/app.toml declares', () => {
         { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
-      // The backup reads the object and writes its own bucket: no outside source, no model, no signal of its own.
-      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
+      // No signal of its own: the modes of the status say which mode is in force.
       expect(op.expected_signals, op.id).toBeUndefined();
     }
+    const costs = Object.fromEntries(manifest.operations.map((op) => [op.id, op.cost]));
+    // The backup reads the object and writes its own bucket: no outside source, no model.
+    expect(costs.backup_now).toEqual({ source_requests: 0, model_microusd: 0 });
+    // A mode run writes the owner's settings row and nothing else; what the pipeline does next is bounded by its own limits.
+    expect(costs.mode_off).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
+    expect(costs.mode_live).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
+    // Both take no target and no until; mode_off from whoever asks, mode_live (labels written to Gmail) only from the
+    // owner on Home, and never above the deployment's ceiling.
+    for (const op of ['mode_off', 'mode_live']) {
+      expect(modeRefusal({ op, via: 'owner_home', target: 'synthetic-target' }, 'live'), op).toBe('invalid_argument');
+      expect(modeRefusal({ op, via: 'owner_home', until: iso(NOW + HOUR) }, 'live'), op).toBe('invalid_argument');
+      expect(modeRefusal({ op, via: 'owner_home' }, 'live'), op).toBeNull();
+      for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) {
+        const run = valid(ledger().runs.run(input('op-2026-11-28-0000aaab', { op, via }), NOW));
+        expect([run.state, run.code], `${op} ${via}`).toEqual(op === 'mode_off' || via === 'owner_home' ? ['succeeded', null] : ['refused', 'owner_home_only']);
+      }
+    }
+    expect(modeRefusal({ op: 'mode_live', via: 'owner_home' }, 'shadow')).toBe('mode_limited');
+    expect(modeRefusal({ op: 'mode_live', via: 'owner_home' }, 'off')).toBe('mode_limited');
+    expect(modeRefusal({ op: 'mode_off', via: 'agent' }, 'off')).toBeNull();
+    // The caller is read first, before the input's arguments and the ceiling.
+    expect(modeRefusal({ op: 'mode_live', via: 'agent', target: 'synthetic-target' }, 'off')).toBe('owner_home_only');
+    expect(modeRefusal({ op: 'mode_live', via: 'owner_mcp', until: iso(NOW + HOUR) }, 'shadow')).toBe('owner_home_only');
+  });
+});
+
+describe('mode_off and mode_live', () => {
+  it('set the owner\'s mode at once, changed or not, and mode_live never above the ceiling', () => {
+    const { runs, host } = ledger();
+    const off = valid(runs.run(input('op-2026-11-28-0000a001', { op: 'mode_off', reason: 'gmail_auth_failed' }), NOW));
+    expect(off).toEqual({ run_id: 'op-2026-11-28-0000a001', op: 'mode_off', state: 'succeeded', code: null, started_at: iso(NOW), finished_at: iso(NOW),
+      effect_until: null, counters: { changed: 1 } });
+    expect([host.mode, host.modeWrites, host.started]).toEqual(['off', 1, []]);
+    expect(runs.run(input('op-2026-11-28-0000a001', { op: 'mode_off', reason: 'gmail_auth_failed' }), NOW + 1000)).toEqual(off);
+    expect(host.modeWrites, 'idempotent per run_id').toBe(1);
+    expect(valid(runs.run(input('op-2026-11-28-0000a002', { op: 'mode_off' }), NOW)).counters).toEqual({ changed: 0 });
+    host.ceiling = 'shadow';
+    const limited = valid(runs.run(input('op-2026-11-28-0000a003', { op: 'mode_live', via: 'owner_home' }), NOW));
+    expect([limited.state, limited.code, host.mode]).toEqual(['refused', 'mode_limited', 'off']);
+    host.ceiling = 'live';
+    // Another caller's mode_live is refused and writes nothing.
+    const agent = valid(runs.run(input('op-2026-11-28-0000a006', { op: 'mode_live' }), NOW));
+    expect([agent.state, agent.code, host.mode, host.modeWrites]).toEqual(['refused', 'owner_home_only', 'off', 1]);
+    const live = valid(runs.run(input('op-2026-11-28-0000a004', { op: 'mode_live', via: 'owner_home' }), NOW));
+    expect([live.state, live.counters, host.mode]).toEqual(['succeeded', { changed: 1 }, 'live']);
+    for (let i = 0; i < 6; i++) expect(runs.run(input(`op-2026-11-28-0000a1${String(i).padStart(2, '0')}`, i % 2 ? { op: 'mode_live', via: 'owner_home' } : { op: 'mode_off' }), NOW + i).state, 'no daily limit').toBe('succeeded');
+    // A backup_now of the same day is not busy for them.
+    expect(valid(runs.run(input('op-2026-11-28-0000a005'), NOW)).state).toBe('queued');
   });
 });
 
@@ -307,7 +365,7 @@ describe('the run ledger', () => {
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {
     const { runs, host } = ledger();
-    expect([...OPERATIONS]).toEqual(['backup_now']);
+    expect([...OPERATIONS]).toEqual(['backup_now', 'mode_off', 'mode_live']);
     // An operation this code does not run, and the guard, which is never a run.
     for (const [i, op] of ['synthetic_unknown', 'shed'].entries()) {
       expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({ state: 'refused', code: 'unknown_op' });

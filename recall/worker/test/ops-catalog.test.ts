@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { dropboxAllows, passFailure, skipBackoff, syncFacts } from '../src/backup.ts';
 import { DAY, HOUR, MINUTE } from '../src/limits.ts';
 import {
+  activePause,
   archiveSyncRefusal,
   MAX_REFUSED,
   MAX_RUNS,
@@ -27,6 +28,7 @@ import {
   OpRunStore,
   parseRunId,
   parseRunOpInput,
+  pauseRefusal,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
   type ArchiveSyncFacts,
@@ -61,6 +63,7 @@ const run = (l: Ledger, fields: Record<string, unknown> = {}, now = NOW, facts =
   return answer;
 };
 const state = (l: Ledger, runId = RUN_ID) => valid(l.runs.read(runId));
+const pauseFields = (fields: Record<string, unknown> = {}) => ({ op: 'pause_capture', until: iso(2 * HOUR), reason: 'storage_high', ...fields });
 
 describe('the operations app.toml declares', () => {
   interface Declared {
@@ -91,11 +94,22 @@ describe('the operations app.toml declares', () => {
         { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
-      // T1 without an approval: no model, no outside data source; its passes are the archive's own, bounded per pass.
-      expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
-      // No signal of its own: the run's state is getOpRun's.
-      expect(op.expected_signals, op.id).toBeUndefined();
     }
+    const declared = Object.fromEntries(runs.map((op) => [op.id, op]));
+    // archive_sync_now, T1 without an approval: no model, no outside data source; its passes are the archive's own,
+    // bounded per pass. No signal of its own: the run's state is getOpRun's.
+    expect(declared.archive_sync_now?.cost).toEqual({ source_requests: 0, model_microusd: 0 });
+    expect(declared.archive_sync_now?.expected_signals).toBeUndefined();
+    // pause_capture writes three meta rows and nothing else; its pause is the signal the status reports, and a desktop
+    // whose uploads it drops (the heartbeats too: no device row is written) can turn stale meanwhile.
+    expect(declared.pause_capture?.cost).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
+    expect(declared.pause_capture?.expected_signals).toEqual([{ source: 'recall', code: 'op_paused' }, { source: 'recall', code: 'device_stale' }]);
+    const bound = OPERATION_TABLE.pause_capture.untilMaxHours * HOUR;
+    expect(pauseRefusal({ until: iso(bound) }, NOW)).toBeNull();
+    expect(pauseRefusal({ until: iso(bound + 1000) }, NOW)).toBe('until_too_far');
+    expect(pauseRefusal({}, NOW)).toBe('invalid_argument');
+    expect(pauseRefusal({ target: 'archive', until: iso(HOUR) }, NOW)).toBe('invalid_argument');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect(run(ledger(), pauseFields({ via })).run.state, via).toBe('succeeded');
     // No guard: no shed, and the entry Home reaches says so.
     expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
     expect(RECALL_CAPABILITIES).not.toContain('guard');
@@ -313,6 +327,43 @@ function seedRow(l: Ledger, runId: string, outcome: 'refused' | 'succeeded', at:
     finished_at: at,
   });
 }
+
+describe('pause_capture', () => {
+  it('pauses until its until, a later run replacing it, and an until at or before now ends it; no archive run is busy for it', () => {
+    const l = ledger();
+    expect(activePause(l.store, NOW)).toBeNull();
+    const paused = run(l, pauseFields());
+    expect(paused).toEqual({
+      run: { run_id: RUN_ID, op: 'pause_capture', state: 'succeeded', code: null, started_at: iso(0), finished_at: iso(0), effect_until: iso(2 * HOUR), counters: {} },
+      queued: false,
+    });
+    expect(activePause(l.store, NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
+    expect(run(l, pauseFields(), NOW + 1000).run).toEqual(paused.run);
+    expect(run(l, pauseFields({ until: iso(3 * HOUR) }), NOW + 1000).run.code).toBe('run_id_reused');
+    // archive_sync_now is not busy for a pause run.
+    expect(run(l, { run_id: 'op-2026-10-20-00000a01' }, NOW + 1000).run.state).toBe('queued');
+    const sooner = run(l, pauseFields({ run_id: 'op-2026-10-20-00000a02', until: iso(90 * MINUTE) }), NOW + HOUR).run;
+    expect(sooner.effect_until).toBe(iso(90 * MINUTE));
+    expect(activePause(l.store, NOW + HOUR)).toEqual({ until: NOW + 90 * MINUTE, since: NOW });
+    expect(state(l).effect_until, 'a finished run is never rewritten').toBe(iso(2 * HOUR));
+    const end = run(l, pauseFields({ run_id: 'op-2026-10-20-00000a03', until: iso(HOUR) }), NOW + HOUR).run;
+    expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
+    expect(activePause(l.store, NOW + HOUR)).toBeNull();
+    expect(run(l, pauseFields({ run_id: 'op-2026-10-20-00000a04', until: iso(0) }), NOW + HOUR).run.counters).toEqual({ ended: 0 });
+    // Refused runs change no pause.
+    run(l, pauseFields({ run_id: 'op-2026-10-20-00000a05', until: iso(3 * HOUR) }), NOW + HOUR);
+    for (const [runId, fields, code] of [
+      ['op-2026-10-20-00000a06', { until: null }, 'invalid_argument'],
+      ['op-2026-10-20-00000a07', { target: 'archive' }, 'invalid_argument'],
+      ['op-2026-10-20-00000a08', { until: iso(14 * HOUR) }, 'until_too_far'],
+    ] as const) {
+      const refused = run(l, pauseFields({ run_id: runId, ...fields }), NOW + HOUR).run;
+      expect([refused.state, refused.code, refused.effect_until], code).toEqual(['refused', code, null]);
+      expect(activePause(l.store, NOW + HOUR)).toEqual({ until: NOW + 3 * HOUR, since: NOW + HOUR });
+    }
+    expect(OPERATION_TABLE.pause_capture.untilMaxHours).toBe(12);
+  });
+});
 
 describe('the ledger', () => {
   const count = (l: Ledger, where: string) => l.store.count(`SELECT count(*) AS n FROM op_runs WHERE ${where}`);

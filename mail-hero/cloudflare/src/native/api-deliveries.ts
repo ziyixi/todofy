@@ -5,7 +5,7 @@ import type { Env } from './types'
 import type { AttemptResult } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb'
 import { HttpError } from './security.ts'
 import { enqueue, requestDelivery } from './pipeline.ts'
-import { action, delivery, deliveryJSON, deliverySelect, finishAction, first, now, paged, required, rows, type Cursor, type Page, type Row } from './api-common.ts'
+import { action, delivery, deliveryJSON, deliverySelect, finishAction, first, now, paged, required, rows, sendPauseUntil, type Cursor, type Page, type Row } from './api-common.ts'
 import type { DeliveryRange } from './api-delivery-stats.ts'
 
 /** A result of mailhero.ui.v2 AttemptResult, by its name. */
@@ -48,7 +48,9 @@ export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Pa
   if (query.cursor) { conditions.push('(d.created_at,d.event_id)<(?,?)'); binds.push(query.cursor.time, query.cursor.id) }
   binds.push(query.limit + 1)
   const items = await rows(env, deliverySelect + matching + ` ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY d.created_at DESC,d.event_id DESC LIMIT ?`, ...binds)
-  return paged(items.map(item => deliveryJSON(env, item)), query.limit, 'created_at', 'event_id')
+  // One coordinator read for the page, only when a delivery on it is waiting.
+  const opPaused = items.some(item => ['pending', 'retry_wait'].includes(item.state)) && await sendPauseUntil(env) !== null
+  return paged(items.map(item => deliveryJSON(env, item, opPaused)), query.limit, 'created_at', 'event_id')
 }
 
 export async function getDelivery(env: Env, id: string): Promise<Row> {

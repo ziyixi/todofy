@@ -428,8 +428,18 @@ export class Store {
     return this.one<{ n: number }>(`SELECT count(*) AS n FROM watches`)?.n ?? 0;
   }
 
-  /** Watches due at `now`: active or broken ones, and paused ones the owner asked to check, earliest first. */
-  dueWatches(now: number, limit: number, stretch: number | null = null): WatchRow[] {
+  /**
+   * Watches due at `now`: active or broken ones, and paused ones the owner asked to check, earliest first. `requested`:
+   * only those the owner asked to check (pause_checks holds every other check, op-runs.ts).
+   */
+  dueWatches(now: number, limit: number, stretch: number | null = null, requested = false): WatchRow[] {
+    if (requested) {
+      return this.all<WatchRow & Record<string, SqlStorageValue>>(
+        `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND check_requested = 1 ORDER BY next_check_at, id LIMIT ?`,
+        now,
+        limit,
+      );
+    }
     if (stretch === null) {
       return this.all<WatchRow & Record<string, SqlStorageValue>>(
         `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND (state != 'paused' OR check_requested = 1) ORDER BY next_check_at, id LIMIT ?`,
@@ -448,8 +458,12 @@ export class Store {
     );
   }
 
-  /** The earliest scheduled check of any watch that will be checked (under a shed's `stretch`, as dueWatches), or null. */
-  nextDue(stretch: number | null = null): number | null {
+  /** The earliest scheduled check of any watch that will be checked (under a shed's `stretch` or `requested` only, as
+   * dueWatches), or null. */
+  nextDue(stretch: number | null = null, requested = false): number | null {
+    if (requested) {
+      return this.one<{ at: number | null }>(`SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND check_requested = 1`)?.at ?? null;
+    }
     if (stretch === null) {
       return this.one<{ at: number | null }>(`SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`)?.at ?? null;
     }

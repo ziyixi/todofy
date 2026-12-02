@@ -8,7 +8,7 @@
  * kept (a started run 30 days, a refused one a day): the same input answers the same run (a refused one too), another
  * input is refused with `run_id_reused`.
  *
- * Mail Hero offers two operations. `backup_now` (no target, no until): one native snapshot now, the daily backup's run
+ * Mail Hero offers three operations. `backup_now` (no target, no until): one native snapshot now, the daily backup's run
  * (native-backup-runner.ts) marked manual. Like the daily one it holds Mail Hero's write lease for up to 30 minutes:
  * parsing, delivery, cleanup and owner writes wait while it copies, and new mail is still received and goes into the
  * next snapshot. A manual snapshot never takes a place of the scheduled ones in the rotation: only the newest manual
@@ -46,14 +46,27 @@
  * - after its one D1 read (retryTarget): `send_paused` (the owner's pause), `forwarding_off` (archive mode or no
  *   default target), `endpoint_paused` (the target paused or archived), `endpoint_blocked` (its current revision is
  *   blocked and no automatic recheck is due, or the recheck due is its last one, which stays with the automatic events
- *   and the owner), `nothing_to_retry` (no delivery qualifies). */
+ *   and the owner), `nothing_to_retry` (no delivery qualifies).
+ *
+ * `pause_sending` (T2, no target, an until within its bound) holds consumer delivery until `until`, as
+ * FORCE_SEND_PAUSED does, while intake, parsing and archiving go on: the hold sending obeys is the deployment
+ * variable, the owner's pause and this one together, the strictest (contracts/ops-v1 IMPLEMENTATION.md §1). Its hold
+ * lives in the coordinator's SQLite (`ops_pause`), beside the ledger: never in D1 or a backup, so a new object (a
+ * restore into new resources) has none, and FORCE_SEND_PAUSED stays the hold a restore relies on. A run whose until is
+ * after now holds sending until then, in place of the hold in force (last writer wins: sooner or later); a run whose
+ * until is at or before now ends the hold now (counter `ended`, 1 when one was in force). Either run reads `succeeded`
+ * at once, a holding one with `effect_until`. It is refused (never started) with
+ * - `invalid_argument` when the input names a target or no until (this pause always ends by itself);
+ * - `until_too_far` when the until is more than its untilMaxHours ahead of the coordinator's clock;
+ * - `maintenance` in maintenance mode (an end too: the hold then ends by itself). */
 import { create } from '@ziyixi/proto/protobuf';
 import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { opsError } from './ops-guard.ts';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 /** What this code holds of an operation, as mail-hero/app.toml `[[operations]]` declares it (docs/service-catalog.md
  * "Operations"; test/ops-catalog.test.mjs compares the two): its tier and undo kind, its target kind and the longest
  * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone). */
@@ -66,10 +79,13 @@ export interface OperationFacts {
   readonly via: readonly catalog.RunOpInput['via'][] | null;
 }
 /** The operations Mail Hero runs; any other op is refused with `unknown_op`. retry_failed_deliveries starts at most
- * four times a UTC day: with MAX_RETRIES_PER_RUN, at most 80 events a day get one more attempt, about one day of mail. */
+ * four times a UTC day: with MAX_RETRIES_PER_RUN, at most 80 events a day get one more attempt, about one day of mail.
+ * pause_sending holds sending for at most a day at a time: a held delivery's automatic window (7 days or 48 attempts)
+ * keeps running, so a day of hold leaves it six, and the owner's 30-day retry window is untouched. */
 export const OPERATION_TABLE = {
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
   retry_failed_deliveries: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 4, via: null },
+  pause_sending: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 /** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
@@ -138,8 +154,8 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, fa
 }
 
 /** What retry_failed_deliveries reads in the coordinator, without D1: maintenance mode, the deployment's hold on sending
- * (FORCE_SEND_PAUSED), and a snapshot holding the write lease. */
-export interface RetryFacts { maintenance: boolean; forceSendPaused: boolean; backupActive: boolean }
+ * (FORCE_SEND_PAUSED), pause_sending's hold, and a snapshot holding the write lease. */
+export interface RetryFacts { maintenance: boolean; forceSendPaused: boolean; opPaused: boolean; backupActive: boolean }
 /** What it reads in D1 before it starts (ops-retry.ts retryTarget, one statement): the owner's pause, the default target
  * and its holds, and whether any failed delivery qualifies. */
 export interface RetryTarget { sendPaused: boolean; forwarding: boolean; endpointPaused: boolean; endpointBlocked: boolean; eligible: boolean }
@@ -161,6 +177,7 @@ export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts:
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (facts.maintenance) return 'maintenance';
   if (facts.forceSendPaused) return 'force_send_paused';
+  if (facts.opPaused) return 'op_paused';
   if (startedToday >= OPERATION_TABLE.retry_failed_deliveries.perUtcDay) return 'daily_cap';
   if (facts.backupActive) return 'backup_active';
   if (busy) return 'busy';
@@ -173,8 +190,25 @@ export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts:
   return null;
 }
 
+/** Pure: why a pause_sending run may not start now (a refusal code), or null. An until at or before `now` ends the hold. */
+export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, maintenance: boolean, now: number): string | null {
+  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
+  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_sending.untilMaxHours * HOUR) return 'until_too_far';
+  if (maintenance) return 'maintenance';
+  return null;
+}
+/** pause_sending's hold while it is in force: the run that set it, its end and when the hold began (a run that
+ * replaces a hold in force keeps its beginning). */
+export interface SendPause { runId: string; until: number; since: number }
+/** What pause_sending reads and tells the coordinator (coordinator.ts). */
+export interface PauseHost {
+  maintenance(): boolean;
+  /** A hold ended before its until (an end run): held deliveries are due again; called inside the ledger's transaction. */
+  ended(): void;
+}
+
 /** The hosts of the operations, by operation. */
-export interface OpHosts { backupNow: BackupNowHost; retryFailed: RetryHost }
+export interface OpHosts { backupNow: BackupNowHost; retryFailed: RetryHost; pauseSending: PauseHost }
 /** What runOp read before its transaction: backup_now's last complete backup, or retry_failed_deliveries' target. */
 interface Reads { lastComplete?: number | null; target?: RetryTarget }
 
@@ -190,9 +224,18 @@ const iso = (time: number) => new Date(time).toISOString();
 /** The input's identity: its wire JSON as the codec writes it. */
 const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
 function answer(fields: { runId: string; op: string; state: string; code?: string | null; startedAt: number; finishedAt?: number | null;
-  counters?: Record<string, number> }): catalog.OpRun {
+  effectUntil?: number | null; counters?: Record<string, number> }): catalog.OpRun {
   return toWire(OpRunSchema, create(OpRunSchema, { runId: fields.runId, op: fields.op, state: fields.state, code: fields.code ?? undefined,
-    startedAt: iso(fields.startedAt), finishedAt: fields.finishedAt == null ? undefined : iso(fields.finishedAt), counters: fields.counters ?? {} }));
+    startedAt: iso(fields.startedAt), finishedAt: fields.finishedAt == null ? undefined : iso(fields.finishedAt),
+    effectUntil: fields.effectUntil == null ? undefined : iso(fields.effectUntil), counters: fields.counters ?? {} }));
+}
+/** A pause_sending run's end of its hold: its until when that is after the run started, null for an end run. A later run
+ * that replaced or ended the hold leaves this as the run set it: the hold in force is the latest run's. */
+function effectOf(row: Row): number | null {
+  if (row.op !== 'pause_sending' || row.outcome !== 'succeeded') return null;
+  const until = (JSON.parse(row.input) as { until?: string | null }).until;
+  const time = typeof until === 'string' ? Date.parse(until) : NaN;
+  return Number.isFinite(time) && time > row.started_at ? time : null;
 }
 
 /** The run ledger in the coordinator's SQLite. A run's row is written when it is accepted or refused and once more when
@@ -208,6 +251,39 @@ export class OpRunStore {
       started_at INTEGER NOT NULL,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_day ON ops_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_started ON ops_runs(started_at)');
+    // pause_sending's hold: at most one row, kept until the coordinator's alarm sees its until pass (expirePause).
+    storage.sql.exec('CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID');
+  }
+  /** pause_sending's stored hold, in force or not yet cleared after its until. */
+  private storedPause(): SendPause | null {
+    const row = this.storage.sql.exec<{ run_id: string; until: number; since: number }>("SELECT run_id,until,since FROM ops_pause WHERE op='pause_sending'").toArray()[0];
+    return row ? { runId: row.run_id, until: row.until, since: row.since } : null;
+  }
+  /** pause_sending's hold in force at `now`, or null: sending waits while it is (with FORCE_SEND_PAUSED and the owner's). */
+  pause(now: number): SendPause | null {
+    const pause = this.storedPause();
+    return pause && pause.until > now ? pause : null;
+  }
+  /** When the stored hold ends (it may have passed already): the coordinator's alarm is due then. */
+  pauseEnd(): number | null { return this.storedPause()?.until ?? null; }
+  /** Clears a hold whose until has passed; true when it did (held deliveries are then due again). */
+  expirePause(now: number): boolean {
+    const pause = this.storedPause();
+    if (!pause || pause.until > now) return false;
+    this.storage.sql.exec("DELETE FROM ops_pause WHERE op='pause_sending'");
+    return true;
+  }
+  /** A pause_sending run applied in its transaction: holds sending until `until`, or ends the hold (until at or before
+   * now); answers the run's counters. */
+  private applyPause(runId: string, until: number, now: number): Record<string, number> {
+    const current = this.pause(now);
+    if (until > now) {
+      this.storage.sql.exec("INSERT OR REPLACE INTO ops_pause(op,run_id,until,since) VALUES('pause_sending',?,?,?)", runId, until, current?.since ?? now);
+      return {};
+    }
+    this.storage.sql.exec("DELETE FROM ops_pause WHERE op='pause_sending'");
+    if (current) this.hosts.pauseSending.ended();
+    return { ended: current ? 1 : 0 };
   }
   /** Whether a retry_failed_deliveries pass is writing D1: a snapshot waits for it before its cut (coordinator.ts). */
   writing(): boolean { return this.retrying !== null; }
@@ -229,6 +305,7 @@ export class OpRunStore {
     if (request.op === 'retry_failed_deliveries') {
       return retryRefusal(request, this.hosts.retryFailed.facts(), started, this.retrying !== null, reads.target ?? null);
     }
+    if (request.op === 'pause_sending') return pauseRefusal(request, this.hosts.pauseSending.maintenance(), now);
     return backupNowRefusal(request, this.hosts.backupNow.facts(), started, reads.lastComplete ?? null, now);
   }
   /** runOp: the recorded run of this run_id, or a new run that is refused or started (a retry_failed_deliveries run
@@ -242,7 +319,7 @@ export class OpRunStore {
     const reads: Reads = {};
     if (this.refusal(request, reads, now) === null) {
       if (request.op === 'retry_failed_deliveries') reads.target = await this.hosts.retryFailed.target(now);
-      else reads.lastComplete = await this.hosts.backupNow.lastComplete();
+      else if (request.op === 'backup_now') reads.lastComplete = await this.hosts.backupNow.lastComplete();
     }
     const answered = this.storage.transactionSync(() => {
       // Another call may have recorded this run_id while the read yielded.
@@ -255,6 +332,11 @@ export class OpRunStore {
       if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       this.storage.sql.exec('INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
         request.runId, key, request.op, day(now), now, code ? 'refused' : null, code, code ? now : null);
+      // A pause run ends here, with the hold it set or ended.
+      if (!code && request.op === 'pause_sending') {
+        this.finish(request.runId, 'succeeded', null, this.applyPause(request.runId, Date.parse(request.until!), now), now);
+        return this.view(this.row(request.runId)!, now);
+      }
       // null: a retry pass starts once the row is committed.
       if (!code && request.op === 'retry_failed_deliveries') return null;
       if (!code) this.hosts.backupNow.start(request.runId);
@@ -300,7 +382,8 @@ export class OpRunStore {
   private view(row: Row, now: number): catalog.OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome !== null) {
-      return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, counters: row.counters ? JSON.parse(row.counters) : {} });
+      return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, effectUntil: effectOf(row),
+        counters: row.counters ? JSON.parse(row.counters) : {} });
     }
     const progress = row.op === 'backup_now' ? this.hosts.backupNow.progress(row.run_id)
       : this.retrying === row.run_id ? 'running' : null;

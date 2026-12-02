@@ -67,8 +67,10 @@ Backups consume the account's shared D1/R2 allowance. Use Home's observed usage 
 For a recent mistake, D1 Time Travel is the first option; complete backups cover older points or a lost database.
 They contain no provider key or DO runtime state. The coordinator detects a restored metrics cursor and resumes
 from a valid row rather than assuming the old database's row IDs still apply. Home's operation runs
-(`retry_stuck_events`) are such state too: their ledger stays in the object, a restore neither brings it back nor
-clears it, and under maintenance a new run is refused and an unfinished one ends `failed`/`maintenance`.
+(`retry_stuck_events`, `pause_processing`) are such state too: their ledger and `pause_processing`'s hold stay in the
+object, a restore neither brings them back nor clears them, and under maintenance a new run is refused and an
+unfinished one ends `failed`/`maintenance`. `TODOFY_PROCESSING_PAUSED` stays the hold a restore relies on: the
+operation's hold only adds to it.
 
 Restore into a new, empty database (with `--local --persist-to <dir>` the same commands work on a
 local copy). The backup's key is on the health page (e.g. `backups/2026-10-04T100002Z/`):

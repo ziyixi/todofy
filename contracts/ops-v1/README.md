@@ -20,7 +20,7 @@ breaks the contract never leaves an app. Frozen producer and consumer golden tes
 | `legacy/ops-v1.schema.json` | The hand-written schema the dashboards deployed before the move validate answers with, frozen: the golden tests prove every answer still passes it (rollout) |
 | `validate.mjs` | Dependency-free validator for the JSON Schema keywords the contracts use; the golden tests check answers against the legacy schema with it |
 | `fixtures/<Def>/*.json` | Valid examples of each input/output; `fixtures/invalid/<Def>/*.json` must fail |
-| `deployment-modes.json` | The modes each app writes even on a `status_unavailable` status (its deployment variables, "modes" below); `proto/test/ops.test.ts` checks every `OpsStatus` fixture against it, and each app's own tests check only its own |
+| `deployment-modes.json` | The modes each app writes even on a `status_unavailable` status (its deployment variables, the hard bounds, "modes" below; a stricter runtime state an operation sets is a signal, never one of them); `proto/test/ops.test.ts` checks every `OpsStatus` fixture against it, and each app's own tests check only its own |
 | `IMPLEMENTATION.md` | Current adapter read budgets, counters, guard and canary behavior |
 
 Checks belong to `//proto:check` and the producer/Home application `:check` roots:
@@ -173,7 +173,9 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   `status_unavailable` status has only the deployment variables (`deployment-modes.json` lists them per app); the
   keys read from storage (Mail Hero `send_paused`, `forwarding`,
   `backup_active`; Todofy `backup_active`) are then simply absent from the map: `modes` is a
-  `map<string, bool>` whose only required key is `maintenance` (`required_keys` in the IDL).
+  `map<string, bool>` whose only required key is `maintenance` (`required_keys` in the IDL). A deployment variable
+  stays the hard bound: an app acts on the stricter of it and the runtime state an operation of its catalog sets
+  (IMPLEMENTATION.md §1), and that state is reported as the signal `op_paused`, never as a mode.
 - `guard`: the effective `GuardState` (below).
 - `signals`: active conditions only, at most 16, sorted by severity (critical first) then code. `metrics`
   are numbers only; `since` when the app tracks the start of the episode.
@@ -191,7 +193,7 @@ Signal codes (severity):
 
 | App | Codes |
 | --- | --- |
-| every app | `maintenance_mode` (critical; never raised by the watch app), `guard_shed` (info, `seconds_left`), `status_unavailable` (critical) |
+| every app | `maintenance_mode` (critical; never raised by the watch app), `guard_shed` (info, `seconds_left`), `status_unavailable` (critical); in an app with a timed pause operation, `op_paused` (info, `seconds_left`, `since` its beginning: the pause holds) |
 | Mail Hero | the alert signals of `alerts.ts` with their metrics: `capacity_70` (warning), `capacity_85`, `capacity_95`, `backup_stale`, `endpoint_blocked` (critical), `pending_stale`, `parse_failed`, `endpoint_paused`, `delivery_failed`, `policy_error` (warning); plus `force_send_paused`, `send_paused`, `ingest_quota_80` (warning), `forwarding_off`, `backup_active` (info) |
 | watch | `backup_stale` (critical, `age_seconds`, `has_backup`: no complete backup, daily or manual, for 3 days; without one, 3 days after its first step), `backup_failed` (warning: the last backup job, daily or manual, failed, and none has succeeded since), `watches_broken` (warning, `count`: watches failing their third check in a row or more), `scheduler_stale` (warning, `hours`: no scheduler pass for over 12 h while a watch is to be checked; no metric when none ever ran), `notify_unsettled` (warning, `open`, `failed`: a notification whose task Tasks has not created 24 h after it was frozen, or one given up or refused in the last 7 days) |
 | mailsort | `backup_stale` (critical, `age_seconds`, `has_backup`: no complete backup, daily or manual, for 3 days; without one, 3 days after its first job), `gmail_auth_failed` (critical, `failures`: Google refused the grant three times and the Worker stopped calling it), `backup_failed` (warning: the last backup job, daily or manual, failed, and none has succeeded since), `gmail_not_configured` (warning: the owner has not put the Gmail grant), `sync_stale` (warning, `minutes`: no complete sync for 30 min while the mode reads Gmail and the grant works), `<provider>_not_configured`, `<provider>_auth`, `<provider>_unavailable`, `codex_quota` and `claude_spend_limit` (warning); legacy Clef-era codes remain valid open-list values |
@@ -301,18 +303,31 @@ approved it (through `/ops-owner` with the option's fingerprint and a one-time t
 agent's word ([dashboard design §14](../../dashboard/docs/design.md#14-guardrails)); the app still performs every run
 itself.
 
+An operation declared `undo = "expires"` names an `until` in every run: none, or a target it does not take, is
+refused `invalid_argument`, and one beyond its `until_max_hours` `until_too_far`. A run whose `until` is after the app's
+clock sets the effect until then, in place of the one in force; a run whose `until` is at or before the app's clock
+ends it now (counter `ended`, 1 when one was in force). Either is `succeeded` at once, a setting one with
+`effect_until`. A finished run is never rewritten, so the effect in force is the latest succeeded run's. A
+deployment variable stays the hard bound such an effect only adds to; the rules are in IMPLEMENTATION.md §1.
+
 | App | Operations | Writes |
 | --- | --- | --- |
 | Mail Hero | `backup_now` (no target, no until); `retry_failed_deliveries` (no target, no until) | its run ledger (coordinator SQLite); for `backup_now`, one native backup snapshot, which holds Mail Hero's write lease for up to 30 minutes: parsing, delivery and owner writes wait, intake continues; for `retry_failed_deliveries`, at most 20 failed deliveries a retry may fix set pending in D1 as the owner's single retry (same event ID, frozen payload and revision), and their delivery jobs (coordinator SQLite); nothing pauses, but a 404, 405 or redirect in answer blocks the default target's revision until its automatic recheck (6 h), as the owner's retry does; like any route block, it stays blocked until the owner lifts it once its eight automatic rechecks are used up, and a run never starts on that last recheck |
+| Mail Hero | `pause_sending` (until within 24 h, no target) | its run ledger and the hold's row (coordinator SQLite, never D1 or a backup): consumer delivery waits as under `FORCE_SEND_PAUSED` until the until, intake, parsing and archiving continue |
 | Todofy | `retry_stuck_events` (no target, no until) | its run ledger (TodofyCore SQLite `op_runs`) and one more summary attempt, each in an alarm invocation no due mail needs, for at most ten real mails whose automatic retries stopped after a model failure, the least recently written first; a failed or lost attempt puts the mail back in `failed_summary`; model spend is capped per run, and the attempts spend from the day's Gemini token budget only until the day has used half of it, so new mail keeps the rest; nothing pauses |
+| Todofy | `pause_processing` (until within 24 h, no target) | its run ledger and the hold's row (TodofyCore SQLite): summaries wait as under `PROCESSING_PAUSED` until the until, intake continues |
 | Watch | `backup_now` (no target, no until) | its run ledger (WatchState SQLite `op_runs`) and one manual backup of every table and referenced evidence object in its `BACKUPS` bucket (manifest `"trigger": "manual"`; only the newest manual one is kept beside the 30 scheduled ones), which the next alarm step starts: queued it holds nothing; while its job copies, usually seconds, the scheduler (scheduled checks, notifications to Tasks, the sweep) and every owner and WatchApi write wait (`BACKUP_RUNNING`); Home's `setGuard` and the ledger's rows go through |
+| Watch | `pause_checks` (until within 24 h, no target) | its run ledger and three `meta` rows (WatchState SQLite, in the daily backup like the guard): every scheduled check and confirmation waits until the until; the owner's checks, notifications, the sweep and backups continue, and no watch changes |
 | mailsort | `backup_now` (no target, no until) | its run ledger (MailsortState SQLite `op_runs`) and one manual backup of every table under `backups/<job start>/` in its `BACKUPS` bucket (manifest `"trigger": "manual"`; `latest.json` then points at it; only the newest manual one is kept beside the 30 scheduled ones), which the next Alarm step starts; while it copies, usually within a minute and at most 30 minutes, the pipeline waits (no Gmail sync, model request or label write); owner edits go on |
+| mailsort | `mode_off`, `mode_live` (no target, no until; undone by hand; `mode_live` `via` `owner_home` only) | its run ledger and the owner's mode in the settings row, as the settings write it; the mode in force stays at most the deployment's `MODE` (`mode_live` refused `mode_limited` below live) |
 | the links app | `backup_now` (no target, no until) | its run ledger (LinksBackup SQLite) and one manual backup into its backup bucket, the daily backup's own steps (manifest metadata `trigger: manual`; only the newest manual one is kept beside the 30 scheduled ones): nothing pauses, redirects and owner edits go on |
 | recall | `archive_sync_now` (no target, no until) | its run ledger (RecallState SQLite `op_runs`) and the archive's next Dropbox pass at once, past recall's own backoff after failures but never a wait Dropbox asked for; the passes keep their bounds and write only what waits, and the run fails with the first failing pass's code; captures, searches and owner edits go on, uploads wait while each pass runs, nothing at Dropbox is deleted or moved, and the daily alarm keeps its hour |
+| recall | `pause_capture` (until within 12 h, no target) | its run ledger and three meta rows (RecallState SQLite): uploads are answered as taken and nothing of them is kept until the until, so what is captured meanwhile is lost; search, edits and the archive continue |
 | Tasks | `backup_now` (no target, no until) | its run ledger (TaskJobs SQLite) and one manual D1 backup in its own bucket under `manual/<job start>/`, which becomes `latest.json` and replaces the previous manual one; nothing pauses, owner edits continue |
 | Personal MCP | `backup_now` (no target, no until) | its run ledger (SubscriptionStore SQLite, which the daily backup holds) and one manual backup in its own bucket, of which only the newest is kept beside the scheduled ones; nothing pauses: tool calls, subscriptions and deliveries go on, and a scheduled backup that falls due waits for it |
 | Storage | `scan_sizes` (no target, no until); `cleanup_by_manifest` and `restore_trash` (target `<namespace>:<manifest id>`, `via` `owner_home` only) | its run ledger (StorageState SQLite) and the namespace totals of the quota, which a successful object scan sets; a cleanup moves an owning app's manifest entries into the namespace's trash (`restore_trash` moves them back) and deletes them after 14 days while the namespace's cleanup is on |
 | Model Router | `backup_now` (no target, no until) | its run ledger (RouterEngine SQLite `op_runs`) and one manual copy of the request log and retained bodies under `manual/<start>/` in `BACKUPS`; when the run ends, every manual copy but the newest complete one is deleted (after a success that is the new copy; a failed run's parts go and the older complete copy stays); inference goes on; a daily copy that comes due waits until it and its cleanup end |
+| Model Router | `pause_background_callers` (until within 24 h, no target) | its run ledger and the pause's row (RouterEngine SQLite): new calls of the non-interactive callers are answered `UNAVAILABLE` until the until; the owner's console, running calls and conversation closes continue |
 
 Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 

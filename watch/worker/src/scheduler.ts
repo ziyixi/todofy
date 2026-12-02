@@ -15,7 +15,8 @@
  * (pipeline.ts recordInternalError). Afterwards the bounds of the watches whose checks added a change are kept
  * (store.ts pruneWatches, a few hundred rows read each), and the global ones at most hourly (every watch once a day).
  * While the dashboard's guard sheds (ops-status.ts), a scheduled check waits until the watch's last check is a day old
- * and the daily sweep waits for the shed's end.
+ * and the daily sweep waits for the shed's end. While the operation pause_checks holds (op-runs.ts), only the checks the
+ * owner asked for run: no scheduled check and no confirmation fetch, until its end, when the alarm comes back.
  */
 import { deliver, type NotificationSink } from './notify.ts';
 import { utcDay } from './etiquette.ts';
@@ -24,6 +25,7 @@ import { REQUESTS_PER_CHECK, type Budget } from './obtain.ts';
 import { recordInternalError, runCheck, storedConfig, type CheckDeps, type CheckOutcome } from './pipeline.ts';
 import type { WatchRow } from './store.ts';
 import { activeShed, SHED_CHECK_SPACING_MS } from './ops-status.ts';
+import { activePause } from './op-runs.ts';
 
 export interface AlarmDeps extends CheckDeps {
   /** Monotonic milliseconds for the wall budget (performance.now in the Worker). */
@@ -64,7 +66,9 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   // daily sweep waits; an owner's check, a confirmation and the notifications go on (ops-status.ts).
   const shed = activeShed(deps.store, now);
   const stretch = shed === null ? null : SHED_CHECK_SPACING_MS;
-  const due = deps.store.dueWatches(now, ALARM_DUE_MAX, stretch);
+  // pause_checks: the owner's own checks only; everything else stays due for its end.
+  const paused = activePause(deps.store, now);
+  const due = deps.store.dueWatches(now, ALARM_DUE_MAX, stretch, paused !== null);
   const lanes = new Map<string, WatchRow[]>();
   for (const row of due) {
     const lane = laneOf(row);
@@ -127,10 +131,10 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   deps.store.pruneGlobal(now, shed !== null);
   deps.store.setMeta('last_alarm_at', String(now));
 
-  const nextDue = deps.store.nextDue(stretch);
+  const nextDue = deps.store.nextDue(stretch, paused !== null);
   const sinkAt = deps.sink?.nextAt(now) ?? null;
-  // A shed's end brings the deferred work back.
-  let next = Math.min(nextDue ?? now + ALARM_IDLE_MS, sinkAt ?? now + ALARM_IDLE_MS, shed?.until ?? now + ALARM_IDLE_MS);
+  // A shed's end brings the deferred work back, and so does a pause's.
+  let next = Math.min(nextDue ?? now + ALARM_IDLE_MS, sinkAt ?? now + ALARM_IDLE_MS, shed?.until ?? now + ALARM_IDLE_MS, paused?.until ?? now + ALARM_IDLE_MS);
   next = Math.min(Math.max(next, now + WAKE_MS), now + ALARM_IDLE_MS);
   return { next, outcomes, requests: budget.used, left };
 }

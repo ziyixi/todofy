@@ -405,6 +405,9 @@ class Coordinator:
             raise self.error
         return self.recompute_result
 
+    def op_paused(self) -> bool:
+        return False
+
     async def budgets(self) -> dict[str, object]:
         return {
             "next_alarm_at": AT,

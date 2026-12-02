@@ -326,6 +326,45 @@ test('workerd Ops: retry_failed_deliveries sends a failed event again with its i
   assert.equal((await db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(expired).first()).state, 'failed', 'nothing set pending')
 })
 
+test('workerd Ops: pause_sending holds delivery while mail is still received and parsed; an end run sends at once', { timeout: 120000 }, async t => {
+  const { db, calls, ops, api, request, forwardTarget, receive, unthrottle } = await runtime(t)
+  await forwardTarget()
+  const input = { run_id: 'op-2026-11-28-3f9c1a2b', op: 'pause_sending', target: null, until: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+    reason: 'endpoint_blocked', via: 'owner_mcp' }
+  const held = await ops('runOp', 'OpRun', input)
+  assert.deepEqual([held.value.state, held.value.code, held.value.effect_until], ['succeeded', null, input.until])
+  assert.deepEqual(held.statements, [], 'no D1 statement')
+  const status = (await ops('status', 'OpsStatus')).value
+  const signal = status.signals.find(item => item.code === 'op_paused')
+  assert.equal(signal.severity, 'info')
+  assert.ok(signal.metrics.seconds_left > 7000 && signal.metrics.seconds_left <= 7200, JSON.stringify(signal))
+  assert.equal(status.health, 'ok', 'an info signal')
+  assert.equal(status.modes.force_send_paused, false, 'the deployment variable is unchanged')
+
+  // New mail is received, parsed and archived; its event is created and waits.
+  await unthrottle()
+  await receive()
+  const eventID = (await waitFor(() => db.prepare("SELECT d.event_id FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE m.parse_state='ready'").first(),
+    row => !!row, 'mail parsed and its event created')).event_id
+  await waitFor(() => request('/__probe/sql', { method: 'POST', body: JSON.stringify({ sql: "SELECT count(*) n FROM jobs WHERE id LIKE 'deliver:%'" }) }),
+    rows => rows[0].n === 0, 'the delivery job ran and ended held')
+  assert.equal(calls.length, 0, 'nothing sent while held')
+  assert.equal((await db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(eventID).first()).state, 'pending')
+  assert.equal((await api('/settings')).effective_send_paused, true, 'the owner sees sending held')
+  assert.equal((await api('/deliveries')).deliveries.find(item => item.name === `deliveries/${eventID}`).effective_state, 'paused')
+  const retry = await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000061', op: 'retry_failed_deliveries', until: null })
+  assert.deepEqual([retry.value.state, retry.value.code], ['refused', 'op_paused'])
+
+  // An end: an until at or before now. The repair pass schedules the held event at once and it is sent.
+  const end = await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000062', until: new Date(Date.now() - 1000).toISOString() })
+  assert.deepEqual([end.value.state, end.value.effect_until, end.value.counters], ['succeeded', null, { ended: 1 }])
+  await waitFor(() => db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(eventID).first(), row => row?.state === 'delivered', 'sent after the end', 30000)
+  assert.equal(calls.length, 1)
+  assert.equal((await ops('status', 'OpsStatus')).value.signals.some(item => item.code === 'op_paused'), false)
+  assert.equal((await ops('getOpRun', 'OpRun', input.run_id)).value.effect_until, input.until, 'the earlier run keeps the end it set')
+  assert.equal((await api('/settings')).effective_send_paused ?? false, false, 'false is left out on the wire')
+})
+
 test('workerd Ops: canary queued once per run, delivered with the golden marker, held runs create nothing', { timeout: 120000 }, async t => {
   const { db, bucket, calls, responses, ops, api, request, forwardTarget, unthrottle, counts, receive, cycle } = await runtime(t)
   assert.deepEqual((await ops('startCanary', 'StartCanaryResult', { run_id: 'canary-2026-09-28' })).value, { event_id: null, state: 'unavailable', reason: 'no_endpoint' })

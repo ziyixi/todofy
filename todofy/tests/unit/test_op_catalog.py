@@ -770,3 +770,145 @@ def test_the_alarm_summarizes_due_mail_before_a_runs_next_attempt(host: Host, mo
     assert host.core.sql.exec("SELECT outcome, code FROM op_runs WHERE run_id = ?", "op-2026-10-17-0000000b").one() == (
         types.SimpleNamespace(outcome="failed", code="processing_paused")
     )
+
+
+# ---- pause_processing --------------------------------------------------------------------------------
+
+
+def pause_at(offset_s: int) -> str:
+    return ops.timestamp(NOW + offset_s)
+
+
+def test_pause_processing_refusals_come_in_their_order():
+    def refusal(maintenance: bool = False, **fields: Any) -> str | None:
+        wanted = parsed(**({"op": rules.PAUSE_PROCESSING, "until": pause_at(3600)} | fields))
+        return rules.pause_refusal(wanted, maintenance=maintenance, now_ms=NOW_MS)
+
+    assert refusal() is None
+    assert refusal(maintenance=True, target="x", until=pause_at(30 * 3600)) == "invalid_argument"
+    assert refusal(maintenance=True, until=None) == "invalid_argument"
+    assert refusal(maintenance=True, until=pause_at(30 * 3600)) == "until_too_far"
+    assert refusal(until=pause_at(rules.PAUSE_MAX_HOURS * 3600)) is None
+    assert refusal(maintenance=True) == "maintenance"
+    assert refusal(maintenance=True, until=pause_at(-60)) == "maintenance"  # an end too
+    assert refusal(until=pause_at(-60)) is None
+    assert rules.PAUSE_MAX_HOURS == 24
+    # While the hold is in force, retry_stuck_events is refused with its name (after the deployment switch).
+    assert rules.refusal(parsed(), FACTS, 3) is None
+    held = rules.Facts(
+        maintenance=False, processing_paused=False, started_today=PER_DAY, active=True, budget_fits=True, op_paused=True
+    )
+    assert rules.refusal(parsed(), held, 3) == "op_paused"
+    switched = rules.Facts(**{**vars_of(held), "processing_paused": True})
+    assert rules.refusal(parsed(), switched, 3) == "processing_paused"
+
+
+def vars_of(facts: rules.Facts) -> dict[str, Any]:
+    return {name: getattr(facts, name) for name in facts.__slots__}
+
+
+def pause(host: Host, offset_s: int, run_id: str = "op-2026-10-17-0000000a", **fields: Any) -> dict[str, Any]:
+    return host.run_op(run_id=run_id, op=rules.PAUSE_PROCESSING, until=pause_at(offset_s), **fields)
+
+
+def test_pause_processing_holds_processing_until_its_until_and_an_until_at_or_before_now_ends_it(host: Host):
+    from todofy.runtime import ops as runtime_ops
+
+    held = pause(host, 2 * 3600)["ok"]
+    assert held == {
+        "run_id": "op-2026-10-17-0000000a",
+        "op": rules.PAUSE_PROCESSING,
+        "state": "succeeded",
+        "code": None,
+        "started_at": ops.timestamp(NOW),
+        "finished_at": ops.timestamp(NOW),
+        "effect_until": pause_at(2 * 3600),
+        "counters": {},
+    }
+    assert runtime_ops.pause(host.core.sql, NOW_MS + 1000) == (NOW_MS + 2 * 3600_000, NOW_MS)
+    assert host.core.ctx.storage.alarm is not None  # woken: the alarm holds and sleeps until the end
+    assert pause(host, 2 * 3600)["ok"] == held  # idempotent per run_id
+    assert pause(host, 3 * 3600)["ok"]["code"] == "run_id_reused"
+    assert host.get()["ok"] == held
+    # The status reports the hold; the deployment switch's mode is unchanged.
+    status = asyncio.run(host.core.ops_status())["ok"]
+    [signal] = [item for item in status["signals"] if item["code"] == "op_paused"]
+    assert signal == {
+        "code": "op_paused",
+        "severity": "info",
+        "metrics": {"seconds_left": 7200.0},
+        "since": ops.timestamp(NOW),
+    }
+    assert status["modes"]["processing_paused"] is False
+    # retry_stuck_events waits for it: refused, and an unfinished run ends with its name.
+    host.stuck(uuid(1))
+    refused = host.run_op(run_id="op-2026-10-17-0000000b")["ok"]
+    assert (refused["state"], refused["code"]) == ("refused", "op_paused")
+    # A later run replaces the hold (sooner here), keeping its beginning; the earlier run keeps the end it set.
+    host.clock["ms"] = NOW_MS + 600_000
+    sooner = pause(host, 3600, run_id="op-2026-10-17-0000000c")["ok"]
+    assert (sooner["state"], sooner["effect_until"]) == ("succeeded", pause_at(3600))
+    assert runtime_ops.pause(host.core.sql, host.clock["ms"]) == (NOW_MS + 3600_000, NOW_MS)
+    assert host.get()["ok"]["effect_until"] == pause_at(2 * 3600)
+    # The end: an until at or before now; nothing in force ends nothing.
+    host.clock["ms"] = NOW_MS + 1_200_000
+    end = pause(host, 0, run_id="op-2026-10-17-0000000d")["ok"]
+    assert (end["state"], end["effect_until"], end["counters"]) == ("succeeded", None, {"ended": 1.0})
+    assert runtime_ops.pause(host.core.sql, host.clock["ms"]) is None
+    again = pause(host, 0, run_id="op-2026-10-17-0000000e")["ok"]
+    assert again["counters"] == {"ended": 0.0}
+    assert host.run_op(run_id="op-2026-10-17-0000000f")["ok"]["state"] == "queued"
+
+
+def test_pause_processing_refusals_change_no_hold_and_its_end_stops_nothing_of_the_switch(host: Host):
+    from todofy.runtime import ops as runtime_ops
+
+    pause(host, 3600)
+    for run_id, fields, code in (
+        ("op-2026-10-17-0000001a", {"target": "event-1"}, "invalid_argument"),
+        ("op-2026-10-17-0000001b", {"until": None}, "invalid_argument"),
+        ("op-2026-10-17-0000001c", {"until": pause_at(25 * 3600)}, "until_too_far"),
+    ):
+        refused = host.run_op(run_id=run_id, op=rules.PAUSE_PROCESSING, **({"until": pause_at(60)} | fields))["ok"]
+        assert (refused["state"], refused["code"], refused["effect_until"]) == ("refused", code, None)
+        assert runtime_ops.pause(host.core.sql, NOW_MS) == (NOW_MS + 3600_000, NOW_MS)
+    host.core.env.MAINTENANCE_MODE = "true"
+    assert pause(host, 0, run_id="op-2026-10-17-0000001d")["ok"]["code"] == "maintenance"
+    host.core.env.MAINTENANCE_MODE = "false"
+    # The deployment switch is the hard bound: an end of the hold leaves it holding.
+    host.core.env.PROCESSING_PAUSED = "true"
+    assert pause(host, 0, run_id="op-2026-10-17-0000001e")["ok"]["counters"] == {"ended": 1.0}
+    status = asyncio.run(host.core.ops_status())["ok"]
+    assert status["modes"]["processing_paused"] is True
+    assert [item["code"] for item in status["signals"] if item["code"] in ("op_paused", "processing_paused")] == [
+        "processing_paused"
+    ]
+
+
+def test_the_alarm_holds_under_pause_processing_and_wakes_at_its_end(host: Host, monkeypatch: pytest.MonkeyPatch):
+    from todofy.runtime import op_catalog
+
+    host.stuck(uuid(1))
+    host.stuck(uuid(2), state="pending", code="", created_at=NOW - 60, next_attempt_at=0)
+    host.core.sql.exec("UPDATE control SET next_report = ?, next_maintenance = ? WHERE id = 1", NOW + DAY, NOW + DAY)
+    host.core.sql.exec("UPDATE metric_flush SET next_at = ? WHERE id = 1", NOW + DAY)
+    host.run_op(run_id="op-2026-10-17-0000002a")  # retry_stuck_events, queued
+    assert pause(host, 1800, run_id="op-2026-10-17-0000002b")["ok"]["state"] == "succeeded"
+    steps: list[str] = []
+    original = op_catalog.step
+
+    async def recorded(core: Any, now_ms: int) -> bool:
+        steps.append("run")
+        return await original(core, now_ms)
+
+    monkeypatch.setattr(op_catalog, "step", recorded)
+    asyncio.run(host.core._run())
+    assert (host.event(uuid(2))["state"], steps, host.gemini.calls()) == ("pending", [], [])
+    ended = host.get("op-2026-10-17-0000002a")["ok"]
+    assert (ended["state"], ended["code"]) == ("failed", "op_paused")
+    assert host.core.ctx.storage.alarm == NOW_MS + 1800_000, "the alarm sleeps until the hold's end"
+    # At its end the mail is summarized as usual.
+    host.clock["ms"] = NOW_MS + 1800_000
+    host.gemini.queue_generate(text_reply("合成摘要", cost=1))
+    asyncio.run(host.core._run())
+    assert host.event(uuid(2))["state"] == "complete"

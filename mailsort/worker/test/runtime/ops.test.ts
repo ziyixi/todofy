@@ -277,3 +277,42 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
     }
   });
 });
+
+describe('mode_off and mode_live over ops.catalog.v1 (manual alarms)', () => {
+  const mode = (id: string, op: 'mode_off' | 'mode_live', via = 'owner_home') => ({ run_id: id, op, target: null, until: null, reason: 'gmail_auth_failed', via });
+  const modes = async (h: Harness) => (await h.opsStatus())['modes'] as Record<string, boolean>;
+
+  it('sets the owner\'s mode as the settings do, and mode_live never above the deployment ceiling', async () => {
+    const h = await startHarness();
+    try {
+      expect((await modes(h)).sorting_off).toBe(false);
+      const off = strict(await h.opsRunOp(mode('op-2026-10-01-0000b001', 'mode_off')));
+      expect([off.state, off.code, off.counters]).toEqual(['succeeded', null, { changed: 1 }]);
+      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.OFF);
+      expect(await modes(h)).toMatchObject({ sorting_off: true, live: false, mode_limited: false });
+      expect(strict(await h.opsRunOp(mode('op-2026-10-01-0000b002', 'mode_off'))).counters).toEqual({ changed: 0 });
+      // mode_live writes labels to Gmail: only the owner starts it on Home, the agent's run changes nothing.
+      const agent = strict(await h.opsRunOp(mode('op-2026-10-01-0000b006', 'mode_live', 'agent')));
+      expect([agent.state, agent.code]).toEqual(['refused', 'owner_home_only']);
+      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.OFF);
+      const live = strict(await h.opsRunOp(mode('op-2026-10-01-0000b003', 'mode_live')));
+      expect([live.state, live.counters]).toEqual(['succeeded', { changed: 1 }]);
+      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.LIVE);
+      expect(await modes(h)).toMatchObject({ sorting_off: false, live: true });
+      // The owner's settings undo it, as for any mode the owner chose.
+      await setMode(h, Mode.SHADOW);
+      expect(await modes(h)).toMatchObject({ sorting_off: false, live: false });
+    } finally {
+      await h.dispose();
+    }
+    const limited = await startHarness({ bindings: { MODE: 'shadow' } });
+    try {
+      const refused = strict(await limited.opsRunOp(mode('op-2026-10-01-0000b004', 'mode_live')));
+      expect([refused.state, refused.code]).toEqual(['refused', 'mode_limited']);
+      expect((await limited.api.getSettings({ name: 'settings' })).mode).toBe(Mode.SHADOW);
+      expect(strict(await limited.opsRunOp(mode('op-2026-10-01-0000b005', 'mode_off'))).state).toBe('succeeded');
+    } finally {
+      await limited.dispose();
+    }
+  });
+});

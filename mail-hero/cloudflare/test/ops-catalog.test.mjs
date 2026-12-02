@@ -13,7 +13,7 @@ import { parse } from 'smol-toml'
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb'
 import { fromWire } from '@ziyixi/proto/wire-json'
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts'
-import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OPERATIONS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS,
+import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OPERATIONS, OpRunStore, parseRunId, parseRunOpInput, pauseRefusal, RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS, retryRefusal, RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
 import { MAIL_HERO_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/native/ops-core.ts'
 import { parseGuardInput } from '../src/native/ops-guard.ts'
@@ -39,19 +39,21 @@ function storage() {
     return { toArray: () => rows, one: () => rows[0] } } },
   transactionSync(callback) { db.exec('BEGIN'); try { const value = callback(); db.exec('COMMIT'); return value } catch (error) { db.exec('ROLLBACK'); throw error } } }
 }
-const RETRY_FACTS = { maintenance: false, forceSendPaused: false, backupActive: false }
+const RETRY_FACTS = { maintenance: false, forceSendPaused: false, opPaused: false, backupActive: false }
 const TARGET = { sendPaused: false, forwarding: true, endpointPaused: false, endpointBlocked: false, eligible: true }
 /** The hosts of backup_now and retry_failed_deliveries with settable facts that record what the store asked of them. */
 function host(facts = {}) {
-  const calls = { lastComplete: 0, started: [], target: 0, retry: 0, enqueued: [] }
+  const calls = { lastComplete: 0, started: [], target: 0, retry: 0, enqueued: [], ended: 0 }
   const value = { facts: { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false, ...facts }, lastComplete: null, progress: new Map(), calls,
-    retryFacts: { ...RETRY_FACTS }, target: { ...TARGET }, retried: ['3b8d6a3e-0d47-4c5f-9a3b-8f0e2f1c7d11', '5c2e9b1f-6a8d-4e3c-b7f2-1d4a9e8c3b22'], retry: null }
+    retryFacts: { ...RETRY_FACTS }, target: { ...TARGET }, retried: ['3b8d6a3e-0d47-4c5f-9a3b-8f0e2f1c7d11', '5c2e9b1f-6a8d-4e3c-b7f2-1d4a9e8c3b22'], retry: null,
+    pauseMaintenance: false }
   value.hosts = {
     backupNow: { facts: () => value.facts, lastComplete: async () => { calls.lastComplete++; return value.lastComplete },
       start: runId => { calls.started.push(runId); value.progress.set(runId, 'queued') }, progress: runId => value.progress.get(runId) ?? null },
     retryFailed: { facts: () => value.retryFacts, target: async now => { calls.target++; calls.targetAt = now; return value.target },
       retry: async now => { calls.retry++; calls.retryAt = now; return value.retry ? value.retry() : value.retried },
       enqueue: ids => { calls.enqueued.push(...ids) } },
+    pauseSending: { maintenance: () => value.pauseMaintenance, ended: () => { calls.ended++ } },
   }
   return value
 }
@@ -62,6 +64,7 @@ function ledger(facts) {
   return Object.assign(h, { db: s.db, storage: s, store: new OpRunStore(s, h.hosts) })
 }
 const retryInput = (fields = {}) => input({ op: 'retry_failed_deliveries', reason: 'delivery_failed', ...fields })
+const pauseInput = (fields = {}) => input({ op: 'pause_sending', reason: 'endpoint_blocked', until: iso(2 * HOUR), ...fields })
 
 test('app.toml declares exactly the operations this code runs, with the facts it enforces (capability op_catalog)', async () => {
   const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'))
@@ -89,6 +92,17 @@ test('app.toml declares exactly the operations this code runs, with the facts it
   assert.equal(retryRefusal({}, RETRY_FACTS, retry - 1, false, TARGET), null)
   assert.equal(retryRefusal({}, RETRY_FACTS, retry, false, TARGET), 'daily_cap')
   for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) assert.equal(valid(await ledger().store.run(retryInput({ via }), NOW)).state, 'succeeded', via)
+  // pause_sending: no target, always an until within its bound (one at or before now ends the hold), no daily limit,
+  // whoever asks.
+  const pauseBound = OPERATION_TABLE.pause_sending.untilMaxHours * HOUR
+  assert.equal(pauseRefusal({ target: 'namespace-1', until: iso(HOUR) }, false, NOW), 'invalid_argument')
+  assert.equal(pauseRefusal({}, false, NOW), 'invalid_argument', 'the hold always ends by itself')
+  assert.equal(pauseRefusal({ until: iso(pauseBound) }, false, NOW), null)
+  assert.equal(pauseRefusal({ until: iso(pauseBound + 1000) }, false, NOW), 'until_too_far')
+  assert.equal(pauseRefusal({ until: iso(-DAY) }, false, NOW), null, 'an end')
+  for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) assert.equal(valid(await ledger().store.run(pauseInput({ via }), NOW)).state, 'succeeded', via)
+  const many = ledger()
+  for (let i = 0; i < 12; i++) assert.equal(valid(await many.store.run(pauseInput({ run_id: `op-2026-11-28-000001${String(i).padStart(2, '0')}` }), NOW + i * 1000)).state, 'succeeded', 'no daily limit')
   // ops-v1's guard is the operation shed, declared exactly when this release has the guard, with the bound it enforces.
   const shed = manifest.operations.filter(op => op.method === 'set_guard')
   assert.deepEqual(shed.map(op => op.id), MAIL_HERO_CAPABILITIES.includes('guard') ? ['shed'] : [])
@@ -215,14 +229,15 @@ test('retry_failed_deliveries refusals, in order: the local rules before its one
   const cap = OPERATION_TABLE.retry_failed_deliveries.perUtcDay
   const refusal = (facts = {}, target = {}, request = {}, started = 0, busy = false, read = true) =>
     retryRefusal(request, { ...RETRY_FACTS, ...facts }, started, busy, read ? { ...TARGET, ...target } : null)
-  const local = { maintenance: true, forceSendPaused: true, backupActive: true }
+  const local = { maintenance: true, forceSendPaused: true, opPaused: true, backupActive: true }
   const held = { sendPaused: true, forwarding: false, endpointPaused: true, endpointBlocked: true, eligible: false }
   assert.equal(refusal(), null)
   assert.equal(refusal({}, held, {}, 0, false, false), null, 'before the read only the local rules apply')
   assert.equal(refusal(local, held, { target: 'x' }, cap, true), 'invalid_argument')
   assert.equal(refusal(local, held, { until: iso(HOUR) }, cap, true), 'invalid_argument')
   assert.equal(refusal(local, held, {}, cap, true), 'maintenance')
-  assert.equal(refusal({ forceSendPaused: true, backupActive: true }, held, {}, cap, true), 'force_send_paused', 'the deployment\'s hold')
+  assert.equal(refusal({ forceSendPaused: true, opPaused: true, backupActive: true }, held, {}, cap, true), 'force_send_paused', 'the deployment\'s hold')
+  assert.equal(refusal({ opPaused: true, backupActive: true }, held, {}, cap, true), 'op_paused', 'pause_sending\'s hold')
   assert.equal(refusal({ backupActive: true }, held, {}, cap, true), 'daily_cap')
   assert.equal(refusal({ backupActive: true }, held, {}, cap - 1, true), 'backup_active')
   assert.equal(refusal({}, held, {}, 0, true), 'busy')
@@ -260,6 +275,7 @@ test('retry_failed_deliveries: a refusal before the read reads nothing; one afte
     ['invalid_argument', {}, {}, retryInput({ until: iso(HOUR) }), 0],
     ['maintenance', { maintenance: true }, {}, retryInput(), 0],
     ['force_send_paused', { forceSendPaused: true }, {}, retryInput(), 0],
+    ['op_paused', { opPaused: true }, {}, retryInput(), 0],
     ['backup_active', { backupActive: true }, {}, retryInput(), 0],
     ['send_paused', {}, { sendPaused: true }, retryInput(), 1],
     ['forwarding_off', {}, { forwarding: false }, retryInput(), 1],
@@ -284,6 +300,68 @@ test('retry_failed_deliveries: a refusal before the read reads nothing; one afte
   broken.hosts.retryFailed.target = async () => { throw new Error('D1_ERROR: synthetic') }
   await assert.rejects(broken.store.run(retryInput(), NOW))
   assert.deepEqual([broken.store.read(RETRY_ID, NOW), broken.store.writing()], [null, false])
+})
+
+test('pause_sending refusals, in order', () => {
+  const refusal = (request, maintenance = false) => pauseRefusal(request, maintenance, NOW)
+  assert.equal(refusal({ target: 'x', until: iso(30 * HOUR) }, true), 'invalid_argument')
+  assert.equal(refusal({}, true), 'invalid_argument')
+  assert.equal(refusal({ until: iso(30 * HOUR) }, true), 'until_too_far')
+  assert.equal(refusal({ until: iso(HOUR) }, true), 'maintenance')
+  assert.equal(refusal({ until: iso(0) }, true), 'maintenance', 'an end too: the hold ends by itself')
+  assert.equal(refusal({ until: iso(HOUR) }), null)
+  assert.equal(OPERATION_TABLE.pause_sending.untilMaxHours, 24)
+})
+
+test('pause_sending: a hold until its until, replaced by a later run, ended early by an until at or before now', async () => {
+  const l = ledger()
+  assert.equal(l.store.pause(NOW), null)
+  const held = valid(await l.store.run(pauseInput(), NOW))
+  assert.deepEqual(held, { run_id: RETRY_ID, op: 'pause_sending', state: 'succeeded', code: null, started_at: iso(0), finished_at: iso(0),
+    effect_until: iso(2 * HOUR), counters: {} })
+  assert.deepEqual(l.store.pause(NOW + HOUR), { runId: RETRY_ID, until: NOW + 2 * HOUR, since: NOW })
+  assert.equal(l.store.pauseEnd(), NOW + 2 * HOUR)
+  assert.deepEqual([l.calls.target, l.calls.lastComplete, l.calls.started, l.calls.ended], [0, 0, [], 0], 'no read, no other host')
+  assert.deepEqual(valid(await l.store.run(pauseInput(), NOW + 60_000)), held, 'idempotent per run_id')
+  assert.equal(valid(await l.store.run(pauseInput({ until: iso(3 * HOUR) }), NOW + 60_000)).code, 'run_id_reused')
+  // A later run replaces the hold: sooner here; the hold keeps its beginning, the earlier run keeps the end it set.
+  const sooner = valid(await l.store.run(pauseInput({ run_id: 'op-2026-11-28-00000031', until: iso(90 * 60_000) }), NOW + HOUR))
+  assert.deepEqual([sooner.state, sooner.effect_until, sooner.counters], ['succeeded', iso(90 * 60_000), {}])
+  assert.deepEqual(l.store.pause(NOW + HOUR), { runId: 'op-2026-11-28-00000031', until: NOW + 90 * 60_000, since: NOW })
+  assert.equal(valid(l.store.read(RETRY_ID, NOW + HOUR)).effect_until, iso(2 * HOUR), 'a finished run is never rewritten')
+  assert.equal(l.store.pause(NOW + 90 * 60_000), null, 'in force only while now < until')
+  // An end: until at or before the coordinator's clock.
+  const end = valid(await l.store.run(pauseInput({ run_id: 'op-2026-11-28-00000032', until: iso(HOUR) }), NOW + HOUR + 1000))
+  assert.deepEqual([end.state, end.code, end.effect_until, end.counters], ['succeeded', null, null, { ended: 1 }])
+  assert.deepEqual([l.store.pause(NOW + HOUR + 1000), l.store.pauseEnd(), l.calls.ended], [null, null, 1], 'ended at once, the coordinator told')
+  const again = valid(await l.store.run(pauseInput({ run_id: 'op-2026-11-28-00000033', until: iso(0) }), NOW + 2 * HOUR))
+  assert.deepEqual([again.state, again.counters, l.calls.ended], ['succeeded', { ended: 0 }, 1], 'nothing in force: nothing to end')
+  // A new hold after an end begins anew; one whose until has passed is cleared by the coordinator's alarm.
+  await l.store.run(pauseInput({ run_id: 'op-2026-11-28-00000034', until: iso(3 * HOUR) }), NOW + 2 * HOUR)
+  assert.equal(l.store.pause(NOW + 2 * HOUR).since, NOW + 2 * HOUR)
+  assert.equal(l.store.expirePause(NOW + 3 * HOUR - 1), false)
+  assert.equal(l.store.pause(NOW + 3 * HOUR), null)
+  assert.deepEqual([l.store.expirePause(NOW + 3 * HOUR), l.store.pauseEnd(), l.store.expirePause(NOW + 3 * HOUR)], [true, null, false])
+  assert.equal(l.calls.ended, 1, 'an expiry is not an end run')
+})
+
+test('pause_sending: refused runs change no hold and are answered again', async () => {
+  const l = ledger()
+  await l.store.run(pauseInput(), NOW)
+  for (const [code, request, maintenance] of [
+    ['invalid_argument', pauseInput({ run_id: 'op-2026-11-28-00000041', target: 'namespace-1' }), false],
+    ['invalid_argument', pauseInput({ run_id: 'op-2026-11-28-00000042', until: null }), false],
+    ['until_too_far', pauseInput({ run_id: 'op-2026-11-28-00000043', until: iso(24 * HOUR + 1000) }), false],
+    ['maintenance', pauseInput({ run_id: 'op-2026-11-28-00000044', until: iso(0) }), true],
+  ]) {
+    l.pauseMaintenance = maintenance
+    const refused = valid(await l.store.run(request, NOW))
+    assert.deepEqual([refused.state, refused.code, refused.effect_until], ['refused', code, null], code)
+    assert.deepEqual(l.store.pause(NOW), { runId: RETRY_ID, until: NOW + 2 * HOUR, since: NOW }, `${code}: the hold in force is unchanged`)
+    l.pauseMaintenance = false
+    assert.deepEqual(await l.store.run(request, NOW + 1000), refused, `${code}: the same input answers the same refused run`)
+  }
+  assert.equal(valid(await l.store.run(pauseInput({ run_id: 'op-2026-11-28-00000045', until: iso(24 * HOUR) }), NOW)).effect_until, iso(24 * HOUR), 'the bound itself')
 })
 
 test('retry_failed_deliveries: a failed statement ends failed and counts toward the daily cap; the cap is per UTC day', async () => {
@@ -498,4 +576,30 @@ test('coordinator: recent_backup from D1\'s last_backup_at, maintenance, a missi
     assert.equal((await off.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() })).status, 202)
     assert.equal(off.control().phase, 'begin')
   }
+})
+
+test('coordinator: pause_sending holds sending in its own SQLite, reports it, wakes at its end and an end run makes the repair pass due', async () => {
+  const c = coordinator()
+  const until = Date.now() + 2 * HOUR
+  const run = await c.call('/ops/runs', pauseInput({ until: new Date(until).toISOString() }))
+  assert.equal(run.status, 200)
+  assert.deepEqual([valid(run.body).state, run.body.effect_until], ['succeeded', new Date(until).toISOString()])
+  assert.deepEqual(c.statements, [], 'no D1 statement')
+  assert.equal((await c.call('/ops/pause')).body.until, until)
+  const status = (await c.call('/ops/status')).body
+  assert.equal(status.pause.until, until)
+  assert.ok(Math.abs(status.pause.since - Date.now()) < 60_000)
+  assert.ok(c.alarm !== null && c.alarm <= until, 'the alarm is due by the hold\'s end at the latest')
+  // While it holds, a retry would only set deliveries pending that wait: refused with the hold's name.
+  const retry = valid((await c.call('/ops/runs', retryInput({ run_id: 'op-2026-11-28-00000051' }))).body)
+  assert.deepEqual([retry.state, retry.code], ['refused', 'op_paused'])
+  // The hold's end in the coordinator's maintenance clock: an end run makes the next repair pass due now.
+  c.db.prepare('UPDATE control SET value=? WHERE id=1').run(Date.now() + DAY)
+  const end = valid((await c.call('/ops/runs', pauseInput({ run_id: 'op-2026-11-28-00000052', until: new Date(Date.now() - 1000).toISOString() }))).body)
+  assert.deepEqual([end.state, end.counters], ['succeeded', { ended: 1 }])
+  assert.ok(c.db.prepare('SELECT value FROM control WHERE id=1').get().value <= Date.now(), 'the repair pass is due')
+  assert.deepEqual([(await c.call('/ops/pause')).body.until, (await c.call('/ops/status')).body.pause], [null, null])
+  // Maintenance refuses every run of it, an end included.
+  const maintenance = coordinator({ env: { MAINTENANCE_MODE: 'true' } })
+  assert.equal(valid((await maintenance.call('/ops/runs', pauseInput())).body).code, 'maintenance')
 })

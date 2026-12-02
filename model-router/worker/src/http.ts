@@ -14,7 +14,9 @@ const verifier = createAccessVerifier();
 const machinePath =
   /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:close)$/;
 export function errorResponse(error: RpcError): Response {
-  return Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), { status: error.httpStatus });
+  const response = Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), { status: error.httpStatus });
+  for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
+  return response;
 }
 export async function forward(request: Request, env: Env, app: string, owner = false): Promise<Response> {
   const path = new URL(request.url).pathname;
@@ -22,9 +24,8 @@ export async function forward(request: Request, env: Env, app: string, owner = f
     return withPrivateHeaders(
       errorResponse(new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router is temporarily under maintenance.')),
     );
-  if (app === PRIVATE_INFERENCE_APP) {
-    return handlePrivateInference(request, env);
-  }
+  // The private app's stateless route reaches no Durable Object, and pause_background_callers does not hold it.
+  if (app === PRIVATE_INFERENCE_APP) return handlePrivateInference(request, env);
   const headers = new Headers(request.headers);
   headers.set('x-router-app', app);
   headers.set('x-router-owner', String(owner));

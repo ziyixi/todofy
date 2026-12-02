@@ -270,6 +270,34 @@ last commit, `docs(rules): …` (`contracts/ops-v1/README.md`: the capabilities 
 backup now counts in, the nine apps' rows of the operation runs table and the D1 bound of `runOp`; the backup lines of
 the Tasks, links, Watch, mailsort and Model Router `AGENTS.md` and the Ops line of Mail Hero's).
 
+`claude/ops-09b2-pause` (on `claude/ops-09b-app-ops`) adds the timed pause and mode operations, and the rule that a
+deployment variable bounds them ([adapter reference §1](contracts/ops-v1/IMPLEMENTATION.md)): an operational switch from
+a GitHub variable stays the deployment's hard bound, still required at every deploy, and an app acts on the stricter of
+it and the runtime state an operation sets; nothing at runtime lifts or writes the variable. A pause always names an
+`until` within its declared bound, the latest run replaces the pause in force, and a run whose `until` is at or before
+the app's clock ends it early (counter `ended`); while it holds, the status carries the info signal `op_paused`
+(`seconds_left`, `since`). The operations (all T2): Mail Hero `pause_sending` (24 h; consumer delivery waits as under
+`FORCE_SEND_PAUSED`, mail is still received, parsed and archived), Todofy `pause_processing` (24 h; summaries wait as
+under `PROCESSING_PAUSED`), Watch `pause_checks` (24 h; scheduled checks and confirmations wait, the owner's check goes
+on, and no watch is changed, so the owner's paused watches stay paused), recall `pause_capture` (12 h; uploads are
+answered and dropped, so what is captured meanwhile is lost), Model Router `pause_background_callers` (24 h; the apps'
+bindings and Newsletter get a retryable `UNAVAILABLE` with `Retry-After`, the owner's console and the private app's
+stateless route, which reaches no Durable Object, go on),
+and mailsort `mode_off` and `mode_live` (manual; they set the owner's mode as the settings do; `mode_live` runs only
+when the owner starts it on Home, `via` `owner_home`, and is refused `mode_limited` while `MAILSORT_MODE` is below
+live). Each pause lives in the app's own Durable Object storage beside its run ledger, never in D1 (Watch's meta rows
+are in its daily backup like its guard), so the deployment variable stays what a restore relies on. Home's client still
+sends only a future `until`; a sooner `until` than the pause in force would shorten it, so Home's guardrails must refuse
+it as they refuse a shorter shed, and an early end or a shortening waits for Home's undo of run operations, which should
+also take the latest run of an operation as the one in force. Tests: `//mail-hero:check`, `//todofy:check`,
+`//watch:check`, `//recall:check`, `//model-router:check`, `//mailsort:check`, `//dashboard:check`,
+`//tools/service-catalog:check`, `//contracts:check`, `//.github/scripts:check` and the generator checks. It releases
+Home, Mail Hero, Todofy, Watch, recall, Model Router and mailsort. Release: the private ops inputs that give these
+operations their declared bounds reach the private `main` first, and the `private` gitlink names that commit before or
+with this branch; Home's policy check refuses a policy whose timed bound differs from the registry's. Its last commit,
+`docs(rules): …` (the root and Mail Hero rules on operational switches, and the ops-v1 contract's timed operations,
+`op_paused` and operation rows), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
