@@ -7,9 +7,11 @@ operations_test = "personal-mcp/worker/test/ops.test.ts"
 [[workers]]
 config = "personal-mcp/wrangler.toml"
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
-manual_secrets = []
-optional_secrets = ["ACCESS_OWNER_ALIASES"]
-hosts = ["mcp"]
+# The operations agent's Access service-token client IDs, which its connection accepts beside the owner (docs/connection.md).
+manual_secrets = ["OPS_ACCESS_SERVICE_TOKENS"]
+optional_secrets = ["ACCESS_OWNER_ALIASES", "OPS_ACCESS_SERVICE_TOKENS"]
+# The main connection's host first, then the operations agent's and the owner's (worker/src/connections.ts).
+hosts = ["mcp", "mcp-ops", "mcp-owner"]
 entry = "personal-mcp"
 role = "私有工具与事件订阅"
 position = 31
@@ -40,6 +42,24 @@ kind = "owner"
 worker = "personal-mcp"
 name = "Personal MCP"
 paths = [""]
+session = "24h"
+
+# The two operations connections: further whole-host applications of this Worker, each with an audience of its own,
+# which wrangler.toml's OPS_* vars name. infra/access.tf keeps their Managed OAuth and the agent's service-token policy.
+[[access]]
+key = "personal-mcp-ops"
+kind = "connection"
+worker = "personal-mcp"
+name = "Personal MCP operations"
+host = "mcp-ops"
+session = "24h"
+
+[[access]]
+key = "personal-mcp-ops-owner"
+kind = "connection"
+worker = "personal-mcp"
+name = "Personal MCP owner operations"
+host = "mcp-owner"
 session = "24h"
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as

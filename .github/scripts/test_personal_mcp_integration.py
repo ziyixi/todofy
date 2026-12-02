@@ -63,18 +63,25 @@ class PersonalMcpIntegration(unittest.TestCase):
         Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
         apps = re.search(r'^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n', source, re.S | re.M).group(1)
-        self.assertEqual(re.findall(r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)" \}$', apps, re.M), [
-            ('personal-mcp-ops', 'mcp-ops.${local.platform_zone}'),
-            ('personal-mcp-ops-owner', 'mcp-owner.${local.platform_zone}'),
+        rows = re.findall(r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.M)
+        # The service catalog's region, from personal-mcp/app.toml's two [[access]] rules of kind "connection".
+        self.assertIn("    # BEGIN service-catalog connections\n", apps)
+        own = re.search(r'"personal-mcp"\s*= \{ name = "Personal MCP", domain = "mcp\.([^"]+)"', source).group(1)
+        self.assertEqual(rows, [
+            ('personal-mcp-ops', f'mcp-ops.{own}', '24h'),
+            ('personal-mcp-ops-owner', f'mcp-owner.{own}', '24h'),
         ])
-        # local.platform_zone is the zone of the private MCP's own host.
+        # The private MCP's zone, and each host is a Custom Domain of the Worker that the connection's vars name.
         zone = re.search(r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.M)
-        own = re.search(r'"personal-mcp"\s*= \{ name = "Personal MCP", domain = "mcp\.([^"]+)"', source)
-        self.assertEqual(own.group(1), zone.group(1))
+        self.assertEqual(own, zone.group(1))
+        config = tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())
+        self.assertEqual([route["pattern"] for route in config["routes"]], [f"mcp.{own}", f"mcp-ops.{own}", f"mcp-owner.{own}"])
+        self.assertEqual((config["vars"]["OPS_HOST"], config["vars"]["OPS_OWNER_HOST"]), (f"mcp-ops.{own}", f"mcp-owner.{own}"))
         application = re.search(r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
                                 source, re.S | re.M).group(1)
         self.assertIn('for_each = local.personal_mcp_ops_apps', application)
         self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
+        self.assertIn('session_duration           = each.value.session', application)
         block = application.split('oauth_configuration = {', 1)[1].split('\n  }\n', 1)[0]
         self.assertIn('enabled = true', block)
         self.assertIn('allow_any_on_localhost = false', block)

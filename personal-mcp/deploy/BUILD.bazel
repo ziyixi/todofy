@@ -14,6 +14,7 @@ tsx.tsx_test(
     data = [
         "test/check-access.test.mjs",
         ":source_check_access_mjs",
+        "//personal-mcp:config",
         "//personal-mcp/worker:package_metadata",
     ],
 )

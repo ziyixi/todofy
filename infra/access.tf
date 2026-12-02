@@ -121,14 +121,17 @@ resource "cloudflare_zero_trust_access_application" "owner" {
 # Two more hosts of the personal MCP Worker, one whole-host application each, so every connection has its own audience
 # and grant and the Worker can match each by its exact audience: the operations agent's connection and the owner's.
 # The keys are those of the access_aud output (outputs.tf). They stay outside the generated owner_apps, which keys an
-# application by its Worker's name; these share the personal-mcp Worker, whose configuration adds the two hosts in a
-# later release (created ahead of it, as Personal MCP's own application was). Managed OAuth as the personal-mcp
-# application has, except that Dynamic Client Registration admits only Claude's hosted callback: no ChatGPT redirect
-# and no localhost or loopback client. No launcher tile: the hosts are MCP connections, not pages.
+# application by its Worker's name; these share the personal-mcp Worker. The map below is generated from
+# personal-mcp/app.toml's [[access]] rules of kind "connection" (tools/service-catalog), whose hosts are further Custom
+# Domains of that Worker. Managed OAuth as the personal-mcp application has, except that Dynamic Client Registration
+# admits only Claude's hosted callback: no ChatGPT redirect and no localhost or loopback client. No launcher tile: the
+# hosts are MCP connections, not pages.
 locals {
   personal_mcp_ops_apps = {
-    "personal-mcp-ops"       = { name = "Personal MCP operations", domain = "mcp-ops.${local.platform_zone}" }
-    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", domain = "mcp-owner.${local.platform_zone}" }
+    # BEGIN service-catalog connections
+    "personal-mcp-ops"       = { name = "Personal MCP operations", domain = "mcp-ops.ziyixi.science", session = "24h" }
+    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", domain = "mcp-owner.ziyixi.science", session = "24h" }
+    # END service-catalog connections
   }
 }
 
@@ -146,7 +149,7 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
   enable_binding_cookie      = false
   http_only_cookie_attribute = true
   options_preflight_bypass   = false
-  session_duration           = "24h"
+  session_duration           = each.value.session
 
   oauth_configuration = {
     enabled = true

@@ -34,6 +34,11 @@ const IDENTIFIERS = {
   database_id: { real: '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', zeros: '0{8}-0{4}-0{4}-0{4}-0{12}' },
   ACCESS_AUDIENCE: { real: '[0-9a-f]{64}', zeros: '0{64}' },
 }
+// A further Access connection's audience, <NAME>_ACCESS_AUDIENCE (tools/cloud-config/cloud_profile.py connection_vars),
+// has the shape of ACCESS_AUDIENCE; it stays empty until the Infra apply that creates its application records it.
+const CONNECTION_AUDIENCE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_ACCESS_AUDIENCE$/
+const identifier = (key) => Object.hasOwn(IDENTIFIERS, key) ? IDENTIFIERS[key]
+  : CONNECTION_AUDIENCE.test(key) ? IDENTIFIERS.ACCESS_AUDIENCE : undefined
 // How an identifier gates a deploy (comment lines never count):
 // - 'zeros': its all-zeros placeholder refuses a real deploy (a guard against a revert to the pre-resource config);
 // - 'required': a real deploy also needs it committed and well formed (absent until "Infra apply" creates the resource);
@@ -90,7 +95,7 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], owner
   const CONFIG = fileURLToPath(new URL('../wrangler.toml', url))
   const map = workerSecretSpec(worker).github_secret
   for (const [key, rule] of Object.entries(guard)) {
-    if (!Object.hasOwn(IDENTIFIERS, key) || !RULES.includes(rule)) throw new Error(`Unknown deploy guard: ${key} ${rule}`)
+    if (identifier(key) === undefined || !RULES.includes(rule)) throw new Error(`Unknown deploy guard: ${key} ${rule}`)
   }
 
   /** {NAME: value} for every injected var. */
@@ -135,7 +140,7 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], owner
   }
 
   function unready(key, lines) {
-    const { real, zeros } = IDENTIFIERS[key]
+    const { real, zeros } = identifier(key)
     return assignment(key, zeros).test(lines) || (guard[key] !== 'zeros' && !assignment(key, real).test(lines))
   }
 

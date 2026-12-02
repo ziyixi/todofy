@@ -35,9 +35,27 @@ test('missing or malformed owner cannot reach release', () => {
 })
 
 test('placeholder audience is refused and a concrete audience is accepted', () => {
+  const connections = `OPS_ACCESS_AUDIENCE = "${'b'.repeat(64)}"\nOPS_OWNER_ACCESS_AUDIENCE = "${'c'.repeat(64)}"\n`
   assert.equal(placeholderIn(''), 'ACCESS_AUDIENCE')
-  assert.equal(placeholderIn(`ACCESS_AUDIENCE = "${'0'.repeat(64)}"`), 'ACCESS_AUDIENCE')
-  assert.equal(placeholderIn(`ACCESS_AUDIENCE = "${'a'.repeat(64)}"`), null)
+  assert.equal(placeholderIn(`ACCESS_AUDIENCE = "${'0'.repeat(64)}"\n${connections}`), 'ACCESS_AUDIENCE')
+  assert.equal(placeholderIn(`ACCESS_AUDIENCE = "${'a'.repeat(64)}"\n${connections}`), null)
+})
+
+test('each operations connection needs its own recorded audience before a real deploy', () => {
+  const own = `ACCESS_AUDIENCE = "${'a'.repeat(64)}"\n`
+  for (const [name, other] of [['OPS_ACCESS_AUDIENCE', 'OPS_OWNER_ACCESS_AUDIENCE'], ['OPS_OWNER_ACCESS_AUDIENCE', 'OPS_ACCESS_AUDIENCE']]) {
+    // The other connection's audience never stands in for this one's.
+    assert.equal(placeholderIn(`${own}${name} = ""\n${other} = "${'b'.repeat(64)}"\n`), name)
+    assert.equal(placeholderIn(`${own}${other} = "${'b'.repeat(64)}"\n`), name)
+  }
+  const committed = readFileSync(CONFIG, 'utf8')
+  const command = ['wrangler', 'deploy', '--config', CONFIG]
+  if (/^OPS_ACCESS_AUDIENCE = ""$/m.test(committed) || /^OPS_OWNER_ACCESS_AUDIENCE = ""$/m.test(committed)) {
+    // Until the Infra apply that creates their applications records both, no deploy serves their hosts; CI's dry run
+    // still runs.
+    assert.match(refusal(command) ?? '', /^OPS_(?:OWNER_)?ACCESS_AUDIENCE is missing/)
+    assert.equal(refusal([...command, '--dry-run']), null)
+  }
 })
 
 test('only the committed production config and wrapper-injected vars may deploy', () => {

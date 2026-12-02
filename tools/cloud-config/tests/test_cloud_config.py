@@ -230,18 +230,74 @@ SAFETY_BUDGET = "10"
                 with self.assertRaises(cloud_profile.ProfileError):
                     generate.generated_files(root)
 
-    def test_operations_connection_audiences_render_before_their_release(self):
-        # An inventory exported after the Infra apply that creates Personal MCP's two operations connections carries
-        # both audiences while no Worker takes them yet; the deployment files still render unchanged.
+    # A Worker with a further Access connection (an [[access]] rule of kind "connection"): its second host and the
+    # connection's own audience var, empty until the exporter records the audience.
+    CONNECTION = ('[[access]]\nkey = "demo-ops"\nkind = "connection"\nworker = "demo"\nname = "Demo operations"\n'
+                  'host = "demo-ops"\nsession = "24h"\n')
+
+    def connection_fixture(self, recorded: bool):
         root = self.fixture()
-        baseline = generate.generated_files(root)["demo/wrangler.toml"]
-        audiences = '"personal-mcp-ops" = "' + "e" * 64 + '"\n"personal-mcp-ops-owner" = "' + "f" * 64 + '"\n'
-        (root / "config/resources.toml").write_text(RESOURCE.replace("[d1_databases]", audiences + "[d1_databases]"))
-        self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], baseline)
-        # Only these two: any other audience without a Worker is still refused.
-        (root / "config/resources.toml").write_text(RESOURCE.replace("[d1_databases]", audiences.replace("-owner", "-other") + "[d1_databases]"))
-        with self.assertRaises(cloud_profile.ProfileError):
-            generate.generated_files(root)
+        (root / "demo/app.toml").write_text(MANIFEST.replace('hosts = ["demo"]', 'hosts = ["demo", "demo-ops"]') + self.CONNECTION)
+        config = CONFIG.replace('routes = [{ pattern = "demo.example.test", custom_domain = true }]',
+                                'routes = [{ pattern = "demo.old.test", custom_domain = true }, '
+                                '{ pattern = "demo-ops.old.test", custom_domain = true }]')
+        (root / "demo/wrangler.toml").write_text(config + 'OPS_HOST = "demo-ops.old.test"\nOPS_ACCESS_AUDIENCE = ""\n')
+        if recorded:
+            (root / "config/resources.toml").write_text(
+                RESOURCE.replace("[d1_databases]", '"demo-ops" = "' + "e" * 64 + '"\n[d1_databases]'))
+        return root
+
+    def test_a_connection_takes_its_host_and_its_own_audience_once_recorded(self):
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                output = generate.generated_files(self.connection_fixture(recorded))["demo/wrangler.toml"]
+                variables = tomllib.loads(output)["vars"]
+                self.assertEqual(tomllib.loads(output)["routes"], [
+                    {"pattern": "demo.example.test", "custom_domain": True},
+                    {"pattern": "demo-ops.example.test", "custom_domain": True},
+                ])
+                self.assertEqual(variables["OPS_HOST"], "demo-ops.example.test")
+                # Its own audience, never the Worker's; empty (no application named) until the exporter records it.
+                self.assertEqual(variables["OPS_ACCESS_AUDIENCE"], "e" * 64 if recorded else "")
+                self.assertEqual(variables["ACCESS_AUDIENCE"], "b" * 64)
+
+    def test_an_audience_without_its_connection_or_a_connection_without_its_vars_is_refused(self):
+        # The temporary allowance for Personal MCP's two audiences is gone: a recorded audience no Worker takes fails.
+        for name in ("personal-mcp-ops", "personal-mcp-ops-owner", "demo-ops"):
+            with self.subTest(audience=name):
+                root = self.fixture()
+                (root / "config/resources.toml").write_text(
+                    RESOURCE.replace("[d1_databases]", f'"{name}" = "' + "e" * 64 + '"\n[d1_databases]'))
+                with self.assertRaises(cloud_profile.ProfileError):
+                    generate.generated_files(root)
+        mutations = {
+            "no audience var": ('OPS_ACCESS_AUDIENCE = ""\n', ""),
+            "no host var": ('OPS_HOST = "demo-ops.old.test"\n', ""),
+            "the primary host": ('host = "demo-ops"', 'host = "demo"'),
+            "a host the Worker lacks": ('host = "demo-ops"', 'host = "other"'),
+            "another Worker's key": ('key = "demo-ops"', 'key = "other-ops"'),
+            "a key without a name": ('key = "demo-ops"', 'key = "demo-"'),
+            "an unknown Worker": ('worker = "demo"\nname', 'worker = "other"\nname'),
+        }
+        for label, (old, new) in mutations.items():
+            with self.subTest(mutation=label):
+                root = self.connection_fixture(False)
+                for path in (root / "demo/app.toml", root / "demo/wrangler.toml"):
+                    path.write_text(path.read_text().replace(old, new))
+                with self.assertRaises(cloud_profile.ProfileError):
+                    generate.generated_files(root)
+
+    def test_connection_vars_name_the_access_aud_key_both_ways(self):
+        self.assertEqual(cloud_profile.connection_vars("personal-mcp", "personal-mcp-ops-owner"),
+                         ("OPS_OWNER_HOST", "OPS_OWNER_ACCESS_AUDIENCE"))
+        self.assertEqual(cloud_profile.connection_key("personal-mcp", "OPS_OWNER_ACCESS_AUDIENCE"), "personal-mcp-ops-owner")
+        self.assertEqual(cloud_profile.connection_key("personal-mcp", "OPS_ACCESS_AUDIENCE"), "personal-mcp-ops")
+        for variable in ("ACCESS_AUDIENCE", "OPS_HOST", "ops_ACCESS_AUDIENCE", "_ACCESS_AUDIENCE", "OPS__ACCESS_AUDIENCE"):
+            with self.subTest(variable=variable):
+                self.assertIsNone(cloud_profile.connection_key("personal-mcp", variable))
+        for key in ("personal-mcp", "personal-mcp-", "personal-mcp-Ops", "personal-mcp-ops_owner", "home-ops", "personal-mcp--ops"):
+            with self.subTest(key=key), self.assertRaises(cloud_profile.ProfileError):
+                cloud_profile.connection_vars("personal-mcp", key)
 
     def test_path_escape_and_symlinks_fail_before_any_write(self):
         for relative in ('../demo/wrangler.toml', '/demo/wrangler.toml', 'demo/../demo/wrangler.toml', 'other/wrangler.toml',

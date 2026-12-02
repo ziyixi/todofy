@@ -45,7 +45,8 @@ runs:
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/personal-mcp-secrets.json"
     # An anonymous MCP request gets Access's managed OAuth challenge, not a login redirect: the step after the
-    # deploy checks that challenge instead of the login probe.
+    # deploy checks that challenge instead of the login probe, once on each connection's host (the committed config's
+    # PUBLIC_HOST, OPS_HOST and OPS_OWNER_HOST), each behind its own Access application.
     - name: Deploy and verify the Worker
       if: inputs.required == 'true'
       uses: ./.github/actions/worker-deploy
@@ -65,8 +66,6 @@ runs:
     - name: Check the managed OAuth challenge
       if: inputs.required == 'true'
       working-directory: .release-source/personal-mcp
-      env:
-        PUBLIC_HOST: ${{ steps.config.outputs.host }}
       shell: bash -e {0}
       run: node deploy/check-access.mjs
     - name: Remove the secrets file

@@ -677,6 +677,35 @@ class Outputs(InfraTestCase):
         for value in (AUD, "db-id-1"):
             self.assertNotIn(value, "\n".join(problems))
 
+    def test_a_further_connection_audience_is_checked_against_its_own_key_and_empty_names_none(self):
+        """A Worker's further Access connection (personal MCP's operations connections) has its own access_aud key,
+        <worker>-<name>, which its <NAME>_ACCESS_AUDIENCE var must equal; empty until the exporter records it."""
+        connection = "c" * 64
+        outputs = dict(OUTPUTS, access_aud={"value": {"app": AUD, "app-ops-owner": connection}})
+        planned = infra_state.planned_outputs(plan(planned_outputs=outputs))
+        for value, expected in (
+            (connection, []),
+            ("", []),
+            ("d" * 64, ["app/wrangler.toml: vars.OPS_OWNER_ACCESS_AUDIENCE differs from access_aud for its connection"]),
+            (AUD, ["app/wrangler.toml: vars.OPS_OWNER_ACCESS_AUDIENCE differs from access_aud for its connection"]),
+        ):
+            configs = dict(CONFIGS, **{"app/wrangler.toml": dict(CONFIGS["app/wrangler.toml"], vars={
+                "ACCESS_AUDIENCE": AUD, "OPS_OWNER_HOST": "app-ops-owner.example.test", "OPS_OWNER_ACCESS_AUDIENCE": value})})
+            with self.subTest(value=value[:1]):
+                problems = infra_state.output_problems(planned, configs)
+                self.assertEqual(problems, expected)
+                self.assertNotIn(connection, "\n".join(problems))
+        # A connection whose application this plan creates: fine while empty, never once a value is committed.
+        created = {"access_aud": {"actions": ["update"], "before": OUTPUTS["access_aud"]["value"],
+                                  "after": OUTPUTS["access_aud"]["value"], "after_unknown": {"app-ops": True}}}
+        planned = infra_state.planned_outputs(plan_at([(NEW_APP, ["create"], False)], created, CREATED_AUD_PLANNED))
+        for value, expected in (("", []), ("0" * 64, ["app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
+                                                      "application this plan creates (its AUD is known only after the apply)"])):
+            configs = dict(CONFIGS, **{"app/wrangler.toml": dict(CONFIGS["app/wrangler.toml"], vars={
+                "ACCESS_AUDIENCE": AUD, "OPS_ACCESS_AUDIENCE": value})})
+            with self.subTest(created=value[:1]):
+                self.assertEqual(infra_state.output_problems(planned, configs), expected)
+
     def test_outputs_unknown_in_any_other_way_are_not_known_before_the_apply(self):
         cases = {
             "wholly unknown": {"actions": ["update"], "after": None, "after_unknown": True},

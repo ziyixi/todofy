@@ -156,6 +156,32 @@ test('each guard rule: what refuses a real deploy and what refuses a dry run', (
   })
 })
 
+test('a further connection\'s audience guards a deploy as ACCESS_AUDIENCE does, empty until it is recorded', () => {
+  scratch((dir, url) => {
+    const real = ['wrangler', 'deploy', '--config', '../wrangler.toml']
+    const dry = [...real, '--dry-run']
+    const worker = join(dir, 'worker')
+    const deploy = standard(url, { guard: { ACCESS_AUDIENCE: 'strict', OPS_ACCESS_AUDIENCE: 'required' } })
+    const own = `ACCESS_AUDIENCE = "${AUD}"\n`
+    // Its audience recorded: both deploys run. Empty (before the Infra apply that creates its application records it),
+    // malformed or zeros: the real deploy is refused, naming the connection's field, and the dry run still runs.
+    for (const [value, refused] of [[AUD, false], ['', true], ['invalid', true], [ZERO_AUD, true]]) {
+      const text = `${own}OPS_ACCESS_AUDIENCE = "${value}"\n`
+      assert.equal(deploy.placeholderIn(text), refused ? 'OPS_ACCESS_AUDIENCE' : null, value)
+      assert.equal(deploy.refusal(real, worker, () => text) !== null, refused, value)
+      assert.equal(deploy.refusal(dry, worker, () => text), null, value)
+    }
+    assert.match(deploy.refusal(real, worker, () => `${own}OPS_ACCESS_AUDIENCE = ""\n`), /^OPS_ACCESS_AUDIENCE is missing/)
+    // ACCESS_AUDIENCE's own line never stands in for the connection's, nor the connection's for it.
+    assert.equal(deploy.placeholderIn(own), 'OPS_ACCESS_AUDIENCE')
+    assert.equal(deploy.placeholderIn(`OPS_ACCESS_AUDIENCE = "${AUD}"\n`), 'ACCESS_AUDIENCE')
+    // Only an upper-case <NAME>_ACCESS_AUDIENCE is a connection's audience.
+    for (const key of ['ops_ACCESS_AUDIENCE', '_ACCESS_AUDIENCE', 'OPS_ACCESS_AUDIENCE_X', 'OPS__ACCESS_AUDIENCE']) {
+      assert.throws(() => standard(url, { guard: { [key]: 'required' } }), /Unknown deploy guard/, key)
+    }
+  })
+})
+
 test('only a deploy of the committed config, without --env, --keep-vars or its own --var, runs through the wrapper', () => {
   scratch((dir, url) => {
     const deploy = standard(url)
