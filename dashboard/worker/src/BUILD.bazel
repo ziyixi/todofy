@@ -31,6 +31,21 @@ copied_source_files(
         "env.ts",
         "evaluate.ts",
         "guard.ts",
+        "guardrails/caps.ts",
+        "guardrails/command.ts",
+        "guardrails/conditions.ts",
+        "guardrails/fingerprint.ts",
+        "guardrails/gate.ts",
+        "guardrails/idempotency.ts",
+        "guardrails/lease.ts",
+        "guardrails/ledger.ts",
+        "guardrails/rules.ts",
+        "guardrails/schema.ts",
+        "guardrails/selftest.ts",
+        "guardrails/switches.ts",
+        "guardrails/tokens.ts",
+        "guardrails/verify.ts",
+        "guardrails/windows.ts",
         "http.ts",
         "idl.ts",
         "index.ts",
@@ -43,7 +58,12 @@ copied_source_files(
         "limits.ts",
         "mcp.ts",
         "op-catalog-client.ts",
+        "op-queue.ts",
+        "ops-agent.ts",
+        "ops-calls.ts",
         "ops-client.ts",
+        "ops-policy.ts",
+        "ops-report.ts",
         "probe.ts",
         "private-catalog.ts",
         "registry.ts",
@@ -238,7 +258,10 @@ ts_source_library(
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
-    deps = [":api-types"],
+    deps = [
+        ":api-types",
+        ":guardrails/schema",
+    ],
 )
 
 ts_source_library(
@@ -247,6 +270,7 @@ ts_source_library(
     deps = [
         ":attention-state",
         ":backup",
+        ":guardrails/ledger",
         ":items/schema",
         ":time",
         "//proto/dashboard/ui/v1:ts",
@@ -258,7 +282,6 @@ ts_source_library(
     srcs = [":items/schema.ts"],
     deps = [
         ":api-types",
-        ":time",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -291,6 +314,7 @@ ts_source_library(
     name = "items/project",
     srcs = [":items/project.ts"],
     deps = [
+        ":api-types",
         ":attention-state",
         ":items/machine",
         ":items/schema",
@@ -306,6 +330,211 @@ ts_source_library(
         ":items/audit",
         ":items/schema",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/schema",
+    srcs = [":guardrails/schema.ts"],
+    deps = [":items/schema"],
+)
+
+ts_source_library(
+    name = "guardrails/windows",
+    srcs = [":guardrails/windows.ts"],
+    deps = [
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/tokens",
+    srcs = [":guardrails/tokens.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":items/audit",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/fingerprint",
+    srcs = [":guardrails/fingerprint.ts"],
+    deps = [
+        ":guardrails/tokens",
+        ":items/schema",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/rules",
+    srcs = [":guardrails/rules.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":items/schema",
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/selftest",
+    srcs = [":guardrails/selftest.ts"],
+    deps = [
+        ":guardrails/rules",
+        ":items/schema",
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/ledger",
+    srcs = [":guardrails/ledger.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":items/audit",
+        ":items/schema",
+        ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/verify",
+    srcs = [":guardrails/verify.ts"],
+    deps = [
+        ":docs",
+        ":guardrails/ledger",
+        ":guardrails/switches",
+        ":items/schema",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/lease",
+    srcs = [":guardrails/lease.ts"],
+    deps = [
+        ":guardrails/schema",
+        ":guardrails/windows",
+        ":items/audit",
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/switches",
+    srcs = [":guardrails/switches.ts"],
+    deps = [
+        ":items/schema",
+        ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/caps",
+    srcs = [":guardrails/caps.ts"],
+    deps = [
+        ":guardrails/ledger",
+        ":ops-policy",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/idempotency",
+    srcs = [":guardrails/idempotency.ts"],
+    deps = [
+        ":guardrails/caps",
+        ":guardrails/schema",
+        ":items/audit",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/command",
+    srcs = [":guardrails/command.ts"],
+    deps = [
+        ":guardrails/switches",
+        ":items/schema",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/conditions",
+    srcs = [":guardrails/conditions.ts"],
+    deps = [
+        ":guardrails/lease",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/switches",
+        ":items/audit",
+        ":items/project",
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "guardrails/gate",
+    srcs = [":guardrails/gate.ts"],
+    deps = [
+        ":guardrails/caps",
+        ":guardrails/command",
+        ":guardrails/conditions",
+        ":guardrails/fingerprint",
+        ":guardrails/idempotency",
+        ":guardrails/lease",
+        ":guardrails/ledger",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/selftest",
+        ":guardrails/switches",
+        ":guardrails/tokens",
+        ":guardrails/verify",
+        ":guardrails/windows",
+        ":items/audit",
+        ":items/brief",
+        ":items/machine",
+        ":items/schema",
+        ":items/store",
+        ":ops-policy",
+        ":registry-types",
+        ":time",
+    ],
+)
+
+ts_source_library(
+    name = "ops-calls",
+    srcs = [":ops-calls.ts"],
+    deps = [
+        ":guardrails/gate",
+        ":guardrails/rules",
+        ":guardrails/switches",
+        ":items/audit",
+        ":items/brief",
+        ":items/schema",
+        ":items/store",
+        ":ops-policy",
+        ":time",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "ops-policy",
+    srcs = [":ops-policy.ts"],
+    deps = [
+        ":items/brief",
+        ":items/schema",
+        ":registry-types",
+        ":time",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
     ],
 )
 
@@ -346,6 +575,8 @@ ts_source_library(
         ":digest.ts",
         ":env.ts",
         ":evaluate.ts",
+        ":op-catalog-client.ts",
+        ":op-queue.ts",
         ":ops-client.ts",
         ":state.ts",
         ":views.ts",
@@ -360,10 +591,20 @@ ts_source_library(
         ":docs",
         ":drift",
         ":guard",
+        ":guardrails/conditions",
+        ":guardrails/gate",
+        ":guardrails/ledger",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/selftest",
+        ":guardrails/switches",
         ":idl",
+        ":items/audit",
         ":items/project",
         ":items/schema",
         ":items/store",
+        ":ops-calls",
+        ":ops-policy",
         ":probe",
         ":private-catalog",
         ":registry",
@@ -382,17 +623,14 @@ ts_source_library(
     ],
 )
 
-ts_source_library(
+alias(
     name = "op-catalog-client",
-    srcs = [":op-catalog-client.ts"],
-    deps = [
-        ":api-types",
-        ":module_group_18",
-        ":registry",
-        ":registry-types",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-    ],
+    actual = ":module_group_18",
+)
+
+alias(
+    name = "op-queue",
+    actual = ":module_group_18",
 )
 
 alias(
@@ -486,12 +724,37 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops-agent",
+    srcs = [":ops-agent.ts"],
+    deps = [
+        ":module_group_18",
+        ":ops-calls",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "ops-report",
+    srcs = [":ops-report.ts"],
+    deps = [
+        ":items/schema",
+        ":module_group_18",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "index",
     srcs = [":index.ts"],
     deps = [
         ":http",
         ":mcp",
         ":module_group_18",
+        ":ops-agent",
+        ":ops-report",
     ],
 )
 
@@ -524,6 +787,21 @@ js_library(
         ":drift",
         ":drift-desired_json",
         ":guard",
+        ":guardrails/caps",
+        ":guardrails/command",
+        ":guardrails/conditions",
+        ":guardrails/fingerprint",
+        ":guardrails/gate",
+        ":guardrails/idempotency",
+        ":guardrails/lease",
+        ":guardrails/ledger",
+        ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/selftest",
+        ":guardrails/switches",
+        ":guardrails/tokens",
+        ":guardrails/verify",
+        ":guardrails/windows",
         ":http",
         ":idl",
         ":index",
@@ -537,6 +815,11 @@ js_library(
         ":mcp",
         ":module_group_18",
         ":op-catalog-client",
+        ":op-queue",
+        ":ops-agent",
+        ":ops-calls",
+        ":ops-policy",
+        ":ops-report",
         ":probe",
         ":private-catalog",
         ":registry",

@@ -275,6 +275,7 @@ source_audit_files(deps = [
     "//proto/common/errors/v1:source_audit_files",
     "//proto/common/wire/v1:source_audit_files",
     "//proto/dashboard/mcp/v1:source_audit_files",
+    "//proto/dashboard/ops/v1:source_audit_files",
     "//proto/dashboard/ui/v1:source_audit_files",
     "//proto/fleet/telemetry/v1:source_audit_files",
     "//proto/fleet/ui/v1:source_audit_files",

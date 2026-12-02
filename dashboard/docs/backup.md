@@ -18,11 +18,13 @@ outbound calls are unchanged. There is no cron of its own, no secret and no bind
 creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
-  `attention_occurrences`, `ops_items` and `ops_audit`, with each row's rowid (schema version 2; a version-1 backup
-  restores with the inbox empty). A table added later is backed up without a change to the backup;
-  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today). Left out as well: SQLite's own
-  tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The
-  Alarm is not data: a restored store sets its own.
+  `attention_occurrences`, `ops_items`, `ops_audit` and the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
+  `ops_fix_locks`, with each row's rowid (schema version 3; a version-1 backup restores with the inbox empty, a
+  version-2 one with the guardrails' tables empty). A table added later is backed up without a change to the backup;
+  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out: the guardrails' one-time decision tokens
+  (`ops_tokens`), which a restore must not bring back and which never make a store non-empty. Left out as well:
+  SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's
+  own state. The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
@@ -102,7 +104,7 @@ format, schema version, table or column this release does not have).
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
 
-### After a restore: three hazards
+### After a restore: four hazards
 
 - **Website sync receipts.** `website_sync_requests` holds a permanent receipt per request ID, so a repeated request
   never dispatches the website sync twice. The restore keeps the backup's receipts, but the receipts of requests made
@@ -118,6 +120,10 @@ format, schema version, table or column this release does not have).
 - **The item numbers.** The owner names inbox items by number (`M-<n>`), and the lost store may have opened items after
   the backup. The restore therefore moves the items' AUTOINCREMENT sequence 10,000 past the backup's (its sequence and
   its rows), even when the backup holds no item: a number the owner may have seen is never handed out again.
+- **The operation queue.** The ledger (`ops_runs`) may hold runs the backup caught unfinished (queued, sent or
+  running); the lost store may have sent or ended them after the backup. The restore ends each of them `lost`
+  (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
+  page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup

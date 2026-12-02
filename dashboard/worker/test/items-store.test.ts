@@ -1,9 +1,11 @@
 /**
  * The inbox's storage (src/items/store.ts, audit.ts) and projection (project.ts) on HomeState's real schema in
  * node:sqlite (test/backup-fixture.ts): transitions with their audit rows, the attempts' window across a close and a
- * reopen, the projection from the digest's candidates(), its capacity and the expected signals of an operation, the
- * 180-day retention, the brief's read time, and HomeState running the projection in its ticks (a failed one changing
- * nothing else) and the retention in its Alarm. Synthetic statuses only.
+ * reopen, the projection from the digest's candidates() and the strip's observed reasons, its capacity and the expected
+ * signals of an operation, the retention, the brief's read time, what a missing policy leaves undone, and HomeState
+ * running the projection in its ticks (a failed one changing nothing else, its own items of the policy and of the
+ * guardrails among them) and the retention in its Alarm. Synthetic statuses and synthetic policy bounds only
+ * (items-fixture.ts, the policy fixture).
  */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
@@ -14,13 +16,17 @@ import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import type { Env } from '../src/env.ts';
 import { auditCounts, auditWindow, type AuditRef, type ReadRows } from '../src/items/audit.ts';
 import type { ItemEvent } from '../src/items/machine.ts';
-import { evidenceOf, projectItems, SEEN_STEP_MS } from '../src/items/project.ts';
-import { ITEMS_MAX, RETENTION_MS, type Item } from '../src/items/schema.ts';
+import { evidenceOf, observedConditions, projectItems, SEEN_STEP_MS } from '../src/items/project.ts';
+import { ITEMS_MAX, type InboxPolicy, type Item } from '../src/items/schema.ts';
 import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
+import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
+import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
+import { POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
 import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
-import { DAY, NOW, plan } from './items-fixture.ts';
+import { bounds, DAY, HARMLESS_DAYS, HARMLESS_RULE, NOW, plan } from './items-fixture.ts';
+import { POLICY_RAW } from './ops-policy-fixture.ts';
 
 afterEach(() => {
   closeStores();
@@ -29,14 +35,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const AGENT: AuditRef = { via: 'ops', lease_id: 'lease-1', rule_id: 'rule-backup-1' };
+const AGENT: AuditRef = { via: 'ops', lease_id: 'lease-1', rule_id: HARMLESS_RULE };
 const OWNER: AuditRef = { via: 'ops_owner', request_id: '00000000-0000-4000-8000-000000000001' };
 
-/** An inbox on `store` (a new HomeState store by default), and its row reader. */
-function inbox(store = homeStore()): { store: SqliteStore; items: ItemStore; readRows: ReadRows } {
+/** An inbox on `store` (a new HomeState store by default) under `policy` (synthetic bounds by default), and its row reader. */
+function inbox(store = homeStore(), policy: InboxPolicy | null = bounds()): { store: SqliteStore; items: ItemStore; readRows: ReadRows } {
   const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
     store.storage.sql.exec<T>(query, ...values).toArray();
-  return { store, items: new ItemStore(store.storage, readRows), readRows };
+  return { store, items: new ItemStore(store.storage, readRows, () => policy), readRows };
 }
 
 /** A digest condition as finalizeItems writes it. */
@@ -96,7 +102,7 @@ describe('transitions and their audit', () => {
     projectItems(items, [], NOW + 5, () => true);
     expect(items.transition(1, fixed.item.etag, { kind: 'verified' }, AGENT, NOW + 6)).toMatchObject({ ok: true, item: { state: 'closed', active: false,
       plan: plan(), approved: { plan_id: 'p-1', type: 'runtime_op', at: NOW + 4 } } });
-    const lease = { via: 'ops', lease_id: 'lease-1', request_id: null, rule_id: 'rule-backup-1' };
+    const lease = { via: 'ops', lease_id: 'lease-1', request_id: null, rule_id: HARMLESS_RULE };
     const request = { via: 'ops_owner', lease_id: null, request_id: OWNER.request_id, rule_id: null };
     expect(audit(store)).toEqual([
       { at: NOW + 1, ...lease, item: 1, op: 'start', params: '{}', result: 'ok', verify: null },
@@ -107,7 +113,7 @@ describe('transitions and their audit', () => {
       { at: NOW + 3, ...lease, item: 1, op: 'escalate', params: '{"plan_id":"p-1","options":3}', result: 'ok', verify: null },
       { at: NOW + 4, ...request, item: 1, op: 'approve', params: '{"plan_id":"p-1"}', result: 'ok', verify: null },
       { at: NOW + 5, ...lease, item: 1, op: 'fixed', params: '{}', result: 'ok', verify: null },
-      { at: NOW + 5, ...lease, item: 1, op: 'verified', params: '{}', result: 'condition_present', verify: 'passed' },
+      { at: NOW + 5, ...lease, item: 1, op: 'verified', params: '{}', result: 'condition_present', verify: null },
       { at: NOW + 6, ...lease, item: 1, op: 'verified', params: '{}', result: 'ok', verify: 'passed' },
     ]);
   });
@@ -142,25 +148,26 @@ describe('transitions and their audit', () => {
 });
 
 describe('attempts', () => {
-  it('counts attempts in a rolling seven-day window that survives a close and a reopen', () => {
+  it("counts attempts in the policy's rolling window, which survives a close and a reopen", () => {
     const { items } = inbox();
-    created(items, 'backup_stale', NOW - 9 * DAY);
-    for (const at of [NOW - 8 * DAY, NOW - 2 * DAY, NOW - DAY]) items.recordAttempt(1, at);
+    const window = bounds().attempt_window_ms;
+    created(items, 'backup_stale', NOW - 11 * DAY);
+    for (const at of [NOW - 10 * DAY, NOW - 2 * DAY, NOW - DAY]) items.recordAttempt(1, at);
     const before = items.get(1);
     if (before === null) throw new Error('missing synthetic item');
-    // The attempt eight days back left the window when the last one was recorded; the window rolls on with time.
+    // The attempt ten days back left the nine-day window when the last one was recorded; the window rolls on with time.
     expect(before.attempts).toEqual([NOW - 2 * DAY, NOW - DAY]);
-    expect(attemptsWithin(before, NOW)).toBe(2);
-    expect(attemptsWithin(before, NOW + 5 * DAY + 1)).toBe(1);
+    expect(attemptsWithin(before, NOW, window)).toBe(2);
+    expect(attemptsWithin(before, NOW + 7 * DAY + 1, window)).toBe(1);
     // Closed, its condition recovered, then back: the same item, opened again, with its attempts.
     items.update(before, { state: 'closed', state_at: NOW - DAY });
     projectItems(items, [], NOW - DAY, () => true);
     expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual({ created: 0, reopened: 1, unavailable: 0 });
     const after = items.get(1);
-    expect(after).toMatchObject({ number: 1, state: 'new', opened_at: NOW, first_seen: NOW - 9 * DAY, attempts: before.attempts });
+    expect(after).toMatchObject({ number: 1, state: 'new', opened_at: NOW, first_seen: NOW - 11 * DAY, attempts: before.attempts });
     if (after === null) throw new Error('missing synthetic item');
-    expect(attemptsWithin(after, NOW)).toBe(2);
-    // The window drops what is older than seven days on the next attempt.
+    expect(attemptsWithin(after, NOW, window)).toBe(2);
+    // The window drops what is older than nine days on the next attempt.
     expect(items.recordAttempt(1, NOW + DAY)?.attempts).toEqual([NOW - 2 * DAY, NOW - DAY, NOW + DAY]);
     expect(items.recordAttempt(99, NOW)).toBeNull();
   });
@@ -259,6 +266,28 @@ describe('projection from the digest', () => {
     expect(items.get(1)?.etag).not.toBe(item.etag);
   });
 
+  it("keeps a run's expected signals as its own, their time following the run's end", () => {
+    const { items } = inbox();
+    created(items, 'backup_stale');
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'backup_active' }, { app: 'dashboard', code: 'guard_shed' }], NOW + DAY, NOW, 'op-1')).toBe(true);
+    expect(items.get(1)?.expects).toEqual([
+      { app: 'mail-hero', code: 'backup_active', until: NOW + DAY, run_id: 'op-1' }, { app: 'dashboard', code: 'guard_shed', until: NOW + DAY, run_id: 'op-1' },
+    ]);
+    // Another run's end changes nothing; this run's moves both, within the retention; one that never started removes them.
+    const etag = items.get(1)?.etag;
+    items.retime(1, 'op-2', NOW + 60_000, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + DAY, NOW + DAY]);
+    items.retime(1, 'op-1', NOW + 3_600_000, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + 3_600_000, NOW + 3_600_000]);
+    items.retime(1, 'op-1', NOW + 400 * DAY, NOW);
+    expect(items.get(1)?.expects.map((entry) => entry.until)).toEqual([NOW + 190 * DAY, NOW + 190 * DAY]);
+    items.retime(1, 'op-1', null, NOW);
+    expect(items.get(1)?.expects).toEqual([]);
+    expect(items.get(1)?.etag).toBe(etag);
+    // A run id outside the closed format is refused.
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'backup_active' }], NOW + DAY, NOW, 'not an id')).toBe(false);
+  });
+
   it("links an item an operation's expected signal opens to that operation's item, while the expectation holds", () => {
     const { items } = inbox();
     const operation = created(items, 'backup_stale');
@@ -280,7 +309,7 @@ describe('projection from the digest', () => {
     expect(items.expect(1, Array.from({ length: 9 }, (_unused, n) => ({ app: 'mail-hero', code: `c${String(n)}` })), NOW + 3_600_000, NOW)).toBe(false);
     expect(items.expect(1, [{ app: 'Mail Hero', code: 'x' }], NOW + 3_600_000, NOW)).toBe(false);
     expect(items.expect(1, [{ app: 'mail-hero', code: 'x' }], NOW, NOW)).toBe(false);
-    expect(items.expect(1, [{ app: 'mail-hero', code: 'x' }], NOW + RETENTION_MS + 1, NOW)).toBe(false);
+    expect(items.expect(1, [{ app: 'mail-hero', code: 'x' }], NOW + bounds().closed_item_ms + 1, NOW)).toBe(false);
   });
 
   it('makes room at ITEMS_MAX with the oldest recovered closed item, and waits when there is none', () => {
@@ -291,7 +320,7 @@ describe('projection from the digest', () => {
     insert.run('closed_present', 'closed', 1, 1);
     insert.run('closed_recovered', 'closed', 0, 2);
     // Closed within the attempt window: its attempts would be lost, so it stays.
-    insert.run('closed_recently', 'closed', 0, NOW - 7 * DAY + 1);
+    insert.run('closed_recently', 'closed', 0, NOW - 9 * DAY + 1);
     for (let n = 3; n < ITEMS_MAX; n++) insert.run(`open_${String(n)}`, 'new', 1, 3);
     expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
     expect(items.find('watch', 'closed_recovered')).toBeNull();
@@ -307,56 +336,168 @@ describe('projection from the digest', () => {
 });
 
 describe('retention and the brief read', () => {
-  it('prunes recovered closed and harmless items and audit rows after 180 days, and keeps the rest', () => {
+  it("prunes recovered closed and harmless items and audit rows after the policy's retentions, and keeps the rest", () => {
     const { store, items } = inbox();
-    for (const code of ['closed_old', 'closed_present', 'harmless_old', 'open_old', 'closed_new']) created(items, code, NOW - 200 * DAY);
+    for (const code of ['closed_old', 'closed_present', 'harmless_old', 'open_old', 'closed_new']) created(items, code, NOW - 220 * DAY);
     const set = (code: string, changes: Parameters<ItemStore['update']>[1]) => {
       const item = items.find('mail-hero', code);
       if (item === null) throw new Error('missing synthetic item');
       items.update(item, changes);
     };
-    set('closed_old', { state: 'closed', state_at: NOW - 181 * DAY, active: false });
-    set('closed_present', { state: 'closed', state_at: NOW - 181 * DAY });
-    set('harmless_old', { state: 'harmless', state_at: NOW - 181 * DAY, active: false });
-    set('open_old', { state: 'in_progress', state_at: NOW - 181 * DAY, active: false });
-    set('closed_new', { state: 'closed', state_at: NOW - 179 * DAY, active: false });
-    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 181 * DAY);
-    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 179 * DAY);
+    set('closed_old', { state: 'closed', state_at: NOW - 191 * DAY, active: false });
+    set('closed_present', { state: 'closed', state_at: NOW - 191 * DAY });
+    set('harmless_old', { state: 'harmless', state_at: NOW - 191 * DAY, active: false });
+    set('open_old', { state: 'in_progress', state_at: NOW - 191 * DAY, active: false });
+    set('closed_new', { state: 'closed', state_at: NOW - 189 * DAY, active: false });
+    // Audit rows have their own retention (210 days here).
+    for (const days of [211, 209, 195]) items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - days * DAY);
     items.prune(NOW);
     expect(store.database.prepare('SELECT code FROM ops_items ORDER BY number').all().map((row) => row.code)).toEqual(['closed_present', 'open_old', 'closed_new']);
-    expect(store.database.prepare('SELECT at FROM ops_audit').all()).toEqual([{ at: NOW - 179 * DAY }]);
+    expect(store.database.prepare('SELECT at FROM ops_audit ORDER BY at').all()).toEqual([{ at: NOW - 209 * DAY }, { at: NOW - 195 * DAY }]);
   });
 
-  it('records the time of a brief read and answers the previous one', () => {
+  it('without a valid policy deletes nothing, records no attempt or expectation and evicts nothing', () => {
+    const { store, items } = inbox(homeStore(), null);
+    const old = created(items, 'closed_old', NOW - 400 * DAY);
+    items.update(old, { state: 'closed', state_at: NOW - 400 * DAY, active: false });
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 400 * DAY);
+    items.prune(NOW);
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 1 });
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_audit').get()).toEqual({ n: 1 });
+    expect(items.recordAttempt(1, NOW)).toBeNull();
+    expect(items.get(1)?.attempts).toEqual([]);
+    const open = created(items, 'backup_stale');
+    expect(items.expect(open.number, [{ app: 'mail-hero', code: 'x' }], NOW + DAY, NOW)).toBe(false);
+    expect(items.evict(NOW)).toBe(false);
+    // The machine refuses what needs a bound, and audits the refusal.
+    items.update(open, { state: 'in_progress' });
+    const refused = items.transition(open.number, open.etag, { kind: 'harmless', reason: 'expected_growth' }, AGENT, NOW);
+    expect(refused).toEqual({ ok: false, code: 'policy_unavailable' });
+  });
+
+  it("dates a harmless verdict by the cited rule's validity", () => {
     const { items } = inbox();
-    expect(items.briefRead(NOW)).toBeNull();
-    expect(items.briefRead(NOW + 1)).toBe(NOW);
+    const item = created(items, 'capacity_70');
+    items.update(item, { state: 'in_progress' });
+    expect(items.transition(item.number, item.etag, { kind: 'harmless', reason: 'expected_growth' }, AGENT, NOW))
+      .toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + HARMLESS_DAYS * DAY } });
+  });
+
+  it("judges a harmless verdict with the codes of the item's source's other open items", () => {
+    // Synthetic: harmless only while an open synthetic_explaining item of the same source explains it.
+    const { items } = inbox(homeStore(), bounds({ harmlessMs: (_rule, _target, open) => open.has('synthetic_explaining') ? DAY : null }));
+    const target = created(items, 'synthetic_target');
+    const explaining = created(items, 'synthetic_explaining');
+    const verdict = () => {
+      const current = items.find('mail-hero', 'synthetic_target');
+      if (current === null) throw new Error('missing synthetic item');
+      return items.transition(current.number, current.etag, { kind: 'harmless', reason: 'expected_growth' }, AGENT, NOW);
+    };
+    items.update(target, { state: 'in_progress' });
+    // The explaining item no longer open (harmless, shelved or closed), or another source's: refused.
+    for (const state of ['harmless', 'shelved', 'closed'] as const) {
+      items.update(explaining, { state });
+      expect(verdict(), state).toEqual({ ok: false, code: 'rule_mismatch' });
+    }
+    items.update(explaining, { state: 'new' });
+    expect(items.openCodes({ number: target.number, app: 'watch' })).toEqual(new Set());
+    expect(items.openCodes(target)).toEqual(new Set(['synthetic_explaining']));
+    // An item's own code is never among them.
+    expect(items.openCodes(explaining)).toEqual(new Set(['synthetic_target']));
+    expect(verdict()).toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + DAY } });
+  });
+
+  it('records the time of a brief read and answers the previous ones, the last full read apart', () => {
+    const { items } = inbox();
+    expect(items.briefRead(NOW)).toEqual({ last_read_at: null, last_full_at: null });
+    expect(items.briefRead(NOW + 1, 'light')).toEqual({ last_read_at: NOW, last_full_at: NOW });
+    expect(items.briefRead(NOW + 2, 'light')).toEqual({ last_read_at: NOW + 1, last_full_at: NOW });
+    expect(items.briefRead(NOW + 3, 'full')).toEqual({ last_read_at: NOW + 2, last_full_at: NOW });
+    expect(items.briefRead(NOW + 4, 'light')).toEqual({ last_read_at: NOW + 3, last_full_at: NOW + 3 });
+  });
+
+  it("reads an earlier release's brief document, which kept only the last read, as no full read yet", () => {
+    const { items, store } = inbox();
+    store.storage.sql.exec("INSERT INTO state (key, doc, updated_at) VALUES ('brief_reads', ?, ?)", JSON.stringify({ last_read_at: NOW }), NOW);
+    expect(items.briefRead(NOW + 1, 'light')).toEqual({ last_read_at: NOW, last_full_at: null });
+    expect(items.briefRead(NOW + 2, 'light')).toEqual({ last_read_at: NOW + 1, last_full_at: null });
   });
 });
 
 describe('HomeState', () => {
-  function home(store: SqliteStore, bucket?: MemoryBucket): HomeState {
+  function home(store: SqliteStore, bucket?: MemoryBucket, policy?: string): HomeState {
     const storage = { ...store.storage, getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve(), deleteAlarm: () => Promise.resolve() } as unknown as DurableObjectStorage;
     const ctx = { storage, id: { equals: () => true }, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
     const env = {
       ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', CANARY_ENABLED: 'false', HOME: { idFromName: () => ({}) },
       MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
       ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
+      ...(policy === undefined ? {} : splitOpsPolicy(policy)),
     } as unknown as Env;
     return new HomeState(ctx, env);
   }
 
-  it("projects its digest's items into the inbox in every tick", async () => {
+  const rowsOf = (store: SqliteStore) => store.database.prepare('SELECT app, code, severity, state, active FROM ops_items ORDER BY app, code').all();
+
+  it("projects its digest's items and the strip's observed reasons into the inbox in every tick", async () => {
     const store = homeStore();
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
-    const state = home(store);
+    const state = home(store, undefined, POLICY_RAW);
     await state.tick(NOW);
     await state.tick(NOW + 30 * 60_000);
     const digest = JSON.parse((store.database.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as { items: OpsReportItem[] };
-    const rows = store.database.prepare('SELECT app, code, severity, state FROM ops_items ORDER BY app, code').all();
-    expect(rows).toEqual(digest.items.map((entry) => ({ app: entry.source, code: entry.code, severity: entry.severity, state: 'new' }))
-      .sort((a, b) => a.app.localeCompare(b.app) || a.code.localeCompare(b.code)));
-    expect(rows.length).toBeGreaterThan(2);
+    const rows = rowsOf(store);
+    const fromDigest = digest.items.map((entry) => ({ app: entry.source, code: entry.code, severity: entry.severity, state: 'new', active: 1 }));
+    expect(rows).toEqual(expect.arrayContaining(fromDigest));
+    expect(fromDigest.length).toBeGreaterThan(2);
+    // The rest are the strip's observed reasons (an anonymous probe's answer, here), one per source and code.
+    const observed = rows.filter((row) => !digest.items.some((entry) => entry.source === row.app && entry.code === row.code));
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.every((row) => row.state === 'new' && row.app !== 'dashboard')).toBe(true);
+    expect(rows.some((row) => row.code === POLICY_INVALID_CODE)).toBe(false);
+  });
+
+  it('keeps one item per source and code of the observed reasons, the most severe', () => {
+    const target = { view: 'cloudflare' as const };
+    const conditions = observedConditions([
+      { source: 'cloudflare', code: 'error_rate', severity: 'warning', since: null, metrics: {}, target: { ...target, script: 'a' }, observed: 'warning' },
+      { source: 'cloudflare', code: 'error_rate', severity: 'critical', since: null, metrics: {}, target: { ...target, script: 'b' }, observed: 'critical' },
+      { source: 'mail-hero', code: 'capacity_70', severity: 'warning', since: '2026-11-27T00:00:00.000Z', metrics: {}, target: { view: 'home' } },
+    ]);
+    expect(conditions).toEqual([{ source: 'cloudflare', code: 'error_rate', severity: 'critical', since: null, metrics: {}, observed: 'critical' }]);
+    const { items } = inbox();
+    expect(projectItems(items, conditions, NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(items.find('cloudflare', 'error_rate')).toMatchObject({ severity: 'critical', evidence: { codes: [], metrics: {}, times: {}, ids: {} } });
+  });
+
+  it('opens its own critical item while the ops policy is missing or invalid, and recovers it once a valid one is read', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((line: unknown) => { logs.push(String(line)); });
+    const store = homeStore();
+    await home(store).tick(NOW);
+    const policyItem = () => store.database.prepare('SELECT severity, state, active, evidence FROM ops_items WHERE app = ? AND code = ?').get('dashboard', POLICY_INVALID_CODE);
+    expect(policyItem()).toEqual({ severity: 'critical', state: 'new', active: 1, evidence: JSON.stringify({ codes: [], metrics: { missing: 1 }, times: {}, ids: {} }) });
+    await home(store, undefined, `${POLICY_RAW} `).tick(NOW + 30 * 60_000);
+    expect(policyItem()).toMatchObject({ active: 1, evidence: JSON.stringify({ codes: [], metrics: { missing: 0 }, times: {}, ids: {} }) });
+    expect(logs).toContain(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
+    expect(logs.join('\n')).not.toContain(POLICY_RAW.slice(0, 40));
+    await home(store, undefined, POLICY_RAW).tick(NOW + 60 * 60_000);
+    expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
+  });
+
+  it("opens Home's own items of the guardrails from their state, and their absence is recovery", async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const store = homeStore();
+    store.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(INCIDENTS_KEY,
+      JSON.stringify({ out_of_window: { first_at: NOW, last_at: NOW, count: 2 } }), NOW);
+    await home(store, undefined, POLICY_RAW).tick(NOW);
+    const own = () => store.database.prepare('SELECT severity, state, active, evidence FROM ops_items WHERE app = ? AND code = ?').get('dashboard', OUT_OF_WINDOW_CODE);
+    expect(own()).toEqual({ severity: 'critical', state: 'new', active: 1, evidence: JSON.stringify({ codes: [], metrics: { calls: 2 }, times: {}, ids: {} }) });
+    // Cleared (on Home, in a later release): the next digest finds it recovered.
+    store.database.prepare('DELETE FROM state WHERE key = ?').run(INCIDENTS_KEY);
+    await home(store, undefined, POLICY_RAW).tick(NOW + 30 * 60_000);
+    expect(own()).toMatchObject({ state: 'new', active: 0 });
   });
 
   it('logs a failed projection and goes on with the same digest and strip', async () => {
@@ -380,14 +521,20 @@ describe('HomeState', () => {
     expect(expected.strip.length).toBeGreaterThan(0);
   });
 
-  it('prunes the inbox in its Alarm, before the backup step', async () => {
+  it("prunes the inbox in its Alarm, before the backup step, by the ops policy's retentions; without a policy it keeps all", async () => {
     const { store, items } = inbox();
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-    const old = created(items, 'closed_old', NOW - 200 * DAY);
-    items.update(old, { state: 'closed', state_at: NOW - RETENTION_MS - 1, active: false });
-    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - RETENTION_MS - 1);
+    const old = created(items, 'closed_old', NOW - 300 * DAY);
+    // The fixture keeps closed items 190 days and audit rows 210.
+    items.update(old, { state: 'closed', state_at: NOW - 191 * DAY, active: false });
+    items.transition(1, 'stale', { kind: 'start' }, AGENT, NOW - 211 * DAY);
+    // An `/ops-owner` request id past its two days goes whatever the policy (guardrails/idempotency.ts).
+    store.database.prepare("INSERT INTO ops_requests (request_id, at, digest, class, ok, result) VALUES ('r-old', ?, 'd', 'other', 1, '{}')").run(NOW - 3 * DAY);
     const bucket = new MemoryBucket();
     await home(store, bucket).alarm();
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 1 });
+    expect(store.database.prepare('SELECT count(*) AS n FROM ops_requests').get()).toEqual({ n: 0 });
+    await home(store, bucket, POLICY_RAW).alarm();
     expect(store.database.prepare('SELECT count(*) AS n FROM ops_items').get()).toEqual({ n: 0 });
     expect(store.database.prepare('SELECT count(*) AS n FROM ops_audit').get()).toEqual({ n: 0 });
   });

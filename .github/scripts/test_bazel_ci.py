@@ -246,6 +246,64 @@ class BazelCI(unittest.TestCase):
                     self.assertIn("PRIVATE_BUILD_SECONDS=", combined)
                     self.assertIn("PRIVATE_TEST_SECONDS=", combined)
 
+    def test_private_check_holds_the_private_workers_to_homes_ops_bindings(self):
+        """The pinned private revision's Worker configs are checked with ops_bindings.py (only an app's own OpsReportApi
+        binding to Home) before the private targets run; it prints no finding, the log being public."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        step = next(step for step in steps if step.get("name") == "Check the private Workers' bindings of Home")
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertEqual(step["run"].strip(), "python3 .github/scripts/ops_bindings.py --private private")
+        self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
+        self.assertLess(steps.index(step), names.index("Build and test private targets"))
+
+    def test_private_check_gates_the_compiled_ops_policy_without_keeping_it(self):
+        """The pinned private revision's compiled ops policy is checked with Home's parser and registry before the
+        private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        step = next(step for step in steps if step.get("name") == "Check the compiled ops policy with Home's parser and registry")
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
+        self.assertLess(next(index for index, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"), steps.index(step))
+        self.assertLess(steps.index(step), names.index("Build and test private targets"))
+        for present, failing in ((False, ""), (True, ""), (True, "node")):
+            with self.subTest(present=present, failing=failing), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                work = temporary / "work"
+                (work / "private/ops").mkdir(parents=True)
+                if present:
+                    (work / "private/ops/generate.py").write_text("")
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                for name in ("python3", "bazel", "node"):
+                    tool = tools / name
+                    tool.write_text(
+                        "#!/bin/sh\n"
+                        f'echo "{name} $*" >> "{calls}"\n'
+                        'for argument in "$@"; do case "$argument" in */gate-*.json) : > "$argument";; esac; done\n'
+                        f'[ "{name}" != "{failing}" ]\n'
+                    )
+                    tool.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=work,
+                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(temporary), "HOME": str(temporary)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode == 0, failing == "", result.stderr)
+                logged = calls.read_text().splitlines() if calls.exists() else []
+                self.assertEqual([line.split()[0] for line in logged], ["python3", "python3", "bazel", "node"] if present else [])
+                if present:
+                    self.assertIn("private_catalog.py generate --source-root .", logged[0])
+                    self.assertIn("private/ops/generate.py generate --output", logged[1])
+                    self.assertIn("//dashboard:ops_policy_cli", logged[2])
+                    self.assertIn("ops-policy.mjs --check", logged[3])
+                self.assertEqual(list(temporary.glob("gate-*.json")), [])
+
     def test_rollback_drill_delegates_to_private_entrypoint(self):
         """The private check delegates the rollback drill to private/ci/rollback_drill.py
         without exposing private paths or Bazel targets in public workflow YAML."""

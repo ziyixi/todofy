@@ -22,7 +22,8 @@
 // deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN
-import { mergeWorkerSecrets } from '../../tools/cloud-config/worker-secrets.mjs'
+import { mergeWorkerSecrets, workerSecretSpec } from '../../tools/cloud-config/worker-secrets.mjs'
+import { fitsWorkerSecret } from './worker-secret-size.mjs'
 import { spawnSync } from 'node:child_process'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -94,7 +95,10 @@ export function generateSecrets(env) {
     // Used only for the GraphQL Analytics API; should be an "Account Analytics: Read" token (docs/setup.md §4).
     CF_ANALYTICS_TOKEN: checked(env, 'DASHBOARD_CF_ANALYTICS_TOKEN', /^[A-Za-z0-9_-]{20,200}$/),
   }
-  return mergeWorkerSecrets('home', env, personal, SettingError)
+  const secrets = mergeWorkerSecrets('home', env, personal, SettingError)
+  // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
+  if (!Object.values(secrets).every(fitsWorkerSecret)) throw new SettingError(workerSecretSpec('home').github_secret)
+  return secrets
 }
 
 /** Whether the analytics token is the deploy token (CF_API_TOKEN, passed to the secrets step only for this

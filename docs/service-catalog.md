@@ -153,7 +153,7 @@ operations_test = "example/worker/test/ops.test.ts"   # the test that compares t
 id = "sync_now"                # ops.catalog.v1 `Code`, unique within the application
 title = "立即同步"              # Chinese, at most 16 characters
 description = "立即同步一次……"   # Chinese, one line, at most 160 characters
-method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed)
+method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed); home: Home's own
 tier = "T1"                    # T1 or T2
 undo = "idempotent"            # idempotent, expires (with until_max_hours) or manual
 per_utc_day = 1                # optional: the application's own limit of runs per UTC day
@@ -165,7 +165,7 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | --- | --- |
 | `id` | The operation id Home sends (`RunOpInput.op`) |
 | `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
-| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), or `set_guard`, ops-v1's guard. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it |
+| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, or `home`, Home's own code. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches |
 | `tier` | `T1` runs without an approval: it must undo itself (`idempotent` or `expires`) and be the agent's to run. `T2` needs the owner's approval. Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
 | `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
@@ -175,12 +175,13 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | `expected_signals` | Optional, at most 8: signals the run itself causes, the application's own (`source` is its entry) or Home's (`dashboard`). They belong to the run and never open an item |
 
 The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
-entry, or one whose status is still `none` because Home does not bind it yet (Home then offers none of them). An
-application with a `run_op` operation names `operations_test`, a test of its own that reads its `app.toml` and
-compares the ids, tier, undo, until, target, daily limit and callers with the operation table its code runs, and
-the capability `op_catalog` its status reports (capabilities are runtime facts of `status()`, so only the
-application's own test can see them). The catalog's test reads that file (its Bazel data lists each one). Mail Hero
-and Storage have one; Todofy and Watch declare only `shed`.
+entry, or one whose status is still `none` because Home does not bind it yet (Home then offers none of them); Home's
+own operations belong to its own entry. An application with a `run_op` operation names `operations_test`, a test of
+its own that reads its `app.toml` and compares the ids, tier, undo, until, target, daily limit and callers with the
+operation table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of
+`status()`, so only the application's own test can see them); the dashboard's compares its `home` operations with
+the table its operation queue runs. The catalog's test reads that file (its Bazel data lists each one). Mail Hero,
+Storage and the dashboard have one; Todofy and Watch declare only `shed`.
 
 ## Generated outputs and consumers
 

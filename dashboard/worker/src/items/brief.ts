@@ -3,31 +3,32 @@
  * a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its time
  * (store.ts briefRead). Its `speak` says whether Duet says anything at all:
  *
- * - light: `critical` only for an item that opened or became critical in the window and is still open and critical (not
- *   one an operation's expected signal opened), or a critical health reason; else `none`.
- * - full: `report` for any unshelved item that needs the owner, or any other reason; `none` when the agent only did its
- *   own routine work.
+ * - light: `critical` for the reasons the policy's light list names (an item that opened or became critical in the
+ *   window and is still open and critical, not one an operation's expected signal opened, is `new_critical`); else
+ *   `none`.
+ * - full: `report` for the reasons the policy's full list names (any unshelved item that needs the owner is
+ *   `owner_action_open`); `none` when the agent only did its own routine work.
  *
- * The brief enters claude.ai's conversation history, so it carries no security detail: no rule ids, leases, margins of
- * the guardrails or exact grant times, and an item about Access, credentials, tokens or an auth gap appears only as a
- * count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed
+ * The thresholds, the speak lists and the security class are the ops policy's (BriefPolicy, ../ops-policy.ts
+ * briefPolicy); the public code holds none of them. The brief enters claude.ai's conversation history, so it carries no
+ * security detail: no rule ids, leases, margins of the guardrails or exact grant times, and an item of the security
+ * class (by its rule, or by its code's name when no rule covers it: Access, credentials, tokens, auth gaps) appears only
+ * as a count with a pointer to Home. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed
  * formats (codes, ids, finite numbers; anything else is left out), and the oldest activity, then the last changes, then
  * the least urgent items needing the owner give way, counted, until it fits.
  */
-import { iso, isoOrNull, MINUTE_MS, HOUR_MS, DAY_MS } from '../time.ts';
+import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
-import { isCode, isId, isSource, itemId, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import { isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
 /** The closed list of reasons, in the order the brief lists them. */
 export const SPEAK_REASONS = [
   'owner_action_open', 'new_critical', 'fix_merged', 'fix_failed', 'agent_round_failed', 'agent_missing', 'home_tick_stale',
-  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_26h', 'change_until_restored',
+  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_long', 'change_until_restored',
 ] as const;
 export type SpeakReason = (typeof SPEAK_REASONS)[number];
-/** The health reasons a light read speaks for. */
-export const CRITICAL_HEALTH: readonly SpeakReason[] = ['agent_missing', 'home_tick_stale', 'brief_unread_26h'];
 
 export const BRIEF_MAX_BYTES = 16 * 1024;
 export const NEEDS_OWNER_MAX = 20;
@@ -37,11 +38,20 @@ export const CHANGES_MAX = 20;
 export const LIST_MAX = 32;
 /** A window reaches back at most this far. */
 export const WINDOW_MAX_MS = 7 * DAY_MS;
-/** Home's tick older than this is reported (its tick runs every half hour). */
-export const HOME_TICK_STALE_MS = 90 * MINUTE_MS;
-export const BRIEF_UNREAD_MS = 26 * HOUR_MS;
 /** The tightest usage row running out within this many days is reported. */
 export const EXHAUSTION_SOON_DAYS = 7;
+
+/** What the brief reads of the ops policy (../ops-policy.ts briefPolicy: its values, or Home's fallbacks without one). */
+export interface BriefPolicy {
+  /** Home's tick older than this is `home_tick_stale`. */
+  readonly home_tick_stale_ms: number;
+  /** A brief unread this long is `brief_unread_long`; null: not judged. */
+  readonly brief_unread_ms: number | null;
+  /** The reasons each read speaks for; null: a full read every reason, a light one only `new_critical`. */
+  readonly speak: Readonly<Record<BriefMode, readonly SpeakReason[]>> | null;
+  /** Whether a source's signal code is of the security class. */
+  readonly security: (source: string, code: string) => boolean;
+}
 
 /** A change an operation or the owner made that is still in effect; `until` null holds until the owner restores it. */
 export interface ActiveChange {
@@ -53,7 +63,7 @@ export interface ActiveChange {
 }
 
 export interface HealthFacts {
-  /** The last finished round of the agent: `ok` or its failure code. */
+  /** The last finished round of the agent: `ok`, `expired` or its failure code (the brief shows ROUND_RESULTS only). */
   readonly last_round: { readonly result: string; readonly at: number } | null;
   readonly round_running: boolean;
   readonly agent_stopped: boolean;
@@ -75,17 +85,27 @@ export interface HeadlineFacts {
 export interface BriefInput {
   readonly now: number;
   readonly mode: BriefMode;
+  readonly policy: BriefPolicy;
   /** The window's start: the caller's default or the asked `since`; clamped to WINDOW_MAX_MS. */
   readonly since: number;
   /** Every item but the closed ones (store.ts open). */
   readonly items: readonly Item[];
   /** The newest audit rows of the window, newest first (more than ACTIVITY_MAX marks it truncated). */
   readonly activity: readonly ActivityRow[];
+  /**
+   * The window's audit rows on items of the security class that the caller left out of `activity` (so that the others
+   * fill it); absent: none left out. The brief counts them with those it leaves out itself.
+   */
+  readonly activity_security?: number;
   /** The window's successful audit rows by operation or event. */
   readonly activity_counts: Readonly<Record<string, number>>;
+  /** The window's refused audit rows by their code (but the security class's, counted in `activity_security`); absent: none. */
+  readonly activity_refused?: Readonly<Record<string, number>>;
   readonly changes: readonly ActiveChange[];
   readonly health: HealthFacts;
   readonly headline: HeadlineFacts;
+  /** Home's self-test item, named apart (its caller leaves it out of `items` and `activity`); absent: none. */
+  readonly selftest?: { readonly id: string; readonly state: Item['state'] } | null;
 }
 
 export interface NeedsOwnerEntry {
@@ -122,6 +142,8 @@ export interface Brief {
   readonly activity: {
     readonly entries: readonly ActivityEntry[];
     readonly counts: Readonly<Record<string, number>>;
+    /** Refused writes by their code: their rows are Home's only. */
+    readonly refused: Readonly<Record<string, number>>;
     readonly security: number;
     readonly truncated: boolean;
   };
@@ -134,7 +156,12 @@ export interface Brief {
     readonly brief_read_at: string | null;
     readonly renewal_due: readonly string[];
   };
-  readonly headline: HeadlineFacts & { readonly not_connected: readonly string[] };
+  /** The private apps' numbers are a list, empty when none reported (`not_connected` names it then). */
+  readonly headline: Omit<HeadlineFacts, 'private'> & {
+    readonly private: readonly { readonly code: string; readonly value: number }[];
+    readonly not_connected: readonly string[];
+  };
+  readonly selftest: { readonly id: string; readonly state: Item['state'] } | null;
 }
 
 export interface ChangeEntry {
@@ -145,20 +172,29 @@ export interface ChangeEntry {
   readonly undo: string;
 }
 
-/** Codes of the security class, by their words: Access, credentials, tokens, permissions and auth gaps. */
+/** Codes of the security class by their words (Access, credentials, tokens, permissions, auth gaps): for a code no rule covers. */
 const SECURITY = new RegExp(`(^|_)(${[
   'access', 'auth', 'oauth', 'jwt', 'sso', 'credential', 'credentials', 'token', 'tokens', 'secret', 'secrets', 'passkey', 'webauthn',
   'cert', 'certificate', 'unauthorized', 'unauthenticated', 'forbidden', 'permission', 'permissions', '401', '403', 'api_key', 'apikey',
   'reauth', 'login', 'password', 'passwords', 'mfa', '2fa', 'totp',
 ].join('|')})(_|$)`);
 
+/**
+ * The last round's result as the brief shows it: Home's own `ok` and `expired`, and `failed` for any code the agent
+ * ended its round with, which stays on Home: the agent names that code, and the brief carries no agent words but its
+ * plans' marked texts.
+ */
+export const ROUND_RESULTS = ['ok', 'expired', 'failed'] as const;
+
+function roundResult(result: string): (typeof ROUND_RESULTS)[number] {
+  return result === 'ok' || result === 'expired' ? result : 'failed';
+}
+
 export function isSecurityCode(code: string): boolean {
   return SECURITY.test(code);
 }
 
 const RANK: Readonly<Record<Item['severity'], number>> = { critical: 0, warning: 1, info: 2 };
-/** States in which an item is still open for the owner's attention (closed, harmless and shelved are not). */
-const OPEN: readonly Item['state'][] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
 
 function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
   const plan = item.plan;
@@ -176,24 +212,26 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   const found = new Set<SpeakReason>();
   if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
-  if (items.some((item) => item.severity === 'critical' && OPEN.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
+  if (items.some((item) => item.severity === 'critical' && OPEN_STATES.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
     && !(item.linked_until !== null && item.linked_until > now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
   if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since) found.add('agent_round_failed');
   if (health.agent_missing) found.add('agent_missing');
-  if (health.last_tick_at === null || now - health.last_tick_at > HOME_TICK_STALE_MS) found.add('home_tick_stale');
+  if (health.last_tick_at === null || now - health.last_tick_at > input.policy.home_tick_stale_ms) found.add('home_tick_stale');
   if (health.renewal_due.length > 0) found.add('connection_renewal_due');
   if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
   if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
-  if (health.last_read_at !== null && now - health.last_read_at > BRIEF_UNREAD_MS) found.add('brief_unread_26h');
+  const unread = input.policy.brief_unread_ms;
+  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread) found.add('brief_unread_long');
   if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
   return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
 
-/** The light read speaks only for something critical: a new critical item or a critical health reason. */
-function speak(mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
-  const listed = mode === 'light' ? all.filter((reason) => reason === 'new_critical' || CRITICAL_HEALTH.includes(reason)) : all;
+/** The reasons `mode`'s list names (without a policy: all of them for a full read, a new critical item for a light one). */
+function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
+  const named: readonly SpeakReason[] = policy.speak?.[mode] ?? (mode === 'light' ? ['new_critical'] : SPEAK_REASONS);
+  const listed = all.filter((reason) => named.includes(reason));
   return { level: listed.length === 0 ? 'none' : mode === 'light' ? 'critical' : 'report', reasons: listed };
 }
 
@@ -215,42 +253,61 @@ function fit(brief: Brief): Brief {
 const isCount = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const isTime = (value: number | null): boolean => value === null || Number.isSafeInteger(value);
 
+/** The headline facts in their closed formats only (an entry outside them is left out, a fact null). */
+function boundedHeadline(headline: HeadlineFacts): HeadlineFacts {
+  const usage = headline.usage;
+  return {
+    usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
+    backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
+    private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
+  };
+}
+
+/** The headline as the brief (and the agent's overview) shows it: bounded, the private numbers a list, what has no source named. */
+export function headlineView(facts: HeadlineFacts): Brief['headline'] {
+  const headline = boundedHeadline(facts);
+  return {
+    ...headline,
+    private: headline.private?.slice(0, LIST_MAX) ?? [],
+    not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
+      .filter((name) => name !== null),
+  };
+}
+
 /** The caller's facts in their closed formats only: an entry outside them is left out (a fact: null), so the brief stays bounded. */
 function bounded(input: BriefInput): BriefInput {
-  const { health, headline } = input;
-  const usage = headline.usage;
+  const { health } = input;
   return {
     ...input,
     activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
+    activity_refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).filter(([code, n]) => isCode(code) && isCount(n))),
+    activity_security: input.activity_security !== undefined && isCount(input.activity_security) ? input.activity_security : 0,
     changes: input.changes.filter((change) => isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until)),
     health: {
       ...health,
       last_round: health.last_round !== null && isCode(health.last_round.result) ? health.last_round : null,
       renewal_due: health.renewal_due.filter(isCode),
     },
-    headline: {
-      usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
-      backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
-      private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
-    },
+    headline: boundedHeadline(input.headline),
   };
 }
 
 export function buildBrief(facts: BriefInput): Brief {
   const input = bounded(facts);
-  const { now, health, headline } = input;
+  const { now, health } = input;
   const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
   const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
-  const listed = waiting.filter((item) => !isSecurityCode(item.code));
+  const security = input.policy.security;
+  const listed = waiting.filter((item) => !security(item.app, item.code));
   const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);
   const activity = input.activity.filter((row) => row.at >= since);
-  const visible = activity.filter((row) => row.code === null || !isSecurityCode(row.code));
+  const visible = activity.filter((row) => row.app === null || row.code === null || !security(row.app, row.code));
   const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
   return fit({
     generated_at: iso(now),
     mode: input.mode,
     window: { since: iso(since), until: iso(now) },
-    speak: speak(input.mode, reasons(input, since)),
+    speak: speak(input.policy, input.mode, reasons(input, since)),
     needs_owner: {
       items: shown.slice(0, NEEDS_OWNER_MAX),
       omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),
@@ -261,23 +318,20 @@ export function buildBrief(facts: BriefInput): Brief {
         at: iso(row.at), via: row.via, item: row.item === null ? null : itemId(row.item), op: row.op, result: row.result, verify: row.verify,
       })),
       counts: Object.fromEntries(Object.entries(input.activity_counts).slice(0, LIST_MAX)),
-      security: activity.length - visible.length,
+      refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).slice(0, LIST_MAX)),
+      security: (input.activity_security ?? 0) + activity.length - visible.length,
       truncated: visible.length > ACTIVITY_MAX,
     },
     changes: { entries: changes.slice(0, CHANGES_MAX), omitted: Math.max(changes.length - CHANGES_MAX, 0) },
     health: {
-      last_round: health.last_round === null ? null : { result: health.last_round.result, at: iso(health.last_round.at) },
+      last_round: health.last_round === null ? null : { result: roundResult(health.last_round.result), at: iso(health.last_round.at) },
       round_running: health.round_running,
       agent: health.agent_stopped ? 'stopped' : 'normal',
       last_tick_at: isoOrNull(health.last_tick_at),
       brief_read_at: isoOrNull(health.last_read_at),
       renewal_due: health.renewal_due.slice(0, LIST_MAX),
     },
-    headline: {
-      ...headline,
-      private: headline.private?.slice(0, LIST_MAX) ?? null,
-      not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
-        .filter((name) => name !== null),
-    },
+    headline: headlineView(input.headline),
+    selftest: input.selftest ?? null,
   });
 }

@@ -151,6 +151,40 @@ describe('a restore', () => {
     expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({ seq: ITEM_NUMBER_GAP });
   });
 
+  it("restores a version-2 backup, made before the guardrails, with their tables empty", async () => {
+    const { source, bucket } = await backedUp(5);
+    const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
+    const guardrails = ['ops_rounds', 'ops_runs', 'ops_requests', 'ops_fix_locks'];
+    await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 2, tables: manifest.tables.filter((table) => !guardrails.includes(table.name)) }));
+    const target = homeStore();
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done', schema_version: 2, error_code: '' });
+    const restored = dump(target.database);
+    for (const table of guardrails) expect(restored[table], table).toEqual([]);
+    expect(restored.ops_items).toEqual(dump(source.database).ops_items);
+  });
+
+  it("ends the operation queue's unfinished runs lost: the lost store may have sent or ended them since", async () => {
+    const source = homeStore();
+    seed(source.database, 5);
+    const insert = source.database.prepare(`INSERT INTO ops_runs (run_id, at, via, lease_id, kind, app, op, tier, undo, params, state, next_at, finished_at)
+      VALUES (?, ?, 'ops', 'l-1', 'run', 'mail-hero', 'backup_now', 'T1', 'idempotent', '{}', ?, ?, ?)`);
+    const at = Date.parse('2026-11-20T00:00:00Z');
+    for (const [id, state] of [['op-queued', 'queued'], ['op-sent', 'sent'], ['op-running', 'running']] as const) insert.run(id, at, state, at, null);
+    insert.run('op-done', at, 'succeeded', null, at + 5000);
+    const bucket = new MemoryBucket();
+    expect((await backupJob(source, bucket, SLOT)).at(-1)?.state?.status).toBe('ok');
+    const target = homeStore();
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done' });
+    expect(target.database.prepare('SELECT run_id, state, code, next_at, finished_at FROM ops_runs ORDER BY run_id').all()).toEqual([
+      { run_id: 'op-done', state: 'succeeded', code: null, next_at: null, finished_at: at + 5000 },
+      ...['op-queued', 'op-running', 'op-sent'].map((run_id) => ({ run_id, state: 'lost', code: 'restored', next_at: null, finished_at: SLOT })),
+    ]);
+  });
+
   it('repeats a failed step without duplicates, fails after three, refuses another backup, and resumes', async () => {
     const { source, bucket } = await backedUp(50);
     const expected = dump(source.database);
@@ -325,8 +359,8 @@ describe('GetBackupStatus', () => {
     const done = expectWire(BackupStatusSchema, backupStatusView(target.storage, backed.bucket.bucket));
     expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 8, part_count: 8, finished_at: new Date(SLOT).toISOString() } });
     expect(done.restore?.tables.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
-      ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_items', true],
-      ['state', true], ['website_sync_requests', true],
+      ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_fix_locks', true],
+      ['ops_items', true], ['ops_requests', true], ['ops_rounds', true], ['ops_runs', true], ['state', true], ['website_sync_requests', true],
     ]);
   });
 });

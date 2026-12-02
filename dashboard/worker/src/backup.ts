@@ -30,13 +30,16 @@
  * Logs carry keys, counts and codes only, never row content.
  */
 import type { OpsSeverity } from './api-types.ts';
+import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 
 export const BACKUP_FORMAT = 'home-backup-v1';
 /**
  * HomeState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
- * incident inbox's ops_items and ops_audit (items/schema.ts); a version-1 backup restores with them empty.
+ * incident inbox's ops_items and ops_audit (items/schema.ts); a version-1 backup restores with them empty. 3: the
+ * guardrails' ops_rounds, ops_runs, ops_requests and ops_fix_locks (guardrails/schema.ts); an older backup restores
+ * with them empty.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
@@ -59,8 +62,8 @@ const MAX_LIST_PAGES = 10;
 /** The KV keys of the job's and a restore's own state (HomeState's KV holds nothing else). */
 export const BACKUP_KEY = 'backup';
 export const RESTORE_KEY = 'restore';
-/** Tables a backup leaves out and a restore does not fill; none today. */
-export const EXCLUDED_TABLES: readonly string[] = [];
+/** Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens. */
+export const EXCLUDED_TABLES: readonly string[] = GUARD_EXCLUDED_TABLES;
 
 export type BackupStorage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
 export interface BackupPart {

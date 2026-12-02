@@ -2,12 +2,26 @@
 version = 1
 id = "dashboard"
 target = "cloudflare"
+# The test that holds the `[[operations]]` below equal to Home's own operation table (worker/src/op-queue.ts).
+operations_test = "dashboard/worker/test/home-operations.test.ts"
 
 [[workers]]
 config = "dashboard/wrangler.toml"
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN"]
-manual_secrets = ["PRIVATE_CATALOG"]
-optional_secrets = ["ACCESS_OWNER_ALIASES", "PRIVATE_CATALOG"]
+# The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.
+manual_secrets = [
+  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
+  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
+  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
+  "PRIVATE_CATALOG",
+]
+optional_secrets = [
+  "ACCESS_OWNER_ALIASES",
+  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
+  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
+  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
+  "PRIVATE_CATALOG",
+]
 hosts = ["home"]
 entry = "home"
 role = "本面板"
@@ -36,3 +50,44 @@ worker = "home"
 name = "Home"
 paths = [""]
 session = "24h"
+
+# Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
+# from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.
+[[operations]]
+id = "refresh"
+title = "刷新"
+description = "立即重读各应用的状态和公开探测（每个应用十分钟内最多读一次，整体每分钟最多一次），再重算提醒和事项；不改动任何应用。"
+method = "home"
+tier = "T1"
+undo = "idempotent"
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "canary_run"
+title = "运行金丝雀"
+description = "立即发起一次邮件到任务的端到端金丝雀：Mail Hero 合成测试邮件，Todofy 用模型概括后结束、不建任务。与 owner 的手动次数分开计，每个 UTC 日最多 3 次，同时只跑一个。"
+method = "home"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 3
+# Todofy's model spend: at most three summary calls of the short synthetic mail (its canary's retry bound).
+cost = { source_requests = 0, model_microusd = 100000 }
+
+[[operations]]
+id = "website_sync"
+title = "网站同步"
+description = "请网站中转立即检查一次 Notion，有改动时发布网站；同一请求只发一次，结果未确认时只查询、不重发。"
+method = "home"
+tier = "T1"
+undo = "idempotent"
+cost = { model_microusd = 0 }
+
+[[operations]]
+id = "switch_quota_plan"
+title = "切换套餐口径"
+description = "把 Home 判断用量的额度表切到另一种：Workers Free 每日额度，或 Workers Paid 月度含量，守护和事项随之重算；只能由 owner 在 Home 上发起。"
+method = "home"
+tier = "T2"
+undo = "manual"
+via = ["owner_home"]
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }

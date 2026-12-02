@@ -1,10 +1,10 @@
 /**
  * The inbox's audit (docs/design.md §11): one `ops_audit` row per write, a refused one included: the connection it came
  * through, the lease (the agent's round) or request id it carried, the item, the rule it cited, the operation or event,
- * its bounded parameters, the result and the verification. Codes, numbers and ids only. Rows are kept RETENTION_MS and
- * pruned by HomeState's Alarm; the brief reads a window of them (brief.ts).
+ * its bounded parameters, the result and the verification. Codes, numbers and ids only. Rows are kept as long as the ops
+ * policy says and pruned by HomeState's Alarm (store.ts prune); the brief reads a window of them (brief.ts).
  */
-import { checkParams, isCode, isId, RETENTION_MS, VIAS, type Scalar, type Via } from './schema.ts';
+import { checkParams, isCode, isId, VIAS, type Scalar, type Via } from './schema.ts';
 
 /** Who wrote: the connection, the lease or request id it came with (at least one), and the rule it cited. */
 export interface AuditRef {
@@ -70,7 +70,7 @@ export function auditCounts(readRows: ReadRows, since: number): Record<string, n
   return Object.fromEntries(rows.map((row) => [row.op, row.n]));
 }
 
-/** Drops the rows older than RETENTION_MS (HomeState's Alarm). */
-export function pruneAudit(sql: SqlStorage, now: number): void {
-  sql.exec('DELETE FROM ops_audit WHERE at < ?', now - RETENTION_MS);
+/** Drops the rows older than `before` (HomeState's Alarm, by the policy's audit retention). */
+export function pruneAudit(sql: SqlStorage, before: number): void {
+  sql.exec('DELETE FROM ops_audit WHERE at < ?', before);
 }

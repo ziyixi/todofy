@@ -49,6 +49,18 @@ test('a valid registration is added to the owner-only secrets file without print
   }
 })
 
+test("a registration or a carried value over Cloudflare's per-variable bound fails before the deploy", () => {
+  // The same registration, indented: still one the parser reads, but more than one Worker secret holds.
+  const spread = JSON.stringify(JSON.parse(FIXTURE), null, 40)
+  assert.ok(Buffer.byteLength(spread) > 5120)
+  for (const [raw, secrets] of [[spread, SECRETS], [FIXTURE, { ...SECRETS, ACCESS_OWNER_ALIASES: 'x'.repeat(5121) }]]) {
+    const result = attach(raw, secrets)
+    assert.equal(result.status, 1)
+    assert.equal(result.stderr.trim(), 'PRIVATE_CATALOG_INVALID')
+    assert.deepEqual(result.file, secrets)
+  }
+})
+
 test('the selected source file replaces older environment and map registrations', () => {
   const secrets = { ...SECRETS, PRIVATE_CATALOG: '{"invalid":"synthetic-private-value"}' }
   const result = attach('synthetic-invalid-environment', secrets, FIXTURE)

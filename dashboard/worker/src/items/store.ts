@@ -7,12 +7,16 @@
  * Every write that changes what an item says (its state, plan, approval, note or condition signature) takes a new etag,
  * and the transitions compare the caller's first: a decision of the owner makes the agent's older write
  * fail. Refreshed evidence, last_seen, the attempts and the expectations keep the etag.
+ *
+ * The time bounds are the ops policy's (schema.ts InboxPolicy, read through `policy` at each use). Without a valid
+ * policy nothing is deleted (no retention, no eviction), no attempt or expectation is recorded, and the machine refuses
+ * what needs a bound.
  */
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
-import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
+import { actorOf, decide, EVENT_KINDS, type DecideContext, type ItemEvent, type Refusal } from './machine.ts';
 import {
-  ATTEMPT_WINDOW_MS, ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, RETENTION_MS,
-  type Evidence, type Expectation, type Item, type Scalar,
+  ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, ITEM_STATES, itemId, NO_EVIDENCE, OPEN_STATES, SELFTEST_CODE,
+  type Evidence, type Expectation, type InboxPolicy, type Item, type Scalar,
 } from './schema.ts';
 import type { OpsSeverity } from '../api-types.ts';
 
@@ -21,8 +25,14 @@ export type ItemOutcome = { readonly ok: true; readonly item: Item } | { readonl
 /** The fields a write may set: all but the identity and the first sighting. */
 export type ItemUpdate = Partial<Omit<Item, 'number' | 'id' | 'app' | 'code' | 'object' | 'first_seen'>>;
 
-/** The `state` document holding the brief's last read time (the only thing a brief read writes). */
+/** The `state` document holding the brief's last read times (the only thing a brief read writes). */
 export const BRIEF_READS_KEY = 'brief_reads';
+
+/** The brief's reads before this one: the last of either mode, and the last full one (null before the first). */
+export interface BriefReads {
+  readonly last_read_at: number | null;
+  readonly last_full_at: number | null;
+}
 
 interface ItemRow extends Record<string, SqlStorageValue> {
   number: number; app: string; code: string; object: string; severity: string; state: string; etag: string; signature: string;
@@ -32,6 +42,17 @@ interface ItemRow extends Record<string, SqlStorageValue> {
 }
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['attempts', 'evidence', 'plan', 'approved', 'owner_note', 'expects']);
+const OPEN_SQL = OPEN_STATES.map((state) => `'${state}'`).join(',');
+/** Every item but Home's self-test item (schema.ts isSelftest), which no retention, eviction, list or count touches. */
+const NOT_SELFTEST = `NOT (app = 'dashboard' AND code = '${SELFTEST_CODE}')`;
+
+/** A page of the agent's item list (ListFilter: by state, or every open one; by app; after an item). */
+export interface ListFilter {
+  readonly state?: Item['state'];
+  readonly app?: string;
+  readonly after?: number;
+  readonly limit: number;
+}
 
 function parsed<T>(text: string | null, empty: T): T {
   return text === null ? empty : JSON.parse(text) as T;
@@ -61,9 +82,9 @@ export function newEtag(): string {
   return `i1-${crypto.randomUUID()}`;
 }
 
-/** The item's automatic attempts within ATTEMPT_WINDOW_MS of `now`. */
-export function attemptsWithin(item: Item, now: number): number {
-  return item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS && at <= now).length;
+/** The item's automatic attempts within `windowMs` (the policy's attempt window) of `now`. */
+export function attemptsWithin(item: Item, now: number, windowMs: number): number {
+  return item.attempts.filter((at) => at > now - windowMs && at <= now).length;
 }
 
 /** What an audit row keeps of an event: codes, numbers and ids, never text. */
@@ -76,6 +97,8 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
       return isId(event.plan_id) ? { plan_id: event.plan_id } : {};
     case 'shelve':
       return Number.isSafeInteger(event.until) ? { until: event.until } : {};
+    case 'fix_merged':
+      return isId(event.commit) ? { commit: event.commit } : {};
     case 'reject':
       return { note: event.note === undefined ? 0 : 1 };
     case 'escalate':
@@ -91,10 +114,13 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
 export class ItemStore {
   private readonly storage: ItemStorage;
   private readonly readRows: ReadRows;
+  /** The ops policy's bounds as they are now (HomeState's loaded OPS_POLICY), null without a valid one. */
+  readonly policy: () => InboxPolicy | null;
 
-  constructor(storage: ItemStorage, readRows: ReadRows) {
+  constructor(storage: ItemStorage, readRows: ReadRows, policy: () => InboxPolicy | null) {
     this.storage = storage;
     this.readRows = readRows;
+    this.policy = policy;
   }
 
   /** Runs `fn` in one SQLite transaction: a throw writes nothing. */
@@ -115,6 +141,30 @@ export class ItemStore {
   /** Every item but the closed ones, by number. */
   open(): Item[] {
     return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state != 'closed' ORDER BY number").map(fromRow);
+  }
+
+  /** The codes of `item`'s source's other open items (OPEN_STATES): what may explain it (a rule's `explained_by`). */
+  openCodes(item: Pick<Item, 'number' | 'app'>): Set<string> {
+    return new Set(this.readRows<{ code: string }>(`SELECT DISTINCT code FROM ops_items WHERE app = ? AND number != ? AND state IN (${OPEN_SQL})`,
+      item.app, item.number).map((row) => row.code));
+  }
+
+  /**
+   * A page of the items (not Home's self-test item) by number: those in `state`, or every open one (OPEN_STATES), of
+   * `app` when given, after item `after`; one more than `limit` read, so the caller knows whether a page follows.
+   */
+  list(filter: ListFilter): Item[] {
+    if (filter.state !== undefined && !ITEM_STATES.includes(filter.state)) return [];
+    const states = filter.state === undefined ? OPEN_SQL : `'${filter.state}'`;
+    return this.readRows<ItemRow>(`SELECT * FROM ops_items WHERE state IN (${states}) AND ${NOT_SELFTEST} AND (? IS NULL OR app = ?) AND number > ?
+      ORDER BY number LIMIT ?`, filter.app ?? null, filter.app ?? null, filter.after ?? 0, filter.limit + 1).map(fromRow);
+  }
+
+  /** The items by state, closed ones and Home's self-test item left out. */
+  stateCounts(): Record<string, number> {
+    const rows = this.readRows<{ state: string; n: number }>(`SELECT state, count(*) AS n FROM ops_items WHERE state != 'closed' AND ${NOT_SELFTEST}
+      GROUP BY state ORDER BY state`);
+    return Object.fromEntries(rows.map((row) => [row.state, row.n]));
   }
 
   /** The items whose condition is present (or not yet known to have recovered). */
@@ -159,56 +209,85 @@ export class ItemStore {
   /**
    * One event of the machine on item `number`, by the connection in `ref`, if `etag` is the item's: the changes and their
    * audit row in one transaction. A refusal changes nothing but is audited too; a reference or an event kind outside the
-   * audit's schema writes nothing at all (`invalid_input`).
+   * audit's schema writes nothing at all (`invalid_input`). The verification of a `verified` or `verify_failed` is
+   * recorded only when the event was taken.
    */
   transition(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
     if (!refValid(ref) || !Number.isSafeInteger(number) || !EVENT_KINDS.includes(event.kind)) return { ok: false, code: 'invalid_input' };
-    return this.storage.transactionSync((): ItemOutcome => {
-      const item = this.get(number);
-      let outcome: ItemOutcome;
-      if (item === null) outcome = { ok: false, code: 'item_not_found' };
-      else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
-      else {
-        const decision = decide(item, event, actorOf(ref.via), now);
-        outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
-      }
-      recordAudit(this.storage.sql, {
-        at: now, ref, item: number, op: event.kind, params: auditParams(event), result: outcome.ok ? 'ok' : outcome.code,
-        verify: event.kind === 'verified' ? 'passed' : event.kind === 'verify_failed' ? 'failed' : null,
-      });
-      return outcome;
-    });
+    return this.storage.transactionSync((): ItemOutcome => this.step(number, etag, event, ref, now));
   }
 
-  /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. */
-  recordAttempt(number: number, now: number): Item | null {
+  /**
+   * transition's body, for a caller that runs it inside its own transaction with more writes (the guardrails:
+   * ../guardrails/gate.ts), with what that caller judged besides (`context`: the runtime operations the item's rule
+   * names). The caller checked the reference and the event kind.
+   */
+  step(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number, context: Pick<DecideContext, 'runtime_ops'> = {}): ItemOutcome {
     const item = this.get(number);
-    if (item === null) return null;
-    const attempts = [...item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS), now].slice(-ATTEMPTS_KEPT);
+    let outcome: ItemOutcome;
+    if (item === null) outcome = { ok: false, code: 'item_not_found' };
+    else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
+    else {
+      const decision = decide(item, event, actorOf(ref.via), now, {
+        policy: this.policy(),
+        ...context,
+        ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }),
+        ...(event.kind === 'harmless' ? { open_codes: this.openCodes(item) } : {}),
+      });
+      outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
+    }
+    const verify = !outcome.ok ? null : event.kind === 'verified' ? 'passed' : event.kind === 'verify_failed' ? 'failed' : null;
+    recordAudit(this.storage.sql, { at: now, ref, item: number, op: event.kind, params: auditParams(event), result: outcome.ok ? 'ok' : outcome.code, verify });
+    return outcome;
+  }
+
+  /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. Null, writing nothing, without a policy. */
+  recordAttempt(number: number, now: number): Item | null {
+    const policy = this.policy();
+    const item = policy === null ? null : this.get(number);
+    if (item === null || policy === null) return null;
+    const attempts = [...item.attempts.filter((at) => at > now - policy.attempt_window_ms), now].slice(-ATTEMPTS_KEPT);
     return this.update(item, { attempts });
   }
 
   /**
    * Records the signals an operation on open item `number` is expected to cause until `until` (the operation catalog
-   * declares them): while they hold, the items those signals open are linked to this one (project.ts). False, writing
-   * nothing, for a closed or missing item or a value outside its bounds.
+   * declares them, and its rule), as run `runId`'s: while they hold, the items those signals open are linked to this one
+   * (project.ts). False, writing nothing, for a closed or missing item, a value outside its bounds or without a policy.
    */
-  expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number): boolean {
+  expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number, runId?: string): boolean {
+    const policy = this.policy();
     const item = this.get(number);
-    const valid = signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
-      && Number.isSafeInteger(until) && until > now && until <= now + RETENTION_MS;
+    const valid = policy !== null && signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
+      && Number.isSafeInteger(until) && until > now && until <= now + policy.closed_item_ms && (runId === undefined || isId(runId));
     if (item === null || item.state === 'closed' || !valid) return false;
-    this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until })) });
+    this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until, ...(runId === undefined ? {} : { run_id: runId }) })) });
     return true;
   }
 
   /**
-   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before ATTEMPT_WINDOW_MS (its
-   * attempts are older, so a recurrence loses none); false when there is none.
+   * Moves the time of run `runId`'s expected signals on item `number` to `until` once the run ended (../op-queue.ts):
+   * the end of its effect as the app reports it, a while after an untimed one, or none (null) for a run that never
+   * started. Within the policy's bound; without a policy, or for an item without them, nothing is written.
+   */
+  retime(number: number, runId: string, until: number | null, now: number): void {
+    const policy = this.policy();
+    const item = policy === null ? null : this.get(number);
+    if (item === null || policy === null || !item.expects.some((expectation) => expectation.run_id === runId)) return;
+    const end = until === null || until <= now ? null : Math.min(until, now + policy.closed_item_ms);
+    const expects = item.expects.flatMap((expectation) => expectation.run_id !== runId ? [expectation] : end === null ? [] : [{ ...expectation, until: end }]);
+    this.update(item, { expects });
+  }
+
+  /**
+   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before the policy's attempt
+   * window (its attempts are older, so a recurrence loses none); false when there is none or no policy.
    */
   evict(now: number): boolean {
-    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ?
-      ORDER BY state_at, number LIMIT 1`, now - ATTEMPT_WINDOW_MS)[0];
+    const policy = this.policy();
+    if (policy === null) return false;
+    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ? AND ${NOT_SELFTEST}
+      ORDER BY state_at, number LIMIT 1`, now - policy.attempt_window_ms)[0];
     if (row === undefined) return false;
     this.storage.sql.exec('DELETE FROM ops_items WHERE number = ?', row.number);
     return true;
@@ -216,18 +295,28 @@ export class ItemStore {
 
   /**
    * The retention (HomeState's Alarm): closed and harmless items whose condition recovered and that have kept their state
-   * RETENTION_MS, and older audit rows. An item whose condition is still present stays, so it never comes back as new.
+   * the policy's item retention, and audit rows past its audit retention. An item whose condition is still present
+   * stays, so it never comes back as new. Without a policy nothing is deleted.
    */
   prune(now: number): void {
-    this.storage.sql.exec("DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ?", now - RETENTION_MS);
-    pruneAudit(this.storage.sql, now);
+    const policy = this.policy();
+    if (policy === null) return;
+    this.storage.sql.exec(`DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ? AND ${NOT_SELFTEST}`,
+      now - policy.closed_item_ms);
+    pruneAudit(this.storage.sql, now - policy.audit_ms);
   }
 
-  /** Records a brief read at `now`; answers the previous one (null before the first). */
-  briefRead(now: number): number | null {
-    const previous = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+  /**
+   * Records a brief read of `mode` at `now` (a full one is also the last full read); answers the reads before it. A
+   * document of an earlier release, which kept only the last read, has no full read yet.
+   */
+  briefRead(now: number, mode: 'full' | 'light' = 'full'): BriefReads {
+    const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+    const stored = row === undefined ? {} : JSON.parse(row.doc) as { last_read_at?: number; last_full_at?: number };
+    const previous: BriefReads = { last_read_at: stored.last_read_at ?? null, last_full_at: stored.last_full_at ?? null };
+    const next = { last_read_at: now, ...(mode === 'full' ? { last_full_at: now } : previous.last_full_at === null ? {} : { last_full_at: previous.last_full_at }) };
     this.storage.sql.exec('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
-      BRIEF_READS_KEY, JSON.stringify({ last_read_at: now }), now);
-    return previous === undefined ? null : (JSON.parse(previous.doc) as { last_read_at: number }).last_read_at;
+      BRIEF_READS_KEY, JSON.stringify(next), now);
+    return previous;
   }
 }

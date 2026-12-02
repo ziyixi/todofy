@@ -25,6 +25,10 @@ inputs:
     description: "Catalogue generated from the selected private sources"
     required: false
     default: ''
+  ops-policy-file:
+    description: "Ops policy compiled from the selected private sources"
+    required: false
+    default: ''
   required:
     description: "required"
     required: false
@@ -63,6 +67,15 @@ runs:
         PRIVATE_CATALOG_FILE: ${{ inputs.private-catalog-file }}
       shell: bash -e {0}
       run: node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"
+    # Home's own parseOpsPolicy and registry (the registration just attached included), bundled into the checked
+    # archive: a policy the Worker would refuse fails here, before the deploy (deploy/ops-policy.mjs).
+    - name: Validate and attach the ops policy
+      if: inputs.required == 'true'
+      working-directory: .release-source/dashboard/worker
+      env:
+        OPS_POLICY_FILE: ${{ inputs.ops-policy-file }}
+      shell: bash -e {0}
+      run: node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$OPS_POLICY_FILE"
     # No D1 and no migration step: the HomeState class migration (v1, new_sqlite_classes) is in the config.
     # The Access probe proves Access guards the host, not that the Worker runs: /health (BUILD_SHA) needs an
     # owner login (docs/verification.md).

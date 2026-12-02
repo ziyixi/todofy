@@ -149,6 +149,9 @@ function operationProblems(operation: OperationDef, entry: EntryDef | undefined,
       && operation.via === null && operation.per_utc_day === null, `${where}: the guard is the T1 operation shed`);
     add(operation.until_max_hours !== null && operation.until_max_hours * 3600 === OPS_LIMITS.guardMaxAheadSeconds, `${where}: the guard's bound is ops-v1's`);
     add(status?.type === 'ops_v1' && status.guard, `${where}: set_guard needs a guarded ops_v1 entry`);
+  } else if (operation.method === 'home') {
+    // Home's own code (op-queue.ts HOME_OPERATIONS), on Home's own entry only.
+    add(status?.type === 'self', `${where}: home needs Home's own entry`);
   } else {
     add(status?.type === 'none' || (status?.type === 'ops_v1' && status.provider === undefined), `${where}: run_op needs the entry's own Ops binding (or none yet)`);
   }

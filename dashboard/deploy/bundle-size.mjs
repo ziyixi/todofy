@@ -12,12 +12,21 @@
 // from 140.0 KiB to 150.0 KiB after adding QuotaPlan/SwitchQuotaPlan descriptors, PAID_ALLOWANCES, and dual-plan
 // usage serialization raised the measured bundle from <140.0 KiB to 140.3 KiB gzip. Raised on 2026-11-28 from
 // 150.0 KiB to 165.0 KiB: HomeState's own backup and restore had brought it to 148.8 KiB, and the incident inbox's
-// tables, value checks, state machine and projection (worker/src/items/) to 156.0 KiB gzip. Raise it only in the
-// commit that needs it, saying why there.
+// tables, value checks, state machine and projection (worker/src/items/) to 156.0 KiB gzip. Raised on 2026-11-28 from
+// 165.0 KiB to 175.0 KiB: the operation catalog had brought it to 160.3 KiB, and the reader of the compiled ops policy
+// (worker/src/ops-policy.ts: its canonical form, closed shapes and registry cross-check) to 166.5 KiB gzip; the rest of
+// the guardrails comes next. Raised on 2026-11-28 from 175.0 KiB to 185.0 KiB: the guardrails' tables, switches and own
+// items had brought it to 170.8 KiB, and the operation queue HomeState's Alarm runs (worker/src/op-queue.ts, with the
+// ops.catalog.v1 client it is the first caller of, the ledger's dispatch and Home's own operations) to 179.6 KiB gzip;
+// the guardrails' write paths join it with the connection that calls them. Raised on 2026-11-28 from 185.0 KiB to
+// 225.0 KiB: the guardrails' write paths (worker/src/guardrails/gate.ts and the modules only it uses), their first
+// caller (OpsAgentApi, OpsReportApi and worker/src/ops-calls.ts) and the embedded descriptor of dashboard.ops.v1 that
+// checks every call and answer brought it from 180.3 KiB to 215.8 KiB gzip. Raise it only in the commit that needs it,
+// saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 165 * 1024
+export const BUDGET_GZIP_BYTES = 225 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)

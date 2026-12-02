@@ -7,6 +7,7 @@ unittest_test(
     name = "test_catalog",
     srcs = ["test_catalog.py"],
     data = [
+        "//dashboard:operations_test",
         "//mail-hero:operations_test",
         "//storage:operations_test",
         "//tools:repository_test_data",

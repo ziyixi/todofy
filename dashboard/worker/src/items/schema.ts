@@ -8,11 +8,12 @@
 import { file_ops_v1_ops, OpsReportItemSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import type { OpsSeverity } from '../api-types.ts';
-import { DAY_MS } from '../time.ts';
 
 /** The states of the inbox's diagram (machine.ts has its edges). */
 export const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved'] as const;
 export type ItemState = (typeof ITEM_STATES)[number];
+/** The states in which an item is still open (closed, harmless and shelved are not): the brief's, and an explaining item's. */
+export const OPEN_STATES: readonly ItemState[] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
 /** The connection a write came through: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home's pages. */
 export const VIAS = ['ops', 'ops_owner', 'home'] as const;
 export type Via = (typeof VIAS)[number];
@@ -22,19 +23,19 @@ export type PlanType = (typeof PLAN_TYPES)[number];
 
 /** Rows `ops_items` keeps; at capacity a recovered item closed before the attempt window makes room (store.ts). */
 export const ITEMS_MAX = 1024;
-/** Closed items and audit rows are kept this long (pruned by the Alarm), and no stored future time is further away. */
-export const RETENTION_MS = 180 * DAY_MS;
-/** A harmless verdict holds this long; then the condition, when present, opens the item again. */
-export const HARMLESS_MS = 30 * DAY_MS;
-/** Automatic attempts count within this rolling window, across a close and a reopen. */
-export const ATTEMPT_WINDOW_MS = 7 * DAY_MS;
+/** Attempts an item keeps at most, whatever the policy's window. */
 export const ATTEMPTS_KEPT = 16;
+/** Home's synthetic self-test items (source `dashboard`): while the policy is a draft, the only ones an approval may be decided on. */
+export const SELFTEST_CODE = 'ops_selftest';
 /** Bounds of the fix plan's text fields, in characters (code points). */
 export const CONCLUSION_MAX = 160;
 export const ROOT_CAUSE_MAX = 2000;
 export const CONSEQUENCE_MAX = 500;
 export const SUMMARY_MAX = 500;
 export const ALTERNATIVES_MAX = 2;
+/** The files a code change may name, and each one's length. */
+export const SCOPE_MAX = 16;
+export const SCOPE_PATH_MAX = 160;
 /** The owner's note relayed by Duet. */
 export const NOTE_MAX = 500;
 /** As an ops-v1 report item's metrics; params, times, ids and codes have the same kind of bound. */
@@ -108,12 +109,16 @@ export interface AgentText {
 }
 /** A bounded scalar: a number, a boolean, or a code or id. */
 export type Scalar = number | boolean | string;
-/** One option of a fix plan. `op` is a catalog operation for runtime_op, '' otherwise; `target` the app it concerns. */
+/**
+ * One option of a fix plan. `op` is a catalog operation for runtime_op, '' otherwise; `target` the app it concerns;
+ * `scope` the repository files a code change may touch (at least one), none for the other kinds.
+ */
 export interface PlanOption {
   readonly type: PlanType;
   readonly op: string;
   readonly target: string;
   readonly params: Readonly<Record<string, Scalar>>;
+  readonly scope: readonly string[];
   readonly summary: AgentText;
   readonly plan_id: string;
   readonly version: number;
@@ -148,11 +153,15 @@ export interface Approval {
   readonly type: Exclude<PlanType, 'owner_only'>;
   readonly at: number;
 }
-/** A signal an operation on an item is expected to cause, until when (store.ts expect). */
+/**
+ * A signal an operation on an item is expected to cause, until when (store.ts expect), and the run it belongs to: its
+ * time follows the run's end (store.ts retime, ../op-queue.ts).
+ */
 export interface Expectation {
   readonly app: string;
   readonly code: string;
   readonly until: number;
+  readonly run_id?: string;
 }
 
 export interface Item {
@@ -178,7 +187,7 @@ export interface Item {
   readonly last_seen: number;
   /** When the item entered its state. */
   readonly state_at: number;
-  /** Automatic attempts within ATTEMPT_WINDOW_MS, oldest first. */
+  /** Automatic attempts within the policy's attempt window, oldest first. */
   readonly attempts: readonly number[];
   readonly harmless_until: number | null;
   readonly shelved_until: number | null;
@@ -195,6 +204,36 @@ export interface Item {
 }
 
 export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {} };
+
+/**
+ * What the inbox reads of the ops policy (OPS_POLICY, ../ops-policy.ts inboxPolicy): its time bounds and its rules'
+ * harmless validity. The public code holds none of these values. Without a valid policy the store has none (null): it
+ * then deletes no row, records no attempt or expectation, and decides no harmless verdict, shelving or approval.
+ */
+export interface InboxPolicy {
+  /** `draft` until the owner approved the policy: approvals are then decided only on Home's self-test items (isSelftest). */
+  readonly status: 'draft' | 'approved';
+  /** Closed and harmless items whose condition recovered are kept this long (the Alarm prunes them); no stored future time is further away. */
+  readonly closed_item_ms: number;
+  /** Audit rows are kept this long. */
+  readonly audit_ms: number;
+  /** Automatic attempts count within this rolling window, across a close and a reopen. */
+  readonly attempt_window_ms: number;
+  /** The furthest ahead the owner may shelve an item. */
+  readonly shelve_max_ms: number;
+  /**
+   * How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is the one that applies to the
+   * item and is harmless. The rule that applies is the first of the item's signal whose conditions all hold on the item's
+   * metrics (a missing metric fails) and, when it names explaining codes, one of them is in `open`: the codes of the open
+   * items (OPEN_STATES) of the item's own source.
+   */
+  harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): number | null;
+}
+
+/** Whether `item` is one of Home's own self-test items: its code on Home's own source, never an app's signal of that code. */
+export function isSelftest(item: Pick<Item, 'app' | 'code'>): boolean {
+  return item.app === 'dashboard' && item.code === SELFTEST_CODE;
+}
 
 export function itemId(number: number): string {
   return `M-${String(number)}`;
@@ -254,13 +293,20 @@ const isScalar = (value: unknown): value is Scalar => isNumber(value) || typeof 
 /**
  * Characters a reader may not see, or that change how the text around them reads: control and format characters
  * (zero-width ones, bidirectional controls and Unicode tags among them), private-use and unassigned code points, lone
- * surrogates, and the line and paragraph separators.
+ * surrogates, the line and paragraph separators, every default-ignorable code point (variation selectors, which can
+ * carry any bytes after a visible character, the combining grapheme joiner, Hangul fillers), the blank Braille pattern,
+ * and every space but U+0020 (widths a reader cannot tell apart).
  */
-const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u{2028}\u{2029}]/u;
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2028}\u{2029}\u{2800}\u{A0}\u{1680}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
+/** A letter or a digit: text without one reads blank, or as nothing but marks. */
+const LEGIBLE = /[\p{L}\p{N}]/u;
 
-/** Plain text of 1 to `max` characters (code points), none of them UNSAFE but, with `multiline`, a newline. */
+/**
+ * Plain text of 1 to `max` characters (code points) with a letter or a digit, none of them UNSAFE but, with `multiline`,
+ * a newline.
+ */
 export function isText(value: unknown, max: number, multiline = false): value is string {
-  return typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max && !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value);
+  return typeof value === 'string' && LEGIBLE.test(value) && Array.from(value).length <= max && !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value);
 }
 
 function agentText(value: unknown, max: number, multiline: boolean): AgentText | null {
@@ -273,17 +319,35 @@ export function checkParams(value: unknown): Record<string, Scalar> | null {
   return codeMap(value, METRICS_MAX, isScalar);
 }
 
+/** A repository-relative file path: segments of letters, digits and `_.[]-`, none of them `.` or `..`. */
+const SCOPE_PATH = /^[A-Za-z0-9_.[\]-]+(\/[A-Za-z0-9_.[\]-]+)*$/;
+
+export function isScopePath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= SCOPE_PATH_MAX && SCOPE_PATH.test(value)
+    && value.split('/').every((segment) => segment !== '.' && segment !== '..');
+}
+
+/** An option's scope: distinct file paths, at most SCOPE_MAX; absent is none. */
+function checkScope(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > SCOPE_MAX || !value.every(isScopePath)) return null;
+  return new Set(value).size === value.length ? [...value] : null;
+}
+
 function checkOption(value: unknown): PlanOption | null {
-  const object = shaped(value, ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint']);
+  const object = shaped(value, ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint'], ['scope']);
   if (object === null) return null;
   const { type, op, target, plan_id, version, fingerprint } = object;
   const params = checkParams(object.params);
   const summary = agentText(object.summary, SUMMARY_MAX, true);
-  if (!PLAN_TYPES.includes(type as PlanType) || params === null || summary === null || !isSource(target) || !isId(plan_id)) return null;
+  const scope = checkScope(object.scope);
+  if (!PLAN_TYPES.includes(type as PlanType) || params === null || summary === null || scope === null || !isSource(target) || !isId(plan_id)) return null;
   if (typeof fingerprint !== 'string' || !FINGERPRINT.test(fingerprint) || !Number.isSafeInteger(version) || (version as number) < 1) return null;
   // A runtime operation names its catalog operation; the other kinds name none.
   if (type === 'runtime_op' ? !isCode(op) : op !== '') return null;
-  return { type: type as PlanType, op: op as string, target, params, summary, plan_id, version: version as number, fingerprint };
+  // A code change names the files it touches, and only a code change names any.
+  if ((type === 'code_change') !== (scope.length > 0)) return null;
+  return { type: type as PlanType, op: op as string, target, params, scope, summary, plan_id, version: version as number, fingerprint };
 }
 
 /** A complete fix plan, or null: every field present and in its bounds, every option's id distinct. */

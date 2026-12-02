@@ -14,10 +14,13 @@ why they live here and not in any app (root AGENTS.md). Standard library only.
 
 from workflow_sources import effective_ci, jobs as source_jobs, workflow_data
 
+import contextlib
+import io
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,6 +36,7 @@ except ModuleNotFoundError:
 
 sys.path.insert(0, str(Path(__file__).parent))
 import drift_desired  # noqa: E402
+from ops_bindings import home_only_findings, main as ops_bindings_main, ops_entrypoint_findings, private_configs, private_findings  # noqa: E402
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
@@ -438,6 +442,90 @@ class Files(unittest.TestCase):
             load(PRODUCTION["watch"])["services"],
             [{"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}}],
         )
+
+    def test_only_personal_mcp_binds_homes_ops_entrypoints(self):
+        """Home's OpsAgentApi takes its role only from a binding's props (dashboard/docs/design.md section 16): only
+        Personal MCP binds it, at most once per role, with props `role` agent or owner and nothing else. OpsReportApi
+        takes the reporting app's name the same way and is bound only in a private app's own configuration: no config
+        here binds it. Personal MCP's own bindings arrive with its ops tools; none is needed before."""
+        configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
+        self.assertEqual(ops_entrypoint_findings(configs, PRODUCTION["personal-mcp"]), [])
+        mcp = PRODUCTION["personal-mcp"]
+        agent = {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}}
+        owner = {**agent, "binding": "HOME_OPS_OWNER", "props": {"role": "owner"}}
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, owner]}}, mcp), [])
+        self.assertEqual(ops_entrypoint_findings({"watch/wrangler.toml": {"services": [agent]}}, mcp), ["watch/wrangler.toml HOME_OPS_AGENT: not Personal MCP"])
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, {**owner, "props": {"role": "agent"}}]}}, mcp), [f"{mcp}: role agent bound twice"])
+        for props in ({"role": "admin"}, {}, {"role": "agent", "app": "synthetic"}, None):
+            bad = {key: value for key, value in {**agent, "props": props}.items() if value is not None}
+            self.assertEqual(ops_entrypoint_findings({mcp: {"services": [bad]}}, mcp), [f"{mcp} HOME_OPS_AGENT: props must be exactly role agent or owner"])
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [{**agent, "service": "home-copy"}]}}, mcp), [f"{mcp} HOME_OPS_AGENT: not Home's"])
+        report = {"binding": "HOME_REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic"}}
+        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [report]}}, mcp), [f"{mcp} HOME_REPORT: OpsReportApi is bound only privately"])
+
+    def test_only_home_binds_its_durable_object_and_the_apps_ops_entrypoints(self):
+        """HomeState's RPC takes the role and the clock as arguments, and an app's Ops entrypoint runs a catalog operation
+        for its caller (dashboard/docs/design.md section 16): no config but Home's binds HomeState, any class of Home's
+        script, or an `Ops` entrypoint."""
+        configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
+        home = PRODUCTION["home"]
+        self.assertEqual(home_only_findings(configs, home), [])
+        state = {"name": "HOME", "class_name": "HomeState", "script_name": "home"}
+        self.assertEqual(home_only_findings({"watch/wrangler.toml": {"durable_objects": {"bindings": [state]}}}, home),
+                         ["watch/wrangler.toml HOME: binds Home's Durable Object"])
+        other = {"name": "HOME_OTHER", "class_name": "SyntheticState", "script_name": "home"}
+        self.assertEqual(home_only_findings({"storage/wrangler.toml": {"durable_objects": {"bindings": [other]}}}, home),
+                         ["storage/wrangler.toml HOME_OTHER: binds Home's Durable Object"])
+        ops = {"binding": "STORAGE", "service": "storage", "entrypoint": "Ops"}
+        self.assertEqual(home_only_findings({"tasks/wrangler.toml": {"services": [ops]}}, home),
+                         ["tasks/wrangler.toml STORAGE: binds an app's Ops entrypoint, which only Home calls"])
+        self.assertEqual(home_only_findings({home: {"services": [ops], "durable_objects": {"bindings": [{"name": "HOME", "class_name": "HomeState"}]}}}, home), [])
+
+    def test_private_workers_bind_only_their_own_report_to_home(self):
+        """A private Worker's config is outside this repository's catalog: private-check.yml runs ops_bindings.py over the
+        pinned private checkout. It may bind Home's OpsReportApi once, with props `app` exactly its own Worker's name,
+        and nothing only Home or Personal MCP binds; the run prints no finding."""
+        report = {"binding": "HOME_REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic-reserved"}}
+        own = {"name": "synthetic-reserved", "services": [report, {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"}]}
+        self.assertEqual(private_findings({"synthetic/wrangler.toml": own}), [])
+        cases = [
+            ({**own, "services": [{**report, "props": {"app": "synthetic-other"}}]}, "props must be exactly app, its own Worker's name"),
+            ({**own, "services": [{**report, "props": {"app": "synthetic-reserved", "role": "owner"}}]}, "props must be exactly app, its own Worker's name"),
+            ({**own, "services": [{**report, "service": "home-copy"}]}, "not Home's"),
+            ({**own, "services": [{"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "owner"}}]},
+             "OpsAgentApi is Personal MCP's alone"),
+            ({**own, "durable_objects": {"bindings": [{"name": "HOME", "class_name": "HomeState", "script_name": "home"}]}}, "binds Home's Durable Object"),
+            ({**own, "services": [{"binding": "STORAGE", "service": "storage", "entrypoint": "Ops"}]}, "binds an app's Ops entrypoint, which only Home calls"),
+        ]
+        for config, finding in cases:
+            with self.subTest(finding=finding):
+                found = private_findings({"synthetic/wrangler.toml": config})
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].endswith(finding), found)
+        self.assertEqual(private_findings({"synthetic/wrangler.toml": {**own, "services": [report, report]}}), ["synthetic/wrangler.toml: OpsReportApi bound more than once"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app").mkdir()
+            (root / "app" / "wrangler.toml").write_text('name = "synthetic-reserved"\n[[services]]\nbinding = "HOME_REPORT"\nservice = "home"\n'
+                                                        'entrypoint = "OpsReportApi"\nprops = { app = "synthetic-reserved" }\n')
+            (root / "app" / "node_modules").mkdir()
+            (root / "app" / "node_modules" / "wrangler.toml").write_text("not toml [")
+            self.assertEqual(sorted(private_configs(root)), ["app/wrangler.toml"])
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(ops_bindings_main(["--private", str(root)]), 0)
+            self.assertEqual(output.getvalue(), "")
+            (root / "rogue").mkdir()
+            (root / "rogue" / "wrangler.toml").write_text('name = "rogue"\n[[services]]\nbinding = "SYNTHETIC_SECRET_NAME"\nservice = "home"\n'
+                                                          'entrypoint = "OpsAgentApi"\nprops = { role = "owner" }\n')
+            (root / "broken").mkdir()
+            (root / "broken" / "wrangler.test.toml").write_text("not toml [")
+            self.assertEqual(sorted(private_configs(root)), ["app/wrangler.toml", "broken/wrangler.test.toml (unreadable)", "rogue/wrangler.toml"])
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(ops_bindings_main(["--private", str(root)]), 1)
+            # The log names no file and no binding: only that the rule is broken.
+            self.assertEqual(output.getvalue(), "::error::PRIVATE_OPS_BINDINGS_INVALID\n")
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):
         tasks = load(PRODUCTION["tasks"])

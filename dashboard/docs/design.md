@@ -24,9 +24,12 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
+| `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
+| `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
 | `worker/src/views.ts`, `evaluate.ts`, `idl.ts` | Current view evaluation, typed wire output and IDL-derived bounds |
 | `web/` | Chinese owner UI, generated client and same-origin transport |
-| `proto/dashboard/ui/v1`, `proto/dashboard/mcp/v1` | Owner API and private cached-read contract |
+| `proto/dashboard/ui/v1`, `proto/dashboard/mcp/v1`, `proto/dashboard/ops/v1` | Owner API, private cached-read contract, and the ops entrypoints' contract |
 
 Tool versions and workspace dependencies come from the root locks and Bazel module. Worker and UI consume
 `@ziyixi/proto` and `@ziyixi/edge-auth` through declared workspace/Bazel dependencies.
@@ -65,10 +68,12 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
-| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept 180 days |
+| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
+| `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
 
-HomeState's Alarm backs every table up daily into `home-backups` and runs a restore, one bounded step per invocation
-through the same serialized chain; it arms itself, and a tick arms a lost one. The KV holds only the backup's and a
+HomeState's Alarm backs every table up daily into `home-backups`, runs a restore and runs the operation queue (§15), one
+bounded step per invocation through the same serialized chain; it arms itself for whichever is due first, and a tick
+arms a lost one. The KV holds only the backup's and a
 restore's own state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused
 (`RESTORE_RUNNING`) and ticks do nothing. Details and hazards are in [backup](backup.md).
 
@@ -288,9 +293,9 @@ records are in [verification.md](verification.md), and active work/release accep
 ## 11. Incident inbox
 
 HomeState keeps an incident inbox beside its reminders (`worker/src/items/`): one item per incident, with its state,
-evidence, fix plan and audit. The agent and the owner will act on it through connections that later releases add; so
-far HomeState projects the items, the Alarm prunes them, and the transitions and the brief builder are code without a
-caller. No view reads the inbox, so the view budgets of §6 are unchanged, and the strip, its occurrences and the
+evidence, fix plan and audit. The agent and the owner will act on it through connections that later releases add, and
+every write of theirs goes through the guardrails (§14); so far HomeState projects the items, the Alarm prunes them,
+and the guardrails' write paths and the brief builder are code without a caller. No view reads the inbox, so the view budgets of §6 are unchanged, and the strip, its occurrences and the
 private read of §9 answer exactly as before (`worker/test/home-read-golden.test.ts` pins them byte for byte).
 
 | Table | Contents and bound |
@@ -299,28 +304,33 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 | `ops_audit` | One row per write through a connection, a refused one included: connection (`ops`, `ops_owner`, `home`), lease or request id, item, rule, operation or event, bounded parameters, result and verification |
 | `brief_reads` (`state`) | Only the brief's last read time |
 
-**Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences.
-A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
+**Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
+and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
+item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
+invalid (§13). A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
 last sighting, at most hourly (rows written are a daily quota). A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
-between; a harmless one when its signature changed or its 30 days ended; its attempts stay. An absent condition counts
+between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
 as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
 when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
-item while the expectation holds. At capacity the oldest recovered item closed more than the 7-day attempt window ago
-makes room, so a recurrence keeps its attempts; without one a condition waits. A failed projection writes nothing and
-the digest goes on.
+item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
+makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A failed
+projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
-`plan_changed`, `not_approvable`, `target_mismatch`, `condition_present`, `invalid_input`). The agent writes through
+`plan_changed`, `not_approvable`, `target_mismatch`, `op_not_allowed`, `condition_present`, `invalid_input`, and the policy's
+`rule_mismatch`, `policy_unavailable`, `policy_draft` of §13). The agent writes through
 `ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end) are actor `system`, never a
 connection, and leave no audit row (the item's times record them). `verified` needs the condition to have recovered,
 or the closed item would hide a persisting condition until its signature changed. A failed verification voids the
-approval it used: one approval, one run. A runtime operation of a plan acts on the item's own app.
+approval it used: one approval, one run. A runtime operation of a plan acts on the item's own app, or on the app the
+item's rule names for it (Home's own operations for any app's item: `op_not_allowed` for an operation the rule does not
+name). An audit row's verification is recorded only for a `verified` or `verify_failed` that was taken.
 
 ```
 new ──start──▶ in_progress ─┬─fixed──────────────▶ fixed_pending_verify ─verified──▶ closed
-                            ├─harmless (reason)──▶ harmless (30 days)
+                            ├─harmless (reason)──▶ harmless (its rule's validity)
                             └─escalate (plan)────▶ needs_owner
 fixed_pending_verify ─verify_failed─▶ in_progress
 needs_owner ─approve (runtime operation)─▶ in_progress
@@ -333,24 +343,32 @@ needs_owner ─approve (runtime operation)─▶ in_progress
 closed, harmless ─reopen (Home: the projection above)─▶ new
 ```
 
-Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000),
-one recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
-operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and
-the plan id, version and fingerprint an approval must name. Every text field is marked `agent_authored`: data for any
-reader, never an instruction. Text holds no control or format characters (zero-width ones, bidirectional controls,
-Unicode tags), private-use or unassigned code points. The owner's note is at most 500 characters, marked as relayed,
-and only guides a new diagnosis. Evidence and audit parameters hold codes, numbers, timestamps and ids only, by
-ops-v1's formats.
+Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one
+recommendation and at most two alternatives, and the consequence of doing nothing (500). Each option is a runtime
+operation, a code change or an owner-only step, with its target, bounded parameters, a summary (500 characters), and the
+plan id, version and fingerprint an approval must name. A code change also names the repository files it may touch
+(`scope`: 1 to 16 distinct relative paths of at most 160 characters, no `.` or `..` segment); no other kind names any.
+Every text field is marked `agent_authored`: data for any reader, never an instruction. Text holds a letter or a digit
+and no control or format characters (zero-width ones, bidirectional controls, Unicode tags), private-use or unassigned
+code points, default-ignorable ones (variation selectors, which could carry any bytes after a visible character,
+fillers), the blank Braille pattern or any space but U+0020, so what a reader sees is all it holds. The owner's note is
+at most 500 characters, marked as relayed, and only guides a new diagnosis. Evidence and audit parameters hold codes,
+numbers, timestamps and ids only, by ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
-options' ids and fingerprints), the window's activity (at most 50 rows and the counts), the changes in effect, health
-and headline facts, and `speak`. A light read speaks (`critical`) only for an item that opened or became critical in the
-window and is still open and critical, or for a missing agent, a stale Home tick or a brief unread for 26 hours; a full
-read reports when an unshelved item needs the owner or any listed reason holds, and stays silent when the agent only
-did its routine work. Items about Access, credentials, tokens, permissions or auth gaps appear only as a count with a
-pointer to Home, and the brief carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept
-only as codes, ids and numbers, and the oldest activity, then the changes, then the least urgent items give way,
-counted.
+options' ids and fingerprints), the window's activity (at most 50 successful writes, their counts, and the refused ones
+counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
+refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, and
+`speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+`new_critical` for an item that opened or became critical in the window and is still open and critical,
+`owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
+when the agent only did its routine work. The tick and unread thresholds are the policy's too. Without a valid policy a
+full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
+threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
+where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item, so that
+none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief carries no rule ids
+or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
+activity, then the changes, then the least urgent items give way, counted.
 
 ## 12. Operation catalog
 
@@ -367,8 +385,14 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
 | Todofy, Watch | `shed` (T1, expires, 36 h) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only). Its status is still `none`: Home binds its Ops entrypoint in a later release |
+| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
-Home's own operations come with the guardrails that run them.
+Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
+binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
+canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `switch_quota_plan`
+SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
+(`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
+declarations and the generated registry equal to it.
 
 `op-catalog-client.ts` runs them: `runOp(env, app, input, status, now)` and `getOpRun(env, app, runId, status)` over
 the app's Ops binding, with `ops-client.ts`'s binding lookup, timeout, wire codec and error mapping. It decides
@@ -379,6 +403,269 @@ contract refuses or the declaration contradicts: a target without a target kind 
 operation that does not expire or beyond its bound, a caller the app refuses. An answer must be the run asked for
 and is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
-outcome is ops-client's closed codes. Nothing calls the client yet, so a tick's outbound calls are unchanged; the
-workerd suite calls it over real service bindings through the harness's `catalogClient` worker and shows a tick
-never does.
+outcome is ops-client's closed codes. Only the operation queue calls the client, from the Alarm (§15), so a tick's
+outbound calls are unchanged; the workerd suite also calls it over real service bindings through the harness's
+`catalogClient` worker and shows a tick never does.
+
+## 13. Ops policy
+
+The ops agent's policy lives in the private submodule; Home reads only its compiled form, `OPS_POLICY`
+(`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
+The release compiles it on the protected runner from the selected source's exact private gitlink (the private
+catalogue action, `ops-policy-file`), and Home's own parser and registry, bundled into the checked archive
+(`deploy/ops-policy.mjs`), check it before the deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
+of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
+the release instead of reaching Home. The private policy documents and their generator are inputs of the private
+release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
+
+**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release writes the compiled
+text as the ordered Worker secrets `OPS_POLICY_00` to `OPS_POLICY_14`, cut at code points into parts of at most
+4 KiB (`splitOpsPolicy`). It writes all fifteen, the unused ones a single space, because a deploy's secrets file only
+adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
+unused one (`joinOpsPolicy`); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
+part fails the text's own checks below. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
+`deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
+so an oversized secret fails the release before the upload.
+
+**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
+most 60 KiB (all fifteen parts), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
+of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
+time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
+design's own limits and floors are the generator's to enforce, not Home's.
+
+**Cross-check.** The policy must agree with the registry, its private registration included: an operation the apps
+declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound, and `shed` is the guard (`set_guard`); an
+operation no app declares yet must be marked `planned` (Home offers it only once one does); rules name registry
+entries as apps and sources, but for Home's own sources (`dashboard`, `cloudflare`, `*`), which only Home's rules use;
+every operation a rule, a plan, the owner's commands or the Home-only list names is a policy operation, of tier T1 for
+a T1 rule and T2 for a proposal or a runtime plan. The reserved apps, the only private apps OpsReportApi takes a report
+from (§16), are unique, named by no operation or rule, and neither a Home source, an app Home reaches over an Ops
+binding nor Home itself. Any disagreement makes the policy invalid.
+
+**Effective state.** HomeState reads the secrets once per instance, before its first serialized call. Without a valid
+policy (missing or refused) the agent mode is `off` and the owner's command switch at most `read_only`; the inbox
+deletes nothing, records no attempt or expectation, and refuses a harmless verdict, a shelving and an approval
+(`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
+which reaches the owner as the brief's `new_critical` and recovers once a valid policy is read. A `draft` policy caps
+the agent at `read_only`; the owner's tightening commands work as their switch allows; an approval is decided only on
+Home's synthetic self-test item (`dashboard`/`ops_selftest`, §16; an app's signal of that code is not one), any other
+is `policy_draft`.
+
+**What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
+per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
+Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones,
+whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining codes (only a
+harmless rule may: Home refuses a policy where another does), one of them is an open item of the same source; that rule
+must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the
+security class of an item, which comes from its rules (any rule marked `security` makes it one) and falls back to the
+code's name only where no rule covers it. The digest's `tick_stale` and the strip keep their public thresholds.
+
+## 14. Guardrails
+
+What the ops agent and the owner through Duet may do is decided here, on the server (`worker/src/guardrails/`), never
+by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox goes
+through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
+a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
+codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
+operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) is their caller;
+Home's pages are not yet. HomeState projects the guardrails' own items in its digest, prunes their tables in its Alarm
+(`conditions.ts`) and runs the runs they accept from it (§15). Home's self-test item is the only exception to the
+switches below (§16).
+
+**Round and lease.** `ops_checkin` starts a round only inside an `ops_round` window of the policy (local times in its
+zone through Intl, so a daylight-saving change moves no slot; a window may reach into the next day), one holder at a
+time, a slot at most twice. The lease's id and token are server-random, the token stored only as its SHA-256; it runs
+out at the policy's lease maximum, and a round that did not end normally by then has failed (`expired`). Every other
+`/ops` write carries the lease and needs the agent mode `allow_t1`; read-only takes only check-ins. A check-in outside
+the windows is refused, opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the
+policy's automatic triggers name it. Agent missing counts the slots missed since the last normally ended round checked
+in (before any, from the first round's own slot on; never before the agent mode's last change; nothing before any round)
+and opens `agent_missing` at the policy's number, while the agent is not off. The newest round and the newest normally
+ended one outlive the audit retention, so an agent gone longer than it stays missing.
+
+**Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
+out the approved code changes not locked, with their files, at most the day's merges left, each locked for the policy's
+lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without
+its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
+earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
+the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
+handout, while it holds or after it ended while no newer one was taken, whatever the window or the mode: merged (its
+commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
+policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
+when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
+failed with a new plan.
+
+**Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
+object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the
+operation's and the rule's expected signals as the run's, and the item waits for its verification; or submits the T2
+proposal of its `t2_proposal` rule: the agent's text, with the rule's operation, target and end. A plan that names its
+`t2_proposal` rule's operation is that rule's proposal whichever write carries it (an escalation or a fix run's new plan
+too): within the rule's hours, its attempts and the round's cap, and recorded as one; its approval runs within the
+rule's hours. A plan's runtime operations are those its rule names, an owner's question (`owner_question`) is diagnosed
+and planned only, and its runtime operations are approved only on Home. An operation the policy does not list is outside
+the catalog (`op_unknown`, a T3 request), and a Home-only one the rule that applies does not name (of any app) is a
+request only Home may make (`home_only`): either lowers the agent mode when the policy's triggers name such a request.
+One it lists as planned, or the registry does not declare, is `not_available`.
+
+**Counts.** Automatic attempts per item and rule within the policy's attempt window, across a close and a reopen;
+operations per round, per app and day, T1 runs per day and the agent's runs of each operation per day, a whitelisted
+command's runs counting towards the app's and the T1 caps too; the owner's `/ops-owner` writes per day, in total and
+in three classes (approving a T2, approving a code change, closing or shelving), lowering a switch counting towards
+none. The day is the policy's cap day, UTC or local. A cap used up refuses, opens Home's critical
+`ops_cap_exhausted` and lowers the switch concerned when the policy's triggers name it. Re-running an operation on an
+object the owner reversed within the policy's opposite-operation hours is `opposite_op`.
+
+**Approval.** Each option's fingerprint is the SHA-256 of its id, version, type, operation, target, parameters and files
+(in any order) and of the item's condition signature, so other files void an approval too. `/ops-owner`'s item read
+hands out a one-time token bound to the item's version, stored hashed, expiring with the policy; an approval names the
+option's id and fingerprint and spends the token, used or not. Home computes the fingerprint again, waits until the
+round that wrote the plan is past its lease maximum, however early it ended, while no round holds the lease (a fix run's
+plan: until the end its lock was taken with), `proposal_open`, checks the option against the rule that applies now, and
+records the approved operation's run; the approval, the run and its audit carry that rule. Home cannot tell sessions
+apart: the wait only keeps one session that holds both connections from proposing and approving at once, never one that
+outlasts the lease, so keeping `/ops` out of the owner's own account stays the real separation. Through `/ops-owner` a
+Home-only operation, an owner's question's operation, a code change one of whose files an entry of the policy's guarded
+paths covers (`**` any number of segments, `*` any characters within one, a match covering what is under it; a scope
+entry names a file, and one naming a directory on the way to an entry's fixed start, its segments before the first `**`,
+counts as touching it), and every decision on a security item (approval, rejection, shelving, closing, done: the owner's
+view never gives its etag) answer only Home's path (`home_only`, `security_home_only`, with `/#/ops`) and lower the
+command switch when the policy's triggers name such a request; Home's own approvals take the owner's passkey of a later
+release (`passkey_required`). A cleanup by manifest also needs the latest verification of its namespace green, which
+nothing records yet (`verification_missing`); on Home that is checked before the passkey. Closing a critical item
+through `/ops-owner` needs its condition gone. Every `/ops-owner` write carries a request id: the same id answers its
+first result again, another request with it is `request_conflict`. The caps count the ids Home keeps (at most 1,024): at
+that bound a refusal's goes first, then a write no cap counts, a counted one last, so neither refusals nor lowered
+switches push a counted write out of the count.
+
+**Commands.** `ops_command` takes only tightening: a switch down (also while the command switch is read-only; a switch
+already stored at that value keeps when, how and why it last changed, as it does for a repeated trigger; without a valid
+policy a switch with no stored value is stored only at `off`, never above the default of a policy that comes back), one
+of the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the
+policy's pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an
+undo the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
+relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with the
+passkey of a later release. A command's run has no item for its signals to hang under, so its operation's expected
+signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
+on Home does.
+
+**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, manual
+ones, neither failed, refused, undone nor lost before they were sent; switches lowered through a connection or by
+Home's triggers) with their end and undo, the last round's result, whether one runs, whether the agent acts
+(`allow_t1`) and whether it is missing; no cap's, window's or lease's value.
+
+**The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
+left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the
+item's condition again after it, a tick since and, for an app's item, that app's status too (operations run from the
+Alarm, and an item's condition changes only with Home's next read): a successful read, or any read for a condition Home
+judges from the read itself (an app never read, unreachable or stale), so an app that stays unreachable after its run
+fails the verification instead of holding it. `cleared` passes when the condition is gone,
+`decreased` too when its metric fell below the item's metric when the run was accepted; a run that failed, was refused
+or lost is `run_failed`. Until then `verified` and `verify_failed` are refused (`verify_pending`).
+
+## 15. Operation queue
+
+The runs and undos the guardrails accept wait `queued` in the ledger; `worker/src/op-queue.ts` runs them from HomeState's
+Alarm, never from the tick. An app's operation is an ops.catalog.v1 run (§12): `runOp` with Home's run id (`op-` and a
+UUID, ops.catalog.v1's `OpRunId`), then `getOpRun` on later Alarms, a minute after the first call and each time twice
+as long, at most 30 minutes apart and 24 calls in all, until the app's run ends. The row is written `sent` before the
+call leaves, so a lost answer (a timeout, an unreachable app, an unreadable answer) is read on the next Alarm and sent
+again, with the same run id and input, only when the app answers that it has no such run (at most three sends; the
+apps' runs are idempotent per run id); a run the app held and no longer knows is `lost`. `RunOpInput.via` is the
+connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`agent_rule`, `owner_approval`,
+`owner_command`, `owner_undo`), never a rule's id.
+
+ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
+through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again); its
+undo removes it. It takes another override's place only to tighten it, else it is refused (`override_active`): the
+agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set on
+Home changes only on Home; and no shed is shortened. So the owner's command may shed over a Home `normal`, and a longer
+shed replaces a shorter one made through a connection, which is then no longer a change in effect; so is a queue's
+shed that an override the owner sets on Home replaces. Home's operations
+are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
+receipt) and a canary already created are read back; a refresh or a plan switch ends `lost` (`interrupted`) and never
+runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) and is never applied again.
+
+Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
+when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
+accepted more than an hour ago (`dispatch_expired`; a send again too, since it starts the run at the app for the first
+time), and an undo of an operation without one (`undo_not_offered`; the guardrails already answer it so). An agent's run
+that has not reached its app yet, a send again included, is refused too while the agent may not act (its mode in effect
+below `allow_t1`, under a draft or invalid policy too: `agent_off`, `agent_read_only`) or the policy no longer offers
+its operation (`op_unknown`, `not_available`): stopping the agent stops its runs accepted and not sent yet, while the
+owner's runs and undos go on. An app's refusal or failure ends a run with the app's code; a code outside ops-v1's
+`Code` is kept as `unknown_code`.
+
+Each ended run writes one audit row (`run_result`, by the run's own connection, lease or request id and rule; `ok` or
+the code), its counters and its times in the ledger, and moves its expected signals on the item to its end: the end of
+its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started. An undo
+that was refused or failed leaves its change in effect.
+
+**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun` and `setGuard`, and starts
+at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
+tick's own bound of 45 (Workers Free: 50 subrequests per invocation). The rest waits for the next Alarm. An Alarm runs
+the queue only when no backup step is due and no restore is unfinished: one invocation's calls are the one's or the
+other's bound, never both. A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a
+run waiting before the one armed, so no accepted run waits for the next day's backup. A restore ends every run the
+backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the
+queue over real service bindings through HomeState's probe (`test/stubs/home-queue-probe.js`, its wall-clock Alarm off)
+and measures an Alarm with a full queue against the tick's CPU bounds.
+
+## 16. Ops entrypoints
+
+`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Duet reach the guardrails:
+dashboard.ops.v1 ([`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto)) over a service binding, with a
+count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` = `agent`
+(`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of them, or
+a method its role does not have, is refused (`connection_not_allowed`) before anything is read. CI holds the bindings to
+that only as far as it reads the configs (`.github/scripts/ops_bindings.py`): `test_wrangler_configs.py` those of this
+repository, and the private gate (`private-check.yml`) the pinned private Workers', which may bind only their own report
+(below). Only Home's own Worker binds HomeState, whose RPC takes the role and the clock as arguments, or an app's `Ops`
+entrypoint, which runs a catalog operation for its caller. A call's input is read strictly with its schema
+(`invalid_input`); HomeState answers it through the guardrails (§14, `worker/src/ops-calls.ts`), refuses every call
+while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
+and, for what only Home takes, Home's relative path. Nothing calls it until Personal MCP's ops tools bind it.
+
+| Role | Methods (the MCP tools) |
+| --- | --- |
+| `agent` | `checkin` (ops_checkin), `readOverview` (ops_overview), `readItems` (ops_items_list), `readItem` (ops_item_get), `runItemOp` (ops_run), `writeItem` (ops_item_update), `readFixes` and `reportFix` (ops_fix_list, ops_fix_report), `resetSelftest` (ops_selftest) |
+| `owner` | `readBrief` (ops_brief), `readItem` (ops_item_get), `decide` (ops_decide), `command` (ops_command), `resetSelftest` (ops_selftest) |
+
+`readItem` answers each connection its own view: the agent the item with its evidence, the rule that applies, the
+attempts it leaves, its newest runs and the owner's note; the owner the plan (conclusion, cause, options), the options
+it may approve and, while the command switch allows an approval, a fresh decision token, or for a security item only
+its id and `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
+of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
+and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
+runs' tools answer `not_yet_available`: the fix runs open in a later release.
+
+**Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
+its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round
+(`ok`, `expired` or `failed`: the code the agent ended it with stays on Home), whether one is under way, the agent only
+as `normal` or `stopped`, Home's last tick, the brief's previous read and the connections due for renewal (none yet:
+nothing reports one). Its headline has no usage forecast yet (not connected), counts the open items whose backup is
+stale as the overdue backups, and lists the reserved apps' reported numbers (none, and named not connected, before a
+report). It says nothing of when the next round is, how much of a cap is left, which rule applies or when a grant ends.
+
+**Self-test item.** `resetSelftest` creates Home's one synthetic item, `dashboard`/`ops_selftest`
+(`worker/src/guardrails/selftest.ts`), or resets it to `new` with a new etag, its runs gone from the ledger and its lock
+released, for one scenario: a T1 run, a T2 proposal, a harmless verdict or a plan for the owner, each covered by a
+synthetic rule only its metric (`selftest_case`) selects. The agent's reset is a write of its round, under the round's
+lease; the owner's carries a request id like every `/ops-owner` write (a replay answers its first result) and counts
+towards no cap. A fix run never takes its approved code change. Its operations (Home's `selftest_run`, T1, and
+`selftest_change`, T2) do nothing: the queue ends their runs `succeeded` at the next Alarm without a call, and they
+count towards none of the policy's caps (only the T1 one's own day bounds them) and never lower a switch. Its condition,
+in no digest, recovers at Home's next tick, after which a run's verification passes. So the connections' tests reach
+every write path while the policy is a draft and the agent read-only: the agent's writes on it pass at the agent mode
+`read_only` and the owner's at the command switch `read_only` (neither at `off`), and a draft's approval is decided only
+on it; nothing else is writable then. It is never pruned or evicted, and the overview, the list and the brief leave it
+out of every count and list; the brief names it apart (`selftest`). The synthetic rules and operations join the loaded
+policy and the guardrails' registry in memory only, so the compiled policy and its hash are unchanged.
+
+**Reports.** `OpsReportApi` (`worker/src/ops-report.ts`) takes a private app's report, so that Home binds no private
+Worker and no public configuration names one: that app's own private configuration binds it with the props `app`, a name
+the policy reserves (`reserved_apps`, §13); another name, or none, is `connection_not_allowed`, and CI holds that no
+configuration here binds it and that a private Worker binds it at most once, with its own Worker name. A report is codes
+and numbers only (tasks by state, quality findings by check, the backup's age, the headline's numbers), stored whole in
+HomeState's `state` (`report:<app>`, in its backup) and shown in the brief's headline; the answer lists the operations
+waiting for the app, none while the policy offers a reserved app none. Nothing calls it yet.

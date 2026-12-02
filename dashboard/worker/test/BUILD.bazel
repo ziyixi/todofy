@@ -89,6 +89,12 @@ js_library(
     srcs = ["fixtures/private-catalog.json"],
 )
 
+# The synthetic compiled ops policy the release step's check runs against (//dashboard/deploy:ops-policy_test).
+js_library(
+    name = "ops_policy_fixture",
+    srcs = ["fixtures/ops-policy.json"],
+)
+
 copied_source_files(
     name = "types_srcs",
     srcs = [
@@ -111,6 +117,9 @@ copied_source_files(
         "golden/ops-v1.json",
         "graphql-fixture.ts",
         "guard.test.ts",
+        "guardrails.test.ts",
+        "guardrails-fixture.ts",
+        "home-operations.test.ts",
         "home-read-golden.test.ts",
         "http.test.ts",
         "idl.test.ts",
@@ -122,8 +131,12 @@ copied_source_files(
         "limits.test.ts",
         "mcp.test.ts",
         "op-catalog-client.test.ts",
+        "op-queue.test.ts",
         "ops-client.test.ts",
         "ops-golden.test.ts",
+        "ops-policy.test.ts",
+        "ops-policy-fixture.ts",
+        "fixtures/ops-policy.json",
         "probe.test.ts",
         "private-catalog.test.ts",
         "fixtures/private-catalog.json",
@@ -501,7 +514,10 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
         ":items-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
     ],
     project = "dashboard/worker",
     runner = vitest.vitest_test,
@@ -512,11 +528,85 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/conditions",
+        "//dashboard/worker/src:guardrails/switches",
         "//dashboard/worker/src:items/audit",
         "//dashboard/worker/src:items/project",
         "//dashboard/worker/src:items/schema",
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "guardrails_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":guardrails-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":guardrails.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/command",
+        "//dashboard/worker/src:guardrails/conditions",
+        "//dashboard/worker/src:guardrails/fingerprint",
+        "//dashboard/worker/src:guardrails/gate",
+        "//dashboard/worker/src:guardrails/rules",
+        "//dashboard/worker/src:guardrails/schema",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:guardrails/windows",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/project",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-agent_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":guardrails-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-agent.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:guardrails/gate",
+        "//dashboard/worker/src:guardrails/selftest",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-calls",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/dashboard/ops/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -552,6 +642,30 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "ops-policy_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":fixtures/ops-policy.json",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-policy.test.ts"],
+    deps = [
+        "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "op-catalog-client_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -569,6 +683,66 @@ proto_vitest_test(
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:op-catalog-client",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+        "//proto/website/sync/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "op-queue_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":contract.ts",
+        ":fixtures/ops-policy.json",
+        ":items-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":op-queue.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/ledger",
+        "//dashboard/worker/src:guardrails/schema",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:guardrails/tokens",
+        "//dashboard/worker/src:guardrails/verify",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:registry-types",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+        "//proto/website/sync/v1:ts",
+    ],
+)
+
+# The test dashboard/app.toml names as `operations_test` (//dashboard:operations_test, read by tools/service-catalog).
+proto_vitest_test(
+    name = "home-operations_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + ["//dashboard:config"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":home-operations.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
         "//proto/ops/catalog/v1:ts",
@@ -996,6 +1170,44 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/op-catalog.test.ts"],
     deps = COMMON_TEST_DEPS + ["//proto/ops/catalog/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops-agent_test",
+    data = COMMON_TEST_DATA_3,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-agent.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/dashboard/ops/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_op-queue_test",
+    data = COMMON_TEST_DATA_3,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/op-queue.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/ops/catalog/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_op-queue-cpu_test",
+    data = [
+        ":contract.ts",
+        ":runtime_fixture_data",
+        ":test_support",
+        "//contracts:ops-v1/fixtures",
+        "//tools/workerd-cpu:lib",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = [
+        "cpu",
+        "exclusive",
+        "workerd",
+    ],
+    tests = [":runtime/op-queue-cpu.test.ts"],
+    deps = COMMON_TEST_DEPS_3,
 )
 
 workerd_vitest_test(

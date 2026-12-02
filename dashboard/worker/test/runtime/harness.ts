@@ -5,10 +5,11 @@
  * and an outbound fetch handler that plays the Cloudflare GraphQL API and the Access certs endpoint. All data is
  * synthetic.
  */
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import type { OpsApp } from '../../src/api-types.ts';
@@ -33,6 +34,65 @@ export function declaredMethodsOf(app: StubApp): string[] {
 
 export async function fixture(path: string): Promise<unknown> {
   return JSON.parse(await readFile(join(CONTRACT, 'fixtures', path), 'utf8')) as unknown;
+}
+
+/** src/ops-policy.ts's text form of the compiled policy. */
+interface PolicyText {
+  readonly canonicalJson: (value: unknown) => string;
+  readonly splitOpsPolicy: (raw: string) => Record<string, string>;
+}
+
+/**
+ * src/ops-policy.ts, imported when the suite runs: its own imports name workerd's SQL types, which this suite's Node
+ * types (runtime/tsconfig.json) do not have, so it is not part of this suite's type check.
+ */
+async function policyText(): Promise<PolicyText> {
+  return await import(pathToFileURL(join(ROOT, 'src/ops-policy.ts')).href) as PolicyText;
+}
+
+/**
+ * OPS_POLICY's secrets for a synthetic policy the agent may act under once the owner raised its mode on Home
+ * (storeAgentMode): test/fixtures/ops-policy.json (none of its values is the private policy's), approved, listing Home's
+ * own operations too, compiled as the generator writes it (test/ops-policy-fixture.ts). The operation queue sends the
+ * agent's runs only while the agent may act.
+ */
+export async function agentPolicyBindings(): Promise<Record<string, string>> {
+  const { canonicalJson, splitOpsPolicy } = await policyText();
+  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<string, unknown> & { ops: unknown[] };
+  delete value.sha256;
+  value.status = 'approved';
+  for (const op of ['refresh', 'canary_run', 'website_sync']) value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+  const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
+  return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
+}
+
+/**
+ * OPS_POLICY's secrets for OpsAgentApi's suite (runtime/ops-agent.test.ts): the fixture's synthetic policy as `status`,
+ * its ops rounds and fix runs open all day (two slots of twelve hours: the entrypoints take the wall clock), both
+ * switches read-only by default.
+ */
+export async function opsAgentPolicyBindings(status: 'draft' | 'approved'): Promise<Record<string, string>> {
+  const { canonicalJson, splitOpsPolicy } = await policyText();
+  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<string, unknown> & {
+    policy: { windows: Record<string, unknown>; defaults: Record<string, unknown> };
+  };
+  delete value.sha256;
+  value.status = status;
+  const allDay = { at: ['01:10', '13:10'], open_before_minutes: 0, close_after_minutes: 720 };
+  value.policy.windows = { ...value.policy.windows, ops_round: allDay, fix_run: allDay };
+  value.policy.defaults = { agent_mode: 'read_only', mcp_command: 'read_only' };
+  const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
+  return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
+}
+
+/**
+ * Stores the agent mode `value` in HomeState's `state` as of `at` (src/guardrails/switches.ts): allow_t1 as the owner
+ * raises it on Home (a policy's default is never above read-only), a lower one as the owner's command leaves it.
+ */
+export async function storeAgentMode(home: QueueProbe, value: 'off' | 'read_only' | 'allow_t1', at: number): Promise<void> {
+  const via = value === 'allow_t1' ? 'home' : 'ops_owner';
+  await home.probeSelect('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+    'ops_switches', JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }), at);
 }
 
 /** Default answers of each stub: healthy apps and a queued/delivered/ok canary. */
@@ -104,6 +164,13 @@ export function bundle(): Promise<string> {
   return bundled;
 }
 
+let queueProbe: Promise<string> | undefined;
+/** test/stubs/home-queue-probe.js: the real Worker, with HomeState's probe as its object, bundled once per test file. */
+function bundleQueueProbe(): Promise<string> {
+  queueProbe ??= bundleEntry('test/stubs/home-queue-probe.js');
+  return queueProbe;
+}
+
 let catalogProbe: Promise<string> | undefined;
 /** test/stubs/op-catalog-probe.js with the client it calls (src/op-catalog-client.ts), bundled once per test file. */
 function bundleCatalogProbe(): Promise<string> {
@@ -132,12 +199,50 @@ export interface HarnessOptions {
    * service bindings "home" has, which nothing in "home" calls yet (test/runtime/op-catalog.test.ts). Default: none.
    */
   readonly catalogClient?: boolean;
+  /**
+   * Runs "home" with HomeState's probe as its object (test/stubs/home-queue-probe.js, class HomeQueueProbe): the same
+   * Worker and object, whose wall-clock Alarm stays off, with methods to record ledger rows and to run one Alarm at a
+   * pinned instant (test/runtime/op-queue.test.ts, harness.queue()). Default: the release's Worker.
+   */
+  readonly queueProbe?: boolean;
+  /**
+   * Adds the worker "ops-agent-probe": Personal MCP's two bindings of Home's OpsAgentApi (props role agent and owner),
+   * bindings without a role or with a forged one, and OpsReportApi's for a reserved app, a public one and none
+   * (test/runtime/ops-agent.test.ts, harness.ops()). Default: none.
+   */
+  readonly opsAgent?: boolean;
+}
+
+/** HomeState's probe (test/stubs/home-queue-probe.js) over RPC. */
+export interface QueueProbe {
+  probeRecord(rows: readonly Record<string, unknown>[]): Promise<void>;
+  probeItem(fields: Record<string, unknown>, now: number): Promise<{ number: number; id: string; etag: string }>;
+  probeAlarm(now: number): Promise<void>;
+  probeArmed(): Promise<number | null>;
+  probeSelect<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): Promise<T[]>;
+  probeDoc<T = unknown>(key: string): Promise<T | null>;
+  probeObserved(source: string, code: string, at: number): Promise<boolean>;
+  probeKv(key: string, value: unknown): Promise<void>;
 }
 
 /** One call of Home's ops.catalog.v1 client (src/op-catalog-client.ts) through "op-catalog-probe". */
 export type CatalogClientCall =
   | { readonly method: 'runOp'; readonly app: StubApp; readonly input: unknown; readonly status: unknown; readonly now: number }
   | { readonly method: 'getOpRun'; readonly app: StubApp; readonly runId: string; readonly status: unknown };
+
+export type OpsBinding = 'AGENT' | 'OWNER' | 'NO_ROLE' | 'FORGED_ROLE' | 'LISTED_ROLE' | 'REPORT' | 'REPORT_PUBLIC' | 'REPORT_NO_APP';
+
+/** The bindings of "ops-agent-probe" (option `opsAgent`). */
+export const OPS_BINDINGS: Readonly<Record<OpsBinding, { name: string; entrypoint: string; props?: Record<string, unknown> }>> = {
+  AGENT: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: 'agent' } },
+  OWNER: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: 'owner' } },
+  NO_ROLE: { name: 'home', entrypoint: 'OpsAgentApi' },
+  FORGED_ROLE: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: 'admin' } },
+  LISTED_ROLE: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: ['agent'] } },
+  REPORT: { name: 'home', entrypoint: 'OpsReportApi', props: { app: 'synthetic-reserved' } },
+  REPORT_PUBLIC: { name: 'home', entrypoint: 'OpsReportApi', props: { app: 'mail-hero' } },
+  REPORT_NO_APP: { name: 'home', entrypoint: 'OpsReportApi' },
+};
 
 export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   PUBLIC_HOST: 'home.example.com',
@@ -165,6 +270,10 @@ export interface Harness {
   calls(app: StubApp): Promise<{ app: StubApp; method: string; args: unknown[] }[]>;
   /** Home's ops.catalog.v1 client's result (needs `catalogClient`). */
   catalog(call: CatalogClientCall): Promise<unknown>;
+  /** HomeState's probe (needs `queueProbe`). */
+  queue(): Promise<QueueProbe>;
+  /** Calls `method` of "ops-agent-probe"'s binding `binding` (needs `opsAgent`): the value or the rejection's message. */
+  ops(binding: OpsBinding, method: string, input: unknown): Promise<{ ok?: unknown; error?: string }>;
   /**
    * Redeploys "home" with these vars on top of the synthetic defaults (and the harness's own), keeping
    * its Durable Object storage: a config change such as CANARY_ENABLED=false between ticks. Every worker
@@ -178,7 +287,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
-  const scripts = { home: await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
+  const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links') };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
       host: '127.0.0.1',
@@ -192,7 +301,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           modules: true,
           script: scripts.home,
           compatibilityDate: '2026-09-08',
-          durableObjects: { HOME: { className: 'HomeState', useSQLite: true } },
+          durableObjects: { HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true } },
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
@@ -238,6 +347,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             WATCH: { name: 'watch', entrypoint: 'Ops' },
           },
         }]),
+        ...(options.opsAgent === true ? [{
+          name: 'ops-agent-probe',
+          modules: true,
+          compatibilityDate: '2026-09-08',
+          script: `export default { async fetch(request, env) {
+            const { binding, method, input } = await request.json()
+            try { return Response.json({ ok: await env[binding][method](input) }) }
+            catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
+          } }`,
+          serviceBindings: { ...OPS_BINDINGS },
+        }] : []),
         // Calls a stub's Ops method over the same kind of binding "home" has (tests of the stubs).
         {
           name: 'ops-probe',
@@ -296,6 +416,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       if (probe === null) throw new Error('startHarness({ catalogClient: true }) adds the catalog client');
       const worker = await mf.getWorker('op-catalog-probe');
       return (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify(call) })).json();
+    },
+    async queue() {
+      if (options.queueProbe !== true) throw new Error('startHarness({ queueProbe: true }) runs the probe');
+      const namespace = await mf.getDurableObjectNamespace('HOME', 'home');
+      return namespace.get(namespace.idFromName('home-v1')) as unknown as QueueProbe;
+    },
+    async ops(binding, method, input) {
+      if (options.opsAgent !== true) throw new Error('startHarness({ opsAgent: true }) adds the ops agent probe');
+      const worker = await mf.getWorker('ops-agent-probe');
+      return (await (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ binding, method, input }) })).json()) as { ok?: unknown; error?: string };
     },
     async rebind(bindings) {
       await mf.setOptions(configure({ ...base, ...bindings }));

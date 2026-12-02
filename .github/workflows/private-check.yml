@@ -97,6 +97,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:private)" = "$PRIVATE_REVISION"
           test "$(git -C private rev-parse HEAD)" = "$PRIVATE_REVISION"
+      # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
+      # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
+      - name: Check the private Workers' bindings of Home
+        if: ${{ !inputs.verified }}
+        run: python3 .github/scripts/ops_bindings.py --private private
       - uses: ./.github/actions/setup-bazel
       - name: Install fixed Target Determinator
         run: |
@@ -121,6 +126,20 @@ jobs:
             "$(awk -F= '$1=="total_test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="release_required"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "${{ inputs.verified }}"
+      # The pull request gate of OPS_POLICY: the pinned private revision's compiled policy, checked with Home's own parser
+      # and registry (its private registration included) as the release step checks it; nothing is printed or kept.
+      - name: Check the compiled ops policy with Home's parser and registry
+        if: ${{ !inputs.verified }}
+        run: |
+          if [ ! -f private/ops/generate.py ]; then
+            echo "The pinned private revision has no ops policy."
+            exit 0
+          fi
+          trap 'rm -f "$RUNNER_TEMP/gate-private-catalog.json" "$RUNNER_TEMP/gate-ops-policy.json"' EXIT
+          python3 .github/scripts/private_catalog.py generate --source-root . --output "$RUNNER_TEMP/gate-private-catalog.json"
+          python3 private/ops/generate.py generate --output "$RUNNER_TEMP/gate-ops-policy.json"
+          bazel build //dashboard:ops_policy_cli "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
+          node bazel-bin/dashboard/tools/ops-policy.mjs --check "$RUNNER_TEMP/gate-ops-policy.json" "$RUNNER_TEMP/gate-private-catalog.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
         with:

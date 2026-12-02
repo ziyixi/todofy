@@ -2,8 +2,8 @@
  * Home's client of ops.catalog.v1 (proto/ops/catalog/v1/op_catalog.proto, docs/design.md §12): `runOp` and `getOpRun`
  * on an app's existing Ops binding, with ops-client.ts's binding lookup, timeout, wire codec and error mapping, for the
  * operations the registry declares (app.toml `[[operations]]`, REGISTRY.operations). It decides nothing: whether a run
- * may start (the item, the rule, the caps, the approval) is its caller's, which comes with the guardrails. Nothing in
- * Home calls it yet, so a tick's outbound calls are unchanged.
+ * may start (the item, the rule, the caps, the approval) is the guardrails'. Only the operation queue calls it, from
+ * HomeState's Alarm (op-queue.ts), so a tick's outbound calls are unchanged.
  *
  * Before any call it refuses what the app would never run: an operation the registry does not declare for the app,
  * or declares for ops-v1's setGuard (`not_offered`, Home's 未上线); an app whose last status lacks the capability
@@ -80,7 +80,8 @@ function catalogBinding(env: Bindings, app: OpsApp): Partial<catalog.OpCatalogSe
 
 /**
  * `runOp(input)` on `app`: the recorded run of `input.run_id` (queued, running, succeeded, failed or refused with the
- * app's code). `status` is the app's last successful status; `now` judges an until.
+ * app's code). `status` is the app's last successful status; `now` judges an until; `registry` declares the operation
+ * (HomeState's own, its private registration included).
  */
 export async function runOp(
   env: Bindings,
@@ -88,8 +89,9 @@ export async function runOp(
   input: catalog.RunOpInput,
   status: CapabilityStatus | null,
   now: number,
+  registry: RegistryDef = REGISTRY,
 ): Promise<OpCatalogCall<catalog.OpRun>> {
-  const operation = catalogOperation(app, input.op);
+  const operation = catalogOperation(app, input.op, registry);
   if (operation === undefined) return { ok: false, code: 'not_offered' };
   if (!hasOpCatalog(status)) return { ok: false, code: 'no_capability' };
   const args = encode(OpCatalogService.method.runOp, [input]);
@@ -104,8 +106,9 @@ export async function getOpRun(
   app: OpsApp,
   runId: string,
   status: CapabilityStatus | null,
+  registry: RegistryDef = REGISTRY,
 ): Promise<OpCatalogCall<catalog.OpRun>> {
-  if (!REGISTRY.operations.some((operation) => operation.entry === app && operation.method === 'run_op')) return { ok: false, code: 'not_offered' };
+  if (!registry.operations.some((operation) => operation.entry === app && operation.method === 'run_op')) return { ok: false, code: 'not_offered' };
   if (!hasOpCatalog(status)) return { ok: false, code: 'no_capability' };
   const args = encode(OpCatalogService.method.getOpRun, [runId]);
   if (args === null) return { ok: false, code: 'invalid_input' };

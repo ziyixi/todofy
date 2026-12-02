@@ -16,7 +16,9 @@
  * keeps a cursor of them, so no new occurrence may reuse a number it saw, and its cursor must not be ahead of Home's
  * head. The inbox's item numbers (M-<n>, items/schema.ts) move ITEM_NUMBER_GAP past the backup's for the same reason:
  * the owner may have seen numbers the lost store handed out. Website sync receipts stay as the backup holds them
- * (docs/backup.md says what that leaves open). Then the store backs itself up at once.
+ * (docs/backup.md says what that leaves open). A run of the operation queue the backup holds unfinished ends `lost`
+ * (`restored`): the lost store may have sent or ended it since, so it is never continued. Then the store backs itself up
+ * at once.
  */
 import type { BackupRestore, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
@@ -24,6 +26,7 @@ import {
   BACKUP_FORMAT, BACKUP_KEY, backupStatus, CONTINUE_MS, LATEST, MANIFEST, RESTORE_KEY, rowLine, SCHEMA_VERSION, sha256Hex,
   storeIsEmpty, storeTables, type BackupStorage,
 } from './backup.ts';
+import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 import { iso, isoOrNull, isTimestamp } from './time.ts';
 
@@ -292,6 +295,8 @@ function finish(storage: BackupStorage, state: RestoreState, now: number): void 
         coalesce((SELECT max(number) FROM ${ITEMS_TABLE}), 0)) AS n`, ITEMS_TABLE).one().n;
     storage.sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', ITEMS_TABLE);
     storage.sql.exec('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', ITEMS_TABLE, items + ITEM_NUMBER_GAP);
+    // A run the backup holds unfinished is never continued (guardrails/ledger.ts): the source may have run it since.
+    endRestoredRuns(storage.sql, now);
     storage.kv.delete(BACKUP_KEY);
     storage.kv.put(RESTORE_KEY, { ...state, phase: ok ? 'done' : 'failed', finished_at: now, verification,
       error_code: ok ? '' : 'verification_failed' });

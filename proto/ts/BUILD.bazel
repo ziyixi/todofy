@@ -151,6 +151,24 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "dashboard_ops_v1_ts",
+    outs = [
+        "dashboard/ops/v1/ops_agent_pb.ts",
+        "dashboard/ops/v1/ops_agent_wire.ts",
+    ],
+    proto_package = "dashboard.ops.v1",
+    protos = ["//proto/dashboard/ops/v1:proto"],
+    sources = ["dashboard/ops/v1/ops_agent.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":ops_catalog_v1_ts",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "dashboard_ui_v1_ts",
     outs = [
         "dashboard/ui/v1/attention_pb.ts",
@@ -899,6 +917,7 @@ js_library(
         ":common_errors_v1_ts",
         ":common_wire_v1_ts",
         ":dashboard_mcp_v1_ts",
+        ":dashboard_ops_v1_ts",
         ":dashboard_ui_v1_ts",
         ":fleet_telemetry_v1_ts",
         ":fleet_ui_v1_ts",

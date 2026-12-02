@@ -120,6 +120,104 @@ releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manife
 `docs(rules): …` (the ops-v1 contract's operation runs say what `app.toml` declares and what Home's client calls;
 `docs/architecture.md` adds the declared operations to the catalog's inventory), needs the owner's approval.
 
+`claude/ops-06-home-guardrails` (on `claude/ops-06a-op-catalog`) builds Home's server-side guardrails for the ops agent,
+one slice after another; this paragraph grows with each. The policy: Home reads the ops agent's compiled policy
+(`OPS_POLICY`, [design §13](dashboard/docs/design.md#13-ops-policy)) as the optional Worker secrets `OPS_POLICY_00` to
+`OPS_POLICY_14`: Cloudflare caps each variable at 5 KB, so the release writes the text in parts of at most 4 KiB,
+always all fifteen (the unused ones a single space), and Home's secrets-file writers refuse any value over 5 KB before
+wrangler. `worker/src/ops-policy.ts`
+accepts only the private generator's exact serialization with a matching SHA-256, closed shapes with generic bounds,
+and a policy that agrees with the registry: a declared operation has the app's tier, undo and timed bound, `shed` is
+the guard, an undeclared one is marked `planned`. Without a valid policy the agent mode is off, the owner's command
+switch read-only, the inbox deletes, records and approves nothing, and Home keeps its own critical
+`ops_policy_invalid` item open; a draft caps the agent at read-only and decides approvals only on Home's self-test
+items (`dashboard`/`ops_selftest`, from a later slice). The inbox's retention, attempt window, shelving bound and
+per-rule harmless validity, and the brief's thresholds, speak lists and security class (by the item's rules, the name
+pattern only where none covers it; every item without a valid policy) come from the policy; the public constants are gone. A harmless verdict must cite
+the rule Home itself finds for the item (`applicableRule`: the first whose conditions hold on its metrics and whose
+explaining codes, if any, include an open item of its source). The inbox also projects the strip's
+observed reasons; `readHome`'s golden test is unchanged. The Home release compiles the policy with the private
+catalogue action from the same checked revision and checks it with Home's bundled parser before the deploy
+(`deploy/ops-policy.mjs`), and the private check's plan job runs that check as the pull request gate. It needs the
+private commits on `claude/ops-p1-rules` that mark the undeclared operations `planned`, add `ops_policy_invalid` with
+its rule, describe the delivery in parts and make the policy's documents and generator inputs of the private
+release graph (so a policy change alone publishes Home): `claude/ops-06p-private-pin` moves to that branch's tip
+before this branch's CI can pass (a policy without the marks is refused).
+The guardrails ([design §14](dashboard/docs/design.md#14-guardrails), `worker/src/guardrails/`) are the write paths of
+`/ops` and `/ops-owner` on the inbox, each one SQLite transaction with its audit row, judged from the policy, the rule
+Home finds for the item and HomeState's own tables, never from a call's arguments: the round's lease in the policy's
+local windows (DST-safe, single holder, server-random token stored hashed), agent missing by missed slots, the fix
+runs' item locks and CI-failure count, the rule's T1 operation on the item's own object or its T2 proposal, runtime
+plan options only as the rule names them (Home's own operations for any app's item through the rule, so the machine's
+`target_mismatch` stays), attempts per item and rule across a close and a reopen, the agent's and the owner's caps,
+the opposite-operation block, server-made plan ids and fingerprints over the item's condition and a code change's
+declared files (one that touches a guarded path is approved only on Home, and a fix run gets the files with its plan),
+one-time decision tokens from the owner's item read, approval only once the proposing round is past its lease
+maximum while no round holds the lease (a fix run's plan: past its lock's end), Home-only
+requests answered with Home's path, request ids, tightening-only commands, switches only down through a connection
+(up waits for the passkey of a later release) and the policy's automatic read-only triggers. HomeState creates their tables (backup schema 3,
+the tokens left out of the backup), projects their items (`ops_out_of_window`, `ops_cap_exhausted`, `agent_missing`)
+and prunes them; nothing calls the write paths until `OpsAgentApi`, which adds most of the facade to the bundle. The
+inbox's audit now records a verification only for a taken `verified` or `verify_failed`.
+The operation queue ([design §15](dashboard/docs/design.md#15-operation-queue), `worker/src/op-queue.ts`) runs the
+runs and undos the guardrails accept from HomeState's Alarm, never from the tick: an app's operation over
+ops.catalog.v1 (runOp with Home's run id, getOpRun on later Alarms with a growing interval and a bound, a lost answer
+sent again with the same input only when the app has no such run), the guard's shed as the app's override through
+setGuard (and its undo), and Home's own operations, which `dashboard/app.toml` now declares (method `home`:
+`refresh`, `canary_run`, `website_sync`, `switch_quota_plan`; `worker/test/home-operations.test.ts` holds them equal
+to `HOME_OPERATIONS`). Each ended run writes `run_result` to the audit, its counters and times to the ledger, and its
+expected signals' time on the item; the agent's item view lists the item's runs with their verification, which waits
+until Home read the item's condition again after the run (`verify_pending` before). One Alarm makes at most
+`queueOutboundPerAlarm()` calls, runs the queue only when no backup step is due and no restore is unfinished, and arms
+itself for the earliest due; a restore ends unfinished runs `lost`. An agent's run not sent yet is refused once the
+agent may not act or the policy no longer offers its operation. Undo through a connection runs only for a shed so
+far. The workerd suite drives the queue through HomeState's probe (`test/stubs/home-queue-probe.js`) and measures an
+Alarm with a full queue.
+The entrypoints ([design §16](dashboard/docs/design.md#16-ops-entrypoints), `proto/dashboard/ops/v1`) are the
+guardrails' first caller. `OpsAgentApi` serves the `/ops` tools (role `agent`) and the `/ops-owner` tools (role
+`owner`), taking the role only from its binding's props and refusing any other role, method or field; HomeState answers
+through the guardrails (`worker/src/ops-calls.ts`) and checks every answer against its schema. `readItem` gives each
+connection its own view, and `readBrief` is the brief with its read times, health and headline (no usage forecast yet,
+stale backups counted, the reserved apps' reports), within 16 KiB. The fix runs' tools answer `not_yet_available`.
+`OpsReportApi` takes a reserved private app's report (the policy's new `reserved_apps`), with the app's name only from
+its binding's props. `resetSelftest` (the agent's within its round's lease, the owner's with a replayable request id)
+creates or resets Home's synthetic self-test item, whose synthetic rules and no-op operations let the connections'
+tests reach every write path while the policy is a draft and the agent read-only; nothing else is writable then, a fix
+run never takes it, its runs count towards no cap of the policy, and the brief, overview and list leave it out. CI
+holds that only Personal MCP binds `OpsAgentApi` (once per role, role `agent` or `owner`), that nothing here binds
+`OpsReportApi`, and that only Home binds HomeState or an app's `Ops` entrypoint (`.github/scripts/ops_bindings.py`,
+from `test_wrangler_configs.py`); the private check's plan job runs the same module over the pinned private Workers'
+configs, which may bind only their own report, and logs only whether the rule holds.
+A security review of the branch then fixed, each with a regression test: every `/ops-owner` decision on a security
+item answers Home's path; a code change scoped to a directory on the way to a guarded entry's fixed start is Home's; a
+switch lowered without a valid policy and with nothing stored is stored only at `off`; the newest round and the newest
+normal one outlive the audit retention, so agent missing stays; a plan naming its `t2_proposal` rule's operation is
+that rule's proposal whatever write carries it (the rule's hours, attempts and round cap); only a harmless rule may
+have explaining codes; plan texts and relayed notes refuse default-ignorable code points, the blank Braille pattern,
+every space but U+0020 and text without a letter or digit; the brief shows the last round only as `ok`, `expired` or
+`failed`, lists only successful writes (refusals counted by code, `Activity.refused`), and a refused run or command
+records a catalog operation or `op_unknown`; the unread-brief reason is `brief_unread_long`; a fix run's report is
+taken with the lock of the item's last handout after it ended, every handout of the day takes one of its merges unless
+it gave the item back, and an approval whose handouts twice ended without a report returns to the owner
+(`reports_missing`).
+Tests: `//dashboard:check` (bundle 219.8 KiB gzip; the budget rises to 225 KiB, for the owner to confirm),
+`//.github/scripts:check`, `//tools/service-catalog:check`, `//proto:check`, `//contracts:check`, the generator
+checks and `@private//ops:check`.
+
+In all, `claude/ops-06-home-guardrails` gives Home the ops policy, the guardrails, the operation queue and their
+entrypoints, and nothing calls `OpsAgentApi` until Personal MCP's ops tools (PR08) bind it; `OpsReportApi` waits for a
+private app's own binding, and before one binds it the brief's private numbers name their app and report time (or
+leave out a report older than its reporting period) and Home opens the missed-report item. Before this branch's CI and
+release can pass, `claude/ops-06p-private-pin` must point at the private `claude/ops-p1-final` tip (its policy has the
+`planned` marks, Home's declared operations, `reserved_apps` and the speak reason `brief_unread_long`); every Home release then compiles the policy and
+checks it with Home's bundled parser before the deploy, and the pull request gate runs the same check. For the owner:
+the bundle budget (225 KiB), the policy's new `reserved_apps` (the only apps `OpsReportApi` accepts), the self-test
+item's writes passing while the agent mode or the command switch is `read_only` (never at `off`; only its synthetic
+rules and no-op operations), and the branch's last commit, `docs(rules): …` (`docs/architecture.md`: Home forwards the
+catalog's operations through the apps' Ops entrypoints, which still perform them, and keeps no business content;
+`contracts/ops-v1/README.md`: the T1 conditions stay, with the bounded wait a run may declare, as `backup_now`'s write
+lease does, and a T2 operation needs the owner's approval).
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

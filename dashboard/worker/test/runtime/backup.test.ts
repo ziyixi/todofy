@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
@@ -117,7 +117,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(backed.last_backup).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
   expect(await json(source.bucket, LATEST)).toEqual({ key: backed.last_backup });
   const { manifest, rows } = await backupRows(source.bucket, backed.last_backup);
-  expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: [] } });
+  expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: ['ops_tokens'] } });
   // HomeState's tables, all of them.
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
     ['attention_occurrences', ['rowid', 'key', 'name', 'source', 'code', 'target', 'signature', 'etag', 'dismissed_at', 'occurrence_seq']],
@@ -126,9 +126,14 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
     ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
     ['item_since', ['rowid', 'key', 'since']],
     ['ops_audit', ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify']],
+    ['ops_fix_locks', ['rowid', 'item', 'lock_id', 'token_hash', 'taken_at', 'expires_at', 'approval', 'ci_failures']],
     ['ops_items', ['rowid', 'number', 'app', 'code', 'object', 'severity', 'state', 'etag', 'signature', 'active', 'first_seen', 'opened_at',
       'critical_at', 'last_seen', 'state_at', 'attempts', 'harmless_until', 'shelved_until', 'reason', 'evidence', 'plan', 'approved', 'owner_note', 'expects',
       'linked_to', 'linked_until']],
+    ['ops_requests', ['rowid', 'request_id', 'at', 'digest', 'class', 'ok', 'result']],
+    ['ops_rounds', ['rowid', 'lease_id', 'token_hash', 'slot', 'started_at', 'expires_at', 'ended_at', 'outcome']],
+    ['ops_runs', ['rowid', 'run_id', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'kind', 'app', 'op', 'tier', 'undo', 'target', 'until', 'params',
+      'undo_of', 'undone_at', 'state', 'baseline', 'next_at', 'calls', 'sends', 'code', 'started_at', 'finished_at', 'effect_until', 'counters']],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
     ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],
   ]);
