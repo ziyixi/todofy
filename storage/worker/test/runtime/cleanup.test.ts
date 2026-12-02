@@ -62,7 +62,10 @@ it('moves a published manifest into the trash for Home, refuses every other way,
   // Only Home's own page may ask, only while the owner lets this namespace clean up, only for a target that is one.
   for (const via of ['agent', 'owner_mcp', 'home']) expect(await op('0000000' + String(via.length), 'cleanup_by_manifest', via, target)).toMatchObject({ state: 'refused', code: 'owner_home_only' });
   expect(await op('00000010', 'cleanup_by_manifest', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'cleanup_disabled' });
-  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', cleanup_enabled: true })).status).toBe(200);
+  const enabled = await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', tier: 'a', cleanup_enabled: true });
+  expect(enabled.status).toBe(200);
+  // The mask names only cleanup_enabled: the tier every update body carries is ignored.
+  expect(await enabled.json()).toMatchObject({ tier: 'b', cleanup_enabled: true });
   expect(await op('00000011', 'cleanup_by_manifest', 'owner_home', 'quant')).toMatchObject({ state: 'refused', code: 'invalid_argument' });
   expect(await op('00000012', 'cleanup_by_manifest', 'owner_home', null)).toMatchObject({ state: 'refused', code: 'invalid_argument' });
   expect(await op('00000013', 'restore_trash', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'batch_not_found' });
@@ -99,7 +102,7 @@ it('moves a published manifest into the trash for Home, refuses every other way,
   expect(refused).toMatchObject({ state: 'failed', code: 'root_changed', counters: { moved: 0 } });
   for (const entry of entries) expect(current.provider.files.has('/namespaces/quant/' + entry.key)).toBe(true);
   // Switched off again, no cleanup runs.
-  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', cleanup_enabled: false })).status).toBe(200);
+  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', tier: 'b', cleanup_enabled: false })).status).toBe(200);
   expect(await op('00000020', 'cleanup_by_manifest', 'owner_home', 'quant:manifest-' + day + '-c')).toMatchObject({ state: 'refused', code: 'cleanup_disabled' });
 }, 120_000);
 
@@ -117,7 +120,7 @@ it('waits for a running object scan before any step, so a move or a purge never 
   await put(`.storage-cleanup/${ID}.json`, JSON.stringify({ format: 'storage-cleanup-v1', manifest_id: ID, namespace: 'quant',
     created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), roots: [{ namespace: 'quant', key: 'control/head.json', revision: head.revision }],
     entries: [{ key: 'packs/old-0.bin', revision: pack.revision, size_bytes: 6, content_hash: HASH(bytes('pack-0')) }] }));
-  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', cleanup_enabled: true })).status).toBe(200);
+  expect((await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', tier: 'b', cleanup_enabled: true })).status).toBe(200);
   // A scan of many small pages, which takes several Alarm invocations (40 pages each, a second apart).
   const provider = current.provider;
   provider.listPages = Array.from({ length: 125 }, (_, index) => ({

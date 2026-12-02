@@ -163,8 +163,12 @@ message Namespace {
 
   // namespaces/{namespace}.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The owner's tier; B until the owner sets one. Always written; an update that names `cleanup_enabled` leaves it out.
-  Tier tier = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The owner's tier; B until the owner sets one. Every update body carries it (the console sends the current tier);
+  // an update whose mask names `cleanup_enabled` ignores it.
+  Tier tier = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
   // Its bytes: the newest scan's count with every write since added.
   double used_bytes = 3 [
     (google.api.field_behavior) = OUTPUT_ONLY,

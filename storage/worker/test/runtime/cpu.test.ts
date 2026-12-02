@@ -102,7 +102,7 @@ async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
     roots: [{ namespace: 'home', key: 'head.json', revision }], entries });
   const published = new TextEncoder().encode(manifest);
   await h.machine('content?key=.storage-cleanup/manifest-cpu-0001.json', key, { method: 'PUT', body: published, headers: { 'content-length': String(published.byteLength), 'if-none-match': '*' } });
-  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/home', cleanup_enabled: true });
+  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/home', tier: 'b', cleanup_enabled: true });
   const cleanup = await meter.measure(CLEANUP, async () => {
     const day = new Date().toISOString().slice(0, 10);
     const started = await h.ops('runOp', { run_id: `op-${day}-cpu00001`, op: 'cleanup_by_manifest', target: 'home:manifest-cpu-0001', until: null, reason: 'owner_decision', via: 'owner_home' });
