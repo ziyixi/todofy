@@ -57,7 +57,11 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 
 ## 第二副本
 
-最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
+生产暂不绑定 `BACKUP_COPIES`：副本只增不删，会一直留住 Mail Hero 自己的保留或 owner 删除清理掉的原件、正文和附件，
+所以等按清单的滚动保留做好、owner 确认后再绑（同时在存储应用的 `BACKUP_OBJECT_CALLERS` 加回这一对，并让
+`mail-hero-deploy` 等待 `storage-deploy`）。没有绑定就不复制、不报告。下面是绑定后的行为。
+
+绑定后，最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
 `mail-hero-copies`；`cloudflare/src/native/second-copy.ts`，共用 `@ziyixi/backup-copy`），账户的 R2 丢失时仍有一份在别处
 （[第二副本](../../docs/backup-second-copies.md)）。
 

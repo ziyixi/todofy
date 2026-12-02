@@ -555,7 +555,7 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["props"]["app"], app)
                     self.assertEqual(service["props"]["namespace"], app + "-copies")
                     bound[service["props"]["app"]] = service["props"]["namespace"]
-        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "mail-hero", "todofy"})
+        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "todofy"})
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist, bound)
 

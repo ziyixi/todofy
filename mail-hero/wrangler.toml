@@ -64,13 +64,9 @@ bucket_name = "mail-hero-backups"
 name = "COORDINATOR"
 class_name = "MailCoordinator"
 
-# The second copy of the newest snapshot (docs/native-backup.md「第二副本」), into Storage's namespace that these props
-# name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
-[[services]]
-binding = "BACKUP_COPIES"
-service = "storage"
-entrypoint = "BackupObjects"
-props = { app = "mail-hero", namespace = "mail-hero-copies" }
+# No BACKUP_COPIES binding yet: the second copy of the newest snapshot (docs/native-backup.md「第二副本」) keeps
+# every object file, including mail Mail Hero's own retention deletes, so it waits for a rolling retention by
+# manifest. Binding it then takes Storage's BACKUP_OBJECT_CALLERS pair and storage-deploy before mail-hero-deploy.
 
 [[migrations]]
 tag = "v1"

@@ -623,12 +623,11 @@ jobs:
 
   mail-hero-deploy:
     name: Mail Hero deploy
-    needs: [changes, gate, storage-deploy]
+    needs: [changes, gate]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mail_hero_deploy == 'true' }}
     permissions:

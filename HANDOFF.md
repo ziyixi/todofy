@@ -645,9 +645,10 @@ library's rules in `core/second_copy.py`, props `todofy`, `todofy-copies`) calls
 each part to it, in alarm invocations without a summary or run step and never while a backup job holds the ledger;
 its state is the object's SQLite row `second_copy_state`. Both report `second_copy_at_ms`, `second_copy_backup_at_ms`,
 `second_copy_failed` and `second_copy_stale` (Mail Hero's after its `backup_stale` 36 hours, Todofy's three days),
-app-only in Home's registry. Storage's `BACKUP_OBJECT_CALLERS` names the two new pairs, and CI releases Storage before
-Mail Hero and Todofy. Nothing deletes a copy: Mail Hero's namespace keeps the object files of mail its own retention or
-the owner deleted until a rolling retention by manifest exists. Tests: `//packages/backup-copy:check`,
+app-only in Home's registry. Nothing deletes a copy, so Mail Hero's namespace would keep the object files of mail its own
+retention or the owner deleted: by the owner's choice (2026-12-02) Mail Hero's binding is held until a rolling
+retention by manifest exists, its copy code is in the release but production binds nothing, Storage's
+`BACKUP_OBJECT_CALLERS` names only Todofy's new pair, and CI releases Storage before Todofy only. Tests: `//packages/backup-copy:check`,
 `//mail-hero:check` (a workerd test copies four snapshots through a fake BackupObjects and restores the copied
 namespace with the offline restore tool), `//todofy:check` (a workerd test streams a part above one 4 MiB block from
 Python through a real service binding), the five first-part apps' second-copy tests and bundle budgets,
@@ -655,10 +656,7 @@ Python through a real service binding), the five first-part apps' second-copy te
 `//tools/cloud-config:check`, `//tools/service-catalog:check`, `//.github/scripts:check` and the generator checks. It
 releases Storage, Mail Hero, Todofy, the five first-part apps (the library) and Home (drift-desired). Its last commit,
 `docs(rules): …`, needs the owner's approval. After the release, Todofy copies its newest existing backup at its next
-cron wake (within ten minutes), and Mail Hero its newest snapshot at the coordinator's next Alarm (the next mail or
-owner action, at the latest its daily pass), or, when that Alarm starts the day's scheduled snapshot, the new snapshot
-once it completes; Mail Hero's first copy lists the empty namespace once and creates every object file its snapshot
-names.
+cron wake (within ten minutes); Mail Hero copies nothing while unbound.
 
 ## Latest verified release
 

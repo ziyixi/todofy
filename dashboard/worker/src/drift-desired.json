@@ -497,11 +497,6 @@
           "source": "config"
         },
         {
-          "name": "BACKUP_COPIES",
-          "type": "service",
-          "source": "config"
-        },
-        {
           "name": "BACKUP_RECEIPT_KEY",
           "type": "secret_text",
           "source": "manual"

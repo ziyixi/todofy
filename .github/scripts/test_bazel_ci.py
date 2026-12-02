@@ -645,7 +645,6 @@ class BazelCI(unittest.TestCase):
         for app, predecessors in {
             # Storage's BackupObjects allowlist is live before the apps whose second copies bind it.
             "todofy-deploy": {"model-router-deploy", "storage-deploy"},
-            "mail-hero-deploy": {"storage-deploy"},
             "links-deploy": {"storage-deploy"},
             "tasks-deploy": {"todofy-deploy", "storage-deploy"},
             "watch-deploy": {"tasks-deploy", "storage-deploy"},

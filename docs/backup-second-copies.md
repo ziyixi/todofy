@@ -2,9 +2,12 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch and Mail Hero copy theirs with the shared
+Personal MCP, the links app, Mailsort and Watch copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md); Todofy's Python Worker with the same rules in
-`todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Home is not copied yet. This page
+`todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Mail Hero's copy is implemented with the
+shared library but not bound in production: its namespace would keep the mail Mail Hero's own retention deletes, so
+its binding waits for a rolling retention (below), and the Mail Hero terms here describe what binding it would add.
+Home is not copied yet. This page
 describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
 1,000,000 Durable Objects requests a billing period includes. It uses only counts that follow from the code; a live
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
@@ -96,7 +99,7 @@ manifest; an empty table writes no part.
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/todofy/runtime/backup.py`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
-| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
+| Mail Hero (not bound yet) | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
 | Home (not copied yet) | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 9 while each of the 8 tables fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
