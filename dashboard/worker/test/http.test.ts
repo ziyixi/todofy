@@ -5,7 +5,8 @@
  * against the real HomeState.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { BackupStatusSchema, OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import type { AttentionItem, CanaryRun, CsrfResponse, GuardView, HealthResponse, LegacyApiError, Registry } from '../src/api-types.ts';
@@ -14,6 +15,7 @@ import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { handlers, REASONS } from '../src/api.ts';
 import { API_DOMAIN, LEGACY_CODES, LEGACY_RELOAD_CODE, legacyCode, RELOAD_MESSAGE } from '../src/http.ts';
+import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
 import { accessClaims, testIssuer, type TestIssuer } from './jwt.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
@@ -39,8 +41,20 @@ const PATHS = {
   websiteSync: '/api/v1/websiteSync:request',
   dismissAttention: '/api/v1/attentionItems/item-1:dismiss',
   restoreAttention: '/api/v1/attentionItems/item-1:restore',
+  backupStatus: '/api/v1/backupStatus',
+  restoreBackup: '/api/v1/backupStatus:restoreBackup',
   csrf: '/api/csrf',
 } as const;
+
+/** HomeState's backup status (a valid dashboard.ui.v1 BackupStatus): a restore just started. */
+const BACKUP_STATUS: BackupStatus = {
+  name: 'backupStatus',
+  job: 'never',
+  last_backup_at: null,
+  last_backup: '',
+  restore: { backup: 'backups/2026-11-28T054700Z/', phase: 'running', started_at: '2026-11-28T06:00:00.000Z', finished_at: null,
+    backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] },
+};
 
 const ATTENTION_ITEM: AttentionItem = {
   name: 'attentionItems/item-1',
@@ -104,6 +118,7 @@ function makeEnv(
     websiteSync?: unknown;
     dismissAttention?: unknown;
     restoreAttention?: unknown;
+    restoreBackup?: unknown;
     view?: () => unknown;
   } = {},
 ) {
@@ -139,6 +154,8 @@ function makeEnv(
       if (typeof answers.restoreAttention === 'function') return Promise.resolve((answers.restoreAttention as () => unknown)());
       return Promise.resolve(answers.restoreAttention ?? { ok: true, item: ATTENTION_ITEM });
     }),
+    backupStatus: vi.fn(() => BACKUP_STATUS),
+    restoreBackup: vi.fn(() => Promise.resolve(answers.restoreBackup ?? { ok: true, status: BACKUP_STATUS })),
     tick: vi.fn(() => Promise.resolve({ ran: true })),
     view: vi.fn((view: string, refresh: boolean, ifNoneMatch: string | null, at: number | null) => {
       calls.views.push(`${view}:${String(refresh)}`);
@@ -781,6 +798,40 @@ describe('DashboardUiService', () => {
       expect(r3.status).toBe(503);
       expect(await reasonOf(r3)).toBe('UNAVAILABLE');
     }
+  });
+});
+
+describe('HomeState backup', () => {
+  it('serves GetBackupStatus and RestoreBackup as writes, maps the refusals, and a running restore to RESTORE_RUNNING', async () => {
+    const { env, stub } = makeEnv();
+    const status = await call(env, PATHS.backupStatus);
+    expect(status.status).toBe(200);
+    expectPrivate(status);
+    expect(JSON.parse(expectWire(BackupStatusSchema, await status.text()))).toEqual(BACKUP_STATUS);
+    const started = await mutate(env, PATHS.restoreBackup, { backup: '' });
+    expect(started.status).toBe(200);
+    expect(JSON.parse(expectWire(BackupStatusSchema, await started.text()))).toEqual(BACKUP_STATUS);
+    expect(stub.restoreBackup).toHaveBeenCalledWith('');
+    // A write like every other: Origin and the custom header first.
+    const forged = await mutate(env, PATHS.restoreBackup, { backup: '' }, { origin: 'https://elsewhere.example.com' });
+    expect(await reasonOf(forged)).toBe('CSRF_FAILED');
+    expect(stub.restoreBackup).toHaveBeenCalledTimes(1);
+    for (const [code, httpStatus, reason] of [
+      ['invalid_backup', 400, 'BAD_REQUEST'],
+      ['backup_not_found', 404, 'BACKUP_NOT_FOUND'],
+      ['backup_unsupported', 400, 'BACKUP_UNSUPPORTED'],
+      ['store_not_empty', 400, 'STORE_NOT_EMPTY'],
+      ['restore_running', 400, 'RESTORE_RUNNING'],
+    ] as const) {
+      const refused = await mutate(makeEnv({}, { restoreBackup: { ok: false, code } }).env, PATHS.restoreBackup, { backup: 'backups/2026-11-28T054700Z/' });
+      expect(refused.status, code).toBe(httpStatus);
+      expect(await reasonOf(refused)).toBe(reason);
+    }
+    // While a restore is unfinished HomeState refuses the views and the writes: RESTORE_RUNNING, never UNAVAILABLE.
+    const restoring = makeEnv({}, { view: () => { throw new Error(RESTORE_RUNNING); } });
+    const view = await call(restoring.env, PATHS.home);
+    expect(view.status).toBe(400);
+    expect(await reasonOf(view)).toBe('RESTORE_RUNNING');
   });
 });
 

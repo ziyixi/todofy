@@ -5,6 +5,7 @@
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
+import { backupConditions, type BackupFacts } from './backup.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
 import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
@@ -55,6 +56,8 @@ export interface DigestInput {
   readonly apps: Readonly<Record<OpsApp, AppHealthInput>>;
   /** The drift check (design-v2.md §10): its last result; absent in tests that predate it. */
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
+  /** HomeState's own backup (backup.ts): null without its bucket; absent in tests that predate it. */
+  readonly backup?: BackupFacts | null;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -182,6 +185,9 @@ export function candidates(input: DigestInput): Candidate[] {
       out.push({ source: 'dashboard', code: 'drift_unavailable', severity: 'warning', metrics: { consecutive_failed_days: doc.consecutive_failed_days } });
     }
   }
+
+  // Home's own backup, like an app's: stale (critical) or the last job failed (warning).
+  for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
 
   if (input.desired.level === 'shed') {
     out.push({

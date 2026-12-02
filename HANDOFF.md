@@ -42,6 +42,16 @@ keeps automatic backups off and leaves the daily schedule where it was; its last
 contract text), needs the owner's approval before landing, as do three choices: only the newest manual snapshot is
 kept, a failed run counts toward the once-a-day limit, and `getOpRun` rejects with `not_found`, which is not an ops.v1
 `ErrorCode`, so Home's catalog client must accept it.
+`claude/ops-04-home-backup` (on `claude/ops-03-mailhero-op`) binds `home-backups` as `HOME_BACKUPS` and gives
+HomeState its first Alarm: a daily backup of every table in Personal MCP's format, Home's own
+`backup_stale`/`backup_failed` conditions, and `GetBackupStatus`/`RestoreBackup` into an empty store only
+([backup](dashboard/docs/backup.md)). Rebased onto the infra branch, whose apply creates the bucket, it dropped
+`home-backups` from `config/account-resources.toml` and the infra test's ahead-of-binding set, kept that branch's
+registry line and regenerated the inventory; `//dashboard:check`, `//proto:check` and `//.github/scripts:check` pass.
+It lands after `claude/ops-02-infra-a` and `claude/ops-03-mailhero-op` and releases only once that apply has created
+the bucket (a deploy without it fails); after the release, check that `GET /api/v1/backupStatus` answers `job: ok`
+soon after the first tick, with that backup's `manifest.json` and `latest.json` in the bucket, and that the next
+configuration check on the Cloudflare page reports no `config_drift`.
 
 ## Latest verified release
 

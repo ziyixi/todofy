@@ -162,6 +162,11 @@
           "source": "config"
         },
         {
+          "name": "HOME_BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
           "name": "LINKS",
           "type": "service",
           "source": "config"

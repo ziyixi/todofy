@@ -452,9 +452,9 @@ class MatchesTheApps(unittest.TestCase):
                     self.assertIn(config(worker)["name"], keys)
 
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
-    # that declares them and the one that binds them, whose preflight stops on a missing bucket. Home's and Storage's
-    # own backups. Until bound, each is registered in config/account-resources.toml.
-    AHEAD_OF_BINDING = {"home-backups", "storage-backups"}
+    # that declares them and the one that binds them, whose preflight stops on a missing bucket. Storage's own
+    # backups. Until bound, each is registered in config/account-resources.toml.
+    AHEAD_OF_BINDING = {"storage-backups"}
 
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
         storage = (INFRA / "storage.tf").read_text()

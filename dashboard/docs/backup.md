@@ -1,0 +1,145 @@
+# Backup and restore
+
+HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
+the canary runs, the reminder occurrences and their sequence, and the website sync receipts. It backs itself up every
+day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), and a restore loads a backup into a new,
+empty HomeState from inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)),
+copied into Home's code because apps never import each other.
+
+## What the daily backup holds
+
+HomeState's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:47 UTC, and at once when the object has no backup
+state yet: after the release that bound the bucket, and after a restore. The Alarm arms itself for the next step or the
+next day; a cron tick arms a lost one, so the first backup follows the first tick after that release. The Alarm runs
+through the same serialized chain as ticks and owner writes, so a step never interleaves with them. Only the Alarm and
+the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the manifest); a tick never does, so its
+outbound calls are unchanged. There is no cron of its own, no secret and no binding to another app; "Infra apply"
+creates the bucket (`infra/storage.tf`).
+
+- **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since` and
+  `attention_occurrences`, with each row's rowid. A table added later is backed up without a change to the backup;
+  `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today). Left out as well: SQLite's own
+  tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The
+  Alarm is not data: a restored store sets its own.
+- **Layout.** Each job writes under its own prefix, named after the second it started:
+  `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
+  `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
+  table's CREATE statement, columns, planned max rowid and AUTOINCREMENT sequence, and each part's rows, bytes and
+  SHA-256), then `latest.json`, which names the new backup. A prefix without a manifest is incomplete.
+- **Bounded steps.** One step per Alarm, a second apart. The first step fixes every table's max rowid; each step reads
+  the tables, fewest rows first, up to 4 MiB of rows, without awaiting in between, and then stores one part per table
+  it read. Home's tables fit one step today, so a backup is one consistent snapshot. A cursor moves only after its part
+  is stored, so a failed step repeats from there. Three failed steps in a row fail the job, which starts again an hour
+  later (three times), then at the next 05:47.
+- **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
+  prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
+  waiting for its restore) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
+- **Home's own conditions.** Source `dashboard`, like `tick_stale`: `backup_stale` (critical: no complete backup for
+  3 days, counted from the first job while there is none) and `backup_failed` (warning: from a failed job until a job
+  completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
+  attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
+  (GetBackupStatus) answers the job, the last complete backup and the last restore. There is no request-a-backup call:
+  the Alarm retries by itself.
+
+The bucket holds Home's observations and receipts: codes, counts and times, no business content. Keep it private and
+keep downloads outside the repository.
+
+## A recent mistake
+
+Cloudflare keeps 30 days of point-in-time history for SQLite Durable Objects, but only the object itself can use it.
+Home has no call for it: a rewind in place would take the attention sequence back with it, without the restore's
+move past it (below). Restore the newest backup from before the mistake into a new object instead.
+
+## Restore
+
+A restore runs inside the object (`worker/src/restore.ts`), from its own bucket, and only into an empty HomeState: no
+row in any table a backup holds. The owner starts it with one call; the Alarm then loads the backup in steps a second
+apart, each up to 4 MiB of rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and
+row count, inserted with its rowids, read back and compared, and the cursor moves, in one transaction: a failed step
+repeats the part without duplicates. Three failed steps in a row fail the restore; the same call resumes it.
+
+Until it is done, HomeState answers every other call `RESTORE_RUNNING`: the views, every owner write and the personal
+MCP's private read. Its ticks do nothing but arm a lost Alarm. The last step writes the verification (each table's rows
+against the manifest) to the status, keeps every AUTOINCREMENT sequence at least at the backup's, moves the attention
+sequence past the backup's (below), and lets the store back itself up at once.
+
+### The owner call
+
+`POST /api/v1/backupStatus:restoreBackup` (RestoreBackup) with `{"backup": ""}` restores the newest complete backup
+(`latest.json`); `{"backup": "backups/<job start>/"}` names one. Repeating it resumes an unfinished restore of the same
+backup. It is an owner write like every other: Access, the exact Origin, `X-CSRF-Token: 1` and a JSON body. It answers
+the backup status, or `STORE_NOT_EMPTY` (a store with rows), `RESTORE_RUNNING` (another backup while one is
+unfinished), `BACKUP_NOT_FOUND` (no complete backup by that name, none yet, or no bucket) and `BACKUP_UNSUPPORTED` (a
+format, schema version, table or column this release does not have).
+
+### Step by step
+
+1. Point Home at an empty store.
+   - **Same account** (HomeState's data was lost or damaged): set `HOME_OBJECT` in `worker/src/state.ts` to a new name,
+     for example `home-v2`, and release it through main Actions like any change. The Worker now reaches the new,
+     empty object; the old one keeps its data and stops its Alarm the next time it fires.
+   - **New account** (after a disaster): the rebuild's release creates the Worker and its namespace; "Infra apply"
+     creates the bucket. Copy the backup's objects into it (for example with `wrangler r2 object get` and `put`), the
+     parts first and `manifest.json` and `latest.json` last.
+
+   Keep Home's pages closed until step 2: reading a view of an empty store records reminder occurrences, and the next
+   half-hour tick fills it. A `STORE_NOT_EMPTY` answer means that happened first: choose another name and release again.
+2. Right after that release, start the restore:
+   ```sh
+   cloudflared access login https://home.ziyixi.science
+   cloudflared access curl https://home.ziyixi.science/api/v1/backupStatus:restoreBackup -X POST \
+     -H 'origin: https://home.ziyixi.science' -H 'x-csrf-token: 1' -H 'content-type: application/json' --data '{"backup":""}'
+   ```
+3. Read the status until `restore.phase` is `done`:
+   ```sh
+   cloudflared access curl https://home.ziyixi.science/api/v1/backupStatus
+   ```
+   Every `restore.tables` entry has `restored_row_count` equal to `expected_row_count`. On `failed`, `error_code` says
+   why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
+   failed `verification_failed` cannot resume: start again from step 1 with another new name.
+4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
+   On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
+
+### After a restore: two hazards
+
+- **Website sync receipts.** `website_sync_requests` holds a permanent receipt per request ID, so a repeated request
+  never dispatches the website sync twice. The restore keeps the backup's receipts, but the receipts of requests made
+  after the backup are gone: a tab that still holds such a request and repeats it (the UI retries a lost answer with the
+  same ID) would dispatch a second time. That is why step 4 reloads every tab. Before requesting another sync, read the
+  relay's last check on Home's pages: a request made after the backup may already have published.
+- **The attention sequence.** The personal MCP reads new reminder occurrences above its saved cursor, and Home refuses
+  a cursor ahead of its head. The lost store went on numbering occurrences after the backup, so a restored head would
+  be behind that cursor and new occurrences would reuse numbers the MCP already saw. The restore therefore moves the head
+  1,000,000 past every number the backup holds (its head and its rows): any saved cursor is below it, and the next read
+  answers the open occurrences numbered after it. Occurrences that opened and closed between the backup and the restore
+  are not replayed; the read was never an event history.
+
+Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
+guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
+goes on under its frozen run ID, and the backup day's scheduled run, when it came after the backup, runs again under
+the same `canary-YYYY-MM-DD`; Mail Hero is idempotent per run), the configuration check's progress, the owner API's
+request log and reminder dispositions (a reminder closed after the backup shows again). Two owner settings revert too:
+
+- **Guard overrides** (`guard_override:<app>` in `state`): each app's override is the one it had at the backup, and a
+  later change (a forced shed, or a clear that holds off the automatic shed) is gone. The next tick applies the
+  backup's override again until it expires: a forced shed 24 hours after it was set, a clear at the next 00:00 UTC.
+  Set the override again on the Cloudflare page.
+- **The quota plan** (`meta.quota_plan` and the billing anchor day): a switch after the backup is undone, so the guard
+  and the digest judge usage by the older plan's allowances until the owner switches again.
+
+### What a restore does not cover
+
+- Anything after the backup: dispositions, receipts, guard overrides, the quota plan and observations written since
+  are gone.
+- The apps' own data, which stays in each app and its own backups.
+- Access, the Worker secrets and the private catalogue, which the normal release supplies.
+
+## Rehearse locally
+
+`worker/test/runtime/backup.test.ts` runs this page in workerd through the real Worker: a tick arms the Alarm, which
+backs every table up to the local bucket; a restore into a store with rows is refused; the backup's objects restore into
+an empty Home in another environment, which refuses other calls until it is done, verifies every table, moves its
+attention sequence and backs itself up row for row; and an object the Worker does not route to keeps its Alarm off.
+`worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, failed steps, a failed job,
+retention, a failed and resumed restore, a failed verification and the refusals. `bazel test //dashboard:check` runs
+them all; the remote commands above are separate, authorized operator work.

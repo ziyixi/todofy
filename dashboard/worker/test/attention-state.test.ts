@@ -20,6 +20,10 @@ function fixture() {
         return { toArray: () => result, rowsRead: result.length };
       },
     },
+    // No backup or restore state, and no Alarm (there is no backup bucket here).
+    kv: { get: () => undefined },
+    getAlarm: () => Promise.resolve(null),
+    deleteAlarm: () => Promise.resolve(),
   } as unknown as DurableObjectStorage;
   const ctx = {
     storage,

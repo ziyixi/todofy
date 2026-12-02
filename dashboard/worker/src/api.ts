@@ -8,11 +8,12 @@ import type { OpsApp } from './api-types.ts';
  * writes with the wire profile.
  *
  * Errors are RpcErrors with a reason of dashboard.ui.v1.ErrorReason or common.errors.v1.CommonReason; REASONS gives
- * each its google.rpc.Code and its copy. Only a failed call to HomeState is UNAVAILABLE (`callHome`); anything else
- * a handler throws is a bug, answered INTERNAL by the transcoder.
+ * each its google.rpc.Code and its copy. Only a failed call to HomeState is UNAVAILABLE (`callHome`), or
+ * RESTORE_RUNNING while HomeState refuses calls during a restore; anything else a handler throws is a bug, answered
+ * INTERNAL by the transcoder.
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import { OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, type DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { BackupStatusSchema, OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, type DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
@@ -27,7 +28,9 @@ import type { Env } from './env.ts';
 import { registryBody } from './registry.ts';
 import { homeCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
-import { HOME_OBJECT, type AttentionMutationOutcome, type GuardOverrideOutcome, type HomeState, type StartCanaryOutcome, type SwitchQuotaPlanOutcome, type WebsiteSyncOutcome } from './state.ts';
+import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
+import { HOME_OBJECT, type AttentionMutationOutcome, type GuardOverrideOutcome, type HomeState, type RestoreBackupOutcome, type StartCanaryOutcome, type SwitchQuotaPlanOutcome, type WebsiteSyncOutcome } from './state.ts';
+import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
 /** What every handler gets: src/http.ts authenticated the owner before routing. */
@@ -63,6 +66,19 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   CANARY_DISABLED: { code: Code.FAILED_PRECONDITION, message: 'the canary is switched off', zh: '金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）' },
   CANARY_LIMIT: { code: Code.RESOURCE_EXHAUSTED, message: "today's manual canary runs are used", zh: '今天的手动金丝雀次数已用完' },
   ATTENTION_CHANGED: { code: Code.ABORTED, message: 'the reminder occurrence or disposition changed; refresh before repeating', zh: '提醒或关闭状态已变化，请刷新后重新确认' },
+  RESTORE_RUNNING: { code: Code.FAILED_PRECONDITION, message: 'a restore from a backup is unfinished; repeat after it is done', zh: '正在从备份恢复，完成后再试' },
+  STORE_NOT_EMPTY: { code: Code.FAILED_PRECONDITION, message: 'a restore only fills an empty HomeState', zh: '只能恢复到没有数据的 Home 存储' },
+  BACKUP_NOT_FOUND: { code: Code.NOT_FOUND, message: 'no complete backup by that name, or no backup bucket', zh: '找不到这份完整备份' },
+  BACKUP_UNSUPPORTED: { code: Code.FAILED_PRECONDITION, message: 'this release cannot restore that backup', zh: '当前版本无法恢复这份备份' },
+};
+
+/** RestoreBackup's refusals (restore.ts) as reasons. */
+const RESTORE_REASONS: Readonly<Record<RestoreRefusal, Reason>> = {
+  invalid_backup: 'BAD_REQUEST',
+  backup_not_found: 'BACKUP_NOT_FOUND',
+  backup_unsupported: 'BACKUP_UNSUPPORTED',
+  store_not_empty: 'STORE_NOT_EMPTY',
+  restore_running: 'RESTORE_RUNNING',
 };
 
 export function dashboardError(reason: Reason, headers: Readonly<Record<string, string>> = {}): RpcError {
@@ -85,12 +101,15 @@ function home(env: Env): DurableObjectStub<HomeState> {
   return env.HOME.get(env.HOME.idFromName(HOME_OBJECT));
 }
 
-/** Any failure of the Durable Object call is UNAVAILABLE (the UI may repeat it, with the same request_id). */
+/**
+ * Any failure of the Durable Object call is UNAVAILABLE (the UI may repeat it, with the same request_id), but HomeState's
+ * refusal while a restore is unfinished (restore.ts), which is RESTORE_RUNNING.
+ */
 async function callHome<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
-  } catch {
-    throw dashboardError('UNAVAILABLE');
+  } catch (error) {
+    throw dashboardError(error instanceof Error && error.message === RESTORE_RUNNING ? 'RESTORE_RUNNING' : 'UNAVAILABLE');
   }
 }
 
@@ -173,6 +192,19 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     );
     if (!result.ok) throw dashboardError('BAD_REQUEST');
     return new PreEncoded(result.body, { etag: result.etag });
+  },
+
+  async getBackupStatus(request, ctx) {
+    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
+    const status = await callHome(() => home(ctx.env).backupStatus() as unknown as Promise<BackupStatus>);
+    return ownAnswer(BackupStatusSchema, status);
+  },
+
+  async restoreBackup(request, ctx) {
+    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
+    const result = await callHome(() => home(ctx.env).restoreBackup(request.backup) as unknown as Promise<RestoreBackupOutcome>);
+    if (!result.ok) throw dashboardError(RESTORE_REASONS[result.code]);
+    return ownAnswer(BackupStatusSchema, result.status);
   },
 
   async runCanary(request, ctx) {

@@ -17,6 +17,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | --- | --- |
 | `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers, owner authentication, mutation-header checks and shared HTTP transcoding |
 | `worker/src/state.ts` | SQLite HomeState, serialized operations, persisted observations and receipts |
+| `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
@@ -31,7 +32,7 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
-has no D1 database or R2 bucket. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
+has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
 creates tasks. The website relay has a separate WebsiteSync contract. Fleet projects VPS observations; Home does not
 command a VPS or use business APIs to infer success.
 
@@ -63,6 +64,11 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
 
+HomeState's Alarm backs every table up daily into `home-backups` and runs a restore, one bounded step per invocation
+through the same serialized chain; it arms itself, and a tick arms a lost one. The KV holds only the backup's and a
+restore's own state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused
+(`RESTORE_RUNNING`) and ticks do nothing. Details and hazards are in [backup](backup.md).
+
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
 uncertain first result. Restarts retain these identities; no page read silently starts another operation.
@@ -74,7 +80,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 ## 4. Tick and source reads
 
 A tick polls due statuses/probes, updates usage, applies guards, advances the canary, updates the digest and prunes
-bounded history. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
+bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
 Ops statuses are attempted at most once per ten minutes across cron, refresh and manual actions. Results are
@@ -143,7 +149,8 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 The digest is Home's list of current warning and critical conditions; it is never sent anywhere. Each tick, refresh,
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
-numbers and times are the only content. `tick_stale` reports Home's own stopped ticks.
+numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
+`backup_failed` (warning) report its own backup ([backup](backup.md)).
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
@@ -165,6 +172,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Guard override and canary run | Serialized, UUID-identified actions with explicit receipts |
 | Attention dismiss/restore | Occurrence etag plus UUID; stale conditions return `ATTENTION_CHANGED` |
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
+| Backup status and restore | GetBackupStatus reads HomeState's own state; RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 

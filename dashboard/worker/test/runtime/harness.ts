@@ -106,6 +106,11 @@ export interface HarnessOptions {
   readonly persist?: string;
   /** workerd's DevTools inspector on this port (the CPU test, tools/workerd-cpu); default: none. */
   readonly inspectorPort?: number;
+  /**
+   * Binds HomeState's backup bucket (HOME_BACKUPS, local R2 under the persistence directory): its Alarm then backs it up
+   * in real time (test/runtime/backup.test.ts). Default: no bucket, no backup and no Alarm, as before it was bound.
+   */
+  readonly backups?: boolean;
 }
 
 export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
@@ -159,6 +164,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           script: scripts.home,
           compatibilityDate: '2026-09-08',
           durableObjects: { HOME: { className: 'HomeState', useSQLite: true } },
+          ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
             TODOFY: { name: 'todofy', entrypoint: 'Ops' },

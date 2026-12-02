@@ -37,4 +37,14 @@ enum ErrorReason {
   ERROR_REASON_ATTENTION_CHANGED = 4;
   // FAILED_PRECONDITION (400): old UI requested a global guard mutation; refresh to select one app.
   ERROR_REASON_REFRESH_REQUIRED = 5;
+  // FAILED_PRECONDITION (400): a restore from a backup is running or did not finish (dashboard/docs/backup.md);
+  // every call but GetBackupStatus and RestoreBackup waits until it is done (RestoreBackup may be repeated).
+  ERROR_REASON_RESTORE_RUNNING = 6;
+  // FAILED_PRECONDITION (400): RestoreBackup into a HomeState that holds rows.
+  ERROR_REASON_STORE_NOT_EMPTY = 7;
+  // NOT_FOUND (404): no complete backup by that name, none yet, or no backup bucket is bound.
+  ERROR_REASON_BACKUP_NOT_FOUND = 8;
+  // FAILED_PRECONDITION (400): the backup's format, schema version or tables are not ones this release can
+  // restore.
+  ERROR_REASON_BACKUP_UNSUPPORTED = 9;
 }

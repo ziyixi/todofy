@@ -47,6 +47,13 @@
 // so one message answers several methods; api-linter checks those names instead). They are excused here, next
 // to each method, not in buf.yaml: buf.yaml is a path every proto user's deploy depends on, and this package must
 // not redeploy the other apps.
+//
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: timestamps are strings, as in the views (BackupStatus, BackupRestore). --)
+// (-- api-linter: core::0142::time-field-names=disabled
+//     aip.dev/not-precedent: the views' names (last_backup_at, started_at). --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the views' names (last_backup_at, finished_at). --)
 
 syntax = "proto3";
 
@@ -79,6 +86,11 @@ option (common.wire.v1.formats) = {
   description: "Opaque identity of one dashboard condition and its stable target."
 };
 option (common.wire.v1.formats) = {
+  name: "Timestamp"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z"
+  description: "RFC 3339 UTC with Z, optional milliseconds."
+};
+option (common.wire.v1.formats) = {
   name: "AttentionEtag"
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
@@ -100,8 +112,8 @@ option (google.api.resource_definition) = {
   plural: "canaries"
 };
 
-// The owner's operations dashboard: the four views, the registry they are drawn from, the guard override and the
-// manual canary.
+// The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
+// manual canary and HomeState's own backup.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
 //     CanaryView); a Get of either alone would have no caller. --)
@@ -235,6 +247,146 @@ service DashboardUiService {
     };
     option (google.api.method_signature) = "name,plan";
   }
+
+  // HomeState's daily backup and the last restore into it (AIP-131, a singleton; dashboard/docs/backup.md). It
+  // reads only HomeState's own state, so it answers while a restore runs.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
+    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Restores a backup (dashboard/docs/backup.md) into this HomeState, which must hold no row (otherwise
+  // STORE_NOT_EMPTY). HomeState reads the backup from its own bucket and checks every part's SHA-256 and rows
+  // before it inserts them, in bounded alarm steps. Until it is done every other call is refused
+  // (RESTORE_RUNNING) and the ticks wait. Answers the status with `restore` running; `restore` holds the
+  // verification when it ends. Repeating the call resumes an unfinished restore of the same backup (or of any,
+  // with `backup` empty); another backup is RESTORE_RUNNING.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RestoreBackup(RestoreBackupRequest) returns (BackupStatus) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=backupStatus}:restoreBackup"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,backup";
+  }
+}
+
+// HomeState's own backup (dashboard/docs/backup.md), a singleton (AIP-156): the daily job into its bucket and the
+// last restore into this store. Codes, counts and times only.
+message BackupStatus {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/BackupStatus"
+    pattern: "backupStatus"
+    singular: "backupStatus"
+    plural: "backupStatuses"
+  };
+
+  // Always `backupStatus`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The daily job: `never` (none ended yet), `running`, `ok` (the last one wrote its manifest) or `failed` (the
+  // last one failed; it starts again later). Null when the deployment binds no backup bucket: nothing is backed up.
+  optional string job = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "never",
+        "running",
+        "ok",
+        "failed"
+      ]
+    }
+  ];
+  // When the last complete backup was written; null before the first.
+  optional string last_backup_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The last complete backup, `backups/<job start>/`; empty before the first.
+  string last_backup = 4 [(google.api.field_behavior) = REQUIRED];
+  // The last restore into this store (RestoreBackup); null when there was none.
+  BackupRestore restore = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A restore of a backup into this store (RestoreBackup) and, once it ended, its verification.
+message BackupRestore {
+  // The backup restored, `backups/<job start>/`.
+  string backup = 1 [(google.api.field_behavior) = REQUIRED];
+  // `running` (every other call is refused), `done` (every table's rows equal the manifest's; calls are open
+  // again) or `failed` (stopped: `error_code`; repeating RestoreBackup resumes it, unless the verification failed).
+  string phase = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "running",
+        "done",
+        "failed"
+      ]
+    }
+  ];
+  // When it started.
+  string started_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it was done or failed; null while it runs.
+  optional string finished_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When the backup was written (its manifest's created_at).
+  string backup_created_at = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Parts loaded and checked so far.
+  int32 loaded_part_count = 6 [(google.api.field_behavior) = REQUIRED];
+  // Parts in the backup.
+  int32 part_count = 7 [(google.api.field_behavior) = REQUIRED];
+  // Why it failed, as a code (part_missing, part_hash_mismatch, part_rows_mismatch, part_unreadable,
+  // insert_failed, row_mismatch, verification_failed, backup_not_found, storage_error); empty otherwise.
+  string error_code = 8 [(google.api.field_behavior) = REQUIRED];
+  // Every table of the manifest, once the restore ended; empty before.
+  repeated BackupTableCount tables = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 64
+  ];
+}
+
+// The rows of one table after a restore (BackupRestore.tables): what the backup's manifest lists, and what the store
+// holds.
+message BackupTableCount {
+  // The table's name in HomeState's SQLite.
+  string table = 1 [(google.api.field_behavior) = REQUIRED];
+  // Rows the manifest lists.
+  int32 expected_row_count = 2 [(google.api.field_behavior) = REQUIRED];
+  // Rows in the store after the restore.
+  int32 restored_row_count = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of GetBackupStatus.
+message GetBackupStatusRequest {
+  // `backupStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/BackupStatus"
+  ];
+}
+
+// Input of RestoreBackup.
+message RestoreBackupRequest {
+  // `backupStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/BackupStatus"
+  ];
+  // The backup to restore, `backups/<job start>/` (for example `backups/2026-11-28T054700Z/`); empty restores the
+  // newest complete one (the bucket's latest.json).
+  string backup = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of RequestWebsiteSync; one UUID per owner action, retained across transport retries.

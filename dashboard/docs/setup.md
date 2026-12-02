@@ -7,7 +7,8 @@ Production acceptance is recorded separately in root HANDOFF and [dated verifica
 
 `dashboard/wrangler.toml` is the production source: Worker `home`, its Custom Domain, static assets, SQLite
 HomeState binding, named service bindings and half-hour cron. Production has no `[env.*]`, `keep_vars` or local
-bypass. Home owns no D1 database or R2 bucket. Its state and receipts live in HomeState, instance `home-v1`.
+bypass. Home owns no D1 database; its one R2 bucket, `home-backups`, holds HomeState's daily backups
+([backup and restore](backup.md)). Its state and receipts live in HomeState, instance `home-v1`.
 
 Application bindings and public hosts must agree with each producer's manifest/configuration. The registry,
 generated account inventory and drift-desired data are validated in the check graph. Resource changes use their
