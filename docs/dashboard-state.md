@@ -50,6 +50,7 @@ Newsletter 和 Fleet 没有此能力，不显示操作按钮。
 应用资源以各应用的 `wrangler.toml` 为准，账户和已核验资源身份在 [resources.toml](../config/resources.toml)。
 应用 binding 之外的 R2 桶在 [account-resources.toml](../config/account-resources.toml) 明确登记归属：
 `infra-state` 属于基础设施 bootstrap；仓库外的已有桶标为 `external`，不会自动接管。
+Infra apply 先于应用绑定建的桶也在这里登记，直到绑定它的发布删掉这一项（生成器拒绝重复登记）。
 
 当前 Worker 列表来自 Cloudflare REST 实际清单，包含没有流量的 Worker。
 Analytics 仍可能返回已经退休的 Worker，它们进入历史用量，不再计为当前未登记资源。

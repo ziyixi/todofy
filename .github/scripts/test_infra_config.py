@@ -172,6 +172,8 @@ class Coverage(unittest.TestCase):
         self.assertEqual(sorted(infra_state.WRANGLER_CONFIGS), sorted(test_wrangler_configs.PRODUCTION.values()))
         self.assertEqual(infra_state.ALLOWED_TYPES, infra_guard.ALLOWED_TYPES)
         self.assertEqual(infra_state.FROZEN, infra_guard.FROZEN)
+        # The addresses a network or credential type may have: what the guard lets HCL declare, an apply may act on.
+        self.assertEqual(infra_state.PLATFORM_OBJECTS, infra_guard.PLATFORM_OBJECTS)
 
     def test_outputs_are_the_ones_the_state_driver_reads(self):
         outputs = [
@@ -365,6 +367,32 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn('service  = "http://127.0.0.1:18766"', code)
         self.assertIn('aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]', code)
 
+    def test_the_operations_agent_identity_is_its_own_token_on_its_own_connection(self):
+        """Personal MCP's operations agent connection admits its own service token (non-identity), next to the owner
+        policies; the owner's operations connection admits no token. The token's credentials leave only through the
+        sensitive handoff output, which the public access_aud output never carries."""
+        code = (INFRA / "access.tf").read_text()
+        application = re.search(r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
+                                code, re.S | re.M).group(1)
+        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "personal_mcp_ops" \{(.*?)^\}',
+                           code, re.S | re.M).group(1)
+        handoff = re.search(r'^output "personal_mcp_ops_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.personal_mcp_ops.id", policy)
+        self.assertNotIn('"bypass"', application + policy)
+        self.assertNotIn("everyone", application + policy)
+        for other in ("platform_deploy", "codex_gateway"):
+            self.assertNotIn(other, application + policy)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops.id"), 1)
+        self.assertIn('each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, '
+                      'precedence = 3 }] : []', application)
+        self.assertIn("sensitive = true", handoff)
+        self.assertIn('cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].aud', handoff)
+        outputs = (INFRA / "outputs.tf").read_text()
+        self.assertIn("{ for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },",
+                      outputs)
+        self.assertNotIn("client_", outputs)
+
     def test_k3s_transport_reuses_the_runtime_access_identity_and_preserves_http_routes(self):
         code = (INFRA / "platform.tf").read_text()
         self.assertEqual(hcl_map(code, "platform_machine_hosts"), {"runtime": "local.platform_runtime_hostname"})
@@ -423,6 +451,11 @@ class MatchesTheApps(unittest.TestCase):
                 with self.subTest(worker=worker):
                     self.assertIn(config(worker)["name"], keys)
 
+    # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
+    # that declares them and the one that binds them, whose preflight stops on a missing bucket. Home's and Storage's
+    # own backups. Until bound, each is registered in config/account-resources.toml.
+    AHEAD_OF_BINDING = {"home-backups", "storage-backups"}
+
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
         storage = (INFRA / "storage.tf").read_text()
         imports = (INFRA / "ids.tf").read_text()
@@ -437,7 +470,13 @@ class MatchesTheApps(unittest.TestCase):
             bound_r2.update(bucket["bucket_name"] for bucket in data.get("r2_buckets", []))
         self.assertEqual(d1_names, set(bound_d1))
         self.assertEqual(ids, bound_d1)
-        self.assertEqual(buckets, bound_r2)
+        self.assertEqual(buckets - self.AHEAD_OF_BINDING, bound_r2)
+        self.assertLessEqual(self.AHEAD_OF_BINDING, buckets)
+        self.assertFalse(self.AHEAD_OF_BINDING & bound_r2, "a bound bucket is no longer ahead of its binding")
+        # The reconcile's account inventory learns of a bucket nothing binds only from this file; without its entry the
+        # bucket counts as unregistered from the apply that creates it until the release that binds it.
+        extras = tomllib.loads((REPO / "config/account-resources.toml").read_text())["r2"]
+        self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras})
 
 
 if __name__ == "__main__":

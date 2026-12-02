@@ -120,6 +120,7 @@ PLATFORM_OBJECTS = frozenset({
     "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
     "cloudflare_r2_bucket_lifecycle.model_router_backups",
     "cloudflare_zero_trust_access_service_token.codex_gateway",
+    "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
     "cloudflare_zero_trust_access_service_token.platform_deploy",
     "cloudflare_zero_trust_tunnel_cloudflared.platform",
     "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
@@ -166,7 +167,10 @@ if tomllib is not None:
 # Preserve the existing older-Python local output-check behaviour; CI requires 3.11+.
 WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else ()
 PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
-OUTPUTS = (*PUBLIC_OUTPUTS, "platform_bootstrap", "codex_gateway_bootstrap")
+# The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
+# (platform_export.py encrypts them to a one-time owner certificate; never printed).
+TOKEN_OUTPUTS = ("codex_gateway_bootstrap", "personal_mcp_ops_bootstrap")
+OUTPUTS = (*PUBLIC_OUTPUTS, "platform_bootstrap", *TOKEN_OUTPUTS)
 
 
 class Refused(Exception):
@@ -1228,9 +1232,9 @@ def export_platform_credentials(session: "Session", env: dict[str, str]) -> None
     from platform_export import ExportFailed, encrypted_export
 
     try:
-        encrypted_export(session, env, lambda path: cloudflare_get(env["CLOUDFLARE_API_TOKEN"], path), INFRA)
-        encrypted_export(session, env, lambda path: cloudflare_get(env["CLOUDFLARE_API_TOKEN"], path), INFRA,
-                         output_name="codex_gateway_bootstrap")
+        for output_name in ("platform_bootstrap", *TOKEN_OUTPUTS):
+            encrypted_export(session, env, lambda path: cloudflare_get(env["CLOUDFLARE_API_TOKEN"], path), INFRA,
+                             output_name=output_name)
     except (ExportFailed, OSError, subprocess.SubprocessError):
         raise Refused("platform credential export failed; retry a no-change apply with the same recipient") from None
 

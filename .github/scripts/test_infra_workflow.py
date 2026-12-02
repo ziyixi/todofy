@@ -17,6 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "infra" / "scripts"))
 import infra_state  # noqa: E402  (standard library only)
+import platform_export  # noqa: E402
 
 WORKFLOWS = REPO / ".github" / "workflows"
 APPLY = WORKFLOWS / "infra-apply.yml"
@@ -84,9 +85,13 @@ class InfraApplyWorkflow(unittest.TestCase):
         shared = re.findall(r"uses: (\S+)", infra_job)
         self.assertEqual(len(shared), 2)
         self.assertEqual(uses[:len(shared)], shared)
-        self.assertEqual(uses[len(shared):], ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * 2)
+        # One upload of each encrypted handoff the apply exports (infra/scripts/platform_export.py ARTIFACTS).
+        self.assertEqual(uses[len(shared):],
+                         ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * len(platform_export.ARTIFACTS))
+        self.assertEqual(re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values()))
         self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
         self.assertIn("retention-days: 1", self.code)
         self.assertIn("if: vars.VPS_BOOTSTRAP_CERT != ''", self.code)
         for action in uses:

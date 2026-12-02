@@ -117,6 +117,101 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   }
 }
 
+# --- Personal MCP operations connections -------------------------------------------------------------
+# Two more hosts of the personal MCP Worker, one whole-host application each, so every connection has its own audience
+# and grant and the Worker can match each by its exact audience: the operations agent's connection and the owner's.
+# The keys are those of the access_aud output (outputs.tf). They stay outside the generated owner_apps, which keys an
+# application by its Worker's name; these share the personal-mcp Worker, whose configuration adds the two hosts in a
+# later release (created ahead of it, as Personal MCP's own application was). Managed OAuth as the personal-mcp
+# application has, except that Dynamic Client Registration admits only Claude's hosted callback: no ChatGPT redirect
+# and no localhost or loopback client. No launcher tile: the hosts are MCP connections, not pages.
+locals {
+  personal_mcp_ops_apps = {
+    "personal-mcp-ops"       = { name = "Personal MCP operations", domain = "mcp-ops.${local.platform_zone}" }
+    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", domain = "mcp-owner.${local.platform_zone}" }
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
+  for_each = local.personal_mcp_ops_apps
+
+  account_id                 = var.account_id
+  name                       = each.value.name
+  type                       = "self_hosted"
+  domain                     = each.value.domain
+  destinations               = [{ type = "public", uri = each.value.domain }]
+  allowed_idps               = local.owner_idps
+  app_launcher_visible       = false
+  auto_redirect_to_identity  = false
+  enable_binding_cookie      = false
+  http_only_cookie_attribute = true
+  options_preflight_bypass   = false
+  session_duration           = "24h"
+
+  oauth_configuration = {
+    enabled = true
+    dynamic_client_registration = {
+      enabled                = true
+      allow_any_on_localhost = false
+      allow_any_on_loopback  = false
+      allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
+    }
+    grant = {
+      access_token_lifetime = "15m"
+      session_duration      = "336h"
+    }
+  }
+
+  # The shared owner policies on both; the agent's connection also admits its own service token (below).
+  policies = concat(
+    [
+      { id = cloudflare_zero_trust_access_policy.owner.id, precedence = 1 },
+      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 2 },
+    ],
+    each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, precedence = 3 }] : [],
+  )
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The operations agent's machine identity, as the Codex inference token is (platform.tf): its credentials live only in
+# the encrypted state and the encrypted one-time handoff (personal_mcp_ops_bootstrap), never an owner identity.
+resource "cloudflare_zero_trust_access_service_token" "personal_mcp_ops" {
+  account_id = var.account_id
+  name       = "Personal MCP operations agent"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "personal_mcp_ops" {
+  account_id = var.account_id
+  name       = "Personal MCP operations agent only"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.personal_mcp_ops.id
+  } }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Never print this output. The private exporter encrypts it to a one-time owner certificate.
+output "personal_mcp_ops_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.personal_mcp_ops.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.personal_mcp_ops.client_secret
+    app_id        = cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].id
+    audience      = cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].aud
+  }
+}
+
 # --- Fleet machine receipt ---------------------------------------------------------------------------
 # Only the exact receipt path bypasses interactive Access. The Worker independently verifies the
 # content-free signed POST receipt and rejects every other method/path; no owner API is bypassed.
