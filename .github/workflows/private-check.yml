@@ -144,6 +144,14 @@ jobs:
             bazel-9.3.1-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
             bazel-9.3.1-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
             bazel-9.3.1-${{ runner.os }}-private-single-
+      # Private browser checks (named *browser_test) use the pinned Chromium archive and need its OS libraries.
+      - name: Prepare the isolated browser environment
+        if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
+        run: |
+          if grep -q 'browser_test$' "$RUNNER_TEMP/private-targets.txt" 2>/dev/null; then
+            bazel run //tools/bazel/browser:install_chromium_dependencies \
+              "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions"
+          fi
       - name: Build and test private targets
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
@@ -232,6 +240,10 @@ jobs:
         run: |
           awk -v i="$SHARD_INDEX" -v n="$SHARD_COUNT" 'NF && (c++)%n == i' "$RUNNER_TEMP/private-targets.txt" > "$RUNNER_TEMP/private-shard-targets.txt"
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          # Private browser checks (named *browser_test) use the pinned Chromium archive and need its OS libraries.
+          if grep -q 'browser_test$' "$RUNNER_TEMP/private-shard-targets.txt"; then
+            bazel run //tools/bazel/browser:install_chromium_dependencies "${options[@]}"
+          fi
           if [ "$SHARD_INDEX" -eq 0 ] && [ "$BUILD_REQUIRED" = true ]; then
             t0=$(date +%s)
             bazel build @private//:private --verbose_failures "${options[@]}"
