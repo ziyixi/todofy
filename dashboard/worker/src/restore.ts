@@ -114,6 +114,8 @@ function restoreView(state: RestoreState): BackupRestore {
 export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined, copy: CopyFacts, now: number): BackupStatus {
   const facts = backupStatus(storage, bucket).facts;
   const restore = restoreState(storage);
+  // OPTIONAL fields added to a published message: written when known, left out otherwise (never null).
+  const verification = homeVerification(facts?.verify);
   return {
     name: 'backupStatus',
     job: facts?.status ?? null,
@@ -121,7 +123,7 @@ export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | unde
     last_backup: facts?.last_key ?? '',
     restore: restore === undefined ? null : restoreView(restore),
     second_copy: homeSecondCopy(copy, now),
-    verification: homeVerification(facts?.verify),
+    ...(verification === null ? {} : { verification }),
   };
 }
 

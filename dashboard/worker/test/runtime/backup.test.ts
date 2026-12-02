@@ -110,7 +110,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   const source = await start();
   // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
   expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', job: 'never', last_backup_at: null, last_backup: '', restore: null,
-    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false }, verification: null });
+    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false } });
   // A degraded app, so the tick records attention occurrences.
   await source.home.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') as OpsStatus });
   await source.home.tick(NOW - HOUR);

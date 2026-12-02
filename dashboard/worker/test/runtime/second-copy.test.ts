@@ -116,7 +116,7 @@ describe("HomeState's second copy", () => {
     // each app as its status (the stubs report no copy) says.
     const status = await read<BackupStatus>(flows, PATHS.backupStatus, BackupStatusSchema);
     expect(status.second_copy).toMatchObject({ status: 'ok', backup_at: status.last_backup_at, failure: '', stale: false });
-    expect(status.verification).toBeNull();
+    expect(status.verification, 'absent before the first verification').toBeUndefined();
     const overview = await read<BackupOverview>(flows, PATHS.backupOverview, BackupOverviewSchema);
     expect(overview.apps.find((app) => app.entry === 'home')).toEqual({ entry: 'home', status_at: null, last_backup_at: status.last_backup_at,
       second_copy: status.second_copy, verification: null });

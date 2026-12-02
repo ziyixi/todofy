@@ -492,14 +492,13 @@ describe('GetBackupStatus', () => {
   it('answers the job and the last restore as dashboard.ui.v1 says, and no job without the bucket', async () => {
     const store = homeStore();
     expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined)))
-      .toEqual({ name: 'backupStatus', job: null, last_backup_at: null, last_backup: '', restore: null, second_copy: NO_COPY, verification: null });
+      .toEqual({ name: 'backupStatus', job: null, last_backup_at: null, last_backup: '', restore: null, second_copy: NO_COPY });
     const bucket = new MemoryBucket();
     expect(statusOf(store.storage, bucket.bucket)).toMatchObject({ job: 'never', last_backup_at: null });
 
     const backed = await backedUp(5);
     expect(expectWire(BackupStatusSchema, statusOf(backed.source.storage, backed.bucket.bucket))).toEqual({
       name: 'backupStatus', job: 'ok', last_backup_at: new Date(SLOT + 1000).toISOString(), last_backup: PREFIX, restore: null, second_copy: NO_COPY,
-      verification: null,
     });
 
     const target = homeStore();

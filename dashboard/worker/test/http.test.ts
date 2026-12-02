@@ -60,7 +60,6 @@ const BACKUP_STATUS: BackupStatus = {
   restore: { backup: 'backups/2026-11-28T054700Z/', phase: 'running', started_at: '2026-11-28T06:00:00.000Z', finished_at: null,
     backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] },
   second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false },
-  verification: null,
 };
 
 /** Every backup Home can see (a valid dashboard.ui.v1 BackupOverview): Home's own copied and verified, an app's failed copy. */

@@ -1068,7 +1068,6 @@ export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
   return {
     name: 'backupStatus', job: 'ok', last_backup_at: '2026-09-29T16:00:00.000Z', last_backup: 'backups/2026-09-29T15:58:00.000Z/', restore: null,
     second_copy: { status: 'ok', copied_at: '2026-09-29T16:00:20.000Z', backup_at: '2026-09-29T16:00:00.000Z', failure: '', stale: false },
-    verification: null,
     ...patch,
   }
 }
@@ -1082,6 +1081,6 @@ export function backupOverview(apps: readonly AppBackup[] = []): BackupOverview 
   const own = backupStatus()
   return {
     name: 'backupOverview',
-    apps: [...apps, { entry: 'home', status_at: null, last_backup_at: own.last_backup_at, second_copy: own.second_copy, verification: own.verification }],
+    apps: [...apps, { entry: 'home', status_at: null, last_backup_at: own.last_backup_at, second_copy: own.second_copy ?? null, verification: own.verification ?? null }],
   }
 }

@@ -651,10 +651,11 @@ message BackupStatus {
   // The last restore into this store (RestoreBackup); null when there was none.
   BackupRestore restore = 5 [(google.api.field_behavior) = REQUIRED];
   // The second copy of the newest backup into Dropbox (dashboard/docs/backup.md "Second copy"); its `status` is
-  // `not_configured` when the deployment binds no BackupObjects or no bucket.
-  SecondCopy second_copy = 6 [(google.api.field_behavior) = REQUIRED];
-  // The newest verification of a backup that ended (`backup_verify`); null before the first.
-  BackupVerification verification = 7 [(google.api.field_behavior) = REQUIRED];
+  // `not_configured` when the deployment binds no BackupObjects or no bucket. OPTIONAL, as a field added to a published
+  // message must be: this release always writes it, and a reader treats an absent one as unknown.
+  SecondCopy second_copy = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The newest verification of a backup that ended (`backup_verify`); null or absent before the first.
+  BackupVerification verification = 7 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
