@@ -6,7 +6,8 @@
  * - the fetch handler (10 ms per request): Access (an RS256 verification) or a machine token's SHA-256, CSRF, one call
  *   to the object and its answer passed through; for the heaviest upload (1 MiB on the wire at most, read and
  *   forwarded unparsed), both search paths, a timeline day of 500 visits, a feed page of 500 changes, a blob read from
- *   R2 without the object, the status and a settings update;
+ *   R2 without the object, the status and a settings update; and the Ops entrypoint (the same 10 ms) for
+ *   ops.catalog.v1's runOp and getOpRun, each its input read strictly and one call to the object;
  * - RecallState (30 s per invocation): those calls, the heaviest upload above all (50 items with 10 texts of 64 KiB,
  *   gzip, scrub, R2 and the index), an alarm pass at its bounds (a purge of 500 rows and 2,000 pages moved out of the
  *   text index), the archive's passes to a fake Dropbox (a scan of 10,000 changes a table, then days of about 300
@@ -46,6 +47,7 @@ const OBJECT_UPLOAD_BOUND_MS = 0.03 * FREE_OBJECT_CPU_MS;
 const OBJECT_ALARM_BOUND_MS = 0.05 * FREE_OBJECT_CPU_MS;
 const RUNS = 5;
 const HANDLER = 'fetch handler';
+const ENTRYPOINT = 'Ops entrypoint';
 const OBJECT = 'RecallState';
 const UPLOAD = 'POST batches (50 items, 10 texts of 64 KiB)';
 const ALARM = `alarm pass: a purge of ${String(PURGE_BATCH)} rows, ${String(DEMOTE_BATCH)} pages out of the text index`;
@@ -170,7 +172,7 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
     if (response.status !== 200) throw new Error(`${path}: ${String(response.status)}`);
   }
 
-  async function both(label: string, run: (i: number) => Promise<void>, workerOnly = false): Promise<Measurement[]> {
+  async function both(label: string, run: (i: number) => Promise<void>, workerOnly = false, workerLabel = HANDLER): Promise<Measurement[]> {
     const workerSamples: number[] = [];
     const objectSamples: number[] = [];
     for (let i = 0; i < RUNS; i++) {
@@ -182,7 +184,7 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
       );
       objectSamples.push(inner);
     }
-    const result = [summarize(`${label}: ${HANDLER}`, workerSamples)];
+    const result = [summarize(`${label}: ${workerLabel}`, workerSamples)];
     if (!workerOnly) result.push(summarize(`${label}: ${OBJECT}`, objectSamples));
     return result;
   }
@@ -235,6 +237,19 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
   const { authorize_url: authorizeUrl } = await connect.json<{ authorize_url: string }>();
   const back = await h.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`, { headers });
   if (back.headers.get('location') !== '/settings?dropbox=connected') throw new Error('dropbox: not connected');
+  // ops.catalog.v1 through the Ops entrypoint, as Home calls it: the first run is accepted (the new target has no
+  // state.json yet), the others refused for the day; then the accepted run read back.
+  const runIds = Array.from({ length: RUNS }, (_, i) => `op-2026-10-10-${String(index * RUNS + i).padStart(8, '0')}`);
+  measured.push(
+    ...(await both('Ops runOp archive_sync_now', async (i) => {
+      const run = await h.opsRunOp({ run_id: runIds[i], op: 'archive_sync_now', target: null, until: null, reason: 'archive_behind', via: 'agent' });
+      if (run['state'] !== (i === 0 ? 'queued' : 'refused')) throw new Error(`runOp: ${String(run['state'])}`);
+    }, false, ENTRYPOINT)),
+    ...(await both('Ops getOpRun', async () => {
+      const run = await h.opsGetOpRun(runIds[0]);
+      if (run['state'] !== 'queued') throw new Error(`getOpRun: ${String(run['state'])}`);
+    }, false, ENTRYPOINT)),
+  );
   const samples: number[] = [];
   for (let run = 0; run < 12 && dropbox.callsTo('/2/files/upload').length < 60; run++) {
     samples.push(
@@ -298,7 +313,7 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
     );
     expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
     for (const { label, first, median } of reference.values()) {
-      if (label.endsWith(`: ${HANDLER}`)) {
+      if (label.endsWith(`: ${HANDLER}`) || label.endsWith(`: ${ENTRYPOINT}`)) {
         expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
         expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
       } else if (label === `${UPLOAD}: ${OBJECT}`) {
@@ -310,6 +325,6 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
     expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
     expect(get(ARCHIVE).first, ARCHIVE).toBeLessThan(OBJECT_ALARM_BOUND_MS);
     expect(get(RETENTION).first, RETENTION).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    expect(reference.size).toBe(1 + 1 + 2 * 8 + 1 + 1 + 1);
+    expect(reference.size).toBe(1 + 1 + 2 * 10 + 1 + 1 + 1);
   });
 });

@@ -36,6 +36,7 @@ copied_source_files(
         "mask.ts",
         "mime.ts",
         "model.ts",
+        "op-runs.ts",
         "ops.ts",
         "ops-status.ts",
         "paths.ts",
@@ -159,6 +160,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "op-runs",
+    srcs = [":op-runs.ts"],
+    deps = [
+        ":limits",
+        ":module_group_6",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "classification-result",
     srcs = [":classification-result.ts"],
 )
@@ -271,12 +284,14 @@ ts_source_library(
         ":mask",
         ":mime",
         ":module_group_6",
+        ":op-runs",
         ":paths",
         ":reasons",
         ":replay",
         ":unread",
         "//packages/model-router-client:lib",
         "//proto/mailsort/ui/v2:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:field-mask",
         "//proto/ts:http-client",
@@ -386,6 +401,8 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_17",
+        ":op-runs",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -425,6 +442,7 @@ js_library(
         ":mime",
         ":module_group_17",
         ":module_group_6",
+        ":op-runs",
         ":ops",
         ":paths",
         ":priority-prompt",

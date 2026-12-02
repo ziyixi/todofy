@@ -15,6 +15,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // A 130 KiB limit covers this requested feature; Workers Free and runtime budgets are unchanged.
 // October 27: the shared Ops inference monitor descriptor is gone again, and the bundle measures 125.4 KiB gzip.
 // Lowered to 128 KiB with the same modest build headroom.
-export const BUDGET_GZIP_BYTES = 128 * 1024
+// November 28: ops.catalog.v1 (its descriptor, the strict input reader and archive_sync_now's run ledger,
+// src/ops-catalog.ts) measures 131.8 KiB gzip. Raised to 136 KiB with about the same headroom.
+export const BUDGET_GZIP_BYTES = 136 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The recall app', process.argv[2], BUDGET_GZIP_BYTES)

@@ -205,7 +205,9 @@
     },
     "last_backup_at": "2026-10-24T06:00:00.000Z",
     "ui_url": "https://s.example.org/_/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/links-ok.json": {
     "version": "ops-v1",
@@ -229,7 +231,9 @@
     },
     "last_backup_at": "2026-10-28T05:30:00.000Z",
     "ui_url": "https://s.example.org/_/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/mail-hero-degraded.json": {
     "version": "ops-v1",
@@ -443,7 +447,9 @@
     },
     "last_backup_at": "2026-10-02T13:59:00Z",
     "ui_url": "https://sort.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/mailsort-degraded.json": {
     "version": "ops-v1",
@@ -704,7 +710,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/recall-ok.json": {
     "version": "ops-v1",
@@ -730,7 +738,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "read/OpsStatus/status-unavailable.json": {
     "version": "ops-v1",
@@ -760,7 +770,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/tasks-ok.json": {
@@ -864,7 +875,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/todofy-ok.json": {
@@ -901,7 +913,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/watch-degraded.json": {
@@ -985,7 +998,8 @@
     "last_backup_at": "2026-09-27T14:00:00Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/OpsStatus/watch-ok.json": {
@@ -1020,7 +1034,8 @@
     "last_backup_at": "2026-10-01T11:23:04Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "read/SetGuardInput/normal.json": {

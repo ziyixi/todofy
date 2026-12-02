@@ -491,6 +491,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -663,6 +666,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -776,6 +782,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1019,6 +1028,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1161,6 +1173,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1329,6 +1344,9 @@ importers:
       prettier:
         specifier: 'catalog:'
         version: 3.9.8
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1576,6 +1594,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20260926.0-alpha(@types/node@26.6.3)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3

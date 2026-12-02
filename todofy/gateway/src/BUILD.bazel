@@ -61,6 +61,7 @@ ts_source_library(
     ],
     deps = [
         "//packages/edge-auth:lib",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -163,6 +164,7 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_0",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )

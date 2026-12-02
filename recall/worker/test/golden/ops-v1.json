@@ -23,7 +23,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/degraded": {
     "version": "ops-v1",
@@ -102,7 +104,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/first-day": {
     "version": "ops-v1",
@@ -139,7 +143,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/archive-behind": {
     "version": "ops-v1",
@@ -174,7 +180,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/archive-catching-up": {
     "version": "ops-v1",
@@ -200,7 +208,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/archive-not-connected": {
     "version": "ops-v1",
@@ -232,7 +242,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/storage-full": {
     "version": "ops-v1",
@@ -267,7 +279,9 @@
     },
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/no-host": {
     "version": "ops-v1",
@@ -293,7 +307,9 @@
     },
     "last_backup_at": null,
     "ui_url": null,
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   },
   "status/unavailable": {
     "version": "ops-v1",
@@ -320,6 +336,8 @@
     "counters": {},
     "last_backup_at": null,
     "ui_url": "https://recall.example.com/",
-    "capabilities": []
+    "capabilities": [
+      "op_catalog"
+    ]
   }
 }

@@ -13,9 +13,10 @@ the Alarm when a backup is due, so a quiet store gets its first backup within Ho
 secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - **Everything the store keeps.** Every table: `subscriptions`, `test_events`, `step_batches`, `own_changes`,
-  `event_sources`, `deliveries` (bodies and states), `work`, `work_entries` and `work_links`, with each row's rowid;
-  and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`). A table added later is
-  backed up without a change to the backup. Left out, because a restore rebuilds them or they are not the app's data:
+  `event_sources`, `deliveries` (bodies and states), `work`, `work_entries`, `work_links` and `op_runs` (the
+  operation run ledger, below), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
+  `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
+  run is a row too, but no data: it never makes a store non-empty. Left out, because a restore rebuilds them or they are not the app's data:
   `delivery_totals` (counts of deliveries by state, rebuilt by the deliveries triggers as rows go in),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
   tables, and the KV keys `backup` and `restore` (this job's and a restore's own state). The Alarm is not data: a
@@ -23,9 +24,10 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), `backups/<job start>/kv/<n>.ndjson.gz` (one `[key, value]` per line), then
-  `backups/<job start>/manifest.json` (format `personal-mcp-backup-v1`: the schema version, each table's CREATE
-  statement, columns, planned max rowid and, for `work_entries`, its AUTOINCREMENT sequence, and each part's rows,
-  bytes and SHA-256), then `latest.json`, which names the new backup. A prefix without a manifest is incomplete.
+  `backups/<job start>/manifest.json` (format `personal-mcp-backup-v1`: the schema version, `trigger` (`scheduled` or
+  `manual`, also the manifest object's R2 metadata), each table's CREATE statement, columns, planned max rowid and, for
+  `work_entries`, its AUTOINCREMENT sequence, and each part's rows, bytes and SHA-256), then `latest.json`, which
+  names the new backup, manual or scheduled. A prefix without a manifest is incomplete.
 - **Bounded steps.** One step per Alarm, a second apart. The first step fixes every table's max rowid; each step reads
   the KV keys and the tables, fewest rows first, up to 4 MiB of rows, without awaiting in between, and then stores one
   part per table it read. A store that fits one step is one consistent snapshot. A larger one adds the rest of its
@@ -35,14 +37,35 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
   first step while they fit in it (thousands of Works). A cursor moves only after its part is stored, so a failed step
   repeats from there. Three failed steps in a row fail the job, which starts again an hour later (three times), then
   at the next 05:23.
-- **Retention in code.** After each new backup, the newest 30 complete backups stay; older ones, and every incomplete
-  prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches another
+- **Retention in code.** After each new backup, the newest 30 complete scheduled backups stay, and beside them the
+  newest complete manual one; older ones, and every incomplete prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches another
   backup's objects. One listing of `backups/` finds the complete and incomplete prefixes, so the cleanup costs a few R2
   calls however many backups there are. A store without rows (a new object waiting for its restore) writes no backup, so `latest.json`
   keeps naming real data. There is no R2 lifecycle rule: a stopped job never ages out the last good copies.
 - **Ops.** Home's Personal MCP tile shows `backup_age_seconds` and `last_backup_at`, and raises `backup_stale`
   (critical: no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
   (warning: the last job failed).
+
+## A backup now (`backup_now`)
+
+Home can ask for a backup at once through the `Ops` entrypoint: the ops.catalog.v1 operation `backup_now`
+(`worker/src/op-runs.ts`, declared in `app.toml`). It starts the daily job's own steps now, marked manual, and
+answers a run Home reads later: `queued` until the first step plans the tables, `running`, then `succeeded` with the
+backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three failed steps in a row).
+
+- **Nothing pauses.** Tool calls, subscriptions and deliveries go on; each step holds the object only for its
+  synchronous read. A scheduled job that falls due meanwhile waits for it and starts once it ends.
+- **Kept apart.** A manual backup never takes one of the 30 scheduled places: only the newest manual backup is kept
+  beside them. It leaves the daily schedule where it was (the next 05:23, or a failed job's retry), and sets the
+  outcome as any job does: a complete one is the last backup (`backup_stale` and `backup_failed` clear), a failed one
+  is `backup_failed`. A copy uploaded with the tool loses the manual metadata and counts as a scheduled backup there.
+- **Refusals,** checked in this order (the run is `refused` with the code, and never started): `invalid_argument`
+  (a target or an until), `backup_unconfigured` (no `BACKUPS` bucket: the deployment's only backup switch),
+  `store_empty` (a new object: no job backs it up), `daily_cap` (a run already started this UTC day, a failed one
+  included), `busy` (another job runs), `recent_backup` (a complete backup finished within 20 hours, as for Mail
+  Hero: shorter than a day, so a day whose scheduled backup failed can always have one).
+- **The run ledger.** `op_runs` in the store's SQLite, idempotent per `run_id`: a started run is kept 30 days, a
+  refused one a day, at most 1,000 of each. Runs carry codes, timestamps, counts and ids only.
 
 The bucket holds Work memory, callback URLs and signing secrets: keep it private, and keep downloads outside the
 repository.
@@ -58,12 +81,13 @@ old object keeps its data for comparison.
 ## Restore
 
 A restore runs inside the object (`worker/src/restore.ts`), from its own `BACKUPS` bucket, and only into an empty
-store. The owner starts it with one call; the object then loads the backup in steps a second apart, each up to 4 MiB of
+store; operation runs Ops refused there (`store_empty`) are no data, and the start deletes them. The owner starts it with one call; the object then loads the backup in steps a second apart, each up to 4 MiB of
 rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and row count, inserted with its rowids, read back and
 compared byte for byte, and the cursor moves, in one transaction: a failed step repeats the part without duplicates.
 Three failed steps in a row fail the restore; the same call resumes it. Until it is done the store answers every
-`/mcp` request with 503 `restore_unfinished`, runs neither its event sources, deliveries nor backup, and Home shows
-the app in maintenance (`maintenance_mode`, critical). Its last step writes the verification (each table's rows and
+`/mcp` request with 503 `restore_unfinished`, runs neither its event sources, deliveries nor backup, Ops answers no
+operation run (`unavailable`: a run recorded meanwhile would be a row the verification does not expect), and Home
+shows the app in maintenance (`maintenance_mode`, critical). Its last step writes the verification (each table's rows and
 the KV keys against the manifest, and `delivery_totals` against the deliveries) to the status, marks every event
 source `restored`, and lets the store back itself up at once.
 
@@ -138,6 +162,8 @@ delete them afterwards.
   restored store makes never reuses an event ID a Dot already received for another report; an etag a Dot kept from the
   lost store never matches, so its checkpoint is refused until it reads the Work again.
 - Pending deliveries in the backup are sent again with their frozen event IDs and bodies; accepted ones are not.
+- The operation run ledger is the backup's. A `backup_now` run that was still running when the backup read the
+  ledger (a manual backup's own run) reads `failed` with `run_lost`: the restored store cannot know how it ended.
 
 ### What a restore does not cover
 

@@ -2,8 +2,9 @@
  * The daily backup and the restore (src/backup.ts, src/restore.ts) on real SQLite Durable Objects and real R2 in
  * workerd, driven step by step at fixed clocks through a probe object that runs the production modules over its own
  * store, with R2 calls that fail on demand: a populated store backed up and restored into an empty one, row for row and
- * byte for byte; the step budgets; a failed step repeated without duplicates; a failed job; retention; the refusals; a
- * restore that fails and starts again; the Ops view. The real WatchState runs both in ./restore.test.ts. All synthetic.
+ * byte for byte; the step budgets; a failed step repeated without duplicates; a failed job; retention; a manual backup
+ * (backup_now) beside the scheduled ones; the refusals; a restore that fails and starts again; the Ops view. The real
+ * WatchState runs both in ./restore.test.ts, and backup_now through Ops in ./ops.test.ts. All synthetic.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -47,7 +48,7 @@ beforeAll(async () => {
       contents: `
     import { DurableObject } from 'cloudflare:workers';
     import { Store } from './src/store.ts';
-    import { applyRetention, backupFacts, backupOps, backupState, runBackup } from './src/backup.ts';
+    import { applyRetention, backupFacts, backupOps, backupState, queueManual, runBackup } from './src/backup.ts';
     import { restoreState, runRestore, startRestore } from './src/restore.ts';
     export class BackupProbe extends DurableObject {
       constructor(ctx, env) {
@@ -56,6 +57,8 @@ beforeAll(async () => {
         this.failing = { put: 0, get: 0, putKey: '' };
         this.calls = { put: 0, get: 0 };
         this.evidenceCalls = { get: 0, head: 0, put: 0 };
+        // The ends of manual jobs the backup reported (the run ledger's side, op-runs.ts).
+        this.ended = [];
         ctx.blockConcurrencyWhile(async () => this.store.migrate());
       }
       // BACKUPS with puts and gets that fail on demand, counted.
@@ -87,7 +90,10 @@ beforeAll(async () => {
           if (op === 'fail') { this.failing = { put: 0, get: 0, putKey: '', ...args[0] }; return Response.json({ ok: null }); }
           if (op === 'calls') { const calls = this.calls; this.calls = { put: 0, get: 0 }; return Response.json({ ok: calls }); }
           if (op === 'evidence_calls') { const calls = this.evidenceCalls; this.evidenceCalls = { get: 0, head: 0, put: 0 }; return Response.json({ ok: calls }); }
-          if (op === 'backup') return Response.json({ ok: await runBackup({ store: this.store, bucket: this.bucket(), evidence: this.evidence() }, args[0]) });
+          if (op === 'backup') return Response.json({ ok: await runBackup({ store: this.store, bucket: this.bucket(), evidence: this.evidence(),
+            transact: fn => this.ctx.storage.transactionSync(fn), ended: end => { this.ended.push(end); } }, args[0]) });
+          if (op === 'queue') { queueManual(this.store, args[0], args[1]); return Response.json({ ok: null }); }
+          if (op === 'ended') { const ended = this.ended; this.ended = []; return Response.json({ ok: ended }); }
           if (op === 'retention') return Response.json({ ok: await applyRetention(this.store, this.env.BACKUPS, args[0]) });
           if (op === 'restore_start') {
             try { await startRestore(this.restoreDeps(), args[0], args[1]); return Response.json({ ok: 'started' }); }
@@ -152,7 +158,15 @@ const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('h
 const hex = (data: Uint8Array) => Array.from(data, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 interface State {
-  backup: { status: string; last_key: string; next_run: number; failed_jobs: number; job: { phase: string; errors: number; prefix: string } | null } | null;
+  backup: {
+    status: string;
+    last_key: string;
+    next_run: number;
+    failed_jobs: number;
+    error_code: string;
+    manual?: string | null;
+    job: { phase: string; errors: number; prefix: string; manual?: string } | null;
+  } | null;
   restore: { state: string; phase: string; error_code: string; tables: { table: string; restored: number; expected: number }[]; evidence: Record<string, number> } | null;
 }
 const state = (object: string) => call<State>(object, 'state');
@@ -231,6 +245,8 @@ async function seed(object: string, options: { largeRequests?: number; evidence?
     `INSERT INTO url_fetches VALUES ('https://a.example.com/p', ${String(T - 1000)})`,
     `INSERT INTO previews VALUES ('cache-key', 1, '{}', randomblob(100))`,
     `INSERT INTO meta (key, value) VALUES ('pruned_at', '5'), ('digest_day', '2026-10-27'), ('watch_events_floor', '1'), ('last_alarm_at', '${String(T - 60_000)}')`,
+    `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters) VALUES ('op-2026-10-27-0000aaaa', '{"run_id":"op-2026-10-27-0000aaaa"}', 'backup_now', '2026-10-27', 1, 'succeeded', NULL, 2, '{"rows":1}'),
+       ('op-2026-10-27-0000bbbb', '{}', 'backup_now', '2026-10-27', 3, 'refused', 'daily_cap', 3, NULL)`,
   ];
   for (const statement of statements) await sql(object, statement);
   if (options.largeRequests)
@@ -267,10 +283,11 @@ describe('the daily backup', () => {
     expect(latest.key).toBe('backups/2026-10-28T112300Z/');
     const manifest = await json<Manifest>(`${latest.key}manifest.json`);
     expect(manifest.format).toBe(BACKUP_FORMAT);
-    expect(manifest.schema_version).toBe(6);
+    expect(manifest.schema_version).toBe(7);
+    expect(manifest.trigger).toBe('scheduled');
     expect(Object.keys(manifest.excluded).sort()).toEqual(['backup_evidence', 'previews']);
     expect(manifest.tables.map((table) => table.name)).toEqual([
-      'changes', 'evidence_deletions', 'evidence_snapshots', 'hosts', 'intents', 'ledger', 'meta', 'notifications', 'requests', 'robots', 'snapshots', 'url_fetches', 'watches', 'sqlite_sequence',
+      'changes', 'evidence_deletions', 'evidence_snapshots', 'hosts', 'intents', 'ledger', 'meta', 'notifications', 'op_runs', 'requests', 'robots', 'snapshots', 'url_fetches', 'watches', 'sqlite_sequence',
     ]);
     // Every part: its SHA-256 (in the manifest and its metadata), its rows, within PART_BYTES (and one row).
     const dump = await tables('a');
@@ -370,6 +387,111 @@ describe('the daily backup', () => {
     expect(await backups.head(`evidence/${dropped}`)).toBeNull();
     const latest = await json<Manifest>(`${after.at(-1) ?? ''}manifest.json`);
     for (const object of latest.evidence.objects) expect(await backups.head(`evidence/${object.key}`)).not.toBeNull();
+  });
+});
+
+describe('a manual backup (backup_now)', () => {
+  /** 2026-12-01T11:23:00Z: the daily slot after the month of backups above. */
+  const DAY_34 = T + 34 * DAY;
+  type Ended = { runId: string; succeeded: boolean; code: string | null; counters: Record<string, number> };
+  const prefixes = async () => (await backups.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
+  const triggers = async () => Promise.all((await prefixes()).map(async (prefix) => (await json<Manifest>(`${prefix}manifest.json`)).trigger ?? 'scheduled'));
+
+  it('fails as a job does, leaving the schedule and its retries; backup_failed stays up until a job succeeds', async () => {
+    const before = (await state('f')).backup;
+    const at = DAY_34 - 4 * 3_600_000;
+    await call('f', 'queue', 'op-2026-12-01-0000ffff', at);
+    // Queued: no job yet, so no write waits; the next step starts it.
+    expect((await state('f')).backup).toMatchObject({ manual: 'op-2026-12-01-0000ffff', job: null });
+    await call('f', 'fail', { put: 99 });
+    let next = at;
+    for (let i = 0; i < 3; i++) next = (await call<{ next: number }>('f', 'backup', next)).next;
+    const failed = (await state('f')).backup;
+    expect(failed).toMatchObject({ status: 'failed', error_code: 'synthetic_outage', job: null, manual: null, next_run: before?.next_run, failed_jobs: before?.failed_jobs });
+    expect(await call<Ended[]>('f', 'ended')).toEqual([{ runId: 'op-2026-12-01-0000ffff', succeeded: false, code: 'synthetic_outage', counters: {} }]);
+    const codes = async (now: number) => (await call<{ signals: { code: string }[] }>('f', 'ops', now)).signals.map((signal) => signal.code);
+    // Its last backup is a month old: stale (critical) and the last job failed.
+    expect(await codes(next)).toEqual(['backup_stale', 'backup_failed']);
+    // The scheduled job (due since its slot passed) runs next; while it copies, both stay up.
+    await call('f', 'fail', {});
+    const started = await call<{ ran: boolean; next: number }>('f', 'backup', at + 3_600_000);
+    expect(started.ran).toBe(true);
+    expect((await state('f')).backup?.job?.manual).toBeUndefined();
+    expect(await codes(started.next)).toEqual(['backup_stale', 'backup_failed']);
+    await backupAll('f', started.next);
+    expect((await state('f')).backup).toMatchObject({ status: 'ok', failed_jobs: 0 });
+    expect(await codes(started.next + 60_000)).toEqual([]);
+    expect(await call<Ended[]>('f', 'ended')).toEqual([]);
+  });
+
+  it('runs at the next step beside the 30 scheduled backups, never taking one of their places or moving their slot', async () => {
+    const before = (await state('a')).backup;
+    const at = DAY_34 - 2 * 3_600_000;
+    await call('a', 'queue', 'op-2026-12-01-0000aaaa', at);
+    await call('a', 'ended');
+    await backupAll('a', at);
+    const done = (await state('a')).backup;
+    expect(done).toMatchObject({ status: 'ok', last_key: 'backups/2026-12-01T092300Z/', manual: null, job: null, next_run: before?.next_run, failed_jobs: before?.failed_jobs });
+    const manifest = await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`);
+    expect(manifest.trigger).toBe('manual');
+    const parts = manifest.tables.flatMap((table) => table.parts);
+    expect(await call<Ended[]>('a', 'ended')).toEqual([
+      {
+        runId: 'op-2026-12-01-0000aaaa',
+        succeeded: true,
+        code: null,
+        counters: {
+          rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0),
+          parts: parts.length,
+          bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+          evidence_objects: manifest.evidence.objects.length,
+          evidence_missing: 0,
+        },
+      },
+    ]);
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+    expect(await prefixes()).toHaveLength(KEEP + 1);
+
+    // The day's scheduled backup at its slot: still KEEP scheduled ones, and the manual one beside them.
+    await backupAll('a', before?.next_run ?? 0);
+    expect((await state('a')).backup?.next_run).toBe((before?.next_run ?? 0) + DAY);
+    expect(await prefixes()).toHaveLength(KEEP + 1);
+    expect(await prefixes()).toContain('backups/2026-12-01T092300Z/');
+    // Another manual backup replaces the older one: only the newest is kept.
+    await call('a', 'queue', 'op-2026-12-01-0000bbbb', DAY_34 + 6 * 3_600_000);
+    await backupAll('a', DAY_34 + 6 * 3_600_000);
+    const after = await prefixes();
+    expect(after).toHaveLength(KEEP + 1);
+    expect(after).not.toContain('backups/2026-12-01T092300Z/');
+    expect(after.at(-1)).toBe('backups/2026-12-01T172300Z/');
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+    for (const object of (await json<Manifest>(`${after.at(-1) ?? ''}manifest.json`)).evidence.objects) expect(await backups.head(`evidence/${object.key}`)).not.toBeNull();
+  });
+
+  it('counts a manifest without a trigger (written before backup_now) as scheduled', async () => {
+    // The bucket as the first release with backup_now finds it: no scheduled manifest names its trigger.
+    for (const prefix of await prefixes()) {
+      const manifest = await json<Manifest>(`${prefix}manifest.json`);
+      if (manifest.trigger === 'manual') continue;
+      delete manifest.trigger;
+      await backups.put(`${prefix}manifest.json`, JSON.stringify(manifest));
+    }
+    const before = await prefixes();
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+    // The next scheduled backup retires the oldest of them, never the manual one: they fill the KEEP places.
+    await backupAll('a', (await state('a')).backup?.next_run ?? 0);
+    const after = await prefixes();
+    expect(after).toHaveLength(KEEP + 1);
+    expect(after).not.toContain(before[0]);
+    expect(after).toContain('backups/2026-12-01T172300Z/');
+    expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
+  });
+
+  it('ends a manual run whose store emptied since it was queued: store_empty, nothing written', async () => {
+    await call('empty', 'queue', 'op-2026-12-01-0000eeee', DAY_34);
+    expect(await call<{ ran: boolean }>('empty', 'backup', DAY_34)).toMatchObject({ ran: false });
+    expect(await call<Ended[]>('empty', 'ended')).toEqual([{ runId: 'op-2026-12-01-0000eeee', succeeded: false, code: 'store_empty', counters: {} }]);
+    expect((await state('empty')).backup).toMatchObject({ status: 'never', manual: null, job: null });
   });
 });
 

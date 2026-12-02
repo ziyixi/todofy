@@ -61,11 +61,11 @@ describe('what the client offers', () => {
     expect(catalogOperation('todofy', 'backup_now')).toBeUndefined();
     expect(REGISTRY.operations.some((op) => op.entry === 'mail-hero' && op.id === 'shed')).toBe(true);
     const { env, calls } = recordingEnv({ runOp: () => run(), getOpRun: () => run() });
-    for (const [fields, app] of [[{ op: 'shed' }, 'mail-hero'], [{ op: 'reboot_everything' }, 'mail-hero'], [{}, 'todofy'], [{ op: 'shed' }, 'watch']] as const) {
+    for (const [fields, app] of [[{ op: 'shed' }, 'mail-hero'], [{ op: 'reboot_everything' }, 'mail-hero'], [{}, 'todofy'], [{ op: 'shed' }, 'todofy'], [{ op: 'shed' }, 'watch'], [{}, 'fleet']] as const) {
       expect(await call(env, fields, STATUS, app)).toEqual({ ok: false, code: 'not_offered' });
     }
-    // Todofy and Watch declare no operation run, so there is no run of theirs to read either.
-    expect(await getOpRun(env as never, 'todofy', RUN_ID, STATUS)).toEqual({ ok: false, code: 'not_offered' });
+    // Fleet declares no operation run, so there is no run of its to read either.
+    expect(await getOpRun(env as never, 'fleet', RUN_ID, STATUS)).toEqual({ ok: false, code: 'not_offered' });
     expect(calls).toEqual([]);
   });
 

@@ -2,8 +2,9 @@
  * workerd harness (../../../docs/design.md §9): bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "links" with a real D1 database (../../../migrations applied and recorded in d1_migrations, as wrangler does), a fake
  * ASSETS binding (the launcher's page at /_/), the backup's LinksBackup object (BACKUP_ALARM, as in production) and on
- * request the backup bucket BACKUPS, the Worker "links-ops" that calls the Ops entrypoint as Home's binding does, the
- * Worker "links-alarm" that calls the object's arm(), and an outbound handler for extra routes (a synthetic Access
+ * request the backup bucket BACKUPS, the Worker "links-ops" that calls the Ops entrypoint as Home's binding does (its
+ * status, setGuard, and ops.catalog.v1's runOp and getOpRun), the Worker "links-alarm" that calls the object's arm(),
+ * and an outbound handler for extra routes (a synthetic Access
  * issuer's keys). With the dev bypass (the default) the
  * owner is signed in over loopback http under /_/, and on a short link only a request carrying an Access token (any
  * CF_Authorization cookie: OWNER_COOKIE) is the owner. All data is synthetic; nothing leaves the process.
@@ -84,6 +85,9 @@ export async function migrationStatements(): Promise<string[]> {
   return out;
 }
 
+/** What one call of the Ops entrypoint answered: its value, or the message it rejected with. */
+export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
+
 /** What one API call answered. */
 export interface Answer<T> {
   readonly status: number;
@@ -103,6 +107,8 @@ export interface Harness {
   readonly persistTo: string;
   /** LinksBackup.arm(due) on the one object backup-v1: when its Alarm fires. */
   arm(due?: boolean): Promise<number>;
+  /** A method of the Ops entrypoint with these arguments, as Home's binding calls it. */
+  ops(method: 'status' | 'setGuard' | 'runOp' | 'getOpRun', ...args: unknown[]): Promise<OpsAnswer>;
   /** Waits until the object's Alarm has run `count` times in all (its one log line each), then answers that line. */
   alarmRun(count: number): Promise<{ step: string; next: number | null; error?: string }>;
   /** A request to "links" over loopback http. */
@@ -165,12 +171,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           bindings: { ...SYNTHETIC_BINDINGS, ...options.bindings },
           outboundService: (request: Request) => outbound(request),
         },
-        // Home's view: GET answers Ops.status(), POST /guard its setGuard (which refuses), through the entrypoint.
+        // Home's view: GET answers Ops.status(), /guard its setGuard (which refuses), through the entrypoint; POST /call
+        // {method, args} any method, answering {ok} or {error}.
         {
           name: 'links-ops',
           modules: true,
           compatibilityDate: '2026-09-08',
-          script: `export default {async fetch(request,env){try{return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
+          script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'links', entrypoint: 'Ops' } },
         },
         // The backup's object, as the Worker reaches it: GET answers arm(), with ?due arm(true).
@@ -208,6 +215,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async arm(due = false) {
       const worker = await mf.getWorker('links-alarm');
       return (await (await worker.fetch(`https://links-alarm.internal/${due ? '?due' : ''}`)).json()) as number;
+    },
+    async ops(method: string, ...args: unknown[]) {
+      const worker = await mf.getWorker('links-ops');
+      const response = await worker.fetch('https://links-ops.internal/call', { method: 'POST', body: JSON.stringify({ method, args }) });
+      return (await response.json()) as OpsAnswer;
     },
     async alarmRun(count: number) {
       for (let waited = 0; waited < 20_000; waited += 20) {

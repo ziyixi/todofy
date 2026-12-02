@@ -622,6 +622,15 @@ test('download stays outside the repository and inside the backup it names', () 
       const odd = bucket.download(join(bucket.store, 'odd'), '--backup', '../escape');
       assert.equal(odd.status, 1);
       assert.match(odd.stderr, /not a prefix like backups\//);
+      for (const prefix of ['other/2026-10-18T100000Z', 'manual/../backups/2026-10-18T100000Z', 'manual/latest']) {
+        const refused = bucket.download(join(bucket.store, 'refused'), '--backup', prefix);
+        assert.equal(refused.status, 1, prefix);
+        assert.match(refused.stderr, /not a prefix like backups\//, prefix);
+      }
+      // The manual backup's prefix (backup_now) is one: here the bucket has none under it.
+      const manual = bucket.download(join(bucket.store, 'manual'), '--backup', 'manual/2026-10-19T120000Z');
+      assert.equal(manual.status, 1);
+      assert.match(manual.stderr, /wrangler r2 object get failed: manual\/2026-10-19T120000Z\/manifest\.json/);
       // A manifest whose part lies outside its own prefix.
       const manifest = JSON.parse(readFileSync(join(made, 'manifest.json'), 'utf8'));
       manifest.tasks.tables[0].parts[0].key = 'backups/2020-01-05T100000Z/projects/00001.ndjson.gz';

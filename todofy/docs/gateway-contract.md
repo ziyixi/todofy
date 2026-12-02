@@ -96,6 +96,7 @@ never credential, subject, body or model content.
 | `setup()` | Content-free configured facts for owner integration status |
 | `mail(method, request_json)` | One private `todofy.mail.v1` request |
 | `ops_status`, `ops_set_guard`, `ops_canary_result` | Content-free ops-v1 status/guard/canary contract |
+| `ops_run_op(input_json)`, `ops_get_op_run(run_id)` | ops.catalog.v1 runs (`retry_stuck_events`); the core keeps the run ledger in its own SQLite |
 
 `owner_ui` returns wire JSON in `{ok,next_cursor}` or `{error,detail,retry_after}`. The gateway passes successful bytes
 through except list pages, where it adds the opaque page token. Page tokens are bound to the original filters.
@@ -105,9 +106,10 @@ without bypassing those rules.
 Mail returns `{ok:wire_json}` or `{error,retry_after}`. The entrypoint's immutable read/write access is checked before
 body parsing. Tasks creates its own deterministic task, then marks mail converted; Todofy performs no task write.
 
-Ops returns `{ok:value}` or its bounded contract error. Home uses only its same-account binding. Guarding optional
-backup/retention/metrics work does not stop ingestion, summaries, canaries or report processing. The protocol and
-producer-specific signals are in [ops-v1](../../contracts/ops-v1/README.md).
+Ops returns `{ok:value}` or its bounded contract error (getOpRun also `not_found`). Home uses only its same-account
+binding. Guarding optional backup/retention/metrics work does not stop ingestion, summaries, canaries or report
+processing. The protocol and producer-specific signals are in [ops-v1](../../contracts/ops-v1/README.md); the
+operation runs in its [adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
 
 Python exposes methods on its class across RPC, including helpers; only the gateway binds that class. The TypeScript
 interface is kept in step with the Python implementation and exercised by real paired runtime tests.

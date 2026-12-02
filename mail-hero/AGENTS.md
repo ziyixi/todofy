@@ -32,6 +32,7 @@
 - 新副本是普通 v2 文件，不新增加密、公钥或秘密；旧 v1 密文恢复保持兼容。`native-work/<id>/` 只是临时工作清单，不改变冻结恢复格式。Worker secrets 不导出。
 - 恢复到新空资源并保持隔离/停发，保留 event ID 和 payload，应用最新删除清单，再与消费者对账 unknown；不自动激活。具体文件合同由 `native-backup-format.ts` 和离线恢复器维护。
 - Ops 只经同账户 service binding，不新增公共路由。status 有界只读；shed 只推迟已登记的非关键维护，不能推迟收件、解析、投递、重试或备份。canary 带固定标记，不产生真实业务副作用。
+- Home 的 `retry_failed_deliveries`（ops.catalog.v1）把 owner 式单次重试（同一 event_id、冻结 payload 和 revision）无人值守地用到 30 天手动窗口内，超出自动的 7 天/48 次：每次运行每个事件最多一次，每次最多 20 封、每天最多 4 次；结构性、认证和策略错误不重试；遇 404/405/3xx 与 owner 重试相同，立即阻断目标直到 6 小时后的自动复查；与其他路由类阻断相同，8 次自动复查用完后保持阻断直到 owner 解除，操作不在最后一次复查上运行。
 
 ## 检查与发布
 

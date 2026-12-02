@@ -1,26 +1,33 @@
 /**
  * What the daily backup copies (src/backup.ts) over the store on Node's SQLite (./fakes/sql.ts): every table of the
- * current schema, read in rowid or key order, documented in docs/backup.md; what counts as an empty store; and the
- * step-by-step job and restore against an in-memory R2 bucket stand-in so R2 can be made to fail. The full end-to-end
- * job from MailsortState's alarm runs against workerd R2 in runtime/backup.test.ts. Synthetic rows only.
+ * current schema, read in rowid or key order, documented in docs/backup.md; what counts as an empty store; the
+ * step-by-step job and restore against an in-memory R2 bucket stand-in so R2 can be made to fail; and the manual job of
+ * backup_now (op-runs.ts) beside the scheduled ones: its run's end, the schedule it leaves and the retention. The full
+ * end-to-end job from MailsortState's alarm runs against workerd R2 in runtime/backup.test.ts, backup_now through Ops in
+ * runtime/ops.test.ts. Synthetic rows only.
  */
 import { readFileSync } from 'node:fs';
 import { expect, it, test } from 'vitest';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
+  applyRetention,
+  backupFacts,
   backupOps,
   encodeValue,
   LATEST,
   MANIFEST,
   nextRun,
   planTables,
+  queueManual,
   runBackup,
   SELF_FILLED,
   storeEmpty,
   storeTables,
+  type BackupDeps,
   type BackupManifest,
   type BackupState,
   type Kv,
+  type ManualEnd,
 } from '../src/backup.ts';
 import {
   BACKUP_CONTINUE_MS,
@@ -43,10 +50,12 @@ const T0 = Date.parse('2026-10-01T00:00:00Z');
 
 class MemoryBucket {
   readonly objects = new Map<string, Uint8Array>();
+  readonly metadata = new Map<string, Record<string, string>>();
 
-  put(key: string, value: Uint8Array | string): Promise<{ key: string }> {
+  put(key: string, value: Uint8Array | string, options?: R2PutOptions): Promise<{ key: string }> {
     const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
     this.objects.set(key, bytes);
+    this.metadata.set(key, { ...options?.customMetadata });
     return Promise.resolve({ key });
   }
 
@@ -66,8 +75,8 @@ class MemoryBucket {
     });
   }
 
-  head(key: string): Promise<{ key: string } | null> {
-    return Promise.resolve(this.objects.has(key) ? { key } : null);
+  head(key: string): Promise<{ key: string; customMetadata: Record<string, string> } | null> {
+    return Promise.resolve(this.objects.has(key) ? { key, customMetadata: { ...this.metadata.get(key) } } : null);
   }
 
   list(options: R2ListOptions = {}): Promise<{
@@ -100,7 +109,10 @@ class MemoryBucket {
   }
 
   delete(keys: string | string[]): Promise<void> {
-    for (const key of Array.isArray(keys) ? keys : [keys]) this.objects.delete(key);
+    for (const key of Array.isArray(keys) ? keys : [keys]) {
+      this.objects.delete(key);
+      this.metadata.delete(key);
+    }
     return Promise.resolve();
   }
 }
@@ -142,7 +154,7 @@ function populatedStore(rows = 2 * BACKUP_PART_ROWS + 10): Store {
 }
 
 /** A bucket whose puts fail while `failures` is above zero, after `succeed` more puts went through. */
-function flaky(): { bucket: R2Bucket; failures: number; succeed: number } {
+function flaky(base: R2Bucket = bucket): { bucket: R2Bucket; failures: number; succeed: number } {
   const control = { failures: 0, succeed: 0, bucket: undefined as unknown as R2Bucket };
   control.bucket = {
     put: (...args: Parameters<R2Bucket['put']>) => {
@@ -151,12 +163,12 @@ function flaky(): { bucket: R2Bucket; failures: number; succeed: number } {
         control.failures -= 1;
         return Promise.reject(new Error('Synthetic R2 failure'));
       }
-      return bucket.put(...args);
+      return base.put(...args);
     },
-    get: bucket.get.bind(bucket),
-    head: bucket.head.bind(bucket),
-    list: bucket.list.bind(bucket),
-    delete: bucket.delete.bind(bucket),
+    get: base.get.bind(base),
+    head: base.head.bind(base),
+    list: base.list.bind(base),
+    delete: base.delete.bind(base),
   } as unknown as R2Bucket;
   return control;
 }
@@ -175,7 +187,7 @@ test('every table of the current schema is backed up with its statement, and doc
   const plan = planTables(store());
   const names = plan.map((table) => table.name);
   expect(names).toEqual(storeTables(store()).map((table) => table.name));
-  expect(names).toHaveLength(22);
+  expect(names).toHaveLength(23);
   for (const name of names) expect(DOCS, name).toContain(`\`${name}\``);
   for (const table of plan) expect(table.sql, table.name).toMatch(/^CREATE TABLE /);
   // A rowid table carries its rowid; a WITHOUT ROWID table is read in primary key order.
@@ -187,10 +199,12 @@ test('every table of the current schema is backed up with its statement, and doc
 
 test('a store is empty while only the tables a new object fills by itself hold rows', () => {
   const target = store();
-  expect([...SELF_FILLED].sort()).toEqual(['meta', 'pending', 'requests', 'usage']);
+  expect([...SELF_FILLED].sort()).toEqual(['meta', 'op_runs', 'pending', 'requests', 'usage']);
   target.run(`INSERT INTO pending (message_id, added_at) VALUES ('abc0000000000001', 1)`);
   target.addUsage('2026-10-01', 'gmail_calls', 3);
   target.putRequest('r1', 'UpdateSettings', 'settings', '{}', 1);
+  // A backup_now that Ops refused on the new object (store_empty) is no record of the owner's.
+  target.run(`INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at) VALUES ('op-2026-10-01-0000aaaa', '{}', 'backup_now', '2026-10-01', 1, 'refused', 'store_empty', 1)`);
   expect(storeEmpty(target)).toBe(true);
   target.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('p1', 1, 'P1', 'pending', 1, 1, 'e')`);
   expect(storeEmpty(target)).toBe(false);
@@ -350,4 +364,189 @@ it('a restore whose last step fails after the migration repeats it without count
   now = await runRestore(restoreDeps, now);
   expect(restoreKv.values.get('restore')).toMatchObject({ state: 'succeeded', step: 'migrate', errors: 0, tables: verified });
   expect(now).toBe(Infinity);
+});
+
+/** Steps a second apart from `now` until the job that runs (or is due, or waits) ends; the last step's clock. */
+async function finishJob(deps: BackupDeps, now: number): Promise<number> {
+  let at = now;
+  for (let step = 0; step < 100; step++, at += BACKUP_CONTINUE_MS) {
+    await runBackup(deps, at);
+    if ((deps.kv.get<BackupState>('backup')?.job ?? null) === null) return at;
+  }
+  throw new Error('the job did not end');
+}
+
+function manifestIn(target: MemoryBucket, prefix: string): BackupManifest {
+  return JSON.parse(new TextDecoder().decode(target.objects.get(`${prefix}${MANIFEST}`))) as BackupManifest;
+}
+
+it('a manual job runs at the next step and leaves the schedule; its end is reported with the state that stores it', async () => {
+  const own = new MemoryBucket();
+  const kv = new MemoryKv();
+  const ended: ManualEnd[] = [];
+  let inTransaction = false;
+  const deps: BackupDeps = {
+    store: populatedStore(10),
+    kv,
+    bucket: own as unknown as R2Bucket,
+    object: 'mailsort-v1',
+    transact: (fn) => {
+      inTransaction = true;
+      try {
+        return fn();
+      } finally {
+        inTransaction = false;
+      }
+    },
+    ended: (end) => {
+      expect(inTransaction).toBe(true);
+      ended.push(end);
+    },
+  };
+  // A scheduled job first, then the state a manual one finds: a slot due later and two failed jobs counted.
+  await finishJob(deps, Date.parse('2026-10-20T11:41:00Z'));
+  const scheduled = 'backups/2026-10-20T114100Z/';
+  expect(manifestIn(own, scheduled).trigger).toBe('scheduled');
+  expect((await own.head(`${scheduled}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
+  const slot = Date.parse('2026-10-21T05:00:00Z');
+  kv.put('backup', { ...kv.state, failed_jobs: 2, next_run: slot });
+  const at = Date.parse('2026-10-21T04:00:00Z');
+  queueManual(kv, 'op-2026-10-21-0000aaaa');
+  // Its first step is the plan: the job is the manual one, and the queue is empty again.
+  expect(await runBackup(deps, at)).toEqual({ running: true, due: at + BACKUP_CONTINUE_MS });
+  expect(kv.state).toMatchObject({ manual: null, job: { manual: 'op-2026-10-21-0000aaaa' } });
+  await finishJob(deps, at + BACKUP_CONTINUE_MS);
+  const prefix = 'backups/2026-10-21T040000Z/';
+  expect(kv.state).toMatchObject({ status: 'ok', error_code: '', last_key: prefix, next_run: slot, failed_jobs: 2, manual: null, job: null });
+  const manifest = manifestIn(own, prefix);
+  expect(manifest.trigger).toBe('manual');
+  expect((await own.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'manual' });
+  expect(JSON.parse(new TextDecoder().decode(own.objects.get(LATEST)))).toEqual({ key: prefix });
+  const parts = manifest.tables.flatMap((table) => table.parts);
+  expect(ended).toEqual([
+    {
+      runId: 'op-2026-10-21-0000aaaa',
+      succeeded: true,
+      code: null,
+      counters: { rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0), parts: parts.length, bytes: parts.reduce((sum, part) => sum + part.bytes, 0) },
+    },
+  ]);
+  // The scheduled backup stays: a manual one never takes its place.
+  expect(own.objects.has(`${scheduled}${MANIFEST}`)).toBe(true);
+});
+
+it('a manual job fails as a job does and leaves the schedule; backup_failed stays up until a job succeeds', async () => {
+  const own = new MemoryBucket();
+  const control = flaky(own as unknown as R2Bucket);
+  const kv = new MemoryKv();
+  const ended: ManualEnd[] = [];
+  const deps: BackupDeps = { store: populatedStore(10), kv, bucket: control.bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) };
+  await finishJob(deps, Date.parse('2026-10-22T11:41:00Z'));
+  const slot = kv.state.next_run;
+  expect(slot).toBe(Date.parse('2026-10-23T11:41:00Z'));
+  control.failures = Infinity;
+  const start = Date.parse('2026-10-23T06:00:00Z');
+  queueManual(kv, 'op-2026-10-23-0000bbbb');
+  await runBackup(deps, start); // the plan reads SQLite only
+  for (let step = 0; step < 3; step++) await runBackup(deps, start + 1000 + step * BACKUP_STEP_RETRY_MS);
+  expect(kv.state).toMatchObject({ status: 'failed', error_code: 'storage_error', job: null, manual: null, next_run: slot, failed_jobs: 0 });
+  expect(ended).toEqual([{ runId: 'op-2026-10-23-0000bbbb', succeeded: false, code: 'storage_error', counters: {} }]);
+  expect(backupFacts(control.bucket, kv)?.status).toBe('failed');
+  expect(backupOps(backupFacts(control.bucket, kv), slot).signals.map((signal) => signal.code)).toEqual(['backup_failed']);
+  // The scheduled job at its slot: while it runs backup_failed stays up, and its success clears it.
+  control.failures = 0;
+  expect(await runBackup(deps, slot)).toMatchObject({ running: true });
+  expect(backupFacts(control.bucket, kv)?.status).toBe('failed');
+  const done = await finishJob(deps, slot + BACKUP_CONTINUE_MS);
+  expect(backupFacts(control.bucket, kv)?.status).toBe('ok');
+  expect(kv.state).toMatchObject({ failed_jobs: 0, next_run: nextRun(done, true) });
+  expect(ended).toHaveLength(1);
+});
+
+it('a manual job that runs too long ends its run job_timeout and leaves the schedule and the failed jobs', async () => {
+  const own = new MemoryBucket();
+  const kv = new MemoryKv();
+  const ended: ManualEnd[] = [];
+  const deps: BackupDeps = { store: populatedStore(10), kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) };
+  await finishJob(deps, Date.parse('2026-10-25T11:41:00Z'));
+  const slot = Date.parse('2026-10-26T05:00:00Z');
+  kv.put('backup', { ...kv.state, failed_jobs: 1, next_run: slot });
+  const start = Date.parse('2026-10-26T01:00:00Z');
+  queueManual(kv, 'op-2026-10-26-0000dddd');
+  await runBackup(deps, start); // the plan
+  expect(kv.state.job?.manual).toBe('op-2026-10-26-0000dddd');
+  expect(await runBackup(deps, start + BACKUP_MAX_JOB_MS + 1)).toEqual({ running: false, due: slot });
+  expect(ended).toEqual([{ runId: 'op-2026-10-26-0000dddd', succeeded: false, code: 'job_timeout', counters: {} }]);
+  expect(kv.state).toMatchObject({ status: 'failed', error_code: 'job_timeout', job: null, manual: null, next_run: slot, failed_jobs: 1 });
+  // The last backup is still the scheduled one.
+  expect(JSON.parse(new TextDecoder().decode(own.objects.get(LATEST)))).toEqual({ key: 'backups/2026-10-25T114100Z/' });
+});
+
+it('ends a manual run whose store emptied since it was queued: store_empty, nothing written, the schedule as it was', async () => {
+  const own = new MemoryBucket();
+  const kv = new MemoryKv();
+  const slot = Date.parse('2026-10-24T11:41:00Z');
+  kv.put('backup', { since: T0, next_run: slot, failed_jobs: 0, status: 'ok', last_backup_at: T0, last_key: 'backups/2026-10-01T000000Z/', error_code: '', job: null } satisfies BackupState);
+  queueManual(kv, 'op-2026-10-24-0000cccc');
+  const ended: ManualEnd[] = [];
+  const at = Date.parse('2026-10-24T06:00:00Z');
+  expect(await runBackup({ store: store(), kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) }, at)).toEqual({ running: false, due: slot });
+  expect(ended).toEqual([{ runId: 'op-2026-10-24-0000cccc', succeeded: false, code: 'store_empty', counters: {} }]);
+  expect(kv.state).toMatchObject({ status: 'ok', next_run: slot, manual: null, job: null });
+  expect(own.objects.size).toBe(0);
+});
+
+it('retention keeps the newest 30 scheduled backups and, beside them, only the newest manual one', async () => {
+  const own = new MemoryBucket();
+  const target = own as unknown as R2Bucket;
+  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const scheduled = days.map((day) => `backups/${day}T114100Z/`);
+  const put = async (prefix: string, trigger?: 'scheduled' | 'manual') => {
+    await own.put(`${prefix}${MANIFEST}`, '{}', trigger === undefined ? {} : { customMetadata: { trigger } });
+    await own.put(`${prefix}meta/00001.ndjson.gz`, 'x');
+  };
+  // The first half written before backup_now (no trigger in their metadata): they count as scheduled.
+  for (const [i, prefix] of scheduled.entries()) await put(prefix, i < 16 ? undefined : 'scheduled');
+  const manual = [`backups/${days[10] ?? ''}T060000Z/`, `backups/${days[20] ?? ''}T060000Z/`];
+  for (const prefix of manual) await put(prefix, 'manual');
+  const listed = async () => (await target.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
+
+  // A scheduled job ends: it and the 29 newest scheduled before it, and the newest manual one.
+  const current = scheduled.at(-1) ?? '';
+  await applyRetention(target, current, 'scheduled');
+  expect(await listed()).toEqual([...scheduled.slice(2), manual[1]].sort());
+  expect([...own.objects.keys()].filter((key) => key.startsWith(manual[0] ?? '-'))).toEqual([]);
+
+  // A manual job ends: the 30 scheduled ones stay, and only it of the manual ones.
+  const newest = `backups/${days.at(-1) ?? ''}T200000Z/`;
+  await put(newest, 'manual');
+  await applyRetention(target, newest, 'manual');
+  expect(await listed()).toEqual([...scheduled.slice(2), newest].sort());
+});
+
+it('retention keeps the newest manual backup older than every kept scheduled one until a later manual one ends', async () => {
+  const own = new MemoryBucket();
+  const target = own as unknown as R2Bucket;
+  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const scheduled = days.map((day) => `backups/${day}T114100Z/`);
+  const put = async (prefix: string, trigger: 'scheduled' | 'manual') => {
+    await own.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger } });
+    await own.put(`${prefix}meta/00001.ndjson.gz`, 'x');
+  };
+  for (const prefix of scheduled) await put(prefix, 'scheduled');
+  // Older than the oldest scheduled backup, so outside the 30 the retention keeps.
+  const old = `backups/${days[0] ?? ''}T060000Z/`;
+  await put(old, 'manual');
+  const listed = async () => (await target.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
+
+  // A scheduled job ends: the two oldest scheduled ones go, the manual one stays, whatever its age.
+  await applyRetention(target, scheduled.at(-1) ?? '', 'scheduled');
+  expect(await listed()).toEqual([old, ...scheduled.slice(2)].sort());
+
+  // Only a manual job that ends replaces it.
+  const newest = `backups/${days.at(-1) ?? ''}T200000Z/`;
+  await put(newest, 'manual');
+  await applyRetention(target, newest, 'manual');
+  expect(await listed()).toEqual([...scheduled.slice(2), newest].sort());
+  expect([...own.objects.keys()].filter((key) => key.startsWith(old))).toEqual([]);
 });

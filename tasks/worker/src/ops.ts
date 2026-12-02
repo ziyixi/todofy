@@ -1,12 +1,14 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup-runner.ts';
 import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
-import { JOBS_OBJECT, type JobsStatus } from './jobs.ts';
+import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
+import { OP_CATALOG_ERROR_CODES, OPS_CAPABILITIES, opsCall, parseRunId, parseRunOpInput } from './op-runs.ts';
 
 const HOUR_MS = 3_600_000;
 /** gtd_stale: no day counted for this long. */
@@ -17,11 +19,13 @@ export const REVIEW_OVERDUE_DAYS = 10;
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
 /**
- * Read-only Home status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the
- * weekly backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's
- * Alarm when none is set (jobs.ts), the one write ops-v1 allows.
+ * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the weekly
+ * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
+ * none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
+ * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the one operation
+ * is backup_now (backup-runner.ts).
  */
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
+export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
     const now = Date.now();
     const base = {
@@ -30,7 +34,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
       generatedAt: new Date(now).toISOString(),
       modes: { maintenance: false },
       guard: { level: GuardLevel.NORMAL },
-      capabilities: [],
+      capabilities: [...OPS_CAPABILITIES],
       uiUrl: `https://${this.env.PUBLIC_HOST}/`,
     };
     try {
@@ -104,10 +108,31 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
     return Promise.reject(new Error('invalid_input'));
   }
 
+  /** ops.catalog.v1 runOp(input): the recorded run of input.run_id; rejects with ops-v1's ErrorCodes only. */
+  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      parseRunOpInput(input);
+      return await this.jobsObject().runOp(input);
+    });
+  }
+
+  /** ops.catalog.v1 getOpRun(runId): the run's current state; rejects with `not_found` when the object has none. */
+  getOpRun(runId: string): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      const run = await this.jobsObject().getOpRun(parseRunId(runId));
+      if (run === null) throw new Error('not_found');
+      return run;
+    }, OP_CATALOG_ERROR_CODES);
+  }
+
+  private jobsObject(): DurableObjectStub<TaskJobs> {
+    return this.env.JOBS.get(this.env.JOBS.idFromName(JOBS_OBJECT));
+  }
+
   /** The jobs object's status, which arms its Alarm; undefined when it does not answer (the status still does). */
   private async jobs(): Promise<JobsStatus | undefined> {
     try {
-      return await this.env.JOBS.get(this.env.JOBS.idFromName(JOBS_OBJECT)).status();
+      return await this.jobsObject().status();
     } catch {
       return undefined;
     }

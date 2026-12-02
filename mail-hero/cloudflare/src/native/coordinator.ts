@@ -4,6 +4,7 @@ import { CapacityLedger, MAX_PARSE_EXTRA_BYTES } from './capacity.ts';
 import { BackupState, readIntakePolicy } from './backup-state.ts';
 import { OpsGuardStore } from './ops-guard.ts';
 import { OpRunStore } from './ops-catalog.ts';
+import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
 
@@ -53,18 +54,28 @@ export class MailCoordinator {
     // not the whole intake history kept after a completed snapshot.
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS ingest_uploads_status ON ingest_uploads(status,seq)');
     this.capacity=new CapacityLedger(state.storage,env);
-    this.backup=new BackupState(state.storage,env,()=>this.businessRunning);
+    // A snapshot's cut waits for alarm work and for a retry_failed_deliveries pass writing D1 (ops-catalog.ts).
+    this.backup=new BackupState(state.storage,env,()=>this.businessRunning || this.opRuns.writing());
     this.nativeBackup=new NativeBackupRunner(state.storage,env,this.backup,end=>this.opRuns.finishBackupNow(end.opRunID,end,Date.now()));
     this.ops=new OpsGuardStore(state.storage.sql);
     this.opRuns=new OpRunStore(state.storage,{
-      facts:()=>{
-        const runner=this.nativeBackup.manualState();
-        return {maintenance:this.env.MAINTENANCE_MODE==='true',configured:!!this.env.BACKUP_STORE,
-          enabled:this.env.NATIVE_BACKUP_ENABLED==='true',active:runner.active || this.backup.paused(),manualRequired:runner.manualRequired};
+      backupNow:{
+        facts:()=>{
+          const runner=this.nativeBackup.manualState();
+          return {maintenance:this.env.MAINTENANCE_MODE==='true',configured:!!this.env.BACKUP_STORE,
+            enabled:this.env.NATIVE_BACKUP_ENABLED==='true',active:runner.active || this.backup.paused(),manualRequired:runner.manualRequired};
+        },
+        lastComplete:()=>this.lastCompleteBackupAt(),
+        start:runID=>this.nativeBackup.startManual(runID),
+        progress:runID=>this.nativeBackup.manualProgress(runID),
       },
-      lastComplete:()=>this.lastCompleteBackupAt(),
-      start:runID=>this.nativeBackup.startManual(runID),
-      progress:runID=>this.nativeBackup.manualProgress(runID),
+      retryFailed:{
+        facts:()=>retryFacts(this.env,this.backup.paused()),
+        target:now=>retryTarget(this.env,now),
+        retry:now=>retryFailedDeliveries(this.env,now),
+        // Due at once; the job itself waits for the target's and the global rate.
+        enqueue:eventIDs=>{ for(const eventID of eventIDs) this.insert({type:'deliver',eventID}); },
+      },
     });
   }
   /** backup_now's recent_backup rule: D1's last_backup_at (what ops status reports as last_backup_at) or a verified

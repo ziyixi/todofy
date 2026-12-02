@@ -139,7 +139,7 @@ def stubbed_pyodide(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
 NOW = 1_790_607_600
 
 
-def text_reply(text: str, *, tokens: int = 100, model: str = "gemini-probe") -> dict[str, Any]:
+def text_reply(text: str, *, tokens: int = 100, model: str = "gemini-probe", cost: int | None = None) -> dict[str, Any]:
     return {
         "output": text,
         "model": model,
@@ -147,6 +147,7 @@ def text_reply(text: str, *, tokens: int = 100, model: str = "gemini-probe") -> 
             available=True,
             input_tokens=tokens // 2,
             output_tokens=tokens - tokens // 2,
+            estimated_cost_microusd=cost,
         ),
         "error": None,
     }
@@ -157,7 +158,7 @@ def error_reply(status: int) -> dict[str, Any]:
     return {
         "output": "",
         "model": "",
-        "usage": types.SimpleNamespace(available=False, input_tokens=0, output_tokens=0),
+        "usage": types.SimpleNamespace(available=False, input_tokens=0, output_tokens=0, estimated_cost_microusd=None),
         "error": types.SimpleNamespace(reason=reason, retry_after_seconds=0.0),
     }
 

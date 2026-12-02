@@ -558,6 +558,27 @@ js_test(
 )
 
 js_test(
+    name = "ops-retry_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":native-env.mjs",
+        ":ops-retry.test.mjs",
+        ":owner-api.mjs",
+        "//mail-hero:config",
+        "//mail-hero/cloudflare:edge_auth_link",
+        "//mail-hero/cloudflare:migrations",
+        "//mail-hero/cloudflare:node_modules/smol-toml",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare:proto_link",
+        "//mail-hero/cloudflare/src:lib",
+        "//mail-hero/cloudflare/src:native_ops-retry",
+    ],
+    entry_point = ":ops-retry.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+js_test(
     name = "ops-golden_test",
     chdir = "mail-hero/cloudflare",
     data = [

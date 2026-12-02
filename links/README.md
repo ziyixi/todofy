@@ -22,7 +22,8 @@ bazel build //links
 ## 维护
 
 一个 Worker、D1 和独立 LinksBackup Alarm；没有 KV 或 cron。日备份写私有 R2、保留完整恢复能力，跳转不触发
-备份。见[备份与恢复](docs/backup.md)。
+备份。Home 经 `Ops` 入口可发起立即备份（操作目录的 `backup_now`，每个 UTC 日最多一次，单独保留最新一份，不占
+30 份定时轮转）。见[备份与恢复](docs/backup.md)。
 
 主配置是 `wrangler.toml`，owner 身份复用 Home 的声明。正常发布只走同一 green SHA 的 main Actions：检查完整
 产物、hostname guard、D1 migrations、无重新打包上传、实际版本/Access/匿名跳转验证和最终对账。不要重做旧 L1/L2

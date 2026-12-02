@@ -33,7 +33,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/degraded": {
@@ -124,7 +125,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/every-switch": {
@@ -186,7 +188,8 @@
     "ui_url": null,
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/no-backup-yet": {
@@ -240,7 +243,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/unavailable": {
@@ -271,7 +275,8 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "status/unavailable-shed": {
@@ -306,7 +311,8 @@
     "ui_url": null,
     "capabilities": [
       "canary_consumer",
-      "guard"
+      "guard",
+      "op_catalog"
     ]
   },
   "guard/normal": {

@@ -23,6 +23,7 @@ copied_source_files(
         "http.ts",
         "index.ts",
         "ops.ts",
+        "ops-catalog.ts",
         "providers/claude.ts",
         "providers/common.ts",
         "providers/gemini.ts",
@@ -64,6 +65,18 @@ copied_source_files(
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
+)
+
+ts_source_library(
+    name = "ops-catalog",
+    srcs = [":ops-catalog.ts"],
+    deps = [
+        ":backup",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
 )
 
 ts_source_library(
@@ -203,6 +216,7 @@ ts_source_library(
         ":errors",
         ":executor",
         ":module_group_2",
+        ":ops-catalog",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",
@@ -211,6 +225,7 @@ ts_source_library(
         ":schema",
         ":store",
         "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
@@ -235,7 +250,9 @@ ts_source_library(
     deps = [
         ":engine",
         ":module_group_2",
+        ":ops-catalog",
         ":store",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -266,6 +283,7 @@ js_library(
         ":index",
         ":module_group_2",
         ":ops",
+        ":ops-catalog",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",

@@ -42,6 +42,7 @@ proto_package(
     name = "proto_types_package",
     deps = [
         "//proto/common/errors/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/recall/archive/v1:ts",
         "//proto/recall/ingest/v1:ts",
@@ -88,6 +89,7 @@ ts_project(
         ":edge_auth_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
+        ":node_modules/smol-toml",
         ":node_modules/vitest",
         ":proto_types_link",
         "//contracts:ops-v1/validate",
@@ -223,6 +225,7 @@ eslint_test(
         ":node_modules/esbuild",
         ":node_modules/eslint",
         ":node_modules/miniflare",
+        ":node_modules/smol-toml",
         ":node_modules/typescript",
         ":node_modules/typescript-eslint",
         ":node_modules/vitest",

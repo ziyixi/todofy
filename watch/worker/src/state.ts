@@ -10,7 +10,8 @@
  *
  * Backup and restore (../../docs/backup.md): while a restore runs (restore.ts) or a backup job copies the store
  * (backup.ts), each alarm runs one of its steps instead of a pass, and every owner write is refused (RESTORE_RUNNING,
- * BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. An object
+ * BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. Home's
+ * backup_now (ops.catalog.v1, op-runs.ts) queues the same job for its run, which the next step starts. An object
  * the Worker no longer addresses (WATCH_OBJECT moved to a new, empty object for a restore) keeps its data and stops:
  * its alarm is not armed again.
  *
@@ -23,7 +24,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { handlers, type ApiContext } from './api.ts';
-import { backupDue, backupRunning, runBackup } from './backup.ts';
+import { backupDue, backupRunning, dropManual, manualFacts, manualProgress, queueManual, runBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
 import { buildSha, devFetch, publicHost, PRIVATE_API_HEADER, REQUEST_ID_HEADER, WATCH_OBJECT, type Env } from './env.ts';
 import { cleanEvidence } from './evidence.ts';
@@ -40,7 +41,9 @@ import { Store, type RowMeter } from './store.ts';
 import { TasksSink } from './tasks.ts';
 import type { NotificationSink } from './notify.ts';
 import { setGuard, watchStatus, type GuardOutcome } from './ops-status.ts';
+import { InvalidInput, LedgerFull, OpRunStore, parseRunId } from './op-runs.ts';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 
 
@@ -57,6 +60,9 @@ function authorize(_request: Request, route: { method: { localName: string } }, 
   }
 }
 
+/** An ops.catalog.v1 answer of WatchState to Ops (ops.ts): the run, or the code Ops rejects with. */
+export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
 export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' };
 
@@ -71,6 +77,8 @@ const api = new HttpTranscoder(WatchUiService, handlers, {
 export class WatchState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly cache: PreviewCache;
+  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job. */
+  private readonly runs: OpRunStore;
   /** One request at a time per host, for the alarm and the owner API alike. */
   private readonly hosts = new HostLocks();
   private chain: Promise<unknown> = Promise.resolve();
@@ -82,6 +90,22 @@ export class WatchState extends DurableObject<Env> {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
     this.cache = new PreviewCache(this.store);
+    this.runs = new OpRunStore(this.store, (fn) => this.transact(fn), {
+      facts: (now) => manualFacts(this.store, this.env.BACKUPS !== undefined, now),
+      start: (runId, now) => {
+        queueManual(this.store, runId, now);
+      },
+      // Without the bucket no step starts a job: a run still waiting ends now (backup_unconfigured), never queued
+      // forever. A job already copying stays in the state and goes on when the binding is back, so its run reads
+      // running until that job ends.
+      progress: (runId) => {
+        const progress = manualProgress(this.store, runId);
+        if (progress !== 'queued' || this.env.BACKUPS !== undefined) return progress;
+        dropManual(this.store, runId);
+        return null;
+      },
+      lost: () => (this.env.BACKUPS === undefined ? 'backup_unconfigured' : 'run_lost'),
+    });
     void ctx.blockConcurrencyWhile(() => {
       this.store.migrate();
       return Promise.resolve();
@@ -184,7 +208,19 @@ export class WatchState extends DurableObject<Env> {
       try {
         const restoring = await runRestore(this.restoreDeps(), now);
         const backup = restoring === null && !restoreBlocking(this.store) && this.env.BACKUPS !== undefined
-          ? await runBackup({ store: this.store, bucket: this.env.BACKUPS, evidence: this.env.EVIDENCE_STORE }, now)
+          ? await runBackup(
+              {
+                store: this.store,
+                bucket: this.env.BACKUPS,
+                evidence: this.env.EVIDENCE_STORE,
+                transact: this.transact,
+                // A backup_now job's end goes into the run ledger with the state that ends it.
+                ended: (end) => {
+                  this.runs.finish(end, now);
+                },
+              },
+              now,
+            )
           : null;
         if (restoring !== null) result = { next: restoring, job: 'restore' };
         // A failed restore: writes, checks and backups wait for a repeated RestoreBackup.
@@ -204,7 +240,10 @@ export class WatchState extends DurableObject<Env> {
     return run;
   }
 
-  /** A scheduler pass at `now` (scheduler.ts); its next alarm no later than `backupAt`, when the backup is due. */
+  /**
+   * A scheduler pass at `now` (scheduler.ts); its next alarm no later than `backupAt`, when the backup is due, or than a
+   * second away when a backup_now run queued its job while the pass ran (its wake() would be overwritten otherwise).
+   */
   private async pass(now: number, backupAt: number): Promise<AlarmResult> {
     if (this.env.EVIDENCE_STORE) {
       try { await cleanEvidence(this.store, this.env.EVIDENCE_STORE); }
@@ -231,7 +270,8 @@ export class WatchState extends DurableObject<Env> {
     console.log(
       JSON.stringify({ event: 'alarm', checks: Object.values(outcomes).reduce((a, b) => a + b, 0), changed: outcomes.changed ?? 0, failed: outcomes.failed ?? 0, errors: outcomes.error ?? 0, requests: result.requests, left: result.left }),
     );
-    return { ...result, next: Math.min(result.next, Math.max(backupAt, now + WAKE_MS)) };
+    const due = Number.isFinite(backupAt) ? Math.min(backupAt, backupDue(this.store, now)) : backupAt;
+    return { ...result, next: Math.min(result.next, Math.max(due, now + WAKE_MS)) };
   }
 
   /** Test hook: the clock API calls read (DEV_MANUAL_ALARMS only). */
@@ -278,6 +318,41 @@ export class WatchState extends DurableObject<Env> {
     // A restore counts its rows against the manifest, the guard's meta row too: Home's write waits (Ops: unavailable).
     if (restoreBlocking(this.store)) throw new Error('unavailable');
     return this.transact(() => setGuard(this.store, input, this.now()));
+  }
+
+  /**
+   * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops, which read the input strictly first: the ledger records or
+   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. While a restore
+   * is unfinished it answers `unavailable` before the ledger is read or written: `op_runs` is a table the restore fills
+   * and then counts against the backup's manifest.
+   */
+  async opsRunOp(input: unknown): Promise<OpRunOutcome> {
+    if (restoreBlocking(this.store)) return { error: 'unavailable' };
+    let run: catalog.OpRun;
+    try {
+      run = this.runs.run(input, this.now());
+    } catch (error) {
+      if (error instanceof InvalidInput) return { error: 'invalid_input' };
+      if (error instanceof LedgerFull) return { error: 'unavailable' };
+      throw error;
+    }
+    if (run.state === 'queued' || run.state === 'running') await this.wake();
+    return { ok: run };
+  }
+
+  /** ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` during a restore, as runOp
+   * (a read may record a lost run's end). */
+  opsGetOpRun(runId: unknown): OpRunOutcome {
+    if (restoreBlocking(this.store)) return { error: 'unavailable' };
+    let id: string;
+    try {
+      id = parseRunId(runId);
+    } catch (error) {
+      if (error instanceof InvalidInput) return { error: 'invalid_input' };
+      throw error;
+    }
+    const run = this.runs.read(id, this.now());
+    return run === null ? { error: 'not_found' } : { ok: run };
   }
 
   // ---- the owner API ------------------------------------------------------------------------------------------------

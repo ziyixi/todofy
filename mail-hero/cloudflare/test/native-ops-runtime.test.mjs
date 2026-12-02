@@ -1,4 +1,4 @@
-// contracts/ops-v1 in workerd with real D1, R2 and the SQLite Durable Object. A second Worker plays the
+// contracts/ops-v1 and ops.catalog.v1 in workerd with real D1, R2 and the SQLite Durable Object. A second Worker plays the
 // future dashboard: it reaches Mail Hero only through a service binding with `entrypoint = "Ops"`, exactly
 // as README.md prescribes, so every result below crossed real RPC. Every result is read back strictly with the
 // contract's rules (proto/ops/v1/ops.proto). All mail, addresses and credentials are synthetic.
@@ -279,6 +279,51 @@ test('workerd Ops: op_catalog over the service binding: refusals, idempotency, n
   assert.ok(done.value.counters.files > 1 && done.value.counters.bytes > 0, JSON.stringify(done.value))
   assert.ok((await ops('status', 'OpsStatus')).value.last_backup_at, 'a complete backup')
   assert.equal((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000002' })).value.code, 'daily_cap')
+})
+
+test('workerd Ops: retry_failed_deliveries sends a failed event again with its identity and leaves a structural failure alone', { timeout: 120000 }, async t => {
+  const { db, calls, responses, ops, forwardTarget, receive, unthrottle } = await runtime(t)
+  const input = { run_id: 'op-2026-11-28-3f9c1a2b', op: 'retry_failed_deliveries', target: null, until: null, reason: 'delivery_failed', via: 'agent' }
+  const archive = await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000001' })
+  assert.deepEqual([archive.value.state, archive.value.code], ['refused', 'forwarding_off'])
+  assert.deepEqual(archive.statements, [], 'the entrypoint reads no D1; the coordinator makes its one read')
+  await forwardTarget()
+  // Two mails whose first attempts get 503; then one ran out of its attempt window and the consumer refused the other's
+  // bytes (as deliverJob records them).
+  const event = async (raw, label) => {
+    responses.push(503)
+    await unthrottle()
+    await receive(raw)
+    return (await waitFor(() => db.prepare("SELECT event_id FROM deliveries WHERE state='retry_wait'").first(), row => !!row, `${label} retrying`)).event_id
+  }
+  const expired = await event(secretMail, 'first mail')
+  await db.prepare("UPDATE deliveries SET state='failed',last_error='retry_window_expired' WHERE event_id=?").bind(expired).run()
+  const refused = await event(secretMail.replace('Quarterly merger plan', 'Quarterly merger memo'), 'second mail')
+  await db.prepare("UPDATE deliveries SET state='failed',last_error='http_422' WHERE event_id=?").bind(refused).run()
+  const failedCount = async () => (await ops('status', 'OpsStatus')).value.signals.find(signal => signal.code === 'delivery_failed')?.metrics.count ?? 0
+  assert.equal(await failedCount(), 2)
+
+  await unthrottle()
+  const run = await ops('runOp', 'OpRun', input)
+  assert.deepEqual([run.value.state, run.value.code, run.value.counters], ['succeeded', null, { retried: 1 }])
+  assert.deepEqual(run.statements, [])
+  const sent = await waitFor(() => db.prepare('SELECT state,retry_mode,attempt_count FROM deliveries WHERE event_id=?').bind(expired).first(),
+    row => row?.state === 'delivered', 'the retried event is delivered')
+  assert.deepEqual([sent.retry_mode, sent.attempt_count], ['once', 2])
+  const attempts = calls.filter(call => call.key === expired)
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[1].body, attempts[0].body, 'the same event ID and frozen bytes')
+  assert.equal(calls.filter(call => call.key === refused).length, 1, 'the structural failure is not sent again')
+  assert.equal((await db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(refused).first()).state, 'failed')
+  assert.equal((await db.prepare('SELECT count(*) n FROM deliveries').first()).n, 2, 'no new event')
+  assert.equal(await failedCount(), 1, 'the delivery_failed signal counts one less')
+  assert.deepEqual((await ops('runOp', 'OpRun', input)).value, run.value, 'idempotent per run_id')
+  assert.deepEqual((await ops('getOpRun', 'OpRun', input.run_id)).value, run.value)
+  assert.equal((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000002' })).value.code, 'nothing_to_retry')
+  await db.prepare("UPDATE deliveries SET state='failed',last_error='http_503' WHERE event_id=?").bind(expired).run()
+  await db.prepare('UPDATE app_settings SET send_paused=1 WHERE id=1').run()
+  assert.equal((await ops('runOp', 'OpRun', { ...input, run_id: 'op-2026-11-28-00000003' })).value.code, 'send_paused', 'the owner\'s pause')
+  assert.equal((await db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(expired).first()).state, 'failed', 'nothing set pending')
 })
 
 test('workerd Ops: canary queued once per run, delivered with the golden marker, held runs create nothing', { timeout: 120000 }, async t => {

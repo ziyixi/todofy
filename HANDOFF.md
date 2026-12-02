@@ -218,6 +218,58 @@ catalog's operations through the apps' Ops entrypoints, which still perform them
 `contracts/ops-v1/README.md`: the T1 conditions stay, with the bounded wait a run may declare, as `backup_now`'s write
 lease does, and a T2 operation needs the owner's approval).
 
+`claude/ops-09b-app-ops` (on `claude/ops-06-home-guardrails`) gives nine more apps' `Ops` entrypoints ops.catalog.v1
+(`runOp`, `getOpRun`; capability `op_catalog` in every status) and declares their run operations in each `app.toml`,
+pinned by the app's own `operations_test`, which the catalog's test reads. Home runs them only as runs its guardrails
+accept, and they accept one only when Home's operations policy offers it; Home's model of the entrypoints (the `env.ts`
+binding types, `CALLED_METHODS`, the contract test's services) now has `OpCatalogService` for all of them. Six apps gain
+`backup_now` (T1, idempotent, no target or until, once a UTC day, a failed run included): the app's own scheduled backup
+job, run at once or from its next alarm step and marked manual; only the newest manual backup is kept beside the
+scheduled rotation, which it never moves; a complete one is the app's last backup, so `backup_stale` clears (and
+`backup_failed` where the app has it); and it is refused while a backup job runs and within 20 hours of a complete
+backup. Tasks writes it under `manual/<job start>/`, which `latest.json` then names (the restore tool takes `--backup
+manual/<job start>`), and nothing pauses; the links app runs the daily job's own bounded steps from `LinksBackup`'s
+Alarm (manifest metadata `trigger: manual`), and nothing pauses; Personal MCP keeps its run ledger in a store table the
+daily backup holds, so its backup schema becomes version 2 (an earlier release refuses a version 2 backup), nothing
+pauses, and while a restore is unfinished `runOp`/`getOpRun` answer `unavailable`; Watch queues the job for its next
+alarm step, and while it copies the scheduler and every owner and WatchApi write wait (`BACKUP_RUNNING`), usually
+seconds (ledger `op_runs`, schema 7, in the backup); Model Router copies the request log and the retained bodies under
+`manual/<start>/` while inference goes on and a daily copy that comes due waits, and it is refused in maintenance;
+mailsort's pipeline waits while the copy runs, as during the daily job (no Gmail sync, model request or label write, at
+most 30 minutes; owner edits go on; ledger `op_runs`, schema 13, in the backup). The newest manual backup of Watch,
+mailsort, Personal MCP and the links app is kept beside their 30 scheduled ones until the next `backup_now` replaces it.
+recall gains `archive_sync_now` (T1, idempotent, once a UTC day): RecallState brings its alarm forward so the archive's
+next Dropbox pass begins at once, past recall's own failure backoff but never a wait Dropbox asked for; the run follows
+the bounded passes until one writes every change, or fails with the first failing pass's code, and uploads wait while
+each pass runs, as they always do (ledger `op_runs`, schema 7, in no backup; bundle budget 136 KiB gzip). Mail Hero
+gains `retry_failed_deliveries` (T1, idempotent, at most 4 runs a UTC day): the owner's single retry (same event ID,
+frozen payload and revision) of at most 20 failed deliveries on the default target whose last error a retry may fix (an
+expired attempt window, an unknown result, or a transient or route-class code), within the owner's 30-day window;
+structural, authentication and policy failures stay failed for the owner. It declares `pending_stale` as its expected
+signal (a retried event keeps its creation time), refuses the deployment's hold (`force_send_paused`) apart from the
+owner's (`send_paused`), and, as the owner's retry does, a 404, 405 or redirect in answer blocks the target's revision
+until its automatic recheck; a run never starts on a revision's last automatic recheck. Todofy gains
+`retry_stuck_events` (T1, idempotent, at most 3 runs a UTC day, a failed run included): one more summary attempt, in
+alarm invocations no due mail needs, for at most ten real mails whose automatic retries stopped after a model failure,
+the least recently written first; a failed or lost attempt puts the mail back in `failed_summary`. A run stops at its
+model spend cap (Model Router's estimates), or once the day has used half of its Gemini token budget, so new mail keeps
+the rest; nothing pauses. TodofyCore reads RunOpInput and writes OpRun with generated ops.catalog.v1 Python code and
+keeps its ledger in its own SQLite `op_runs`, in no backup; under maintenance a new run is refused and an unfinished one
+ends `failed`/`maintenance`. The service catalog accepts a Python `operations_test` (`test_*.py` in the app's
+directory), and the shared OpsStatus fixtures report `op_catalog` for Todofy, Watch, recall, mailsort and the links app.
+`smol-toml` becomes a test-only dependency of seven Workers; mailsort's bundle budget rises from 148 to 156 KiB gzip.
+Release scope: `proto/tools/gen_py.py` now lists ops.catalog.v1 among the Python packages, and every proto_codegen
+target declares the Python generator as a tool, so landing this branch republishes every Worker, the recall extension,
+and the Newsletter, Platform and Codex gateway images (only the static website is left out); content changes only in the
+nine apps' and Home's Workers, the Newsletter image (the proto wheel's new module) and the Platform and Codex gateway
+images (two empty namespace `__init__.py` files). Tests: each app's `//<app>:check`, `//dashboard:check` (bundle 221.0
+of 225 KiB gzip), `//tools/service-catalog:check`, `//.github/scripts:check`, `//contracts:check`, `//proto:check` and
+the generator checks. For the owner: the release scope above, recall's and mailsort's bundle budgets, whether
+`retry_failed_deliveries` may block the default target after a route answer as the owner's retry does, and the branch's
+last commit, `docs(rules): …` (`contracts/ops-v1/README.md`: the capabilities sentence, the backup signals a manual
+backup now counts in, the nine apps' rows of the operation runs table and the D1 bound of `runOp`; the backup lines of
+the Tasks, links, Watch, mailsort and Model Router `AGENTS.md` and the Ops line of Mail Hero's).
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

@@ -34,7 +34,8 @@ Off 不执行；Shadow 记录判断但不改 Gmail；Live 应用判断。部署�
 一个 Worker/UI 和现有 SQLite DO 保存 Gmail 授权、配置、待办与写入账本。`gmail.ts` 是唯一 Google 操作入口；
 应用只通过统一 Router 合同调用模型。Gmail 凭据由 owner 配置，发布不覆盖，不进入 GitHub。
 
-日备份保留完整数据和恢复能力，恢复不重放 Gmail 写入。正常发布走同一 green SHA 的 Actions，完成实际配置对账；
+日备份保留完整数据和恢复能力，恢复不重放 Gmail 写入。Home 可经 Ops 的 `backup_now` 另做一份手动备份（只留最新一份，
+不占 30 份定时轮转，复制期间流水线暂停）。正常发布走同一 green SHA 的 Actions，完成实际配置对账；
 不会改变已保存模型、模式、提示词、额度或已有邮件。
 
 - [设计与错误处理](docs/design.md)、[协作规则](AGENTS.md)

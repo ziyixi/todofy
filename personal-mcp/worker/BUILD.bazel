@@ -42,6 +42,7 @@ proto_package(
     deps = [
         "//personal-mcp/worker/src:lib",
         "//proto/dashboard/mcp/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/tasks/ui/v1:ts",
@@ -79,6 +80,7 @@ ts_project(
         ":node_modules/@types/node",
         ":node_modules/esbuild",
         ":node_modules/miniflare",
+        ":node_modules/smol-toml",
         ":node_modules/standardwebhooks",
         ":node_modules/vitest",
         ":node_modules/zod",
@@ -125,6 +127,7 @@ eslint_test(
         ":node_modules/esbuild",
         ":node_modules/eslint",
         ":node_modules/miniflare",
+        ":node_modules/smol-toml",
         ":node_modules/standardwebhooks",
         ":node_modules/typescript",
         ":node_modules/typescript-eslint",

@@ -69,6 +69,9 @@ class ModelResult:
     prompt_tokens: int = 0
     attempts: int = 0
     usage_available: bool = False
+    # Model Router's estimate of what the attempts cost, in millionths of USD; None when any attempt may have spent
+    # without the Router reporting an estimate (a failure other than a refusal, or usage without one).
+    cost_microusd: int | None = 0
 
 
 async def generate(
@@ -90,6 +93,7 @@ async def generate(
     deadline_ms = min(deadline_ms, now_ms() + integer(env, "MODEL_TIMEOUT_MS", 180000))
     tokens, prompt_tokens, attempts = 0, 0, 0
     available = True
+    cost: int | None = 0
     retry_after = 0.0
     result = ModelResult(ModelVerdict(False, Code.SUMMARY_FAILED), "", model, 0)
     for selected in dict.fromkeys((model, *fallback_models)):
@@ -108,6 +112,8 @@ async def generate(
         except ModelRouterError as error:
             rejected = error.code in {"INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED", "FAILED_PRECONDITION"}
             available &= rejected
+            # A refused request spent nothing; any other failure (a timeout, say) may have.
+            cost = cost if rejected else None
             code = (
                 Code.LLM_REQUEST_REJECTED
                 if rejected
@@ -116,7 +122,7 @@ async def generate(
                 else Code.SUMMARY_FAILED
             )
             result = ModelResult(
-                ModelVerdict(False, code, retry_after), "", selected, tokens, prompt_tokens, attempts, available
+                ModelVerdict(False, code, retry_after), "", selected, tokens, prompt_tokens, attempts, available, cost
             )
             if rejected:
                 break
@@ -126,6 +132,8 @@ async def generate(
             tokens += usage.input_tokens + usage.output_tokens
             prompt_tokens += usage.input_tokens
         available &= usage is not None and usage.available
+        estimate = None if usage is None else usage.estimated_cost_microusd
+        cost = None if cost is None or estimate is None else cost + estimate
         retry_after = max(retry_after, 0 if error is None else error.retry_after_seconds)
         code = (
             None
@@ -146,6 +154,7 @@ async def generate(
             prompt_tokens,
             attempts,
             available,
+            cost,
         )
         if error is None or code == Code.LLM_REQUEST_REJECTED:
             break

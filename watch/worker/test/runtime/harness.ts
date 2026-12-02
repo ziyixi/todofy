@@ -2,7 +2,7 @@
  * workerd harness (../../../docs/design.md §10): bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "watch" with a real SQLite WatchState, next to
  *   - "probe": calls WatchState.step(now), setClock(now), alarmAt() and sqlForTests() over the object binding, and the
- *     named entrypoint Ops of "watch" over a service binding (ops-v1, as the dashboard does);
+ *     named entrypoint Ops of "watch" over a service binding (ops-v1 and ops.catalog.v1, as the dashboard does);
  *   - the outbound service "fake-net": every request the Worker makes goes to FakeSites (../fake-sites.ts), the
  *     synthetic websites, through ./fake-net.ts, which streams each body to the reader as it reads (never ahead of it);
  *     nothing leaves the process tree;
@@ -138,6 +138,9 @@ export interface Harness {
   /** ops-v1 over the Ops entrypoint, as the dashboard calls it (a rejection's message is its error code). */
   opsStatus(): Promise<unknown>;
   opsSetGuard(input: unknown): Promise<unknown>;
+  /** ops.catalog.v1 over the same entrypoint (a rejection's message is its error code). */
+  opsRunOp(input: unknown): Promise<unknown>;
+  opsGetOpRun(runId: unknown): Promise<unknown>;
   /** A request to "watch" over loopback http. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** WatchUiService through the shared typed client, exactly as the UI calls it (CSRF and Origin on mutations). */
@@ -253,6 +256,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
               if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
+              if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
+              if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               if (op === 'named') {
                 const other = env.WATCH.get(env.WATCH.idFromName(args[0]))
                 let status = 0
@@ -297,6 +302,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     named: async (name, call) => (await probe('named', [name, call])) as { status: number; alarm: number | null },
     opsStatus: () => probe('ops_status', []),
     opsSetGuard: (input) => probe('ops_guard', [input]),
+    opsRunOp: (input) => probe('ops_run', [input]),
+    opsGetOpRun: (runId) => probe('ops_get', [runId]),
     async tasks(scenario) {
       const response = await (await mf.getWorker('tasks')).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(scenario) });
       if (response.status !== 204) throw new Error('tasks scenario');

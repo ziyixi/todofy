@@ -32,6 +32,13 @@ js_library(
     visibility = ["//visibility:public"],
 )
 
+# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
+filegroup(
+    name = "operations_test",
+    srcs = ["//links/worker/test:ops-catalog.test.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
+)
+
 test_suite(
     name = "check",
     tests = [

@@ -1,9 +1,10 @@
 /**
  * workerd harness (../../../docs/design.md §10): bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "recall" with a real SQLite RecallState and a real (local) R2 bucket, next to "probe", which calls RecallState's test
- * hooks over the object binding and the named entrypoint Ops of "recall" over a service binding (ops-v1, as the
- * dashboard does). DEV_MANUAL_ALARMS=true: no alarm is ever armed, the object reads the clock the tests set, and the
- * tests drive the alarm passes. The owner is signed in over loopback http by the dev bypass; the machine routes use
+ * hooks over the object binding and the named entrypoint Ops of "recall" over a service binding (ops-v1 and
+ * ops.catalog.v1, as the dashboard does). DEV_MANUAL_ALARMS=true: no alarm is ever armed, the object reads the clock the tests set, and the
+ * tests drive the alarm passes; a test that starts it with DEV_MANUAL_ALARMS off gets real alarms on the real clock
+ * (`alarmAt`), where the clock and the SQL and row-meter hooks do nothing or throw. The owner is signed in over loopback http by the dev bypass; the machine routes use
  * synthetic tokens whose digests the harness configures. All data is synthetic.
  */
 import { createHash } from 'node:crypto';
@@ -118,8 +119,13 @@ export interface Harness {
   failNextCommit(): Promise<void>;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
   rows(): Promise<{ read: number; written: number }>;
+  /** When RecallState's alarm is set (null: none); only a harness with real alarms (DEV_MANUAL_ALARMS off) arms one. */
+  alarmAt(): Promise<number | null>;
   opsStatus(): Promise<Record<string, unknown>>;
   opsSetGuard(input: unknown): Promise<unknown>;
+  /** ops.catalog.v1 through the Ops entrypoint: runOp(input) and getOpRun(runId); a rejection's message is its code. */
+  opsRunOp(input: unknown): Promise<Record<string, unknown>>;
+  opsGetOpRun(runId: unknown): Promise<Record<string, unknown>>;
   r2(): Promise<R2Bucket>;
   dispose(): Promise<void>;
 }
@@ -173,8 +179,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'crash') return Response.json({ ok: await stub.failNextCommit() ?? null })
               if (op === 'sql') return Response.json({ ok: await stub.sqlForTests(...args) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
+              if (op === 'alarm') return Response.json({ ok: await stub.alarmAt() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
               if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
+              if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
+              if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               return Response.json({ error: 'unknown op' })
             } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
           } }`,
@@ -243,8 +252,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async rows() {
       return (await probe('meter', [])) as { read: number; written: number };
     },
+    alarmAt: async () => (await probe('alarm', [])) as number | null,
     opsStatus: async () => (await probe('ops_status', [])) as Record<string, unknown>,
     opsSetGuard: (input) => probe('ops_guard', [input]),
+    opsRunOp: async (input) => (await probe('ops_run', [input])) as Record<string, unknown>,
+    opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     r2: () => mf.getR2Bucket('STORE') as unknown as Promise<R2Bucket>,
     async dispose() {
       await mf.dispose();

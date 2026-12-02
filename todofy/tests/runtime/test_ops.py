@@ -105,7 +105,11 @@ def test_status_validates_and_carries_no_mail_content(stack: OpsStack) -> None:
     status = stack.ok("status", definition="OpsStatus")
 
     assert marker not in json.dumps(status)
-    assert (status["app"], status["health"], status["capabilities"]) == ("todofy", "ok", ["canary_consumer", "guard"])
+    assert (status["app"], status["health"], status["capabilities"]) == (
+        "todofy",
+        "ok",
+        ["canary_consumer", "guard", "op_catalog"],
+    )
     assert [s["code"] for s in status["signals"]] == ["backup_disabled"]
     assert set(status["modes"]) == {"maintenance", "processing_paused", "backup_active"}
     assert status["counters"]["received_24h"] >= 1

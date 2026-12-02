@@ -1,8 +1,9 @@
-// ops.catalog.v1, Mail Hero side, without workerd: input rules, backup_now's refusals, the run ledger (idempotency,
-// states, pruning) and the coordinator's routes with the real native backup runner on SQLite. Every produced run is read
-// back strictly with the contract's rules (proto/ops/catalog/v1/op_catalog.proto, the wire codec).
-// native-backup-runner-runtime.test.mjs runs a backup_now snapshot to its end in workerd; native-ops-runtime.test.mjs
-// calls runOp and getOpRun through a real service binding. The first test holds mail-hero/app.toml's `[[operations]]`
+// ops.catalog.v1, Mail Hero side, without workerd: input rules, backup_now's and retry_failed_deliveries' refusals, the
+// run ledger (idempotency, states, pruning) and the coordinator's routes with the real native backup runner on SQLite.
+// Every produced run is read back strictly with the contract's rules (proto/ops/catalog/v1/op_catalog.proto, the wire
+// codec). native-backup-runner-runtime.test.mjs runs a backup_now snapshot to its end in workerd; ops-retry.test.mjs
+// runs retry_failed_deliveries' statements on the production schema; native-ops-runtime.test.mjs calls runOp and
+// getOpRun through a real service binding. The first test holds mail-hero/app.toml's `[[operations]]`
 // (tools/service-catalog) equal to what this code implements.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,7 +14,7 @@ import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb'
 import { fromWire } from '@ziyixi/proto/wire-json'
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts'
 import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OPERATIONS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS,
-  REFUSED_RETENTION_MS, RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
+  REFUSED_RETENTION_MS, retryRefusal, RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
 import { MAIL_HERO_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/native/ops-core.ts'
 import { parseGuardInput } from '../src/native/ops-guard.ts'
 import { MailCoordinator } from '../src/native/coordinator.ts'
@@ -38,19 +39,29 @@ function storage() {
     return { toArray: () => rows, one: () => rows[0] } } },
   transactionSync(callback) { db.exec('BEGIN'); try { const value = callback(); db.exec('COMMIT'); return value } catch (error) { db.exec('ROLLBACK'); throw error } } }
 }
-/** A backup_now host with settable facts that records what the store asked of it. */
+const RETRY_FACTS = { maintenance: false, forceSendPaused: false, backupActive: false }
+const TARGET = { sendPaused: false, forwarding: true, endpointPaused: false, endpointBlocked: false, eligible: true }
+/** The hosts of backup_now and retry_failed_deliveries with settable facts that record what the store asked of them. */
 function host(facts = {}) {
-  const calls = { lastComplete: 0, started: [] }
+  const calls = { lastComplete: 0, started: [], target: 0, retry: 0, enqueued: [] }
   const value = { facts: { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false, ...facts }, lastComplete: null, progress: new Map(), calls,
-    host: { facts: () => value.facts, lastComplete: async () => { calls.lastComplete++; return value.lastComplete },
-      start: runId => { calls.started.push(runId); value.progress.set(runId, 'queued') }, progress: runId => value.progress.get(runId) ?? null } }
+    retryFacts: { ...RETRY_FACTS }, target: { ...TARGET }, retried: ['3b8d6a3e-0d47-4c5f-9a3b-8f0e2f1c7d11', '5c2e9b1f-6a8d-4e3c-b7f2-1d4a9e8c3b22'], retry: null }
+  value.hosts = {
+    backupNow: { facts: () => value.facts, lastComplete: async () => { calls.lastComplete++; return value.lastComplete },
+      start: runId => { calls.started.push(runId); value.progress.set(runId, 'queued') }, progress: runId => value.progress.get(runId) ?? null },
+    retryFailed: { facts: () => value.retryFacts, target: async now => { calls.target++; calls.targetAt = now; return value.target },
+      retry: async now => { calls.retry++; calls.retryAt = now; return value.retry ? value.retry() : value.retried },
+      enqueue: ids => { calls.enqueued.push(...ids) } },
+  }
   return value
 }
-/** The host's state (`facts`, `lastComplete`, `progress`, `calls`), the ledger's SQLite and the store. */
+/** The hosts' state (`facts`, `lastComplete`, `progress`, `retryFacts`, `target`, `retried`, `retry`, `calls`), the
+ * ledger's SQLite and the store. */
 function ledger(facts) {
   const s = storage(), h = host(facts)
-  return Object.assign(h, { db: s.db, store: new OpRunStore(s, h.host) })
+  return Object.assign(h, { db: s.db, storage: s, store: new OpRunStore(s, h.hosts) })
 }
+const retryInput = (fields = {}) => input({ op: 'retry_failed_deliveries', reason: 'delivery_failed', ...fields })
 
 test('app.toml declares exactly the operations this code runs, with the facts it enforces (capability op_catalog)', async () => {
   const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'))
@@ -71,6 +82,13 @@ test('app.toml declares exactly the operations this code runs, with the facts it
   assert.equal(backupNowRefusal({}, facts, perUtcDay - 1, null, NOW), null)
   assert.equal(backupNowRefusal({}, facts, perUtcDay, null, NOW), 'daily_cap')
   for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) assert.equal(valid(await ledger().store.run(input({ via }), NOW)).state, 'queued', via)
+  // retry_failed_deliveries: no target, no until, its own runs a UTC day, whoever asks.
+  const retry = OPERATION_TABLE.retry_failed_deliveries.perUtcDay
+  assert.equal(retryRefusal({ target: 'namespace-1' }, RETRY_FACTS, 0, false, TARGET), 'invalid_argument')
+  assert.equal(retryRefusal({ until: iso(HOUR) }, RETRY_FACTS, 0, false, TARGET), 'invalid_argument')
+  assert.equal(retryRefusal({}, RETRY_FACTS, retry - 1, false, TARGET), null)
+  assert.equal(retryRefusal({}, RETRY_FACTS, retry, false, TARGET), 'daily_cap')
+  for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) assert.equal(valid(await ledger().store.run(retryInput({ via }), NOW)).state, 'succeeded', via)
   // ops-v1's guard is the operation shed, declared exactly when this release has the guard, with the bound it enforces.
   const shed = manifest.operations.filter(op => op.method === 'set_guard')
   assert.deepEqual(shed.map(op => op.id), MAIL_HERO_CAPABILITIES.includes('guard') ? ['shed'] : [])
@@ -191,6 +209,131 @@ test('daily_cap: one started run per UTC day, a failed one included', async () =
   const tomorrow = Date.parse('2026-11-29T00:00:00.000Z')
   assert.equal(valid(await l.store.run(input({ run_id: 'op-2026-11-29-00000005' }), tomorrow)).state, 'queued', 'the next UTC day')
   assert.deepEqual(l.calls.started, [input().run_id, 'op-2026-11-29-00000005'])
+})
+
+test('retry_failed_deliveries refusals, in order: the local rules before its one read', () => {
+  const cap = OPERATION_TABLE.retry_failed_deliveries.perUtcDay
+  const refusal = (facts = {}, target = {}, request = {}, started = 0, busy = false, read = true) =>
+    retryRefusal(request, { ...RETRY_FACTS, ...facts }, started, busy, read ? { ...TARGET, ...target } : null)
+  const local = { maintenance: true, forceSendPaused: true, backupActive: true }
+  const held = { sendPaused: true, forwarding: false, endpointPaused: true, endpointBlocked: true, eligible: false }
+  assert.equal(refusal(), null)
+  assert.equal(refusal({}, held, {}, 0, false, false), null, 'before the read only the local rules apply')
+  assert.equal(refusal(local, held, { target: 'x' }, cap, true), 'invalid_argument')
+  assert.equal(refusal(local, held, { until: iso(HOUR) }, cap, true), 'invalid_argument')
+  assert.equal(refusal(local, held, {}, cap, true), 'maintenance')
+  assert.equal(refusal({ forceSendPaused: true, backupActive: true }, held, {}, cap, true), 'force_send_paused', 'the deployment\'s hold')
+  assert.equal(refusal({ backupActive: true }, held, {}, cap, true), 'daily_cap')
+  assert.equal(refusal({ backupActive: true }, held, {}, cap - 1, true), 'backup_active')
+  assert.equal(refusal({}, held, {}, 0, true), 'busy')
+  assert.equal(refusal({}, held), 'send_paused', "the owner's pause")
+  assert.equal(refusal({}, { ...held, sendPaused: false }), 'forwarding_off')
+  assert.equal(refusal({}, { ...held, sendPaused: false, forwarding: true }), 'endpoint_paused')
+  assert.equal(refusal({}, { ...held, sendPaused: false, forwarding: true, endpointPaused: false }), 'endpoint_blocked')
+  assert.equal(refusal({}, { eligible: false }), 'nothing_to_retry')
+  assert.equal(cap, 4)
+})
+
+const RETRY_ID = 'op-2026-11-28-3f9c1a2b'
+const tick = () => new Promise(resolve => setImmediate(resolve))
+test('retry_failed_deliveries: one pass inside runOp, succeeded with its count; the same input answers the same run', async () => {
+  const l = ledger()
+  const done = valid(await l.store.run(retryInput(), NOW))
+  assert.deepEqual(done, { run_id: RETRY_ID, op: 'retry_failed_deliveries', state: 'succeeded', code: null, started_at: iso(0), finished_at: iso(0),
+    effect_until: null, counters: { retried: 2 } })
+  assert.deepEqual([l.calls.target, l.calls.targetAt, l.calls.retry, l.calls.retryAt], [1, NOW, 1, NOW], 'one read, one pass, at the run\'s time')
+  assert.deepEqual(l.calls.enqueued, l.retried, 'each retried event\'s job is scheduled')
+  assert.deepEqual([l.calls.started, l.calls.lastComplete, l.store.writing()], [[], 0, false], 'backup_now\'s host untouched; the pass is over')
+  assert.deepEqual(valid(await l.store.run(retryInput(), NOW + HOUR)), done, 'idempotent: no second read or pass')
+  assert.deepEqual(valid(l.store.read(RETRY_ID, NOW + DAY)), done)
+  assert.deepEqual([l.calls.target, l.calls.retry, l.calls.enqueued.length], [1, 1, 2])
+  assert.equal(valid(await l.store.run(retryInput({ reason: 'owner_request' }), NOW + HOUR)).code, 'run_id_reused')
+  // What qualified at the read may have changed before the statement: the pass sets none, and says so.
+  l.retried = []
+  const none = valid(await l.store.run(retryInput({ run_id: 'op-2026-11-28-00000011' }), NOW + HOUR))
+  assert.deepEqual([none.state, none.counters], ['succeeded', { retried: 0 }])
+})
+
+test('retry_failed_deliveries: a refusal before the read reads nothing; one after it never writes; both are answered again', async () => {
+  const cases = [
+    ['invalid_argument', {}, {}, retryInput({ target: 'namespace-1' }), 0],
+    ['invalid_argument', {}, {}, retryInput({ until: iso(HOUR) }), 0],
+    ['maintenance', { maintenance: true }, {}, retryInput(), 0],
+    ['force_send_paused', { forceSendPaused: true }, {}, retryInput(), 0],
+    ['backup_active', { backupActive: true }, {}, retryInput(), 0],
+    ['send_paused', {}, { sendPaused: true }, retryInput(), 1],
+    ['forwarding_off', {}, { forwarding: false }, retryInput(), 1],
+    ['endpoint_paused', {}, { endpointPaused: true }, retryInput(), 1],
+    ['endpoint_blocked', {}, { endpointBlocked: true }, retryInput(), 1],
+    ['nothing_to_retry', {}, { eligible: false }, retryInput(), 1],
+  ]
+  for (const [code, facts, target, request, reads] of cases) {
+    const l = ledger()
+    Object.assign(l.retryFacts, facts); Object.assign(l.target, target)
+    const refused = valid(await l.store.run(request, NOW))
+    assert.deepEqual(refused, { run_id: request.run_id, op: 'retry_failed_deliveries', state: 'refused', code, started_at: iso(0), finished_at: iso(0),
+      effect_until: null, counters: {} }, code)
+    assert.deepEqual([l.calls.target, l.calls.retry, l.calls.enqueued], [reads, 0, []], `${code}: ${reads} read, no pass`)
+    l.retryFacts = { ...RETRY_FACTS }; l.target = { ...TARGET }
+    assert.deepEqual(await l.store.run(request, NOW + HOUR), refused, `${code}: the same input answers the same refused run`)
+    assert.equal(l.calls.retry, 0)
+    assert.equal(valid(await l.store.run(retryInput({ run_id: 'op-2026-11-28-00000012' }), NOW + HOUR)).state, 'succeeded', `${code}: a refusal is not a start`)
+  }
+  // A read that fails leaves nothing behind: runOp rejects (the coordinator answers unavailable) and nothing is recorded.
+  const broken = ledger()
+  broken.hosts.retryFailed.target = async () => { throw new Error('D1_ERROR: synthetic') }
+  await assert.rejects(broken.store.run(retryInput(), NOW))
+  assert.deepEqual([broken.store.read(RETRY_ID, NOW), broken.store.writing()], [null, false])
+})
+
+test('retry_failed_deliveries: a failed statement ends failed and counts toward the daily cap; the cap is per UTC day', async () => {
+  const l = ledger()
+  l.retry = () => { throw new Error('D1_ERROR: synthetic') }
+  const failed = valid(await l.store.run(retryInput(), NOW))
+  assert.deepEqual([failed.state, failed.code, failed.finished_at, failed.counters], ['failed', 'retry_unavailable', iso(0), {}])
+  assert.deepEqual([l.calls.enqueued, l.store.writing()], [[], false])
+  l.retry = null
+  const cap = OPERATION_TABLE.retry_failed_deliveries.perUtcDay
+  for (let i = 1; i < cap; i++) assert.equal(valid(await l.store.run(retryInput({ run_id: `op-2026-11-28-0000002${i}` }), NOW + i * HOUR)).state, 'succeeded')
+  const capped = valid(await l.store.run(retryInput({ run_id: 'op-2026-11-28-00000029' }), NOW + 11 * HOUR))
+  assert.equal(capped.code, 'daily_cap', 'a failed run counts')
+  assert.equal(l.calls.target, cap, 'the cap reads nothing')
+  // backup_now keeps its own count.
+  assert.equal(valid(await l.store.run(input({ run_id: 'op-2026-11-28-00000030' }), NOW + 11 * HOUR)).state, 'queued')
+  assert.equal(valid(await l.store.run(retryInput({ run_id: 'op-2026-11-29-00000031' }), Date.parse('2026-11-29T00:00:00.000Z'))).state, 'succeeded', 'the next UTC day')
+})
+
+test('retry_failed_deliveries: while a pass writes, a snapshot waits, another run is busy and the same run reads running', async () => {
+  const l = ledger()
+  let release
+  l.retry = () => new Promise(resolve => { release = () => resolve(l.retried) })
+  const first = l.store.run(retryInput(), NOW)
+  while (!release) await tick()
+  assert.equal(l.store.writing(), true, 'the coordinator\'s snapshot cut waits for it')
+  const running = valid(l.store.read(RETRY_ID, NOW + 1000))
+  assert.deepEqual([running.state, running.finished_at], ['running', null])
+  assert.deepEqual(valid(await l.store.run(retryInput(), NOW + 1000)), running, 'a repeated call answers the run in progress')
+  const other = valid(await l.store.run(retryInput({ run_id: 'op-2026-11-28-00000013' }), NOW + 1000))
+  assert.equal(other.code, 'busy')
+  assert.equal(l.calls.target, 1, 'busy reads nothing')
+  release()
+  const done = valid(await first)
+  assert.deepEqual([done.state, done.counters, l.store.writing()], ['succeeded', { retried: 2 }, false])
+  assert.deepEqual(l.calls.enqueued, l.retried)
+})
+
+test('retry_failed_deliveries: a pass the object lost (it restarted) reads failed run_lost, and its run_id never runs again', async () => {
+  const l = ledger()
+  l.retry = () => new Promise(() => {})
+  void l.store.run(retryInput(), NOW)
+  while (!l.calls.retry) await tick()
+  // A new object on the same storage: the first one restarted while its statement was in flight.
+  const restarted = new OpRunStore(l.storage, l.hosts)
+  assert.equal(restarted.writing(), false)
+  const lost = valid(restarted.read(RETRY_ID, NOW + 5000))
+  assert.deepEqual([lost.state, lost.code, lost.finished_at], ['failed', 'run_lost', iso(5000)])
+  assert.deepEqual(valid(await restarted.run(retryInput(), NOW + 6000)), lost, 'answered as recorded, not run again')
+  assert.deepEqual([l.calls.target, l.calls.retry], [1, 1])
 })
 
 /** Rows written straight into the ledger: started runs (backup_now, another UTC day) and refused ones. */

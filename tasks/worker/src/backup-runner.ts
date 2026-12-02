@@ -21,13 +21,28 @@
  * in a row.
  *
  * The object's storage holds the state (`backup`), which it can lose: the next job is then due at once.
+ *
+ * The ops.catalog.v1 operation `backup_now` (op-runs.ts, `backupNowHost`) starts a manual job: the same steps, under
+ * `manual/<job start>/`, never one of the KEEP weekly backups and never moving the weekly schedule. After its manifest
+ * it becomes latest.json and every other manual prefix is deleted, so only the newest manual backup is kept beside the
+ * weekly ones (a weekly job's retention also deletes a failed manual job's leftovers). Its job starts at once from the
+ * object's Alarm; a weekly job due meanwhile runs right after it. A manual backup that completes counts as the last
+ * complete backup (backup_stale and backup_failed clear); one that fails sets the status failed (backup_failed) with
+ * its code, as a weekly job does. Either way the weekly schedule and its retries (next_run, failed_jobs) stay as they
+ * were. Without the binding a stored manual job ends its run `backup_unconfigured` and is dropped at the next Alarm,
+ * while a weekly job waits for the binding. A job is stored before its first step reads D1, so a backup_now arriving
+ * while that step waits finds it running.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type { Env } from './env.ts';
 import { backupPage, PAGE_STATEMENTS, planBackup } from './backup.ts';
+import { OPERATION_TABLE, type OpHost, type Progress } from './op-runs.ts';
 
 export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
 export const BACKUP_ROOT = 'backups/';
+/** backup_now's backups: only the newest complete one is kept. */
+export const MANUAL_ROOT = 'manual/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
 /** Complete backups kept, the new one included. */
@@ -43,10 +58,17 @@ export const FAILED_RETRY_MS = 6 * HOUR_MS;
 export const MAX_FAILED_JOBS = 3;
 /** backup_stale: no complete backup for this long (a week and a day), or since the first step when there is none. */
 export const BACKUP_STALE_MS = 8 * 24 * HOUR_MS;
+/**
+ * backup_now is refused with `recent_backup` when a complete backup (weekly or manual) finished less than this long
+ * ago: a backup of about the same day already exists, and owner edits since then are in D1 Time Travel. It is shorter
+ * than a day so a backup made yesterday never blocks today's, and far shorter than BACKUP_STALE_MS, so it never stands
+ * in the way of a stale backup; Mail Hero's backup_now uses the same window.
+ */
+export const RECENT_BACKUP_MS = 20 * HOUR_MS;
 /** Sunday (getUTCDay) at this UTC hour. */
 const RUN_HOUR = 10;
 const MAX_LIST_PAGES = 10;
-const STATE_KEY = 'backup';
+export const STATE_KEY = 'backup';
 
 export interface BackupPart {
   key: string;
@@ -66,6 +88,8 @@ interface Cursor {
 }
 interface Job {
   prefix: string;
+  /** The backup_now run this job belongs to: a manual job under MANUAL_ROOT. Absent: the weekly job. */
+  run_id?: string;
   started_at: number;
   planned: boolean;
   schema_version: string;
@@ -79,13 +103,26 @@ export interface BackupState {
   since: number;
   /** When the next job may start (ms); 0 at once. */
   next_run: number;
-  /** Failed jobs since the last complete one. */
+  /** Failed weekly jobs since the last complete weekly one: a manual job leaves it, as it leaves next_run. */
   failed_jobs: number;
   status: 'never' | 'ok' | 'failed';
   last_backup_at: number | null;
   last_key: string;
   error_code: string;
   job: Job | null;
+  /** The newest backup_now run's job (absent before the first): running while `job` is its job, then how it ended. */
+  manual?: ManualRun;
+}
+/** A backup_now run's job, as getOpRun reports it (counts only). */
+export interface ManualRun {
+  run_id: string;
+  /** null while its job runs. */
+  outcome: 'succeeded' | 'failed' | null;
+  code: string;
+  finished_at: number | null;
+  tables: number;
+  rows: number;
+  bytes: number;
 }
 /** What Ops reports (ops.ts): none of it without the binding. */
 export interface BackupFacts {
@@ -120,10 +157,25 @@ export function nextRun(now: number, skipToday = false): number {
   return at;
 }
 
-function newJob(now: number): Job {
+function newState(now: number): BackupState {
+  return {
+    since: now,
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    job: null,
+  };
+}
+
+/** A weekly job, or with `runId` the manual job of that backup_now run. */
+function newJob(now: number, runId?: string): Job {
   const second = timestamp(now).replaceAll(':', '');
   return {
-    prefix: `${BACKUP_ROOT}${second}/`,
+    prefix: `${runId === undefined ? BACKUP_ROOT : MANUAL_ROOT}${second}/`,
+    ...(runId === undefined ? {} : { run_id: runId }),
     started_at: now,
     planned: false,
     schema_version: '',
@@ -172,20 +224,25 @@ export function backupOps(facts: BackupFacts | null, now: number) {
 /** Runs the backup's step due at `now` and answers when the next one is due (Infinity without the binding). */
 export async function runBackup(env: Env, store: BackupStore, now: number): Promise<number> {
   const bucket = env.BACKUPS;
-  if (!bucket) return Infinity;
-  const state = (await store.get<BackupState>(STATE_KEY)) ?? {
-    since: now,
-    next_run: 0,
-    failed_jobs: 0,
-    status: 'never',
-    last_backup_at: null,
-    last_key: '',
-    error_code: '',
-    job: null,
-  };
+  if (!bucket) {
+    // No backup without the binding: a stored manual job ends its run (a weekly one waits for the binding to return).
+    const stored = await store.get<BackupState>(STATE_KEY);
+    const job = stored?.job;
+    if (stored && job?.run_id !== undefined) {
+      log({ failed: 'backup_unconfigured', prefix: job.prefix });
+      stored.job = null;
+      stored.manual = { ...manualRun(job.run_id), outcome: 'failed', code: 'backup_unconfigured', finished_at: now };
+      await store.put(STATE_KEY, stored);
+    }
+    return Infinity;
+  }
+  const state = (await store.get<BackupState>(STATE_KEY)) ?? newState(now);
   if (!state.job) {
     if (state.next_run > now) return state.next_run;
     state.job = newJob(now);
+    // Stored before the step reads D1: a backup_now arriving while it waits finds this job and is refused busy, instead
+    // of starting a manual job that this step's own write would then replace.
+    await store.put(STATE_KEY, state);
   }
   const job = state.job;
   const step = !job.planned ? 'plan' : job.cursors.some((cursor) => !cursor.done) ? 'export' : 'finish';
@@ -203,10 +260,15 @@ export async function runBackup(env: Env, store: BackupStore, now: number): Prom
     if (job.errors >= MAX_ERRORS) {
       log({ failed: 'storage_error', prefix: job.prefix });
       state.job = null;
-      state.failed_jobs += 1;
       state.status = 'failed';
       state.error_code = 'storage_error';
-      state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      if (job.run_id !== undefined) {
+        // The status reports a manual job's failure too; the weekly schedule and its retries stay as they were.
+        state.manual = { ...manualRun(job.run_id), outcome: 'failed', code: 'storage_error', finished_at: now };
+      } else {
+        state.failed_jobs += 1;
+        state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
+      }
     }
   }
   await store.put(STATE_KEY, state);
@@ -265,7 +327,11 @@ async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promis
   return { key, rows: lines.length, bytes: data.byteLength, sha256 };
 }
 
-/** Writes the manifest (it marks the backup complete) and latest.json, then applies retention. */
+/**
+ * Writes the manifest (it marks the backup complete) and latest.json, then applies retention: a weekly job's to the
+ * weekly backups, and to the manual ones every job's (only the newest complete one stays). A manual job leaves the
+ * weekly schedule and its retries (next_run, failed_jobs) as they were.
+ */
 async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<void> {
   const tables = job.cursors.map((cursor) => ({
     name: cursor.table,
@@ -295,15 +361,28 @@ async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: numbe
   await bucket.put(job.prefix + MANIFEST, manifest, json);
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
   state.job = null;
-  state.failed_jobs = 0;
   state.status = 'ok';
   state.error_code = '';
   state.last_backup_at = now;
   state.last_key = job.prefix;
-  state.next_run = nextRun(now, true);
-  log({ done: job.prefix, rows: tables.reduce((sum, table) => sum + table.rows, 0) });
+  const rows = tables.reduce((sum, table) => sum + table.rows, 0);
+  if (job.run_id === undefined) {
+    state.failed_jobs = 0;
+    state.next_run = nextRun(now, true);
+  } else {
+    state.manual = {
+      ...manualRun(job.run_id),
+      outcome: 'succeeded',
+      finished_at: now,
+      tables: tables.length,
+      rows,
+      bytes: tables.reduce((sum, table) => sum + table.bytes, 0),
+    };
+  }
+  log({ done: job.prefix, rows });
   try {
-    await applyRetention(bucket, job.prefix);
+    if (job.run_id === undefined) await applyRetention(bucket, job.prefix);
+    await pruneManual(bucket, job.run_id === undefined ? null : job.prefix);
   } catch (error) {
     // The backup is complete; the next one retries the cleanup.
     log({ retention_error: error instanceof Error ? error.name : 'unknown' });
@@ -322,6 +401,92 @@ async function applyRetention(bucket: R2Bucket, current: string): Promise<void> 
     await deletePrefix(bucket, prefix);
     log({ deleted: prefix });
   }
+}
+
+/** Every manual backup but `keep`, or without it the newest complete one: older manual backups and failed jobs' parts. */
+async function pruneManual(bucket: R2Bucket, keep: string | null): Promise<void> {
+  const listed = await bucket.list({ prefix: MANUAL_ROOT, delimiter: '/' });
+  const prefixes = [...listed.delimitedPrefixes].sort().reverse();
+  let kept = keep;
+  for (const prefix of prefixes) {
+    if (kept !== null) break;
+    if ((await bucket.head(prefix + MANIFEST)) !== null) kept = prefix;
+  }
+  for (const prefix of prefixes) {
+    if (prefix === kept) continue;
+    await deletePrefix(bucket, prefix);
+    log({ deleted: prefix });
+  }
+}
+
+function manualRun(runId: string): ManualRun {
+  return { run_id: runId, outcome: null, code: '', finished_at: null, tables: 0, rows: 0, bytes: 0 };
+}
+
+/** The object's synchronous storage (SQLite-backed `ctx.storage.kv`), the same values the async API reads. */
+export interface SyncBackupStore {
+  get(key: string): unknown;
+  put(key: string, value: unknown): void;
+}
+
+/**
+ * Why backup_now may not start now (a refusal code), or null, in this order: `invalid_argument` (a target or an
+ * until), `backup_unconfigured` (no BACKUPS binding: Tasks then makes no backup at all, its only backup switch),
+ * `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a weekly or manual job runs) and
+ * `recent_backup` (a complete backup finished within RECENT_BACKUP_MS). `startedToday` counts this UTC day's runs
+ * that were not refused.
+ */
+export function backupNowRefusal(
+  env: Pick<Env, 'BACKUPS'>,
+  request: Pick<RunOpInput, 'target' | 'until'>,
+  state: BackupState | undefined,
+  startedToday: number,
+  now: number,
+): string | null {
+  if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
+  if (!env.BACKUPS) return 'backup_unconfigured';
+  if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
+  if (state?.job) return 'busy';
+  if (state?.last_backup_at != null && now - state.last_backup_at < RECENT_BACKUP_MS) return 'recent_backup';
+  return null;
+}
+
+/** The state with the manual job of the backup_now run `runId` started at `now`; the weekly schedule as it was. */
+export function startManualBackup(state: BackupState | undefined, runId: string, now: number): BackupState {
+  return { ...(state ?? newState(now)), job: newJob(now, runId), manual: manualRun(runId) };
+}
+
+/** Where the backup_now run `runId` is: queued until its job planned, running until it ended, then how it ended. */
+export function manualProgress(state: BackupState | undefined, runId: string): Progress {
+  if (state?.job?.run_id === runId) return { state: state.job.planned ? 'running' : 'queued' };
+  const manual = state?.manual;
+  if (manual?.run_id !== runId || manual.outcome === null) return { state: 'failed', code: 'run_lost' };
+  if (manual.outcome === 'failed') return { state: 'failed', code: manual.code, finishedAt: manual.finished_at };
+  return {
+    state: 'succeeded',
+    counters: { tables: manual.tables, rows: manual.rows, bytes: manual.bytes },
+    finishedAt: manual.finished_at,
+  };
+}
+
+/**
+ * backup_now's side of the run ledger (op-runs.ts) over the object's synchronous storage, inside its transaction.
+ * Without the binding a stored manual job runs no further step (runBackup drops it at the next Alarm), so its run
+ * reads failed with `backup_unconfigured` at once.
+ */
+export function backupNowHost(env: Pick<Env, 'BACKUPS'>, store: SyncBackupStore): OpHost {
+  const state = () => store.get(STATE_KEY) as BackupState | undefined;
+  return {
+    refusal: (request, startedToday, now) => backupNowRefusal(env, request, state(), startedToday, now),
+    start: (request, now) => {
+      store.put(STATE_KEY, startManualBackup(state(), request.runId, now));
+    },
+    progress: (runId) => {
+      const current = state();
+      if (!env.BACKUPS && current?.job?.run_id === runId) return { state: 'failed', code: 'backup_unconfigured' };
+      return manualProgress(current, runId);
+    },
+  };
 }
 
 /** Every object under `prefix` (a backup has a few dozen; bounded anyway). */

@@ -25,8 +25,8 @@ The Alarm of one SQLite Durable Object, `LinksBackup` (binding `BACKUP_ALARM`, o
 `worker/src/backup-alarm.ts`), runs the backup (`worker/src/backup-runner.ts`); there is no cron trigger. Each run
 reads the bucket's `state.json`, takes the step that is due and sets the next Alarm: five minutes later while a job
 runs, else the job's next start. A job starts every day at 05:25 UTC, and at once when the bucket holds no
-`state.json` yet: right after the release that bound the bucket, or after the state was lost. The object stores
-nothing but its Alarm.
+`state.json` yet: right after the release that bound the bucket, or after the state was lost. The object stores its
+Alarm and the run ledger of manual backups (below), nothing of the links.
 
 Every run sets the next Alarm, so once armed the backup depends on no other app. `arm()` sets the first one and brings
 back a lost one: Home's tick calls it through `Ops.status()`, which brings the Alarm forward to now while there is no
@@ -60,28 +60,51 @@ backups/<job start>/<table>/<n>.ndjson.gz   one gzip part per table and step: on
                                             manifest's column order, rows in key order
 backups/<job start>/manifest.json           written last: a prefix without it is incomplete
 latest.json                                 {"key": "backups/<job start>/"}, after the manifest
-state.json                                  the running job's cursors and the last result
+state.json                                  the running job's cursors, the last result and the last manual job's end
 ```
 
 `<job start>` is the UTC second the job started, e.g. `backups/2026-10-28T052500Z/`. The manifest (format
 `links-backup-v1`) has a `links` section: `schema_version` (the newest applied migration), `change_mark` (`start`
 and `end`) and each table with its `columns`, `key`, `rows`, `bytes` and every part's key, row count, size and
-SHA-256. Each part also carries its SHA-256 as R2 custom metadata.
+SHA-256. Each part also carries its SHA-256 as R2 custom metadata, and a manual backup's manifest the custom metadata
+`trigger: manual`; the restore tool reads both kinds alike.
 
 ### Retention
 
-After each new backup the newest 30 complete ones are kept, and older complete ones and every incomplete prefix older
-than the new one are deleted. A job never rewrites a complete backup and never deletes a prefix newer than its own. It
-lists the bucket by prefix and checks each one's manifest, so its cost does not grow with the parts. Retention is in
-the code, not an R2 lifecycle rule: a stopped job never ages out the last good copies.
+After each new backup the newest 30 complete scheduled ones and the newest manual one are kept, and older complete
+ones and every incomplete prefix older than the new one are deleted: a manual backup never takes one of the 30
+places. A job never rewrites a complete backup and never deletes a prefix newer than its own. It lists the bucket by
+prefix and checks each one's manifest (its custom metadata names a manual one), so its cost does not grow with the
+parts. Retention is in the code, not an R2 lifecycle rule: a stopped job never ages out the last good copies.
+
+### A manual backup (`backup_now`)
+
+Home can ask for a backup now through the `Ops` entrypoint: the ops.catalog.v1 operation `backup_now` (T1, no target,
+no until; `worker/src/ops-catalog.ts`, [ops-v1 implementation notes](../../contracts/ops-v1/IMPLEMENTATION.md#3i-links)).
+`runOp` records the run in `LinksBackup`'s own SQLite (`op_runs`: a started run kept 30 days, a refused one a day, at
+most 1,000 of each), idempotent per `run_id`, and brings the Alarm forward to now; the Alarm's next run starts the job,
+before a scheduled job that is due (which starts once the manual one ended). It is the daily job's own steps, five
+minutes apart: redirects and owner edits go on, nothing pauses. A manual job leaves the daily slot and a failed
+job's retries where they were; it ends like a scheduled one (`status`, `last_backup_at`, `backup_failed` and
+`backup_stale` follow its end: a success clears both, a failure raises `backup_failed`, which stays while the job
+runs) and `state.json` keeps its end (`manual`), from which the Alarm records the run `succeeded` (counters `rows` and
+`bytes`) or `failed` (the job's error code). `getOpRun` reads the ledger alone.
+
+It starts at most once per UTC day (a failed run counts) and is refused without the bucket (`backup_unconfigured`),
+after a run this UTC day (`daily_cap`), while a job runs or is due now (`busy`: a scheduled one, a queued manual one,
+or no `state.json` yet, when the next run starts one at once) and when a complete backup finished less than 20 hours
+ago (`recent_backup`: under the day between two scheduled jobs, so a day whose job failed can always be backed up by
+hand). Only a run that every other rule lets start reads `state.json`. The app has no maintenance mode and no switch
+that keeps automatic backups off: the bucket's binding is the only one.
 
 ### What Home shows
 
 The 短链接 tile is the app's Ops answer (`worker/src/ops.ts`, contracts/ops-v1): `backup_age_seconds` and
 `last_backup_at` once a backup is complete, `backup_stale` (critical: no complete backup for 3 days, or 3 days after
-the first step while there is none) and `backup_failed` (warning: the last job failed, or the bucket did not answer
-for `state.json`). Beside it Home probes `/robots.txt` anonymously, so a broken Custom Domain or route shows on the
-same tile.
+the first step while there is none) and `backup_failed` (warning: the last job that ended failed, or the bucket did
+not answer for `state.json`; a later job, manual, retry or daily, keeps it while it runs, until a complete backup).
+Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (above). Beside it Home probes
+`/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.
 
 Owner edits continue while a job runs, so the copy is a fuzzy snapshot: an edit made meanwhile may or may not be in
 it. The restore tool warns when the manifest's two change marks differ. The bucket holds every link, private ones
@@ -173,6 +196,11 @@ Keep the old database until the restored one has run for a while, then delete it
   first request, and the next write purges the older ones. A request repeated after that applies anew.
 - The backup's own `state.json` is not restored: a new bucket, or a lost state, starts a new job at Home's next
   status call (or the owner's next visit) that arms the Alarm.
+- The run ledger of manual backups lives in `LinksBackup`'s SQLite, not in D1, so it is in no backup: a restore into a
+  new database keeps it as it is, and in another account it starts empty (`getOpRun` answers `not_found` for an older
+  run). The app has no restore mode: a `backup_now` while the steps above run backs up the database the Worker still
+  binds, moves `latest.json` to that copy and, being manual, deletes the older manual backup ([Retention](#retention)).
+  Download the backup you restore from first, with `--backup backups/<job start>` when it is not the newest.
 - The Worker, its secrets, the Custom Domain and the Access application are not data: `infra/` and `Links deploy`
   recreate them ([publication](../../docs/ci-cd.md#production-ordering-and-recovery)). In another account, pass that account's bucket with
   `download --bucket <name>` and restore into its own new database the same way.

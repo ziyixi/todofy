@@ -488,9 +488,15 @@ guard = false
     def test_an_operation_run_names_the_apps_own_test(self):
         for test in ("", 'operations_test = "other/test/a.test.ts"\n', 'operations_test = "demo/test/a.ts"\n',
                      'operations_test = "demo/../demo/a.test.ts"\n', 'operations_test = "demo/.hidden/a.test.ts"\n',
-                     'operations_test = "demo/node_modules/a.test.mjs"\n', 'operations_test = ["demo/a.test.ts"]\n'):
+                     'operations_test = "demo/node_modules/a.test.mjs"\n', 'operations_test = ["demo/a.test.ts"]\n',
+                     'operations_test = "demo/tests/ops_test.py"\n', 'operations_test = "demo/tests/test_Ops.py"\n',
+                     'operations_test = "other/tests/test_ops.py"\n', 'operations_test = "test_ops.py"\n'):
             with self.subTest(test=test), self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
                 catalog.load_catalog(self.operations_fixture(self.OPERATION, test))
+        # A Python Worker's pytest module is its own test too.
+        python = 'operations_test = "demo/tests/test_ops_catalog.py"\n'
+        self.assertEqual([op["id"] for op in catalog.load_catalog(self.operations_fixture(self.OPERATION, python)).operations],
+                         ["sync_now"])
         # Without an operation run, no test is named.
         with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
             catalog.load_catalog(self.operations_fixture(""))

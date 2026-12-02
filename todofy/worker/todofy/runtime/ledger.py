@@ -157,9 +157,11 @@ async def next_wake_at(db: Any) -> int | None:
     return None if row is None or row["at"] is None else int(row["at"])
 
 
-async def recover_interrupted(db: Any, now: int) -> None:
+async def recover_interrupted(db: Any, now: int, held: str | None = None) -> None:
     """Settle a summary a previous run left mid-call (it was evicted or timed out): it is simply repeated, up to the
-    crash limit. A canary ends ``ignored`` where real mail would need the owner."""
+    crash limit. A canary ends ``ignored`` where real mail would need the owner. ``held`` is the event of a
+    retry_stuck_events attempt (runtime/op_catalog.py ``current_event``): it goes back to ``failed_summary``
+    (``summary_failed``) instead of being repeated, so it never re-enters the automatic retries."""
     rows = (await db.prepare(sql.INTERRUPTED.sql).all()).results
     for row in map(EventRow.from_d1, rows):
         crashes = row.crashes + 1
@@ -171,6 +173,17 @@ async def recover_interrupted(db: Any, now: int) -> None:
                 actor=WORKER,
                 now=now,
                 code=Code.PROCESSING_INTERRUPTED_LIMIT,
+                crashes=crashes,
+                next_attempt_at=0,
+            )
+        elif row.event_id == held and not row.canary:
+            await transition(
+                db,
+                row,
+                EventState.FAILED_SUMMARY,
+                actor=WORKER,
+                now=now,
+                code=Code.SUMMARY_FAILED,
                 crashes=crashes,
                 next_attempt_at=0,
             )

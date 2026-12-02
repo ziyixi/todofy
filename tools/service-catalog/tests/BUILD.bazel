@@ -8,9 +8,17 @@ unittest_test(
     srcs = ["test_catalog.py"],
     data = [
         "//dashboard:operations_test",
+        "//links:operations_test",
         "//mail-hero:operations_test",
+        "//mailsort:operations_test",
+        "//model-router:operations_test",
+        "//personal-mcp:operations_test",
+        "//recall:operations_test",
         "//storage:operations_test",
+        "//tasks:operations_test",
+        "//todofy:operations_test",
         "//tools:repository_test_data",
+        "//watch:operations_test",
         "//tools/service-catalog:python_sources",
     ],
     imports = [

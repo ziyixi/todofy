@@ -297,9 +297,9 @@ describe('ops-v1', () => {
     await h.dispose();
   });
 
-  it('says no_device and archive_not_connected before the first upload and the connection, lists no capability, and refuses a guard', async () => {
+  it('says no_device and archive_not_connected before the first upload and the connection, lists op_catalog alone, and refuses a guard', async () => {
     const status = await h.opsStatus();
-    expect(status).toMatchObject({ version: 'ops-v1', app: 'recall', health: 'degraded', modes: { maintenance: false }, capabilities: [], ui_url: 'https://recall.example.com/' });
+    expect(status).toMatchObject({ version: 'ops-v1', app: 'recall', health: 'degraded', modes: { maintenance: false }, capabilities: ['op_catalog'], ui_url: 'https://recall.example.com/' });
     expect((status['signals'] as { code: string }[]).map((s) => s.code)).toEqual(['archive_not_connected', 'no_device']);
     await expect(h.opsSetGuard({ level: 'shed', reason: 'd1_reads_high', until: new Date(T0 + HOUR).toISOString() })).rejects.toThrow('invalid_input');
   });

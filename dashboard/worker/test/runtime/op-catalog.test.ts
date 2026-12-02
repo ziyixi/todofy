@@ -62,13 +62,13 @@ describe('the ops.catalog.v1 client over a service binding', () => {
   it('calls nothing for an operation the registry does not offer, an app without op_catalog or a refused input', async () => {
     await harness.scenario('mail-hero', { runOp: { value: QUEUED }, getOpRun: { value: QUEUED } });
     expect(await run({ op: 'shed' })).toEqual({ ok: false, code: 'not_offered' });
-    expect(await harness.catalog({ method: 'getOpRun', app: 'todofy', runId: RUN_ID, status: STATUS })).toEqual({ ok: false, code: 'not_offered' });
+    expect(await harness.catalog({ method: 'getOpRun', app: 'fleet', runId: RUN_ID, status: STATUS })).toEqual({ ok: false, code: 'not_offered' });
     expect(await read(RUN_ID, { capabilities: ['canary_producer', 'guard'] })).toEqual({ ok: false, code: 'no_capability' });
     expect(await read(RUN_ID, null)).toEqual({ ok: false, code: 'no_capability' });
     expect(await run({ target: 'namespace-1' })).toEqual({ ok: false, code: 'invalid_input' });
     expect(await read('Op 1')).toEqual({ ok: false, code: 'invalid_input' });
     expect(await harness.calls('mail-hero')).toEqual([]);
-    expect(await harness.calls('todofy')).toEqual([]);
+    expect(await harness.calls('fleet')).toEqual([]);
   });
 
   it('is never called by a tick: its outbound calls stay ops-v1\'s', async () => {

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Restore a weekly backup of Tasks (worker/src/backup-runner.ts; docs/backup.md) into a new, empty D1.
+ * Restore a backup of Tasks (worker/src/backup-runner.ts; docs/backup.md) into a new, empty D1.
  *
  *   download  fetch a backup's manifest and parts from R2 with `wrangler r2 object get` into a private directory
  *           outside the repository, and check every part. By default the newest backup of `tasks-backups` (its
- *           latest.json); `--backup backups/<job start>` names one, and `--bucket todofy-backups` reads one of the
- *           older backups Todofy made of Tasks (its `tasks` section) until they rotate out.
+ *           latest.json); `--backup backups/<job start>` names a weekly one and `--backup manual/<job start>` the
+ *           manual one (backup_now), and `--bucket todofy-backups` reads one of the older backups Todofy made of Tasks
+ *           (its `tasks` section) until they rotate out.
  *   config  write the restore target's wrangler config: its DB binding, the committed account and the absolute
  *           tasks/migrations. It refuses the production database's id or name, a path inside the repository and an
  *           existing file. It has no Worker, so nothing can be deployed with it.
@@ -46,7 +47,8 @@ const WRANGLER = resolve(APP, 'worker/node_modules/.bin/wrangler');
 /** Tasks' own backups, and the ones Todofy made of Tasks before (their `tasks` section). */
 const FORMATS = ['tasks-d1-backup-v1', 'todofy-d1-backup-v1'];
 const BUCKET = 'tasks-backups';
-const PREFIX = /^backups\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/;
+/** A weekly backup's prefix, or the manual one's (backup_now). */
+const PREFIX = /^(?:backups|manual)\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/;
 /** D1 refuses a statement over 100 KB. A task row holds at most about 50 KB. */
 export const MAX_STATEMENT_BYTES = 90_000;
 /** Each table after the tables its rows reference. */

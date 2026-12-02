@@ -5,8 +5,8 @@ refactor of core/ops.py (its move onto the generated proto types, for one) must 
 Every case is compared as the compact JSON the dashboard would see (JSON.stringify of the JavaScript object:
 key order kept, an integral float written as an integer) with golden/ops-v1.json, which the code before that
 move wrote. ``UPDATE_GOLDEN=1 uv run pytest tests/unit/test_ops_golden.py`` rewrites the file; only for an
-intended change of the answers (2026-10-21: no reminder, GTD or task-intent facts, and no OpsDigestService), never
-to make a refactor pass.
+intended change of the answers (2026-10-21: no reminder, GTD or task-intent facts, and no OpsDigestService; the
+capability op_catalog, ops.catalog.v1 on the same entrypoint), never to make a refactor pass.
 """
 
 import json

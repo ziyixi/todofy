@@ -184,7 +184,8 @@ export async function startHarness({ ownerBypass = true, maintenance = false }: 
           name: 'router-ops-probe',
           modules: true,
           compatibilityDate: '2026-09-08',
-          script: `export default {async fetch(request,env){try{return Response.json(new URL(request.url).pathname==='/guard'?await env.OPS.setGuard(await request.json()):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
+          // Home's view: status, setGuard and ops.catalog.v1's runOp/getOpRun through the real Ops service binding.
+          script: `export default {async fetch(request,env){try{const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.json():null;return Response.json(path==='/guard'?await env.OPS.setGuard(body):path==='/run-op'?await env.OPS.runOp(body):path==='/op-run'?await env.OPS.getOpRun(body.run_id):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
           serviceBindings: { OPS: { name: 'model-router', entrypoint: 'Ops' } },
         },
         ...['todofy', 'mailsort', 'private-app', 'unknown'].map((app) => ({

@@ -26,6 +26,7 @@
     "esbuild": "catalog:",
     "jose": "catalog:",
     "miniflare": "catalog:",
+    "smol-toml": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:"

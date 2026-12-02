@@ -3,8 +3,9 @@
  * a populated MailsortState backs itself up from its alarm; a second, empty Miniflare restores that backup through the
  * owner API, and every table matches the first, row for row and value for value (its SQLite type included), with the
  * schema; the pipeline then resumes from the mailbox's current state without a Gmail write. Also: the refusals, a part
- * whose SHA-256 is wrong, the daily share of SQLite writes, the Ops view, and tools/backup-restore.ts downloading and
- * verifying the same backup with wrangler. All data is synthetic.
+ * whose SHA-256 is wrong (the failed restore refuses the owner's writes and Ops' runs), the daily share of SQLite writes,
+ * the Ops view, and tools/backup-restore.ts downloading and verifying the same backup with wrangler. All data is
+ * synthetic.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -125,6 +126,10 @@ async function populate(h: Harness): Promise<void> {
     // A guard an older release stored: Ops' normal request clears it, but never while a restore loads it.
     `INSERT INTO meta (key, value) VALUES ('guard_reason', 'usage_80')`,
     `INSERT INTO codex_usage (day, requests, successes, failures, usage_reported, input_tokens, output_tokens) VALUES ('2026-09-30', 3, 2, 1, 1, 9007199254740991, -7)`,
+    // Home's operation runs (op-runs.ts): a manual backup that succeeded, and a refusal.
+    `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters) VALUES
+       ('op-2026-09-30-0000aaaa', '{"run_id":"op-2026-09-30-0000aaaa"}', 'backup_now', '2026-09-30', ${String(T0 - DAY_MS)}, 'succeeded', NULL, ${String(T0 - DAY_MS + 5000)}, '{"rows":1,"parts":1,"bytes":10}'),
+       ('op-2026-09-30-0000bbbb', '{}', 'backup_now', '2026-09-30', ${String(T0 - DAY_MS + 9000)}, 'refused', 'daily_cap', ${String(T0 - DAY_MS + 9000)}, NULL)`,
     // More counters than one part holds: a WITHOUT ROWID table read over several parts in key order.
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000)
      INSERT INTO flow (day, stage, outcome, label, n) SELECT printf('2025-%05d', i), 'claude', 'applied', 'p' || (i % 4 + 1), i FROM n`,
@@ -316,6 +321,15 @@ describe('a broken part, a restart and the daily share of writes', () => {
     const failed = await target.api.getBackupRestore({ name: 'backupRestore' });
     expect(failed).toMatchObject({ state: State.FAILED, errorCode: 'part_checksum' });
     expect(reasonOf(await rejection(target.api.initializePriorities({ requestId: op() })))).toBe('RESTORE_ACTIVE');
+    // Ops' runOp and getOpRun answer unavailable as while it runs, and write nothing: the ledger may be partly loaded.
+    const ledger = async () => ((await target.sql<{ n: number }>(`SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'op_runs'`))[0]?.n === 1
+      ? await target.sql(`SELECT * FROM op_runs ORDER BY run_id`)
+      : null);
+    const held = await ledger();
+    const run = { run_id: 'op-2026-10-03-0000dead', op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
+    await expect(target.opsRunOp(run)).rejects.toThrow('unavailable');
+    await expect(target.opsGetOpRun(run.run_id)).rejects.toThrow('unavailable');
+    expect(await ledger()).toEqual(held);
     expect((await target.tick(AT + 10 * MINUTE)).next).toBeNull();
 
     await copyBucket(source, target);

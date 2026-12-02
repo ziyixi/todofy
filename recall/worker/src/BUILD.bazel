@@ -34,6 +34,7 @@ copied_source_files(
         "machine.ts",
         "model.ts",
         "ops.ts",
+        "ops-catalog.ts",
         "ops-status.ts",
         "reasons.ts",
         "retention.ts",
@@ -338,6 +339,19 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ops-catalog",
+    srcs = [":ops-catalog.ts"],
+    deps = [
+        ":limits",
+        ":store",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "ops-status",
     srcs = [":ops-status.ts"],
     deps = [
@@ -368,12 +382,14 @@ ts_source_library(
         ":feed",
         ":ingest",
         ":limits",
+        ":ops-catalog",
         ":ops-status",
         ":reasons",
         ":retention",
         ":search",
         ":store",
         ":tokens",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/recall/ui/v1:ts",
         "//proto/ts:http-transcoder",
@@ -436,6 +452,8 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_23",
+        ":ops-catalog",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -485,6 +503,7 @@ js_library(
         ":model",
         ":module_group_23",
         ":ops",
+        ":ops-catalog",
         ":ops-status",
         ":reasons",
         ":retention",

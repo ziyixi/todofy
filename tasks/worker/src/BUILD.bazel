@@ -366,6 +366,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "op-runs",
+    srcs = [":op-runs.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "ops",
     srcs = [":ops.ts"],
     deps = [
@@ -373,6 +384,8 @@ ts_source_library(
         ":env",
         ":gtd",
         ":jobs",
+        ":op-runs",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -556,10 +569,12 @@ ts_source_library(
         ":errors",
         ":inbox-routes",
         ":model",
+        ":op-runs",
         ":receipts",
         ":task-read",
         ":task-write",
         "//packages/task-dates:lib",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/tasks/ui/v1:ts",
         "//proto/todofy/mail/v1:ts",

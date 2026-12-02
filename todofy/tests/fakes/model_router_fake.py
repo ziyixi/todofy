@@ -15,19 +15,13 @@ PUBLIC_MODELS = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gpt-6.1-sol", "op
 REPORTED = {"gemini-3.5-flash-lite": "model-a", "gemini-3.8-flash": "gemini-probe"}
 
 
-def text_reply(text: str, *, tokens: int = 100, model: str = "fake") -> Reply:
-    return Reply(
-        200,
-        {
-            "output": text,
-            "model": model,
-            "usage": {
-                "available": True,
-                "input_tokens": tokens // 2,
-                "output_tokens": tokens - tokens // 2,
-            },
-        },
-    )
+def text_reply(text: str, *, tokens: int = 100, model: str = "fake", cost: int | None = None) -> Reply:
+    """A final answer; ``cost`` is the Router's estimate in millionths of USD (absent when None, as for a model the
+    Router has no price of)."""
+    usage: dict[str, Any] = {"available": True, "input_tokens": tokens // 2, "output_tokens": tokens - tokens // 2}
+    if cost is not None:
+        usage["estimated_cost_microusd"] = cost
+    return Reply(200, {"output": text, "model": model, "usage": usage})
 
 
 def error_reply(status: int, headers: dict[str, str] | None = None) -> Reply:

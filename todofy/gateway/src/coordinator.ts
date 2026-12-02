@@ -4,6 +4,7 @@
  * Nothing generates these types from the Python class: keep `Coordinator` in step with the RPC
  * methods of worker/todofy/runtime/coordinator.py and `CoreResult` with `http.Result.wire()`.
  */
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Env } from './env.ts';
 import { errorEnvelope, errorResponse, jsonText, type Context } from './http.ts';
@@ -54,8 +55,13 @@ export interface CoreSetup {
 
 export type ReportKind = 'summary' | 'recommendation';
 
-/** How an ops-v1 method of the core answers (contracts/ops-v1): a value, or an ops.v1 ErrorCode. */
-export type OpsAnswer<T> = { readonly ok: T; readonly error?: undefined } | { readonly error: ops.ErrorCode };
+/**
+ * How an ops-v1 method of the core answers (contracts/ops-v1): a value, or an ops.v1 ErrorCode; getOpRun also answers
+ * ops.catalog.v1's `not_found` (the core's ledger holds no such run).
+ */
+export type OpsAnswer<T> =
+  | { readonly ok: T; readonly error?: undefined }
+  | { readonly error: ops.ErrorCode | 'not_found' };
 
 /** Arguments come only from the gateway, so client headers never reach the object. */
 export interface Coordinator extends Rpc.DurableObjectBranded {
@@ -80,6 +86,9 @@ export interface Coordinator extends Rpc.DurableObjectBranded {
   ops_status(): Promise<OpsAnswer<ops.OpsStatus>>;
   ops_set_guard(input: string): Promise<OpsAnswer<ops.GuardState>>;
   ops_canary_result(eventId: string): Promise<OpsAnswer<ops.CanaryResult>>;
+  // ops.catalog.v1 (capability op_catalog) on the same entrypoint: the input as JSON text, the run id as it came.
+  ops_run_op(input: string): Promise<OpsAnswer<catalog.OpRun>>;
+  ops_get_op_run(runId: string): Promise<OpsAnswer<catalog.OpRun>>;
 }
 
 export function coordinator(env: Env): DurableObjectStub<Coordinator> {

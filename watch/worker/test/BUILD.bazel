@@ -39,6 +39,7 @@ copied_source_files(
         "fetch.test.ts",
         "jwt.ts",
         "normalize.test.ts",
+        "op-runs.test.ts",
         "ops-golden.test.ts",
         "rules.test.ts",
         "store.test.ts",
@@ -131,6 +132,31 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":normalize.test.ts"],
     deps = ["//watch/worker/src:normalize"],
+)
+
+# The test watch/app.toml names as `operations_test` (//watch:operations_test).
+proto_vitest_test(
+    name = "op-runs_test",
+    config = "//watch/worker:test_config",
+    data = [
+        "//watch:config",
+        "//watch/worker:node_modules/smol-toml",
+        "//watch/worker:node_modules/vitest",
+        "//watch/worker:package_json",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":op-runs.test.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:wire-json",
+        "//watch/worker/src:backup",
+        "//watch/worker/src:module_group_39",
+        "//watch/worker/src:op-runs",
+        "//watch/worker/src:ops",
+        "//watch/worker/src:store",
+    ],
 )
 
 proto_vitest_test(
@@ -393,6 +419,7 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/ops.test.ts"],
     deps = [
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:http-transcoder",

@@ -8,8 +8,10 @@
  *
  * - the fetch handler (10 ms per request): Access (an RS256 verification, the keys cached), CSRF, one call to the object
  *   and the answer passed through, for the heaviest answers the API has (a full list of WATCHES_MAX watches, a full page
- *   of CHANGE_PAGE changes with DIFF_LINES_KEPT lines of DIFF_LINE_MAX characters each, a 2 MiB page's preview);
- * - WatchState (30 s per invocation): those API calls, and the alarm path: a pass over every watch with a large page
+ *   of CHANGE_PAGE changes with DIFF_LINES_KEPT lines of DIFF_LINE_MAX characters each, a 2 MiB page's preview); and
+ *   the Ops entrypoint's ops.catalog.v1 calls in the same Worker (runOp: a strict read and one call to the object;
+ *   getOpRun), each an invocation of its own with the same limit;
+ * - WatchState (30 s per invocation): those API calls (and runOp's ledger), and the alarm path: a pass over every watch with a large page
  *   (the first notified states, then a change on every page), and the preview of a page of FETCH_MAX_BYTES, plain and
  *   hostile (2,000-character runs of each character class a default mask consumes: page text is untrusted, and a
  *   mask that is not linear costs seconds on such a page).
@@ -244,6 +246,7 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
     return result;
   }
 
+  let runs = 0;
   // The alarm path: the first pass sets the notified states (50 pages of 200 KiB, as far as the budget goes).
   let clock = T0;
   const passes: Pass[] = [];
@@ -272,6 +275,13 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
     ...(await both('POST watches:preview (a 200 KiB page, cached)', () =>
       expectOk('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://medium.example.com/p' } }) }),
     )),
+    // ops.catalog.v1 through the Ops entrypoint, as Home calls it: a new run each time (no bucket here: refused, recorded).
+    ...(await both('Ops runOp backup_now', async () => {
+      await h.opsRunOp({ run_id: `op-2026-10-01-${String(++runs).padStart(8, '0')}`, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
+    })),
+    ...(await both('Ops getOpRun', async () => {
+      await h.opsGetOpRun('op-2026-10-01-00000001');
+    })),
   ];
   const largest = await h.fetch('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://huge.example.com/p' } }) });
   expect((await largest.json<{ fetch?: { body_bytes?: number } }>()).fetch?.body_bytes).toBeGreaterThan(FETCH_MAX_BYTES - 1024);
@@ -335,7 +345,7 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
     // 24 MiB of bodies stays seconds: never more than twice the plain page, and far below the alarm bound.
     expect(get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first, 'the hostile preview: WatchState').toBeLessThan(Math.max(2 * hugeObject, 0.05 * FREE_OBJECT_CPU_MS));
     for (const label of [ALARM_FIRST, ALARM_CHANGED, ALARM_WORST]) expect(get(label).first, label).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    // The cold request, 6 API calls and 2 previews in both isolates, 3 alarm passes.
-    expect(reference.size).toBe(1 + 2 * 8 + 3);
+    // The cold request, 6 API calls, 2 previews and 2 Ops calls in both isolates, 3 alarm passes.
+    expect(reference.size).toBe(1 + 2 * 10 + 3);
   });
 });

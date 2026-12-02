@@ -20,7 +20,8 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   do not prove complete migration. Keep private snapshots outside the public repository.
 - Tasks backs itself up weekly into its own bucket `tasks-backups` (`worker/src/backup-runner.ts`); a migration that
   adds a table or column updates `worker/src/backup.ts` (its runtime test compares the schema) and
-  `tools/backup-restore.ts`. Restore only as [docs/backup.md](docs/backup.md) describes.
+  `tools/backup-restore.ts`. Restore only as [docs/backup.md](docs/backup.md) describes. Home's `backup_now`
+  (ops.catalog.v1, `worker/src/op-runs.ts`) starts a manual one under `manual/`; only the newest is kept.
 - Production data changes go only through the Tasks API (etag and request_id) or a committed, tested generator
   with a dry run (as the one-time planning and Todofy imports were; see [docs/backup.md](docs/backup.md#one-time-todofy-import)),
   whose SQL is applied with `wrangler d1 execute --remote --file`.

@@ -1,13 +1,25 @@
+/**
+ * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
+ * counts and RouterEngine's backup facts; no guard. With capability `op_catalog` the same entrypoint answers
+ * ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly here and answered by
+ * RouterEngine's run ledger (ops-catalog.ts), which runs backup_now.
+ */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { toWire } from '@ziyixi/proto/wire-json';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { DAY } from './store.ts';
 import type { RouterEngine } from './engine.ts';
+import { MODEL_ROUTER_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
+function engine(env: Env): DurableObjectStub<RouterEngine> {
+  return env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
+}
+
+export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
     const now = Date.now();
     const row = await this.env.DB.prepare(
@@ -21,8 +33,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
     )
       .bind(now - 2 * DAY, now - 15 * 60000)
       .first<{ stale: number }>();
-    const engine = this.env.ENGINE.get(this.env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
-    const backup = await engine.backupStatus();
+    const backup = await engine(this.env).backupStatus();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
     const backupStale = backupAge > 26 * 3600;
     const signals = [];
@@ -36,7 +47,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
         generatedAt: new Date(now).toISOString(),
         uiUrl: `https://${this.env.PUBLIC_HOST}/`,
         health: signals.length ? Health.DEGRADED : Health.OK,
-        capabilities: [],
+        capabilities: [...MODEL_ROUTER_CAPABILITIES],
         ...(backup.completedMs ? { lastBackupAt: new Date(backup.completedMs).toISOString() } : {}),
         modes: { maintenance: this.env.MAINTENANCE_MODE === 'true' },
         guard: { level: GuardLevel.NORMAL },
@@ -54,5 +65,20 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
   setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
     if (input.level !== 'normal') throw new Error('invalid_input');
     return Promise.resolve(toWire(GuardStateSchema, create(GuardStateSchema, { level: GuardLevel.NORMAL })));
+  }
+  /** runOp(input): read strictly before the object is reached; no D1 statement, only RouterEngine's own storage. */
+  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      parseRunOpInput(input);
+      return await engine(this.env).runOp(input);
+    });
+  }
+  /** getOpRun(runId): RouterEngine's ledger only; `not_found` for a run this app has none of. */
+  getOpRun(runId: string): Promise<catalog.OpRun> {
+    return opsCall(async () => {
+      const run = await engine(this.env).getOpRun(parseRunId(runId));
+      if (run === null) throw new Error('not_found');
+      return run;
+    }, OP_CATALOG_ERROR_CODES);
   }
 }

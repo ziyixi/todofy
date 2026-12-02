@@ -16,6 +16,7 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
 | `meta` | the store's settings: digest day, guard, feed floor, last pass |
+| `op_runs` | Home's operation runs (`backup_now`, ops.catalog.v1): codes, times and counts |
 | `sqlite_sequence` | the AUTOINCREMENT heads, so snapshot ids and the event feed's sequence continue where they were |
 
 Not backed up, by design (`EXCLUDED_TABLES` in `worker/src/backup.ts`, also listed in each manifest):
@@ -56,6 +57,33 @@ evidence they name. A daily job takes about three steps (a few seconds); the fir
 there and writes the same keys. Three failed steps in a row fail the job; writes go on, and it starts again 6 hours
 later, or at the next daily slot after three failed jobs in a row.
 
+## Manual backups (`backup_now`)
+
+Home's `backup_now` (ops.catalog.v1 on the `Ops` entrypoint, `worker/src/op-runs.ts`; declared in `app.toml`) runs the
+same job for one run, marked manual. The run queues it in the backup state, which holds no write; the next alarm
+step (a second later) starts it before a scheduled job that is due. From then on it is the daily job exactly: the
+scheduler and every owner and WatchApi write wait while it copies (`BACKUP_RUNNING`), usually a few seconds; Home's
+`setGuard` and the run ledger's own rows still go through. Its manifest says `"trigger": "manual"`.
+
+- It never takes one of the 30 scheduled places: retention keeps the newest complete manual backup beside them and
+  deletes older manual ones. It becomes `latest.json` like any complete backup, and restores the same way.
+- It leaves the daily slot and a failed job's retries where they were (`next_run`, `failed_jobs`): a scheduled job that
+  falls due meanwhile starts right after it. It ends as a job does: a success is the newest backup (`backup_stale`
+  and `backup_failed` clear), a failure is the last job failing (`backup_failed`). After a failed job, `backup_failed`
+  stays up while any later job runs, and clears only when one succeeds.
+- It is refused, never started, with `invalid_argument` (a target or an until), `backup_unconfigured` (no `BACKUPS`
+  binding), `store_empty`, `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a job
+  runs, a manual one waits, or the scheduled one is due) or `recent_backup` (a complete backup within 20 hours), in
+  that order.
+- The run reads `queued`, then `running`, then `succeeded` (counters `rows`, `parts`, `bytes`, `evidence_objects`,
+  `evidence_missing`) or `failed` (the job's code; `store_empty` if the store emptied before it started), recorded in
+  the transaction that ends the job. A run is kept 30 days and a refused one a day, at most 1,000 of each.
+- The ledger `op_runs` is a table of the store, so a backup holds it. A refused run is no data: it never makes a store
+  non-empty, and a restore's first step clears it. While a restore runs or after it failed, `runOp` and `getOpRun`
+  answer `unavailable` and write nothing. A restored backup made by `backup_now` holds its own run without an end: it
+  reads `failed` (`run_lost`). Without the bucket binding a run still waiting reads `failed` (`backup_unconfigured`);
+  a job already copying stays, and its run reads `running` until the job ends once the binding is back.
+
 ## Layout
 
 ```
@@ -73,22 +101,25 @@ and SHA-256, and every evidence key the snapshots name with its copy's SHA-256 a
 ## Retention
 
 In code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies. After each new complete
-backup the newest 30 complete ones are kept, and so is any prefix newer than the new one (another object's); every
-older complete backup and every incomplete prefix older than the new one are deleted (a deleted backup loses its
-manifest first, so it is never complete with parts missing). An evidence copy stays while any kept manifest names it
-and is deleted after the last one goes. Retention lists only the
-prefixes under `backups/` (one LIST a day); a complete backup's parts are deleted by the keys its manifest names.
+backup the newest 30 complete scheduled ones are kept and, beside them, the newest complete manual one whatever its
+age: only the next `backup_now` replaces it (a manifest without `trigger` counts as scheduled). So is any prefix newer
+than the new one (another object's); every older complete backup and every incomplete prefix older than the new one
+are deleted (a deleted backup loses its manifest first, so it is never complete with parts missing). An evidence copy
+stays while any kept manifest names it and is deleted after the last one goes. Retention lists only the prefixes
+under `backups/` (one LIST after each backup); a complete backup's parts are deleted by the keys its manifest names.
 
 Watch's own evidence retention is unchanged (the latest 20 captures per watch and the rule references): a copy of a
-capture Watch has pruned stays only as long as a kept backup names it, at most 30 days.
+capture Watch has pruned stays only as long as a kept backup names it, about 30 days, or, when the newest manual
+backup names it, until the next `backup_now` replaces that backup. That backup keeps its rows as long, a watch deleted
+since included.
 
 ## Status and alerts
 
 - The 健康 page shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
   verification.
 - Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (critical: no complete
-  backup for 3 days, counted from the first step while there is none) and `backup_failed` (warning: the last job
-  failed). Both are app-only signals (`app.toml`).
+  backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
+  (warning: the last job failed, and no job has succeeded since). Both are app-only signals (`app.toml`).
 
 ## Storage and execution bounds
 
@@ -198,7 +229,13 @@ parts first and the manifest last, never `latest.json`: name the backup when res
   lost ones: at most 40 GETs a backup step, at most 200 HEADs a restore step); the restored store's own backup at its
   next alarm; a repeated last step that never rewrites the manifest; a newer prefix and its evidence kept; a backup
   bucket emptied and made again getting every evidence copy again; a table the backup cannot name failing the job
-  while the scheduler goes on.
+  while the scheduler goes on; manual backups (a failed one leaving the schedule and keeping `backup_failed` through the
+  next job, one beside the 30 scheduled ones that the next manual one replaces, one whose store emptied).
+- `worker/test/runtime/ops.test.ts` (the real `WatchState` through the `Ops` entrypoint): `backup_now` refused without
+  the bucket, on an empty store, after a recent backup and past its daily run; queued without holding a write, then
+  copying with writes refused, succeeded with its counters and a manual manifest, the daily slot unchanged;
+  `unavailable` with nothing written while a restore runs, and the restored run read as lost. `worker/test/op-runs.test.ts`
+  (Node) holds `app.toml`'s declaration to the code, the refusals' order and the ledger's bounds.
 - `worker/test/runtime/restore.test.ts` (the real `WatchState`): a day of watches, changes, a screenshot, tasks and an
   unsent task request backed up from the alarm with writes refused meanwhile; `download`, `verify` and `upload` with
   wrangler into a new namespace's bucket; the owner's restore there (the private binding refused, writes and Home's

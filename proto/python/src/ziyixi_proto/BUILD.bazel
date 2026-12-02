@@ -23,6 +23,8 @@ python_namespace(
         "newsletter/ui",
         "newsletter/ui/v1",
         "ops",
+        "ops/catalog",
+        "ops/catalog/v1",
         "ops/v1",
         "platform",
         "platform/runtime",
@@ -131,6 +133,15 @@ python_proto_library(
 )
 
 python_proto_library(
+    name = "ops_catalog_v1_py",
+    outs = ["ops/catalog/v1/op_catalog_pb.py"],
+    proto_package = "ops.catalog.v1",
+    protos = ["//proto/ops/catalog/v1:proto"],
+    sources = ["ops/catalog/v1/op_catalog.proto"],
+    deps = [":runtime"],
+)
+
+python_proto_library(
     name = "ops_v1_py",
     outs = ["ops/v1/ops_pb.py"],
     proto_package = "ops.v1",
@@ -227,6 +238,7 @@ py_library(
         ":mailhero_webhook_v1_py",
         ":modelrouter_inference_v1_py",
         ":newsletter_ui_v1_py",
+        ":ops_catalog_v1_py",
         ":ops_v1_py",
         ":platform_runtime_v1_py",
         ":storage_objects_v1_py",

@@ -46,18 +46,18 @@ export function contractErrors(name: ContractName, value: unknown): string[] {
 /** The generated services each app's Ops entrypoint implements. */
 const SERVICES = {
   'mail-hero': [ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService],
-  todofy: [ops.OpsService, ops.CanaryConsumerService],
-  watch: [ops.OpsService],
+  todofy: [ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService],
+  watch: [ops.OpsService, catalog.OpCatalogService],
   fleet: [ops.OpsService],
   newsletter: [ops.OpsService],
   'codex-gateway': [ops.OpsService],
   'notion-publish': [ops.OpsService, WebsiteSyncService],
-  mailsort: [ops.OpsService],
-  recall: [ops.OpsService],
-  tasks: [ops.OpsService],
-  'personal-mcp': [ops.OpsService],
-  'model-router': [ops.OpsService],
-  links: [ops.OpsService],
+  mailsort: [ops.OpsService, catalog.OpCatalogService],
+  recall: [ops.OpsService, catalog.OpCatalogService],
+  tasks: [ops.OpsService, catalog.OpCatalogService],
+  'personal-mcp': [ops.OpsService, catalog.OpCatalogService],
+  'model-router': [ops.OpsService, catalog.OpCatalogService],
+  links: [ops.OpsService, catalog.OpCatalogService],
 } as const;
 
 /** The methods of `app`'s Ops entrypoint, sorted: the dashboard calls only these, the stubs expose exactly these. */

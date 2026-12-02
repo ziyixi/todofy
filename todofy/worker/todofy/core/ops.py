@@ -30,7 +30,8 @@ from ziyixi_proto.wire_json import (
 
 VERSION = "ops-v1"
 APP = "todofy"
-CAPABILITIES = ("canary_consumer", "guard")
+# op_catalog: the gateway's Ops entrypoint also answers ops.catalog.v1 (core/op_catalog.py).
+CAPABILITIES = ("canary_consumer", "guard", "op_catalog")
 
 # OPS_LIMITS of contracts/ops-v1/ops-v1.ts: the rule relative to a clock, which the IDL cannot hold.
 GUARD_MAX_AHEAD = 36 * 3600

@@ -1,8 +1,9 @@
 /**
  * RecallState's SQLite storage (../../docs/design.md §5.1): devices, sites, pages, visits, documents (the metadata;
  * the texts are in R2 until the retention window moves them to the Dropbox archive alone), the full-text index,
- * tombstones, deleted pages waiting for the alarm, feed consumers, the daily usage, the AIP-155 request log and what
- * the archive wrote to Dropbox, in the Durable Object's own database. Synchronous (the Durable Object's SQL API), so
+ * tombstones, deleted pages waiting for the alarm, feed consumers, the daily usage, the AIP-155 request log, what
+ * the archive wrote to Dropbox and the run ledger of Home's operations (ops-catalog.ts), in the Durable Object's own
+ * database. Synchronous (the Durable Object's SQL API), so
  * the writes of one `transactionSync` are atomic.
  *
  * The change feed is the records' own rows: every write of a visit, document or tombstone row takes the next `seq`
@@ -17,7 +18,7 @@
  */
 import { ACTIVE_MS, DAY, ERRORS_KEPT, REQUEST_ID_TTL_MS, USAGE_KEPT_DAYS } from './limits.ts';
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -194,6 +195,30 @@ export const SCHEMA_V5: readonly string[] = [
 /** Version 6: bounded presence checks for historical snapshots on a device connection. */
 export const SCHEMA_V6: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS documents_device ON documents (device_id)`,
+];
+
+/**
+ * Version 7: the run ledger of ops.catalog.v1 (ops-catalog.ts), the runs Home starts on the Ops entrypoint. A row per
+ * run_id: the input's wire JSON (its identity), the operation, the UTC day and time it was accepted, whether its first
+ * archive pass began (`phase`), the passes it took, and its outcome. `op_runs_day` counts a day's runs, `op_runs_started`
+ * prunes by age, and `op_runs_open` finds the run still queued or running, which every alarm pass looks for.
+ */
+export const SCHEMA_V7: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS op_runs (
+    run_id TEXT PRIMARY KEY,
+    input TEXT NOT NULL,
+    op TEXT NOT NULL,
+    day TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    phase INTEGER NOT NULL DEFAULT 0,
+    passes INTEGER NOT NULL DEFAULT 0,
+    outcome TEXT,
+    code TEXT,
+    finished_at INTEGER
+  ) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`,
+  `CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`,
+  `CREATE INDEX IF NOT EXISTS op_runs_open ON op_runs (started_at) WHERE outcome IS NULL`,
 ];
 
 export type Value = string | number | null | ArrayBuffer;
@@ -416,6 +441,7 @@ export class Store {
       for (const statement of SCHEMA_V5) if (!statement.startsWith('ALTER TABLE') || !hasMobile) this.sql.exec(statement);
     }
     if (version < 6) for (const statement of SCHEMA_V6) this.sql.exec(statement);
+    if (version < 7) for (const statement of SCHEMA_V7) this.sql.exec(statement);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     // The migration's rows are no request's: neither the meter nor the budgets count them.
     this.meter = { read: 0, written: 0 };

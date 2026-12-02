@@ -2,7 +2,8 @@
  * ops-v1 for recall (../../docs/design.md §9, contracts/ops-v1, proto/ops/v1/ops.proto): status(), built only from
  * RecallState's own SQLite with bounded reads (status.ts), codes and counts only: never a URL, host, title or text.
  * recall has no guard (its daily write budget already caps its share, and an upload it refuses waits in the
- * extension's outbox), so it lists no capability and refuses setGuard.
+ * extension's outbox), so it refuses setGuard. Capability `op_catalog`, in every status (the snapshot readable or
+ * not): the Ops entrypoint also answers ops.catalog.v1 (ops-catalog.ts).
  *
  * Signals: `device_stale` (warning: a device seen in the last 30 days without an upload for 24 hours),
  * `archive_not_connected` (warning: the Dropbox backup is not connected, or Dropbox refused its token), `archive_behind`
@@ -74,10 +75,13 @@ export function signals(store: Store, now: number): Signal[] {
   return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)).slice(0, MAX_SIGNALS);
 }
 
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+export const RECALL_CAPABILITIES = ['op_catalog'] as const;
+
 /** status(): a few indexed reads and meta rows. */
 export function recallStatus(store: Store, host: string | null, now: number): wire.OpsStatus {
   const url = uiUrl(host);
-  const base = { version: 'ops-v1', app: 'recall', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [] };
+  const base = { version: 'ops-v1', app: 'recall', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [...RECALL_CAPABILITIES] };
   try {
     const found = signals(store, now);
     const today = store.usage(utcDay(now));

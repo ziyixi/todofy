@@ -11,8 +11,23 @@ import type { HomeState } from './state.ts';
 
 /** Mail Hero's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface MailHeroOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService {}
-export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryConsumerService {}
+/** Todofy's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService {}
 export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService {}
+/** Tasks' Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Watch's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Model Router's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** recall's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface RecallOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** mailsort's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Personal MCP's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface PersonalMcpOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** The links app's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -23,7 +38,7 @@ export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, Webs
 export interface Env extends OpsPolicySecrets {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
-  readonly WATCH: Service<WatchOpsEntrypoint>;
+  readonly WATCH: Service<WatchCatalogOpsEntrypoint>;
   readonly FLEET: Service<WatchOpsEntrypoint>;
   readonly NEWSLETTER: Service<WatchOpsEntrypoint>;
   readonly CODEX_GATEWAY: Service<WatchOpsEntrypoint>;
@@ -31,18 +46,27 @@ export interface Env extends OpsPolicySecrets {
   readonly NOTION_PUBLISH: Service<WatchOpsEntrypoint>;
   /** The relay's WebsiteSync entrypoint: the sync evidence each status poll reads, and the owner's sync requests. */
   readonly WEBSITE_SYNC: Service<WebsiteSyncEntrypoint>;
-  /** mailsort's Ops entrypoint: status() and setGuard() (counts and codes of the Gmail sorting). */
-  readonly MAILSORT: Service<WatchOpsEntrypoint>;
-  /** recall's Ops entrypoint: status() (counts and codes of the browsing record); its setGuard always refuses. */
-  readonly RECALL: Service<WatchOpsEntrypoint>;
-  /** Native Tasks health; no user content and no operational guard. */
-  readonly TASKS: Service<WatchOpsEntrypoint>;
-  /** Personal MCP connection and delivery observations; no owner or business-content API. */
-  readonly PERSONAL_MCP: Service<WatchOpsEntrypoint>;
-  /** Unified inference health; no prompts, results or guard capability. */
-  readonly MODEL_ROUTER?: Service<WatchOpsEntrypoint>;
-  /** The links app's Ops entrypoint: its database and its daily backup; no link content and no guard. */
-  readonly LINKS: Service<WatchOpsEntrypoint>;
+  /** mailsort's Ops entrypoint: status(), setGuard() and its operation runs (counts and codes of the Gmail sorting). */
+  readonly MAILSORT: Service<MailsortOpsEntrypoint>;
+  /**
+   * recall's Ops entrypoint: status() (counts and codes of the browsing record) and its operation runs
+   * (archive_sync_now); its setGuard always refuses.
+   */
+  readonly RECALL: Service<RecallOpsEntrypoint>;
+  /** Native Tasks health and its operation runs (backup_now); no user content and no operational guard. */
+  readonly TASKS: Service<TasksOpsEntrypoint>;
+  /**
+   * Personal MCP connection and delivery observations and its operation runs (backup_now); no owner or
+   * business-content API.
+   */
+  readonly PERSONAL_MCP: Service<PersonalMcpOpsEntrypoint>;
+  /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
+  readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
+  /**
+   * The links app's Ops entrypoint: its database, its daily backup and its operation runs (backup_now); no link
+   * content and no guard.
+   */
+  readonly LINKS: Service<LinksOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and

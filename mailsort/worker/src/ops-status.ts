@@ -1,7 +1,7 @@
 /**
- * ops-v1 for mailsort (../../docs/design.md §10, contracts/ops-v1, proto/ops/v1/ops.proto): status() and setGuard(),
- * built only from MailsortState's own SQLite and the daily backup's facts (backup.ts), with counts and codes only: never
- * a subject, sender, address or label name.
+ * ops-v1 for mailsort (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status() and setGuard()
+ * (the operation runs of ops.catalog.v1 are op-runs.ts), built only from MailsortState's own SQLite and the daily
+ * backup's facts (backup.ts), with counts and codes only: never a subject, sender, address or label name.
  *
  * Signals cover Gmail auth/freshness and the selected provider's configuration, availability and spend failures.
  * Claude has no Cloudflare guard capability; old shed requests are refused and legacy normal requests clear state.
@@ -16,6 +16,12 @@ import { ALARM_IDLE_MS, MINUTE } from './limits.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+
+/**
+ * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts), and no guard. A fact of this version, so
+ * a status the store could not answer names it too.
+ */
+export const MAILSORT_CAPABILITIES = ['op_catalog'] as const;
 
 /** No complete sync for this long, while the mode reads Gmail and the grant works, raises `sync_stale`. */
 export const SYNC_STALE_MS = 6 * ALARM_IDLE_MS;
@@ -91,7 +97,7 @@ type StatusEnv = Pick<Env, 'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_C
 export function sortStatus(store: Store, env: StatusEnv, now: number, backup: BackupFacts | null = null): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const ceiling = modeCeiling(env);
-  const base = { version: 'ops-v1', app: 'mailsort', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [] };
+  const base = { version: 'ops-v1', app: 'mailsort', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [...MAILSORT_CAPABILITIES] };
   try {
     const settings = readSettings(store);
     const mode = effectiveMode(settings, ceiling);

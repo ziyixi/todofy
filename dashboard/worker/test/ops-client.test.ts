@@ -94,11 +94,16 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
-// ops.catalog.v1 on Mail Hero's Ops entrypoint (src/op-catalog-client.ts): a status with the capability, one run.
+// ops.catalog.v1 on the Ops entrypoints that answer it (src/op-catalog-client.ts): a status with the capability,
+// one run.
 const RUN_ID = 'op-2026-09-29-3f9c1a2b';
 const catalogStatus = { capabilities: ['op_catalog'] };
 const runInput = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' } as const;
 const runQueued = { run_id: RUN_ID, op: 'backup_now', state: 'queued', code: null, started_at: '2026-09-29T12:00:00.000Z', finished_at: null, effect_until: null, counters: {} };
+const syncInput = { ...runInput, op: 'archive_sync_now', reason: 'archive_behind' } as const;
+const syncQueued = { ...runQueued, op: 'archive_sync_now' };
+const todofyRunInput = { ...runInput, op: 'retry_stuck_events', reason: 'attention' } as const;
+const todofyRunQueued = { ...runQueued, op: 'retry_stuck_events', counters: { events: 2 } };
 
 type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>) => Promise<OpsCall<unknown, string>>;
 const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: unknown }[] = [
@@ -107,10 +112,20 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'codex-gateway', method: 'status', call: (env) => opsStatus(env, 'codex-gateway'), valid: codexGatewayOk },
   { app: 'newsletter', method: 'status', call: (env) => opsStatus(env, 'newsletter'), valid: newsletterOk },
   { app: 'recall', method: 'status', call: (env) => opsStatus(env, 'recall'), valid: recallOk },
+  { app: 'recall', method: 'runOp', call: (env) => runOp(env, 'recall', syncInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: syncQueued },
+  { app: 'recall', method: 'getOpRun', call: (env) => getOpRun(env, 'recall', RUN_ID, catalogStatus), valid: syncQueued },
   { app: 'tasks', method: 'status', call: (env) => opsStatus(env, 'tasks'), valid: tasksOk },
+  { app: 'tasks', method: 'runOp', call: (env) => runOp(env, 'tasks', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'tasks', method: 'getOpRun', call: (env) => getOpRun(env, 'tasks', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'model-router', method: 'status', call: (env) => opsStatus(env, 'model-router'), valid: { ...tasksOk, app: 'model-router', ui_url: 'https://models.example.com/' } },
+  { app: 'model-router', method: 'runOp', call: (env) => runOp(env, 'model-router', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'model-router', method: 'getOpRun', call: (env) => getOpRun(env, 'model-router', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
+  { app: 'links', method: 'runOp', call: (env) => runOp(env, 'links', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'links', method: 'getOpRun', call: (env) => getOpRun(env, 'links', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },
+  { app: 'personal-mcp', method: 'runOp', call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'personal-mcp', method: 'getOpRun', call: (env) => getOpRun(env, 'personal-mcp', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'mail-hero', method: 'status', call: (env) => opsStatus(env, 'mail-hero'), valid: mailHeroOk },
   { app: 'mail-hero', method: 'setGuard', call: (env) => opsSetGuard(env, 'mail-hero', guardInput), valid: guardShedMail },
   { app: 'mail-hero', method: 'startCanary', call: (env) => opsStartCanary(env, { run_id: 'canary-2026-09-29' }), valid: startQueued },
@@ -120,8 +135,14 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'todofy', method: 'status', call: (env) => opsStatus(env, 'todofy'), valid: todofyOk },
   { app: 'todofy', method: 'setGuard', call: (env) => opsSetGuard(env, 'todofy', guardInput), valid: guardShedTodofy },
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
+  { app: 'todofy', method: 'runOp', call: (env) => runOp(env, 'todofy', todofyRunInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: todofyRunQueued },
+  { app: 'todofy', method: 'getOpRun', call: (env) => getOpRun(env, 'todofy', RUN_ID, catalogStatus), valid: todofyRunQueued },
   { app: 'watch', method: 'status', call: (env) => opsStatus(env, 'watch'), valid: watchOk },
   { app: 'watch', method: 'setGuard', call: (env) => opsSetGuard(env, 'watch', guardInput), valid: guardShedWatch },
+  { app: 'watch', method: 'runOp', call: (env) => runOp(env, 'watch', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'watch', method: 'getOpRun', call: (env) => getOpRun(env, 'watch', RUN_ID, catalogStatus), valid: runQueued },
+  { app: 'mailsort', method: 'runOp', call: (env) => runOp(env, 'mailsort', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'mailsort', method: 'getOpRun', call: (env) => getOpRun(env, 'mailsort', RUN_ID, catalogStatus), valid: runQueued },
 ];
 
 describe('only the methods of the services each app implements', () => {
@@ -161,6 +182,11 @@ describe('only the methods of the services each app implements', () => {
     expect([...CALLED_METHODS.todofy].sort()).toEqual(declaredMethods('todofy'));
     expect([...CALLED_METHODS.watch].sort()).toEqual(declaredMethods('watch'));
     expect([...CALLED_METHODS.tasks].sort()).toEqual(declaredMethods('tasks'));
+    expect([...CALLED_METHODS['model-router']].sort()).toEqual(declaredMethods('model-router'));
+    expect([...CALLED_METHODS.recall].sort()).toEqual(declaredMethods('recall'));
+    expect([...CALLED_METHODS.mailsort].sort()).toEqual(declaredMethods('mailsort'));
+    expect([...CALLED_METHODS['personal-mcp']].sort()).toEqual(declaredMethods('personal-mcp'));
+    expect([...CALLED_METHODS.links].sort()).toEqual(declaredMethods('links'));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {

@@ -21,6 +21,28 @@ daily/YYYY-MM-DD/complete.json
 Home 沿用 Ops 的 `last_backup_at` 和 `backup_age_seconds`；超过 26 小时没有完成备份会显示 `backup_stale`。
 失败后可从 Cloudflare Alarm 错误查原因，下一天的触发会开始新的日期副本；不要把没有完成标记的目录用于恢复。
 
+## 手动备份（backup_now）
+
+Home 经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-catalog.ts`，运维契约
+`contracts/ops-v1/IMPLEMENTATION.md`）。它用每日备份同样的有界步骤立即复制一份，写在
+`manual/YYYY-MM-DDTHHMMSSZ/`（开始时间，UTC）下，布局和完成标记与每日副本相同：
+
+```text
+manual/YYYY-MM-DDTHHMMSSZ/requests/00000.ndjson.gz
+manual/YYYY-MM-DDTHHMMSSZ/bodies/requests/<app>/<request-id>.json
+manual/YYYY-MM-DDTHHMMSSZ/complete.json
+```
+
+- 推理照常；和每日备份一样，期间开始的请求留给下一份。
+- 完成后成为 Ops 报告的最近一次完整备份（`backup_stale` 随之消失），随后逐步删除其它 `manual/` 副本（较旧的
+  完整副本和失败任务的残片），只保留最新一份；`daily/` 从不动。手动副本也和每日副本一样七天后由桶的生命周期删除。
+- 不改每日计划：04:47 UTC 的任务照常开始；手动任务进行时到期的每日任务等它结束后继续。
+- 每个 UTC 日最多一次（失败的也算）；维护模式、手动任务进行中、每日任务 15 分钟内还在推进、或 20 小时内已有
+  完整备份时拒绝。一个步骤连续失败 5 次（每次隔一分钟；下次尝试的时间记在运行上，更早的 Alarm 不算一次）后这次
+  运行失败，记步骤的错误码或 `storage_error`。
+- 运行账本（`op_runs`）在 `RouterEngine` 的 SQLite 里，与每日备份的 cursor 在一起：不在 D1、不进任何备份；
+  恢复到新 D1 和新正文桶时它原样保留。已启动的运行保留 30 天、被拒绝的保留 1 天。
+
 ## 恢复
 
 在本机完成正规的 Wrangler 登录，使用 Node 26。数据目录必须在 checkout 外。
@@ -29,6 +51,11 @@ Home 沿用 Ops 的 `last_backup_at` 和 `backup_age_seconds`；超过 26 小时
 ```sh
 node model-router/tools/backup-restore.ts download --date YYYY-MM-DD --out /private/path/router-backup
 ```
+
+要用手动副本时改用 `--backup manual/YYYY-MM-DDTHHMMSSZ`（两者只能选一个）。一份手动备份完成后会删掉
+其它 `manual/` 副本：选定前在 Home 确认没有 queued 或 running 的 `backup_now` 运行，选定后立即下载，下载期间
+不启动新的运行。维护模式只拒绝新的运行，不停止已接受的运行或它随后的清理。下载因对象缺失而中止
+（`wrangler_operation_failed`）时，重新选最新的完整副本再下载。
 
 先通过正常 IaC/bootstrap 准备一个新空 D1 和新私有 R2 桶；对新 D1 应用本仓库的 Router migrations。
 建立只指向这个 D1 的独立 Wrangler config，绑定名为 `DB`。停止调用方并保持 Router maintenance 后执行：

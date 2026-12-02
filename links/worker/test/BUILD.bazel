@@ -31,6 +31,7 @@ copied_source_files(
         "jwt.ts",
         "keys.test.ts",
         "model.test.ts",
+        "ops-catalog.test.ts",
         "ops-status.test.ts",
         "pages.test.ts",
         "resolve.test.ts",
@@ -99,6 +100,28 @@ proto_vitest_test(
     deps = [
         "//links/worker/src:model",
         "//proto/links/ui/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-catalog_test",
+    config = "//links/worker:test_config",
+    data = [
+        "//links:config",
+        "//links/worker:node_modules/smol-toml",
+        "//links/worker:node_modules/vitest",
+        "//links/worker:package_json",
+    ],
+    project = "links/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-catalog.test.ts"],
+    deps = [
+        "//links/worker/src:ops-catalog",
+        "//links/worker/src:ops-status",
+        "//links/worker/src:serial",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ts:wire-json",
     ],
 )
@@ -259,6 +282,21 @@ workerd_vitest_test(
     ],
     tests = [":runtime/cpu.test.ts"],
     deps = ["//proto/ops/v1:ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops_catalog_test",
+    data = [
+        ":test_support",
+        "//links:config",
+    ],
+    project = "links/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops-catalog.test.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+    ],
 )
 
 workerd_vitest_test(

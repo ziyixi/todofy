@@ -69,7 +69,8 @@ bucket_name = "watch-evidence"
 
 # Private daily backups (docs/backup.md): every table of WatchState and one copy of each evidence object its snapshots
 # name, written by the object itself (worker/src/backup.ts) and read back only by RestoreBackup into an empty object.
-# Retention is in code (the newest 30 complete backups), never an R2 lifecycle rule. infra/ creates the bucket.
+# Retention is in code (the newest 30 complete scheduled backups and the newest manual one), never an R2 lifecycle
+# rule. infra/ creates the bucket.
 [[r2_buckets]]
 binding = "BACKUPS"
 bucket_name = "watch-backups"

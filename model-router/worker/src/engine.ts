@@ -1,4 +1,7 @@
-/** Model work and bounded backup steps run in the DO's execution budget. */
+/**
+ * Model work and bounded backup steps run in the DO's execution budget. The object also keeps the run ledger of
+ * ops.catalog.v1 (ops-catalog.ts): Home's backup_now runs a manual copy with the daily copy's steps from the same Alarm.
+ */
 import { DurableObject } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
@@ -29,7 +32,9 @@ import { generateOpenAI } from './providers/openai.ts';
 import { embedWorkersAI } from './providers/workers-ai.ts';
 import { estimateCostMicrousd } from './providers/pricing.ts';
 import { timedOut } from './providers/common.ts';
-import { backupStep, newBackup, type BackupCursor } from './backup.ts';
+import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { backupStep, newBackup, pruneManualStep, type BackupCursor } from './backup.ts';
+import { manualStep, OpRunStore, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
 
@@ -303,10 +308,12 @@ export class RouterEngine extends DurableObject<Env> {
   readonly store: Store;
   readonly environment: Env;
   private readonly turns = new Map<string, { controller: AbortController; done: Promise<Generation> }>();
+  private readonly runs: OpRunStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.environment = env;
     this.store = new Store(env);
+    this.runs = new OpRunStore(ctx.storage);
   }
   override async fetch(request: Request): Promise<Response> {
     const app = request.headers.get('x-router-app') ?? '';
@@ -484,6 +491,26 @@ export class RouterEngine extends DurableObject<Env> {
     const alarm = await this.ctx.storage.getAlarm();
     if (!alarm || alarm > time) await this.ctx.storage.setAlarm(time);
   }
+  /**
+   * ops.catalog.v1 runOp (ops.ts read the input first): the recorded run of its run_id, or a new one, refused or queued;
+   * a queued one has armed the Alarm at once. It reads only this object's storage (no D1, no R2), and the ledger checks
+   * its daily limit and open job again in the transaction that records the run.
+   */
+  async runOp(input: unknown): Promise<catalog.OpRun> {
+    const now = Date.now();
+    return this.runs.run(input, now, {
+      facts: async () => {
+        const daily = await this.ctx.storage.get<BackupCursor>('backup');
+        const last = await this.ctx.storage.get<{ time: number }>('last-backup');
+        return { maintenance: this.env.MAINTENANCE_MODE === 'true', daily: daily ?? null, lastComplete: last?.time ?? null };
+      },
+      start: () => this.wakeAt(now),
+    });
+  }
+  /** ops.catalog.v1 getOpRun: the run's state from the ledger alone, or null when there is none. */
+  getOpRun(runId: string): catalog.OpRun | null {
+    return this.runs.read(runId);
+  }
   override async alarm(): Promise<void> {
     const contexts = await this.ctx.storage.list<Context>({ prefix: 'conversations/' });
     for (const [name, context] of contexts) {
@@ -491,11 +518,19 @@ export class RouterEngine extends DurableObject<Env> {
       if (context.expireMs <= Date.now()) await this.ctx.storage.delete(name);
       else await this.wakeAt(context.expireMs);
     }
+    // A backup_now job and its cleanup come first (ops-catalog.ts); a daily job due meanwhile continues once they ended.
+    const manual: ManualStepHost = {
+      step: (cursor) => backupStep(this.env, cursor),
+      prune: (kept) => pruneManualStep(this.env.BACKUPS, kept),
+      complete: (time, counts) => this.ctx.storage.put('last-backup', { time, ...counts }),
+      wakeAt: (time) => this.wakeAt(time),
+    };
+    if (await manualStep(this.runs, manual)) return;
     const cursor = await this.ctx.storage.get<BackupCursor>('backup');
     if (!cursor) return;
     const step = await backupStep(this.env, cursor);
     if (step.next) {
-      await this.ctx.storage.put('backup', step.next);
+      await this.ctx.storage.put('backup', { ...step.next, stepped_ms: Date.now() });
       await this.wakeAt(Date.now() + 1000);
     } else {
       await this.ctx.storage.delete('backup');

@@ -18,6 +18,8 @@ const CORE_METHODS = [
   'ops_status',
   'ops_set_guard',
   'ops_canary_result',
+  'ops_run_op',
+  'ops_get_op_run',
 ] as const;
 
 /** One RPC call the gateway made on the TodofyCore stub. */

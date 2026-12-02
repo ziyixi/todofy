@@ -200,6 +200,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "op-runs",
+    srcs = [":op-runs.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "restore",
     srcs = [":restore.ts"],
     deps = [
@@ -220,6 +230,7 @@ ts_source_library(
         ":backup",
         ":content",
         ":events",
+        ":op-runs",
         ":restore",
         ":server",
         ":watch",
@@ -228,6 +239,7 @@ ts_source_library(
         ":work-store",
         "//packages/edge-auth:lib",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
@@ -269,6 +281,7 @@ js_library(
         ":events",
         ":index",
         ":module_group_15",
+        ":op-runs",
         ":recall",
         ":restore",
         ":server",
