@@ -62,12 +62,13 @@ class OpCatalogWire(unittest.TestCase):
             with self.subTest(missing=name), self.assertRaises(WireJsonError):
                 from_wire(pb.RunOpInput, {key: value for key, value in INPUT.items() if key != name}, strict=True)
 
-    def test_a_lenient_run_read_keeps_a_newer_state_code_and_refuses_free_text(self) -> None:
+    def test_a_lenient_run_read_keeps_a_newer_state(self) -> None:
+        # OpRun.state is a published open list without a format: a lenient read keeps any newer state, and the
+        # consumer (Home's op-catalog-client.ts) keeps only a Code.
         newer = from_wire(pb.OpRun, RUN | {"state": "paused_by_owner"}, strict=False)
         self.assertEqual(newer.message.state, "paused_by_owner")
-        for state in ("Succeeded", "done!", ""):
-            with self.subTest(state=state), self.assertRaises(WireJsonError):
-                from_wire(pb.OpRun, RUN | {"state": state}, strict=False)
+        with self.assertRaises(WireJsonError):
+            from_wire(pb.OpRun, RUN | {"state": "paused_by_owner"}, strict=True)
         with self.assertRaises(WireJsonError):
             from_wire(pb.OpRun, RUN | {"counters": {f"c{index}": 1 for index in range(9)}}, strict=True)
         with self.assertRaises(WireJsonError):
