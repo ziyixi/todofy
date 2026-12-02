@@ -137,7 +137,9 @@ export type WireName<E extends Readonly<Record<string, number>>> = Lowercase<Exc
  * order (`status()`, `canaryDelivery(eventId)`). The request's value rules are checked (toWire).
  */
 export function toWireArguments<Desc extends DescMessage>(method: DescMethod & { readonly input: Desc }, request: MessageShape<Desc>): unknown[] {
-  const wire = toWire(method.input, request) as JsonObject;
+  // Through unknown: relating WireOf<Desc> to JsonObject directly makes the checker compare the union of every
+  // package's wire types with JsonObject, which takes the type check of the whole proto project past node's heap.
+  const wire = toWire(method.input, request) as unknown as JsonObject;
   if (!getOption(method, methodOption).positional) return [wire];
   return [...method.input.fields].sort((a, b) => a.number - b.number).map((field) => wire[field.name]);
 }
