@@ -20,7 +20,7 @@ import type { Usage } from '../src/api-types.ts';
 import type { EntryDef, RegistryDef } from '../src/registry-types.ts';
 import { finish, newRun, type CanaryRecord } from '../src/canary.ts';
 import { mergeScripts, type CfScriptsDoc } from '../src/discovery.ts';
-import { NO_DIGEST, NO_USAGE, type ProbeDoc, type StatusDoc, type UsageDoc } from '../src/docs.ts';
+import { NO_USAGE, type ProbeDoc, type StatusDoc, type UsageDoc } from '../src/docs.ts';
 import type { EvalInput } from '../src/evaluate.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { parseUsage } from '../src/usage.ts';
@@ -118,11 +118,6 @@ export function input(patch: Partial<EvalInput> = {}): EvalInput {
     statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch'), fleet: status('fleet'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links') },
     probes: { website: probe(), links: probe({ latency_ms: 40 }) },
     scripts: scripts(),
-    digest: {
-      ...NO_DIGEST,
-      last_sent_at: Date.parse('2026-09-29T07:00:00Z'),
-      last_receipt: { stored: true, generated_at: '2026-09-29T07:00:00.000Z', item_count: 1 },
-    },
     canaryRecent: fortnight(),
     ...patch,
   };

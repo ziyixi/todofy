@@ -85,7 +85,6 @@ export function homeResponse(
     // The mini bars show used / limit only: the contributors stay on the Cloudflare view.
     return row === undefined ? [] : [{ ...row, breakdown: [] }];
   });
-  const receipt = input.digest.last_receipt;
   const websiteSync = input.statuses['notion-publish']?.website_sync;
   return {
     name: VIEW_NAMES.home,
@@ -103,7 +102,8 @@ export function homeResponse(
       ...(usage.billing_period_start === undefined ? {} : { billing_period_start: usage.billing_period_start }),
       ...(usage.billing_period_end === undefined ? {} : { billing_period_end: usage.billing_period_end }),
     },
-    digest: { last_sent_at: isoOrNull(input.digest.last_sent_at), accepted: receipt === null ? null : receipt.stored },
+    // Home no longer creates a daily task in Tasks: the retired field stays neutral.
+    digest: { last_sent_at: null, accepted: null },
     ...(websiteSync === undefined ? {} : { website_sync: websiteSync }),
   };
 }

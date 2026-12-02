@@ -8,7 +8,7 @@ current credentials or external business success. Current release work and accep
 
 `bazel test //dashboard:check` is the application check closure; `bazel build //dashboard` produces its release
 archive. Synthetic unit/UI/workerd cases cover wire output, Access and mutation gates, service failures, quota
-hysteresis, canary phases, digest request identity, reminder controls, drift and read/CPU/body budgets.
+hysteresis, canary phases, digest items, reminder controls, drift and read/CPU/body budgets.
 A branch build remains separate from same-revision main publication, live owner interaction and reconcile.
 
 ## Dated evidence

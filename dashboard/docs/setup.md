@@ -85,11 +85,12 @@ production gate and reconcile. A branch build does not publish. Current release/
   processing, delivery/retries and integrity work keep each producer's contract. [Current controls](../../docs/dashboard-state.md#按服务延后后台工作).
 - A disabled canary starts nothing new, while already-queued delivery/consumer work continues to a verdict. It
   verifies only the delivery/summary path, not Email Routing or parsing. [Canary](design.md#54-delivery-and-processing-canary).
-- Digest retries keep one frozen TaskInbox request. Reminder dismissal affects Home's next report, not producer
-  health or business retries. [Digest](design.md#55-digest), [reminder control](design.md#8-reminder-control).
+- The digest is never sent: its items appear on Home and reach the personal MCP. Reminder dismissal affects Home's
+  pages and attention events, not producer health or business retries. [Digest](design.md#55-digest),
+  [reminder control](design.md#8-reminder-control).
 - Cloudflare refresh may advance a multi-tick drift check. Compare completion time, progress and actual differences;
   a usage refresh alone does not prove a new drift result. [Drift](design.md#7-configuration-drift).
 
 Rollback, stopping a schedule or retiring the service follows the repository's authorized configuration/release
-process. Existing durable canary, digest and website request identities must survive; reverting source does not
+process. Existing durable canary and website request identities must survive; reverting source does not
 undo an already-published resource or an external side effect. Remove no live object merely to make a check green.

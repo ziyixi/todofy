@@ -98,7 +98,7 @@ describe('the ops and cloudflare views', () => {
     expectValid('OpsStatus', after.apps['mail-hero'].status);
     expectValid('OpsStatus', after.apps.todofy.status);
     expect(after.guard).toMatchObject({ thresholds: { shed_percent: 80, clear_percent: 70 }, override: null });
-    expect(after.digest).toMatchObject({ enabled: true, items: [] });
+    expect(after.digest).toMatchObject({ enabled: false, items: [], last_sent_at: null, next_due_at: null });
     expect(after.refresh.last_tick_at).toBe(new Date(NOW - 60_000).toISOString());
     for (const item of after.digest.items) expectValid('OpsReportItem', item);
     // No token, owner or remote text anywhere in the answers.

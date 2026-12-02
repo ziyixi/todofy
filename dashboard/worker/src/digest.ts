@@ -1,19 +1,17 @@
 /**
  * The unified ops digest (docs/design.md §5.5): pure functions building the items (codes, severities, times and
- * numbers only) and the one task a UTC day Home creates with them in Tasks, through Tasks' create-only TaskInbox.
+ * numbers only) that the attention strip, the views and the personal MCP's `service.attention` events read.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import type { CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
-import { DIGEST_TASK_ATTEMPTS, GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type AppErrorCode, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
+import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
-import type { DigestDoc } from './docs.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
 import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
-import { DAY_MS, HOUR_MS, MINUTE_MS, iso, isTimestamp, utcDay } from './time.ts';
+import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 
 /** A usage fetch failing for this long becomes `usage_unavailable`. */
 export const USAGE_UNAVAILABLE_AFTER_MS = 2 * HOUR_MS;
@@ -57,8 +55,6 @@ export interface DigestInput {
   readonly apps: Readonly<Record<OpsApp, AppHealthInput>>;
   /** The drift check (design-v2.md §10): its last result; absent in tests that predate it. */
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
-  /** The digest's own record (its day's task); absent in tests that predate it. */
-  readonly digest?: DigestDoc;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -90,18 +86,6 @@ export function tickStale(lastTickAt: number | null, now: number): Candidate | n
     metrics: lastTickAt === null ? {} : { minutes_since: Math.floor((now - lastTickAt) / MINUTE_MS) },
     ...(lastTickAt === null ? {} : { since: iso(lastTickAt) }),
   };
-}
-
-/**
- * Stored items as of `now`: `tick_stale` is added when the ticks stopped since the items were built,
- * and dropped when a tick ran since (the overview is served from the stored snapshot).
- */
-export function withTickState(items: readonly OpsReportItem[], lastTickAt: number | null, now: number): OpsReportItem[] {
-  const rest = items.filter((item) => !(item.source === 'dashboard' && item.code === 'tick_stale'));
-  const stale = tickStale(lastTickAt, now);
-  if (stale === null) return rest;
-  const item: OpsReportItem = { source: stale.source, code: stale.code, severity: stale.severity, since: stale.since ?? iso(now), metrics: cleanMetrics(stale.metrics) };
-  return [...rest.filter((i) => i.severity === 'critical'), item, ...rest.filter((i) => i.severity !== 'critical')];
 }
 
 /** Current configuration differences only; audit history remains on the Cloudflare view. */
@@ -188,8 +172,6 @@ export function candidates(input: DigestInput): Candidate[] {
 
   const stale = tickStale(input.lastTickAt, now);
   if (stale !== null) out.push(stale);
-  const failed = input.digest === undefined ? null : digestTaskFailed(input.digest, now);
-  if (failed !== null) out.push(failed);
 
   // Configuration differences persist until the live account or committed state changes.
   if (input.drift?.configured === true) {
@@ -291,80 +273,4 @@ export function finalizeItems(list: readonly Candidate[], firstSeen: ReadonlyMap
       since: c.since ?? iso(firstSeen.get(itemKey(c)) ?? now),
       metrics: cleanMetrics(c.metrics),
     }));
-}
-
-// ---- the day's task -------------------------------------------------------------------------------------------------
-
-/** The day's task: its items as codes, severities, times and numbers (never an app's text), and a link to Home. */
-export function digestTask(items: readonly OpsReportItem[], day: string, dashboardUrl: string | null): { title: string; description: string } {
-  const listed = items.slice(0, DIGEST_ITEMS_MAX);
-  const lines = listed.map((item) => {
-    const metrics = Object.entries(item.metrics).map(([name, value]) => `${name}=${String(value)}`);
-    return `- ${[item.severity, item.source, item.code, `自 ${item.since}`, ...(metrics.length > 0 ? [metrics.join(', ')] : [])].join(' · ')}`;
-  });
-  if (items.length > listed.length) lines.push(`- … 另有 ${String(items.length - listed.length)} 项`);
-  return {
-    title: `运维摘要 ${day}：${String(items.length)} 项需要关注`,
-    description: [
-      `Home 在 UTC ${day} 第一次有警告或严重项目时创建此任务，每个 UTC 日最多一次：`,
-      '',
-      ...lines,
-      ...(dashboardUrl === null ? [] : ['', `查看 Home：${dashboardUrl}`]),
-    ].join('\n'),
-  };
-}
-
-/**
- * The digest document before this tick's call. A document from before the day's task (no `day`) records today as
- * handled, so the day of the release gets no task next to the one Todofy's reminder made. A later day is claimed at its
- * first tick with items: the request, with a new request ID, is frozen, so every retry sends the same one.
- */
-export function claimDay(doc: DigestDoc, items: readonly OpsReportItem[], now: number, dashboardUrl: string | null, requestId: string): DigestDoc {
-  const day = utcDay(now);
-  if (doc.day === undefined) return { ...doc, day, state: 'skipped', request: null, attempts: 0, task_id: null };
-  if (doc.day === day || items.length === 0) return doc;
-  const request: CreateInboxTaskRequest = { request_id: requestId, ...digestTask(items, day, dashboardUrl) };
-  return { ...doc, day, state: 'pending', request, item_count: items.length, claimed_at: now, attempts: 0, task_id: null };
-}
-
-/** The result of one call for the day's task. */
-export type TaskCall = { readonly ok: true; readonly taskId: string } | { readonly ok: false; readonly code: AppErrorCode };
-
-/** The document after one call: created; or failed for good after an invalid input or the last attempt; else pending. */
-export function afterCall(doc: DigestDoc, call: TaskCall, now: number): DigestDoc {
-  const attempts = (doc.attempts ?? 0) + 1;
-  if (call.ok) {
-    const claimedAt = doc.claimed_at ?? now;
-    return {
-      ...doc,
-      state: 'created',
-      request: null,
-      attempts,
-      task_id: call.taskId,
-      last_sent_at: now,
-      last_generated_at: claimedAt,
-      last_receipt: { stored: true, generated_at: iso(claimedAt), item_count: doc.item_count ?? 0 },
-      last_error: null,
-      last_attempt_at: now,
-    };
-  }
-  const final = call.code === 'invalid_input' || attempts >= DIGEST_TASK_ATTEMPTS;
-  return { ...doc, state: final ? 'failed' : 'pending', ...(final ? { request: null } : {}), attempts, last_error: call.code, last_attempt_at: now };
-}
-
-/** `digest_task_failed` while today's task could not be created; the next day's claim ends it. */
-export function digestTaskFailed(doc: DigestDoc, now: number): Candidate | null {
-  if (doc.day !== utcDay(now) || doc.state !== 'failed') return null;
-  return {
-    source: 'dashboard',
-    code: 'digest_task_failed',
-    severity: 'warning',
-    metrics: { attempts: doc.attempts ?? 0 },
-    ...(doc.last_attempt_at == null ? {} : { since: iso(doc.last_attempt_at) }),
-  };
-}
-
-/** The start of the UTC day after the last one handled, when one was. */
-export function nextDigestDay(doc: DigestDoc): number | null {
-  return doc.day === undefined ? null : Date.parse(`${doc.day}T00:00:00Z`) + DAY_MS;
 }

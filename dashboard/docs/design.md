@@ -2,8 +2,8 @@
 
 Home is the owner's launcher and operational view. It reads application Ops contracts, Cloudflare usage and
 resource/configuration observations; its scheduled work applies quota guards, advances a synthetic delivery canary
-and creates a daily operational digest in Tasks. It imports shared contracts, proto runtimes and packages, never
-another application's implementation.
+and keeps an operational digest of current warnings for its pages and the personal MCP. It imports shared contracts,
+proto runtimes and packages, never another application's implementation.
 
 Current bindings and static production configuration are in [`../wrangler.toml`](../wrangler.toml). Application
 manifests, `registry.ts`, generated inventory and drift-desired metadata define the monitored graph. This document
@@ -31,9 +31,9 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
-has no D1 database or R2 bucket. Ops bindings address each producer's named entrypoint; `TASK_INBOX` is Tasks'
-create-only service with source `home`. The website relay has a separate WebsiteSync contract. Fleet projects VPS
-observations; Home does not command a VPS or use business APIs to infer success.
+has no D1 database or R2 bucket. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
+creates tasks. The website relay has a separate WebsiteSync contract. Fleet projects VPS observations; Home does not
+command a VPS or use business APIs to infer success.
 
 Static host, issuer, audience, account and schedule configuration belongs to Wrangler. The existing deployment
 wrapper supplies validated operational switches, private identity values, the read-only analytics credential and
@@ -140,15 +140,15 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 
 ### 5.5 Digest
 
-The raw condition list is separate from the outbound report. Disposition is applied before trimming warning/critical
-items to 20 and 8,192 compact JSON bytes. Items are deduplicated by source/code and sorted by severity/source/code;
-`since` comes from producer evidence or the first active observation. Codes, numbers, times and Home's own link are
-the only task content.
+The digest is Home's list of current warning and critical conditions; it is never sent anywhere. Each tick, refresh,
+guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
+sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
+numbers and times are the only content. `tick_stale` reports Home's own stopped ticks.
 
-The first tick of a UTC day with actionable items freezes one create-only TaskInbox request with a UUID. Retries
-keep that exact request until Tasks acknowledges it; a lost reply cannot create a second task. At most six failed
-attempts are allowed; terminal failure becomes `digest_task_failed`. A day without items creates no task. Only a
-scheduled tick sends the digest; refreshes and reminder-management actions do not send external work immediately.
+The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
+sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
+events. Home creates no task in Tasks. The former daily task's fields stay in the owner API with neutral values
+(`Digest.enabled` false, no last send, receipt or next due time; `HomeDigest` empty), so the wire shape is unchanged.
 
 ## 6. Owner API and UI
 
@@ -254,8 +254,8 @@ No disposition action immediately sends an external message.
 
 `HomeApi.readHome({after_occurrence_seq})` uses
 [`home_service.proto`](../../proto/dashboard/mcp/v1/home_service.proto) over a private service binding. It reads
-current cached statuses, their observation times and current open reminders. It performs no refresh, canary, guard
-write or digest send.
+current cached statuses, their observation times and current open reminders. It performs no refresh, canary or guard
+write.
 
 Occurrence sequences increase for a new meaningful condition and survive row deletion; dismiss/restore changes
 etag without changing sequence. Cursor zero establishes a baseline/head. Later reads return only current open
@@ -267,7 +267,7 @@ stale evidence remain explicit.
 
 `bazel test //dashboard:check` covers the original unit, UI, runtime, CPU, tooling, compiler, lint and budget checks.
 `bazel build //dashboard` produces the canonical release archive. Synthetic fixtures and loopback providers exercise
-service failure, guard hysteresis, canary transitions, digest identity, reminder control, drift and wire conformity.
+service failure, guard hysteresis, canary transitions, digest items, reminder control, drift and wire conformity.
 
 Publication uses the tested archive through the shared main-only release pipeline, with existing hostname,
 credentials, ordering and reconcile gates. A local check or branch build is not production verification; dated

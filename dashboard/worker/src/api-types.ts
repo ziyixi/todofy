@@ -278,11 +278,9 @@ export const GUARD_CLEAR_PERCENT = 70;
 export const QUOTA_CRITICAL_PERCENT = 95;
 /** Manual canary runs per UTC day. */
 export const CANARY_MANUAL_PER_DAY = 3;
-/** Calls for the digest's daily task (one a tick, with the same frozen request) before it is `digest_task_failed`. */
-export const DIGEST_TASK_ATTEMPTS = 6;
 /**
  * The info item the attention strip shows while CANARY_ENABLED=false. Page only: the digest carries warning and
- * critical items, so it never reaches the day's task.
+ * critical items, so it is never a digest item.
  */
 export const CANARY_DISABLED_ITEM = { source: 'dashboard', code: 'canary_disabled', severity: 'info' } as const;
 /** Minimum seconds between two owner refreshes of the home scope (RefreshHomeView). */
@@ -305,7 +303,7 @@ export const BREAKDOWN_UNCLASSIFIED = 'unknown';
 /**
  * Response size budgets (bytes of the JSON body) of a normal day (test/views.test.ts: the mockup day, and the
  * Cloudflare view with 20 Workers). Reminder controls add opaque identities to the complete attention set;
- * the outbound digest's 20-item cap does not limit the page. VIEW_BODY_MAX is the regression budget for the
+ * the ops view digest's 20-item cap does not limit the page. VIEW_BODY_MAX is the regression budget for the
  * representative bad-day tests (six sources with 16 signals each, current and dismissed reminders, plus history).
  * It is not a platform limit or proof of every possible combination. HomeState logs `over_budget` separately.
  */

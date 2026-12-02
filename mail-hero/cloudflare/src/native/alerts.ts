@@ -80,8 +80,8 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<Row> {
     send_paused: settings.send_paused ? 1 : 0, forwarding: forward ? 1 : 0 }
 }
 
-/** Keeps one row per code in `alerts`. ops-v1 status() reports the active rows as signals (with `since`), and Home's
- * daily digest task in Tasks carries them to the owner; the owner UI shows them too. Only codes, counts and times are
+/** Keeps one row per code in `alerts`. ops-v1 status() reports the active rows as signals (with `since`), and Home
+ * shows them to the owner among its reminders; the owner UI shows them too. Only codes, counts and times are
  * stored, never addresses, subjects, response bodies or event content. */
 export async function evaluateAlerts(env: Env, time = Date.now()): Promise<void> {
   const snapshot = await alertSnapshot(env, time)

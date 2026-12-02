@@ -13,7 +13,6 @@ flowchart LR
   Hero -->|frozen webhook| Todofy
   Tasks -->|private Mail API| Todofy
   Todofy -->|machine reports| Newsletter
-  Home -->|create-only digest| Tasks
   Watch -->|create-only notification| Tasks
   Gmail <-->|own labels and Inbox only| Mailsort
   Browser[Chrome / Orion extension] --> Recall
@@ -73,7 +72,7 @@ Its desktop PWA reads generated APIs and bounded pages, with details loaded on d
 Todoist writes; the old account is a migration source.
 
 Todofy keeps mail/summary data. Tasks reads its private Mail entry and creates a task only on explicit conversion.
-Home and Watch use create-only TaskInbox with their own source identities. Personal MCP uses its declared generic
+Watch uses create-only TaskInbox with its own source identity. Personal MCP uses its declared generic
 Tasks API access. A drag into a day changes the execution queue, not the real due date or Deadline.
 
 Planning components/date rules are packages, not services. The [Tasks design](../tasks/docs/design.md),
@@ -91,7 +90,7 @@ or failed observations do not inherit a previous success as current health.
 
 Refresh/drift/probes have explicit request budgets. Guarding affects only supported deferrable work, expires, and
 preserves manual overrides. Alerts can be dismissed per occurrence; dismissal neither fixes state nor authorizes
-replay. The daily digest creates at most its own bounded task through TaskInbox.
+replay. The digest of current warnings is shown on Home and read by the personal MCP; it creates no task.
 
 The synthetic mail canary proves Mail Hero delivery through Todofy processing, not source forwarding, Email Routing
 or MIME receipt. It creates no task/report/real summary and stays outside business counters. Source durable acceptance,

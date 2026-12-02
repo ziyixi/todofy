@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { fromWire } from '@ziyixi/proto/wire-json';
-import { CreateInboxTaskRequestSchema } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import todofyOk from '../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json';
 import unavailable from '../../../contracts/ops-v1/fixtures/OpsStatus/status-unavailable.json';
@@ -10,23 +8,9 @@ import { METRICS_MAX_KEYS } from '../src/ops-client.ts';
 import type { QuotaRow } from '../src/api-types.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
-import { DIGEST_TASK_ATTEMPTS } from '../src/api-types.ts';
-import {
-  afterCall,
-  candidates,
-  claimDay,
-  cleanMetrics,
-  digestTask,
-  finalizeItems,
-  itemKey,
-  nextDigestDay,
-  withTickState,
-  type DigestInput,
-} from '../src/digest.ts';
-import { NO_DIGEST, type DigestDoc } from '../src/docs.ts';
+import { candidates, cleanMetrics, finalizeItems, itemKey, type DigestInput } from '../src/digest.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
-const URL_ = 'https://home.example.com/';
 
 function quota(id: QuotaRow['id'], percent: number): QuotaRow {
   return {
@@ -173,14 +157,6 @@ describe('digest items', () => {
     expect(items({ lastTickAt: null }).map(itemKey)).toEqual(['dashboard:tick_stale']);
   });
 
-  it('judges stored items against the current time', () => {
-    const critical = { source: 'todofy', code: 'app_unreachable', severity: 'critical', since: '2026-09-29T10:00:00.000Z', metrics: {} } as const;
-    const stale = withTickState([critical], NOW - 3 * 3_600_000, NOW);
-    expect(stale.map(itemKey)).toEqual(['todofy:app_unreachable', 'dashboard:tick_stale']);
-    expect(withTickState(stale, NOW - 60_000, NOW).map(itemKey)).toEqual(['todofy:app_unreachable']);
-    expect(withTickState([], NOW - 60_000, NOW)).toEqual([]);
-  });
-
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },
@@ -267,83 +243,6 @@ describe('digest items', () => {
     expect(cleanMetrics({ ok: 1, 'Bad-Key': 2, nan: Number.NaN, text: 'x' })).toEqual({ ok: 1 });
     const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`m${String(i)}`, i]));
     expect(Object.keys(cleanMetrics(many))).toHaveLength(METRICS_MAX_KEYS);
-  });
-});
-
-describe("the day's task", () => {
-  const REQUEST_ID = '00000000-0000-4000-8000-000000000001';
-  const listed = (): OpsReportItem[] =>
-    items({ usage: { ...input().usage, rows: [quota('d1_rows_read', 96)] }, desired: { level: 'shed', reason: 'quota_d1_rows_read', until: NOW + 3_600_000, source: 'auto' } });
-  /** A document of a day before NOW's, as an earlier release's tick left it. */
-  const yesterday: DigestDoc = { ...NO_DIGEST, day: '2026-09-28', state: 'created', attempts: 1, task_id: 'task-0' };
-
-  it("lists codes, severities, times and numbers, and is a valid TaskInbox request", () => {
-    const task = digestTask(listed(), '2026-09-29', URL_);
-    expect(task.title).toBe('运维摘要 2026-09-29：2 项需要关注');
-    expect(task.description.split('\n')).toEqual([
-      'Home 在 UTC 2026-09-29 第一次有警告或严重项目时创建此任务，每个 UTC 日最多一次：',
-      '',
-      '- critical · cloudflare · d1_rows_read_high · 自 2026-09-29T14:00:00.000Z · percent=96, used=96000, limit=100000, projected_percent=144',
-      '- warning · dashboard · guard_shed · 自 2026-09-29T14:00:00.000Z · hours_left=1, manual=0',
-      '',
-      `查看 Home：${URL_}`,
-    ]);
-    expect(() => fromWire(CreateInboxTaskRequestSchema, { request_id: REQUEST_ID, ...task }, { strict: true })).not.toThrow();
-  });
-
-  it('lists 20 items and counts the rest', () => {
-    const many: OpsReportItem[] = Array.from({ length: 23 }, (_, i) => ({ source: 'mail-hero', code: `code_${String(i)}`, severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: {} }));
-    const lines = digestTask(many, '2026-09-29', null).description.split('\n');
-    expect(lines.filter((line) => line.startsWith('- warning'))).toHaveLength(DIGEST_ITEMS_MAX);
-    expect(lines.at(-1)).toBe('- … 另有 3 项');
-  });
-
-  it('records the first day of the release as handled, then claims a later day at its first tick with items', () => {
-    const first = claimDay({ ...NO_DIGEST }, listed(), NOW, URL_, REQUEST_ID);
-    expect(first).toMatchObject({ day: '2026-09-29', state: 'skipped', request: null });
-    expect(claimDay(first, listed(), NOW + 3_600_000, URL_, REQUEST_ID)).toBe(first);
-    const tomorrow = NOW + 86_400_000;
-    expect(claimDay(first, [], tomorrow, URL_, REQUEST_ID)).toBe(first);
-    const claimed = claimDay(first, listed(), tomorrow, URL_, REQUEST_ID);
-    expect(claimed).toMatchObject({ day: '2026-09-30', state: 'pending', attempts: 0, item_count: 2, claimed_at: tomorrow });
-    expect(claimed.request).toMatchObject({ request_id: REQUEST_ID, title: '运维摘要 2026-09-30：2 项需要关注' });
-    // The day is claimed once: a later tick of it keeps the frozen request.
-    expect(claimDay(claimed, [], tomorrow + 60_000, URL_, 'another')).toBe(claimed);
-  });
-
-  it('is created once, with Home\'s own receipt', () => {
-    const claimed = claimDay(yesterday, listed(), NOW, URL_, REQUEST_ID);
-    const created = afterCall(claimed, { ok: true, taskId: 'task-1' }, NOW + 1000);
-    expect(created).toMatchObject({ state: 'created', request: null, attempts: 1, task_id: 'task-1', last_sent_at: NOW + 1000, last_generated_at: NOW, last_error: null });
-    expect(created.last_receipt).toEqual({ stored: true, generated_at: '2026-09-29T14:00:00.000Z', item_count: 2 });
-    expect(nextDigestDay(created)).toBe(Date.parse('2026-09-30T00:00:00Z'));
-    expect(nextDigestDay(NO_DIGEST)).toBeNull();
-  });
-
-  it(`retries the same request ${String(DIGEST_TASK_ATTEMPTS)} times, then fails the day with digest_task_failed`, () => {
-    let doc = claimDay(yesterday, listed(), NOW, URL_, REQUEST_ID);
-    for (let attempt = 1; attempt < DIGEST_TASK_ATTEMPTS; attempt++) {
-      doc = afterCall(doc, { ok: false, code: 'unavailable' }, NOW + attempt);
-      expect(doc).toMatchObject({ state: 'pending', attempts: attempt, last_error: 'unavailable' });
-      expect(doc.request?.request_id).toBe(REQUEST_ID);
-    }
-    expect(candidates(input({ digest: doc })).map((c) => c.code)).not.toContain('digest_task_failed');
-    doc = afterCall(doc, { ok: false, code: 'busy' }, NOW + DIGEST_TASK_ATTEMPTS);
-    expect(doc).toMatchObject({ state: 'failed', request: null, attempts: DIGEST_TASK_ATTEMPTS, last_error: 'busy' });
-    expect(candidates(input({ digest: doc })).find((c) => c.code === 'digest_task_failed')).toEqual({
-      source: 'dashboard',
-      code: 'digest_task_failed',
-      severity: 'warning',
-      metrics: { attempts: DIGEST_TASK_ATTEMPTS },
-      since: new Date(NOW + DIGEST_TASK_ATTEMPTS).toISOString(),
-    });
-    // The next day's claim ends it.
-    expect(candidates(input({ now: NOW + 86_400_000, digest: doc })).map((c) => c.code)).not.toContain('digest_task_failed');
-  });
-
-  it('fails at once on invalid input', () => {
-    const doc = afterCall(claimDay(yesterday, listed(), NOW, URL_, REQUEST_ID), { ok: false, code: 'invalid_input' }, NOW);
-    expect(doc).toMatchObject({ state: 'failed', attempts: 1 });
   });
 
   it('evaluates do_namespace_duration_high against each row limit (Free vs Paid)', () => {

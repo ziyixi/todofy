@@ -88,8 +88,9 @@ The UI labels this a straight-line estimate.
 
 - The edge handler authenticates/routes; aggregate work runs in HomeState. CPU regression thresholds live in
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
-- `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
-  digest and bounded drift steps. Tests pin it below `MAX_OUTBOUND_PER_TICK`; adding an app must preserve that bound.
+- `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary
+  and bounded drift steps; the digest makes no call. Tests pin it below `MAX_OUTBOUND_PER_TICK`; adding an app must
+  preserve that bound.
 - GraphQL responses are capped at one megabyte; fetches have deadlines. Usage refresh attempts are at most one per
   minute. Scheduled ticks are half-hourly; every producer status is attempted at most once per ten minutes.
 - View sizes and actual SQLite reads are checked separately for ordinary fixtures and retained-decision stress.

@@ -130,11 +130,10 @@ describe('GetHomeView and RefreshHomeView', () => {
       ['site-publish', 'ok', false],
       ['daily-newsletter', 'ok', false],
       ['web-watch', 'ok', false],
-      ['ops-digest', 'ok', false],
     ]);
     expect(home.cloudflare).toMatchObject({ usage_status: 'ok', workers: REGISTRY.workers.length, errors_today: 3, guard_level: 'normal' });
     expect(home.cloudflare.quota.map((q) => q.id)).toEqual(['workers_requests', 'd1_rows_read', 'ai_neurons', 'r2_storage']);
-    // A healthy first day: the digest made no task (the release's day is Todofy's reminder's).
+    // Home creates no daily task in Tasks: the retired summary stays neutral.
     expect(home.digest).toEqual({ last_sent_at: null, accepted: null });
 
     const again = await h.view('home', first.etag);
@@ -390,7 +389,7 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
       ['model-router', true, 'model-router'],
     ]);
     expect(ops.canary).toMatchObject({ id: 'mail-todofy', enabled: true, manual_limit: 3 });
-    expect(ops.digest.enabled).toBe(true);
+    expect(ops.digest).toMatchObject({ enabled: false, last_sent_at: null, next_due_at: null });
     await h.called();
 
     // Force shed through v2: both apps get setGuard, the view changes, the strip shows a hold.

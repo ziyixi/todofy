@@ -7,7 +7,7 @@ runtime specification.
 | --- | --- |
 | Registry, ownership and source reads | [Current design](design.md#2-configuration-and-observations) |
 | Storage and mutation receipts | [State](design.md#3-state-and-serialization) |
-| Guard, canary and daily digest | [Scheduled decisions](design.md#5-scheduled-decisions) |
+| Guard, canary and digest | [Scheduled decisions](design.md#5-scheduled-decisions) |
 | Four views, typed API, ETags and budgets | [Owner API and UI](design.md#6-owner-api-and-ui) |
 | Configuration drift and account history | [Configuration drift](design.md#7-configuration-drift) |
 | Reminder dismissal and recovery | [Reminder control](design.md#8-reminder-control) |

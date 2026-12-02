@@ -53,7 +53,8 @@ const GUARD: GuardView = {
 };
 
 function digestView(items: readonly OpsReportItem[]): Digest {
-  return { items, enabled: true, last_sent_at: '2026-09-29T07:00:00.000Z', last_generated_at: '2026-09-29T07:00:00.000Z', last_receipt: { stored: true, generated_at: '2026-09-29T07:00:00.000Z', item_count: items.length }, last_error: null, next_due_at: '2026-09-29T13:00:00.000Z' };
+  // HomeState's digest: the items, and the retired daily task's fields neutral.
+  return { items, enabled: false, last_sent_at: null, last_generated_at: null, last_receipt: null, last_error: null, next_due_at: null };
 }
 
 const bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).byteLength;
@@ -160,12 +161,13 @@ describe('the views', () => {
     // A link-only entry (synthetic: the registry has none) is a tile at level link, never probed.
     const linked = homeView(base(), ev, usageView(), DESIRED, withLinkOnly()).entries.find((e) => e.id === LINK_ONLY_ENTRY.id);
     expect(linked).toMatchObject({ level: 'link', reason: null, metric: null, checked_at: null });
-    expect(home.flows.map((f) => f.id)).toEqual(['mail-to-task', 'gtd', 'site-publish', 'daily-newsletter', 'web-watch', 'ops-digest']);
+    expect(home.flows.map((f) => f.id)).toEqual(['mail-to-task', 'gtd', 'site-publish', 'daily-newsletter', 'web-watch']);
     expect(home.flows[0]).not.toHaveProperty('stages');
     expect(home.cloudflare.quota.map((q) => q.id)).toEqual(HOME_QUOTA_IDS);
     expect(home.cloudflare.quota.every((q) => q.breakdown.length === 0)).toBe(true);
     expect(home.cloudflare).toMatchObject({ usage_status: 'ok', workers: 5, errors_today: 3, guard_level: 'normal' });
-    expect(home.digest).toEqual({ last_sent_at: '2026-09-29T07:00:00.000Z', accepted: true });
+    // Home creates no daily task in Tasks: the retired summary stays neutral.
+    expect(home.digest).toEqual({ last_sent_at: null, accepted: null });
     // Application URLs come from the registry; the exact Actions run is status evidence. only.
     expect(JSON.stringify(home)).not.toMatch(/ziyixi\.science|https?:\/\/(?!developers\.cloudflare\.com|github\.com\/example\/cloud\/actions\/runs\/[1-9][0-9]*)/);
   });
@@ -179,7 +181,6 @@ describe('the views', () => {
       ['site-publish', null],
       ['daily-newsletter', null],
       ['web-watch', null],
-      ['ops-digest', null],
     ]);
     expect(flows.flows[0]?.canary).toMatchObject({ last_ok_at: '2026-09-29T09:06:00.000Z', manual_limit: CANARY_MANUAL_PER_DAY });
     expect(flows.flows[0]?.canary?.recent).toHaveLength(14);

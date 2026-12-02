@@ -33,7 +33,6 @@ COMMON_TEST_DEPS = [
     ":src__components__AttentionActions",
     ":src__components__AttentionStrip",
     ":src__components__Canary",
-    ":src__components__DigestSection",
     ":src__components__GuardControls",
     ":src__components__Launcher",
     ":src__components__Modal",
@@ -119,7 +118,6 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__AttentionActions",
     ":src__components__AttentionStrip",
     ":src__components__Canary",
-    ":src__components__DigestSection",
     ":src__components__GuardControls",
     ":src__components__Launcher",
     ":src__components__Modal",
@@ -193,7 +191,6 @@ copied_source_files(
         "components/AttentionActions.tsx",
         "components/AttentionStrip.tsx",
         "components/Canary.tsx",
-        "components/DigestSection.tsx",
         "components/GuardControls.tsx",
         "components/Launcher.tsx",
         "components/Modal.tsx",
@@ -579,25 +576,12 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__components__DigestSection",
-    srcs = [":components/DigestSection.tsx"],
-    deps = [
-        ":src__api__client",
-        ":src__components__ui",
-        ":src__lib__registry",
-        "//dashboard/web:node_modules/react",
-        "//dashboard/worker/src:api_types_web",
-    ],
-)
-
-ts_source_library(
     name = "src__views__OpsView",
     srcs = [":views/OpsView.tsx"],
     deps = [
         ":src__api__client",
         ":src__components__ActionsSection",
         ":src__components__AppDetails",
-        ":src__components__DigestSection",
         ":src__components__ui",
         ":src__lib__format",
         ":src__lib__registry",
@@ -656,7 +640,6 @@ js_library(
         ":src__components__AttentionActions",
         ":src__components__AttentionStrip",
         ":src__components__Canary",
-        ":src__components__DigestSection",
         ":src__components__GuardControls",
         ":src__components__Launcher",
         ":src__components__Modal",

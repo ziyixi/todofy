@@ -2727,19 +2727,6 @@ main {
 
 /* ---- cards (操作与记录) ------------------------------------------------------------------- */
 
-.ops-columns {
-  display: grid;
-  gap: var(--space-4);
-}
-
-@media (min-width: 960px) {
-  .ops-columns {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    gap: 24px;
-    align-items: start;
-  }
-}
-
 .ops-apps {
   display: flex;
   flex-direction: column;
@@ -2910,11 +2897,6 @@ main {
 .signal-label {
   font-weight: 600;
   font-size: var(--text-s);
-}
-
-.signal-source {
-  font-size: var(--text-s);
-  color: var(--muted);
 }
 
 .metrics {

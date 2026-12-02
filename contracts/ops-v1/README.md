@@ -90,7 +90,7 @@ entrypoint = "Ops"
 
 The method signatures are the generated services' wire types (`@ziyixi/proto/ops/v1/ops_wire`, types
 only): `OpsService` on every app, `CanaryProducerService` on Mail Hero and `CanaryConsumerService` on Todofy.
-Home creates the digest's daily task in Tasks (`dashboard/docs/design.md` §5.5); there is no `reportOps` service. An app's `Ops` class `implements` its services;
+Home keeps the digest itself and sends it nowhere (`dashboard/docs/design.md` §5.5); there is no `reportOps` service. An app's `Ops` class `implements` its services;
 the dashboard types its bindings with them:
 
 ```ts

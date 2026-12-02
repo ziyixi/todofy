@@ -235,15 +235,16 @@ describe('flows (stage chains)', () => {
     expect(mail.freshness).toEqual({ kind: 'canary', at: '2026-09-29T09:06:00.000Z', ok_runs: 13, runs: 14 });
   });
 
-  it('marks the other flows as the mockup does: 网站发布 2/3, Newsletter process observed, 运维摘要 by the digest', () => {
+  it('marks the other flows as the mockup does: 网站发布 2/3, Newsletter process observed', () => {
     const flows = Object.fromEntries(flowStates(input()).map((f) => [f.id, f]));
     expect(flows['site-publish']).toMatchObject({ level: 'ok', partial: false, coverage: { monitored: 2, total: 3 }, freshness: { kind: 'content_check', at: new Date(NOW - 2 * MIN).toISOString() } });
     expect(stage(flows['site-publish'] as FlowState, 'serve').probe).toEqual({ checked_at: new Date(NOW - MIN).toISOString(), ok: true, http_status: 200, latency_ms: 180 });
     // Both stages observed. Notion is Newsletter's asynchronous backup copy, not a stage of the flow.
     expect(flows['daily-newsletter']).toMatchObject({ level: 'ok', partial: false, coverage: { monitored: 2, total: 2 }, freshness: { kind: 'none' } });
     expect(flows['daily-newsletter']?.stages.map((s) => s.id)).toEqual(['report', 'fetch']);
-    expect(flows['ops-digest']).toMatchObject({ level: 'ok', freshness: { kind: 'digest', at: '2026-09-29T07:00:00.000Z', accepted: true } });
-    expect(flowSummaries(input()).map((f) => f.id)).toEqual(['mail-to-task', 'gtd', 'site-publish', 'daily-newsletter', 'web-watch', 'ops-digest']);
+    expect(flowSummaries(input()).map((f) => f.id)).toEqual(['mail-to-task', 'gtd', 'site-publish', 'daily-newsletter', 'web-watch']);
+    // Home creates no daily task in Tasks, so no flow is proven by one.
+    expect(flowStates(input()).map((f) => f.freshness.kind)).not.toContain('digest');
     // The watch app's flow: the watched sites are outside the dashboard; its three stages read its ops-v1 counters.
     expect(flows['web-watch']).toMatchObject({ level: 'ok', partial: false, coverage: { monitored: 3, total: 4 } });
   });
@@ -352,7 +353,6 @@ describe('the attention strip', () => {
     expect(targetOf('todofy', 'gemini_budget_80')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'consume', entry: 'todofy' });
     expect(targetOf('todofy', 'attention')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'tasks', entry: 'todofy' });
     expect(targetOf('tasks', 'gtd_stale')).toEqual({ view: 'flows', flow: 'gtd', stage: 'reflect', entry: 'tasks' });
-    expect(targetOf('dashboard', 'digest_task_failed')).toEqual({ view: 'ops' });
     expect(targetOf('mail-hero', 'backup_stale')).toEqual({ view: 'ops', entry: 'mail-hero' });
     expect(targetOf('mail-hero', 'app_unreachable')).toEqual({ view: 'home', entry: 'mail-hero' });
     expect(targetOf('todofy', 'guard_apply_failed')).toEqual({ view: 'ops', entry: 'todofy' });
@@ -360,7 +360,8 @@ describe('the attention strip', () => {
     expect(targetOf('dashboard', 'usage_unavailable')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'config_drift')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'drift_unavailable')).toEqual({ view: 'cloudflare' });
-    expect(targetOf('dashboard', 'tick_stale')).toEqual({ view: 'flows', flow: 'ops-digest', stage: 'collect' });
+    // Home's own ticks stopping has no flow stage: it opens 操作与记录.
+    expect(targetOf('dashboard', 'tick_stale')).toEqual({ view: 'ops' });
     expect(targetOf('dashboard', 'canary_not_delivered')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'deliver' });
     expect(targetOf('dashboard', 'canary_consumer_failed')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'consume' });
     expect(targetOf('dashboard', 'canary_skipped')).toEqual({ view: 'flows', flow: 'mail-to-task' });
@@ -373,7 +374,8 @@ describe('the attention strip', () => {
     expect(attention.level).toBe('critical');
     // Worst first (stable within a level).
     expect(attention.items.map((i) => i.code)).toEqual(['d1_rows_read_high', 'gemini_budget_80', 'tick_stale']);
-    expect(badges).toEqual({ home: 0, flows: 2, cloudflare: 1, ops: 0 });
+    // tick_stale (Home's own ticks) counts on 操作与记录: no flow stage claims it.
+    expect(badges).toEqual({ home: 0, flows: 1, cloudflare: 1, ops: 1 });
     expect(attention.info).toEqual([]);
     expect(attentionView(base({ neverRan: true })).attention).toEqual({ level: 'unknown', items: [], info: [], held: [] });
     expect(attentionView(base()).attention.level).toBe('ok');

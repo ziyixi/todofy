@@ -4,7 +4,7 @@ import { formatDayHour, formatDayTime } from './format'
 import { LEVEL, reasonLabel } from './labels'
 import { flowOf, stageOf, type Reg } from './registry'
 
-/** The freshness of a flow in one phrase: "端到端成功 今天 09:06", "上次摘要 今天 07:00 · 已在 Tasks 创建". */
+/** The freshness of a flow in one phrase: "端到端成功 今天 09:06", "内容检查 今天 07:00". */
 export function freshnessText(freshness: Freshness, now: Date): string | null {
   switch (freshness.kind) {
     case 'canary':
@@ -13,9 +13,8 @@ export function freshnessText(freshness: Freshness, now: Date): string | null {
       return freshness.at ? `内容检查 ${formatDayTime(freshness.at, now)}` : '还没有完整内容检查记录'
     case 'activity':
       return freshness.at ? `最近有请求 ${formatDayHour(freshness.at, now)}` : '还没有观察到活动'
+    // `digest` proved the retired daily task in Tasks; Home no longer sends it, so it says nothing.
     case 'digest':
-      if (!freshness.at) return '还没有发送过摘要'
-      return `上次摘要 ${formatDayTime(freshness.at, now)}${freshness.accepted === true ? ' · 已在 Tasks 创建' : ''}`
     case 'none':
       return null
   }

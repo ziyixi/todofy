@@ -2,8 +2,8 @@
  * workerd harness (docs/design.md §9): bundles src/index.ts with esbuild and runs it in Miniflare as
  * the Worker "home" with a real SQLite HomeState, next to stub "mail-hero", "todofy", "watch", "fleet", "newsletter",
  * "notion-publish" (and the other ops-v1 apps') Workers whose `Ops` entrypoints answer with contracts/ops-v1 fixtures,
- * the "tasks" stub's TaskInbox as TASK_INBOX (the digest's daily task), and an outbound fetch handler that plays the
- * Cloudflare GraphQL API and the Access certs endpoint. All data is synthetic.
+ * and an outbound fetch handler that plays the Cloudflare GraphQL API and the Access certs endpoint. All data is
+ * synthetic.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,9 +18,6 @@ const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const CONTRACT = resolve(ROOT, '../../contracts/ops-v1');
 
 export type StubApp = OpsApp;
-
-/** What the "tasks" stub's TaskInbox answers by default: a created task. */
-export const SYNTHETIC_TASK = { task_id: '00000000-0000-4000-8000-0000000000aa', subtask_ids: [], replayed: false } as const;
 
 /** What the "notion-publish" stub's WebsiteSync answers by default: one unchanged daily check. */
 export const SYNTHETIC_SYNC = {
@@ -38,7 +35,7 @@ export async function fixture(path: string): Promise<unknown> {
   return JSON.parse(await readFile(join(CONTRACT, 'fixtures', path), 'utf8')) as unknown;
 }
 
-/** Default answers of each stub: healthy apps, a queued/delivered/ok canary, a created digest task. */
+/** Default answers of each stub: healthy apps and a queued/delivered/ok canary. */
 async function defaults(app: StubApp): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
@@ -50,7 +47,7 @@ async function defaults(app: StubApp): Promise<Record<string, unknown>> {
   }
   if (app === 'notion-publish') return { status: await fixture('OpsStatus/notion-publish-ok.json'), getSyncStatus: SYNTHETIC_SYNC };
   // recall has no guard: its setGuard always refuses, and Home never calls it.
-  if (app === 'tasks') return { status: await fixture('OpsStatus/tasks-ok.json'), createInboxTask: SYNTHETIC_TASK };
+  if (app === 'tasks') return { status: await fixture('OpsStatus/tasks-ok.json') };
   if (app === 'model-router') return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/model-router-ok.json'), 'utf8')) as unknown };
   if (app === 'personal-mcp') return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/personal-mcp-ok.json'), 'utf8')) as unknown };
   if (app === 'recall') return { status: await fixture('OpsStatus/recall-ok.json') };
@@ -177,8 +174,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             PERSONAL_MCP: { name: 'personal-mcp', entrypoint: 'Ops' },
             MODEL_ROUTER: { name: 'model-router', entrypoint: 'Ops' },
             LINKS: { name: 'links', entrypoint: 'Ops' },
-            // As dashboard/wrangler.toml binds it: Tasks' TaskInbox for source home.
-            TASK_INBOX: { name: 'tasks', entrypoint: 'TaskInbox', props: { source: 'home' } },
             ASSETS: () => new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
           },
           bindings,

@@ -2,7 +2,7 @@
  * Evaluation of the v2 views (docs/design-v2.md §2, §4): entry health, flow stages and the attention
  * strip, as pure functions of what HomeState stored (`now` passed in). Page requests only read: nothing
  * here calls out or writes. Flows reorganize what the ticks already know; they never add alarm items,
- * so the digest's daily task is unchanged.
+ * so the digest's items are unchanged.
  */
 import { CANARY_DISABLED_ITEM, type OpsSignal, type OpsStatus } from './api-types.ts';
 import { LEVEL_RANK, type AttentionItem, type Attention, type Badges, type CanaryBadge, type EntryState, type FlowState, type FlowSummary, type Freshness, type HeldItem, type Level, type RollupLevel, type StageState, type Target, type TileMetric, type ViewId } from './api-types.ts';
@@ -12,7 +12,7 @@ import type { CanaryRecord } from './canary.ts';
 import { rollupAttention, sortAttention } from './attention-rollup.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from './discovery.ts';
-import type { DigestDoc, ProbeDoc, StatusDoc } from './docs.ts';
+import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { PLATFORM_SIGNALS, REGISTRY, entryProbe, stageScripts } from './registry.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
@@ -32,7 +32,6 @@ export interface EvalInput {
   /** By entry id (public_http entries). */
   readonly probes: Readonly<Record<string, ProbeDoc>>;
   readonly scripts: CfScriptsDoc | null;
-  readonly digest: DigestDoc;
   /** Newest first, at most CANARY_RECENT_RUNS. */
   readonly canaryRecent: readonly CanaryRecord[];
 }
@@ -431,19 +430,12 @@ function stageState(stage: StageDef, input: EvalInput, marks: Map<string, Canary
   };
 }
 
-function freshness(flow: FlowDef, stages: readonly StageState[], input: EvalInput, registry: RegistryDef): Freshness {
+function freshness(flow: FlowDef, stages: readonly StageState[], input: EvalInput): Freshness {
   if (flow.canary !== null) {
     const done = input.canaryRecent.filter((run) => run.phase === 'done');
     const okRuns = done.filter((run) => run.outcome === 'ok');
     const lastOk = okRuns.reduce<number | null>((best, run) => (run.finished_at !== null && (best === null || run.finished_at > best) ? run.finished_at : best), null);
     return { kind: 'canary', at: isoOrNull(lastOk), ok_runs: okRuns.length, runs: done.length };
-  }
-  const selfStage = flow.stages.some((stage) => registry.entries.find((e) => e.id === stage.entry)?.status.type === 'self');
-  if (selfStage) {
-    const receipt = input.digest.last_receipt;
-    const at = isoOrNull(input.digest.last_sent_at);
-    // `accepted` is left out before the first receipt (Freshness.accepted).
-    return receipt === null ? { kind: 'digest', at } : { kind: 'digest', at, accepted: receipt.stored };
   }
   const website = flow.stages.find(stage => stage.entry === 'notion-publish');
   if (website !== undefined) {
@@ -490,7 +482,7 @@ export function flowStates(input: EvalInput, registry: RegistryDef = REGISTRY): 
       partial: monitored.length * 2 < stages.length,
       coverage: { monitored: monitored.length, total: stages.length },
       first_issue: issue === undefined ? null : { stage: issue.id, code: issue.reason },
-      freshness: freshness(flow, stages, input, registry),
+      freshness: freshness(flow, stages, input),
       stages,
       unclassified,
     };
@@ -537,13 +529,6 @@ export function targetOf(source: string, code: string, registry: RegistryDef = R
     const runnerStage = CANARY_ITEM_STAGE[code];
     return runnerStage == null ? { view: 'flows', flow: flow.id } : { view: 'flows', flow: flow.id, stage: flow.canary.stage_map[runnerStage] };
   }
-  if (code === 'tick_stale') {
-    for (const flow of flows) {
-      const stage = flow.stages.find((s) => registry.entries.find((e) => e.id === s.entry)?.status.type === 'self');
-      if (stage !== undefined) return { view: 'flows', flow: flow.id, stage: stage.id };
-    }
-    return { view: 'ops' };
-  }
   if (code === 'usage_not_configured' || code === 'usage_unavailable') return { view: 'cloudflare' };
   if (code === 'config_drift' || code === 'drift_unavailable') return { view: 'cloudflare' };
   return { view: 'ops' };
@@ -553,7 +538,7 @@ export interface AttentionInput {
   readonly now: number;
   /** Nothing ran yet (no tick, digest or refresh): the level is unknown. */
   readonly neverRan: boolean;
-  /** The stored digest items with the tick state applied (withTickState). */
+  /** The digest items as of `now` (the tick state judged at `now`). */
   readonly items: readonly AttentionSource[];
   readonly canaryEnabled: boolean;
   readonly desired: DesiredGuard;

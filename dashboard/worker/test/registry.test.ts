@@ -140,7 +140,7 @@ describe('the registry', () => {
     expect(flowsOfScript('todofy-core')).toEqual(['mail-to-task', 'gtd']);
     expect(flowsOfScript('tasks')).toEqual(['gtd']);
     expect(flowsOfScript('watch')).toEqual(['web-watch']);
-    expect(flowsOfScript('home')).toEqual(['ops-digest']);
+    expect(flowsOfScript('home')).toEqual([]);
     expect(flowsOfScript('ziyixi-notion-publish')).toEqual(['site-publish']);
   });
 
@@ -192,7 +192,7 @@ describe('the registry', () => {
     expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
     // 13 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
     expect(outboundPerRefresh()).toBe(16);
-    expect(outboundPerTick()).toBe(35);
+    expect(outboundPerTick()).toBe(34);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {

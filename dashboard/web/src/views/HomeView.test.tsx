@@ -160,7 +160,6 @@ describe('首页', () => {
       '邮件 → 任务：正常，端到端成功 今天 00:06，已监测 5/6',
       '网站发布：正常，内容检查 今天 00:00，已监测 2/3',
       '每日 Newsletter：正常，—，已监测 1/2',
-      '运维摘要：正常，上次摘要 昨天 23:00 · 已在 Tasks 创建',
     ])
     expect(within(flows).getByRole('link', { name: '全部流程 →' })).toHaveAttribute('href', '#/flows')
 
@@ -309,18 +308,18 @@ describe('首页', () => {
       severity: 'warning' as const,
       since: lastTick,
       metrics: { minutes_since: 180 },
-      target: { view: 'flows' as const, flow: 'ops-digest', stage: 'collect' },
+      target: { view: 'ops' as const },
     }
     const home = {
       ...base.home,
       attention: { level: 'warning' as const, items: [item], info: [], held: [] },
-      badges: { ...base.home.badges, flows: 1 },
+      badges: { ...base.home.badges, ops: 1 },
       refresh: { ...base.home.refresh, last_tick_at: lastTick },
     }
     await showHome({ ...base, home })
     const strip = screen.getByRole('region', { name: '1 项需关注' })
-    expect(within(strip).getByText(/定时检查已/, { selector: '.strip-note' })).toHaveTextContent('定时检查已 3 小时 未运行：自动降载、金丝雀和运维摘要都已停止，页面数据可能过时。')
-    expect(within(strip).getByRole('listitem')).toHaveTextContent('运维摘要 › 巡检：定时检查已停止')
+    expect(within(strip).getByText(/定时检查已/, { selector: '.strip-note' })).toHaveTextContent('定时检查已 3 小时 未运行：自动降载和金丝雀都已停止，页面数据可能过时。')
+    expect(within(strip).getByRole('listitem')).toHaveTextContent('个人控制台：定时检查已停止')
   })
 
   it('shows the first-tick state before any data exists, never 全部正常 (C3)', async () => {

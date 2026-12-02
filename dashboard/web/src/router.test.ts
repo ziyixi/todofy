@@ -33,7 +33,7 @@ describe('hash routes', () => {
   })
 
   it('round-trips canonical hashes', () => {
-    for (const hash of ['#/', '#/flows', '#/flows/ops-digest', '#/flows/ops-digest/collect', '#/cloudflare', '#/cloudflare/worker/home', '#/ops']) {
+    for (const hash of ['#/', '#/flows', '#/flows/daily-newsletter', '#/flows/daily-newsletter/fetch', '#/cloudflare', '#/cloudflare/worker/home', '#/ops']) {
       expect(routeHash(parseHash(hash))).toBe(hash)
     }
   })

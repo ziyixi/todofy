@@ -1,7 +1,6 @@
 import type { OpsView as OpsViewData } from '../../../worker/src/api-types.ts'
 import { ActionsSection } from '../components/ActionsSection'
 import { AppDetails } from '../components/AppDetails'
-import { DigestSection } from '../components/DigestSection'
 import { Card, Fact, Facts } from '../components/ui'
 import { browserTimeZone } from '../lib/format'
 import { STATUS_SOURCE } from '../lib/labels'
@@ -9,7 +8,7 @@ import { entryOf, sortedByOrder, type Reg } from '../lib/registry'
 
 /**
  * 操作与记录 `#/ops`: the guard and canary actions (confirmation texts and the CSRF flow unchanged),
- * the digest, the full ops-v1 status of every app, and what this build knows (build, zone, registry).
+ * the full ops-v1 status of every app, and what this build knows (build, zone, registry).
  */
 export function OpsView({ registry, ops, now }: { registry: Reg; ops: OpsViewData; now: Date }) {
   const groups = sortedByOrder(registry.entry_groups)
@@ -18,12 +17,9 @@ export function OpsView({ registry, ops, now }: { registry: Reg; ops: OpsViewDat
     <div className="view view-ops">
       <div className="view-head">
         <h1>操作与记录</h1>
-        <p className="small muted">降载与金丝雀的手动操作、每日运维摘要，以及各应用完整的 ops-v1 状态。</p>
+        <p className="small muted">降载与金丝雀的手动操作，以及各应用完整的 ops-v1 状态。</p>
       </div>
-      <div className="ops-columns">
-        <ActionsSection reg={registry} ops={ops} now={now} />
-        <DigestSection reg={registry} digest={ops.digest} now={now} />
-      </div>
+      <ActionsSection reg={registry} ops={ops} now={now} />
 
       <section className="ops-apps" aria-labelledby="ops-apps-title">
         <h2 id="ops-apps-title">应用详情</h2>

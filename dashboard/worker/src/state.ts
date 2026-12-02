@@ -30,8 +30,8 @@ import {
   waitForStatus,
   type CanaryRecord,
 } from './canary.ts';
-import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, dashboardUrl } from './config.ts';
-import { afterCall, candidates, claimDay, configurationDrift, finalizeItems, itemKey, nextDigestDay, type Candidate } from './digest.ts';
+import { analyticsConfigured, buildSha, canaryEnabled, canaryHour } from './config.ts';
+import { candidates, configurationDrift, finalizeItems, itemKey, type Candidate } from './digest.ts';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
 import {
@@ -74,7 +74,7 @@ import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/d
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { Attention, AttentionItem, Badges } from './api-types.ts';
-import { OPS_APPS, createInboxTask, opsCanaryDelivery, opsCanaryResult, opsSetGuard, opsStartCanary, opsStatus } from './ops-client.ts';
+import { OPS_APPS, opsCanaryDelivery, opsCanaryResult, opsSetGuard, opsStartCanary, opsStatus } from './ops-client.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from './website-sync.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { PROBE_ERRORS, nextProbeDoc, probeDue, probeUrl, type ProbeTarget } from './probe.ts';
@@ -380,7 +380,7 @@ export class HomeState extends DurableObject<Env> {
       });
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
-      const digest = await this.runDigest(now, true, now);
+      const digest = this.runDigest(now, now);
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
       this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
@@ -397,7 +397,6 @@ export class HomeState extends DurableObject<Env> {
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,
-          digest: digest.sent,
           items: digest.items,
         }),
       );
@@ -485,7 +484,7 @@ export class HomeState extends DurableObject<Env> {
       if (!this.canGuard(app) || this.statusDoc(app).status === null) return { ok: false, code: 'guard_unavailable' };
       this.putDoc(`guard_override:${app}`, ownerOverride(level, now), now);
       const calls = await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
-      await this.runDigest(now, false, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
+      this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
       this.bumpRev(now);
       console.log(JSON.stringify({ event: 'guard_override', level, guard_calls: calls }));
       const guard = this.guardView(now);
@@ -522,7 +521,7 @@ export class HomeState extends DurableObject<Env> {
         now,
       );
       const guard = await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
-      await this.runDigest(now, false, meta.last_tick_at);
+      this.runDigest(now, meta.last_tick_at);
       console.log(JSON.stringify({ event: 'quota_plan', plan, guard: guard.desired.level, guard_calls: guard.calls }));
       const view = this.buildView('cloudflare', now, false) as CloudflareView;
       const serialized = serializeView(view, null);
@@ -865,38 +864,23 @@ export class HomeState extends DurableObject<Env> {
       lastTickAt,
       apps: perApp((app) => this.statusDoc(app)),
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
-      digest: this.doc<DigestDoc>('digest') ?? NO_DIGEST,
     });
   }
 
-  /** Whether the digest's daily task can be created: Tasks' TaskInbox is bound. */
-  private digestEnabled(): boolean {
-    return this.env.TASK_INBOX !== undefined;
-  }
-
   /**
-   * Builds raw facts, then applies Home's reminder dispositions; on a tick (`send`) the day's task: claimed at the first
-   * tick of a UTC day with undismissed items, then the same frozen request once a tick until it is created or failed.
+   * Builds raw facts, records their attention episodes and stores them as the digest's items; Home's reminder
+   * dispositions apply when the items are read. Nothing is sent: the items reach the owner on Home's pages and
+   * through the attention sequence (readHome).
    */
-  private async runDigest(now: number, send: boolean, lastTickAt: number | null): Promise<{ sent: string; items: number }> {
+  private runDigest(now: number, lastTickAt: number | null): { items: number } {
     const list = this.digestCandidates(now, lastTickAt);
     const firstSeen = this.syncSince(list.map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
-    // Records the attention episodes of this tick's conditions (the strip's sequence), whatever the task does.
+    // Records the attention episodes of this tick's conditions (the strip's sequence).
     this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    const items = this.undismissed(rawItems);
-    let doc: DigestDoc = { ...(this.doc<DigestDoc>('digest') ?? NO_DIGEST), items: rawItems };
-    let sent = 'none';
-    if (send && this.digestEnabled()) {
-      doc = claimDay(doc, items, now, dashboardUrl(this.env), crypto.randomUUID());
-      if (doc.state === 'pending' && doc.request != null) {
-        const result = await createInboxTask(this.env, doc.request);
-        doc = afterCall(doc, result.ok ? { ok: true, taskId: result.value.task_id } : result, now);
-        sent = result.ok ? 'created' : result.code;
-      }
-    }
+    const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
-    return { sent, items: items.length };
+    return { items: this.undismissed(rawItems).length };
   }
 
   /**
@@ -929,7 +913,7 @@ export class HomeState extends DurableObject<Env> {
   /**
    * A refresh of a scope (RefreshHomeView, RefreshCloudflareView); true when something was fetched. home: due statuses (10 min each) and
    * probes; cloudflare: GraphQL and one bounded drift batch (60 s). Each scope at most once per minute; the digest items are
-   * rebuilt from the new data (the day's task is created only by a tick).
+   * rebuilt from the new data.
    */
   private async refreshScope(scope: 'home' | 'cloudflare', now: number): Promise<boolean> {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
@@ -948,7 +932,7 @@ export class HomeState extends DurableObject<Env> {
       const drift = await this.runDrift(now, true);
       if (!due && drift.calls === 0) return false;
     }
-    await this.runDigest(now, false, meta.last_tick_at);
+    this.runDigest(now, meta.last_tick_at);
     const current = this.doc<MetaDoc>('meta') ?? NO_META;
     const stamp = scope === 'home' ? { last_refresh_home_at: now } : { last_refresh_cloudflare_at: now };
     this.putDoc('meta', { ...current, ...stamp, rev: (current.rev ?? 0) + 1 }, now);
@@ -971,7 +955,6 @@ export class HomeState extends DurableObject<Env> {
         return doc === null ? [] : [[probe.id, doc] as const];
       })),
       scripts: this.doc<CfScriptsDoc>('cf_scripts'),
-      digest: this.doc<DigestDoc>('digest') ?? NO_DIGEST,
       canaryRecent: this.recentRuns(),
     };
   }
@@ -980,7 +963,7 @@ export class HomeState extends DurableObject<Env> {
     return Object.fromEntries(OPS_APPS.map((app) => [app, this.statusDoc(app)]));
   }
 
-  /** Full cached conditions before the outbound report's 20-item bound. No provider call. */
+  /** Full cached conditions before the Ops view's 20-item bound. No provider call. */
   private currentItems(now: number, list: readonly Candidate[]): OpsReportItem[] {
     const cached = this.readCache?.get('#attention_since') as Map<string, number> | undefined;
     const since = cached ?? new Map(this.rows<{ key: string; since: number }>('SELECT key,since FROM item_since').map((row) => [row.key, row.since]));
@@ -1005,7 +988,7 @@ export class HomeState extends DurableObject<Env> {
     return this.attentionState.project(raw.attention, now, (condition) => this.attentionResolved(condition, now, tickAt, active, evaluation));
   }
 
-  /** The digest items the owner has not dismissed: what the report and the Ops view's digest list. */
+  /** The digest items the owner has not dismissed: what the Ops view's digest lists. */
   private undismissed(items: readonly OpsReportItem[]): OpsReportItem[] {
     return items.filter((item) => !this.attentionState.isDismissed({ ...item, target: targetOf(item.source, item.code, this.registry) }));
   }
@@ -1049,10 +1032,9 @@ export class HomeState extends DurableObject<Env> {
   /** The shared part of every view: attention strip, badges, freshness and this scope's refresh times. */
   private shellFor(view: ViewId, now: number, refreshed: boolean): ShellFields {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
-    const digest = this.doc<DigestDoc>('digest') ?? NO_DIGEST;
     const homeAt = meta.last_refresh_home_at ?? null;
     const cloudflareAt = meta.last_refresh_cloudflare_at ?? null;
-    const neverRan = meta.last_tick_at === null && digest.last_attempt_at === null && meta.last_refresh_at === null && homeAt === null && cloudflareAt === null;
+    const neverRan = meta.last_tick_at === null && meta.last_refresh_at === null && homeAt === null && cloudflareAt === null;
     const { attention, badges } = this.projectAttention(now, { lastTickAt: meta.last_tick_at, neverRan });
     let lastRefreshAt: number | null;
     let nextRefreshAt: number;
@@ -1113,7 +1095,7 @@ export class HomeState extends DurableObject<Env> {
           );
         case 'ops': {
           const digest = this.doc<DigestDoc>('digest') ?? NO_DIGEST;
-          return opsResponse(base, this.guardView(now), this.canaryView(now), this.digestView(digest, this.digestEnabled()), this.statusDocs(), this.registry);
+          return opsResponse(base, this.guardView(now), this.canaryView(now), this.digestView(digest), this.statusDocs(), this.registry);
         }
       }
     } finally {
@@ -1198,7 +1180,8 @@ export class HomeState extends DurableObject<Env> {
     };
   }
 
-  private digestView(digest: DigestDoc, enabled: boolean): Digest {
+  /** The ops view's digest: its items; the retired daily task's fields stay neutral (Home creates no task). */
+  private digestView(digest: DigestDoc): Digest {
     const drift = analyticsConfigured(this.env) ? configurationDrift(storedDrift(this.doc<DriftDoc>('drift'))) : null;
     // An older digest may still contain the audit-only warning until the next tick rebuilds it.
     const items = digest.items.flatMap((item) => {
@@ -1207,12 +1190,12 @@ export class HomeState extends DurableObject<Env> {
     });
     return {
       items: this.undismissed(items).slice(0, 20),
-      enabled,
-      last_sent_at: isoOrNull(digest.last_sent_at),
-      last_generated_at: isoOrNull(digest.last_generated_at),
-      last_receipt: digest.last_receipt,
-      last_error: digest.last_error,
-      next_due_at: isoOrNull(nextDigestDay(digest)),
+      enabled: false,
+      last_sent_at: null,
+      last_generated_at: null,
+      last_receipt: null,
+      last_error: null,
+      next_due_at: null,
     };
   }
 

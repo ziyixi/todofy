@@ -41,7 +41,6 @@ const ENTRY_GROUPS: readonly EntryGroup[] = [
 const FLOW_GROUPS: readonly FlowGroup[] = [
   { id: 'mail', name: '邮件与任务', order: 1 },
   { id: 'content', name: '内容与发布', order: 2 },
-  { id: 'platform', name: '平台', order: 3 },
 ];
 
 const ENTRIES: readonly EntryDef[] = [
@@ -540,19 +539,6 @@ const FLOWS: readonly FlowDef[] = [
     ],
     canary: null,
   },
-  {
-    id: 'ops-digest',
-    name: '运维摘要',
-    group: 'platform',
-    description: '面板汇总告警，每个 UTC 日第一次有告警时在 Tasks 建一条摘要任务。',
-    order: 1,
-    stages: [
-      { id: 'collect', name: '巡检', entry: 'home', signals: [] },
-      // Creation failures are the digest's own item `digest_task_failed` (on the attention strip and in 操作与记录).
-      { id: 'remind', name: '摘要任务', entry: 'home', signals: [] },
-    ],
-    canary: null,
-  },
 ];
 
 export const REGISTRY: RegistryDef = {
@@ -625,14 +611,14 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
 /**
  * Outbound calls of one tick computed from the registry (design-v2.md §5): status() per ops_v1 entry (and the
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
- * setGuard per guarded entry, two canary calls per canary, one createInboxTask (the digest's daily task) and the
- * drift check's read-only calls (at most DRIFT_CALLS_PER_TICK).
+ * setGuard per guarded entry, two canary calls per canary and the drift check's read-only calls (at most
+ * DRIFT_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + 1 + DRIFT_CALLS_PER_TICK;
+  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK;
 }
 
 /** Outbound calls of one owner refresh: status() and probes of /home, or GraphQL and a drift batch of /cloudflare. */
