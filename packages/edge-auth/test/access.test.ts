@@ -105,6 +105,72 @@ describe('a valid Access token', () => {
   });
 });
 
+describe('audienceMatch', () => {
+  const exact = (): AccessPolicy => mailHeroPolicy({ audienceMatch: 'exact' });
+
+  it('defaults to member: an array containing the audience is accepted', async () => {
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }))).toEqual(OK_MH);
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), mailHeroPolicy({ audienceMatch: 'member' }))).toEqual(OK_MH);
+  });
+
+  it('exact accepts the audience as a string or the only array member', async () => {
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: AUDIENCE }), exact())).toEqual(OK_MH);
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: [AUDIENCE] }), exact())).toEqual(OK_MH);
+  });
+
+  it('exact refuses a token minted for several applications', async () => {
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), exact())).toEqual(failure('invalid_token'));
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: [AUDIENCE, AUDIENCE] }), exact())).toEqual(failure('invalid_token'));
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other'] }), exact())).toEqual(failure('invalid_token'));
+  });
+
+  it('an unknown audienceMatch fails closed', async () => {
+    const policy = mailHeroPolicy({ audienceMatch: 'prefix' as unknown as 'exact' });
+    expect(await mh(await jwt(MAIL_HERO_OWNER), policy)).toEqual(failure('not_configured'));
+  });
+});
+
+describe('service tokens', () => {
+  const SERVICE = 'f0e1d2c3b4a5.access';
+  const service = async (claims: Record<string, unknown> = {}): Promise<string> =>
+    mintJwt({ key: issuerKey, claims: { email: undefined, sub: '', common_name: SERVICE, type: 'app', ...claims } });
+  const listing = (ids: string): AccessPolicy => mailHeroPolicy({ serviceTokens: ids });
+
+  it('authenticates a listed service token as the owner and names it', async () => {
+    expect(await mh(await service(), listing(`other.access, ${SERVICE}`))).toEqual({ ...OK_MH, serviceToken: SERVICE });
+    expect(await mh(await service({ sub: undefined }), listing(SERVICE))).toEqual({ ...OK_MH, serviceToken: SERVICE });
+  });
+
+  it('refuses a service token when none are listed, or this one is not', async () => {
+    expect(await mh(await service())).toEqual(failure('invalid_token'));
+    expect(await mh(await service(), listing(''))).toEqual(failure('invalid_token'));
+    expect(await mh(await service(), listing('other.access'))).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ common_name: undefined }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ sub: 7 }), listing(SERVICE))).toEqual(failure('invalid_token'));
+  });
+
+  it('never lets a token with an email take the service path', async () => {
+    expect(await mh(await service({ email: 'stranger@example.org' }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    // The owner's own token stays an owner token, without serviceToken.
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { common_name: SERVICE }), listing(SERVICE))).toEqual(OK_MH);
+  });
+
+  it('applies the issuer, audience and time claims to service tokens too', async () => {
+    const policy = mailHeroPolicy({ serviceTokens: SERVICE, audienceMatch: 'exact' });
+    expect(await mh(await service({ aud: ['other', AUDIENCE] }), policy)).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ exp: NOW - 1 }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ iss: 'https://evil.cloudflareaccess.com' }), listing(SERVICE))).toEqual(failure('invalid_token'));
+  });
+
+  it('a malformed or oversized list fails closed', async () => {
+    expect(await mh(await service(), listing('has space.access'))).toEqual(failure('not_configured'));
+    expect(await mh(await service(), listing(Array.from({ length: 9 }, (_, i) => `t${i}.access`).join(',')))).toEqual(
+      failure('not_configured'),
+    );
+    expect(await mh(await service(), listing(`${'x'.repeat(129)}`))).toEqual(failure('not_configured'));
+  });
+});
+
 describe('claims', () => {
   const rejected: [string, Record<string, unknown>][] = [
     ['wrong issuer', { iss: 'https://evil.cloudflareaccess.com' }],
