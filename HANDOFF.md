@@ -32,6 +32,7 @@ Shared Worker receipt recovery (`7ef001fe`) adds fixed failure stages, exact com
 
 ## Separate acceptance and follow-ups
 
+- Home's retired `TASK_INBOX` binding is listed in `RETIRED_BINDINGS` (`tools/cloud-release/control.py`) so the release after `claude/ops-01-digest` can remove it; drop that entry once a verified Home release no longer has the binding.
 - Not yet observed after the November 2 review's Storage release (`c5c1b7e0`): Storage's owner console showing its connection and no `INSUFFICIENT_SPACE`, `CONNECTION_INVALID` or `BAD_REQUEST` timed after that release (the console keeps the newest provider error until a reconnect; `UNAVAILABLE` alone is a transient rate limit), and Home showing every Worker, Storage and the private probes healthy. Only Storage's synthetic unknown-key 401 is recorded.
 - Natural Newsletter/send/researcher runs, daily/weekly backup observations, Recall cold archive reads and a complete clean-account/clean-VPS historical restore remain distinct from the build migration. Follow each app's verification page and [rebuild verification](docs/rebuild-verification.md); do not infer them from uploads or replay real work.
 - Durable Object errors on November 2 are all `clientDisconnected`, none a failed invocation (Home closes Ops calls after reading status, inflating the usage error column without failing status ticks).
