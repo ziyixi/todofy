@@ -183,8 +183,10 @@ and KV (the settings rows, the namespace totals by tier, the backup and restore 
 missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`,
 `quota_limit_bytes` and known `backup_age_seconds`. An unfinished restore sets maintenance/down, and `runOp` and
 `getOpRun` reject with `unavailable` until it is done. There is no guard; `setGuard` is refused with `invalid_input`.
-With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm.
-No key, path, label or provider content is returned. Unit and real-binding runtime tests cover the adapter.
+With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm,
+and the T2 operations `cleanup_by_manifest` and `restore_trash` (target `<namespace>:<manifest id>`, refused with
+`owner_home_only` unless `via` is `owner_home`), which move an owning app's manifest entries into the namespace's trash
+and back (`storage/README.md` "Manifest cleanup"). No key, path, label or provider content is returned. Unit and real-binding runtime tests cover the adapter.
 
 ## Fleet, Newsletter and Codex gateway
 

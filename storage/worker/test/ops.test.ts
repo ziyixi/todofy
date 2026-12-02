@@ -139,19 +139,19 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan order, and arms for the earliest next one', () => {
-    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1 }, NOW)).toBeNull();
-    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
-    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW }, NOW)).toBe('backup');
-    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity }, NOW)).toBe('restore');
-    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000 }, NOW)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity }, NOW + 1000)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity }, NOW)).toBeNull();
+  it('runs the job due first, a tie in restore, backup, scan, cleanup order, and arms for the earliest next one', () => {
+    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity }, NOW)).toBeNull();
+    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity }, NOW)).toBe('scan');
+    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity }, NOW)).toBe('restore');
+    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity }, NOW)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity }, NOW + 1000)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity }, NOW)).toBeNull();
   });
 
-  it('interleaves a running scan and a backup job a run at a time, so neither starves the other', () => {
-    const dues = { restore: Infinity, backup: NOW, scan: NOW };
+  it('interleaves a running scan, a backup job and a cleanup a run at a time, so none starves another', () => {
+    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW };
     const ran: string[] = [];
     for (let at = NOW; ran.length < 6; at += 1000) {
       const job = dueJob(dues, at);
@@ -159,6 +159,6 @@ describe('the Alarm scheduler', () => {
       ran.push(job);
       dues[job] = at + 1000;
     }
-    expect(ran).toEqual(['backup', 'scan', 'backup', 'scan', 'backup', 'scan']);
+    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'backup', 'scan', 'cleanup']);
   });
 });

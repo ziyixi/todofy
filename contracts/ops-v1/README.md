@@ -283,7 +283,7 @@ such run (it never started one, or it forgot it after its retention).
 | App | Operations | Writes |
 | --- | --- | --- |
 | Mail Hero | `backup_now` (no target, no until) | its run ledger (coordinator SQLite) and one native backup snapshot, which holds Mail Hero's write lease for up to 30 minutes: parsing, delivery and owner writes wait, intake continues |
-| Storage | `scan_sizes` (no target, no until) | its run ledger (StorageState SQLite) and the namespace totals of the quota, which a successful object scan sets |
+| Storage | `scan_sizes` (no target, no until); `cleanup_by_manifest` and `restore_trash` (target `<namespace>:<manifest id>`, `via` `owner_home` only) | its run ledger (StorageState SQLite) and the namespace totals of the quota, which a successful object scan sets; a cleanup moves an owning app's manifest entries into the namespace's trash (`restore_trash` moves them back) and deletes them after 14 days while the namespace's cleanup is on |
 
 Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 

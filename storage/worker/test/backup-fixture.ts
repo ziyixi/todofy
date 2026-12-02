@@ -1,13 +1,14 @@
 /**
  * Node stand-ins for the backup's storage and bucket (src/backup.ts, src/restore.ts), copied from Home's: StorageState's
- * SQL on node:sqlite (its tables made by the real Store, Quota and op ledger) with a KV map and savepoint transactions,
- * and an R2 bucket in memory that can fail chosen calls. Synthetic rows and credentials only.
+ * SQL on node:sqlite (its tables made by the real Store, Quota, op ledger and cleanup) with a KV map and savepoint
+ * transactions, and an R2 bucket in memory that can fail chosen calls. Synthetic rows and credentials only.
  */
 import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { expect } from 'vitest';
 import { BACKUP_KEY, backupStatus, runBackup, type BackupPart, type BackupState, type BackupStorage } from '../src/backup.ts';
+import { Cleanup } from '../src/cleanup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import { Quota } from '../src/quota.ts';
 import { Store } from '../src/store.ts';
@@ -92,6 +93,7 @@ export function stateStore(): StateStore {
   const store = new Store(sql);
   const quota = new Quota(sql, store);
   new OpRunStore(storage, {});
+  new Cleanup(storage);
   store.set('cursor_key', createHash('sha256').update(String(stores.length)).digest('hex'));
   const created = { database, storage, kv, store, quota };
   stores.push(created);

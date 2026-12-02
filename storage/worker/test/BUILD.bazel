@@ -16,7 +16,7 @@ js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
     "//storage/worker/src:store",
 ])
 js_library(name = "backup_fixture", srcs = ["backup-fixture.ts"], deps = [
-    "//storage/worker/src:backup", "//storage/worker/src:op_runs", "//storage/worker/src:quota", "//storage/worker/src:store",
+    "//storage/worker/src:backup", "//storage/worker/src:cleanup", "//storage/worker/src:op_runs", "//storage/worker/src:quota", "//storage/worker/src:store",
 ])
 workspace_link(name = "unit_edge_auth_link", src = "//packages/edge-auth:pkg", project = "storage/worker")
 proto_vitest_test(
@@ -24,7 +24,7 @@ proto_vitest_test(
     config = "//storage/worker:test_config",
     tests = [
         ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
-        ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts",
+        ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts",
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
@@ -37,7 +37,10 @@ proto_vitest_test(
 )
 workerd_vitest_test(
     name = "runtime_test",
-    tests = [":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts", ":runtime/backup.test.ts", ":runtime/ops.test.ts"],
+    tests = [
+        ":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts", ":runtime/backup.test.ts", ":runtime/ops.test.ts",
+        ":runtime/cleanup.test.ts", ":runtime/backup-objects.test.ts",
+    ],
     project = "storage/worker",
     runner = vitest.vitest_test,
     data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures"],

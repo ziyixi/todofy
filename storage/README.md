@@ -7,12 +7,14 @@ holds the connection state, key hashes, a cursor-signing key, the last provider 
 cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
 operation runs of its [Ops entrypoint](#ops). Storage uses no D1 and no cron trigger; counters are written periodically
 from memory (below). Its one R2 bucket holds its own daily [backup](docs/backup.md), and its one alarm runs that backup,
-a restore and the object scan, one job per invocation.
+a restore, the object scan and the steps of a manifest cleanup, one job per invocation. Apps in the same account can
+also write a second copy of their backups through the [`BackupObjects`](#backupobjects) entrypoint.
 
 The separate Dropbox app uses `files.metadata.read`, `files.content.read` and `files.content.write` with offline PKCE,
 and `account_info.read` only to show the account's space ([below](#dropbox-space)). The callback is
 `/api/dropbox/callback`. Existing Recall connections, files and archive contracts are independent. Disconnecting
-revokes this connection and retains files. There is no delete-object endpoint. If Dropbox already revoked the
+revokes this connection and retains files. There is no delete-object endpoint: objects leave only through the
+[manifest cleanup](#manifest-cleanup). If Dropbox already revoked the
 authorization, disconnecting removes the local connection, and connecting replaces it.
 
 ## HTTP protocol
@@ -180,9 +182,11 @@ folder. The console does not poll; 刷新 shows progress.
 Storage counts every namespace's bytes and holds their sum to a quota: 500 GB (500 * 10^9 bytes) unless the owner
 lowers it in the console, never more without a code change. Each successful write adds its bytes to its namespace: a
 create its size, a replacement the difference to the revision it replaced, a batch the objects it created (not those it
-reused). A successful object scan sets every total again from what Dropbox lists, plus what was written while it ran,
-so a total errs high by at most the writes the scan also listed; a namespace the scan did not list keeps only those
-writes, unless the scan met 64 namespaces, as many as it keeps. Each namespace has a tier the owner sets in the console:
+reused); a manifest cleanup's purge takes its entries' bytes out. A successful object scan sets every total again from
+what Dropbox lists, plus what was written while it ran, so a total is off by at most the writes the scan also listed
+(high for a create or a replacement that grew, low for one that shrank); a namespace the scan did not list keeps only
+those writes, unless the scan met 64 namespaces, as many as it keeps. A cleanup's moves and purges wait while a scan
+runs, so they never race its listing. Each namespace has a tier the owner sets in the console:
 A for data nothing can produce again, B for the rest (the default). At 80% of the quota the Ops status warns; at 100%
 every write into a tier-B namespace is refused with 507 `QUOTA_EXCEEDED`, which is not Dropbox's own
 `INSUFFICIENT_SPACE`, while tier-A namespaces keep writing.
@@ -210,12 +214,80 @@ own SQLite and KV, never Dropbox:
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
-`backup_age_seconds`. The one operation, `scan_sizes` (no target, no until), starts the object scan, or joins a
-running one, at most once a UTC day; it is refused with `not_configured` while Dropbox is disconnected. Its run reads
-`running` until the scan ends, then `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with
-the scan's reason in lower case (`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per
-run_id for 30 days, refusals for a day. While a restore is unfinished, `runOp` and `getOpRun` reject with
-`unavailable` and leave the run ledger as the restore fills it.
+`backup_age_seconds`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
+it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
+`succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
+(`run_lost` when a reconnect or a newer scan replaced it). Runs are idempotent per run_id for 30 days, refusals for a
+day. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and leave the run ledger as the
+restore fills it.
+
+## Manifest cleanup
+
+Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
+manifest the app that owns a namespace publishes there (`worker/src/cleanup.ts`): content-addressed backups reference
+old packs from new pointers and across namespaces, so only the app's own mark from its pointers can tell what is
+unreachable. The app writes, with its own key, `.storage-cleanup/<manifest id>.json` in its namespace:
+
+| Field | Value |
+| --- | --- |
+| `format` | `storage-cleanup-v1` |
+| `manifest_id` | `[a-z0-9][a-z0-9-]{7,63}`, the id in the object's key |
+| `namespace` | the namespace it lies in |
+| `created_at` | RFC 3339 UTC |
+| `roots` | 1 to 8 considered roots, `{namespace, key, revision}`: the pointers (in any namespace) the mark started from |
+| `entries` | 1 to 1,000 objects to remove, `{key, revision, size_bytes, content_hash}`, at most 100 GB together |
+
+Nothing else is accepted, and no entry may lie under `.storage-cleanup/` or `.storage-trash/`, repeat another
+(case-insensitively) or be one of the roots. The manifest file is at most 256 KiB.
+
+The owner first switches cleanup on for the namespace in the console (off by default). Home then asks for the
+ops.catalog.v1 operation `cleanup_by_manifest` with the target `<namespace>:<manifest id>`; it is T2 and refused with
+`owner_home_only` unless `via` is `owner_home` (the owner approved it on Home's own page), with `cleanup_disabled`
+while the switch is off, `manifest_reused` for a manifest run before, `busy` while another batch runs, and
+`not_configured`. Storage's Alarm then runs one bounded step a second, none while an object scan runs:
+
+1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
+   `manifest_too_large`, `entry_is_root`).
+2. It checks that every root still has its stated revision (`root_changed`) and every entry its stated revision, size
+   and hash (`entry_changed`). A failure here ends the run with nothing moved.
+3. It moves the entries into `.storage-trash/<manifest id>/<key>` in the same namespace, with Dropbox moves that never
+   autorename or overwrite, checking the roots again at every step and each moved object's size and hash against its
+   entry (a move cannot require a revision). If a root or an entry changed meanwhile, it moves the entries back and
+   fails the run with that code; an entry a lost move answer left in the trash while its key was written again stays
+   there, held.
+4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
+   `restore_trash` (T2 and `owner_home` only, likewise) moves it back; an entry whose key is taken again stays in the
+   trash, held, and is never deleted.
+5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
+   its trashed revision, and its bytes leave the namespace's total. Switching cleanup off pauses the purge: the batch
+   waits in the trash (the card says so), and the purge goes on at the next Alarm once it is on again.
+
+Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown on the
+namespace's card. The run reads `running` until the batch is in the trash, then `succeeded` (counters `entries`,
+`bytes`, `moved`) or `failed` with its code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
+anything outside Storage's App folder are never touched.
+
+## BackupObjects
+
+The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
+second copy of its backups in Dropbox through a service binding, without an application key. The binding's props are
+`{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
+of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
+caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
+argument can change the namespace. No binding and no allowlist entry exist yet.
+
+| Method | Arguments | Answer |
+| --- | --- | --- |
+| `create` | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata` |
+| `stat` | key | Its `ObjectMetadata`, or null when it is absent |
+| `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
+
+Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
+checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B
+namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete. A refusal
+rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
+provider content. These requests are not in the per-key request counters.
 
 ## Development
 

@@ -10,14 +10,15 @@ Storage's code because apps never import each other. File data lives in Dropbox 
 ## What the daily backup holds
 
 StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC, and at once when the object has no
-backup state yet: after the release that bound the bucket, and after a restore. The same Alarm runs a restore and the
-owner's or an operation's object scan (`worker/src/schedule.ts`): every invocation runs only the job due first and arms
-the Alarm for the next, so a backup step never adds its R2 calls to a scan run's subrequests and neither starves the
-other. A lost Alarm comes back with the object's next request. There is no cron, no secret and no binding to another
+backup state yet: after the release that bound the bucket, and after a restore. The same Alarm runs a restore, the
+owner's or an operation's object scan and a manifest cleanup's steps (`worker/src/schedule.ts`): every invocation runs
+only the job due first and arms the Alarm for the next, so a backup step never adds its R2 calls to a scan run's
+subrequests and none starves another. A lost Alarm comes back with the object's next request. There is no cron, no secret and no binding to another
 app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
-- **Every table, but no secret.** `clients`, `metadata`, `namespaces`, `op_runs`, `recent_failures` and `usage_daily`,
-  in primary-key order. A table added later is backed up without a change to the backup; it needs a primary key.
+- **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespaces`, `op_runs`,
+  `recent_failures` and `usage_daily`, in primary-key order. A table added later is backed up without a change to the
+  backup; it needs a primary key.
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the
   cursor-signing key. Left out as well: SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which
@@ -107,6 +108,9 @@ format, schema version, table, primary key or column this release does not have)
   new connection does; the namespace totals and tiers stay until the next scan sets the totals again.
 - **Continuations.** A new object signs list continuations with a new key, so a continuation from before the restore
   is refused with `CURSOR_INVALID`: list again from the first page. Continuations expire after 24 hours anyway.
+- **Cleanup batches.** A manifest cleanup that was running when the backup was taken goes on from its next step once
+  Dropbox is connected again (until then its steps fail and it ends undone or held, never purged); a batch purged
+  since the backup reads as trashed, and its purge finds nothing left to delete.
 - **Counters and totals.** Everything after the backup is gone: requests counted, keys created or revoked, tiers set and
   bytes written since. A key revoked after the backup is valid again; revoke it once more. The next scan corrects the
   totals.

@@ -4,22 +4,23 @@
  * speed from a fixed workload run in the same isolate. The bounds are milliseconds of the reference machine.
  *
  * The Alarm's jobs run on a store as large as Storage keeps: 34,560 `usage_daily` rows, as many as 90 days of counters
- * for 64 keys and six operations hold. A restore of its backup, every step, and the restored store's own backup,
- * every step, each stay far below one Durable Object invocation's 30 s; an application write into a tier-B namespace
- * (the quota check and its total) and a replacement (the replaced revision read first) and the Ops status stay below
- * Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates (measureInIsolates) and the bounds hold each
+ * for 64 keys and six operations hold. A restore of its backup, the restored store's own backup and a manifest cleanup
+ * of 60 entries into the trash, each with every step, stay far below one Durable Object invocation's 30 s; an
+ * application write into a tier-B namespace (the quota check and its total), a replacement (the replaced revision read
+ * first) and the Ops status stay below Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates (measureInIsolates) and the bounds hold each
  * number's median across them. Synthetic data and a fake Dropbox only.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type CpuMeter, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { MemoryBucket, backupJob, closeStores, seed, stateStore } from '../backup-fixture.ts';
-import { harness } from './harness.ts';
+import { HASH, harness } from './harness.ts';
 
 /** A Durable Object invocation's CPU limit, which an Alarm step has. */
 const ALARM_CPU_MS = 30_000;
 /**
  * Every step of a restore, or of a backup, of the largest store together: a tenth of one invocation's limit. Measured
- * (2026-11-28, three isolates): a restore 220-270 ms, the backup 70-100 ms, in reference milliseconds.
+ * (2026-11-28, three isolates): a restore 220-270 ms, the backup 70-100 ms, a cleanup 110-120 ms, in reference
+ * milliseconds.
  */
 const ALARM_JOB_BOUND_MS = 0.1 * ALARM_CPU_MS;
 /** Measured: a create's first run about 3 ms, its warm median 1.5-1.9; a replacement 1.5-1.8; status 0.7 warm. */
@@ -29,6 +30,7 @@ const RUNS = 9;
 const USAGE_ROWS = 90 * 64 * 6;
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
 const RESTORE = 'Alarm: a restore of the largest store, every step';
+const CLEANUP = 'Alarm: a manifest cleanup of 60 entries, every step until the trash';
 const BACKUP = "Alarm: the restored store's backup, every step";
 
 let backup = new MemoryBucket();
@@ -89,7 +91,30 @@ async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
   const status = await meter.measure('Ops status()', async () => {
     if (!('ok' in await h.ops('status'))) throw new Error('status failed');
   }, RUNS);
-  return [restore, backed, create, replace, status];
+  // A cleanup of 60 entries: 60 packs and their manifest, published with the app's own key.
+  const entries = [];
+  for (let pack = 0; pack < 60; pack++) {
+    const bytes = new TextEncoder().encode('synthetic pack ' + String(pack));
+    const written = await h.machine('content?key=packs/' + String(pack), key, { method: 'PUT', body: bytes, headers: { 'content-length': String(bytes.byteLength), 'if-none-match': '*' } });
+    entries.push({ key: 'packs/' + String(pack), revision: (await written.json<{ revision: string }>()).revision, size_bytes: bytes.byteLength, content_hash: HASH(bytes) });
+  }
+  const manifest = JSON.stringify({ format: 'storage-cleanup-v1', manifest_id: 'manifest-cpu-0001', namespace: 'home', created_at: '2026-11-28T00:00:00Z',
+    roots: [{ namespace: 'home', key: 'head.json', revision }], entries });
+  const published = new TextEncoder().encode(manifest);
+  await h.machine('content?key=.storage-cleanup/manifest-cpu-0001.json', key, { method: 'PUT', body: published, headers: { 'content-length': String(published.byteLength), 'if-none-match': '*' } });
+  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/home', tier: 'b', cleanup_enabled: true });
+  const cleanup = await meter.measure(CLEANUP, async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const started = await h.ops('runOp', { run_id: `op-${day}-cpu00001`, op: 'cleanup_by_manifest', target: 'home:manifest-cpu-0001', until: null, reason: 'owner_decision', via: 'owner_home' });
+    if (!('ok' in started)) throw new Error('cleanup refused');
+    for (let attempt = 0; attempt < 600; attempt++) {
+      const run = await h.ops('getOpRun', `op-${day}-cpu00001`);
+      if ('ok' in run && (run.ok as { state: string }).state === 'succeeded') return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('the cleanup did not get there');
+  }, 1);
+  return [restore, backed, create, replace, status, cleanup];
 }
 
 describe('CPU of the Alarm jobs and the requests this release adds', () => {
@@ -97,12 +122,12 @@ describe('CPU of the Alarm jobs and the requests this release adds', () => {
     const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
     console.log(`cpu bounds (reference ms): an Alarm job < ${ALARM_JOB_BOUND_MS.toFixed(0)}; a request first < ${REQUEST_COLD_BOUND_MS.toFixed(2)}, median < ${REQUEST_BOUND_MS.toFixed(2)}`);
     for (const { label, first, median } of reference.values()) {
-      if (label === RESTORE || label === BACKUP) expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
+      if (label === RESTORE || label === BACKUP || label === CLEANUP) expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
       else {
         expect(first, `${label}: first run`).toBeLessThan(REQUEST_COLD_BOUND_MS);
         expect(median, `${label}: warm median`).toBeLessThan(REQUEST_BOUND_MS);
       }
     }
-    expect(reference.size).toBe(5);
+    expect(reference.size).toBe(6);
   });
 });

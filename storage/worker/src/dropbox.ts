@@ -62,7 +62,10 @@ async function providerFailure(response: Response, upload = false): Promise<neve
     throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Storage provider is temporarily unavailable.', { httpStatus: 429, headers: { 'retry-after': retryAfter(response, error) } });
   }
   if (response.status === 409 && (reason?.['.tag'] === 'insufficient_space' || /^path\/(?:reason\/)?insufficient_space(?:\/|$)/.test(summary))) throw insufficientSpace();
-  if (response.status === 409 && /^path(?:_lookup)?\/not_found(?:\/|$)/.test(summary)) throw failure(Code.NOT_FOUND, 'NOT_FOUND');
+  // A move's source is gone (files/move_v2), like a lookup's object.
+  if (response.status === 409 && /^(?:path(?:_lookup)?|from_lookup)\/not_found(?:\/|$)/.test(summary)) throw failure(Code.NOT_FOUND, 'NOT_FOUND');
+  // A move's destination exists: moves are create-only (autorename off), like an upload's add.
+  if (response.status === 409 && /^to\/conflict(?:\/|$)/.test(summary)) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
   // Only list_folder/continue answers reset: Dropbox invalidated the cursor, so only a new listing can follow.
   if (response.status === 409 && (error?.['.tag'] === 'reset' || /^reset(?:\/|$)/.test(summary))) throw failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
   if (response.status === 409 && upload && (reason?.['.tag'] === 'conflict' || /^path\/(?:reason\/)?conflict(?:\/|$)/.test(summary))) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
@@ -339,7 +342,8 @@ export class Dropbox {
     return record(page);
   }
 
-  async json(method: 'files/get_metadata' | 'files/list_folder' | 'files/list_folder/continue' | 'files/upload_session/start_batch' | 'files/upload_session/finish_batch_v2', args: unknown): Promise<Record<string, unknown>> {
+  async json(method: 'files/get_metadata' | 'files/list_folder' | 'files/list_folder/continue' | 'files/upload_session/start_batch'
+    | 'files/upload_session/finish_batch_v2' | 'files/move_v2' | 'files/delete_v2', args: unknown): Promise<Record<string, unknown>> {
     const response = await this.fetch(this.origins.api + '/2/' + method, {
       method: 'POST', headers: { authorization: 'Bearer ' + await this.token(), 'content-type': 'application/json' }, body: JSON.stringify(args),
     });

@@ -7,12 +7,13 @@ import { Code } from '@ziyixi/proto/rpc-status';
 import { fieldRules, formatMatches, wireEnum } from '@ziyixi/proto/wire-json';
 import { ClientSchema, Client_Access, SettingsSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
-  BackupRestore_State, BackupRestoreSchema, BackupStatus_State, BackupStatusSchema, BackupTableCountSchema, DropboxSpace_State,
+  BackupRestore_State, BackupRestoreSchema, BackupStatus_State, BackupStatusSchema, BackupTableCountSchema, CleanupBatch_State, CleanupBatchSchema, DropboxSpace_State,
   DropboxSpaceSchema, FolderObjectsSchema, Namespace_Tier, Namespace_TierSchema, NamespaceObjectsSchema, NamespaceSchema, ObjectScan_State,
   ObjectScanSchema, OverviewSchema, Quota_State, QuotaSchema, RequestFailureSchema, UsageCountSchema,
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { ConnectDropboxResponseSchema, DisconnectDropboxResponseSchema, ListClientsResponseSchema, type StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { backupStatus, type BackupStorage } from './backup.ts';
+import type { BatchRow, Cleanup, Phase } from './cleanup.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
 import { MAX_CLIENTS } from './env.ts';
 import { badRequest, failure } from './errors.ts';
@@ -27,6 +28,7 @@ export interface OwnerContext {
   readonly store: Store;
   readonly dropbox: Dropbox;
   readonly quota: Quota;
+  readonly cleanup: Pick<Cleanup, 'batches'>;
   readonly redirectUri: string;
   /** Writes the pending in-memory counters, so an overview includes them. */
   readonly flushUsage: () => void;
@@ -118,7 +120,7 @@ const QUOTA_STATES = { ok: Quota_State.OK, warning: Quota_State.WARNING, exceede
 
 function namespaceMessage(row: NamespaceRow): MessageShape<typeof NamespaceSchema> {
   return create(NamespaceSchema, {
-    name: 'namespaces/' + row.namespace, tier: TIERS.value(row.tier) ?? Namespace_Tier.B, usedBytes: row.bytes,
+    name: 'namespaces/' + row.namespace, tier: TIERS.value(row.tier) ?? Namespace_Tier.B, usedBytes: row.bytes, cleanupEnabled: row.cleanup === 1,
     ...(row.reconcile_time > 0 ? { reconcileTime: timestamp(row.reconcile_time) } : {}),
   });
 }
@@ -152,6 +154,22 @@ function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupS
   });
 }
 
+const BATCH_STATES: Readonly<Record<Phase, CleanupBatch_State>> = {
+  reading: CleanupBatch_State.RUNNING, checking: CleanupBatch_State.RUNNING, moving: CleanupBatch_State.RUNNING,
+  undoing: CleanupBatch_State.RESTORING, restoring: CleanupBatch_State.RESTORING, trashed: CleanupBatch_State.TRASHED,
+  restored: CleanupBatch_State.RESTORED, purging: CleanupBatch_State.PURGING, purged: CleanupBatch_State.PURGED,
+  failed: CleanupBatch_State.FAILED, held: CleanupBatch_State.HELD,
+};
+const SHOWN_BATCHES = fieldRules(OverviewSchema.field.cleanupBatches).maxItems;
+
+function batchMessage(row: BatchRow): MessageShape<typeof CleanupBatchSchema> {
+  return create(CleanupBatchSchema, {
+    namespace: row.namespace, manifestId: row.manifest_id, state: BATCH_STATES[row.phase], entryCount: row.entry_count, totalBytes: row.total_bytes,
+    movedCount: row.moved, heldCount: row.conflicts, createTime: timestamp(row.created_at),
+    ...(row.purge_after > 0 ? { purgeTime: timestamp(row.purge_after) } : {}), failureReason: row.restore_code || row.code,
+  });
+}
+
 /** RestoreBackup's refusals as reasons and their codes. */
 const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, readonly [Code, string]>> = {
   invalid_backup: [Code.INVALID_ARGUMENT, 'BAD_REQUEST'],
@@ -161,14 +179,16 @@ const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, readonly [Code, string]>
   restore_running: [Code.UNAVAILABLE, 'RESTORE_RUNNING'],
 };
 
-/** The one field an update may name; an absent, empty or `*` mask, or any other path, is BAD_REQUEST. */
-function maskNames(mask: { readonly paths: readonly string[] } | undefined, field: string): void {
+/** The one field an update names, among `fields`; an absent, empty or `*` mask, or any other path, is BAD_REQUEST. */
+function maskNames<const F extends string>(mask: { readonly paths: readonly string[] } | undefined, ...fields: F[]): F {
   let paths: '*' | readonly string[];
   try { paths = updatePaths(mask); } catch (error) {
     if (error instanceof FieldMaskError) badRequest();
     throw error;
   }
-  if (paths === '*' || paths.length !== 1 || paths[0] !== field) badRequest();
+  const field = paths === '*' || paths.length !== 1 ? undefined : fields.find((name) => name === paths[0]);
+  if (field === undefined) badRequest();
+  return field;
 }
 
 function clientId(name: string): string {
@@ -198,6 +218,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
       ...(space === null ? {} : { space: spaceMessage(space) }),
       ...(scan === null ? {} : { objectScan: scanMessage(scan) }),
       quota: quotaMessage(context.quota), backupStatus: backupStatusMessage(context),
+      cleanupBatches: context.cleanup.batches(SHOWN_BATCHES).map(batchMessage),
     });
   },
   listClients: (input, context) => {
@@ -279,7 +300,9 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     const value = input.namespace;
     if (value === undefined || !value.name.startsWith('namespaces/')) badRequest();
     const name = namespace(value.name.slice('namespaces/'.length));
-    maskNames(input.updateMask, 'tier');
+    if (maskNames(input.updateMask, 'tier', 'cleanup_enabled') === 'cleanup_enabled') {
+      return Promise.resolve(namespaceMessage(context.quota.setCleanup(name, value.cleanupEnabled)));
+    }
     const tier = TIERS.name(value.tier);
     if (tier !== 'a' && tier !== 'b') badRequest();
     return Promise.resolve(namespaceMessage(context.quota.setTier(name, tier satisfies Tier)));
