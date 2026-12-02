@@ -9,7 +9,7 @@ import { handleRequest } from '../src/http.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
 import { PAGE, SCRIPT } from '../src/ui.ts';
-import { seedNamespaceAndKey, setupConnected, sqliteStore, TEST_ENV } from './sqlite.ts';
+import { ownerParts, seedNamespaceAndKey, setupConnected, sqliteStore, TEST_ENV } from './sqlite.ts';
 
 function environment() {
   const get = vi.fn();
@@ -28,7 +28,7 @@ function ownerContext(store: Store): OwnerContext {
     flushUsage: vi.fn(),
     buildSha: 'synthetic',
     stateSizeBytes: () => 0,
-    scheduleScan: () => Promise.resolve(),
+    ...ownerParts(store),
   };
 }
 
@@ -248,6 +248,11 @@ describe('owner console', () => {
     // A full Dropbox is judged against the last successful write; counts say they are by UTC day.
     expect(SCRIPT).toContain('last_write_success_time');
     expect(SCRIPT).not.toContain('今日');
+    // The owner lowers the quota and sets a tier with a mask naming only that field; Recall's archive is not counted.
+    expect(SCRIPT).toContain("api('quota?update_mask=limit_bytes'");
+    expect(SCRIPT).toContain("api('namespaces/'+name+'?update_mask=tier'");
+    expect(SCRIPT).toContain('Recall 的归档用自己的 Dropbox 连接');
+    expect(SCRIPT).toContain('QUOTA_EXCEEDED');
   });
 });
 

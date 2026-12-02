@@ -1,6 +1,9 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Dropbox } from '../src/dropbox.ts';
 import type { Env } from '../src/env.ts';
+import type { OwnerContext } from '../src/owner.ts';
+import { Quota } from '../src/quota.ts';
+import { beginScan } from '../src/scan.ts';
 import { Store, type ClientRow, type Connection } from '../src/store.ts';
 
 export const TEST_ENV: Omit<Env, 'STORAGE'> = {
@@ -11,7 +14,7 @@ export const TEST_ENV: Omit<Env, 'STORAGE'> = {
 };
 
 /** Run the production SQL against SQLite; only the Workers cursor API is adapted. */
-export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly store: Store; readonly database: DatabaseSync } {
+export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly store: Store; readonly database: DatabaseSync; readonly quota: Quota } {
   const sql = {
     exec(query: string, ...bindings: SQLInputValue[]) {
       const statement = database.prepare(query);
@@ -19,7 +22,23 @@ export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly
       return { toArray: () => rows, one: () => { if (rows.length !== 1) throw new Error('expected one synthetic SQLite row'); return rows[0]; } };
     },
   } as unknown as SqlStorage;
-  return { database, store: new Store(sql) };
+  const store = new Store(sql);
+  return { database, store, quota: new Quota(sql, store) };
+}
+
+/** The owner context's quota, scan start and backup parts for a unit test: no bucket, so no backup, and no restore. */
+export function ownerParts(store: Store, quota = new Quota(sqliteSql(store), store)): Pick<OwnerContext, 'quota' | 'beginScan' | 'backup' | 'restoreBackup'> {
+  return {
+    quota,
+    beginScan: () => Promise.resolve(beginScan(store, (scan) => { quota.scanStarted(scan.id); }).scan),
+    backup: { storage: { kv: { get: () => undefined } } as never, bucket: undefined },
+    restoreBackup: () => Promise.resolve({ ok: false, code: 'backup_not_found' }),
+  };
+}
+
+/** The SQL a store of sqliteStore runs on (Store keeps it private). */
+function sqliteSql(store: Store): SqlStorage {
+  return (store as unknown as { readonly sql: SqlStorage }).sql;
 }
 
 export function setupConnected(store?: Store, overrides: Partial<Connection> = {}): { readonly connection: Connection; readonly provider: Dropbox } {

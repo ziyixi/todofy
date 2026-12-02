@@ -110,7 +110,33 @@ export async function readContent(request: Request, client: ClientRow, dropbox: 
   }
 }
 
-export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Response> {
+/** A successful write's answer and the bytes it added to its namespace (quota.ts): a create's size, a replacement's
+ * difference to the revision it replaced. */
+export interface Written {
+  readonly response: Response;
+  readonly addedBytes: number;
+}
+
+/**
+ * The size of the revision a replacement names, read before its upload so the namespace's bytes grow by the
+ * difference. Another current revision, an absent object or a folder is the conflict Dropbox's revision-matched upload
+ * would answer, so nothing is uploaded.
+ */
+async function replacedSize(dropbox: Dropbox, clientNamespace: string, key: string, expected: string): Promise<number> {
+  let current: Record<string, unknown>;
+  try {
+    current = await dropbox.json('files/get_metadata', { path: providerPath(clientNamespace, key), include_deleted: false });
+  } catch (error) {
+    if (error instanceof RpcError && error.reason === 'NOT_FOUND') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+    throw error;
+  }
+  if (current['.tag'] === 'folder') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+  const object = objectMetadata(current, clientNamespace, key);
+  if (object.revision !== expected) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+  return object.sizeBytes;
+}
+
+export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Written> {
   if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const key = contentKey(request);
   const path = providerPath(client.namespace, key);
@@ -123,6 +149,7 @@ export async function writeContent(request: Request, client: ClientRow, dropbox:
   const expectedHash = request.headers.get('x-storage-content-hash');
   if (expectedHash !== null && !formatMatches(ObjectMetadataSchema.file, 'ContentHash', expectedHash)) badRequest();
   if (request.body === null && length !== 0) throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
+  const replaced = mode['.tag'] === 'update' ? await replacedSize(dropbox, client.namespace, key, mode.update) : 0;
   const stream = new FixedLengthStream(length);
   let received = 0;
   const limiter = new TransformStream<Uint8Array, Uint8Array>({
@@ -150,7 +177,7 @@ export async function writeContent(request: Request, client: ClientRow, dropbox:
     if (object.sizeBytes !== length || (expectedHash !== null && object.contentHash !== expectedHash)) throw failure(Code.DATA_LOSS, 'PROVIDER_RESPONSE_INVALID');
     const response = json(ObjectMetadataSchema, object);
     response.headers.set('etag', '"' + object.revision + '"');
-    return response;
+    return { response, addedBytes: object.sizeBytes - replaced };
   } catch (error) {
     pumpingController.abort();
     await stream.readable.cancel().catch(() => undefined);

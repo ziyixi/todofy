@@ -30,7 +30,9 @@ retryable whole-request 429. Before finish nothing is committed: a definite refu
 after which the same batch may be sent again a bounded number of times. A consumer that does not know this reason
 may keep treating the 503 as an unknown outcome. Each item's bytes are checked against its own hash before commit;
 a difference is 400 `UPLOAD_HASH_MISMATCH`. A full Dropbox is 507 `INSUFFICIENT_SPACE`, before or after finish;
-retrying cannot succeed until space is freed. The service does not replay uploads. Existing caller recovery/fencing
+retrying cannot succeed until space is freed. Once every namespace's bytes together reach Storage's quota, a batch into
+a tier-B namespace is 507 `QUOTA_EXCEEDED` before its body is read; it is not committed, and retrying cannot succeed until
+the owner raises the quota or the bytes go down. Tier-A namespaces keep writing. The service does not replay uploads. Existing caller recovery/fencing
 handles unknown outcomes. Mutable heads keep their original single-object revision CAS.
 
 Header/body size sums, nonempty batches, duplicate keys, path segments, actual stream lengths and confirmation

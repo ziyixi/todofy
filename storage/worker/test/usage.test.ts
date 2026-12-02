@@ -7,7 +7,7 @@ import type { Dropbox, Space } from '../src/dropbox.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
 import { DAY_MS, outcomeOf, Usage } from '../src/usage.ts';
-import { seedNamespaceAndKey, setupConnected, sqliteStore } from './sqlite.ts';
+import { ownerParts, seedNamespaceAndKey, setupConnected, sqliteStore } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-03T12:00:00Z');
 const WRITER = '00000000-0000-4000-8000-000000000001';
@@ -39,7 +39,7 @@ const SPACE: Space = { state: 'observed', used: 600 * 2 ** 30, allocated: 2 * 2 
 function context(store: Store, flushUsage = vi.fn()): OwnerContext {
   return {
     store, dropbox: { space: () => Promise.resolve(SPACE) } as unknown as Dropbox, redirectUri: 'https://storage.example.test/api/dropbox/callback',
-    flushUsage, buildSha: 'synthetic', stateSizeBytes: () => 8192, scheduleScan: () => Promise.resolve(),
+    flushUsage, buildSha: 'synthetic', stateSizeBytes: () => 8192, ...ownerParts(store),
   };
 }
 

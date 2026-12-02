@@ -1,33 +1,43 @@
 import { create, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
+import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import { decodePageToken, encodePageToken, PageTokenError } from '@ziyixi/proto/page-token';
 import type { ServiceHandlers } from '@ziyixi/proto/http-transcoder';
 import { Code } from '@ziyixi/proto/rpc-status';
-import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
+import { fieldRules, formatMatches, wireEnum } from '@ziyixi/proto/wire-json';
 import { ClientSchema, Client_Access, SettingsSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
-  DropboxSpace_State, DropboxSpaceSchema, FolderObjectsSchema, NamespaceObjectsSchema, ObjectScan_State, ObjectScanSchema, OverviewSchema,
-  RequestFailureSchema, UsageCountSchema,
+  BackupRestore_State, BackupRestoreSchema, BackupStatus_State, BackupStatusSchema, BackupTableCountSchema, DropboxSpace_State,
+  DropboxSpaceSchema, FolderObjectsSchema, Namespace_Tier, Namespace_TierSchema, NamespaceObjectsSchema, NamespaceSchema, ObjectScan_State,
+  ObjectScanSchema, OverviewSchema, Quota_State, QuotaSchema, RequestFailureSchema, UsageCountSchema,
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { ConnectDropboxResponseSchema, DisconnectDropboxResponseSchema, ListClientsResponseSchema, type StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import { backupStatus, type BackupStorage } from './backup.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
 import { MAX_CLIENTS } from './env.ts';
 import { badRequest, failure } from './errors.ts';
 import { digest, namespace, randomText } from './keys.ts';
-import { startScan, storedScan, type Scan, type Totals } from './scan.ts';
+import { MAX_QUOTA_BYTES, quotaState, type NamespaceRow, type Quota, type Tier } from './quota.ts';
+import { restoreProgress, restoreState, type RestoreRefusal, type StartedRestore } from './restore.ts';
+import { storedScan, type Scan, type Totals } from './scan.ts';
 import type { ClientRow, FailureRow, Store, UsageRow } from './store.ts';
 import { DAY_MS, OPERATIONS, OUTCOMES, utcDay } from './usage.ts';
 
 export interface OwnerContext {
   readonly store: Store;
   readonly dropbox: Dropbox;
+  readonly quota: Quota;
   readonly redirectUri: string;
   /** Writes the pending in-memory counters, so an overview includes them. */
   readonly flushUsage: () => void;
   readonly buildSha: string;
   readonly stateSizeBytes: () => number;
-  /** Sets the Durable Object's alarm, which runs the object scan. */
-  readonly scheduleScan: (time: number) => Promise<void>;
+  /** Starts the object scan, or answers the running one; the Durable Object's alarm runs it. */
+  readonly beginScan: () => Promise<Scan>;
+  /** The object's own storage and backup bucket, which GetBackupStatus reads. */
+  readonly backup: { readonly storage: BackupStorage; readonly bucket: R2Bucket | undefined };
+  /** Starts or resumes a restore (restore.ts) and arms the alarm that runs it. */
+  readonly restoreBackup: (backup: string) => Promise<StartedRestore>;
 }
 
 const OVERVIEW_DAYS = 14;
@@ -103,6 +113,64 @@ function scanMessage(scan: Scan): MessageShape<typeof ObjectScanSchema> {
   });
 }
 
+const TIERS = wireEnum(Namespace_TierSchema, Namespace_Tier);
+const QUOTA_STATES = { ok: Quota_State.OK, warning: Quota_State.WARNING, exceeded: Quota_State.EXCEEDED } as const;
+
+function namespaceMessage(row: NamespaceRow): MessageShape<typeof NamespaceSchema> {
+  return create(NamespaceSchema, {
+    name: 'namespaces/' + row.namespace, tier: TIERS.value(row.tier) ?? Namespace_Tier.B, usedBytes: row.bytes,
+    ...(row.reconcile_time > 0 ? { reconcileTime: timestamp(row.reconcile_time) } : {}),
+  });
+}
+
+function quotaMessage(quota: Quota): MessageShape<typeof QuotaSchema> {
+  const limit = quota.limit(), used = quota.used();
+  return create(QuotaSchema, {
+    name: 'quota', limitBytes: limit, maxLimitBytes: MAX_QUOTA_BYTES, usedBytes: used, state: QUOTA_STATES[quotaState(used, limit)],
+    namespaces: quota.rows().map(namespaceMessage),
+  });
+}
+
+const BACKUP_STATES = { never: BackupStatus_State.NEVER, running: BackupStatus_State.RUNNING, ok: BackupStatus_State.SUCCEEDED,
+  failed: BackupStatus_State.FAILED } as const;
+const RESTORE_STATES = { running: BackupRestore_State.RUNNING, done: BackupRestore_State.SUCCEEDED, failed: BackupRestore_State.FAILED } as const;
+
+function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupStatusSchema> {
+  const facts = backupStatus(context.backup.storage, context.backup.bucket).facts;
+  const restore = restoreState(context.backup.storage);
+  return create(BackupStatusSchema, {
+    name: 'backupStatus', state: facts === null ? BackupStatus_State.UNCONFIGURED : BACKUP_STATES[facts.status], lastBackup: facts?.last_key ?? '',
+    ...(facts?.last_backup_at == null ? {} : { lastBackupTime: timestamp(facts.last_backup_at) }),
+    ...(restore === undefined ? {} : { restore: create(BackupRestoreSchema, {
+      backup: restore.backup, state: RESTORE_STATES[restore.phase], startTime: timestamp(restore.started_at),
+      ...(restore.finished_at === null ? {} : { endTime: timestamp(restore.finished_at) }), backupTime: timestamp(restore.backup_created_at),
+      loadedPartCount: restoreProgress(restore).loaded, partCount: restoreProgress(restore).total, errorCode: restore.error_code,
+      tables: (restore.verification ?? []).map((item) => create(BackupTableCountSchema, {
+        table: item.name, expectedRowCount: item.expected, restoredRowCount: item.restored,
+      })),
+    }) }),
+  });
+}
+
+/** RestoreBackup's refusals as reasons and their codes. */
+const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, readonly [Code, string]>> = {
+  invalid_backup: [Code.INVALID_ARGUMENT, 'BAD_REQUEST'],
+  backup_not_found: [Code.NOT_FOUND, 'BACKUP_NOT_FOUND'],
+  backup_unsupported: [Code.FAILED_PRECONDITION, 'BACKUP_UNSUPPORTED'],
+  store_not_empty: [Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY'],
+  restore_running: [Code.UNAVAILABLE, 'RESTORE_RUNNING'],
+};
+
+/** The one field an update may name; an absent, empty or `*` mask, or any other path, is BAD_REQUEST. */
+function maskNames(mask: { readonly paths: readonly string[] } | undefined, field: string): void {
+  let paths: '*' | readonly string[];
+  try { paths = updatePaths(mask); } catch (error) {
+    if (error instanceof FieldMaskError) badRequest();
+    throw error;
+  }
+  if (paths === '*' || paths.length !== 1 || paths[0] !== field) badRequest();
+}
+
 function clientId(name: string): string {
   if (!/^clients\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(name)) badRequest();
   return name.slice('clients/'.length);
@@ -129,6 +197,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
       buildSha: context.buildSha, stateSizeBytes: context.stateSizeBytes(),
       ...(space === null ? {} : { space: spaceMessage(space) }),
       ...(scan === null ? {} : { objectScan: scanMessage(scan) }),
+      quota: quotaMessage(context.quota), backupStatus: backupStatusMessage(context),
     });
   },
   listClients: (input, context) => {
@@ -197,9 +266,35 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
   },
   startObjectScan: async (input, context) => {
     if (input.name !== 'objectScan') badRequest();
-    if (context.store.connection() === null) throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
-    const { scan, started } = startScan(context.store);
-    if (started) await context.scheduleScan(scan.start);
-    return scanMessage(scan);
+    return scanMessage(await context.beginScan());
+  },
+  updateQuota: (input, context) => {
+    const quota = input.quota;
+    if (quota === undefined || (quota.name !== '' && quota.name !== 'quota')) badRequest();
+    maskNames(input.updateMask, 'limit_bytes');
+    context.quota.setLimit(quota.limitBytes);
+    return Promise.resolve(quotaMessage(context.quota));
+  },
+  updateNamespace: (input, context) => {
+    const value = input.namespace;
+    if (value === undefined || !value.name.startsWith('namespaces/')) badRequest();
+    const name = namespace(value.name.slice('namespaces/'.length));
+    maskNames(input.updateMask, 'tier');
+    const tier = TIERS.name(value.tier);
+    if (tier !== 'a' && tier !== 'b') badRequest();
+    return Promise.resolve(namespaceMessage(context.quota.setTier(name, tier satisfies Tier)));
+  },
+  getBackupStatus: (input, context) => {
+    if (input.name !== 'backupStatus') badRequest();
+    return Promise.resolve(backupStatusMessage(context));
+  },
+  restoreBackup: async (input, context) => {
+    if (input.name !== 'backupStatus') badRequest();
+    const started = await context.restoreBackup(input.backup);
+    if (!started.ok) {
+      const [code, reason] = RESTORE_REFUSALS[started.code];
+      throw failure(code, reason);
+    }
+    return backupStatusMessage(context);
   },
 };

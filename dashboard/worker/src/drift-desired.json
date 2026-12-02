@@ -940,6 +940,11 @@
           "name": "STORAGE",
           "type": "durable_object_namespace",
           "source": "config"
+        },
+        {
+          "name": "STORAGE_BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
         }
       ],
       "personal": []

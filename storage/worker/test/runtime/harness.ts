@@ -169,11 +169,17 @@ export class FakeDropbox {
   }
 }
 
+/** What the Ops caller Worker answers: a method's value, or its rejection's message. */
+export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
+
 export async function harness(inspect = false): Promise<{
   readonly provider: FakeDropbox;
   readonly runtime: Miniflare;
   owner(path: string, method?: string, body?: unknown): Promise<Response>;
   machine(path: string, key: string | null, init?: MachineInit): Promise<Response>;
+  /** One call of the Ops entrypoint through a real service binding, as Home makes it. */
+  ops(method: string, ...args: unknown[]): Promise<OpsAnswer>;
+  backups(): Promise<R2Bucket>;
   connect(): Promise<void>;
   client(namespace: string, access?: 'read_only' | 'read_write'): Promise<{ readonly name: string; readonly api_key: string }>;
   restart(): Promise<void>;
@@ -189,11 +195,24 @@ export async function harness(inspect = false): Promise<{
   const script = compiled.outputFiles[0]?.text;
   if (script === undefined) throw new Error('no synthetic Worker bundle');
   const start = (): Miniflare => new Miniflare(convertV4MiniflareOptions({
-    ...(inspect ? { name: 'storage', inspectorPort: 0 } : {}),
-    modules: true, script, compatibilityDate: '2026-09-08', resourcePersistencePath: temporary, host: '127.0.0.1', port: 0,
-    durableObjects: { STORAGE: { className: 'StorageState', useSQLite: true } },
-    bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50' },
-    outboundService: (request) => provider.fetch(request as unknown as Request),
+    ...(inspect ? { inspectorPort: 0 } : {}),
+    resourcePersistencePath: temporary, host: '127.0.0.1', port: 0,
+    workers: [{
+      name: 'storage', modules: true, script, compatibilityDate: '2026-09-08',
+      durableObjects: { STORAGE: { className: 'StorageState', useSQLite: true } },
+      r2Buckets: { STORAGE_BACKUPS: 'storage-backups' },
+      bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50' },
+      outboundService: (request) => provider.fetch(request as unknown as Request),
+    }, {
+      // Home, reduced to a loopback for the test: it only ever calls OPS.<method>.
+      name: 'home-fixture', modules: true, compatibilityDate: '2026-09-08',
+      script: `export default { async fetch(request, env) {
+        const { method, args } = await request.json();
+        try { return Response.json({ ok: await env.OPS[method](...args) }); }
+        catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }); }
+      } }`,
+      serviceBindings: { OPS: { name: 'storage', entrypoint: 'Ops' } },
+    }],
   }));
   let mf = start();
   const owner = async (path: string, method = 'GET', body?: unknown): Promise<Response> => mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
@@ -202,6 +221,12 @@ export async function harness(inspect = false): Promise<{
   return {
     provider, owner,
     get runtime() { return mf; },
+    async ops(method, ...args) {
+      const caller = await mf.getWorker('home-fixture') as unknown as { fetch(url: string, init: RequestInit): Promise<Response> };
+      const response = await caller.fetch('http://home-fixture/', { method: 'POST', body: JSON.stringify({ method, args }) });
+      return await response.json<OpsAnswer>();
+    },
+    async backups() { return await mf.getR2Bucket('STORAGE_BACKUPS', 'storage') as unknown as R2Bucket; },
     async machine(path, key, init = {}) {
       const headers = new Headers(init.headers);
       if (key !== null) headers.set('authorization', 'Bearer ' + key);

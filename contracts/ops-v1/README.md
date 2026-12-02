@@ -61,6 +61,7 @@ next to its unchanged default handlers:
 | Recall | `recall` | `recall/worker/src/index.ts` | RecallState SQLite |
 | Tasks | `tasks` | `tasks/worker/src/index.ts` | bounded D1 reads and TaskJobs backup facts |
 | Personal MCP | `personal-mcp` | `personal-mcp/worker/src/index.ts` | SubscriptionStore status and restore/backup facts |
+| Storage | `storage` | `storage/worker/src/index.ts` | StorageState SQLite: quota, provider, scan, backup and restore facts; its op runs |
 | Model Router | `model-router` | `model-router/worker/src/index.ts` | request aggregates and RouterEngine backup facts |
 | Website relay | `ziyixi-notion-publish` | `website/relay/src/index.ts` | website synchronization observation |
 
@@ -166,8 +167,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   and `notifications` (its TASKS binding is configured: the daily digest and urgent changes go to Tasks). mailsort:
   `maintenance` (always false), `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
   `breaker` (legacy field, currently false; a `status_unavailable` status has only `maintenance` and `mode_limited`). recall:
-  `maintenance` (always false: it has no maintenance switch). Personal MCP: `maintenance` (true while a
-  restore of its store is unfinished; it then refuses every request). The links app: `maintenance` (always
+  `maintenance` (always false: it has no maintenance switch). Personal MCP and Storage: `maintenance` (true
+  while a restore of its store is unfinished; it then refuses every request). The links app: `maintenance` (always
   false). A
   `status_unavailable` status has only the deployment variables (`deployment-modes.json` lists them per app); the
   keys read from storage (Mail Hero `send_paused`, `forwarding`,
@@ -180,10 +181,10 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 - `last_backup_at`: the app's last complete backup, or null.
 - `ui_url`: `https://<owner UI host>/`, or null when the Worker does not know its host.
 - `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`, `op_catalog`; Todofy
-  `canary_consumer`, `guard`; Watch `guard`. `op_catalog`: the same `Ops` entrypoint also answers
-  `ops.catalog.v1` (operation runs, below). The dashboard checks them before
+  `canary_consumer`, `guard`; Watch `guard`; Storage `op_catalog`. `op_catalog`: the same `Ops` entrypoint also
+  answers `ops.catalog.v1` (operation runs, below). The dashboard checks them before
   using a feature. Fleet and Newsletter monitoring, recall and the links app expose no capabilities and never accept a
-  quota guard mutation.
+  quota guard mutation; Storage refuses one too.
 
 Signal codes (severity):
 
@@ -201,6 +202,7 @@ Signal codes (severity):
 | Newsletter | `host_never_seen`, `host_stale`, `host_missing`, `newsletter_unavailable` (critical), `newsletter_side_effect_unknown` (warning, `count`: unknown delivery, packet and Notion records; `unknown_revision` when reported), `newsletter_delivery_rejected`, `newsletter_delivery_overdue` (warning: no delivery evidence, the last accepted one older than 28 h, or an unknown one older than 2.5 h), `deployment_pending` (warning), `newsletter_unknown` (info, `unknown_count`, `unknown_revision`), `newsletter_paused`, `newsletter_delivery_accepted` (info) |
 | Codex gateway | `host_never_seen`, `host_stale`, `host_missing`, `codex_gateway_unavailable` (critical), `deployment_pending` (warning). Process and deployment evidence only; inference authentication and quota are checked by callers. |
 | Personal MCP | `backup_stale` (critical, `age_seconds`, `has_backup`: no complete daily backup for 3 days; without one, 3 days after its first job), `maintenance_mode` (critical: a restore is unfinished), `backup_failed` (warning: the last backup job failed), `delivery_failed` (warning, `count`: callbacks that failed for good), `source_unavailable` (warning, `count`: subscribed sources whose last check failed, or not yet checked since a restore), `subscription_rejected` (warning, `rpc_code`: the last subscription request was refused) |
+| Storage | `maintenance_mode` (critical: a restore is unfinished), `backup_stale` (critical, `age_seconds`, `has_backup`: no complete daily backup for 3 days; without one, 3 days after its first job), `provider_connection_invalid`, `provider_insufficient_space` (critical, `age_seconds`: the newest Dropbox error while it still occurs, a full Dropbox until a write succeeds after it), `quota_exceeded` (critical, `used_bytes`, `limit_bytes`: every namespace's bytes reached the quota; tier-B writes are refused), `backup_failed` (warning: the last backup job failed), `provider_not_connected` (warning), `provider_error` (warning, `age_seconds`: another Dropbox error while it still occurs), `quota_warning` (warning, `used_bytes`, `limit_bytes`: 80% of the quota), `scan_stale` (warning, `age_hours`, `has_scan`: connected, and no object scan set the namespace totals for a week), `provider_unavailable` (info, `age_seconds`: a rate limit or outage while it still occurs) |
 | Model Router | `model_execution_unknown` (warning, `count`: requests still running more than 15 minutes after acceptance in the bounded two-day window), `backup_stale` (warning, `age_hours`: no completed daily backup for over 26 hours; `last_backup_at` and `backup_age_seconds` report the last completed copy) |
 
 Counter names are listed per app in `IMPLEMENTATION.md`. New codes and counters may be added in ops-v1;
@@ -281,6 +283,7 @@ such run (it never started one, or it forgot it after its retention).
 | App | Operations | Writes |
 | --- | --- | --- |
 | Mail Hero | `backup_now` (no target, no until) | its run ledger (coordinator SQLite) and one native backup snapshot, which holds Mail Hero's write lease for up to 30 minutes: parsing, delivery and owner writes wait, intake continues |
+| Storage | `scan_sizes` (no target, no until) | its run ledger (StorageState SQLite) and the namespace totals of the quota, which a successful object scan sets |
 
 Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 

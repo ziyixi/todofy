@@ -1,0 +1,22 @@
+/**
+ * StorageState's one Alarm runs several jobs (state.ts): a restore, the daily backup and the owner's or an operation's
+ * object scan. Each job keeps its own next due time; every invocation runs only the job due first, so one invocation
+ * never adds a backup step's R2 calls to a scan run's 41 subrequests, and arms the Alarm for the earliest due time again.
+ * A restore runs alone: while one is unfinished no other job is due.
+ */
+export const JOBS = ['restore', 'backup', 'scan'] as const;
+export type Job = (typeof JOBS)[number];
+export type Dues = Readonly<Record<Job, number>>;
+
+/** The job to run at `now`: the one due first (a tie in JOBS order), or null when none is due yet. */
+export function dueJob(dues: Dues, now: number): Job | null {
+  let found: Job | null = null;
+  for (const job of JOBS) if (dues[job] <= now && (found === null || dues[job] < dues[found])) found = job;
+  return found;
+}
+
+/** When the Alarm fires next: the earliest due time, never before `notBefore`; null when no job is due ever. */
+export function nextAlarm(dues: Dues, notBefore: number): number | null {
+  const earliest = Math.min(...JOBS.map((job) => dues[job]));
+  return Number.isFinite(earliest) ? Math.max(earliest, notBefore) : null;
+}

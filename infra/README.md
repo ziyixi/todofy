@@ -20,9 +20,9 @@ Current resource identities are in `config/resources.toml`; application membersh
 
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.
 Each application owns its data and backup/retention logic. Other buckets do not inherit Router's expiry rules.
-Home's and Storage's own backup buckets are declared ahead of the releases that bind them, with no lifecycle rule:
-their retention lives in each application's code. Until its release binds it, `config/account-resources.toml`
-registers each, so the account inventory does not report it as unregistered.
+Home's and Storage's own backup buckets have no lifecycle rule: their retention lives in each application's code.
+A bucket declared here ahead of the release that binds it is registered in `config/account-resources.toml` until that
+release, so the account inventory does not report it as unregistered.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.

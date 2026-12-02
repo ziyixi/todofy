@@ -1,0 +1,175 @@
+/**
+ * StorageState's backup (src/backup.ts) and restore (src/restore.ts) through the real Worker in workerd, with its bucket
+ * bound. A backup made by the same code on node:sqlite (test/backup-fixture.ts) is put in the bucket of a new, empty
+ * Storage, where Ops already refused an operation run; RestoreBackup loads it from the Alarm, every other request is
+ * refused until it is done (Ops answers no run), a missing part stops it and the same call resumes it; then the restored store backs itself up from its Alarm while the owner's object scan
+ * runs from the same Alarm, and the scan sets the namespace totals. A store with rows is never a restore's target, and an
+ * object the Worker does not route to stays quiet. Synthetic data only.
+ */
+import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import { afterEach, expect, it } from 'vitest';
+import { MemoryBucket, backupJob, closeStores, json, seed, stateStore, type Manifest } from '../backup-fixture.ts';
+import { harness } from './harness.ts';
+
+// The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
+const FORMAT = 'storage-backup-v1';
+const SCHEMA_VERSION = 1;
+const MANIFEST = 'manifest.json';
+const SLOT = Date.parse('2026-11-28T06:13:00Z');
+const PREFIX = 'backups/2026-11-28T061300Z/';
+
+interface Status {
+  readonly state?: string; readonly last_backup?: string; readonly last_backup_time?: string;
+  readonly restore?: { readonly backup: string; readonly state: string; readonly error_code?: string; readonly loaded_part_count?: number; readonly part_count?: number;
+    readonly tables?: readonly { readonly table: string; readonly expected_row_count?: number; readonly restored_row_count?: number }[] };
+}
+interface Overview {
+  readonly object_scan?: { readonly state: string; readonly total_bytes?: number };
+  readonly quota?: { readonly used_bytes?: number; readonly namespaces?: readonly { readonly name: string; readonly tier: string; readonly used_bytes?: number }[] };
+}
+
+let current: Awaited<ReturnType<typeof harness>> | undefined;
+afterEach(async () => { await current?.dispose(); current = undefined; closeStores(); });
+
+async function reason(response: Response): Promise<string | undefined> {
+  const body = await response.json<{ error?: { details?: { '@type': string; reason?: string }[] } }>();
+  return body.error?.details?.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
+}
+
+/** A backup's rows by table, every part checked against its SHA-256 and row count. */
+async function backupRows(bucket: R2Bucket, prefix: string): Promise<{ manifest: Manifest; rows: Record<string, unknown[]> }> {
+  const object = await bucket.get(prefix + MANIFEST);
+  if (!object) throw new Error('Missing manifest');
+  const manifest = await object.json<Manifest>();
+  const rows: Record<string, unknown[]> = {};
+  for (const table of manifest.tables) {
+    rows[table.name] = [];
+    for (const part of table.parts) {
+      const stored = await bucket.get(part.key);
+      if (!stored) throw new Error(`Missing ${part.key}`);
+      const data = new Uint8Array(await stored.arrayBuffer());
+      expect(createHash('sha256').update(data).digest('hex'), part.key).toBe(part.sha256);
+      const lines = new TextDecoder().decode(gunzipSync(data)).split('\n').filter(Boolean);
+      expect(lines).toHaveLength(part.rows);
+      rows[table.name]?.push(...lines.map((line) => JSON.parse(line) as unknown));
+    }
+  }
+  return { manifest, rows };
+}
+
+it('restores a backup into an empty Storage, then backs it up from its Alarm beside the object scan', async () => {
+  // The source: a seeded store's backup, made by the real backup code.
+  const source = stateStore();
+  seed(source, 3000);
+  const memory = new MemoryBucket();
+  await backupJob(source, memory, SLOT);
+  const manifest = json<Manifest>(memory, PREFIX + MANIFEST);
+  expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: [], metadata_keys: ['connection', 'pending', 'cursor_key'] } });
+  expect(manifest.tables.map((table) => [table.name, table.columns, table.key])).toEqual([
+    ['clients', ['id', 'label', 'namespace', 'access', 'token_sha256', 'create_time', 'revoked', 'last_use_time'], ['id']],
+    ['metadata', ['key', 'value'], ['key']],
+    ['namespaces', ['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time'], ['namespace']],
+    ['op_runs', ['run_id', 'input', 'op', 'day', 'started_at', 'ref', 'outcome', 'code', 'finished_at', 'counters'], ['run_id']],
+    ['recent_failures', ['slot', 'time', 'client_id', 'operation', 'reason', 'http_status', 'retry_after'], ['slot']],
+    ['usage_daily', ['day', 'client_id', 'operation', 'outcome', 'requests', 'objects', 'upload_bytes', 'download_bytes', 'max_batch'],
+      ['day', 'client_id', 'operation', 'outcome']],
+  ]);
+
+  // A new Storage whose bucket holds the backup but one part: the restore stops at it.
+  current = await harness();
+  const bucket = await current.backups();
+  const held = manifest.tables.find((table) => table.name === 'usage_daily')?.parts[0]?.key ?? '';
+  for (const [key, object] of memory.objects) if (key !== held) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+  const status = async (): Promise<Status> => {
+    const response = await current?.owner('backupStatus');
+    expect(response?.status).toBe(200);
+    return await response?.json<Status>() ?? {};
+  };
+  const until = async (ready: (value: Status) => boolean): Promise<Status> => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const value = await status();
+      if (ready(value)) return value;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('the Alarm did not get there');
+  };
+  expect(await status()).toEqual({ name: 'backupStatus', state: 'never' });
+  // Ops refuses a run while Dropbox is not connected; the refused run is no data, so the store is still empty.
+  const run = (suffix: string) => ({ run_id: `op-2026-11-28-${suffix}`, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' });
+  expect(await current.ops('runOp', run('00000001'))).toMatchObject({ ok: { state: 'refused', code: 'not_configured' } });
+  const started = await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' });
+  expect(started.status).toBe(200);
+  expect(await started.json<Status>()).toMatchObject({ restore: { backup: PREFIX, state: 'running' } });
+  const stopped = await until((value) => value.restore?.error_code === 'part_missing');
+  expect(stopped.restore).toMatchObject({ state: 'running' });
+
+  // Until it is done every other request is refused: the console, the Dropbox callback, every application request.
+  for (const response of [
+    await current.owner('overview'),
+    await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', { label: 'Synthetic', namespace: 'quant', access: 'read_write' }),
+    await current.machine('stat', 'sto_' + 'a'.repeat(43), { method: 'POST', body: '{"key":"a"}', headers: { 'content-type': 'application/json' } }),
+    await current.owner('backupStatus:restoreBackup', 'POST', { backup: 'backups/2020-01-01T000000Z/' }),
+  ]) {
+    expect(response.status).toBe(503);
+    expect(await reason(response)).toBe('RESTORE_RUNNING');
+  }
+  expect(await current.ops('status')).toMatchObject({ ok: { health: 'down', modes: { maintenance: true } } });
+  // Ops answers no run, so the restored run ledger stays as the backup holds it and the verification below adds up.
+  expect(await current.ops('runOp', run('00000002'))).toEqual({ error: 'unavailable' });
+  expect(await current.ops('runOp', run('00000001'))).toEqual({ error: 'unavailable' });
+  expect(await current.ops('getOpRun', 'op-2026-11-20-synthetic')).toEqual({ error: 'unavailable' });
+
+  // The part is back; repeating the call resumes it.
+  const part = memory.objects.get(held);
+  if (!part) throw new Error('no part');
+  await bucket.put(held, part.data, { customMetadata: part.customMetadata });
+  expect((await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status).toBe(200);
+  const done = await until((value) => value.restore?.state === 'succeeded');
+  expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
+  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, expected_row_count: table.rows, restored_row_count: table.rows })));
+  // A store with rows is never a restore's target.
+  const refused = await current.owner('backupStatus:restoreBackup', 'POST', { backup: PREFIX });
+  expect(refused.status).toBe(400);
+  expect(await reason(refused)).toBe('STORE_NOT_EMPTY');
+
+  // The owner connects Dropbox again and scans while the restored store backs itself up: one Alarm runs both.
+  for (let index = 0; index < 1200; index++) current.provider.files.set(`/namespaces/quant/blocks/${String(index).padStart(5, '0')}`, { bytes: new Uint8Array(5), revision: 'rev' + String(index) });
+  await current.connect();
+  expect((await current.owner('objectScan:start', 'POST', {})).status).toBe(200);
+  const again = await until((value) => value.state === 'succeeded');
+  let overview: Overview = {};
+  for (let attempt = 0; attempt < 150 && overview.object_scan?.state !== 'succeeded'; attempt++) {
+    overview = await (await current.owner('overview')).json<Overview>();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  expect(overview.object_scan).toMatchObject({ state: 'succeeded', total_bytes: 6000 });
+  // The scan set the quant total; home's, which it did not list, holds only what was written since it started.
+  expect(overview.quota?.namespaces).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'namespaces/quant', tier: 'a', used_bytes: 6000 })]));
+  expect(overview.quota?.used_bytes).toBe(6000);
+  // The restored store's own backup: the source's rows, the namespace totals and the newest scan as they are now.
+  const restored = await backupRows(bucket, again.last_backup ?? '');
+  const original = await backupRows(memory.bucket, PREFIX);
+  for (const name of ['clients', 'recent_failures', 'usage_daily']) expect(restored.rows[name], name).toEqual(original.rows[name]);
+  const keys = (rows: unknown[] | undefined) => (rows ?? []).map((row) => (row as unknown[])[0]);
+  expect(keys(restored.rows.metadata)).not.toContain('connection');
+  expect(keys(restored.rows.metadata)).not.toContain('cursor_key');
+  expect(keys(restored.rows.metadata)).toEqual(expect.arrayContaining(['app_key', 'quota_limit', 'object_scan']));
+}, 120_000);
+
+it('keeps an object the Worker does not route to quiet', async () => {
+  current = await harness();
+  const bucket = await current.backups();
+  const namespace = await current.runtime.getDurableObjectNamespace('STORAGE', 'storage') as unknown as DurableObjectNamespace;
+  const retired = namespace.get(namespace.idFromName('storage-v0'));
+  const created = await retired.fetch('http://storage.internal/api/v1/clients?request_id=' + crypto.randomUUID(), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Synthetic', namespace: 'quant', access: 'read_write' }),
+  });
+  expect(created.status).toBe(200);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const answer = await (await retired.fetch('http://storage.internal/api/v1/backupStatus')).json<Status>();
+    expect(answer.state).toBe('never');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  expect((await bucket.list()).objects).toEqual([]);
+}, 60_000);

@@ -71,6 +71,17 @@ export function startScan(store: Pick<Store, 'get' | 'set'>, now = Date.now()): 
   return { scan, started: true };
 }
 
+/**
+ * The owner's or an operation's scan: refused with NOT_CONFIGURED while disconnected, else startScan's answer. `started`
+ * runs, synchronously, for a new scan only (state.ts records it for the quota and schedules its first run).
+ */
+export function beginScan(store: Pick<Store, 'get' | 'set' | 'connection'>, started: (scan: Scan) => void, now = Date.now()): { readonly scan: Scan; readonly started: boolean } {
+  if (store.connection() === null) throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
+  const begun = startScan(store, now);
+  if (begun.started) started(begun.scan);
+  return begun;
+}
+
 function add(totals: Totals, size: number, recent: boolean): void {
   totals.objects++;
   totals.bytes += size;

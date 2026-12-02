@@ -24,6 +24,11 @@ class_name = "StorageState"
 tag = "v1"
 new_sqlite_classes = ["StorageState"]
 
+# StorageState's own daily backup (docs/backup.md), which a restore also reads. "Infra apply" creates the bucket.
+[[r2_buckets]]
+binding = "STORAGE_BACKUPS"
+bucket_name = "storage-backups"
+
 [triggers]
 crons = []
 

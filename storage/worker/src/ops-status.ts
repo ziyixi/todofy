@@ -1,0 +1,95 @@
+/**
+ * contracts/ops-v1 for Storage (proto/ops/v1/ops.proto): the status the `Ops` entrypoint (ops.ts) answers, built from
+ * StorageState's own facts (state.ts) and written by the wire codec (`toWire`), which checks the contract's rules before
+ * a byte leaves: names are codes, metrics and counters numbers. Kept free of `cloudflare:workers` so Node tests import it.
+ *
+ * Signals: maintenance_mode (critical, while a restore is unfinished: every request is refused), backup_stale and
+ * backup_failed (backup.ts), provider_not_connected (warning), the newest provider error while it still occurs (newer
+ * than the last success, or for a full Dropbox the last successful write): provider_connection_invalid and
+ * provider_insufficient_space (critical), provider_unavailable (info: a rate limit or outage that usually passes) and
+ * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
+ * (critical, at the quota: tier-B writes are refused), and scan_stale (warning: no object scan set the namespace totals
+ * for SCAN_STALE_SIGNAL_MS while Dropbox is connected). Counters: total_bytes, tier_a_bytes, tier_b_bytes,
+ * namespace_count, quota_limit_bytes and backup_age_seconds.
+ */
+import { create } from '@ziyixi/proto/protobuf';
+import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { toWire } from '@ziyixi/proto/wire-json';
+import { backupOps, type BackupFacts } from './backup.ts';
+import type { ProviderError } from './dropbox.ts';
+import type { QuotaFacts } from './quota.ts';
+
+/** scan_stale: no scan set the namespace totals for this long (a week). */
+export const SCAN_STALE_SIGNAL_MS = 7 * 86_400_000;
+/** What Ops reports Storage supports. */
+export const STORAGE_CAPABILITIES = ['op_catalog'] as const;
+
+export interface StatusFacts {
+  readonly restoring: boolean;
+  readonly backup: BackupFacts | null;
+  readonly connected: boolean;
+  readonly providerError: ProviderError | null;
+  /** Milliseconds; 0 when none. */
+  readonly lastSuccess: number;
+  readonly lastWriteSuccess: number;
+  readonly quota: QuotaFacts;
+  readonly uiUrl: string | null;
+}
+
+type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
+/** Signals come critical first, then by code (ops-v1). */
+const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
+const PROVIDER: Readonly<Record<string, Omit<Item, 'metrics'>>> = {
+  CONNECTION_INVALID: { code: 'provider_connection_invalid', severity: Severity.CRITICAL },
+  INSUFFICIENT_SPACE: { code: 'provider_insufficient_space', severity: Severity.CRITICAL },
+  UNAVAILABLE: { code: 'provider_unavailable', severity: Severity.INFO },
+};
+
+/** The newest provider error, while it still occurs. */
+function providerSignal(facts: StatusFacts, now: number): Item | null {
+  const error = facts.providerError;
+  if (!facts.connected || error === null) return null;
+  // A full Dropbox still answers reads, so only a later successful write shows that space was freed.
+  const since = error.reason === 'INSUFFICIENT_SPACE' ? facts.lastWriteSuccess : facts.lastSuccess;
+  if (error.time < since) return null;
+  return { ...(PROVIDER[error.reason] ?? { code: 'provider_error', severity: Severity.WARNING }),
+    metrics: { age_seconds: Math.max(Math.floor((now - error.time) / 1000), 0) } };
+}
+
+/** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
+export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsStatus {
+  const signals: Item[] = [];
+  const counters: Record<string, number> = {};
+  let lastBackupAt: string | null = null;
+  if (facts === undefined) signals.push({ code: 'status_unavailable', severity: Severity.CRITICAL });
+  else {
+    const quota = facts.quota;
+    Object.assign(counters, {
+      total_bytes: quota.used, tier_a_bytes: quota.tierBytes.a, tier_b_bytes: quota.tierBytes.b,
+      namespace_count: quota.namespaces, quota_limit_bytes: quota.limit,
+    });
+    const backup = backupOps(facts.backup, now);
+    Object.assign(counters, backup.counters);
+    signals.push(...backup.signals);
+    lastBackupAt = backup.lastBackupAt;
+    if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
+    if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });
+    const provider = providerSignal(facts, now);
+    if (provider !== null) signals.push(provider);
+    const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
+    if (quota.state === 'exceeded') signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
+    if (quota.state === 'warning') signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
+    if (facts.connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS) signals.push({ code: 'scan_stale', severity: Severity.WARNING,
+      metrics: quota.reconciled === 0 ? { has_scan: 0 } : { age_hours: Math.floor((now - quota.reconciled) / 3_600_000), has_scan: 1 } });
+  }
+  signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const maintenance = facts?.restoring ?? false;
+  return toWire(OpsStatusSchema, create(OpsStatusSchema, {
+    version: 'ops-v1', app: 'storage', generatedAt: new Date(now).toISOString(),
+    health: facts === undefined || maintenance ? Health.DOWN : signals.some((signal) => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+    modes: { maintenance }, guard: { level: GuardLevel.NORMAL }, capabilities: facts === undefined ? [] : [...STORAGE_CAPABILITIES], counters,
+    signals: signals.map((signal) => ({ code: signal.code, severity: signal.severity, metrics: signal.metrics ?? {} })),
+    ...(lastBackupAt === null ? {} : { lastBackupAt }), ...(facts?.uiUrl ? { uiUrl: facts.uiUrl } : {}),
+  }));
+}

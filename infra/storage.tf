@@ -28,7 +28,7 @@ locals {
     "watch-backups"               = "watch (BACKUPS)"
     "links-backups"               = "links (BACKUPS)"
     "home-backups"                = "home (HOME_BACKUPS)"
-    "storage-backups"             = "storage (BACKUPS)"
+    "storage-backups"             = "storage (STORAGE_BACKUPS)"
   }
 }
 

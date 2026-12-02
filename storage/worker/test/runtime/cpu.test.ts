@@ -1,0 +1,108 @@
+/**
+ * CPU inside workerd of what this release adds to StorageState, measured and calibrated by the shared meter
+ * (tools/workerd-cpu/workerd-cpu.mts): a sampled CPU profile of the Worker's isolate around each call, and the machine's
+ * speed from a fixed workload run in the same isolate. The bounds are milliseconds of the reference machine.
+ *
+ * The Alarm's jobs run on a store as large as Storage keeps: 34,560 `usage_daily` rows, as many as 90 days of counters
+ * for 64 keys and six operations hold. A restore of its backup, every step, and the restored store's own backup,
+ * every step, each stay far below one Durable Object invocation's 30 s; an application write into a tier-B namespace
+ * (the quota check and its total) and a replacement (the replaced revision read first) and the Ops status stay below
+ * Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates (measureInIsolates) and the bounds hold each
+ * number's median across them. Synthetic data and a fake Dropbox only.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type CpuMeter, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import { MemoryBucket, backupJob, closeStores, seed, stateStore } from '../backup-fixture.ts';
+import { harness } from './harness.ts';
+
+/** A Durable Object invocation's CPU limit, which an Alarm step has. */
+const ALARM_CPU_MS = 30_000;
+/**
+ * Every step of a restore, or of a backup, of the largest store together: a tenth of one invocation's limit. Measured
+ * (2026-11-28, three isolates): a restore 220-270 ms, the backup 70-100 ms, in reference milliseconds.
+ */
+const ALARM_JOB_BOUND_MS = 0.1 * ALARM_CPU_MS;
+/** Measured: a create's first run about 3 ms, its warm median 1.5-1.9; a replacement 1.5-1.8; status 0.7 warm. */
+const REQUEST_COLD_BOUND_MS = FREE_CPU_MS;
+const REQUEST_BOUND_MS = 0.5 * FREE_CPU_MS;
+const RUNS = 9;
+const USAGE_ROWS = 90 * 64 * 6;
+const SLOT = Date.parse('2026-11-28T06:13:00Z');
+const RESTORE = 'Alarm: a restore of the largest store, every step';
+const BACKUP = "Alarm: the restored store's backup, every step";
+
+let backup = new MemoryBucket();
+beforeAll(async () => {
+  const source = stateStore();
+  seed(source, USAGE_ROWS);
+  backup = new MemoryBucket();
+  await backupJob(source, backup, SLOT);
+});
+afterAll(closeStores);
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+interface StorageIsolate extends Isolate { readonly h: Harness }
+
+async function startIsolate(): Promise<StorageIsolate> {
+  const h = await harness(true);
+  try {
+    const bucket = await h.backups();
+    for (const [key, object] of backup.objects) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+    const meter: CpuMeter = await connectCpuMeter(h.runtime, 'storage');
+    return { h, meter, async dispose() { meter.close(); await h.dispose(); } };
+  } catch (error) {
+    await h.dispose();
+    throw error;
+  }
+}
+
+/** Polls the backup status until `ready`; each poll is one small owner read. */
+async function until(h: Harness, ready: (status: { state?: string; restore?: { state?: string } }) => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 600; attempt++) {
+    if (ready(await (await h.owner('backupStatus')).json())) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('the Alarm did not get there');
+}
+
+async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
+  const restore = await meter.measure(RESTORE, async () => {
+    if ((await h.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status !== 200) throw new Error('restore refused');
+    await until(h, (status) => status.restore?.state === 'succeeded');
+  }, 1);
+  const backed = await meter.measure(BACKUP, () => until(h, (status) => status.state === 'succeeded'), 1);
+  await h.connect();
+  const key = (await h.client('home')).api_key;
+  let index = 0;
+  const create = await meter.measure('PUT create into a tier-B namespace', async () => {
+    const response = await h.machine('content?key=create-' + String(index++), key, { method: 'PUT', body: new Uint8Array(64), headers: { 'content-length': '64', 'if-none-match': '*' } });
+    if (response.status !== 200) throw new Error('create failed');
+    await response.text();
+  }, RUNS);
+  const head = await h.machine('content?key=head.json', key, { method: 'PUT', body: new Uint8Array(32), headers: { 'content-length': '32', 'if-none-match': '*' } });
+  let revision = (await head.json<{ revision: string }>()).revision;
+  const replace = await meter.measure('PUT replace (the replaced revision read first)', async () => {
+    const response = await h.machine('content?key=head.json', key, { method: 'PUT', body: new Uint8Array(48), headers: { 'content-length': '48', 'if-match': revision } });
+    if (response.status !== 200) throw new Error('replace failed');
+    revision = (await response.json<{ revision: string }>()).revision;
+  }, RUNS);
+  const status = await meter.measure('Ops status()', async () => {
+    if (!('ok' in await h.ops('status'))) throw new Error('status failed');
+  }, RUNS);
+  return [restore, backed, create, replace, status];
+}
+
+describe('CPU of the Alarm jobs and the requests this release adds', () => {
+  it('restores and backs up the largest store far inside one invocation, and keeps writes and status below 10 ms', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
+    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+    console.log(`cpu bounds (reference ms): an Alarm job < ${ALARM_JOB_BOUND_MS.toFixed(0)}; a request first < ${REQUEST_COLD_BOUND_MS.toFixed(2)}, median < ${REQUEST_BOUND_MS.toFixed(2)}`);
+    for (const { label, first, median } of reference.values()) {
+      if (label === RESTORE || label === BACKUP) expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
+      else {
+        expect(first, `${label}: first run`).toBeLessThan(REQUEST_COLD_BOUND_MS);
+        expect(median, `${label}: warm median`).toBeLessThan(REQUEST_BOUND_MS);
+      }
+    }
+    expect(reference.size).toBe(5);
+  });
+});

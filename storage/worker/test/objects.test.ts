@@ -85,15 +85,42 @@ describe('streamed conditional writes', () => {
 
   it('streams an update with strict provider CAS and accepts the native untagged upload metadata', async () => {
     vi.stubGlobal('FixedLengthStream', class extends TransformStream<Uint8Array, Uint8Array> { constructor(length: number) { super(); expect(length).toBe(3); } });
-    fakeFetch(async (_url, init) => {
+    const methods: string[] = [];
+    fakeFetch(async (url, init) => {
+      methods.push(new URL(url).pathname);
+      // The replaced revision's size first, so the namespace's bytes grow by the difference.
+      if (url.endsWith('/2/files/get_metadata')) return Response.json({ '.tag': 'file', ...object, size: 5 });
       const argument = JSON.parse(new Headers(init.headers).get('dropbox-api-arg') ?? '{}') as Record<string, unknown>;
       expect(argument).toMatchObject({ path: '/namespaces/synthetic/file.bin', mode: { '.tag': 'update', update: 'abc123' }, strict_conflict: true, autorename: false });
       expect(await new Response(init.body).text()).toBe('abc');
       return Response.json({ ...object, rev: 'def456' });
     });
-    const response = await writeContent(new Request('https://storage.example.test/api/storage/v1/content?key=file.bin', { method: 'PUT', headers: { 'if-match': '"abc123"', 'content-length': '3' }, body: 'abc' }), client, provider);
-    expect(response.headers.get('etag')).toBe('"def456"');
-    expect(await response.json()).toMatchObject({ revision: 'def456', size_bytes: 3 });
+    const written = await writeContent(new Request('https://storage.example.test/api/storage/v1/content?key=file.bin', { method: 'PUT', headers: { 'if-match': '"abc123"', 'content-length': '3' }, body: 'abc' }), client, provider);
+    expect(written.response.headers.get('etag')).toBe('"def456"');
+    expect(await written.response.json()).toMatchObject({ revision: 'def456', size_bytes: 3 });
+    expect(written.addedBytes).toBe(-2);
+    expect(methods).toEqual(['/2/files/get_metadata', '/2/files/upload']);
+  });
+
+  it('answers a replacement of another revision, an absent object or a folder as a conflict without uploading', async () => {
+    const request = () => new Request('https://storage.example.test/api/storage/v1/content?key=file.bin', { method: 'PUT', headers: { 'if-match': '"abc123"', 'content-length': '3' }, body: 'abc' });
+    for (const answer of [
+      () => Response.json({ '.tag': 'file', ...object, rev: 'other1' }),
+      () => Response.json({ error_summary: 'path/not_found/' }, { status: 409 }),
+      () => Response.json({ '.tag': 'folder', path_display: object.path_display, name: 'file.bin' }),
+    ]) {
+      const upstream = vi.fn((url: string) => { expect(url).toMatch(/\/2\/files\/get_metadata$/); return answer(); });
+      fakeFetch(upstream);
+      await expect(writeContent(request(), client, provider)).rejects.toMatchObject({ reason: 'REVISION_CONFLICT', httpStatus: 409 });
+      expect(upstream).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('adds a create\'s whole size', async () => {
+    vi.stubGlobal('FixedLengthStream', class extends TransformStream<Uint8Array, Uint8Array> { constructor(length: number) { super(); expect(length).toBe(3); } });
+    fakeFetch(async (_url, init) => { await new Response(init.body).arrayBuffer(); return Response.json(object); });
+    const written = await writeContent(new Request('https://storage.example.test/api/storage/v1/content?key=file.bin', { method: 'PUT', headers: { 'if-none-match': '*', 'content-length': '3' }, body: 'abc' }), client, provider);
+    expect(written.addedBytes).toBe(3);
   });
 
   it('distinguishes namespace write contention from a real CAS conflict', async () => {
@@ -244,7 +271,7 @@ describe('retired page cache', () => {
     sqliteStore(database);
     sqliteStore(database);
     expect(database.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'list_pages%'").all()).toEqual([]);
-    expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([{ name: 'clients' }, { name: 'metadata' }, { name: 'recent_failures' }, { name: 'usage_daily' }]);
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([{ name: 'clients' }, { name: 'metadata' }, { name: 'namespaces' }, { name: 'recent_failures' }, { name: 'usage_daily' }]);
     database.close();
   });
 });

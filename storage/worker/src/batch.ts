@@ -117,10 +117,12 @@ function pathFailure(entry: Record<string, unknown>): unknown {
     ? (path as Record<string, unknown>)['.tag'] : undefined;
 }
 
-/** The complete answer and the number of objects it confirms, which the request counters record. */
+/** The complete answer, the number of objects it confirms, which the request counters record, and the bytes of those
+ * it created, which their namespace's quota total adds (an existing object it reused adds none). */
 export interface BatchResult {
   readonly response: Response;
   readonly objectCount: number;
+  readonly createdBytes: number;
 }
 
 export async function batchCreate(request: Request, client: ClientRow, dropbox: Dropbox): Promise<BatchResult> {
@@ -194,6 +196,7 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
     });
     phase = 'verify';
     const objects: ObjectMetadata[] = [];
+    let createdBytes = 0;
     for (const [index, entry] of records(finished.entries, sessions.length).entries()) {
       diagnosticEntry = entry;
       const expected = manifest.objects[index];
@@ -213,9 +216,10 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
         throw incomplete();
       }
       objects.push(metadata);
+      if (entry['.tag'] === 'success') createdBytes += metadata.sizeBytes;
     }
     const response = Response.json(toWire(BatchCreateResponseSchema, create(BatchCreateResponseSchema, { objects })), { headers: { 'cache-control': 'no-store' } });
-    return { response, objectCount: objects.length };
+    return { response, objectCount: objects.length, createdBytes };
   } catch (error) {
     controller.abort();
     await outgoing?.cancel().catch(() => undefined);

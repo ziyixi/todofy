@@ -12,6 +12,7 @@ import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
 import "storage/ui/v1/client.proto";
 import "storage/ui/v1/overview.proto";
 
@@ -22,6 +23,8 @@ option java_package = "science.ziyixi.storage.ui.v1";
 // Connection and namespace credentials for the Storage service.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the small owner credential registry is listed as a bounded collection; individual lookup is unnecessary. --)
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: the namespaces are read with the quota in the overview; a separate list is unnecessary. --)
 service StorageUiService {
   option (google.api.default_host) = "storage.ziyixi.science";
 
@@ -91,6 +94,56 @@ service StorageUiService {
       body: "*"
     };
     option (google.api.method_signature) = "name";
+  }
+
+  // Lower (or raise, up to the fixed maximum) the quota over every namespace's bytes. Only `limit_bytes` can be
+  // named, and the mask must name it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateQuota(UpdateQuotaRequest) returns (Quota) {
+    option (google.api.http) = {
+      patch: "/api/v1/{quota.name=quota}"
+      body: "quota"
+    };
+    option (google.api.method_signature) = "quota,update_mask";
+  }
+
+  // Set one namespace's tier, which decides whether it keeps writing once the quota is reached. Only `tier`
+  // can be named, and the mask must name it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateNamespace(UpdateNamespaceRequest) returns (Namespace) {
+    option (google.api.http) = {
+      patch: "/api/v1/{namespace.name=namespaces/*}"
+      body: "namespace"
+    };
+    option (google.api.method_signature) = "namespace,update_mask";
+  }
+
+  // The Durable Object's daily backup and the last restore into it (storage/docs/backup.md). It reads only the
+  // object's own state, so it answers while a restore runs.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
+    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Restores a backup into this store, which must hold no row but its own new keys (otherwise STORE_NOT_EMPTY).
+  // The object reads the backup from its own bucket and checks every part's SHA-256 and rows before it inserts
+  // them, in bounded alarm steps. Until it is done every other request is refused (RESTORE_RUNNING). Answers the
+  // status with the restore running; repeating the call resumes an unfinished restore of the same backup (or of
+  // any, with `backup` empty); another backup is RESTORE_RUNNING. Dropbox is connected again afterwards.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RestoreBackup(RestoreBackupRequest) returns (BackupStatus) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=backupStatus}:restoreBackup"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,backup";
   }
 }
 
@@ -185,4 +238,49 @@ message StartObjectScanRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "storage.ziyixi.science/ObjectScan"
   ];
+}
+
+// Input of UpdateQuota.
+message UpdateQuotaRequest {
+  // The new value of `limit_bytes`; other fields are ignored.
+  Quota quota = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // AIP-134: must be `limit_bytes` (a query parameter); absent, empty or `*` is BAD_REQUEST, so a client never
+  // changes the quota by accident.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of UpdateNamespace.
+message UpdateNamespaceRequest {
+  // namespaces/{namespace} and the new value of the fields `update_mask` names.
+  Namespace namespace = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // AIP-134: the Namespace fields to replace (a query parameter, `update_mask=tier`); absent, empty or `*` is
+  // BAD_REQUEST.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of GetBackupStatus.
+message GetBackupStatusRequest {
+  // Always backupStatus.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "storage.ziyixi.science/BackupStatus"
+  ];
+}
+
+// Input of RestoreBackup.
+message RestoreBackupRequest {
+  // Always backupStatus.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "storage.ziyixi.science/BackupStatus"
+  ];
+  // The backup to restore, `backups/<job start>/` (for example `backups/2026-11-28T061300Z/`); empty restores the
+  // newest complete one (the bucket's latest.json).
+  string backup = 2 [(google.api.field_behavior) = OPTIONAL];
 }
