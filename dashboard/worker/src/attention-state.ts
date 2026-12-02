@@ -48,7 +48,8 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
-function signature(item: AttentionItem): string {
+/** A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it. */
+export function signature(item: Pick<AttentionItem, 'source' | 'code' | 'severity' | 'since' | 'metrics' | 'observed'>): string {
   const fields = Object.hasOwn(CONDITION_METRICS, item.code) ? CONDITION_METRICS[item.code] ?? [] : [];
   const counts = NEWSLETTER_BATCH_CODES.includes(item.code) && item.metrics.unknown_revision !== undefined
     ? [item.metrics.unknown_revision] : fields.map((key) => item.metrics[key] ?? null);

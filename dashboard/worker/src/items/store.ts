@@ -1,0 +1,233 @@
+/**
+ * The incident inbox in HomeState's SQLite (schema.ts): reads, the machine's transitions written with their audit row in
+ * one transaction, the agent's attempts, the signals an operation is expected to cause, the retention the Alarm runs and
+ * the brief's read time. The projection from the digest's conditions is project.ts. Reads go through HomeState's row
+ * counter, and none is unbounded: the table holds at most ITEMS_MAX rows.
+ *
+ * Every write that changes what an item says (its state, plan, approval, note or condition signature) takes a new etag,
+ * and the transitions compare the caller's first: a decision of the owner makes the agent's older write
+ * fail. Refreshed evidence, last_seen, the attempts and the expectations keep the etag.
+ */
+import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
+import { actorOf, decide, EVENT_KINDS, type ItemEvent, type Refusal } from './machine.ts';
+import {
+  ATTEMPT_WINDOW_MS, ATTEMPTS_KEPT, checkPlan, EXPECTS_MAX, isCode, isId, isSource, itemId, NO_EVIDENCE, RETENTION_MS,
+  type Evidence, type Expectation, type Item, type Scalar,
+} from './schema.ts';
+import type { OpsSeverity } from '../api-types.ts';
+
+export type ItemStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
+export type ItemOutcome = { readonly ok: true; readonly item: Item } | { readonly ok: false; readonly code: Refusal | 'item_not_found' | 'item_changed' };
+/** The fields a write may set: all but the identity and the first sighting. */
+export type ItemUpdate = Partial<Omit<Item, 'number' | 'id' | 'app' | 'code' | 'object' | 'first_seen'>>;
+
+/** The `state` document holding the brief's last read time (the only thing a brief read writes). */
+export const BRIEF_READS_KEY = 'brief_reads';
+
+interface ItemRow extends Record<string, SqlStorageValue> {
+  number: number; app: string; code: string; object: string; severity: string; state: string; etag: string; signature: string;
+  active: number; first_seen: number; opened_at: number; critical_at: number | null; last_seen: number; state_at: number; attempts: string;
+  harmless_until: number | null; shelved_until: number | null; reason: string | null; evidence: string; plan: string | null;
+  approved: string | null; owner_note: string | null; expects: string | null; linked_to: number | null; linked_until: number | null;
+}
+
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['attempts', 'evidence', 'plan', 'approved', 'owner_note', 'expects']);
+
+function parsed<T>(text: string | null, empty: T): T {
+  return text === null ? empty : JSON.parse(text) as T;
+}
+
+function fromRow(row: ItemRow): Item {
+  return {
+    number: row.number, id: itemId(row.number), app: row.app, code: row.code, object: row.object, severity: row.severity as OpsSeverity,
+    state: row.state as Item['state'], etag: row.etag, signature: row.signature, active: row.active === 1, first_seen: row.first_seen,
+    opened_at: row.opened_at, critical_at: row.critical_at, last_seen: row.last_seen, state_at: row.state_at, attempts: parsed<number[]>(row.attempts, []),
+    harmless_until: row.harmless_until, shelved_until: row.shelved_until, reason: row.reason, evidence: parsed<Evidence>(row.evidence, NO_EVIDENCE),
+    plan: parsed<Item['plan']>(row.plan, null), approved: parsed<Item['approved']>(row.approved, null),
+    owner_note: parsed<Item['owner_note']>(row.owner_note, null), expects: parsed<Expectation[]>(row.expects, []),
+    linked_to: row.linked_to, linked_until: row.linked_until,
+  };
+}
+
+/** A field's column value: JSON for the structured ones (no expectation: NULL), 0/1 for `active`. */
+function column(key: string, value: unknown): SqlStorageValue {
+  if (key === 'expects') return (value as readonly Expectation[]).length === 0 ? null : JSON.stringify(value);
+  if (JSON_COLUMNS.has(key)) return value === null ? null : JSON.stringify(value);
+  if (key === 'active') return value === true ? 1 : 0;
+  return value as SqlStorageValue;
+}
+
+export function newEtag(): string {
+  return `i1-${crypto.randomUUID()}`;
+}
+
+/** The item's automatic attempts within ATTEMPT_WINDOW_MS of `now`. */
+export function attemptsWithin(item: Item, now: number): number {
+  return item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS && at <= now).length;
+}
+
+/** What an audit row keeps of an event: codes, numbers and ids, never text. */
+function auditParams(event: ItemEvent): Record<string, Scalar> {
+  switch (event.kind) {
+    case 'harmless':
+    case 'close':
+      return isCode(event.reason) ? { reason: event.reason } : {};
+    case 'approve':
+      return isId(event.plan_id) ? { plan_id: event.plan_id } : {};
+    case 'shelve':
+      return Number.isSafeInteger(event.until) ? { until: event.until } : {};
+    case 'reject':
+      return { note: event.note === undefined ? 0 : 1 };
+    case 'escalate':
+    case 'fix_failed': {
+      const plan = checkPlan(event.plan);
+      return plan === null ? {} : { plan_id: plan.recommendation.plan_id, options: 1 + plan.alternatives.length };
+    }
+    default:
+      return {};
+  }
+}
+
+export class ItemStore {
+  private readonly storage: ItemStorage;
+  private readonly readRows: ReadRows;
+
+  constructor(storage: ItemStorage, readRows: ReadRows) {
+    this.storage = storage;
+    this.readRows = readRows;
+  }
+
+  /** Runs `fn` in one SQLite transaction: a throw writes nothing. */
+  transaction<T>(fn: () => T): T {
+    return this.storage.transactionSync(fn);
+  }
+
+  get(number: number): Item | null {
+    const row = this.readRows<ItemRow>('SELECT * FROM ops_items WHERE number = ?', number)[0];
+    return row === undefined ? null : fromRow(row);
+  }
+
+  find(app: string, code: string, object = ''): Item | null {
+    const row = this.readRows<ItemRow>('SELECT * FROM ops_items WHERE app = ? AND code = ? AND object = ?', app, code, object)[0];
+    return row === undefined ? null : fromRow(row);
+  }
+
+  /** Every item but the closed ones, by number. */
+  open(): Item[] {
+    return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state != 'closed' ORDER BY number").map(fromRow);
+  }
+
+  /** The items whose condition is present (or not yet known to have recovered). */
+  active(): Item[] {
+    return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE active = 1 ORDER BY number').map(fromRow);
+  }
+
+  /** The items with expected signals of an operation. */
+  expecting(): Item[] {
+    return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE expects IS NOT NULL ORDER BY number').map(fromRow);
+  }
+
+  /** Shelved items whose shelving has ended at `now`. */
+  shelvedUntil(now: number): Item[] {
+    return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state = 'shelved' AND shelved_until <= ? ORDER BY number", now).map(fromRow);
+  }
+
+  count(): number {
+    return this.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_items')[0]?.n ?? 0;
+  }
+
+  /** A new item in state `new`: its number is the next one, never one handed out before. */
+  create(fields: Pick<Item, 'app' | 'code' | 'object' | 'severity' | 'signature' | 'evidence' | 'linked_to' | 'linked_until'>, now: number): Item {
+    const row = this.readRows<ItemRow>(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
+        critical_at, last_seen, state_at, attempts, evidence, linked_to, linked_until) VALUES (?, ?, ?, ?, 'new', ?, ?, 1, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
+        RETURNING *`,
+    fields.app, fields.code, fields.object, fields.severity, newEtag(), fields.signature, now, now, fields.severity === 'critical' ? now : null, now, now,
+    JSON.stringify(fields.evidence), fields.linked_to, fields.linked_until)[0];
+    if (row === undefined) throw new Error('item_not_created');
+    return fromRow(row);
+  }
+
+  /** Writes `changes` as they are (the machine and the projection decide them). */
+  update(item: Item, changes: ItemUpdate): Item {
+    const entries = Object.entries(changes);
+    if (entries.length === 0) return item;
+    this.storage.sql.exec(`UPDATE ops_items SET ${entries.map(([key]) => `${key} = ?`).join(', ')} WHERE number = ?`,
+      ...entries.map(([key, value]) => column(key, value)), item.number);
+    return { ...item, ...changes };
+  }
+
+  /**
+   * One event of the machine on item `number`, by the connection in `ref`, if `etag` is the item's: the changes and their
+   * audit row in one transaction. A refusal changes nothing but is audited too; a reference or an event kind outside the
+   * audit's schema writes nothing at all (`invalid_input`).
+   */
+  transition(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
+    if (!refValid(ref) || !Number.isSafeInteger(number) || !EVENT_KINDS.includes(event.kind)) return { ok: false, code: 'invalid_input' };
+    return this.storage.transactionSync((): ItemOutcome => {
+      const item = this.get(number);
+      let outcome: ItemOutcome;
+      if (item === null) outcome = { ok: false, code: 'item_not_found' };
+      else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
+      else {
+        const decision = decide(item, event, actorOf(ref.via), now);
+        outcome = decision.ok ? { ok: true, item: this.update(item, { ...decision.changes, etag: newEtag() }) } : decision;
+      }
+      recordAudit(this.storage.sql, {
+        at: now, ref, item: number, op: event.kind, params: auditParams(event), result: outcome.ok ? 'ok' : outcome.code,
+        verify: event.kind === 'verified' ? 'passed' : event.kind === 'verify_failed' ? 'failed' : null,
+      });
+      return outcome;
+    });
+  }
+
+  /** Counts one automatic attempt on the item at `now`; the window survives a close and a reopen. */
+  recordAttempt(number: number, now: number): Item | null {
+    const item = this.get(number);
+    if (item === null) return null;
+    const attempts = [...item.attempts.filter((at) => at > now - ATTEMPT_WINDOW_MS), now].slice(-ATTEMPTS_KEPT);
+    return this.update(item, { attempts });
+  }
+
+  /**
+   * Records the signals an operation on open item `number` is expected to cause until `until` (the operation catalog
+   * declares them): while they hold, the items those signals open are linked to this one (project.ts). False, writing
+   * nothing, for a closed or missing item or a value outside its bounds.
+   */
+  expect(number: number, signals: readonly { readonly app: string; readonly code: string }[], until: number, now: number): boolean {
+    const item = this.get(number);
+    const valid = signals.length > 0 && signals.length <= EXPECTS_MAX && signals.every((signal) => isSource(signal.app) && isCode(signal.code))
+      && Number.isSafeInteger(until) && until > now && until <= now + RETENTION_MS;
+    if (item === null || item.state === 'closed' || !valid) return false;
+    this.update(item, { expects: signals.map((signal) => ({ app: signal.app, code: signal.code, until })) });
+    return true;
+  }
+
+  /**
+   * At ITEMS_MAX rows: deletes the oldest closed item whose condition recovered, closed before ATTEMPT_WINDOW_MS (its
+   * attempts are older, so a recurrence loses none); false when there is none.
+   */
+  evict(now: number): boolean {
+    const row = this.readRows<{ number: number }>(`SELECT number FROM ops_items WHERE state = 'closed' AND active = 0 AND state_at <= ?
+      ORDER BY state_at, number LIMIT 1`, now - ATTEMPT_WINDOW_MS)[0];
+    if (row === undefined) return false;
+    this.storage.sql.exec('DELETE FROM ops_items WHERE number = ?', row.number);
+    return true;
+  }
+
+  /**
+   * The retention (HomeState's Alarm): closed and harmless items whose condition recovered and that have kept their state
+   * RETENTION_MS, and older audit rows. An item whose condition is still present stays, so it never comes back as new.
+   */
+  prune(now: number): void {
+    this.storage.sql.exec("DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ?", now - RETENTION_MS);
+    pruneAudit(this.storage.sql, now);
+  }
+
+  /** Records a brief read at `now`; answers the previous one (null before the first). */
+  briefRead(now: number): number | null {
+    const previous = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+    this.storage.sql.exec('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+      BRIEF_READS_KEY, JSON.stringify({ last_read_at: now }), now);
+    return previous === undefined ? null : (JSON.parse(previous.doc) as { last_read_at: number }).last_read_at;
+  }
+}

@@ -107,11 +107,17 @@ copied_source_files(
         "evaluate.test.ts",
         "fixtures/model-router-ok.json",
         "fixtures/personal-mcp-ok.json",
+        "golden/home-read.json",
         "golden/ops-v1.json",
         "graphql-fixture.ts",
         "guard.test.ts",
+        "home-read-golden.test.ts",
         "http.test.ts",
         "idl.test.ts",
+        "items-brief.test.ts",
+        "items-fixture.ts",
+        "items-machine.test.ts",
+        "items-store.test.ts",
         "jwt.ts",
         "limits.test.ts",
         "mcp.test.ts",
@@ -386,6 +392,28 @@ proto_vitest_test(
     ],
 )
 
+proto_vitest_test(
+    name = "home-read-golden_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":golden/home-read.json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":home-read-golden.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/dashboard/mcp/v1:ts",
+        "//proto/ops/v1:ts",
+    ],
+)
+
 workspace_link(
     name = "http_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -434,6 +462,60 @@ proto_vitest_test(
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "items-brief_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":items-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":items-brief.test.ts"],
+    deps = [
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/brief",
+        "//dashboard/worker/src:items/schema",
+    ],
+)
+
+proto_vitest_test(
+    name = "items-machine_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":items-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":items-machine.test.ts"],
+    deps = [
+        "//dashboard/worker/src:items/machine",
+        "//dashboard/worker/src:items/schema",
+    ],
+)
+
+proto_vitest_test(
+    name = "items-store_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":items-fixture.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":items-store.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/project",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/ops/v1:ts",
     ],
 )
 

@@ -180,7 +180,8 @@ export function closeStores(): void {
 /**
  * Every HomeState table with synthetic rows: `canary_runs` big enough that a job takes more than one step, rowid gaps,
  * a row deleted and inserted again, text with quotes, newlines and CJK, NULLs, and a blob in a TEXT column. The
- * attention sequence's head is 7, as many as its occurrences.
+ * attention sequence's head is 7, as many as its occurrences; the inbox holds items M-3 and M-5 (its sequence is 5) and
+ * two audit rows.
  */
 export function seed(database: DatabaseSync, runs = 1200): void {
   const at = Date.parse('2026-11-20T00:00:00Z');
@@ -202,6 +203,16 @@ export function seed(database: DatabaseSync, runs = 1200): void {
     database.prepare('INSERT INTO item_since (key, since) VALUES (?, ?)').run(key, at);
   database.exec("DELETE FROM item_since WHERE key = 'dashboard:tick_stale'");
   database.prepare('INSERT INTO item_since (key, since) VALUES (?, ?)').run('dashboard:tick_stale', at + 1);
+  const item = database.prepare(`INSERT INTO ops_items (number, app, code, object, severity, state, etag, signature, active, first_seen,
+    opened_at, critical_at, last_seen, state_at, attempts, evidence, plan, owner_note) VALUES (?, 'mail-hero', ?, '', 'critical', ?, ?, '[]', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  item.run(3, 'backup_stale', 'needs_owner', 'i1-3', at, at, at, at, at, `[${String(at)}]`, '{"codes":[],"metrics":{"age_seconds":1},"times":{},"ids":{}}',
+    JSON.stringify({ conclusion: { text: 'Synthetic “backup” 汉字', agent_authored: true } }), null);
+  item.run(5, 'delivery_failed', 'in_progress', 'i1-5', at, at, at + 1, at, at, '[]', '{"codes":[],"metrics":{},"times":{},"ids":{}}', null,
+    JSON.stringify({ text: 'Synthetic note\nline', at, relayed: true }));
+  const audit = database.prepare(`INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, '{}', 'ok', ?)`);
+  audit.run(at, 'ops', 'lease-1', null, 3, 'escalate', null);
+  audit.run(at + 1, 'ops_owner', null, '00000000-0000-4000-8000-000000000002', 5, 'reject', null);
   for (let seq = 1; seq <= 7; seq++) {
     database.prepare(`INSERT INTO attention_occurrences (key, name, source, code, target, signature, etag, dismissed_at, occurrence_seq)
       VALUES (?, ?, 'newsletter', ?, '{"view":"ops"}', '[]', ?, ?, ?)`)

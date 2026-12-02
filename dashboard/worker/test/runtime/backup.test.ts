@@ -3,9 +3,9 @@
  * bound: a tick arms the Alarm, which backs every table up to the local bucket on the wall clock; GetBackupStatus reports
  * it; a restore into a store with rows is refused; the backup's objects restore into an empty Home (another environment,
  * as after a disaster), which refuses every other call until it is done, verifies every table, moves its attention
- * sequence past the backup's and backs itself up at once; and an object the Worker does not route to keeps its Alarm
- * off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the wall clock, so these
- * tests wait for it. Synthetic data only.
+ * sequence and its item numbers past the backup's and backs itself up at once; and an object the Worker does not route
+ * to keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the
+ * wall clock, so these tests wait for it. Synthetic data only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -26,10 +26,11 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
+const ITEM_NUMBER_GAP = 10_000;
 const harnesses: FlowHarness[] = [];
 afterEach(async () => {
   await Promise.all(harnesses.splice(0).map((harness) => harness.dispose()));
@@ -39,7 +40,7 @@ interface Manifest {
   format: string;
   schema_version: number;
   created_at: string;
-  tables: { name: string; columns: string[]; rows: number; parts: { key: string; rows: number; sha256: string }[] }[];
+  tables: { name: string; columns: string[]; rows: number; sequence: number | null; parts: { key: string; rows: number; sha256: string }[] }[];
   excluded: { tables: string[] };
 }
 
@@ -124,11 +125,19 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
       'completed_at', 'finished_at', 'deadline_at', 'doc']],
     ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
     ['item_since', ['rowid', 'key', 'since']],
+    ['ops_audit', ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify']],
+    ['ops_items', ['rowid', 'number', 'app', 'code', 'object', 'severity', 'state', 'etag', 'signature', 'active', 'first_seen', 'opened_at',
+      'critical_at', 'last_seen', 'state_at', 'attempts', 'harmless_until', 'shelved_until', 'reason', 'evidence', 'plan', 'approved', 'owner_note', 'expects',
+      'linked_to', 'linked_until']],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
     ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],
   ]);
   const head = sequenceHead(rows.state);
   expect(head).toBeGreaterThan(0);
+  // The tick opened the degraded app's conditions as inbox items, M-1 first.
+  const items = manifest.tables.find((table) => table.name === 'ops_items');
+  expect(items?.rows).toBeGreaterThan(0);
+  expect(items?.sequence).toBe(items?.rows);
   // A store with rows is never a restore's target.
   const refused = await source.home.post(RESTORE, { backup: '' });
   expect(refused.status).toBe(400);
@@ -172,6 +181,8 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(sequenceHead(restored.rows.state)).toBe(head + ATTENTION_SEQUENCE_GAP);
   const others = (state: unknown[][] | undefined) => state?.filter((row) => row[1] !== 'attention_sequence');
   expect({ ...restored.rows, state: others(restored.rows.state) }).toEqual({ ...rows, state: others(rows.state) });
+  // And its item numbers past the backup's by their gap, in workerd's SQLite too.
+  expect(restored.manifest.tables.find((table) => table.name === 'ops_items')?.sequence).toBe((items?.sequence ?? 0) + ITEM_NUMBER_GAP);
   // A cursor the lost Home may have handed out after its backup is behind the restored head, never ahead of it.
   const namespace = await target.home.mf.getDurableObjectNamespace('HOME', 'home');
   const stub = namespace.get(namespace.idFromName('home-v1')) as unknown as { readHome(after: number, at: number): Promise<ReadHomeResponse> };

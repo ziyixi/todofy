@@ -32,8 +32,11 @@
 import type { OpsSeverity } from './api-types.ts';
 
 export const BACKUP_FORMAT = 'home-backup-v1';
-/** HomeState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). */
-export const SCHEMA_VERSION = 1;
+/**
+ * HomeState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
+ * incident inbox's ops_items and ops_audit (items/schema.ts); a version-1 backup restores with them empty.
+ */
+export const SCHEMA_VERSION = 2;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
