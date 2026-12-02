@@ -666,6 +666,7 @@ class DriftAcceptance(unittest.TestCase):
         self.assertEqual(control.RETIRED_BINDINGS, {
             "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
             "mailsort": {"AI", "CODEX_ENDPOINT_URL"},
+            "dashboard": {"TASK_INBOX"},
         })
         for app, names in control.RETIRED_BINDINGS.items():
             for path in control.WORKERS[app]:
