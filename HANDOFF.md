@@ -427,7 +427,8 @@ conclusion codes and times; only runs GitHub starts by itself (push, schedule, w
 one. A failed latest decisive run is the workflow's own warning (`actions_ci_failed`, `actions_reconcile_failed`,
 `actions_content_config_failed`) until a later run succeeds, and reads that keep failing are one `actions_unavailable`
 warning, with a backoff up to 12 hours that also honours rate limits; without the token nothing is read or reported. A
-tick now makes at most 37 of its 45 outbound calls and a refresh 18 of 20; the Worker bundle is 225.4 KiB gzip and its
+tick now makes at most 37 of its 45 outbound calls and a refresh 18 of 24 (the bound rises from 20, so a private
+catalog's probes still fit beside the two new status reads); the Worker bundle is 225.4 KiB gzip and its
 budget rises from 225 to 230 KiB, for the owner to confirm. Tests: `//dashboard:check`, `//.github/scripts:check`,
 `//contracts:check`, `//tools/service-catalog:check`, `//tools/cloud-config:check`, `//proto:check` and the generator
 checks. Release scope: the regenerated `tools/cloud-config/worker-secrets.json` is a release input of every Worker, so

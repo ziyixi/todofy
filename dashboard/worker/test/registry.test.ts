@@ -3,7 +3,7 @@ import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
 import opsReadme from '../../../contracts/ops-v1/README.md?raw';
 import { describe, expect, it } from 'vitest';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { MAX_OUTBOUND_PER_TICK, VIEW_BODY_BUDGET } from '../src/api-types.ts';
+import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, VIEW_BODY_BUDGET } from '../src/api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
 import { ICON_KEYS } from '../src/idl.ts';
 import {
@@ -214,6 +214,9 @@ describe('the registry', () => {
     expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
     // 15 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
     expect(outboundPerRefresh()).toBe(18);
+    // A private catalog's probes join every refresh: keep room for six of them.
+    expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
+    expect(MAX_OUTBOUND_PER_REFRESH).toBeLessThan(50);
     // Those, GraphQL, 3 guarded entries' setGuard, one canary's 2 calls, 12 drift calls and 1 GitHub Actions read.
     expect(outboundPerTick()).toBe(37);
   });

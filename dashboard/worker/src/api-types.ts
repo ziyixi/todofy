@@ -338,8 +338,11 @@ export const VIEW_ROWS_READ_MAX = 320;
  * registry (outboundPerTick() in registry.ts, tested against this bound), so a new app does not change it.
  */
 export const MAX_OUTBOUND_PER_TICK = 45;
-/** Outbound calls one owner refresh may make (tested). */
-export const MAX_OUTBOUND_PER_REFRESH = 20;
+/**
+ * Outbound calls one owner refresh may make (tested), under Free's 50 subrequests. The public registry's own refresh is
+ * pinned in its test; the rest is room for a private catalog's probes, which join every refresh.
+ */
+export const MAX_OUTBOUND_PER_REFRESH = 24;
 
 /** A Worker's error rate is judged only with at least this many requests today (UTC). */
 export const ERROR_RATE_MIN_REQUESTS = 20;
