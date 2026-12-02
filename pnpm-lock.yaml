@@ -1442,9 +1442,15 @@ importers:
 
   tools/bazel/js-deps:
     dependencies:
+      '@axe-core/playwright':
+        specifier: 'catalog:'
+        version: 4.13.0(playwright-core@1.63.0)
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20260929.1
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.63.0
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.104.0(react@19.3.0)
