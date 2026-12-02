@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import time, timedelta
 from types import MappingProxyType
 
-__version__ = "2.8.3"
+__version__ = "2.8.4"
 API = "v1"
 
 # The newest manifest layout this SDK reads; client_min_version is checked separately.

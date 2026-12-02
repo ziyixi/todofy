@@ -392,8 +392,10 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.8.2", True),
             ("2.8.3rc1", True),
             ("2.8.3", True),
-            ("2.8.4rc1", False),
-            ("2.8.4", False),
+            ("2.8.4rc1", True),
+            ("2.8.4", True),
+            ("2.8.5rc1", False),
+            ("2.8.5", False),
             ("2.9.0", False),
             ("next", False),
         ):

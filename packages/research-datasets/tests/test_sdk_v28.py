@@ -638,7 +638,7 @@ class SdkV28Tests(unittest.TestCase):
                 )
 
     def test_version_and_unverified_news_physical_gate(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.8.3")
+        self.assertEqual(research_datasets.__version__, "2.8.4")
         sessions = _nyse_sessions(date(2024, 1, 2), 90)
         ver = _build_rich_synthetic_version(sessions=sessions)
         anchors_df = pd.DataFrame(
@@ -1490,6 +1490,99 @@ class SdkV28Tests(unittest.TestCase):
                 self.assertEqual(paths2, paths)
                 self.assertEqual(client.usage()["requests"], 6)
                 self.assertEqual(client.usage()["cached_parts"], 6)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_client_counts_cold_tier_answers_and_retries_a_busy_cold_read(
+        self,
+    ) -> None:
+        import urllib.parse
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from unittest import mock
+
+        body = b"synthetic-cold-shard" * 32
+        key = "datasets/synthetic/part-0.parquet"
+        calls: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                calls.append(q.get("key", [""])[0])
+                if len(calls) == 1:
+                    problem = json.dumps(
+                        {
+                            "error": {
+                                "code": 503,
+                                "status": "UNAVAILABLE",
+                                "message": "synthetic busy",
+                                "details": [
+                                    {
+                                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                                        "reason": "COLD_READ_BUSY",
+                                    }
+                                ],
+                            }
+                        }
+                    ).encode()
+                    self.send_response(503)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Retry-After", "2")
+                    self.send_header("Content-Length", str(len(problem)))
+                    self.end_headers()
+                    self.wfile.write(problem)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("x-quant-read-tier", "cold")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch("research_datasets.client.time.sleep") as sleep,
+            ):
+                client = research_datasets.Client(
+                    "synthetic-key",
+                    f"http://127.0.0.1:{server.server_address[1]}",
+                    Path(tmp),
+                    max_requests=20,
+                    quiet=True,
+                )
+                item = {
+                    "key": key,
+                    "sha256": hashlib.sha256(body).hexdigest(),
+                    "size_bytes": len(body),
+                }
+                self.assertEqual(client._artifact(item).read_bytes(), body)
+                self.assertEqual(calls, [key, key])
+                sleep.assert_called_once_with(2.0)
+                self.assertEqual(
+                    client.usage(),
+                    {
+                        "requests": 2,
+                        "bytes": len(body),
+                        "cached_parts": 0,
+                        "cold_parts": 1,
+                    },
+                )
+                # A cached part is not read again, so it is not counted as cold again.
+                client._artifact(item)
+                self.assertEqual(client.usage()["cold_parts"], 1)
+                self.assertIn(
+                    "retry-after", research_datasets.client._HINTS["COLD_READ_BUSY"]
+                )
+                self.assertIn(
+                    "冷备份", research_datasets.client._HINTS["COLD_COPY_LOST"]
+                )
         finally:
             server.shutdown()
             server.server_close()

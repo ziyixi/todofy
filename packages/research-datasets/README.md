@@ -108,6 +108,16 @@ and local view identity. This can read more source data and use more CPU than a 
 existing historical/prebuilt view. Checkpoints should retain the normalized recipe and next date, and pin samples by
 `(asset_id, signal_session)`; `row_id` is a view-local pointer. The prebuilt bundle files and their format are unchanged.
 
+### 2.8.4 cold-tier reads
+
+A superseded fixed version may leave the service's hot archive and still be readable: the service then answers its
+manifest and parts from a slower cold copy, through the same `artifact` route, and marks each such answer with a
+cold-tier response header. Earlier clients read these versions unchanged. `usage()` adds `cold_parts`, the number of
+answers that came from the cold tier, and progress lines name them. A cold read the service cannot serve at once
+answers `COLD_READ_BUSY` with `retry-after`; the client retries it like other 503 answers and its error explains the
+reason. A cold copy the service has lost answers `COLD_COPY_LOST`, which the error also explains. Version selection,
+caching, verification and file formats are unchanged.
+
 ### 2.0 reading rules
 
 - `time_policy` is required: `public_reconstructed` (training and live) or `observed_content` (audit).
