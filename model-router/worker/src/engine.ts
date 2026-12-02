@@ -63,7 +63,7 @@ interface Context {
 export const PRIVATE_INFERENCE_APP = 'private-app';
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
 // is never left outside the pause.
-const knownApps = new Set(['console', ...BACKGROUND_CALLERS]);
+const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
 const privateModels = new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']);
 
 interface OpenAISpendHooks {
@@ -528,7 +528,7 @@ export class RouterEngine extends DurableObject<Env> {
       maintenance: () => this.env.MAINTENANCE_MODE === 'true',
     });
   }
-  /** pause_background_callers' pause in force (ops-catalog.ts): for Ops status and the Worker's private-app route. */
+  /** pause_background_callers' pause in force (ops-catalog.ts), for Ops status. */
   callerPause(): CallerPause | null {
     return this.runs.pause(Date.now());
   }

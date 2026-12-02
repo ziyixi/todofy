@@ -281,7 +281,8 @@ the app's clock ends it early (counter `ended`); while it holds, the status carr
 under `PROCESSING_PAUSED`), Watch `pause_checks` (24 h; scheduled checks and confirmations wait, the owner's check goes
 on, and no watch is changed, so the owner's paused watches stay paused), recall `pause_capture` (12 h; uploads are
 answered and dropped, so what is captured meanwhile is lost), Model Router `pause_background_callers` (24 h; the apps'
-bindings, the private app and Newsletter get a retryable `UNAVAILABLE` with `Retry-After`, the owner's console goes on),
+bindings and Newsletter get a retryable `UNAVAILABLE` with `Retry-After`, the owner's console and the private app's
+stateless route, which reaches no Durable Object, go on),
 and mailsort `mode_off` and `mode_live` (manual; they set the owner's mode as the settings do; `mode_live` runs only
 when the owner starts it on Home, `via` `owner_home`, and is refused `mode_limited` while `MAILSORT_MODE` is below
 live). Each pause lives in the app's own Durable Object storage beside its run ledger, never in D1 (Watch's meta rows

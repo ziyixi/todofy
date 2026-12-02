@@ -115,9 +115,9 @@ Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-cata
 `RouterEngine` 的 SQLite 里，不在 D1、不进备份。
 
 Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
-（应用绑定 mailsort、todofy、私有应用和 Newsletter 机器凭据）的新推理答可重试的 `UNAVAILABLE`（原因
+（应用绑定 mailsort、todofy 和 Newsletter 机器凭据）的新推理答可重试的 `UNAVAILABLE`（原因
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
 重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
 错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度
-计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份；私有应用走无状态路由，
-每个 isolate 最多每 30 秒向引擎读一次。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。私有应用的无状态路由不受暂停：它不经任何
+Durable Object，暂停读数会让它在泵运行时每个 isolate 每 30 秒多一次引擎请求；私有应用按 Home 的用量自行限速。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。

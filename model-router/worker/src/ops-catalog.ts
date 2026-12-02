@@ -68,8 +68,12 @@ export const OPERATION_TABLE = {
   // A day at most: the callers' own daily budgets start again within it.
   pause_background_callers: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
 } as const satisfies Readonly<Record<string, OperationFacts>>;
-/** The callers pause_background_callers holds: every one but the owner's console (engine.ts derives `knownApps` from it). */
-export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'newsletter', 'private-app'];
+/**
+ * The callers pause_background_callers holds: every one the engine serves but the owner's console. The private app's
+ * stateless route is not held: it reaches no Durable Object, and a pause read on it would add an engine request per
+ * isolate every half minute while its pump runs; the private app paces itself by Home's usage instead.
+ */
+export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'newsletter'];
 
 /** Pure: why a pause_background_callers run may not start now (a refusal code), or null. An until at or before `now`
  * ends the pause. */
