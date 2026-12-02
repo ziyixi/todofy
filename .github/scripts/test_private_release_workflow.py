@@ -429,6 +429,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("private_worker_configuration_mismatch", True),
             ("private_image_visibility_required", True),
             ("private_package_bootstrap_required", True),
+            ("private_release_busy", True),
             ("release_dependency_http_403", True),
             ("private_synthetic_resource", False),
             ("private_release_failed_bazel_build synthetic-secret", False),
