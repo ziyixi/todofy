@@ -130,6 +130,8 @@ _HINTS = {
     "ASSET_NOT_IN_DATA": "所选证券不在这份数据里。",
     "BAD_REQUEST": "参数被拒绝：检查日期、字段和证券；代码有歧义时改传 asset_id。",
     "UNAVAILABLE": "服务暂时不可用，请稍后重试。",
+    "COLD_READ_BUSY": "这个版本已移出热存储，由采集端提供；采集端正忙，SDK 已按 retry-after 重试。请稍后再读。",
+    "COLD_COPY_LOST": "这个版本已移出热存储，但采集端的冷副本缺失或损坏，需要先从冷备份恢复。",
     "READ_ONLY": "只读 key 不允许这个操作。",
     "CAPABILITY_MISSING": "这个固定版本未包含该数据族或冻结日历：请改用包含该能力的研究版本。",
     "SYMBOL_AMBIGUOUS": "证券代码在这个版本中对应多个证券身份：请改传明确的 asset_id。",
@@ -482,7 +484,8 @@ class Client:
         self.max_requests, self.quiet = max_requests, quiet
         self._opener = urllib.request.build_opener(_NoRedirect)
         self._lock = threading.Lock()
-        self._stats = {"requests": 0, "bytes": 0, "cached_parts": 0}
+        # cold_parts: answers the service marks as read from its cold tier, slower than its hot archive.
+        self._stats = {"requests": 0, "bytes": 0, "cached_parts": 0, "cold_parts": 0}
         self._verified: set[str] = set()
         self._versions: dict[str, Dataset] = {}
         self._latest: str | None = None
@@ -531,6 +534,9 @@ class Client:
                             "UNEXPECTED_HTML",
                             "收到网页而不是数据：只读路径可能被登录页拦截。",
                         )
+                    if response.headers.get("x-quant-read-tier") == "cold":
+                        with self._lock:
+                            self._stats["cold_parts"] += 1
                     if target is None:
                         payload = response.read()
                         with self._lock:
@@ -692,24 +698,28 @@ class Client:
         """An immutable Parquet part named by its manifest SHA-256."""
         return self._artifact(item)
 
-    def _mark(self) -> tuple[int, int, int]:
+    def _mark(self) -> tuple[int, ...]:
         return (
             self._stats["requests"],
             self._stats["bytes"],
             self._stats["cached_parts"],
+            self._stats["cold_parts"],
         )
 
-    def _say(self, before: tuple[int, int, int], label: str) -> None:
+    def _say(self, before: tuple[int, ...], label: str) -> None:
         if self.quiet:
             return
-        spent, size, hits = (now - then for now, then in zip(self._mark(), before))
+        spent, size, hits, cold = (
+            now - then for now, then in zip(self._mark(), before, strict=True)
+        )
         print(
             f"research_datasets · {label} · {spent} 个请求 · {size / 1e6:.1f} MB"
             + (f" · {hits} 个分片来自缓存" if hits else "")
+            + (f" · {cold} 个文件来自冷存储（较慢）" if cold else "")
         )
 
     def usage(self) -> dict[str, int]:
-        """Requests, bytes and cache hits in this session."""
+        """Requests, bytes, cache hits and cold-tier answers in this session."""
         return dict(self._stats)
 
     def versions(self) -> pd.DataFrame:
