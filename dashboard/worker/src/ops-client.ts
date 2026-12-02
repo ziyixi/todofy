@@ -57,19 +57,24 @@ export function isOpsSource(value: string): boolean {
   return formatMatches(file_ops_v1_ops, 'Source', value);
 }
 
-export type OpsCall<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: AppErrorCode };
+/** A call's value, or its closed error code: the contract's and Home's own, plus `E` where a method rejects with more. */
+export type OpsCall<T, E extends string = never> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: AppErrorCode | E };
 
 const TIMEOUT = Symbol('timeout');
 
 /** The binding is absent from this deployment (a local config without it). */
 class MissingBinding extends Error {}
 
-/** Runs one RPC call with a timeout and maps every outcome to a value (§5.1). */
-export async function callOps<T>(
+/**
+ * Runs one RPC call with a timeout and maps every outcome to a value (§5.1). `codes`: the rejections the method has
+ * beyond the contract's ErrorCode (ops.catalog.v1's getOpRun: `not_found`), kept as they are; any other is unavailable.
+ */
+export async function callOps<T, E extends string = never>(
   invoke: () => PromiseLike<unknown>,
   guard: Conformer<T>,
   timeoutMs: number = OPS_TIMEOUT_MS,
-): Promise<OpsCall<T>> {
+  codes: readonly E[] = [],
+): Promise<OpsCall<T, E>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<typeof TIMEOUT>((resolve) => {
@@ -90,6 +95,7 @@ export async function callOps<T>(
   } catch (error) {
     if (error instanceof MissingBinding) return { ok: false, code: 'not_configured' };
     const message = error instanceof Error ? error.message : '';
+    if ((codes as readonly string[]).includes(message)) return { ok: false, code: message as E };
     return { ok: false, code: (OPS_ERROR_CODES as readonly string[]).includes(message) ? (message as ops.ErrorCode) : 'unavailable' };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -147,7 +153,7 @@ export function asStatus(app: OpsApp): Conformer<ops.OpsStatus> {
  * dashboard is the producer of an input: what it sends is checked as the app will check it), or null when the
  * contract refuses them. A request is sent in its canonical wire form (field order; a positional method's fields).
  */
-function encode(method: DescMethod, args: readonly unknown[]): unknown[] | null {
+export function encode(method: DescMethod, args: readonly unknown[]): unknown[] | null {
   try {
     return toWireArguments(method, fromWireArguments(method, args));
   } catch (error) {
@@ -166,7 +172,7 @@ const refused: OpsCall<never> = { ok: false, code: 'invalid_input' };
  * its Ops and WebsiteSync entrypoints); a test compares them with the IDL.
  */
 export const CALLED_METHODS = {
-  'mail-hero': ['status', 'setGuard', 'startCanary', 'canaryDelivery'],
+  'mail-hero': ['status', 'setGuard', 'startCanary', 'canaryDelivery', 'runOp', 'getOpRun'],
   todofy: ['status', 'setGuard', 'canaryResult'],
   watch: ['status', 'setGuard'],
   fleet: ['status', 'setGuard'],
@@ -181,14 +187,15 @@ export const CALLED_METHODS = {
   links: ['status', 'setGuard'],
 } as const;
 
-type Bindings = Pick<Env, OpsSource['binding']>;
+export type Bindings = Pick<Env, OpsSource['binding']>;
 
-function missing(): Promise<never> {
+/** A call on a binding this deployment lacks: callOps answers not_configured. */
+export function missing(): Promise<never> {
   return Promise.reject(new MissingBinding('not_configured'));
 }
 
 /** The app's `Ops` entrypoint, through the binding its registry entry names; undefined when this deployment lacks it. */
-function opsBinding(env: Bindings, app: OpsApp): ops.OpsService | undefined {
+export function opsBinding(env: Bindings, app: OpsApp): ops.OpsService | undefined {
   const source = OPS_SOURCES.get(app);
   return source === undefined ? undefined : env[source.binding];
 }

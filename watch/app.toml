@@ -45,3 +45,16 @@ worker = "watch"
 name = "watch"
 paths = [""]
 session = "24h"
+
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
+[[operations]]
+# ops-v1's guard (contracts/ops-v1 IMPLEMENTATION.md 3c), reached through setGuard.
+id = "shed"
+title = "延后后台任务"
+description = "到期前延后定时检查（每个监视最长到上次检查满一天）和每日清扫（直到到期）；手动检查、待确认变化、通知 Tasks 和管理操作照常，到期自动恢复。"
+method = "set_guard"
+tier = "T1"
+undo = "expires"
+until_max_hours = 36
+cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+expected_signals = [{ source = "watch", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]

@@ -10,6 +10,7 @@ import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { afterEach, expect, it } from 'vitest';
+import { OPERATION_TABLE } from '../../src/op-runs.ts';
 import { HASH, harness } from './harness.ts';
 
 let current: Awaited<ReturnType<typeof harness>> | undefined;
@@ -59,8 +60,11 @@ it('moves a published manifest into the trash for Home, refuses every other way,
   await put(`.storage-cleanup/${ID}.json`, JSON.stringify(manifest));
   const target = 'quant:' + ID;
 
-  // Only Home's own page may ask, only while the owner lets this namespace clean up, only for a target that is one.
-  for (const via of ['agent', 'owner_mcp', 'home']) expect(await op('0000000' + String(via.length), 'cleanup_by_manifest', via, target)).toMatchObject({ state: 'refused', code: 'owner_home_only' });
+  // Only Home's own page may ask (the callers OPERATION_TABLE, and so app.toml, declares), only while the owner lets this
+  // namespace clean up, only for a target that is one.
+  const others = (['home', 'agent', 'owner_mcp', 'owner_home'] as const).filter((via) => !(OPERATION_TABLE.cleanup_by_manifest.via as readonly string[]).includes(via));
+  expect([others, OPERATION_TABLE.restore_trash.via]).toEqual([['home', 'agent', 'owner_mcp'], ['owner_home']]);
+  for (const via of others) expect(await op('0000000' + String(via.length), 'cleanup_by_manifest', via, target)).toMatchObject({ state: 'refused', code: 'owner_home_only' });
   expect(await op('00000010', 'cleanup_by_manifest', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'cleanup_disabled' });
   const enabled = await current.owner('namespaces/quant?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/quant', tier: 'a', cleanup_enabled: true });
   expect(enabled.status).toBe(200);

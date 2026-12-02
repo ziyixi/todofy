@@ -31,6 +31,7 @@ A failed snapshot produces `status_unavailable`, empty counters and only deploym
 
 ### 2.5 Guard: keep or defer
 
+`mail-hero/app.toml` declares the guard as the operation `shed` ([service catalog](../../docs/service-catalog.md#operations)).
 `raw_reconcile`, `lifecycle_retention` and `canary_cleanup` may defer for at most 48 hours since their last
 complete pass. A multi-page raw scan or retention backlog keeps its normal cadence once due; a partial batch does
 not restart that bound. `GuardState.deferred` lists exactly these three jobs while shed.
@@ -64,6 +65,8 @@ day (both pruned on the next new run); a repeated `run_id` within that time answ
 started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 
+`mail-hero/app.toml` declares `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, no target
+or until, once a UTC day, any caller); `test/ops-catalog.test.mjs` compares the two.
 `backup_now` starts the daily backup's own snapshot (`native-backup-runner.ts`) marked manual. It holds the same
 write lease for up to 30 minutes: parsing, delivery, cleanup and owner writes wait while it copies, new mail is still
 received and goes into the next snapshot. Its verified marker carries `trigger=manual`, so it never takes one of the
@@ -93,7 +96,8 @@ Counters: `active_events`, `attention_events`, `received_24h`, `oldest_due_age_s
 The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer` and `guard`; modes are
 `maintenance`, `processing_paused` and `backup_active`.
 
-A shed may defer a new weekly backup until the last complete backup is 7.5 days old, and retention/metrics-rollup
+`todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new weekly backup until the last
+complete backup is 7.5 days old, and retention/metrics-rollup
 until 72 hours since a completed pass. Already-running backups and incomplete cleanup/rollup passes continue.
 Intake, real-mail processing, canaries, integrity recovery, report precomputation and scheduling continue.
 Ending shed makes deferred jobs due again. `GuardState.deferred` is `weekly_backup`, `retention`, `metrics_rollup`.
@@ -116,7 +120,8 @@ Counters: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing
 `notifications_pending`, `intents_open`, `intents_sent_today`, and `backup_age_seconds` once known. Backup stale
 means three days without a complete backup, counted from the first backup step when none exists.
 
-A shed defers `scheduled_checks` only until each watch's last check is a day old, and defers `daily_sweep` until the
+`watch/app.toml` declares the guard as the operation `shed`. A shed defers `scheduled_checks` only until each watch's
+last check is a day old, and defers `daily_sweep` until the
 guard ends. Owner checks, pending-change confirmation, previews, owner APIs and notifications to Tasks continue.
 No name, URL, page text or diff leaves through Ops.
 
@@ -186,7 +191,9 @@ missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`
 With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm,
 and the T2 operations `cleanup_by_manifest` and `restore_trash` (target `<namespace>:<manifest id>`, refused with
 `owner_home_only` unless `via` is `owner_home`), which move an owning app's manifest entries into the namespace's trash
-and back (`storage/README.md` "Manifest cleanup"). No key, path, label or provider content is returned. Unit and real-binding runtime tests cover the adapter.
+and back (`storage/README.md` "Manifest cleanup"). `storage/app.toml` declares the three as `op-runs.ts`'s
+`OPERATION_TABLE` holds them (state.ts hosts and reads it); `test/ops.test.ts` compares the two. No key, path, label or
+provider content is returned. Unit and real-binding runtime tests cover the adapter.
 
 ## Fleet, Newsletter and Codex gateway
 

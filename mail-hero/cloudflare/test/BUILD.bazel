@@ -540,8 +540,10 @@ js_test(
     chdir = "mail-hero/cloudflare",
     data = [
         ":ops-catalog.test.mjs",
+        "//mail-hero:config",
         "//mail-hero/cloudflare:edge_auth_link",
         "//mail-hero/cloudflare:migrations",
+        "//mail-hero/cloudflare:node_modules/smol-toml",
         "//mail-hero/cloudflare:package_json",
         "//mail-hero/cloudflare:proto_link",
         "//mail-hero/cloudflare/src:native_coordinator",

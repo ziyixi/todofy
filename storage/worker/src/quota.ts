@@ -28,6 +28,11 @@ const SCAN_NAMESPACES = 64;
 const LIMIT_KEY = 'quota_limit';
 /** The scan whose start reset the written-since-scan counts: {id, reconciled}. */
 const SCAN_KEY = 'quota_scan';
+/**
+ * Milliseconds of the last successful reconcile. The rows' reconcile_time says the same once a namespace exists; this
+ * also holds a scan that found none (a store no app has written to yet), whose reconcile sets no row.
+ */
+const RECONCILED_KEY = 'quota_reconciled';
 
 export type Tier = 'a' | 'b';
 export type QuotaState = 'ok' | 'warning' | 'exceeded';
@@ -50,7 +55,7 @@ export interface QuotaFacts {
   readonly tierBytes: Readonly<Record<Tier, number>>;
   readonly namespaces: number;
   readonly state: QuotaState;
-  /** Milliseconds of the newest reconcile; 0 before the first. */
+  /** Milliseconds of the newest reconcile, a scan that found no namespace included; 0 before the first. */
   readonly reconciled: number;
 }
 
@@ -124,6 +129,8 @@ export class Quota {
     const tierBytes = { a: 0, b: 0 };
     let namespaces = 0, reconciled = 0;
     for (const row of tiers) { tierBytes[row.tier] = row.bytes; namespaces += row.n; reconciled = Math.max(reconciled, row.reconciled); }
+    const stored = this.store.get(RECONCILED_KEY);
+    if (typeof stored === 'number' && Number.isSafeInteger(stored)) reconciled = Math.max(reconciled, stored);
     const used = tierBytes.a + tierBytes.b;
     return { limit, used, tierBytes, namespaces, state: quotaState(used, limit), reconciled };
   }
@@ -170,6 +177,7 @@ export class Quota {
         }
       }
       this.store.set(SCAN_KEY, { id: scan.id, reconciled: true });
+      this.store.set(RECONCILED_KEY, now);
     });
     return true;
   }

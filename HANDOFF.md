@@ -98,6 +98,28 @@ feature commit's README already refers to, so it cannot be reverted without the 
 submodule's ops agent inputs (draft; Home parses their compiled form in a later branch of this stack). Release: the
 private commit reaches the private `main` first, then this gitlink names that commit. Tests: `@private//:check`.
 
+`claude/ops-06a-op-catalog` (on `claude/ops-06p-private-pin`) adds the operation catalog as declarations and plumbing
+only: a closed `app.toml` `[[operations]]` table ([service catalog](docs/service-catalog.md#operations): id, Chinese
+title and description, `run_op` or `set_guard`, tier T1/T2, undo, timed bound, target kind, the app's own daily limit,
+accepted callers, per-run cost caps (a T1 operation always states its model spend), expected signals), generated
+into Home's registry (`REGISTRY.operations`, not served by GetRegistry) and checked by the catalog and by Home's
+registry check. ops-v1's guard becomes the operation
+`shed` of Mail Hero, Todofy and Watch; Mail Hero declares `backup_now`, Storage `scan_sizes`, `cleanup_by_manifest`
+and `restore_trash` (its status stays `none`, so Home reaches them only once a later release binds it). Each app's
+own test (`operations_test`) holds the declaration equal to an operation table its code now reads (behaviour
+unchanged; `smol-toml` is a new test-only dependency of both). Home's `op-catalog-client.ts` (runOp and getOpRun,
+`not_found` kept) has no caller yet: the tick's outbound calls are unchanged. The next branch adds the guardrails
+that call it, declares Home's own operations and compares the private policy's operations with the registry.
+ops.catalog.v1's `OpRun.state` (published by `claude/ops-03-mailhero-op`) keeps its open list, but Home's client keeps
+a newer state only when it is a code and answers free text there with `invalid_output`. Storage's quota
+(from `claude/ops-16-storage-backup`) records its last successful reconcile, so a scan of a store without namespaces
+clears `scan_stale` too.
+Tests: `//tools/service-catalog:check`, `//dashboard:check` (bundle 160.3 of 165 KiB gzip), `//mail-hero:check`,
+`//storage:check`, `//proto:check`, `//contracts:check`, `//.github/scripts:check` and the generator checks. It
+releases Home, Mail Hero, Storage, Todofy and Watch (Todofy's and Watch's manifests only). Its last commit,
+`docs(rules): …` (the ops-v1 contract's operation runs say what `app.toml` declares and what Home's client calls;
+`docs/architecture.md` adds the declared operations to the catalog's inventory), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

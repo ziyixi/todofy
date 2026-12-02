@@ -48,6 +48,7 @@ import resultOk from '../../../contracts/ops-v1/fixtures/CanaryResult/ok.json';
 import resultProcessingPaused from '../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
 import resultProcessing from '../../../contracts/ops-v1/fixtures/CanaryResult/processing.json';
 import type { Env } from '../src/env.ts';
+import { getOpRun, runOp } from '../src/op-catalog-client.ts';
 import { contractErrors, declaredMethods } from './contract.ts';
 import {
   CALLED_METHODS,
@@ -93,8 +94,13 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
+// ops.catalog.v1 on Mail Hero's Ops entrypoint (src/op-catalog-client.ts): a status with the capability, one run.
+const RUN_ID = 'op-2026-09-29-3f9c1a2b';
+const catalogStatus = { capabilities: ['op_catalog'] };
+const runInput = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' } as const;
+const runQueued = { run_id: RUN_ID, op: 'backup_now', state: 'queued', code: null, started_at: '2026-09-29T12:00:00.000Z', finished_at: null, effect_until: null, counters: {} };
 
-type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>) => Promise<OpsCall<unknown>>;
+type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>) => Promise<OpsCall<unknown, string>>;
 const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: unknown }[] = [
   { app: 'fleet', method: 'status', call: (env) => opsStatus(env, 'fleet'), valid: fleetOk },
   { app: 'notion-publish', method: 'status', call: (env) => opsStatus(env, 'notion-publish'), valid: notionPublishOk },
@@ -109,6 +115,8 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'mail-hero', method: 'setGuard', call: (env) => opsSetGuard(env, 'mail-hero', guardInput), valid: guardShedMail },
   { app: 'mail-hero', method: 'startCanary', call: (env) => opsStartCanary(env, { run_id: 'canary-2026-09-29' }), valid: startQueued },
   { app: 'mail-hero', method: 'canaryDelivery', call: (env) => opsCanaryDelivery(env, EVENT_ID), valid: deliveryDelivered },
+  { app: 'mail-hero', method: 'runOp', call: (env) => runOp(env, 'mail-hero', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
+  { app: 'mail-hero', method: 'getOpRun', call: (env) => getOpRun(env, 'mail-hero', RUN_ID, catalogStatus), valid: runQueued },
   { app: 'todofy', method: 'status', call: (env) => opsStatus(env, 'todofy'), valid: todofyOk },
   { app: 'todofy', method: 'setGuard', call: (env) => opsSetGuard(env, 'todofy', guardInput), valid: guardShedTodofy },
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
@@ -166,6 +174,8 @@ describe('only the methods of the services each app implements', () => {
       if (wrapper.method === 'setGuard') expect(contractErrors('SetGuardInput', arg)).toEqual([]);
       if (wrapper.method === 'startCanary') expect(contractErrors('StartCanaryInput', arg)).toEqual([]);
       if (wrapper.method === 'canaryDelivery' || wrapper.method === 'canaryResult') expect(contractErrors('EventId', arg)).toEqual([]);
+      if (wrapper.method === 'runOp') expect(contractErrors('RunOpInput', arg)).toEqual([]);
+      if (wrapper.method === 'getOpRun') expect(contractErrors('OpRunId', arg)).toEqual([]);
     }
     // Every declared method is covered.
     expect(WRAPPERS.filter((w) => w.app === 'mail-hero').map((w) => w.method).sort()).toEqual(declaredMethods('mail-hero'));

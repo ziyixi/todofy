@@ -6,6 +6,7 @@
  */
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_pb';
+import * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import * as ops from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire, fromWireArguments, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { OpsApp } from '../src/api-types.ts';
@@ -21,15 +22,19 @@ const MESSAGES = {
   CanaryResult: ops.CanaryResultSchema,
   OpsReportItem: ops.OpsReportItemSchema,
   OpsReportReceipt: ops.OpsReportReceiptSchema,
+  // ops.catalog.v1, on the same Ops entrypoint.
+  RunOpInput: catalog.RunOpInputSchema,
+  OpRun: catalog.OpRunSchema,
 } satisfies Record<string, DescMessage>;
 
-/** A message of ops-v1 by name, or the event ID a canary lookup takes. */
-export type ContractName = keyof typeof MESSAGES | 'EventId';
+/** A message of ops-v1 (or ops.catalog.v1) by name, the event ID a canary lookup takes, or the run ID getOpRun takes. */
+export type ContractName = keyof typeof MESSAGES | 'EventId' | 'OpRunId';
 
-/** What ops-v1 refuses in `value` as a `name`: empty when it is valid. */
+/** What the contract refuses in `value` as a `name`: empty when it is valid. */
 export function contractErrors(name: ContractName, value: unknown): string[] {
   try {
     if (name === 'EventId') fromWireArguments(ops.CanaryProducerService.method.canaryDelivery, [value]);
+    else if (name === 'OpRunId') fromWireArguments(catalog.OpCatalogService.method.getOpRun, [value]);
     else fromWire(MESSAGES[name], value, { strict: true });
     return [];
   } catch (error) {
@@ -40,7 +45,7 @@ export function contractErrors(name: ContractName, value: unknown): string[] {
 
 /** The generated services each app's Ops entrypoint implements. */
 const SERVICES = {
-  'mail-hero': [ops.OpsService, ops.CanaryProducerService],
+  'mail-hero': [ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService],
   todofy: [ops.OpsService, ops.CanaryConsumerService],
   watch: [ops.OpsService],
   fleet: [ops.OpsService],

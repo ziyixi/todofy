@@ -2,15 +2,20 @@
 // states, pruning) and the coordinator's routes with the real native backup runner on SQLite. Every produced run is read
 // back strictly with the contract's rules (proto/ops/catalog/v1/op_catalog.proto, the wire codec).
 // native-backup-runner-runtime.test.mjs runs a backup_now snapshot to its end in workerd; native-ops-runtime.test.mjs
-// calls runOp and getOpRun through a real service binding.
+// calls runOp and getOpRun through a real service binding. The first test holds mail-hero/app.toml's `[[operations]]`
+// (tools/service-catalog) equal to what this code implements.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { parse } from 'smol-toml'
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb'
 import { fromWire } from '@ziyixi/proto/wire-json'
-import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS, REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
-import { OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/native/ops-core.ts'
+import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts'
+import { backupNowRefusal, MAX_REFUSED, MAX_RUNS, OPERATION_TABLE, OPERATIONS, OpRunStore, parseRunId, parseRunOpInput, RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS, RUN_RETENTION_MS } from '../src/native/ops-catalog.ts'
+import { MAIL_HERO_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/native/ops-core.ts'
+import { parseGuardInput } from '../src/native/ops-guard.ts'
 import { MailCoordinator } from '../src/native/coordinator.ts'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
@@ -46,6 +51,34 @@ function ledger(facts) {
   const s = storage(), h = host(facts)
   return Object.assign(h, { db: s.db, store: new OpRunStore(s, h.host) })
 }
+
+test('app.toml declares exactly the operations this code runs, with the facts it enforces (capability op_catalog)', async () => {
+  const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'))
+  assert.equal(manifest.operations_test, 'mail-hero/cloudflare/test/ops-catalog.test.mjs', 'the catalog names this test')
+  const runs = manifest.operations.filter(op => op.method === 'run_op')
+  assert.deepEqual(runs.map(op => op.id), OPERATIONS)
+  assert.ok(MAIL_HERO_CAPABILITIES.includes('op_catalog'), 'Home calls only an app whose status has op_catalog')
+  for (const op of runs) {
+    assert.deepEqual({ tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null,
+      perUtcDay: op.per_utc_day ?? null, via: op.via ?? null }, OPERATION_TABLE[op.id], op.id)
+  }
+  // What the table says is what the code does: backup_now takes no target and no until, starts once a UTC day, and
+  // whoever asks.
+  const facts = { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false }
+  const { perUtcDay } = OPERATION_TABLE.backup_now
+  assert.equal(backupNowRefusal({ target: 'namespace-1' }, facts, 0, null, NOW), 'invalid_argument')
+  assert.equal(backupNowRefusal({ until: iso(HOUR) }, facts, 0, null, NOW), 'invalid_argument')
+  assert.equal(backupNowRefusal({}, facts, perUtcDay - 1, null, NOW), null)
+  assert.equal(backupNowRefusal({}, facts, perUtcDay, null, NOW), 'daily_cap')
+  for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) assert.equal(valid(await ledger().store.run(input({ via }), NOW)).state, 'queued', via)
+  // ops-v1's guard is the operation shed, declared exactly when this release has the guard, with the bound it enforces.
+  const shed = manifest.operations.filter(op => op.method === 'set_guard')
+  assert.deepEqual(shed.map(op => op.id), MAIL_HERO_CAPABILITIES.includes('guard') ? ['shed'] : [])
+  const bound = shed[0].until_max_hours * HOUR
+  assert.equal(bound, OPS_LIMITS.guardMaxAheadSeconds * 1000)
+  assert.equal(parseGuardInput({ level: 'shed', reason: 'quota_high', until: iso(bound) }, NOW).until, NOW + bound)
+  assert.throws(() => parseGuardInput({ level: 'shed', reason: 'quota_high', until: iso(bound + 1000) }, NOW), /^Error: invalid_input$/)
+})
 
 test('runOp input: the contract\'s rules strictly, every field present, codes only', () => {
   const parsed = parseRunOpInput(input())

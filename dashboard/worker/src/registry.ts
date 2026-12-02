@@ -25,7 +25,7 @@
  * cannot stay off the dashboard.
  */
 import { DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
-import type { EntryDef, FlowDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
+import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
 /** Every registry host is this zone or one of its subdomains. */
@@ -545,6 +545,120 @@ const FLOWS: readonly FlowDef[] = [
   },
 ];
 
+/**
+ * The operations the apps declare (app.toml `[[operations]]`, docs/service-catalog.md "Operations"), in entry order.
+ * Home answers an operation that is not here as not offered (op-catalog-client.ts).
+ */
+const OPERATIONS: readonly OperationDef[] = [
+  // BEGIN service-catalog operations
+  {
+    entry: 'mail-hero',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后原件对账、保留期清理和金丝雀清理（各自距上次完整执行最长 48 小时）；收件、解析、投递及其重试照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'mail-hero', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  {
+    entry: 'mail-hero',
+    id: 'backup_now',
+    title: '立即备份',
+    description: '立即做一次原生快照，只保留最新一份、不占定时轮转；期间最长 30 分钟暂停解析、投递、清理和管理写入，收件照常。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。',
+    method: 'run_op',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [{ source: 'mail-hero', code: 'backup_active' }],
+  },
+  {
+    entry: 'todofy',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后每周备份（最长到上次完整备份满 7.5 天）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'todofy', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  {
+    entry: 'watch',
+    id: 'shed',
+    title: '延后后台任务',
+    description: '到期前延后定时检查（每个监视最长到上次检查满一天）和每日清扫（直到到期）；手动检查、待确认变化、通知 Tasks 和管理操作照常，到期自动恢复。',
+    method: 'set_guard',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 36,
+    target: null,
+    per_utc_day: null,
+    via: null,
+    cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+    expected_signals: [{ source: 'watch', code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+  },
+  {
+    entry: 'storage',
+    id: 'scan_sizes',
+    title: '扫描空间占用',
+    description: '从 Alarm 只读扫描 Dropbox 中的对象，重算各命名空间的字节总数和配额用量；每个 UTC 日最多一次，已有扫描在进行时并入它。',
+    method: 'run_op',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
+    entry: 'storage',
+    id: 'cleanup_by_manifest',
+    title: '按删除清单清理',
+    description: '按所属应用发布的删除清单，把根指针和条目都未变化的对象移入该命名空间的回收区，14 天后才永久删除；需 owner 已为该命名空间打开清理，只能由 owner 在 Home 上发起。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: 'manifest',
+    per_utc_day: null,
+    via: ['owner_home'],
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
+    entry: 'storage',
+    id: 'restore_trash',
+    title: '从回收区恢复',
+    description: '把仍在回收区的一批清理对象移回原位置，已永久删除的条目不会回来，该批之后不再永久删除；只能由 owner 在 Home 上发起。',
+    method: 'run_op',
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: 'manifest',
+    per_utc_day: null,
+    via: ['owner_home'],
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  // END service-catalog operations
+];
+
 export const REGISTRY: RegistryDef = {
   entry_groups: ENTRY_GROUPS,
   flow_groups: FLOW_GROUPS,
@@ -552,6 +666,7 @@ export const REGISTRY: RegistryDef = {
   workers: WORKERS,
   resources: RESOURCES,
   flows: FLOWS,
+  operations: OPERATIONS,
 };
 
 /**
@@ -564,6 +679,11 @@ export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard
 
 export function entryById(id: string, registry: RegistryDef = REGISTRY): EntryDef | undefined {
   return registry.entries.find((entry) => entry.id === id);
+}
+
+/** The operation `id` the registry declares for `entry`, or undefined (not offered). */
+export function operationOf(entry: string, id: string, registry: RegistryDef = REGISTRY): OperationDef | undefined {
+  return registry.operations.find((operation) => operation.entry === entry && operation.id === id);
 }
 
 /** Script name → entry id, for the Worker table and the quota breakdowns; unknown → undefined (未登记). */

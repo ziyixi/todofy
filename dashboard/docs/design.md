@@ -19,7 +19,8 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/state.ts` | SQLite HomeState, serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
-| `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages and their validation |
+| `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
+| `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
@@ -112,6 +113,7 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 
 Only a registry-eligible producer whose successful status advertises `guard` receives writes. Each producer owns
 which jobs a shed defers and their maximum delay ([ops adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md)).
+Each guarded entry declares the guard as its catalog operation `shed` (§12), which says the same in Chinese.
 
 - Fresh complete trigger usage enters shed at actual usage of at least 80%, and holds at least 70% on the same UTC
   day. Comparisons use measured values, not rounded display percentages. Storage and Workers AI do not trigger.
@@ -349,3 +351,34 @@ did its routine work. Items about Access, credentials, tokens, permissions or au
 pointer to Home, and the brief carries no rule ids or leases. Its JSON stays within 16 KiB: the caller's facts are kept
 only as codes, ids and numbers, and the oldest activity, then the changes, then the least urgent items give way,
 counted.
+
+## 12. Operation catalog
+
+The apps declare their runtime operations in `app.toml` `[[operations]]` ([service catalog](../../docs/service-catalog.md#operations));
+the catalog generates them into `REGISTRY.operations` (`registry.ts`, region `operations`), and `registry-check.ts`
+validates them again with the IDL's own formats (ops.catalog.v1's `Code`, `RunOpInput.via`) and ops-v1's guard bound
+(`OPS_LIMITS.guardMaxAheadSeconds`). Each row names its entry, id, Chinese title and description, method (`run_op` or
+`set_guard`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the callers it accepts, per-run
+cost caps and the signals a run causes. Every guarded entry declares `shed`, reached through `setGuard` (§5.3); the
+others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and its budgets are unchanged.
+
+| Entry | Operations |
+| --- | --- |
+| Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day) |
+| Todofy, Watch | `shed` (T1, expires, 36 h) |
+| Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only). Its status is still `none`: Home binds its Ops entrypoint in a later release |
+
+Home's own operations come with the guardrails that run them.
+
+`op-catalog-client.ts` runs them: `runOp(env, app, input, status, now)` and `getOpRun(env, app, runId, status)` over
+the app's Ops binding, with `ops-client.ts`'s binding lookup, timeout, wire codec and error mapping. It decides
+nothing about whether a run may start; that is its caller's (the guardrails of a later release). Before any call it
+answers `not_offered` for an operation the registry does not declare for that app as a run (Home's 未上线),
+`no_capability` when the app's last successful status lacks `op_catalog`, and `invalid_input` for an input the
+contract refuses or the declaration contradicts: a target without a target kind or none for one, an until for an
+operation that does not expire or beyond its bound, a caller the app refuses. An answer must be the run asked for
+and is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
+`getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
+outcome is ops-client's closed codes. Nothing calls the client yet, so a tick's outbound calls are unchanged; the
+workerd suite calls it over real service bindings through the harness's `catalogClient` worker and shows a tick
+never does.

@@ -5,7 +5,7 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration |
+| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, and the runtime operations its Ops entrypoint offers Home ([Operations](#operations)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
@@ -139,10 +139,54 @@ Hostname and image-owner validation use the public profile in [`config/cloud.tom
 Personal settings and resource identities still do not belong in manifests. A provider field is not a
 general cross-application escape hatch: the schema allows only the two explicit checked Fleet adapters.
 
+## Operations
+
+`[[operations]]` declares what Home may ask an application's Ops entrypoint to do at runtime: the operation
+catalog the operations automation decides by. Each operation is the application's own code acting on its own state;
+the manifest declares it, the code implements it, and a test holds the two equal. Home never offers one that is not
+declared here.
+
+```toml
+operations_test = "example/worker/test/ops.test.ts"   # the test that compares the declarations with the code
+
+[[operations]]
+id = "sync_now"                # ops.catalog.v1 `Code`, unique within the application
+title = "立即同步"              # Chinese, at most 16 characters
+description = "立即同步一次……"   # Chinese, one line, at most 160 characters
+method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed)
+tier = "T1"                    # T1 or T2
+undo = "idempotent"            # idempotent, expires (with until_max_hours) or manual
+per_utc_day = 1                # optional: the application's own limit of runs per UTC day
+cost = { source_requests = 0, model_microusd = 0 }
+expected_signals = [{ source = "example", code = "sync_active" }]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The operation id Home sends (`RunOpInput.op`) |
+| `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
+| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), or `set_guard`, ops-v1's guard. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it |
+| `tier` | `T1` runs without an approval: it must undo itself (`idempotent` or `expires`) and be the agent's to run. `T2` needs the owner's approval. Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
+| `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
+| `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
+| `per_utc_day` | Optional: the limit the application itself enforces (1 to 100); absent when it has none |
+| `via` | Optional: the callers the application accepts, from `RunOpInput.via` (`home`, `agent`, `owner_mcp`, `owner_home`), when it refuses the others. It mirrors the application's own refusal; absent: anyone |
+| `cost` | Optional per-run caps: `source_requests` (an outside data source), `storage_requests` (the application's own object or file store), `model_microusd` (model spend). 0 means none at all; an absent cap means the run is bounded by the application's own work limits, not by a count. A `T1` operation always declares `model_microusd` (0 when it calls no model): one that calls a model without a cap is `T2` |
+| `expected_signals` | Optional, at most 8: signals the run itself causes, the application's own (`source` is its entry) or Home's (`dashboard`). They belong to the run and never open an item |
+
+The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
+entry, or one whose status is still `none` because Home does not bind it yet (Home then offers none of them). An
+application with a `run_op` operation names `operations_test`, a test of its own that reads its `app.toml` and
+compares the ids, tier, undo, until, target, daily limit and callers with the operation table its code runs, and
+the capability `op_catalog` its status reports (capabilities are runtime facts of `status()`, so only the
+application's own test can see them). The catalog's test reads that file (its Bazel data lists each one). Mail Hero
+and Storage have one; Todofy and Watch declare only `shed`.
+
 ## Generated outputs and consumers
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
-entries and Worker-to-entry mapping. Its external self-hosted-services entry, flows and runtime behavior
+entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates
+again and GetRegistry does not serve). Its external self-hosted-services entry, flows and runtime behavior
 remain explicitly maintained outside these regions. The independent cloud-config generator owns public
 [`resource-identities.ts`](../dashboard/worker/src/resource-identities.ts), consumed outside catalog regions.
 
@@ -170,6 +214,7 @@ catalog.configs                # Worker name -> parsed committed Wrangler config
 catalog.entries                # normalized public Home metadata, in position order
 catalog.workers                # normalized Worker mapping, in position order
 catalog.access                 # public paths plus Wrangler-derived destinations
+catalog.operations             # normalized operations with their entry, in entry order
 ```
 
 CI discovers check/release facades in native Bazel metadata. The catalog owns service identity/presentation, not

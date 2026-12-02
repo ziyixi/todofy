@@ -15,6 +15,28 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 
 const DAY = 86_400_000;
+
+/** What this code holds of an operation, as storage/app.toml `[[operations]]` declares it (docs/service-catalog.md
+ * "Operations"; test/ops.test.ts compares the two): its tier and undo kind, its target kind and the longest until it
+ * takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone). */
+export interface OperationFacts {
+  readonly tier: 'T1' | 'T2';
+  readonly undo: 'idempotent' | 'expires' | 'manual';
+  readonly target: string | null;
+  readonly untilMaxHours: number | null;
+  readonly perUtcDay: number | null;
+  readonly via: readonly catalog.RunOpInput['via'][] | null;
+}
+/** The operations StorageState hosts (state.ts, keyed by this table, reads the daily cap here and refuses a target, an
+ * until and a caller itself); any other op is refused with `unknown_op`. The target `manifest` is
+ * `<namespace>:<manifest id>` (cleanup.ts `parseTarget`). */
+export const OPERATION_TABLE = {
+  scan_sizes: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  cleanup_by_manifest: { tier: 'T2', undo: 'manual', target: 'manifest', untilMaxHours: null, perUtcDay: null, via: ['owner_home'] },
+  restore_trash: { tier: 'T2', undo: 'manual', target: 'manifest', untilMaxHours: null, perUtcDay: null, via: ['owner_home'] },
+} as const satisfies Readonly<Record<string, OperationFacts>>;
+export type OperationId = keyof typeof OPERATION_TABLE;
+
 /** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
 export const RUN_RETENTION_MS = 30 * DAY;
 /** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */

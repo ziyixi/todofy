@@ -1,8 +1,8 @@
 /**
  * Storage's Ops entrypoint (src/ops.ts) through a real service binding in workerd, as Home will call it, and the quota
  * (src/quota.ts) through the real application routes: the status with its counters and signals, the scan_sizes run
- * from start to end with its idempotency and refusals, the running totals of creates, replacements and batches, and the
- * tier-B refusal at the quota while tier A writes on. Fake Dropbox only.
+ * from start to end with its idempotency and refusals (on an empty store too), the running totals of creates,
+ * replacements and batches, and the tier-B refusal at the quota while tier A writes on. Fake Dropbox only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -62,6 +62,21 @@ it('answers ops-v1 status and runs scan_sizes once a UTC day from the Alarm, whi
   expect(status).toMatchObject({ health: 'ok', signals: [], counters: { total_bytes: 3007, tier_a_bytes: 0, tier_b_bytes: 3007, namespace_count: 2, quota_limit_bytes: 500e9 } });
   // Nothing was written, moved or deleted.
   expect(current.provider.calls.filter((call) => !call.path.startsWith('/2/files/list_folder'))).toEqual([]);
+}, 120_000);
+
+it('clears scan_stale once a scan succeeds on a store no namespace has written to yet', async () => {
+  current = await harness();
+  await current.connect();
+  expect(value<wire.OpsStatus>(await current.ops('status'), OpsStatusSchema).signals).toEqual([{ code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } }]);
+  const started = value<catalog.OpRun>(await current.ops('runOp', run('00000006')), OpRunSchema);
+  let ended: catalog.OpRun = started;
+  for (let attempt = 0; attempt < 100 && ended.state === 'running'; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    ended = value<catalog.OpRun>(await current.ops('getOpRun', started.run_id), OpRunSchema);
+  }
+  expect(ended).toMatchObject({ state: 'succeeded', code: null, counters: { objects: 0, bytes: 0, namespaces: 0 } });
+  expect(value<wire.OpsStatus>(await current.ops('status'), OpsStatusSchema))
+    .toMatchObject({ health: 'ok', signals: [], counters: { total_bytes: 0, namespace_count: 0 } });
 }, 120_000);
 
 it('adds each write to its namespace and refuses tier-B writes at the quota while tier A writes on', async () => {

@@ -397,6 +397,147 @@ guard = false
             with self.subTest(kind='worker name or position'), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(root)
 
+    OPERATION = ('\n[[operations]]\nid = "sync_now"\ntitle = "立即同步"\ndescription = "合成的操作：立即同步一次。"\n'
+                 'method = "run_op"\ntier = "T1"\nundo = "idempotent"\ncost = { model_microusd = 0 }\n')
+    TEST = 'operations_test = "demo/test/ops-catalog-manifest.test.ts"\n'
+
+    def operations_fixture(self, operations, test=TEST, status='type = "none"'):
+        """DEMO with these `[[operations]]` (and its pin test) after its tables, its status replaced."""
+        head, tail = DEMO.split("[[workers]]", 1)
+        return self.fixture(head + test + "[[workers]]" + tail.replace('type = "none"', status) + operations)
+
+    def guarded(self, operations, guard="true", test=""):
+        """The fixture with an ops_v1 status on Home's (synthetic) binding of the Ops entrypoint."""
+        root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
+        (root / "bindings.toml").write_text('[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n')
+        original = catalog.read_toml
+        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+        with mock.patch.object(catalog, "read_toml", read):
+            return catalog.load_catalog(root)
+
+    def test_operations_are_normalized_onto_the_entry_home_calls(self):
+        loaded = catalog.load_catalog(self.operations_fixture(self.OPERATION))
+        self.assertEqual(loaded.operations, [{
+            "entry": "demo", "id": "sync_now", "title": "立即同步", "description": "合成的操作：立即同步一次。", "method": "run_op",
+            "tier": "T1", "undo": "idempotent", "until_max_hours": None, "target": None, "per_utc_day": None, "via": None,
+            "cost": {"source_requests": None, "storage_requests": None, "model_microusd": 0}, "expected_signals": []}])
+        # A T2 operation may leave every cap out (the app's own work limits bound it).
+        t2 = self.OPERATION.replace('tier = "T1"', 'tier = "T2"').replace('cost = { model_microusd = 0 }\n', '')
+        self.assertEqual(catalog.load_catalog(self.operations_fixture(t2)).operations[0]["cost"],
+                         {"source_requests": None, "storage_requests": None, "model_microusd": None})
+        full = t2.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 33\n'
+                          'target = "folder"\nper_utc_day = 2\nvia = ["owner_home", "agent"]\n'
+                          'cost = { storage_requests = 40, model_microusd = 0 }\n'
+                          'expected_signals = [{ source = "demo", code = "sync_active" }, { source = "dashboard", code = "sync_late" }]')
+        row = catalog.load_catalog(self.operations_fixture(full)).operations[0]
+        self.assertEqual({key: row[key] for key in ("tier", "undo", "until_max_hours", "target", "per_utc_day", "via", "cost")},
+                         {"tier": "T2", "undo": "expires", "until_max_hours": 33, "target": "folder", "per_utc_day": 2,
+                          "via": ["agent", "owner_home"], "cost": {"source_requests": None, "storage_requests": 40, "model_microusd": 0}})
+        self.assertEqual(row["expected_signals"], [{"source": "demo", "code": "sync_active"}, {"source": "dashboard", "code": "sync_late"}])
+
+    def test_operations_refuse_unknown_fields_t3_bad_bounds_and_duplicates(self):
+        op = self.OPERATION
+        mutations = {
+            "unknown field": op + 'extra = 1\n',
+            "missing field": op.replace('undo = "idempotent"\n', ''),
+            "T3": op.replace('tier = "T1"', 'tier = "T3"'),
+            "tier type": op.replace('tier = "T1"', 'tier = 1'),
+            "id": op.replace('"sync_now"', '"Sync-Now"'),
+            "long id": op.replace('"sync_now"', '"' + 'a' * 49 + '"'),
+            "duplicate": op + op,
+            "method": op.replace('"run_op"', '"rpc"'),
+            "undo": op.replace('"idempotent"', '"never"'),
+            "T1 manual undo": op.replace('"idempotent"', '"manual"'),
+            "expires without until": op.replace('"idempotent"', '"expires"'),
+            "until without expires": op + 'until_max_hours = 4\n',
+            "until zero": op.replace('"idempotent"', '"expires"') + 'until_max_hours = 0\n',
+            "until beyond a kept run": op.replace('"idempotent"', '"expires"') + 'until_max_hours = 721\n',
+            "until bool": op.replace('"idempotent"', '"expires"') + 'until_max_hours = true\n',
+            "target none": op + 'target = "none"\n',
+            "target text": op + 'target = "a folder"\n',
+            "per day zero": op + 'per_utc_day = 0\n',
+            "per day high": op + 'per_utc_day = 101\n',
+            "via unknown": op + 'via = ["someone"]\n',
+            "via nested": op + 'via = [["agent"]]\n',
+            "via empty": op + 'via = []\n',
+            "via twice": op + 'via = ["agent", "agent"]\n',
+            "via everyone": op + 'via = ["home", "agent", "owner_mcp", "owner_home"]\n',
+            "T1 without the agent": op + 'via = ["owner_home"]\n',
+            "cost key": op.replace("cost = { model_microusd = 0 }", "cost = { requests = 1, model_microusd = 0 }"),
+            "cost negative": op.replace("cost = { model_microusd = 0 }", "cost = { source_requests = -1, model_microusd = 0 }"),
+            "cost high": op.replace("cost = { model_microusd = 0 }", "cost = { model_microusd = 100000001 }"),
+            "cost bool": op.replace("cost = { model_microusd = 0 }", "cost = { storage_requests = false, model_microusd = 0 }"),
+            "cost not a table": op.replace("cost = { model_microusd = 0 }", "cost = 0"),
+            "T1 without a model cap": op.replace("cost = { model_microusd = 0 }\n", ""),
+            "T1 cost without model": op.replace("cost = { model_microusd = 0 }", "cost = { source_requests = 0 }"),
+            "signal source": op + 'expected_signals = [{ source = "other", code = "sync_active" }]\n',
+            "signal source type": op + 'expected_signals = [{ source = ["demo"], code = "sync_active" }]\n',
+            "signal code": op + 'expected_signals = [{ source = "demo", code = "Sync Active" }]\n',
+            "signal field": op + 'expected_signals = [{ source = "demo", code = "a", severity = "info" }]\n',
+            "signal twice": op + 'expected_signals = [{ source = "demo", code = "a" }, { source = "demo", code = "a" }]\n',
+            "title not Chinese": op.replace('"立即同步"', '"Sync now"'),
+            "title long": op.replace('"立即同步"', '"' + "同" * 17 + '"'),
+            "description long": op.replace('"合成的操作：立即同步一次。"', '"' + "同" * 161 + '"'),
+            "description private": op.replace('合成的操作', '合成的操作 owner@example.test'),
+            "description line break": op.replace('"合成的操作：立即同步一次。"', '"""合成的\n操作"""'),
+        }
+        for name, operations in mutations.items():
+            with self.subTest(name), self.assertRaises(catalog.CatalogError):
+                catalog.load_catalog(self.operations_fixture(operations))
+
+    def test_an_operation_run_names_the_apps_own_test(self):
+        for test in ("", 'operations_test = "other/test/a.test.ts"\n', 'operations_test = "demo/test/a.ts"\n',
+                     'operations_test = "demo/../demo/a.test.ts"\n', 'operations_test = "demo/.hidden/a.test.ts"\n',
+                     'operations_test = "demo/node_modules/a.test.mjs"\n', 'operations_test = ["demo/a.test.ts"]\n'):
+            with self.subTest(test=test), self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
+                catalog.load_catalog(self.operations_fixture(self.OPERATION, test))
+        # Without an operation run, no test is named.
+        with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
+            catalog.load_catalog(self.operations_fixture(""))
+        self.assertEqual(catalog.load_catalog(self.operations_fixture("", "")).operations, [])
+        # A status Home reaches some other way (a probe, the analytics) has no Ops entrypoint to run it.
+        status = 'type = "public_http"\npath = "/health"\nexpect = [200]\nenabled = true'
+        with self.assertRaisesRegex(catalog.CatalogError, "operations entry"):
+            catalog.load_catalog(self.operations_fixture(self.OPERATION, status=status))
+
+    def test_the_guard_is_the_operation_shed_of_every_guarded_entry(self):
+        shed = ('\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
+                'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
+                'expected_signals = [{ source = "demo", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]\n')
+        self.assertEqual([(op["entry"], op["id"], op["method"]) for op in self.guarded(shed).operations], [("demo", "shed", "set_guard")])
+        self.assertEqual(self.guarded("", guard="false").operations, [])
+        # Both directions: a guarded entry without shed, shed without the guard.
+        for operations, guard in (("", "true"), (shed, "false")):
+            with self.subTest(guard=guard), self.assertRaisesRegex(catalog.CatalogError, "guard"):
+                self.guarded(operations, guard)
+        for old, new in (('id = "shed"', 'id = "defer"'), ('tier = "T1"', 'tier = "T2"'), ("until_max_hours = 36", "until_max_hours = 37"),
+                         ('undo = "expires"\nuntil_max_hours = 36', 'undo = "idempotent"'),
+                         ('method = "set_guard"', 'method = "set_guard"\ntarget = "watch"'),
+                         ('method = "set_guard"', 'method = "set_guard"\nper_utc_day = 1'),
+                         ('method = "set_guard"', 'method = "set_guard"\nvia = ["agent", "owner_mcp"]')):
+            with self.subTest(change=new), self.assertRaises(catalog.CatalogError):
+                self.guarded(shed.replace(old, new))
+        # The guard is never on an entry Home does not bind.
+        with self.assertRaises(catalog.CatalogError):
+            catalog.load_catalog(self.operations_fixture(shed, ""))
+
+    def test_the_real_operations_are_declared_once_on_their_entries(self):
+        loaded = catalog.load_catalog()
+        self.assertEqual([(op["entry"], op["id"]) for op in loaded.operations if op["method"] == "set_guard"],
+                         [("mail-hero", "shed"), ("todofy", "shed"), ("watch", "shed")])
+        for op in loaded.operations:
+            with self.subTest(op=op["entry"] + ":" + op["id"]):
+                if op["method"] == "set_guard":
+                    self.assertEqual((op["until_max_hours"], op["expected_signals"]), (36, [
+                        {"source": op["entry"], "code": "guard_shed"}, {"source": "dashboard", "code": "guard_shed"}]))
+                else:
+                    # An entry's id need not be its app's directory (website's notion-publish).
+                    app = next(data for data in loaded.apps.values() if any(entry["id"] == op["entry"] for entry in data["entries"]))
+                    test = app["operations_test"]
+                    source = (catalog.REPO / test).read_text(encoding="utf-8")
+                    self.assertIn("app.toml", source)
+                    self.assertIn("op_catalog", source)
+
     def test_generated_region_diagnostics_do_not_rewrite_missing_boundaries(self):
         for original in ['unmarked', '// BEGIN service-catalog x\nmissing end']:
             with self.assertRaises(catalog.CatalogError):

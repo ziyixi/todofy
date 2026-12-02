@@ -15,7 +15,7 @@ import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
 import { digest, hex, objectKey } from './keys.ts';
 import { list, listObjects, readContent, stat, statObject, writeContent, writeObject } from './objects.ts';
-import { OpRunStore, opsError, parseRunOpInput, type OpHost } from './op-runs.ts';
+import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
@@ -83,7 +83,7 @@ export class StorageState extends DurableObject<Env> {
     this.cleanup = new Cleanup(ctx.storage);
     this.runs = new OpRunStore(ctx.storage, {
       scan_sizes: this.scanSizes(), cleanup_by_manifest: this.cleanupByManifest(), restore_trash: this.restoreTrash(),
-    });
+    } satisfies Record<OperationId, OpHost>);
     void ctx.blockConcurrencyWhile(async () => {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
@@ -248,7 +248,7 @@ export class StorageState extends DurableObject<Env> {
       refusal: (request, startedToday) => {
         if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
         if (this.store.connection() === null) return 'not_configured';
-        return startedToday > 0 ? 'daily_cap' : null;
+        return startedToday >= OPERATION_TABLE.scan_sizes.perUtcDay ? 'daily_cap' : null;
       },
       start: (_request, now) => this.startScanJob(now).scan.id,
       progress: (ref, now) => {
