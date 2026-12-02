@@ -20,7 +20,9 @@
 // heaviest: six D1 reads and the coordinator's /ops/status). Before the move onto proto/ the first status() took
 // 3.1-5.2 ms. COLD_BOUND_MS is 9 ms, about a quarter above the runners' highest median, and an injected 5 ms more in
 // the first status() fails on the reference machine (tools/workerd-cpu/README.md): the isolate's first status() leaves
-// about 4 ms of Free's 10 ms on the reference machine, less than before the move (about half).
+// about 4 ms of Free's 10 ms on the reference machine, less than before the move (about half). runOp and getOpRun
+// (ops.catalog.v1, added 2026-11-28; locally, a loaded machine, medians of six isolates): first runs 1.4 and 0.2 ms
+// of reference time, warm medians about 0.3 ms.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts'
@@ -35,6 +37,8 @@ const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS
 const WARM_BOUND_MS = 0.3 * FREE_CPU_MS
 const RUNS = 11
 const UNKNOWN_EVENT = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31'
+/** An op.catalog run this app does not offer: recorded once (refused), then answered from the ledger. */
+const UNKNOWN_OP = { run_id: 'op-2026-10-01-00000001', op: 'not_offered', target: null, until: null, reason: 'cpu_test', via: 'home' }
 
 /** A fresh Mail Hero isolate (its D1 migrated, its coordinator constructed) and a dashboard Worker calling its Ops. */
 function start(script) {
@@ -67,6 +71,8 @@ async function session({ ops, meter }) {
     await meter.measure('status() while shed', () => ops('status'), RUNS),
     await meter.measure('canaryDelivery(unknown)', async () => assert.equal((await ops('canaryDelivery', UNKNOWN_EVENT)).state, 'unknown'), RUNS),
     await meter.measure('startCanary (archive mode: unavailable, no write)', async () => assert.equal((await ops('startCanary', { run_id: 'canary-2026-10-01' })).reason, 'no_endpoint'), RUNS),
+    await meter.measure('runOp(unknown op: refused, then the same run)', async () => assert.equal((await ops('runOp', UNKNOWN_OP)).code, 'unknown_op'), RUNS),
+    await meter.measure('getOpRun(that run)', async () => assert.equal((await ops('getOpRun', UNKNOWN_OP.run_id)).state, 'refused'), RUNS),
   ]
 }
 
@@ -75,7 +81,7 @@ test('workerd Ops: every call stays well below the Free CPU limit, the isolate\'
   const { reference } = await measureInIsolates(COLD_ISOLATES, () => start(script), session)
   console.log(`cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): the isolate's first status() < ${COLD_BOUND_MS}, ` +
     `other first runs < ${FIRST_BOUND_MS}, warm medians < ${WARM_BOUND_MS}`)
-  assert.equal(reference.size, 6)
+  assert.equal(reference.size, 8)
   for (const { label, first, median } of reference.values()) {
     if (label === COLD_LABEL) {
       assert.ok(first < COLD_BOUND_MS, `${label}, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`)

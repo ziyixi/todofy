@@ -42,6 +42,7 @@ copied_source_files(
         "native/native-backup-format.ts",
         "native/native-backup-runner.ts",
         "native/ops.ts",
+        "native/ops-catalog.ts",
         "native/ops-core.ts",
         "native/ops-guard.ts",
         "native/parser.ts",
@@ -173,6 +174,17 @@ ts_source_library(
     deps = [
         "//contracts:ops-v1/runtime",
         "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "native_ops-catalog",
+    srcs = [":native/ops-catalog.ts"],
+    deps = [
+        ":native_ops-guard",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
     ],
@@ -326,9 +338,11 @@ ts_source_library(
         ":module_group_9",
         ":native_alerts",
         ":native_capacity",
+        ":native_ops-catalog",
         ":native_ops-guard",
         ":native_security",
         ":native_types",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -409,6 +423,7 @@ ts_source_library(
         ":native_backup-state",
         ":native_capacity",
         ":native_native-backup-runner",
+        ":native_ops-catalog",
         ":native_ops-guard",
         ":native_types",
     ],
@@ -420,6 +435,7 @@ ts_source_library(
     deps = [
         ":native_ops-core",
         ":native_types",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -466,6 +482,7 @@ js_library(
         ":native_native-backup-format",
         ":native_native-backup-runner",
         ":native_ops",
+        ":native_ops-catalog",
         ":native_ops-core",
         ":native_ops-guard",
         ":native_security",

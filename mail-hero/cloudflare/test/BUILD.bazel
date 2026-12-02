@@ -427,6 +427,7 @@ js_test(
         "//mail-hero/cloudflare/src:module_group_12",
         "//mail-hero/cloudflare/src:native_ops-core",
         "//mail-hero/cloudflare/src:native_ops-guard",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -530,6 +531,26 @@ js_test(
         "//mail-hero/cloudflare/src:lib",
     ],
     entry_point = ":native-runtime.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+js_test(
+    name = "ops-catalog_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":ops-catalog.test.mjs",
+        "//mail-hero/cloudflare:edge_auth_link",
+        "//mail-hero/cloudflare:migrations",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare:proto_link",
+        "//mail-hero/cloudflare/src:native_coordinator",
+        "//mail-hero/cloudflare/src:native_ops-catalog",
+        "//mail-hero/cloudflare/src:native_ops-core",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+    entry_point = ":ops-catalog.test.mjs",
     node_options = ["--test"],
     tags = ["unit"],
 )

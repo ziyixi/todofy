@@ -3,6 +3,7 @@ import { handleDeliveryRequest, runJob, runMaintenance, markInterruptedJob } fro
 import { CapacityLedger, MAX_PARSE_EXTRA_BYTES } from './capacity.ts';
 import { BackupState, readIntakePolicy } from './backup-state.ts';
 import { OpsGuardStore } from './ops-guard.ts';
+import { OpRunStore } from './ops-catalog.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
 
@@ -29,6 +30,7 @@ export class MailCoordinator {
   private readonly backup:BackupState;
   private readonly nativeBackup:NativeBackupRunner;
   private readonly ops:OpsGuardStore;
+  private readonly opRuns:OpRunStore;
   constructor(state:DurableObjectState,env:Env) {
     this.state=state; this.env=env;
     state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,payload TEXT NOT NULL,due INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,error TEXT,failed INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 1,run_started INTEGER,crashes INTEGER NOT NULL DEFAULT 0)`);
@@ -52,8 +54,27 @@ export class MailCoordinator {
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS ingest_uploads_status ON ingest_uploads(status,seq)');
     this.capacity=new CapacityLedger(state.storage,env);
     this.backup=new BackupState(state.storage,env,()=>this.businessRunning);
-    this.nativeBackup=new NativeBackupRunner(state.storage,env,this.backup);
+    this.nativeBackup=new NativeBackupRunner(state.storage,env,this.backup,end=>this.opRuns.finishBackupNow(end.opRunID,end,Date.now()));
     this.ops=new OpsGuardStore(state.storage.sql);
+    this.opRuns=new OpRunStore(state.storage,{
+      facts:()=>{
+        const runner=this.nativeBackup.manualState();
+        return {maintenance:this.env.MAINTENANCE_MODE==='true',configured:!!this.env.BACKUP_STORE,
+          enabled:this.env.NATIVE_BACKUP_ENABLED==='true',active:runner.active || this.backup.paused(),manualRequired:runner.manualRequired};
+      },
+      lastComplete:()=>this.lastCompleteBackupAt(),
+      start:runID=>this.nativeBackup.startManual(runID),
+      progress:runID=>this.nativeBackup.manualProgress(runID),
+    });
+  }
+  /** backup_now's recent_backup rule: D1's last_backup_at (what ops status reports as last_backup_at) or a verified
+   * lease whose time is not copied there yet. One D1 read. */
+  private async lastCompleteBackupAt():Promise<number|null> {
+    const lease=this.backup.current();
+    const row=await this.env.DB.prepare('SELECT last_backup_at FROM app_settings WHERE id=1').first<{last_backup_at:string|null}>();
+    const times=[row?.last_backup_at,lease?.state==='remote_verified'?lease.verified_at:null]
+      .map(value=>typeof value==='string'?Date.parse(value):NaN).filter(Number.isFinite);
+    return times.length?Math.max(...times):null;
   }
   private insert(job:Job,time=Date.now()):void {
     this.state.storage.sql.exec(`INSERT INTO jobs(id,payload,due,created) VALUES(?,?,?,?)
@@ -189,6 +210,18 @@ export class MailCoordinator {
       catch(error) { return new Response(null,{status:error instanceof Error && error.message==='invalid_input'?400:503}); }
     }
     if(path==='/ops/status' && request.method==='GET') return Response.json(this.opsStatus());
+    // ops.catalog.v1: the same, through the Ops entrypoint's runOp and getOpRun (ops-catalog.ts).
+    if(path==='/ops/runs' && request.method==='POST') {
+      if(Number(request.headers.get('Content-Length') || 0)>1024) return new Response(null,{status:413});
+      let input:unknown;
+      try { input=await request.json(); } catch { return new Response(null,{status:400}); }
+      try { const run=await this.opRuns.run(input,Date.now()); await this.schedule(); return Response.json(run); }
+      catch(error) { return new Response(null,{status:error instanceof Error && error.message==='invalid_input'?400:503}); }
+    }
+    if(path==='/ops/run' && request.method==='GET') {
+      const run=this.opRuns.read(new URL(request.url).searchParams.get('run_id') ?? '',Date.now());
+      return run?Response.json(run):new Response(null,{status:404});
+    }
     if(path==='/status' && request.method==='GET') {
       if (!this.capacity.snapshot().initialized) {
         try { await this.capacity.initialize(); } catch { await this.state.storage.setAlarm(Date.now()+5000); }

@@ -592,3 +592,67 @@ test('the platform Alarm finishes a native backup and arms the next day without 
     assert.ok((await h.db.prepare('SELECT last_backup_at FROM app_settings').first()).last_backup_at);
   } finally { await h.close(); }
 });
+
+// ops.catalog.v1 backup_now through the coordinator's ledger routes (ops-catalog.ts), driven tick by tick like the
+// tests above. Automatic backups are on (the operation is refused otherwise), and each test starts backup_now before
+// its first tick, so the snapshot it runs is the operation's own.
+const backupNow = (runID = 'op-2026-11-28-3f9c1a2b') => ({ run_id: runID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
+
+test('backup_now: a manual snapshot reads queued, running and succeeded with its counters, and is kept apart from the rotation', { timeout: 120000 }, async () => {
+  const h = await harness();
+  try {
+    await seed(h);
+    const scheduled = (await h.call('/backup/native/status')).next_at;
+    const queued = await h.call('/ops/runs', backupNow());
+    assert.equal(queued.state, 'queued');
+    assert.deepEqual(await h.call(`/ops/run?run_id=${queued.run_id}`), queued);
+    await h.call('/test/tick');
+    assert.equal((await h.call(`/ops/run?run_id=${queued.run_id}`)).state, 'running', 'the snapshot holds its lease');
+    const complete = await advance(h, value => value.native.phase === 'complete');
+    assert.equal(complete.native.next_at, scheduled, 'the daily schedule stays where it was (here passed: the scheduled snapshot runs next)');
+    const done = await h.call(`/ops/run?run_id=${queued.run_id}`);
+    const bucket = await h.bucket('BACKUP_STORE'), index = await bucket.get(`verified-v2/${complete.backup_id}.json`), marker = await index.json();
+    assert.deepEqual(done, { ...queued, state: 'succeeded', finished_at: done.finished_at, counters: { files: marker.object_count, bytes: marker.size_bytes } });
+    assert.ok(Date.parse(done.finished_at) >= Date.parse(done.started_at));
+    assert.equal(index.customMetadata.trigger, 'manual', 'the rotation keeps it apart from the scheduled snapshots');
+    assert.equal(marker.trigger, undefined, 'the marker and manifest formats are unchanged');
+    assert.ok((await h.db.prepare('SELECT last_backup_at FROM app_settings').first()).last_backup_at, 'a complete backup like any other');
+    assert.deepEqual(await h.call('/ops/runs', backupNow()), done, 'the same run after its end');
+    assert.equal((await h.call('/ops/runs', backupNow('op-2026-11-28-00000002'))).code, 'daily_cap');
+    assert.equal((await h.call('/backup/native/status')).phase, 'complete', 'a refused run starts nothing');
+  } finally { await h.close(); }
+});
+
+test('backup_now: a structural failure reads failed with its code; the runner\'s stop then refuses manual_required and stays', { timeout: 120000 }, async () => {
+  const h = await harness();
+  try {
+    await seed(h, { missingAttachment: true });
+    const queued = await h.call('/ops/runs', backupNow());
+    let state;
+    for (let index = 0; index < 100; index++) { state = await h.call('/test/tick'); if (state.native.phase === 'failed') break; }
+    assert.equal(state.native.manual_required, true);
+    const failed = await h.call(`/ops/run?run_id=${queued.run_id}`);
+    assert.deepEqual([failed.state, failed.code, failed.counters], ['failed', 'native_backup_attachment_reference_missing', {}]);
+    assert.ok(failed.finished_at);
+    const refused = await h.call('/ops/runs', backupNow('op-2026-11-29-00000003'));
+    assert.deepEqual([refused.state, refused.code], ['refused', 'manual_required']);
+    const status = await h.call('/backup/native/status');
+    assert.deepEqual([status.phase, status.manual_required, status.error], ['failed', true, 'native_backup_attachment_reference_missing'], 'only the owner clears the stop');
+  } finally { await h.close(); }
+});
+
+test('backup_now: a snapshot that loses its lease reads failed and leaves the daily schedule where it was', { timeout: 120000 }, async () => {
+  const h = await harness();
+  try {
+    await seed(h);
+    const scheduled = (await h.call('/backup/native/status')).next_at;
+    const queued = await h.call('/ops/runs', backupNow());
+    await advance(h, value => value.state === 'ready');
+    await h.call('/test/expire', {});
+    let state;
+    for (let index = 0; index < 20; index++) { state = await h.call('/test/tick'); if (state.native.phase === 'failed') break; }
+    assert.deepEqual([state.native.phase, state.native.manual_required, state.native.next_at], ['failed', false, scheduled]);
+    const failed = await h.call(`/ops/run?run_id=${queued.run_id}`);
+    assert.deepEqual([failed.state, failed.code], ['failed', 'native_backup_lease_expired']);
+  } finally { await h.close(); }
+});

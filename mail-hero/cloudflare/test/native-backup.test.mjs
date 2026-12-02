@@ -267,3 +267,21 @@ test('status read also schedules a missing alarm when native backup is enabled a
   } finally {f.close();}
 });
 
+test('native backup request IDs are deduplicated for 30 days, so the request cap bounds one window, never the lifetime',async()=>{
+  const f=fixture();
+  try {
+    const run=id=>request(f,'/backup/native/run',{version:2,request_id:id});
+    const insert=f.db.prepare('INSERT INTO native_backup_requests VALUES(?,?)'),day=86_400_000;
+    const expired=crypto.randomUUID();
+    insert.run(expired,Date.now()-31*day);
+    for(let i=1;i<1000;i++) insert.run(crypto.randomUUID(),Date.now()-31*day);
+    const accepted=await (await run(expired)).json();
+    assert.equal(accepted.duplicate,false,'an ID older than the window is a new request');
+    assert.equal(f.db.prepare('SELECT count(*) n FROM native_backup_requests').get().n,1,'the 1,000 expired requests are pruned');
+    const recent=crypto.randomUUID();
+    insert.run(recent,Date.now()-29*day);
+    for(let i=2;i<1000;i++) insert.run(crypto.randomUUID(),Date.now()-day);
+    assert.equal((await (await run(recent)).json()).duplicate,true,'within the window an ID is still deduplicated');
+    assert.equal((await run(crypto.randomUUID())).status,400,'1,000 requests within one window still reach the safety bound');
+  } finally {f.close();}
+});

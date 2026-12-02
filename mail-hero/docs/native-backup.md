@@ -33,6 +33,8 @@
 2. 复制 D1/DO 与 R2 文件；临时清单放在 R2，DO 每批只保存一次小游标。大对象流式复制，重启继续同一份快照。
 3. 检查大小、hash及数据库引用；完整后写 manifest 和成功记录，再恢复正常处理。
 4. 成功后才轮转：保留7个不同UTC日及4个不同ISO周；旧 v1 副本同样保留兼容。
+   Home 经 Ops 入口的 `backup_now` 操作发起的手动快照（成功记录带 `trigger=manual`）不占这些位置，只另外保留最新一份；
+   它也不改动每日计划，结束后定时快照按原时间执行（该时间已在其间经过时随即执行）。
 
 ### 每次 Alarm 做多少
 
@@ -60,7 +62,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 | 接口 | 作用 |
 | --- | --- |
 | `GET /native/status` | 当前phase、安全错误码、下次时间、是否需要人工重试 |
-| `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID去重 |
+| `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID在30天内去重，更早的请求记录自动清理 |
 | `GET /artifacts/list-v2` | 已完成副本清单 |
 | `GET /artifacts/list-v2-objects`、`GET/HEAD /artifacts/object` | 已鉴权下载，精确路径、no-store/nosniff |
 
