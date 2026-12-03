@@ -8,13 +8,19 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 - Private application work, operating limits, and owner follow-ups are recorded only in [private/HANDOFF.md](private/HANDOFF.md).
 - Storage owner console (live since `71f87df7`): while applications are idle, owner may disconnect and reconnect Dropbox in the Storage console so the space tile populates (no Dropbox App Console change needed), then run 扫描对象 to count each namespace's objects.
 - Newsletter retrieval follow-ups on branch `claude/newsletter-followups` (based on `07dbfab7`, not yet merged): holds mapped node items rather than whole spans to per-attempt budgets; adds `Run.must_know_candidates` (`搜集标为必知`) and notes when the Wikipedia reference page is read early; keeps Law and crime and International relations in the reference; reads Nature and Nature Machine Intelligence via Crossref by ISSN (papers with abstracts only, [sources](newsletter/docs/content-config.md#研究员订阅源)). Main publication ships the Newsletter image under the drain contract, console Worker, and unchanged todofy Worker before publishing the two content-config registry entries. Verify on the first natural run after landing.
+- CI reliability on branch `claude/project-thread-gvj3gz`: the Target Determinator download (public and private plan jobs)
+  retries with `--retry-all-errors` and installs only after its checksum; release selection retries GitHub reads and pages
+  job listings at 50; `tools/bazel/ci/metrics.py` is a read-only operator script for CI numbers (not run by Actions).
+  Publishes nothing. After it lands, a Changes job that meets a GitHub 5xx should retry instead of failing the gate.
 - Private source in public CI: `Private Bazel` streams build/test logs directly, shares single-pass planned target lists across shards via artifact, and caches non-secret Bazel repository/action state on `main` while keeping release/infra credentials isolated in protected workflows. Scheduled reconcile compares live private sources against the pinned gitlink (or its newest settled release).
 
 ## Latest verified release
 
-Main `8e85a867` (#222: Personal MCP's three Access applications keep a refresh token for a year; Infra apply
-`update=3`, then a `check` reconcile `in_sync` with 65 objects; [December 3 archive](docs/history/handoff-2026-12-03.md))
-passed `CI gate` and same-SHA `Personal cloud reconcile` after the apply. Before it, #221 pinned the owner-approved
+Main `6028edb0` (#225: Newsletter Content Config retries its GitHub reads on 5xx; the Tasks jobs runtime test freezes
+only Node's `Date`) passed `CI gate` and same-SHA `Personal cloud reconcile`; it published nothing. Before it, `8e85a867`
+(#222: Personal MCP's three Access applications keep a refresh token for a year; Infra apply `update=3`, then a `check`
+reconcile `in_sync` with 65 objects; [December 3 archive](docs/history/handoff-2026-12-03.md)) passed both after the
+apply, and #221 pinned the owner-approved
 private policy (Home and private releases green); the owner raised Agent mode to 允许 T1 on Home.
 Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
 
@@ -36,9 +42,8 @@ Shared Worker receipt recovery (`7ef001fe`) adds fixed failure stages, exact com
   round runs in Duet).
 - Tasks and Todofy moved from weekly to daily backups with a three-day `backup_stale`: both show `backup_stale` and
   `second_copy_stale` until their first daily job at 10:00 UTC on 2026-12-03.
-- `Newsletter Content Config` failed on main pushes that change no content when GitHub's jobs listing for a heavy run
-  answered HTTP 502. Branch `claude/project-thread-gvj3gz` retries its GitHub reads (GET only, 3 attempts) with 50-job
-  pages; after it lands, the next Content Config runs on main should succeed or skip without a 5xx failure.
+- `Newsletter Content Config` retries its GitHub reads since #225 (GET only, 3 attempts, 50-job pages): its runs after
+  main pushes should succeed or skip without a 5xx failure; check the next week's runs.
 - Not done with the stack: the live connector, service-token and Duet read tests, fix runs (`not_yet_available`) and
   Mail Hero's second copy (held until a rolling retention). With the policy approved, Home asks for `backup_verify`
   (`backup_verify_due`) and the private T1 rules run it once Agent mode allows T1.
