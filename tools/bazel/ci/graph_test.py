@@ -46,8 +46,14 @@ fixture_test(name = "covered_test", data = ["source.txt"])
 fixture_test(name = "orphan_test", data = ["orphan.txt"])
 test_suite(name = "check", tests = [":covered_test"], visibility = ["//visibility:public"])
 filegroup(name = "artifact", srcs = ["source.txt"], visibility = ["//visibility:public"])
-filegroup(name = "release", srcs = [":artifact", "deploy.txt"], visibility = ["//visibility:public"], tags = ["release:worker:app", "artifact://app:artifact"])
+filegroup(name = "release", srcs = [":artifact", "deploy.txt"], visibility = ["//visibility:public"], tags = ["release:worker:app", "artifact://app:artifact", "recipe-user:worker", "recipe-canary:worker"])
 """,
+            # A second Worker that runs the shared recipe, which neither release depends on.
+            "app2/BUILD.bazel": """filegroup(name = "artifact", srcs = ["source.txt"], visibility = ["//visibility:public"])
+filegroup(name = "release", srcs = [":artifact", "manifest.txt"], visibility = ["//visibility:public"], tags = ["release:worker:app2", "artifact://app2:artifact", "recipe-user:worker"])
+""",
+            "app2/source.txt": "second worker\n",
+            "app2/manifest.txt": "second worker manifest\n",
             "app/source.txt": "before\n",
             "app/deploy.txt": "before deploy input\n",
             "app/orphan.txt": "not in the public facade\n",
@@ -65,6 +71,11 @@ fixture_test(name = "leaf_test", data = ["source.txt"])
 test_suite(name = "check", tests = [":leaf_test"], visibility = ["//visibility:public"])
 """
             files[package + "/source.txt"] = "unchanged\n"
+        files["tools/BUILD.bazel"] += (
+            'filegroup(name = "worker_recipe", srcs = ["recipe.txt"], '
+            'visibility = ["//visibility:public"], tags = ["recipe:worker"])\n'
+        )
+        files["tools/recipe.txt"] = "shared release recipe\n"
         for app in ["newsletter", "platform"]:
             files[app + "/BUILD.bazel"] = f"""load("//:test_rule.bzl", "fixture_test")
 fixture_test(name = "source_test", data = ["source.txt"])
@@ -204,6 +215,11 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                     "kind": "worker",
                     "target": "//app:artifact",
                 },
+                "//app2:release": {
+                    "app": "app2",
+                    "kind": "worker",
+                    "target": "//app2:artifact",
+                },
                 **{
                     "//" + app + ":release": {
                         "app": app,
@@ -215,6 +231,26 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
             }
             if releases != expected_releases:
                 raise AssertionError(f"Wrong native release metadata: {releases}")
+            recipe_xml = capture(
+                [
+                    bazel,
+                    *startup,
+                    "query",
+                    plan.RECIPES_QUERY,
+                    "--output=xml",
+                    "--lockfile_mode=off",
+                ],
+                fixture,
+            )
+            recipes = plan.recipe_metadata(recipe_xml, release_xml)
+            expected_recipe = {
+                "kind": "worker",
+                "target": "//tools:worker_recipe",
+                "users": ["app", "app2"],
+                "canary": "app",
+            }
+            if recipes != {"//tools:worker_recipe": expected_recipe}:
+                raise AssertionError(f"Wrong recipe metadata: {recipes}")
             scope = plan.selection_query(
                 "set(" + " ".join(sorted(leaves)) + ")", releases
             )
@@ -367,7 +403,66 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 raise AssertionError(
                     f"Selected container check is not main_always: {container_plan['main_always']}"
                 )
+            # A shared recipe change selects no release and no check, only the recipe (its canary and checks follow
+            # in releases.py); one Worker's own release input selects that Worker alone.
+            recipe_base = git("rev-parse", "HEAD")
+            (fixture / "tools/recipe.txt").write_text(
+                "changed shared release recipe\n", encoding="utf-8"
+            )
+            git("add", "tools/recipe.txt")
+            git("commit", "-qm", "Synthetic shared recipe change")
+            recipe_plan = planned(recipe_base)
+            if (
+                recipe_plan["releases"]
+                or recipe_plan["groups"]
+                or recipe_plan["recipes"] != [expected_recipe]
+                or recipe_plan["release_all"]
+            ):
+                raise AssertionError(
+                    f"Recipe change selected the wrong work: {recipe_plan['releases']}, {recipe_plan['groups']}, "
+                    f"{recipe_plan['recipes']}, {recipe_plan['release_all']}"
+                )
+            manifest_base = git("rev-parse", "HEAD")
+            (fixture / "app2/manifest.txt").write_text(
+                "changed second worker manifest\n", encoding="utf-8"
+            )
+            git("add", "app2/manifest.txt")
+            git("commit", "-qm", "Synthetic second worker manifest change")
+            manifest_plan = planned(manifest_base)
+            if manifest_plan["releases"] != [
+                expected_releases["//app2:release"]
+            ] or manifest_plan["recipes"]:
+                raise AssertionError(
+                    f"Manifest change selected the wrong work: {manifest_plan['releases']}, {manifest_plan['recipes']}"
+                )
+            trailer_base = git("rev-parse", "HEAD")
+            (fixture / "notes.md").write_text(
+                "Release every Worker.\n", encoding="utf-8"
+            )
+            git("add", "notes.md")
+            git(
+                "commit",
+                "-qm",
+                "Synthetic documentation change",
+                "-m",
+                "Release-All: true",
+            )
+            trailer_plan = planned(trailer_base)
+            if (
+                not trailer_plan["release_all"]
+                or trailer_plan["releases"]
+                or trailer_plan["recipes"]
+            ):
+                raise AssertionError(
+                    f"Release-All trailer was not read: {trailer_plan['release_all']}, {trailer_plan['releases']}"
+                )
             return {
+                "recipe_change": {
+                    "releases": recipe_plan["releases"],
+                    "recipes": recipe_plan["recipes"],
+                },
+                "manifest_change_releases": manifest_plan["releases"],
+                "release_all_trailer": trailer_plan["release_all"],
                 "public_check_roots": sorted(roots),
                 "private_root_and_orphan_leaf_excluded": True,
                 "source_change_leaves": sorted(selected_source),

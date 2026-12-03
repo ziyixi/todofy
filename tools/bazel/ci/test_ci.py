@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -539,6 +540,8 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(result["groups"], {"python": ["//newsletter:source_test"]})
         self.assertEqual(len(result["release_catalog"]), len(self.catalog))
         self.assertEqual(result["releases"], [])
+        # A dispatch names its releases: no recipe comparison, no trailer.
+        self.assertEqual((result["recipes"], result["release_all"]), ([], False))
 
     def test_normal_changed_selection_keeps_container_checks(self):
         xml = '<query><rule name="//newsletter:image_test" class="py_test"><list name="tags"><string value="container"/></list></rule></query>'
@@ -557,7 +560,8 @@ class DispatchTest(unittest.TestCase):
 
 
 class ReleaseTest(unittest.TestCase):
-    def metadata_xml(self, entries):
+    @staticmethod
+    def metadata_xml(entries):
         root = ET.Element("query")
         for label, tags, kind in entries:
             rule = ET.SubElement(root, "rule", name=label, **{"class": kind})
@@ -728,6 +732,8 @@ class ReleaseTest(unittest.TestCase):
                     return_value=(["//tasks:check"], "tests(//tasks:check)", xml),
                 ),
                 patch.object(plan, "release_scope", return_value=records),
+                patch.object(plan, "recipe_scope", return_value={}),
+                patch.object(plan, "release_all", return_value=False),
                 patch.object(
                     plan,
                     "baseline_targets",
@@ -746,11 +752,179 @@ class ReleaseTest(unittest.TestCase):
         affected.assert_called_once()
         self.assertEqual(result["groups"], {})
         self.assertEqual(result["releases"], [records["//tasks:release"]])
+        self.assertEqual((result["recipes"], result["release_all"]), ([], False))
         # The code tree names the plan; main_always is present even when it is empty.
         self.assertEqual(result["tree"], "d" * 40)
         self.assertEqual(result["main_always"], [])
         self.assertIn("tree=" + "d" * 40, written)
         self.assertIn("has_work=false", written)
+
+
+class RecipeTest(unittest.TestCase):
+    RECIPE = "//tools/cloud-release:worker_recipe"
+
+    def xml(self, entries):
+        return ReleaseTest.metadata_xml(entries)
+
+    def releases(self, **tags):
+        """Release facades for tasks, links and newsletter-console (the canary) plus an image, with overrides."""
+        entries = {
+            "//tasks:release": ["artifact://tasks:tasks", "recipe-user:worker", "release:worker:tasks"],
+            "//links:release": ["artifact://links:links", "recipe-user:worker", "release:worker:links"],
+            "//newsletter-console:release": [
+                "artifact://newsletter-console:newsletter-console",
+                "recipe-canary:worker",
+                "recipe-user:worker",
+                "release:worker:newsletter-console",
+            ],
+            "//newsletter:release": ["artifact://newsletter:newsletter", "release:image:newsletter"],
+        }
+        entries.update(tags)
+        return self.xml([(label, values, "filegroup") for label, values in entries.items()])
+
+    def recipe(self, tags=("recipe:worker",), kind="filegroup"):
+        return self.xml([(self.RECIPE, list(tags), kind)])
+
+    def test_the_recipe_names_its_users_and_its_one_canary(self):
+        self.assertEqual(
+            plan.recipe_metadata(self.recipe(), self.releases()),
+            {
+                self.RECIPE: {
+                    "kind": "worker",
+                    "target": self.RECIPE,
+                    "users": ["links", "newsletter-console", "tasks"],
+                    "canary": "newsletter-console",
+                }
+            },
+        )
+
+    def test_missing_extra_unknown_or_misplaced_recipe_tags_fail(self):
+        worker = ["artifact://tasks:tasks", "release:worker:tasks"]
+        for name, recipe, releases in (
+            ("worker release without a recipe", self.recipe(), self.releases(**{"//tasks:release": worker})),
+            ("two recipe-user tags", self.recipe(),
+             self.releases(**{"//tasks:release": [*worker, "recipe-user:worker", "recipe-user:image"]})),
+            ("another kind's recipe", self.recipe(), self.releases(**{"//tasks:release": [*worker, "recipe-user:image"]})),
+            ("no recipe facade", self.xml([]), self.releases()),
+            ("two canaries", self.recipe(),
+             self.releases(**{"//tasks:release": [*worker, "recipe-canary:worker", "recipe-user:worker"]})),
+            ("no canary", self.recipe(), self.releases(**{"//newsletter-console:release": [
+                "artifact://newsletter-console:newsletter-console", "recipe-user:worker",
+                "release:worker:newsletter-console"]})),
+            ("canary of another kind", self.recipe(),
+             self.releases(**{"//tasks:release": [*worker, "recipe-canary:image", "recipe-user:worker"]})),
+            ("image release naming a recipe", self.recipe(), self.releases(**{"//newsletter:release": [
+                "artifact://newsletter:newsletter", "recipe-user:worker", "release:image:newsletter"]})),
+            ("recipe facade that is not a filegroup", self.recipe(kind="genrule"), self.releases()),
+            ("recipe facade with a release tag", self.recipe(("recipe:worker", "release:worker:tasks")), self.releases()),
+            ("recipe facade naming a recipe", self.recipe(("recipe:worker", "recipe-user:worker")), self.releases()),
+            ("recipe of a kind without recipes", self.recipe(("recipe:image",)), self.releases()),
+            ("two recipe tags", self.recipe(("recipe:worker", "recipe:image")), self.releases()),
+            ("two recipes of one kind", self.xml([(self.RECIPE, ["recipe:worker"], "filegroup"),
+                                                  ("//tools:other_recipe", ["recipe:worker"], "filegroup")]),
+             self.releases()),
+        ):
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                plan.recipe_metadata(recipe, releases)
+
+    def test_the_recipe_query_matches_only_the_exact_recipe_tag(self):
+        """Bazel matches attr() on a list as the string "[a, b]"; the release query matches "release:" anywhere."""
+        pattern = re.search(r'attr\("tags", "([^"]+)"', plan.RECIPES_QUERY)[1]
+        for tags, recipe in (
+            (["recipe:worker"], True),
+            (["artifact://x:y", "recipe:worker"], True),
+            (["recipe:worker", "z"], True),
+            (["recipe-user:worker", "release:worker:tasks"], False),
+            (["recipe-canary:worker", "recipe-user:worker"], False),
+            (["norecipe:worker"], False),
+        ):
+            with self.subTest(tags=tags):
+                value = "[" + ", ".join(tags) + "]"
+                self.assertEqual(bool(re.search(pattern, value)), recipe)
+        for tag in ("recipe:worker", "recipe-user:worker", "recipe-canary:worker"):
+            self.assertNotIn("release:", tag)
+
+    def test_release_all_is_the_exact_trailer_in_the_compared_commits(self):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.chdir(temporary):
+            def git(*args, message=None):
+                return subprocess.run(
+                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                     "-c", "commit.gpgsign=false", *args],
+                    input=message, capture_output=True, text=True, check=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            base = git("rev-parse", "HEAD")
+            for message in (
+                "Body line only\n\nRelease-All: true\nmore body text follows the line\n",
+                "Other value\n\nRelease-All: yes\n",
+                "Capitalised value\n\nRelease-All: True\n",
+                "Lowercase key\n\nrelease-all: true\n",
+                "Other trailer\n\nCo-Authored-By: Fixture <fixture@example.com>\n",
+            ):
+                git("commit", "-q", "--allow-empty", "-F", "-", message=message)
+                with self.subTest(message=message):
+                    self.assertFalse(plan.release_all(base))
+            git("commit", "-q", "--allow-empty", "-F", "-",
+                message="Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n")
+            self.assertTrue(plan.release_all(base))
+            # An earlier commit of the compared range still counts; without a base the whole graph is selected anyway.
+            git("commit", "-q", "--allow-empty", "-m", "later")
+            self.assertTrue(plan.release_all(base))
+            self.assertFalse(plan.release_all(git("rev-parse", "HEAD~1")))
+            self.assertFalse(plan.release_all(""))
+
+    def test_a_push_plan_lists_the_affected_recipe_and_the_trailer(self):
+        catalog = {
+            "//newsletter-console:release": {"app": "newsletter-console", "kind": "worker",
+                                             "target": "//newsletter-console:newsletter-console"},
+            "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
+        }
+        recipes = {self.RECIPE: {"kind": "worker", "target": self.RECIPE,
+                                 "users": ["newsletter-console", "tasks"], "canary": "newsletter-console"}}
+        xml = '<query><rule name="//tasks/private:leaf_test" class="js_test"/></query>'
+        for selected, trailer in (({self.RECIPE}, False), (set(), True), ({self.RECIPE, "//tasks:release"}, True)):
+            with self.subTest(selected=selected, trailer=trailer), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "plan.json"
+                with (
+                    patch.object(sys, "argv", ["plan.py", "--base", "base", "--release-input-query",
+                                               "--output", str(output)]),
+                    patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                    patch.object(plan, "source_tree", return_value="d" * 40),
+                    patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", xml)),
+                    patch.object(plan, "release_scope", return_value=catalog),
+                    patch.object(plan, "recipe_scope", return_value=recipes),
+                    patch.object(plan, "release_all", return_value=trailer) as release_all,
+                    patch.object(plan, "baseline_targets", return_value={*catalog, *recipes}),
+                    patch.object(plan, "affected_targets", return_value=(selected, "native TD")) as affected,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    plan.main()
+                result = json.loads(output.read_text())
+                # The recipe facade is a Target Determinator candidate beside the releases and the leaves.
+                self.assertEqual(affected.call_args.args[4],
+                                 {"//tasks/private:leaf_test", *catalog, self.RECIPE})
+                release_all.assert_called_once_with("base")
+                self.assertEqual(result["recipes"], [recipes[self.RECIPE]] if self.RECIPE in selected else [])
+                self.assertEqual(result["release_all"], trailer)
+                self.assertEqual(result["releases"], [catalog[label] for label in sorted(selected & catalog.keys())])
+
+    def test_the_baseline_graph_lists_recipe_facades_with_the_releases(self):
+        calls = []
+
+        def fake(command, cwd=None):
+            calls.append(command)
+            return "" if command[0] == "git" else "//tools/cloud-release:worker_recipe"
+
+        with (
+            patch.object(plan, "run", side_effect=fake),
+            patch.object(plan.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)),
+        ):
+            labels = plan.baseline_targets("base", "bazel", [], True)
+        self.assertEqual(labels, {"//tools/cloud-release:worker_recipe"})
+        query = next(command for command in calls if "query" in command)
+        self.assertIn(plan.RECIPES_QUERY, query[query.index("query") + 1])
 
 
 class BaselineTest(unittest.TestCase):

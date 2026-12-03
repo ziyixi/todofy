@@ -17,6 +17,15 @@ from pathlib import Path
 ROOTS_QUERY = 'visible(//:package.json, filter(":check$", //...))'
 RELEASES_QUERY = 'visible(//:package.json, attr("tags", "release:", //...))'
 RELEASE_KINDS = {"worker", "image", "extension", "website"}
+# A shared release recipe is a filegroup of its own tagged recipe:<kind>, which no release facade depends on. Each
+# release of that kind names it with exactly one recipe-user:<kind> tag, and exactly one user per recipe also carries
+# recipe-canary:<kind>. The query anchors the tag, so the users' tags never match it; none of these tags may contain
+# "release:", which RELEASES_QUERY matches anywhere in a tag list.
+RECIPES_QUERY = 'visible(//:package.json, attr("tags", "[\\[ ]recipe:[a-z]+[,\\]]", //...))'
+# Release kinds whose releases must each name a recipe; the other kinds keep their own publication recipes.
+RECIPE_KINDS = frozenset({"worker"})
+# The exact git trailer that really releases every Worker instead of a changed recipe's canary.
+RELEASE_ALL_TRAILER = "Release-All: true"
 # The serial workerd leaves dominate a full run, so three runners split them and share one cache.
 WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3")
 # Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it).
@@ -252,14 +261,16 @@ def check_scope(
     return roots, query, xml
 
 
+def rule_tags(rule: ET.Element) -> list[str]:
+    return [item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")]
+
+
 def release_metadata(xml: str) -> dict[str, dict[str, str]]:
     releases = {}
     identities = set()
     for rule in ET.fromstring(xml).findall("rule"):
         label = rule.attrib["name"]
-        tags = [
-            item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")
-        ]
+        tags = rule_tags(rule)
         release_tags = [tag for tag in tags if tag.startswith("release:")]
         artifacts = [
             tag.removeprefix("artifact:") for tag in tags if tag.startswith("artifact:")
@@ -293,10 +304,61 @@ def release_metadata(xml: str) -> dict[str, dict[str, str]]:
     return releases
 
 
-def release_scope(
-    bazel: str, startup: list[str], query: str
-) -> dict[str, dict[str, str]]:
-    xml = run(
+def recipe_metadata(xml: str, releases_xml: str) -> dict[str, dict]:
+    """Recipe facades by label: {kind, target, users (sorted apps), canary}, from the recipe query and the release query.
+
+    Every release of a kind in RECIPE_KINDS names one existing recipe of its own kind, each recipe has exactly one
+    canary among its users, and a release of another kind carries no recipe tag."""
+    recipes: dict[str, dict] = {}
+    for rule in ET.fromstring(xml).findall("rule"):
+        label = rule.attrib["name"]
+        tags = rule_tags(rule)
+        kinds = [tag.removeprefix("recipe:") for tag in tags if re.fullmatch(r"recipe:[a-z]+", tag)]
+        if (
+            rule.attrib["class"] != "filegroup"
+            or len(kinds) != 1
+            or kinds[0] not in RECIPE_KINDS
+            or any("release:" in tag or tag.startswith(("artifact:", "recipe-")) for tag in tags)
+        ):
+            raise ValueError(
+                f"{label}: a recipe facade is a filegroup with one recipe:<kind> tag of a recipe kind and no release tag"
+            )
+        if any(recipe["kind"] == kinds[0] for recipe in recipes.values()):
+            raise ValueError(f"{label}: duplicate {kinds[0]} recipe")
+        recipes[label] = {"kind": kinds[0], "target": label, "users": [], "canary": ""}
+    by_kind = {recipe["kind"]: recipe for recipe in recipes.values()}
+    for rule in ET.fromstring(releases_xml).findall("rule"):
+        label = rule.attrib["name"]
+        tags = rule_tags(rule)
+        release = [tag.split(":") for tag in tags if tag.startswith("release:")]
+        if len(release) != 1 or len(release[0]) != 3:
+            raise ValueError(f"{label}: release facade needs one release tag")
+        _, kind, app = release[0]
+        users = [tag.removeprefix("recipe-user:") for tag in tags if tag.startswith("recipe-user:")]
+        canaries = [tag.removeprefix("recipe-canary:") for tag in tags if tag.startswith("recipe-canary:")]
+        if kind not in RECIPE_KINDS:
+            if users or canaries:
+                raise ValueError(f"{label}: a {kind} release uses no shared recipe")
+            continue
+        if users != [kind] or kind not in by_kind:
+            raise ValueError(f"{label}: a {kind} release names an existing recipe with exactly one recipe-user:{kind} tag")
+        if canaries not in ([], [kind]):
+            raise ValueError(f"{label}: a release can be the canary of its own recipe only")
+        recipe = by_kind[kind]
+        recipe["users"].append(app)
+        if canaries:
+            if recipe["canary"]:
+                raise ValueError(f"{label}: the {kind} recipe has two canaries")
+            recipe["canary"] = app
+    for label, recipe in recipes.items():
+        if not recipe["canary"]:
+            raise ValueError(f"{label}: the recipe needs one recipe-canary:{recipe['kind']} user")
+        recipe["users"].sort()
+    return recipes
+
+
+def query_xml(bazel: str, startup: list[str], query: str) -> str:
+    return run(
         [
             bazel,
             *startup,
@@ -307,7 +369,29 @@ def release_scope(
             + str(Path.home() / ".cache/personal-cloud-bazel/repository"),
         ]
     )
-    return release_metadata(xml)
+
+
+def release_scope(
+    bazel: str, startup: list[str], query: str
+) -> dict[str, dict[str, str]]:
+    return release_metadata(query_xml(bazel, startup, query))
+
+
+def recipe_scope(bazel: str, startup: list[str], query: str) -> dict[str, dict]:
+    return recipe_metadata(
+        query_xml(bazel, startup, RECIPES_QUERY), query_xml(bazel, startup, query)
+    )
+
+
+def release_all(base: str) -> bool:
+    """Whether a commit in base..HEAD carries the git trailer `Release-All: true`, exactly (key and lowercase value as
+    git parses trailers: in the final trailer block, never a line in the body). Without a base everything is selected."""
+    if not base:
+        return False
+    trailers = run(
+        ["git", "log", "--format=%(trailers:only,unfold)", "--end-of-options", base + "..HEAD"]
+    )
+    return RELEASE_ALL_TRAILER in trailers.splitlines()
 
 
 def selection_query(tests: str, releases: dict[str, dict[str, str]]) -> str:
@@ -335,7 +419,7 @@ def baseline_targets(
 
     query = test_leaves(ROOTS_QUERY)
     if include_releases:
-        query = f"({query}) union ({RELEASES_QUERY})"
+        query = f"({query}) union ({RELEASES_QUERY}) union ({RECIPES_QUERY})"
     with tempfile.TemporaryDirectory(prefix="bazel-ci-base-") as temporary:
         source = Path(temporary) / "source"
         run(
@@ -469,6 +553,13 @@ def main() -> None:
         else {}
     )
     releases = dispatch_releases(catalog, args.app)
+    # A dispatch names its releases; only a push compares the shared recipes and reads the Release-All trailer.
+    pushed = args.release_input_query is not None and not args.app
+    recipes = (
+        recipe_scope(args.bazel, args.bazel_startup_option, args.release_input_query)
+        if pushed
+        else {}
+    )
     roots, _, xml = check_scope(
         args.bazel,
         args.bazel_startup_option,
@@ -490,7 +581,7 @@ def main() -> None:
         args.bazel,
         args.determinator,
         args.bazel_startup_option,
-        candidates | releases.keys(),
+        candidates | releases.keys() | recipes.keys(),
         before,
     )
     groups = target_groups(xml, selected)
@@ -506,6 +597,9 @@ def main() -> None:
         "releases": [
             releases[label] for label in sorted(releases) if label in selected
         ],
+        # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
+        "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
+        "release_all": pushed and release_all(base),
         "main_always": main_always_targets(xml, selected),
     }
     args.output.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
