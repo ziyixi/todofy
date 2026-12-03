@@ -108,11 +108,15 @@ jobs:
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.3.1-${{ runner.os }}-repository-
+      # CI_REUSE_MODE picks main's reuse rule: unset means sha, and a value other than sha or tree fails the step.
+      # In either mode --shadow makes this step decide tree reuse on main and log one REUSE_SHADOW line, which
+      # `metrics.py reuse` reads; a failed lookup is scope none.
       - name: Select the cumulative comparison base
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/bazel/ci/releases.py baseline
+          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
+        run: python3 tools/bazel/ci/releases.py baseline --shadow
       # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
       - name: Check that handoff files describe unmerged branches
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
@@ -299,10 +303,12 @@ jobs:
         run: |
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      # Without --shadow the tree lookup runs here only in tree mode, where private_verified can use it.
       - name: Resolve cumulative base and same-SHA verification
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
         run: python3 tools/bazel/ci/releases.py baseline
 
   private:

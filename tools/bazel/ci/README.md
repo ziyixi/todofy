@@ -93,12 +93,46 @@ the planner's queries or upgrading Bazel or Target Determinator:
 bazel run //tools/bazel/ci:graph_test -- --bazel "$(command -v bazel)" --determinator "$(command -v target-determinator)"
 ```
 
+## Tree reuse in shadow
+
+`releases.py baseline` (in Changes and in Prepare private verification) reads the repository variable
+`CI_REUSE_MODE`: unset or empty means `sha`, today's exact-SHA rule, and `tree` is the only other value. Anything else
+fails the step, and so the gate. On every `main` push the Changes step (`baseline --shadow`) also decides, read-only,
+which green branch run of the same code tree main could reuse. Prepare private verification runs without `--shadow`:
+it makes the same lookup only in `tree` mode, where its `private_verified` can use it, and in `sha` mode logs
+`NOT_COMPUTED` instead of repeating a lookup nobody reads in front of the private build.
+
+- The `bazel-plan-<tree>` artifact listing only nominates runs, the newest five unexpired ones from a branch. Their
+  names prove nothing, since a branch runs its own `ci.yml`. GitHub's run record must show this workflow, a push, a
+  success and a branch other than `main`; the head commit must have this tree by GitHub's commit record (so the run
+  used this same `ci.yml`); and the run's latest `CI gate` must have passed.
+- The run's plan must carry the same tree and a `main_always` list. `full` means its base equals this main run's
+  cumulative base, so it checked the same diff; `partial` means the base differs (typically the push after a failed
+  main run); `none` means no run qualifies (`NO_GREEN_TREE_RUN`, `NO_USABLE_PLAN`). Plans are read newest first until
+  one is `full`, so an older `full` run wins over a newer `partial` one (stacked branches after a failed main run).
+- Every read shares one 25-second budget, with the usual retry. Any lookup or download error, or a spent budget, is
+  `none` with `REUSE_LOOKUP_FAILED`: the lookup never fails or holds up the step.
+
+The step logs the decision as one line with public commit, tree and run IDs and codes only (here shortened), and on
+`main` adds it to the step summary:
+
+```text
+REUSE_SHADOW {"base":"8beb…","branch_head_sha":"675e…","mode":"sha","reason":"SAME_TREE_SAME_BASE","run_id":"4712…","scope":"full","tree":"3ad0…"}
+```
+
+Its outputs always include `reuse_scope` (`none` on branches, dispatches and failed lookups), `reuse_run_id` and
+`reuse_run_url`. In `sha` mode they stay `none` and empty, and every other output keeps its released value. In `tree`
+mode they carry the decision, and a `full` run whose private check passed also sets `private_verified`. No job reads
+the reuse outputs yet, so leave `CI_REUSE_MODE` unset: it stays `sha` until `metrics.py reuse` shows at least 20 main
+pushes with mostly `full` decisions and equal main-built and branch-built Worker archive digests. The change that
+lets main act on the decision follows that evidence.
+
 ## Metrics
 
 `metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched
 `origin/main` (it never fetches). Through `gh api` it reads the window's runs, every attempt's jobs (50 per page,
-with the same bounded retry), the allowlisted `key=value` outputs in the Changes job log (`base`, reuse flags,
-`<app>_deploy`) and compare or tree reads for branch commits; file lists and gitlinks come from read-only Git. It
+with the same bounded retry), the allowlisted `key=value` outputs in the Changes job log (`base`, `tree`, reuse flags
+and `reuse_*`, `<app>_deploy`) and compare or tree reads for branch commits; file lists and gitlinks come from read-only Git. It
 reports main wall time (p50/p90 of the latest attempt); reuse eligibility of main runs against earlier green branch
 runs (same SHA, same tree, same tree and base) next to the reuse the Changes job actually did; runner minutes by job
 category and by pin class (`pin-only`, `pin+md`, `pin+code`, `no-pin`: main compares with its first parent, a branch
@@ -117,6 +151,21 @@ It refuses private repositories and cache or snapshot paths inside the repositor
 also requires every `ci.yml` job to map to a category, so a change that renames a job or a step the metrics read
 updates `metrics.py` in the same change.
 
+`metrics.py reuse` (`--runs 20` by default) reads the last completed `main` push runs. From each Changes job log it
+takes the `REUSE_SHADOW` line (a run from before the shadow or with an expired log counts as without a decision) and
+counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes main would have skipped:
+that run's public check groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive
+builds and its private test shards. A `main_always` leaf in another group would keep that group, so this is an upper
+bound. For each `full` or `partial` decision it downloads the `worker-<app>-<tree>` artifacts that both the main run
+and the named branch run built and compares their manifests' `archive_sha256`, after checking that each manifest
+names that app and tree and matches its own archive: `match`, `mismatch`, `invalid`, `unreadable`, `expired` when
+either run's artifact is listed as expired, or `unpaired` for an app only one run built. Differences name the app and
+both run IDs. Only `match` and `mismatch` are evidence: the report also counts the `full` or `partial` decisions where
+no digest was compared (archives expired, never built or unreadable). Plan and Worker artifacts are kept for 7 days,
+so run it within a week of the pushes it should check. A step that could not read its own tree logs it empty with
+`REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the downloads and `--json` prints JSON; it
+writes nothing.
+
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
 is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the file untouched when it
@@ -129,6 +178,7 @@ python3 tools/bazel/ci/metrics.py durations --output tools/bazel/ci/test_duratio
 python3 tools/bazel/ci/metrics.py --cache-dir   # no --since/--until: the last 8 days
 python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"
+python3 tools/bazel/ci/metrics.py reuse --runs 20
 ```
 
 See [CI/CD](../../../docs/ci-cd.md) for publication gates and runtime verification.

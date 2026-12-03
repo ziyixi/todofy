@@ -129,6 +129,23 @@ required producer does not pass. On `main`, an exact-SHA green branch run can su
 main still computes its cumulative check graph and uses Bazel's test cache. Missing or expired artifacts are built
 again instead of being treated as reusable.
 
+A squash merge gives `main` a new SHA with the branch's code tree, so reuse by tree is measured before it is turned
+on. Each `main` push also decides, without acting on it, whether a green branch run of the same tree could have
+supplied its checks and Worker archives: `full` when that run's plan had the same cumulative base, `partial` when the
+base differed, `none` otherwise. The Changes job logs the decision as one `REUSE_SHADOW` line and shows it in its step
+summary; a failed lookup only records `none` (`REUSE_LOOKUP_FAILED`) and never fails the run. The repository variable
+`CI_REUSE_MODE` stays unset, which means `sha` (the exact-SHA rule above). The switch to tree reuse comes in a later
+change, once at least 20 `main` pushes show mostly `full` decisions and main-built and branch-built Worker archives
+with equal digests. The archives are kept for 7 days, so run the report within a week of those pushes; it counts the
+decisions whose digests it could not compare instead of reading them as matches:
+
+```sh
+python3 tools/bazel/ci/metrics.py reuse --runs 20
+```
+
+Any value other than `sha` or `tree` fails Changes and so the gate. The lookup and the report are described in
+[CI tools](../tools/bazel/ci/README.md#tree-reuse-in-shadow).
+
 Worker archives contain compiled modules, all additional text modules, complete static assets, original Wrangler
 configs and migrations. The publisher verifies the source identity, checksum and original config, then uses the
 existing deploy wrapper with Wrangler `--no-bundle`. It does not rebuild the UI or recompile the Worker. Operational
