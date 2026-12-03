@@ -156,6 +156,9 @@ export type GuardRefusal =
   | 'verification_missing'
   | 'passkey_required'
   | 'security_home_only'
+  // Home's switches and incidents: a switch an open incident keeps down, an incident already cleared.
+  | 'incident_open'
+  | 'incident_not_found'
   // The owner's commands and request ids.
   | 'not_whitelisted'
   | 'not_yet_available'
@@ -163,4 +166,4 @@ export type GuardRefusal =
   | 'request_conflict';
 
 /** Where on Home a request only Home takes is made: a relative path, never a host. */
-export const HOME_PATH = '/#/ops';
+export const HOME_PATH = '/#/items';

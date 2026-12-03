@@ -10,7 +10,8 @@
  * MAX_PASSKEYS.
  *
  * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: an approval or a Home-only
- * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; a passkey's removal).
+ * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; the clearing of one of the
+ * guardrails' incidents; a passkey's removal).
  * VerifyPasskeyAssertion checks the authenticator's signature with a registered credential (UP, UV, a sign count that
  * never goes back) and answers a proof: 32 random bytes bound to the challenge's purpose, valid for PROOF_TTL_MS and
  * once. Whoever acts on the purpose consumes the proof (PasskeyProofs), so the action and its passkey are two requests
@@ -55,6 +56,7 @@ const REGISTER = '["register"]';
 const PASSKEY_NAME = /^passkeys\/([A-Za-z0-9_-]{2,340})$/;
 const FINGERPRINT = /^[0-9a-f]{16,64}$/; // as items/schema.ts checks a plan option's
 const PROOF = /^[A-Za-z0-9_-]{43}$/;
+const PLATFORM_OPS_KEY_ID = /^home_[0-9a-f]{12}$/; // as platform-ops-key.ts keyIdOf makes one
 
 export const PASSKEY_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS passkeys (
@@ -90,8 +92,12 @@ export type PasskeyPurpose =
   | { readonly kind: 'approve' | 'home_op'; readonly item: string; readonly plan_id: string; readonly fingerprint: string }
   /** A switch (the agent mode, the MCP command switch) to a value. */
   | { readonly kind: 'switch'; readonly setting: string; readonly value: string }
+  /** The clearing of one of the guardrails' incidents (guardrails/switches.ts IncidentName). */
+  | { readonly kind: 'clear_incident'; readonly incident: string }
   /** The removal of a passkey (`passkeys/<credential ID>`). */
-  | { readonly kind: 'remove_passkey'; readonly passkey: string };
+  | { readonly kind: 'remove_passkey'; readonly passkey: string }
+  /** A new VPS operations signing key in place of the one with this id (platform-ops-key.ts). */
+  | { readonly kind: 'rotate_platform_ops_key'; readonly key_id: string };
 
 export type PasskeyRefusal =
   | WebAuthnRefusal
@@ -116,8 +122,9 @@ export type ProofCheck = 'ok' | ProofRefusal;
 export type PasskeyOutcome<T extends object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal };
 
 /**
- * The guardrails' check of the owner's passkey (guardrails/, which does not call it yet): an action on Home that needs
- * it takes the proof from its request, hashes it before its transaction (hashProof: WebCrypto is asynchronous) and,
+ * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: Home's approvals, a switch
+ * raised, an incident cleared; platform-ops-key.ts: a new VPS signing key): it takes the proof from its request, hashes
+ * it before its transaction (hashProof: WebCrypto is asynchronous) and,
  * inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
  * `ok`, or a ProofRefusal it answers as its own refusal. A proof is spent by its first check, a mismatched one too.
  */
@@ -234,7 +241,7 @@ const fail = (code: PasskeyRefusal | ProofRefusal): { readonly ok: false; readon
 
 /**
  * The canonical text of a purpose, as its challenge stores it and a proof's consumer compares it; null when a field is
- * missing, extra or not of its format (an item `M-<n>`, a plan ID, a hex fingerprint, codes, a passkey's name).
+ * missing, extra or not of its format (an item `M-<n>`, a plan ID, a hex fingerprint, codes, a passkey's name, a key id).
  */
 export function purposeKey(purpose: unknown): string | null {
   if (typeof purpose !== 'object' || purpose === null || Array.isArray(purpose)) return null;
@@ -251,9 +258,17 @@ export function purposeKey(purpose: unknown): string | null {
       const { setting, value } = fields;
       return exactly(['kind', 'setting', 'value']) && isCode(setting) && isCode(value) ? JSON.stringify(['switch', setting, value]) : null;
     }
+    case 'clear_incident': {
+      const { incident } = fields;
+      return exactly(['kind', 'incident']) && isCode(incident) ? JSON.stringify(['clear_incident', incident]) : null;
+    }
     case 'remove_passkey': {
       const { passkey } = fields;
       return exactly(['kind', 'passkey']) && typeof passkey === 'string' && PASSKEY_NAME.test(passkey) ? JSON.stringify(['remove_passkey', passkey]) : null;
+    }
+    case 'rotate_platform_ops_key': {
+      const { key_id: keyId } = fields;
+      return exactly(['kind', 'key_id']) && typeof keyId === 'string' && PLATFORM_OPS_KEY_ID.test(keyId) ? JSON.stringify(['rotate_platform_ops_key', keyId]) : null;
     }
     default:
       return null;
@@ -265,6 +280,8 @@ function purposeOf(key: string): PasskeyPurpose {
   const [kind, a, b, c] = JSON.parse(key) as [string, string, string, string];
   if (kind === 'approve' || kind === 'home_op') return { kind, item: a, plan_id: b, fingerprint: c };
   if (kind === 'switch') return { kind, setting: a, value: b };
+  if (kind === 'clear_incident') return { kind, incident: a };
+  if (kind === 'rotate_platform_ops_key') return { kind, key_id: a };
   return { kind: 'remove_passkey', passkey: a };
 }
 

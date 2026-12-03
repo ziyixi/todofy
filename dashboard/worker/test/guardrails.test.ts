@@ -991,10 +991,13 @@ describe("the owner's approval", () => {
     const { plan_id, fingerprint } = planOf(drift).recommendation;
     expect(await approve(h, drift, plan_id, fingerprint, 1)).toEqual({ ok: false, code: 'home_only', home_path: HOME_PATH });
     expect(switches(h).mcp_command).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
-    // On Home it takes the passkey of a later release.
+    // On Home it takes the owner's passkey, for a Home-only operation (`home_op`).
     const home = await h.guard.decide('home', { request_id: request(2), item_id: drift.id, etag: drift.etag, decision: { kind: 'approve', plan_id, fingerprint } },
       ROUND + HOUR);
     expect(home).toEqual({ ok: false, code: 'passkey_required' });
+    const proof = await h.proofs.issue({ kind: 'home_op', item: drift.id, plan_id, fingerprint });
+    expect(code(await h.guard.decide('home', { request_id: request(3), item_id: drift.id, etag: fresh(h, drift.number).etag,
+      decision: { kind: 'approve', plan_id, fingerprint }, proof }, ROUND + HOUR))).toBe('ok');
   });
 
   it('keeps a code change that touches a guarded path to Home, and voids an approval whose files changed', async () => {
@@ -1154,6 +1157,132 @@ describe("the owner's approval", () => {
     expect(await h.guard.decide('ops_owner', first, ROUND + 2 * HOUR)).toEqual(shelved);
     expect(h.guard.requests.counts(ROUND)).toMatchObject({ close_or_shelve: 1, exempt: REQUESTS_MAX - 2 });
     expect(h.readRows('SELECT class, ok FROM ops_requests WHERE ok = 0')).toEqual([{ class: 'close_or_shelve', ok: 0 }]);
+  });
+});
+
+// ---- 4.2 #7: the owner on Home ----------------------------------------------------------------------------------
+
+describe('the owner on Home', () => {
+  /** An item with a runtime proposal (synthetic_pause, 3 hours), its round ended. */
+  async function proposed(h: Harness): Promise<Item> {
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, newItem(h, 'synthetic_slow'),
+      draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 } }, [{}]), 'R-mail-hero-47');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    return item;
+  }
+
+  /** Home's decision on `item` with request `n` (its etag now) and `proof`. */
+  const decide = (h: Harness, item: Item, n: number, decision: JsonObject, proof?: string, now = ROUND + HOUR) => h.guard.decide('home', {
+    request_id: request(n), item_id: item.id, etag: fresh(h, item.number).etag, decision: decision as never, ...(proof === undefined ? {} : { proof }),
+  }, now);
+  const setSwitch = (h: Harness, n: number, setting: string, value: string, proof?: string, now = ROUND + HOUR) =>
+    h.guard.setSwitch('home', { request_id: request(n), setting, value, ...(proof === undefined ? {} : { proof }) }, now);
+  const clear = (h: Harness, n: number, incident: string, proof?: string, now = ROUND + HOUR) =>
+    h.guard.clearIncident('home', { request_id: request(n), incident, ...(proof === undefined ? {} : { proof }) }, now);
+
+  it('approves with a passkey proof for exactly the option, spent only once every other check passed', async () => {
+    const h = await ready();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    const approval = { kind: 'approve', plan_id, fingerprint };
+    const purpose = { kind: 'approve' as const, item: item.id, plan_id, fingerprint };
+    expect(code(await decide(h, item, 1, approval))).toBe('passkey_required');
+    expect(code(await decide(h, item, 2, approval, 'not-a-proof'))).toBe('proof_unknown');
+    // A proof for another purpose does not fit and is spent by the check: it cannot be replayed for this one.
+    const other = await h.proofs.issue({ ...purpose, kind: 'home_op' });
+    expect(code(await decide(h, item, 3, approval, other))).toBe('purpose_mismatch');
+    expect(code(await decide(h, item, 4, approval, other))).toBe('proof_used');
+    const late = await h.proofs.issue(purpose, ROUND + HOUR);
+    expect(code(await decide(h, item, 5, approval, late))).toBe('proof_expired');
+    // A refusal before the proof's turn leaves it unspent.
+    const proof = await h.proofs.issue(purpose);
+    const checks = h.proofs.checks.length;
+    expect(code(await decide(h, item, 6, { ...approval, fingerprint: '0'.repeat(32) }, proof))).toBe('plan_changed');
+    expect(h.proofs.checks).toHaveLength(checks);
+    const input = { request_id: request(7), item_id: item.id, etag: fresh(h, item.number).etag, decision: approval as never, proof };
+    const approved = await h.guard.decide('home', input, ROUND + HOUR);
+    expect(approved).toMatchObject({ ok: true, item: { state: 'in_progress' }, run_id: expect.stringMatching(/^op-/) as string });
+    expect(h.proofs.checks.at(-1)).toEqual(purpose);
+    expect(h.readRows("SELECT via, request_id, op FROM ops_runs WHERE kind = 'run'")).toEqual([{ via: 'home', request_id: request(7), op: 'synthetic_pause' }]);
+    // The same request answers its first result and runs nothing more; Home's writes count towards none of the owner's caps.
+    expect(await h.guard.decide('home', input, ROUND + HOUR + MINUTE)).toEqual(approved);
+    expect(h.readRows("SELECT count(*) AS n FROM ops_runs WHERE kind = 'run'")).toEqual([{ n: 1 }]);
+    expect(h.readRows("SELECT class FROM ops_requests WHERE request_id = ?", request(7))).toEqual([{ class: 'exempt' }]);
+    // What the inbox refuses (the item no longer needs the owner) is refused before a fresh proof is spent.
+    const again = await h.proofs.issue(purpose);
+    const before = h.proofs.checks.length;
+    expect(code(await decide(h, item, 8, approval, again, ROUND + 2 * HOUR))).toBe('invalid_transition');
+    expect(h.proofs.checks).toHaveLength(before);
+  });
+
+  it('takes a proof only from Home, and any decision on a security item there', async () => {
+    const h = await ready();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    const proof = await h.proofs.issue({ kind: 'approve', item: item.id, plan_id, fingerprint });
+    expect(code(await h.guard.decide('ops_owner', { request_id: request(1), item_id: item.id, etag: item.etag,
+      decision: { kind: 'approve', plan_id, fingerprint, token: await read(h, item) }, proof }, ROUND + HOUR))).toBe('invalid_input');
+    expect(code(await decide(h, item, 2, { kind: 'owner_done' }))).toBe('ok');
+    expect(h.guard.homeItem(item.id)).toMatchObject({ ok: true, security: false, approvable: [], incidents: [] });
+    expect(code(h.guard.homeItem('M-0'))).toBe('invalid_input');
+    expect(code(h.guard.homeItem('M-999'))).toBe('item_not_found');
+  });
+
+  it('lowers a switch at once and raises one only with a proof for that switch and value', async () => {
+    const h = await ready();
+    expect(await setSwitch(h, 1, 'agent_mode', 'read_only')).toMatchObject({
+      ok: true, switch: { name: 'agent_mode', value: 'read_only', stored: { value: 'read_only', via: 'home', reason: 'owner' }, blocked_by: [] },
+    });
+    expect(code(await setSwitch(h, 2, 'agent_mode', 'allow_t1'))).toBe('passkey_required');
+    const wrong = await h.proofs.issue({ kind: 'switch', setting: 'agent_mode', value: 'read_only' });
+    expect(code(await setSwitch(h, 3, 'agent_mode', 'allow_t1', wrong))).toBe('purpose_mismatch');
+    const proof = await h.proofs.issue({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' });
+    const raised = await setSwitch(h, 4, 'agent_mode', 'allow_t1', proof);
+    expect(raised).toMatchObject({ ok: true, switch: { value: 'allow_t1', stored: { value: 'allow_t1', via: 'home' } } });
+    expect(await setSwitch(h, 4, 'agent_mode', 'allow_t1', proof)).toEqual(raised);
+    expect(code(await setSwitch(h, 5, 'mcp_command', 'off'))).toBe('ok');
+    expect(code(await setSwitch(h, 6, 'mcp_command', 'allow', proof))).toBe('proof_used');
+    expect(code(await setSwitch(h, 7, 'agent_mode', 'allow'))).toBe('invalid_input');
+    expect(code(await h.guard.setSwitch('ops_owner', { request_id: request(8), setting: 'agent_mode', value: 'off' }, ROUND + HOUR)))
+      .toBe('connection_not_allowed');
+    expect(audit(h).filter((row) => row.via === 'home').map((row) => [row.op, row.params, row.result])).toEqual([
+      ['switch', '{"agent_mode":"read_only"}', 'ok'], ['switch', '{}', 'passkey_required'], ['switch', '{}', 'purpose_mismatch'],
+      ['switch', '{"agent_mode":"allow_t1"}', 'ok'], ['switch', '{"mcp_command":"off"}', 'ok'], ['switch', '{}', 'proof_used'],
+    ]);
+  });
+
+  it('keeps a switch down while an incident that lowered it is open, until the owner clears it with a proof', async () => {
+    const h = await ready();
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
+    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', via: 'system' });
+    const now = ROUND + 4 * HOUR;
+    const up = await h.proofs.issue({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' });
+    expect(code(await setSwitch(h, 1, 'agent_mode', 'allow_t1', up, now))).toBe('incident_open');
+    expect(h.guard.homeFacts(now).switches).toMatchObject([{ name: 'agent_mode', value: 'read_only', blocked_by: ['out_of_window'] },
+      { name: 'mcp_command', blocked_by: [] }]);
+    expect(code(await clear(h, 2, 'agent_cap', undefined, now))).toBe('incident_not_found');
+    expect(code(await clear(h, 3, 'out_of_window', undefined, now))).toBe('passkey_required');
+    expect(code(await clear(h, 4, 'elsewhere', undefined, now))).toBe('invalid_input');
+    const proof = await h.proofs.issue({ kind: 'clear_incident', incident: 'out_of_window' });
+    expect(await clear(h, 5, 'out_of_window', proof, now)).toEqual({ ok: true, incident: 'out_of_window' });
+    expect(h.guard.switches.incidents()).toEqual({});
+    // The switch's proof was not spent by the incident's refusal.
+    expect(await setSwitch(h, 6, 'agent_mode', 'allow_t1', up, now)).toMatchObject({ ok: true, switch: { value: 'allow_t1' } });
+    expect(code(await h.guard.clearIncident('ops', { request_id: request(7), incident: 'out_of_window' }, now))).toBe('connection_not_allowed');
+  });
+
+  it("undoes a change in effect, Home's own too, and lists what it can undo", async () => {
+    const h = await ready();
+    h.store.storage.sql.exec(`INSERT INTO ops_runs (run_id, at, via, request_id, kind, app, op, tier, undo, until, params, state)
+      VALUES ('op-home-made', ?, 'home', ?, 'run', 'mail-hero', 'shed', 'T1', 'expires', ?, '{}', 'queued')`, ROUND, request(90), ROUND + HOUR);
+    expect(h.guard.homeFacts(ROUND).changes).toMatchObject([{ id: 'op-home-made', op: 'shed', undo: 'home', undoable: true }]);
+    const undo = (n: number, change_id: string) => h.guard.undoChange('home', { request_id: request(n), change_id }, ROUND + MINUTE);
+    expect(await undo(1, 'op-home-made')).toMatchObject({ ok: true, applied: 'undo' });
+    expect(h.readRows("SELECT via, undo_of FROM ops_runs WHERE kind = 'undo'")).toEqual([{ via: 'home', undo_of: 'op-home-made' }]);
+    expect(code(await undo(2, 'op-home-made'))).toBe('change_not_found');
+    expect(code(await undo(3, 'not a change'))).toBe('invalid_input');
+    expect(code(await h.guard.undoChange('ops_owner', { request_id: request(4), change_id: 'op-home-made' }, ROUND + MINUTE))).toBe('connection_not_allowed');
   });
 });
 
@@ -1610,7 +1739,7 @@ const ALL_CODES = [
   'cap_exhausted', 'opposite_op', 'token_invalid', 'token_expired', 'token_used', 'proposal_open', 'verification_missing', 'passkey_required',
   'security_home_only', 'not_whitelisted', 'not_yet_available', 'change_not_found', 'request_conflict', 'rule_mismatch', 'plan_incomplete', 'plan_changed',
   'plan_not_found', 'not_approvable', 'policy_draft', 'policy_unavailable', 'condition_present', 'op_not_allowed', 'target_mismatch', 'invalid_transition', 'invalid_input',
-  'item_not_found', 'item_changed', 'verify_pending',
+  'item_not_found', 'item_changed', 'verify_pending', 'proof_unknown', 'proof_expired', 'proof_used', 'purpose_mismatch', 'incident_open', 'incident_not_found',
 ] as const satisfies readonly GuardCode[];
 /** Compiles only while ALL_CODES lists every GuardCode but `actor_not_allowed`. */
 const EVERY_CODE_LISTED: [Exclude<GuardCode, (typeof ALL_CODES)[number] | 'actor_not_allowed'>] extends [never] ? true : false = true;

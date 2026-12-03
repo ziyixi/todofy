@@ -3,7 +3,7 @@
  * create() and get() for the options StartPasskeyRegistration and StartPasskeyAssertion answer, and their answers as the
  * base64url fields FinishPasskeyRegistration and VerifyPasskeyAssertion take. What Home accepts is fixed here as well:
  * an ES256 key, user verification required, attestation `none`. A failure is a closed code, never the browser's text.
- * No page calls it yet; the pages that ask for a passkey come in a later release.
+ * Home's pages call it through api/passkey-proof.ts.
  */
 import type { PasskeyCreationOptions, PasskeyRequestOptions } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 

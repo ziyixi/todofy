@@ -4,6 +4,7 @@ import { ATTENTION_SHOWN, attentionLevel, type AttentionItem, type ShellFields }
 import { formatClock, formatDayTime, formatDuration, formatFullTime } from '../lib/format'
 import { reasonLabel, signalLabel } from '../lib/labels'
 import { flowOf, nameOf, stageOf, targetHash, targetLabel, type Reg } from '../lib/registry'
+import { routeHash } from '../router'
 import { LevelMark, LevelShape } from './status'
 import { AttentionActions } from './AttentionActions'
 import { Notice } from './ui'
@@ -19,6 +20,12 @@ export function itemText(item: Pick<AttentionItem, 'code' | 'metrics' | 'observe
 }
 
 type StripLevel = 'critical' | 'unknown' | 'warning'
+
+/** The incident inbox's count for the owner, and whether any of it is critical (an incident, or a critical item). */
+interface OwnerWaiting {
+  readonly count: number
+  readonly critical: boolean
+}
 
 const STRIP_WORDS: readonly (readonly [StripLevel, string])[] = [
   ['critical', '项故障'],
@@ -42,9 +49,16 @@ function stripLevel(item: AttentionItem): StripLevel {
  * The strip under the top bar, the same on every view (docs/design-v2.md §1): one quiet line when all
  * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
  * explained. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
- * counts as an alarm.
+ * counts as an alarm. The incident inbox is not in the strip (its items and incidents are 事项's): while it has
+ * something for the owner, the quiet line says how many and links there instead of 全部正常.
  */
-export function AttentionStrip({ reg, shell, now }: { reg: Reg; shell: ShellFields; now: Date }) {
+export function AttentionStrip({ reg, shell, now, owner }: {
+  reg: Reg
+  shell: ShellFields
+  now: Date
+  /** What waits for the owner in the incident inbox (the 事项 tab's count), once the inbox was read. */
+  owner?: OwnerWaiting
+}) {
   const [expanded, setExpanded] = useState(false)
   const { items, info, held } = shell.attention
   const dismissed = shell.attention.dismissed_items ?? []
@@ -100,8 +114,11 @@ export function AttentionStrip({ reg, shell, now }: { reg: Reg; shell: ShellFiel
     return (
       <section className="strip strip-quiet" aria-labelledby="strip-title">
         <h2 id="strip-title" className="strip-title">
-          {neverRan ? <LevelMark level="unknown" word="尚未完成巡检" /> : dismissed.length
-            ? <span>暂无未处理提醒</span> : <LevelMark level="ok" word="全部正常" />}
+          {neverRan ? <LevelMark level="unknown" word="尚未完成巡检" /> : owner !== undefined && owner.count > 0 ? (
+            <a href={routeHash({ view: 'items' })}>
+              <LevelMark level={owner.critical ? 'critical' : 'warning'} word={`有 ${String(owner.count)} 件需要你处理`} />
+            </a>
+          ) : dismissed.length ? <span>暂无未处理提醒</span> : <LevelMark level="ok" word="全部正常" />}
           <span className="strip-meta"> · 下次巡检 {nextTick}</span>
         </h2>
         {extras}

@@ -15,7 +15,7 @@ async function showFlows(scenario: Scenario, hash = '#/flows') {
 const card = (name: string) => screen.getByRole('article', { name })
 
 describe('业务流程', () => {
-  it('shows a saved dismissal in open, collapsed and Home summaries without changing the underlying level', async () => {
+  it('shows a saved dismissal in open, collapsed and Home tile summaries without changing the underlying level', async () => {
     const base = oneWarning()
     const item = base.flows.attention.items[0]!
     const attention = { level: 'ok' as const, items: [], info: [], held: [], dismissed_items: [{ ...item, dismissed_at: '2026-09-29T16:50:00Z' }] }
@@ -28,10 +28,9 @@ describe('业务流程', () => {
     expect(base.flows.flows.find(flow => flow.id === 'mail-to-task')?.level).toBe('warning')
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }))
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed')
+    // 首页 lists the flows no more; its app tile says the same.
     await user.click(screen.getByRole('link', { name: '首页' }))
-    const rows = await screen.findByRole('region', { name: '业务流程' })
-    expect(within(rows).getByRole('link', { name: /^邮件 → 任务：本批提醒已关闭，/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Todofy 状态：本批提醒已关闭，查看详情' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Todofy 状态：本批提醒已关闭，查看详情' })).toBeInTheDocument()
   })
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -72,17 +71,13 @@ describe('业务流程', () => {
     const publish = base.flows.flows.find((flow) => flow.id === 'site-publish')!
     const stages = publish.stages.map((s) => (s.id === 'publish' ? { ...s, level: 'critical' as const, reason: 'unreachable' } : s))
     const flows = base.flows.flows.map((flow) => (flow.id === 'site-publish' ? { ...publish, stages } : flow))
-    const user = await showFlows({ ...base, flows: { ...base.flows, flows } })
+    await showFlows({ ...base, flows: { ...base.flows, flows } })
     const site = card('网站发布')
     expect(within(site).getByText('故障', { selector: '.level-badge .level-word' })).toBeInTheDocument()
     expect(within(site).queryByText('部分接入')).toBeNull()
     expect(within(site).getByText('已监测 1/3')).toBeInTheDocument()
     // A problem flow opens by default, partial or not.
     expect(within(site).getByRole('button', { name: '收起 网站发布' })).toHaveAttribute('aria-expanded', 'true')
-
-    await user.click(screen.getByRole('link', { name: /^首页/ }))
-    const rows = await screen.findByRole('region', { name: '业务流程' })
-    expect(within(rows).getByRole('link', { name: /^网站发布：故障，/ })).toBeInTheDocument()
   })
 
   it('opens on the worst stage (the flow\'s first issue), not an earlier lesser one', async () => {

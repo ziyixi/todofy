@@ -1,35 +1,40 @@
-import { Cloud, Gauge, House, RefreshCw, Settings2, Workflow, type LucideIcon } from 'lucide-react'
+import { Cloud, Gauge, House, Inbox, RefreshCw, Settings2, Workflow, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { HomeView as HomeViewData, ShellFields, ViewId } from '../../worker/src/api-types.ts'
+import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts'
 import { ApiError } from './api/client'
-import { useRefreshHome, useRegistry, useView } from './api/queries'
+import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries'
 import { AttentionStrip } from './components/AttentionStrip'
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions'
 import { Button, Notice, useNow } from './components/ui'
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format'
-import { routeHash, useRoute } from './router'
+import { routeHash, useRoute, type TabId } from './router'
 import { CloudflareView } from './views/CloudflareView'
 import { FlowsView } from './views/FlowsView'
 import { HomeView } from './views/HomeView'
+import { ItemsView } from './views/ItemsView'
 import { OpsView } from './views/OpsView'
 
 interface Tab {
-  readonly view: ViewId
+  readonly view: TabId
   readonly label: string
   /** The part of the label a phone's bottom bar leaves out. */
   readonly longTail?: string
   readonly icon: LucideIcon
 }
 
-/** The four views (docs/design-v2.md §1): a tab row on desktop, a fixed bottom bar on a phone. */
+/**
+ * The views (docs/design-v2.md §1) and 事项 (docs/design.md "Home's pages"): a tab row on desktop, a fixed bottom bar
+ * on a phone.
+ */
 const TABS: readonly Tab[] = [
   { view: 'home', label: '首页', icon: House },
+  { view: 'items', label: '事项', icon: Inbox },
   { view: 'flows', label: '业务流程', icon: Workflow },
   { view: 'cloudflare', label: 'Cloudflare', longTail: ' 监控', icon: Cloud },
   { view: 'ops', label: '操作与记录', icon: Settings2 },
 ]
 
-function tabName(view: ViewId): string {
+function tabName(view: TabId): string {
   const tab = TABS.find((item) => item.view === view)
   return tab ? `${tab.label}${tab.longTail ?? ''}` : ''
 }
@@ -50,11 +55,18 @@ export function App() {
   const route = useRoute()
   const now = useNow()
   const registry = useRegistry()
-  const home = useView('home', route.view === 'home')
+  // 事项 shows the home view's shell (the strip, the badges, the data age) above the inbox.
+  const home = useView('home', route.view === 'home' || route.view === 'items')
   const flows = useView('flows', route.view === 'flows')
   const cloudflare = useView('cloudflare', route.view === 'cloudflare')
   const ops = useView('ops', route.view === 'ops')
-  const active = { home, flows, cloudflare, ops }[route.view]
+  const inbox = useOpsInbox(route.view === 'home' || route.view === 'items')
+  const active = route.view === 'items' ? home : { home, flows, cloudflare, ops }[route.view]
+  const waiting = inbox.data ? inbox.data.needs_owner.length + inbox.data.needs_owner_omitted + inbox.data.incidents.length : 0
+  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read).
+  const owner = inbox.data
+    ? { count: waiting, critical: inbox.data.incidents.length > 0 || inbox.data.needs_owner.some((item) => item.severity === 'critical') }
+    : undefined
   const shell: ShellFields | undefined = active.data
   const main = useRef<HTMLElement>(null)
   const firstView = useRef(true)
@@ -90,7 +102,7 @@ export function App() {
           <nav className="tabs" aria-label="视图">
             {TABS.map((tab) => {
               const current = route.view === tab.view
-              const badge = shell?.badges[tab.view] ?? 0
+              const badge = tab.view === 'items' ? waiting : (shell?.badges[tab.view] ?? 0)
               const Icon = tab.icon
               return (
                 <a key={tab.view} className="tab" href={routeHash({ view: tab.view })} aria-current={current ? 'page' : undefined}>
@@ -131,7 +143,7 @@ export function App() {
         ) : null}
         {registry.data ? (
           <>
-            {shell ? <AttentionStrip key={route.view} reg={registry.data} shell={shell} now={now} /> : null}
+            {shell ? <AttentionStrip key={route.view} reg={registry.data} shell={shell} now={now} owner={owner} /> : null}
             {active.isError && active.data ? (
               <Notice tone="warn" alert>
                 自动更新失败：{errorMessage(active.error)}。下面显示的是 {formatRelative(active.data.generated_at, now)} 的数据。
@@ -146,7 +158,9 @@ export function App() {
               </div>
             ) : null}
             {route.view === 'home' ? (
-              <HomeView registry={registry.data} home={home.data} failed={home.isError && !home.data} now={now} />
+              <HomeView registry={registry.data} home={home.data} failed={home.isError && !home.data} inbox={inbox} now={now} />
+            ) : route.view === 'items' ? (
+              <ItemsView registry={registry.data} item={route.item} state={route.state} inbox={inbox.data} now={now} />
             ) : active.isPending ? (
               <ViewLoading />
             ) : null}

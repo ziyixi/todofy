@@ -17,8 +17,17 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb'
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb'
 import {
-  DashboardUiService, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+  ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema,
+  ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
+  RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema,
+  StartPasskeyAssertionRequestSchema, StartPasskeyAssertionResponseSchema, StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema,
+  VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
+import type {
+  ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, FinishPasskeyRegistrationResponse, ListOpsItemsResponse, OpsInbox, OpsItem,
+  PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, SetOpsSwitchResponse, StartPasskeyAssertionResponse, StartPasskeyRegistrationResponse,
+  UndoOpsChangeResponse, VerifyPasskeyAssertionResponse,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb'
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb'
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb'
@@ -28,7 +37,7 @@ import { QuotaPlan as QuotaPlanValue } from '@ziyixi/proto/dashboard/ui/v1/usage
 import { createHttpClient, HttpEncodeError, HttpResponseError, RpcStatusError, type HttpCall } from '@ziyixi/proto/http-client'
 import { GuardLevel as GuardLevelValue } from '@ziyixi/proto/ops/v1/ops_pb'
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf'
-import { toWire, WireJsonError, type WireOf } from '@ziyixi/proto/wire-json'
+import { fromWire, toWire, WireJsonError, type WireOf } from '@ziyixi/proto/wire-json'
 import type {
   CloudflareView,
   AttentionItem,
@@ -57,13 +66,16 @@ export class ApiError extends Error {
   /** The reason in lower case; a reason this build does not know stays as sent (lower-cased). */
   readonly code: ApiErrorCode | ClientErrorCode | (string & {})
   readonly requestId: string | null
+  /** ErrorInfo's metadata `code`: the closed code of a passkey's or the guardrails' refusal; null without one. */
+  readonly detail: string | null
 
-  constructor(status: number, code: ApiErrorCode | ClientErrorCode | (string & {}), message: string, requestId: string | null = null) {
+  constructor(status: number, code: ApiErrorCode | ClientErrorCode | (string & {}), message: string, requestId: string | null = null, detail: string | null = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.requestId = requestId
+    this.detail = detail
   }
 }
 
@@ -86,7 +98,7 @@ export function toApiError(error: unknown): ApiError {
     if (status.reason === undefined) return unreadable(status.httpStatus)
     const code = status.reason.toLowerCase()
     const message = status.localizedMessage?.message || (isKnownCode(code) ? API_ERRORS[code] : `请求失败（${status.reason}）`)
-    return new ApiError(status.httpStatus, code, message, status.requestId ?? null)
+    return new ApiError(status.httpStatus, code, message, status.requestId ?? null, status.metadata['code'] ?? null)
   }
   // Nothing was sent: the same input fails the same way, so it is a 400, never a network failure to retry.
   if (error instanceof HttpEncodeError) return new ApiError(400, 'bad_request', API_ERRORS.bad_request)
@@ -159,6 +171,21 @@ export function newRequestId(): string {
   return crypto.randomUUID()
 }
 
+/** The state a list of the inbox's items is narrowed to; null: every open one. */
+export type ItemState = NonNullable<OpsItem['state']>
+
+/** DecideOpsItem's fields but the item's name and the request id. */
+export type Decision = Omit<DecideOpsItemRequest, 'name' | 'request_id'>
+
+/** The fields of VerifyPasskeyAssertion, in base64url (lib/passkey.ts getPasskey). */
+export interface AssertionFields {
+  readonly credential_id: string
+  readonly client_data_json: string
+  readonly authenticator_data: string
+  readonly signature: string
+  readonly user_handle: string
+}
+
 /** DashboardUiService for the pages (docs/design-v2.md §5). The registry is fetched once per page load. */
 export const api = {
   registry: (): Promise<Registry> => wire(RegistrySchema, () => client.getRegistry({ name: 'registry' })),
@@ -185,6 +212,43 @@ export const api = {
     wire(AttentionItemSchema, () => client.restoreAttention({ name, etag, requestId })),
   /** The public key Home signs VPS operations with (the first read makes the key). */
   platformOpsKey: (): Promise<PlatformOpsKey> => wire(PlatformOpsKeySchema, () => client.getPlatformOpsKey({ name: 'platformOpsKey' })),
+  /** A new key in place of the current one, with a passkey proof for replacing exactly that key. */
+  rotatePlatformOpsKey: (proof: string, requestId: string = newRequestId()): Promise<PlatformOpsKey> =>
+    wire(PlatformOpsKeySchema, () => client.rotatePlatformOpsKey({ name: 'platformOpsKey', proof, requestId })),
+
+  // The incident inbox's pages (docs/design.md "Home's pages").
+  opsInbox: (): Promise<OpsInbox> => wire(OpsInboxSchema, () => client.getOpsInbox({ name: 'opsInbox' })),
+  opsItems: (state: ItemState | null, pageToken = ''): Promise<ListOpsItemsResponse> =>
+    wire(ListOpsItemsResponseSchema, () => client.listOpsItems({ pageSize: 50, pageToken, ...(state === null ? {} : { state }) })),
+  opsItem: (id: string): Promise<OpsItem> => wire(OpsItemSchema, () => client.getOpsItem({ name: `opsItems/${id}` })),
+  /** One owner decision; an approval carries its passkey proof. */
+  decideOpsItem: (id: string, decision: Decision, requestId: string = newRequestId()): Promise<DecideOpsItemResponse> =>
+    wire(DecideOpsItemResponseSchema, () =>
+      client.decideOpsItem(fromWire(DecideOpsItemRequestSchema, { ...decision, name: `opsItems/${id}`, request_id: requestId }, { strict: true }).message)),
+  setOpsSwitch: (setting: string, value: string, proof?: string, requestId: string = newRequestId()): Promise<SetOpsSwitchResponse> =>
+    wire(SetOpsSwitchResponseSchema, () => client.setOpsSwitch({ name: `opsSwitches/${setting}`, value, requestId, ...(proof === undefined ? {} : { proof }) })),
+  undoOpsChange: (name: string, requestId: string = newRequestId()): Promise<UndoOpsChangeResponse> =>
+    wire(UndoOpsChangeResponseSchema, () => client.undoOpsChange({ name, requestId })),
+  clearOpsIncident: (name: string, proof: string, requestId: string = newRequestId()): Promise<ClearOpsIncidentResponse> =>
+    wire(ClearOpsIncidentResponseSchema, () => client.clearOpsIncident({ name, proof, requestId })),
+
+  // The owner's passkeys (docs/design.md "Passkeys"); the ceremonies take no request id.
+  passkeyStatus: (): Promise<PasskeyStatus> => wire(PasskeyStatusSchema, () => client.getPasskeyStatus({ name: 'passkeyStatus' })),
+  startPasskeyRegistration: (): Promise<StartPasskeyRegistrationResponse> =>
+    wire(StartPasskeyRegistrationResponseSchema, () => client.startPasskeyRegistration({ name: 'passkeyStatus' })),
+  finishPasskeyRegistration: (fields: { credential_id: string; client_data_json: string; attestation_object: string }, label: string): Promise<FinishPasskeyRegistrationResponse> =>
+    wire(FinishPasskeyRegistrationResponseSchema, () => client.finishPasskeyRegistration({
+      name: 'passkeyStatus', credentialId: fields.credential_id, clientDataJson: fields.client_data_json, attestationObject: fields.attestation_object, label,
+    })),
+  startPasskeyAssertion: (purpose: PasskeyPurpose): Promise<StartPasskeyAssertionResponse> =>
+    wire(StartPasskeyAssertionResponseSchema, () =>
+      client.startPasskeyAssertion(fromWire(StartPasskeyAssertionRequestSchema, { name: 'passkeyStatus', purpose }, { strict: true }).message)),
+  verifyPasskeyAssertion: (fields: AssertionFields): Promise<VerifyPasskeyAssertionResponse> =>
+    wire(VerifyPasskeyAssertionResponseSchema, () => client.verifyPasskeyAssertion({
+      name: 'passkeyStatus', credentialId: fields.credential_id, clientDataJson: fields.client_data_json, authenticatorData: fields.authenticator_data,
+      signature: fields.signature, userHandle: fields.user_handle,
+    })),
+  removePasskey: (name: string, proof = ''): Promise<RemovePasskeyResponse> => wire(RemovePasskeyResponseSchema, () => client.removePasskey({ name, proof })),
 }
 
 /** Test hook: forget the views and their ETags. */

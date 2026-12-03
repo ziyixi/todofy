@@ -1,0 +1,188 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { healthy, itemSummary, opsInbox, opsItem } from '../test/fixtures'
+import { apiError, freezeClock, installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, type Call } from '../test/harness'
+
+/** The 事项 tab: its list by state, one item in full, and the owner's decisions with their passkey and refusals. */
+describe('事项', () => {
+  it('lists the items as cards with their state, and filters by state', async () => {
+    freezeClock()
+    const calls = serve({
+      ...healthy(),
+      inbox: opsInbox({ states: { needs_owner: 1, in_progress: 2 } }),
+      items: [itemSummary(), itemSummary({ name: 'opsItems/M-18', state: 'in_progress', conclusion: null, recommendation: null, code: 'backup_stale' })],
+    })
+    renderApp('#/items')
+    const list = await screen.findByRole('link', { name: 'M-17：Mail Hero，需要你处理' })
+    expect(list).toHaveAttribute('href', '#/items/M-17')
+    expect(list).toHaveTextContent('合成：投递积压超过一小时，影响任务及时创建。')
+    expect(screen.getByRole('link', { name: 'M-18：Mail Hero，处理中' })).toBeInTheDocument()
+    const filters = screen.getByRole('navigation', { name: '按状态筛选' })
+    expect(within(filters).getByRole('link', { name: '未关闭' })).toHaveAttribute('aria-current', 'page')
+    expect(within(filters).getByRole('link', { name: /^需要你处理\s*1$/ })).toHaveAttribute('href', '#/items/state/needs_owner')
+    expect(calls.some((call) => call.path === '/api/v1/opsItems?pageSize=50' || call.path.startsWith('/api/v1/opsItems?'))).toBe(true)
+    // The passkeys sit below the list.
+    expect(await screen.findByRole('region', { name: '通行密钥' })).toBeInTheDocument()
+  })
+
+  it('asks the API for one state', async () => {
+    const calls = serve({ ...healthy(), items: [] })
+    renderApp('#/items/state/shelved')
+    expect(await screen.findByText('没有「已搁置」的事项。')).toBeInTheDocument()
+    expect(calls.find((call) => call.path.startsWith('/api/v1/opsItems?'))?.path).toMatch(/state=shelved/)
+  })
+
+  it("shows an item in full: the agent's words as plain text, the options with their files, signals and history", async () => {
+    freezeClock()
+    serve({ ...healthy(), item: opsItem({ plan: { ...opsItem().plan!, root_cause: '<b>不是标记</b>\n第二行' } }) })
+    renderApp('#/items/M-17')
+    expect(await screen.findByRole('heading', { level: 1, name: /^M-17 · Mail Hero/ })).toBeInTheDocument()
+    const plan = screen.getByRole('region', { name: '修复方案' })
+    // Text an agent wrote is shown as text and marked as the agent's.
+    expect(within(plan).getByText(/<b>不是标记<\/b>/)).toBeInTheDocument()
+    expect(plan.querySelector('b')).toBeNull()
+    expect(within(plan).getAllByText('agent 撰写')).toHaveLength(3)
+    expect(within(plan).getByText('mail-hero/cloudflare/src/native/pipeline.ts')).toBeInTheDocument()
+    expect(within(plan).getByRole('button', { name: '批准建议' })).toBeInTheDocument()
+    expect(within(plan).getByRole('button', { name: '批准这个备选' })).toBeInTheDocument()
+    const signals = screen.getByRole('region', { name: '信号' })
+    expect(signals).toHaveTextContent('自动尝试1 次')
+    const history = screen.getByRole('region', { name: '记录' })
+    expect(within(history).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      expect.stringContaining('agent · 转给你，附修复方案'), expect.stringContaining('agent · 开始处理'),
+    ])
+    const decisions = screen.getByRole('region', { name: '你的决定' })
+    expect(within(decisions).getAllByRole('button').map((button) => button.textContent)).toEqual(['我已处理', '退回重新诊断', '搁置', '关闭'])
+  })
+
+  it("says every refusal on the item's history as a sentence, the agent's and /ops-owner's too, and an unknown code as it is", async () => {
+    freezeClock()
+    const base = opsItem().history[0]!
+    serve({ ...healthy(), item: opsItem({ history: [
+      { ...base, via: 'ops', op: 'start', result: 'agent_read_only' },
+      { ...base, via: 'ops_owner', op: 'close', result: 'security_home_only' },
+      { ...base, via: 'home', op: 'approve', result: 'synthetic_code' },
+    ] }) })
+    renderApp('#/items/M-17')
+    const rows = within(await screen.findByRole('region', { name: '记录' })).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('agent · 开始处理')
+    expect(rows[0]).toHaveTextContent('被拒绝：agent 模式是只读的，agent 不能做这个操作。')
+    expect(rows[1]).toHaveTextContent('被拒绝：安全类事项只能在 Home 上处理。')
+    expect(rows[2]).toHaveTextContent('被拒绝：操作被拒绝（synthetic_code）')
+  })
+
+  it('approves an option with a passkey proof for exactly it, after saying what it does', async () => {
+    const decided: Call[] = []
+    installAuthenticator()
+    serve({ ...healthy(), item: opsItem() }, (call) => {
+      const answered = passkeyAnswer(call)
+      if (answered !== null) return answered
+      if (call.path === '/api/v1/opsItems/M-17:decide') {
+        decided.push(call)
+        return json({ etag: 'i1-after', state: 'in_progress', run_id: 'op-synthetic' })
+      }
+      return apiError(404, 'not_found')
+    })
+    const user = userEvent.setup()
+    renderApp('#/items/M-17')
+    const plan = await screen.findByRole('region', { name: '修复方案' })
+    await user.click(within(plan).getByRole('button', { name: '批准建议' }))
+    const dialog = screen.getByRole('dialog', { name: '批准 M-17 的建议方案' })
+    expect(dialog).toHaveTextContent('Mail Hero：运行「延后后台任务（3 小时）」，agent 下一轮验证。')
+    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }))
+    await waitFor(() => expect(decided).toHaveLength(1))
+    expect(JSON.parse(decided[0]?.body ?? '{}')).toMatchObject({
+      etag: 'i1-synthetic', kind: 'approve', plan_id: 'plan-synthetic-1', fingerprint: '0123456789abcdef', proof: SECRET,
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+    })
+    expect(decided[0]?.headers['x-csrf-token']).toBe('1')
+    expect(await screen.findByText('已批准。')).toBeInTheDocument()
+  })
+
+  it("names the passkey's purpose by the option: a Home-only one is `home_op`", async () => {
+    const purposes: unknown[] = []
+    installAuthenticator()
+    const item = opsItem()
+    serve({ ...healthy(), item: { ...item, plan: { ...item.plan!, options: [{ ...item.plan!.options[0]!, home_only: true }] } } }, (call) => {
+      if (call.path === '/api/v1/passkeyStatus:startPasskeyAssertion') purposes.push((JSON.parse(call.body ?? '{}') as { purpose: unknown }).purpose)
+      const answered = passkeyAnswer(call)
+      if (answered !== null) return answered
+      return json({ etag: 'i1-after', state: 'in_progress', run_id: null })
+    })
+    const user = userEvent.setup()
+    renderApp('#/items/M-17')
+    await user.click(await screen.findByRole('button', { name: '批准建议' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('这是只能在 Home 上批准的操作。')
+    await user.click(screen.getByRole('button', { name: '用通行密钥确认' }))
+    await waitFor(() => expect(purposes).toEqual([{ kind: 'home_op', item: 'M-17', plan_id: 'plan-synthetic-1', fingerprint: '0123456789abcdef' }]))
+  })
+
+  it("shows a refusal's closed code as a sentence, and keeps the dialog open", async () => {
+    installAuthenticator()
+    serve({ ...healthy(), item: opsItem() }, (call) => {
+      const answered = passkeyAnswer(call)
+      if (answered !== null) return answered
+      return apiError(400, 'ops_refused', '运维护栏拒绝了这个操作', '0123456789abcdef', { code: 'item_changed' })
+    })
+    const user = userEvent.setup()
+    renderApp('#/items/M-17')
+    await user.click(await screen.findByRole('button', { name: '批准建议' }))
+    await user.click(screen.getByRole('button', { name: '用通行密钥确认' }))
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('事项已经变化，请看最新内容后再决定。')
+  })
+
+  it('says when the browser gave no passkey answer, sending nothing', async () => {
+    installAuthenticator('NotAllowedError')
+    const calls = serve({ ...healthy(), item: opsItem() }, (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'))
+    const user = userEvent.setup()
+    renderApp('#/items/M-17')
+    await user.click(await screen.findByRole('button', { name: '批准建议' }))
+    await user.click(screen.getByRole('button', { name: '用通行密钥确认' }))
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('验证已取消或超时。')
+    expect(calls.filter((call) => call.path.endsWith(':decide'))).toEqual([])
+  })
+
+  it('rejects, shelves within the bound and closes with a reason, without a passkey', async () => {
+    // 01:00 in the browser's zone (setup.ts), while UTC's day is still the one before.
+    freezeClock()
+    const decided: unknown[] = []
+    serve({ ...healthy(), item: opsItem() }, (call) => {
+      decided.push(JSON.parse(call.body ?? '{}'))
+      return json({ etag: 'i1-after', state: 'closed', run_id: null })
+    })
+    const user = userEvent.setup()
+    renderApp('#/items/M-17')
+    const decisions = await screen.findByRole('region', { name: '你的决定' })
+    await user.click(within(decisions).getByRole('button', { name: '关闭' }))
+    const dialog = screen.getByRole('dialog', { name: 'M-17：关闭' })
+    await user.click(within(dialog).getByRole('radio', { name: '已在别处修好' }))
+    await user.click(within(dialog).getByRole('button', { name: '确认' }))
+    await waitFor(() => expect(decided).toHaveLength(1))
+    expect(decided[0]).toMatchObject({ kind: 'close', reason: 'fixed_elsewhere', etag: 'i1-synthetic' })
+    expect(decided[0]).not.toHaveProperty('proof')
+    await user.click(within(decisions).getByRole('button', { name: '搁置' }))
+    const shelve = screen.getByRole('dialog', { name: 'M-17：搁置到某天' })
+    // The browser's local days: from tomorrow to the bound's day (2026-10-14 01:00 there), never UTC's.
+    const picker = within(shelve).getByLabelText('搁置到')
+    expect(picker).toHaveAttribute('min', '2026-10-01')
+    expect(picker).toHaveAttribute('max', '2026-10-14')
+    expect(shelve).toHaveTextContent('最晚 2026-10-14。')
+    await user.click(within(shelve).getByRole('button', { name: '确认' }))
+    expect(within(shelve).getByRole('alert')).toHaveTextContent('先选一个日期。')
+  })
+
+  it('says a security item is decided only on Home, and offers clearing for an incident', async () => {
+    serve({ ...healthy(), item: opsItem({ security: true, app: 'dashboard', code: 'ops_out_of_window', plan: null, incidents: ['out_of_window'], decisions: [] }) })
+    renderApp('#/items/M-17')
+    expect(await screen.findByText(/安全类事项：只能在 Home 上决定/)).toBeInTheDocument()
+    expect(screen.getByText('还没有修复方案：agent 在处理，或还没轮到它。')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '你的决定' })).getByRole('button', { name: '清除事件' })).toBeInTheDocument()
+  })
+
+  it('says when there is no such item', async () => {
+    serve(healthy())
+    renderApp('#/items/M-99')
+    expect(await screen.findByRole('alert')).toHaveTextContent('找不到事项 M-99。')
+  })
+})

@@ -6,12 +6,13 @@
  *   (`off`, `read_only`, `allow`) covers `/ops-owner`'s writes. Each holds the value last stored, the policy's default
  *   until then; the value in effect is never above what the policy's state allows (ops-policy.ts effectiveAgentMode,
  *   effectiveCommandSwitch).
- * - Through a connection a switch only goes down. Up is a Home-only change that takes the owner's passkey on Home,
- *   which a later release adds: until then no connection raises one (`passkey_required`).
+ * - Through a connection a switch only goes down. Up is a Home-only change that takes the owner's passkey on Home
+ *   (gate.ts setSwitch, `raise`): no connection raises one.
  * - Home lowers a switch to read-only by itself for the policy's automatic triggers (READ_ONLY_TRIGGERS): it never
  *   raises one doing so.
  * - An incident (an `/ops` call outside its windows, a cap used up) opens Home's own item (conditions) that stays until
- *   the owner clears it on Home with the same proof, in that later release.
+ *   the owner clears it on Home with a passkey (gate.ts clearIncident); while one is open, the switch it concerns
+ *   (INCIDENT_SWITCH) is not raised.
  */
 import {
   effectiveAgentMode, effectiveCommandSwitch, type AgentMode, type CommandSwitch, type PolicyState,
@@ -62,6 +63,17 @@ export interface IncidentsDoc {
   readonly owner_cap?: Incident;
 }
 export type IncidentName = keyof IncidentsDoc;
+export const INCIDENT_NAMES: readonly IncidentName[] = ['out_of_window', 'agent_cap', 'owner_cap'];
+/** The switch each incident lowers (when the policy's triggers name it), and which stays down while it is open. */
+export const INCIDENT_SWITCH: Readonly<Record<IncidentName, SwitchName>> = { out_of_window: 'agent_mode', agent_cap: 'agent_mode', owner_cap: 'mcp_command' };
+
+export function isSwitchName(value: unknown): value is SwitchName {
+  return value === 'agent_mode' || value === 'mcp_command';
+}
+
+export function isIncidentName(value: unknown): value is IncidentName {
+  return typeof value === 'string' && (INCIDENT_NAMES as readonly string[]).includes(value);
+}
 
 /** The lower of two values of `name`. */
 export function lowerOf(name: SwitchName, a: SwitchValue, b: SwitchValue): SwitchValue {
@@ -113,6 +125,15 @@ export class Switches {
     if (value !== stored) this.docs.putDoc(SWITCHES_KEY, { ...doc, [name]: { value, at: now, via, reason } }, now);
   }
 
+  /**
+   * Stores `name` at `value`, above its value now too: only the owner's change on Home with a passkey for exactly it
+   * (gate.ts setSwitch). The value in effect stays within what the policy's state allows.
+   */
+  raise(name: SwitchName, value: SwitchValue, via: Via, reason: string, now: number): void {
+    const doc = this.stored();
+    this.docs.putDoc(SWITCHES_KEY, { ...doc, [name]: { value, at: now, via, reason } }, now);
+  }
+
   /** Lowers `name` to read-only for `trigger` when the policy lists it for that switch; answers whether it lists it. */
   trigger(name: SwitchName, trigger: ReadOnlyTrigger, state: PolicyState, now: number): boolean {
     const listed = state.policy?.policy.auto_read_only[name].includes(trigger) ?? false;
@@ -128,6 +149,18 @@ export class Switches {
   incidents(): IncidentsDoc {
     const doc = this.docs.doc(INCIDENTS_KEY);
     return doc === null ? {} : doc as IncidentsDoc;
+  }
+
+  /** The open incidents that keep `name` from going up (INCIDENT_SWITCH). */
+  blocking(name: SwitchName): IncidentName[] {
+    const doc = this.incidents();
+    return INCIDENT_NAMES.filter((incident) => INCIDENT_SWITCH[incident] === name && doc[incident] !== undefined);
+  }
+
+  /** Drops the `name` incident (the owner's clearing on Home); its item recovers at Home's next digest. */
+  clearIncident(name: IncidentName, now: number): void {
+    const rest = Object.fromEntries(Object.entries(this.incidents()).filter(([key]) => key !== name));
+    this.docs.putDoc(INCIDENTS_KEY, rest, now);
   }
 
   /** Records one more `name` incident at `now`. */

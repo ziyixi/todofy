@@ -621,6 +621,7 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   no_passkeys: '还没有登记通行密钥',
   passkey_refused: '通行密钥验证未通过，请重新验证',
   passkey_required: '这个操作需要先用通行密钥验证',
+  ops_refused: '运维护栏拒绝了这个操作，什么也没有改变',
   unavailable: '服务暂时不可用',
   internal: '服务出错了，请稍后刷新页面',
 }

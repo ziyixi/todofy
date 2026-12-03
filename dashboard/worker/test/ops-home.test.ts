@@ -1,0 +1,189 @@
+/**
+ * What HomeState answers Home's pages of the incident inbox (src/ops-home.ts), on HomeState's real schema and the
+ * guardrails over it (guardrails-fixture.ts), under the synthetic policy only: the inbox (what needs the owner, the
+ * agent's work, the changes, the switches, the incidents, the health), a page of items, one item in full, and the
+ * owner's writes as the connection `home`, a passkey proof's refusal told apart from the others. Every answer is
+ * checked against its dashboard.ui.v1 schema by the module itself. The workerd suite (runtime/ops-home.test.ts) calls
+ * the same through the owner API.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { SWITCHES_KEY } from '../src/guardrails/switches.ts';
+import { SELFTEST_CODE, type Item } from '../src/items/schema.ts';
+import { BRIEF_READS_KEY } from '../src/items/store.ts';
+import { NEEDS_OWNER_MAX, OpsHome } from '../src/ops-home.ts';
+import { closeStores } from './backup-fixture.ts';
+import { checkIn, DAY, draft, harness, HOUR, MINUTE, newItem, request, ROUND, setSwitches, TEST_REGISTRY, type Harness } from './guardrails-fixture.ts';
+
+afterAll(closeStores);
+
+interface Pages {
+  readonly h: Harness;
+  readonly home: OpsHome;
+  tick: number | null;
+}
+
+async function setUp(): Promise<Pages> {
+  const h = await harness();
+  setSwitches(h, 'allow_t1', 'allow');
+  const pages: Pages = { h, home: undefined as unknown as OpsHome, tick: ROUND - 10 * MINUTE };
+  const home = new OpsHome({ guardrails: h.guard, registry: TEST_REGISTRY, inbox: h.items, readRows: h.readRows, policy: () => h.state, lastTickAt: () => pages.tick });
+  return Object.assign(pages, { home });
+}
+
+function fresh(h: Harness, number: number): Item {
+  const item = h.items.get(number);
+  if (item === null) throw new Error('missing synthetic item');
+  return item;
+}
+
+/** An item that needs the owner: a runtime proposal (synthetic_pause, 3 hours) and one alternative, its round ended. */
+async function proposed(h: Harness, severity: 'warning' | 'critical' = 'warning', object = ''): Promise<Item> {
+  const lease = await checkIn(h);
+  let item = newItem(h, 'synthetic_slow', { severity, object });
+  expect((await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: { kind: 'start' } }, ROUND + MINUTE)).ok).toBe(true);
+  item = fresh(h, item.number);
+  const plan = draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 } }, [{}]);
+  expect((await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, rule_id: 'R-mail-hero-47', event: { kind: 'escalate', plan } },
+    ROUND + MINUTE)).ok).toBe(true);
+  expect((await h.guard.checkin('ops', { action: 'end', ...lease, outcome: 'ok' }, ROUND + 2 * MINUTE)).ok).toBe(true);
+  return fresh(h, item.number);
+}
+
+const value = <T>(answer: { ok: true; value: T } | { ok: false; code: string; proof: boolean }): T => {
+  if (!answer.ok) throw new Error(`synthetic answer refused: ${answer.code}`);
+  return answer.value;
+};
+
+describe('the inbox', () => {
+  it("lists what needs the owner (critical first, then the longest waiting), the agent's work, the switches and the health", async () => {
+    const { h, home } = await setUp();
+    const first = await proposed(h);
+    // A later, critical item comes first; Home's self-test item is never listed.
+    h.items.create({ app: 'dashboard', code: SELFTEST_CODE, object: '', severity: 'info', signature: '[]', evidence: { codes: [], metrics: {}, times: {}, ids: {} },
+      linked_to: null, linked_until: null }, ROUND);
+    const second = newItem(h, 'synthetic_other', { severity: 'critical' });
+    h.items.update(second, { state: 'needs_owner', state_at: ROUND + 5 * MINUTE, plan: first.plan });
+    h.docs.putDoc(BRIEF_READS_KEY, { last_read_at: ROUND - HOUR, last_full_at: ROUND - HOUR }, ROUND - HOUR);
+    const inbox = home.inbox(ROUND + HOUR);
+    expect(inbox).toMatchObject({
+      name: 'opsInbox', policy: 'active', needs_owner_omitted: 0, incidents: [], changes: [],
+      health: { last_round_result: 'ok', round_running: false, agent_stopped: false, agent_missing: false, brief_read_at: '2026-11-28T08:40:00.000Z',
+        last_tick_at: '2026-11-28T09:30:00.000Z' },
+      states: { needs_owner: 2 },
+    });
+    expect(inbox.needs_owner.map((entry) => entry.name)).toEqual([`opsItems/${second.id}`, `opsItems/${first.id}`]);
+    expect(inbox.needs_owner[1]).toMatchObject({
+      app: 'mail-hero', code: 'synthetic_slow', severity: 'warning', state: 'needs_owner', security: false, conclusion: '合成：一个合成问题。',
+      recommendation: { type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 }, approvable: true, home_only: false, op_title: '合成操作' },
+    });
+    // The agent's writes on items, newest first: the escalation and its start.
+    expect(inbox.activity.map((row) => [row.via, row.item, row.op])).toEqual([['ops', `opsItems/${first.id}`, 'escalate'], ['ops', `opsItems/${first.id}`, 'start']]);
+    expect(inbox.switches).toEqual([
+      { name: 'opsSwitches/agent_mode', value: 'allow_t1', stored: 'allow_t1', changed_at: '2026-10-29T09:40:00.000Z', changed_via: 'home', reason: 'synthetic', blocked_by: [] },
+      { name: 'opsSwitches/mcp_command', value: 'allow', stored: 'allow', changed_at: '2026-10-29T09:40:00.000Z', changed_via: 'home', reason: 'synthetic', blocked_by: [] },
+    ]);
+  });
+
+  it('bounds what needs the owner and counts the rest, and says when the policy is missing', async () => {
+    const { h, home } = await setUp();
+    for (let n = 0; n < NEEDS_OWNER_MAX + 3; n++) h.items.update(newItem(h, 'synthetic_slow', { object: `plan-${String(n)}` }), { state: 'needs_owner' });
+    const inbox = home.inbox(ROUND);
+    expect(inbox.needs_owner).toHaveLength(NEEDS_OWNER_MAX);
+    expect(inbox.needs_owner_omitted).toBe(3);
+    h.state = { status: 'missing', policy: null };
+    expect(home.inbox(ROUND)).toMatchObject({ policy: 'missing', switches: [{ value: 'off' }, { value: 'read_only' }] });
+  });
+
+  it("lists an open incident with Home's own item, and a change with whether Home can undo it", async () => {
+    const { h, home } = await setUp();
+    expect((await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR)).ok).toBe(false);
+    const item = h.items.create({ app: 'dashboard', code: 'ops_out_of_window', object: '', severity: 'critical', signature: '[]',
+      evidence: { codes: [], metrics: { calls: 1 }, times: {}, ids: {} }, linked_to: null, linked_until: null }, ROUND + 3 * HOUR);
+    h.store.storage.sql.exec(`INSERT INTO ops_runs (run_id, at, via, request_id, kind, app, op, tier, undo, until, params, state)
+      VALUES ('op-synthetic-shed', ?, 'ops', ?, 'run', 'mail-hero', 'shed', 'T1', 'expires', ?, '{}', 'queued')`, ROUND, request(91), ROUND + 5 * HOUR);
+    const inbox = home.inbox(ROUND + 3 * HOUR);
+    expect(inbox.incidents).toEqual([{ name: 'opsIncidents/out_of_window', first_at: '2026-11-28T12:40:00.000Z', last_at: '2026-11-28T12:40:00.000Z', count: 1,
+      item: `opsItems/${item.id}` }]);
+    expect(inbox.switches[0]).toMatchObject({ value: 'read_only', changed_via: 'system', reason: 'out_of_window', blocked_by: ['out_of_window'] });
+    // The switch Home lowered is answered in `switches` only: 首页 lists it among the changes in effect from there.
+    expect(inbox.changes).toEqual([{ name: 'opsChanges/op-synthetic-shed', app: 'mail-hero', op: 'shed', until: '2026-11-28T14:40:00.000Z', undo: 'expires',
+      undoable: true, op_title: '延后后台任务' }]);
+    expect(value(home.item(`opsItems/${item.id}`, ROUND + 3 * HOUR))).toMatchObject({ incidents: ['out_of_window'], decisions: [] });
+  });
+});
+
+describe('the items', () => {
+  it('pages the open items or those of one state, by number', async () => {
+    const { h, home } = await setUp();
+    const items = Array.from({ length: 3 }, (_, n) => newItem(h, 'synthetic_slow', { object: `plan-${String(n)}` }));
+    h.items.update(items[1] as Item, { state: 'closed' });
+    const page = value(home.list(undefined, 1, ''));
+    expect(page.ops_items.map((entry) => entry.name)).toEqual([`opsItems/${items[0]?.id ?? ''}`]);
+    expect(page.next_page_token).toBe(items[0]?.id);
+    expect(value(home.list(undefined, 0, page.next_page_token)).ops_items.map((entry) => entry.name)).toEqual([`opsItems/${items[2]?.id ?? ''}`]);
+    expect(value(home.list('closed', 50, '')).ops_items.map((entry) => entry.state)).toEqual(['closed']);
+    expect(home.list(undefined, 10, 'not-a-token')).toEqual({ ok: false, code: 'invalid_input', proof: false });
+  });
+
+  it('shows one item in full with its plan, history and the decisions open to the owner', async () => {
+    const { h, home } = await setUp();
+    const item = await proposed(h);
+    const full = value(home.item(`opsItems/${item.id}`, ROUND + HOUR));
+    expect(full).toMatchObject({
+      name: `opsItems/${item.id}`, etag: item.etag, state: 'needs_owner', security: false, attempts: 0, runs: [], incidents: [],
+      decisions: ['approve', 'reject', 'shelve', 'close', 'owner_done'], shelve_until_max: new Date(ROUND + HOUR + 6 * DAY).toISOString(),
+      plan: { conclusion: '合成：一个合成问题。', root_cause: 'Synthetic: the step fails at its second call.', consequence: 'Synthetic: it keeps failing.' },
+    });
+    expect(full.plan?.options.map((option) => [option.type, option.approvable, option.home_only])).toEqual([['runtime_op', true, false], ['code_change', true, false]]);
+    expect(full.plan?.options[1]?.scope).toEqual(['synthetic/app/step.ts', 'synthetic/app/step.test.ts']);
+    expect(full.history.map((row) => [row.via, row.op, row.result])).toEqual([['ops', 'escalate', 'ok'], ['ops', 'start', 'ok']]);
+    expect(home.item('opsItems/M-999', ROUND)).toEqual({ ok: false, code: 'item_not_found', proof: false });
+    expect(home.item('M-1', ROUND)).toEqual({ ok: false, code: 'invalid_input', proof: false });
+  });
+});
+
+describe("the owner's writes on Home", () => {
+  it('approves with a proof for exactly the option, and tells a proof refusal apart', async () => {
+    const { h, home } = await setUp();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = item.plan?.recommendation ?? { plan_id: '', fingerprint: '' };
+    const base = { name: `opsItems/${item.id}`, etag: item.etag, kind: 'approve', plan_id, fingerprint };
+    expect(await home.decide({ ...base, request_id: request(1) }, ROUND + HOUR)).toEqual({ ok: false, code: 'passkey_required', proof: true });
+    expect(await home.decide({ ...base, until: '2026-12-01T00:00:00Z', request_id: request(2) }, ROUND + HOUR))
+      .toEqual({ ok: false, code: 'invalid_input', proof: false });
+    const proof = await h.proofs.issue({ kind: 'approve', item: item.id, plan_id, fingerprint });
+    expect(await home.decide({ ...base, proof, request_id: request(3) }, ROUND + HOUR)).toMatchObject({
+      ok: true, value: { state: 'in_progress', run_id: expect.stringMatching(/^op-/) as string },
+    });
+    expect(await home.decide({ ...base, etag: fresh(h, item.number).etag, proof, request_id: request(4) }, ROUND + HOUR))
+      .toEqual({ ok: false, code: 'invalid_transition', proof: false });
+  });
+
+  it('shelves within the bound, closes only with a reason of its own, and says done', async () => {
+    const { h, home } = await setUp();
+    const item = await proposed(h);
+    const decide = (n: number, fields: Record<string, string>) => home.decide({ name: `opsItems/${item.id}`, etag: fresh(h, item.number).etag, request_id: request(n),
+      kind: 'close', ...fields }, ROUND + HOUR);
+    expect(await decide(1, { reason: 'synthetic_reason' })).toEqual({ ok: false, code: 'invalid_input', proof: false });
+    expect(await decide(2, { kind: 'shelve', until: new Date(ROUND + HOUR + 7 * DAY).toISOString() })).toEqual({ ok: false, code: 'invalid_input', proof: false });
+    expect(await decide(3, { kind: 'shelve', until: new Date(ROUND + 2 * DAY).toISOString() })).toMatchObject({ ok: true, value: { state: 'shelved' } });
+    const other = await proposed(h, 'warning', 'plan-other');
+    expect(await home.decide({ name: `opsItems/${other.id}`, etag: other.etag, kind: 'close', reason: 'not_needed', request_id: request(4) }, ROUND + HOUR))
+      .toMatchObject({ ok: true, value: { state: 'closed' } });
+  });
+
+  it('sets a switch, clears an incident and undoes a change through the guardrails as Home', async () => {
+    const { h, home } = await setUp();
+    expect(await home.setSwitch('opsSwitches/agent_mode', 'off', undefined, request(1), ROUND)).toMatchObject({
+      ok: true, value: { ops_switch: { name: 'opsSwitches/agent_mode', value: 'off', stored: 'off', changed_via: 'home', reason: 'owner' } },
+    });
+    expect(await home.setSwitch('opsSwitches/agent_mode', 'allow_t1', undefined, request(2), ROUND)).toEqual({ ok: false, code: 'passkey_required', proof: true });
+    expect(await home.setSwitch('opsSwitches/other', 'off', undefined, request(3), ROUND)).toEqual({ ok: false, code: 'invalid_input', proof: false });
+    expect((h.docs.doc(SWITCHES_KEY) as Record<string, { value: string }>).agent_mode?.value).toBe('off');
+    expect(await home.clear('opsIncidents/owner_cap', undefined, request(4), ROUND)).toEqual({ ok: false, code: 'incident_not_found', proof: false });
+    h.store.storage.sql.exec(`INSERT INTO ops_runs (run_id, at, via, request_id, kind, app, op, tier, undo, until, params, state)
+      VALUES ('op-synthetic-shed', ?, 'home', ?, 'run', 'mail-hero', 'shed', 'T1', 'expires', ?, '{}', 'queued')`, ROUND, request(90), ROUND + HOUR);
+    expect(await home.undo('opsChanges/op-synthetic-shed', request(5), ROUND)).toMatchObject({ ok: true, value: { run_id: expect.stringMatching(/^op-/) as string } });
+    expect(await home.undo('opsChanges/op-synthetic-shed', request(6), ROUND)).toEqual({ ok: false, code: 'change_not_found', proof: false });
+  });
+});

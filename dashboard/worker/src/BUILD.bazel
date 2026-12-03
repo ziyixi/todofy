@@ -63,6 +63,7 @@ copied_source_files(
         "ops-agent.ts",
         "ops-calls.ts",
         "ops-client.ts",
+        "ops-home.ts",
         "ops-policy.ts",
         "ops-report.ts",
         "passkeys.ts",
@@ -546,8 +547,29 @@ ts_source_library(
         ":items/schema",
         ":items/store",
         ":ops-policy",
+        ":passkeys",
         ":registry-types",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "ops-home",
+    srcs = [":ops-home.ts"],
+    deps = [
+        ":guardrails/gate",
+        ":guardrails/rules",
+        ":guardrails/switches",
+        ":items/audit",
+        ":items/schema",
+        ":items/store",
+        ":ops-policy",
+        ":passkeys",
+        ":registry-types",
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
     ],
 )
 
@@ -651,6 +673,7 @@ ts_source_library(
         ":items/schema",
         ":items/store",
         ":ops-calls",
+        ":ops-home",
         ":ops-policy",
         ":passkeys",
         ":platform-ops-client",
@@ -734,6 +757,7 @@ ts_source_library(
     deps = [
         ":api-types",
         ":module_group_18",
+        ":ops-home",
         ":passkeys",
         ":private-catalog",
         ":registry",
@@ -870,6 +894,7 @@ js_library(
         ":op-queue",
         ":ops-agent",
         ":ops-calls",
+        ":ops-home",
         ":ops-policy",
         ":ops-report",
         ":passkeys",

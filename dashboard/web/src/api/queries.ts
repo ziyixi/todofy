@@ -1,6 +1,6 @@
-import { QueryClient, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+import { QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 import type { AttentionItem, CloudflareView, FlowsView, GuardLevel, HomeView, OpsView, QuotaPlan, ShellFields, ViewId } from '../../../worker/src/api-types.ts'
-import { ApiError, api } from './client'
+import { ApiError, api, type ItemState } from './client'
 import { applyAttentionResult } from './attention-cache'
 
 /**
@@ -145,6 +145,51 @@ export function useAttentionAction(onSaved: (item: AttentionItem) => void) {
       client.setQueriesData<ShellFields>({ predicate: otherViews(null) }, old =>
         old ? applyAttentionResult(old, action.etag, item) : old)
     },
+    onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
+  })
+}
+
+// ---- the incident inbox's pages and the owner's passkeys -------------------------------------------------
+
+export const INBOX_KEY = ['v2', 'opsInbox'] as const
+export const itemsKey = (state: ItemState | null) => ['v2', 'opsItems', state ?? 'open'] as const
+export const itemKey = (id: string) => ['v2', 'opsItem', id] as const
+export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const
+
+/** The inbox (首页, 事项): read while one of them is shown, every 5 minutes like the views. */
+export function useOpsInbox(enabled: boolean) {
+  return useQuery({ queryKey: INBOX_KEY, queryFn: () => api.opsInbox(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
+}
+
+/** The 事项 tab's list: the open items, or those in `state`, a page of 50 at a time. */
+export function useOpsItems(state: ItemState | null, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: itemsKey(state),
+    queryFn: ({ pageParam }) => api.opsItems(state, pageParam),
+    initialPageParam: '',
+    getNextPageParam: (last) => (last.next_page_token === '' ? undefined : last.next_page_token),
+    enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  })
+}
+
+export function useOpsItem(id: string | null) {
+  return useQuery({ queryKey: itemKey(id ?? ''), queryFn: () => api.opsItem(id ?? ''), enabled: id !== null })
+}
+
+export function usePasskeyStatus(enabled: boolean) {
+  return useQuery({ queryKey: PASSKEYS_KEY, queryFn: () => api.passkeyStatus(), enabled })
+}
+
+/**
+ * A write of the inbox's pages or the passkeys: once it settles, every view is read again (the inbox, the lists, the
+ * item and Home's own views all show what it changed).
+ */
+export function useOpsWrite<I, O>(write: (input: I) => Promise<O>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
   })
 }

@@ -52,7 +52,7 @@ Shared owner-identity changes require checking the actual consumers through thei
 `DASHBOARD_PASSKEY_REGISTRATION_UNTIL` opens the passkey registration window ([passkeys](design.md#18-passkeys)):
 `closed` (also when unset or empty), or the RFC 3339 UTC instant, in whole seconds, at which the window closes, at most
 24 hours after the release that sends it. An instant already past sends `closed`; anything else fails the release. To
-register a passkey: set it to an instant an hour or so ahead, release Home, register on Home before that instant, then
+register a passkey: set it to an instant an hour or so ahead, release Home, register on Home (事项, 通行密钥) before that instant, then
 set it back to `closed` and release again (the window also closes by itself at its instant). Then check that
 `GET /api/v1/passkeyStatus` lists only the passkeys you registered.
 Removing a passkey takes a proof by a registered passkey, or an open window.

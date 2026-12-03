@@ -169,7 +169,7 @@ describe('the ops and cloudflare views', () => {
 });
 
 describe('the VPS operations signing key', () => {
-  it('is made with workerd’s WebCrypto on the first read, kept, and never rotated without the passkey', async () => {
+  it('is made with workerd’s WebCrypto on the first read, kept, and never rotated without a passkey proof', async () => {
     h = await startFlows();
     const read = async () => {
       const response = await h?.fetch('/api/v1/platformOpsKey');
@@ -185,7 +185,7 @@ describe('the VPS operations signing key', () => {
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).slice(0, 6), (byte) => byte.toString(16).padStart(2, '0')).join('');
     expect(first.key_id).toBe(`home_${digest}`);
     expect(await read()).toEqual(first);
-    const rotated = await h.post('/api/v1/platformOpsKey:rotate', {});
+    const rotated = await h.post('/api/v1/platformOpsKey:rotate', { request_id: '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0b' });
     expect(rotated.status).toBe(403);
     expect(JSON.stringify(await rotated.json())).toContain('PASSKEY_REQUIRED');
     expect(await read()).toEqual(first);

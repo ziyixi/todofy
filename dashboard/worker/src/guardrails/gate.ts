@@ -17,7 +17,13 @@
  * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
  * condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what only
  * Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
- * security item: the passkey of a later release) with Home's path. ops_command takes only tightening (command.ts).
+ * security item) with Home's path. ops_command takes only tightening (command.ts).
+ *
+ * Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): every decision on any item, an
+ * approval with the owner's passkey proof for exactly it (`approve`, or `home_op` for what only Home takes:
+ * ../passkeys.ts) spent last, after every other check passed; a switch down at once and up only with a proof and while
+ * no incident that lowered it is open (setSwitch); an incident cleared with a proof (clearIncident); a change undone
+ * (undoChange). Home's writes take request ids and count towards none of the owner's caps.
  *
  * Home's self-test item (selftest.ts) is the exception to the switches: the agent writes it at the agent mode
  * `read_only` and the owner at the command switch `read_only` (neither at `off`), and `ops_selftest` creates or resets
@@ -39,10 +45,11 @@ import { newEtag, type ItemOutcome, type ItemStorage, type ItemStore } from '../
 import { isSecurityCode, type ActiveChange, type HealthFacts } from '../items/brief.ts';
 import { securityOf, type OpsPolicy, type PolicyRule, type PolicyState } from '../ops-policy.ts';
 import type { RegistryDef } from '../registry-types.ts';
+import { hashProof, type PasskeyProofs, type PasskeyPurpose, type ProofRefusal } from '../passkeys.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { agentCapHit, commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
 import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
-import { agentMissing } from './conditions.ts';
+import { agentMissing, CAP_EXHAUSTED_CODE, OUT_OF_WINDOW_CODE } from './conditions.ts';
 import { fingerprintHolds, hoursOf, optionOf, sealPlan } from './fingerprint.ts';
 import { Requests } from './idempotency.ts';
 import { effectEnd, inEffect, Ledger, type LedgerRow } from './ledger.ts';
@@ -53,12 +60,15 @@ import {
 } from './rules.ts';
 import { HOME_PATH, type GuardRefusal, type RunState } from './schema.ts';
 import { isSelftestScenario, selftestEvidence, type SelftestScenario } from './selftest.ts';
-import { SWITCH_ORDER, Switches, type DocStore, type SwitchName } from './switches.ts';
+import {
+  INCIDENT_NAMES, isIncidentName, isSwitchName, isSwitchValue, SWITCH_ORDER, Switches, type DocStore, type IncidentName, type IncidentsDoc, type StoredSwitch,
+  type SwitchName, type SwitchValue,
+} from './switches.ts';
 import { DecisionTokens, isSecret, newId, newSecret, sha256 } from './tokens.ts';
 import { CLEARED, observedAfter, runVerdict, type RunVerdict, type VerifySpec } from './verify.ts';
 import { capDayStart, slotAt } from './windows.ts';
 
-export type GuardCode = GuardRefusal | Refusal | 'item_not_found' | 'item_changed';
+export type GuardCode = GuardRefusal | Refusal | ProofRefusal | 'item_not_found' | 'item_changed';
 export interface Refused {
   readonly ok: false;
   readonly code: GuardCode;
@@ -122,6 +132,26 @@ export interface DecideInput {
   readonly item_id: string;
   readonly etag: string;
   readonly decision: OwnerDecision;
+  /** Home's approval: the owner's passkey proof (VerifyPasskeyAssertion) for exactly it; no other write carries one. */
+  readonly proof?: string;
+}
+/** Home's switch to `value`; up takes the owner's passkey proof for exactly it. */
+export interface SwitchInput {
+  readonly request_id: string;
+  readonly setting: unknown;
+  readonly value: unknown;
+  readonly proof?: string;
+}
+/** Home's clearing of one of the guardrails' incidents, with the owner's passkey proof for exactly it. */
+export interface ClearInput {
+  readonly request_id: string;
+  readonly incident: unknown;
+  readonly proof?: string;
+}
+/** Home's undo of a change in effect. */
+export interface UndoInput {
+  readonly request_id: string;
+  readonly change_id: unknown;
 }
 export interface CommandInput {
   readonly request_id: string;
@@ -191,6 +221,41 @@ export interface AgentItemView {
 /** The runs of an item the agent's view lists. */
 export const ITEM_RUNS_MAX = 4;
 
+/**
+ * Home's view of an item (its pages): the whole item, the security class's too, its newest runs with their
+ * verification, and for each plan option whether the owner may approve it now and with which passkey purpose.
+ */
+export interface HomeItemView {
+  readonly item: Item;
+  readonly security: boolean;
+  readonly runs: readonly AgentRunView[];
+  /** The options the owner may approve now (none outside needs_owner, never an owner-only one); `home_only`: purpose `home_op`. */
+  readonly approvable: readonly { readonly plan_id: string; readonly fingerprint: string; readonly home_only: boolean }[];
+  /** The open incidents Home's own item stands for (clearIncident): none for any other item. */
+  readonly incidents: readonly IncidentName[];
+}
+
+/** A switch as Home's pages show it: the value in effect, the one stored and why, and what keeps it from going up. */
+export interface SwitchView {
+  readonly name: SwitchName;
+  readonly value: SwitchValue;
+  readonly stored: StoredSwitch | null;
+  readonly blocked_by: readonly IncidentName[];
+}
+
+/** A change in effect as Home's pages show it: `undoable` when Home can undo it now (undoChange). */
+export interface HomeChange extends ActiveChange {
+  readonly undoable: boolean;
+}
+
+/** What Home's pages read of the guardrails: the switches, the open incidents, the changes in effect and the agent's health. */
+export interface HomeFacts {
+  readonly switches: readonly SwitchView[];
+  readonly incidents: IncidentsDoc;
+  readonly changes: readonly HomeChange[];
+  readonly health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'>;
+}
+
 /** Whether the latest verification of what a cleanup would delete is green; none exists yet. */
 export type Verification = (app: string, op: string, target: string | null) => 'green' | 'red' | 'missing';
 const NO_VERIFICATION: Verification = () => 'missing';
@@ -216,6 +281,20 @@ export interface GuardDeps {
   readonly policy: () => PolicyState;
   readonly registry: RegistryDef;
   readonly verification?: Verification;
+  /** The owner's passkey proofs (../passkeys.ts Passkeys); without them every proof is unknown. */
+  readonly proofs?: PasskeyProofs;
+}
+
+const NO_PROOFS: PasskeyProofs = { consumeProof: () => 'proof_unknown' };
+
+/** The code of Home's own item each incident opens (guardrails/conditions.ts); Home's pages link the incident to it. */
+export const INCIDENT_ITEM: Readonly<Record<IncidentName, string>> = { out_of_window: OUT_OF_WINDOW_CODE, agent_cap: CAP_EXHAUSTED_CODE, owner_cap: CAP_EXHAUSTED_CODE };
+
+/** A Home write's proof as its caller hashed it before the transaction: none given, or its hash (null: not a proof at all). */
+type ProofInput = { readonly hash: string | null } | null;
+
+async function proofInput(proof: string | undefined): Promise<ProofInput> {
+  return proof === undefined ? null : { hash: await hashProof(proof) };
 }
 
 const refused = (code: GuardCode, home = false): Refused => (home ? { ok: false, code, home_path: HOME_PATH } : { ok: false, code });
@@ -270,6 +349,7 @@ export class Guardrails {
   private readonly state: () => PolicyState;
   private readonly registry: RegistryDef;
   private readonly verification: Verification;
+  private readonly proofs: PasskeyProofs;
   readonly leases: Leases;
   readonly ledger: Ledger;
   readonly tokens: DecisionTokens;
@@ -284,6 +364,7 @@ export class Guardrails {
     this.state = deps.policy;
     this.registry = deps.registry;
     this.verification = deps.verification ?? NO_VERIFICATION;
+    this.proofs = deps.proofs ?? NO_PROOFS;
     this.leases = new Leases(deps.storage.sql, deps.readRows);
     this.ledger = new Ledger(deps.storage.sql, deps.readRows);
     this.tokens = new DecisionTokens(deps.storage.sql, deps.readRows);
@@ -306,6 +387,17 @@ export class Guardrails {
   /** A request only Home (or the owner, for a T3) may make, through `name`'s connection: lowers it when the policy says so. */
   private forbidden(name: SwitchName, now: number): void {
     this.switches.trigger(name, 'forbidden_request', this.state(), now);
+  }
+
+  /**
+   * Why the owner's passkey proof does not take `purpose` (null: it does, and is spent): none given is
+   * `passkey_required`, one that is not a proof at all `proof_unknown`, else the proof's own check, which spends it.
+   */
+  private proofDenied(proof: ProofInput, purpose: PasskeyPurpose, now: number): GuardCode | null {
+    if (proof === null) return 'passkey_required';
+    if (proof.hash === null) return 'proof_unknown';
+    const check = this.proofs.consumeProof(proof.hash, purpose, now);
+    return check === 'ok' ? null : check;
   }
 
   /** A cap used up through `name`'s connection: lowers it when the policy says so, and opens Home's item. */
@@ -895,10 +987,14 @@ export class Guardrails {
 
   // ---- /ops-owner: decisions and commands ---------------------------------------------------------------------
 
-  /** ops_decide: approve, reject (with the owner's relayed note), shelve, close or "done" on one item. */
+  /**
+   * ops_decide, and the owner's decision on Home: approve, reject (with the owner's relayed note), shelve, close or "done"
+   * on one item. Only Home's approval carries a passkey proof, which it spends after every other check passed.
+   */
   async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef; run_id?: string }>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
+    if (input.proof !== undefined && (via !== 'home' || typeof input.proof !== 'string')) return refused('invalid_input');
     const number = parseItemId(input.item_id);
     const decision: OwnerDecision | null = isObject(input.decision) ? input.decision : null;
     const kinds = ['approve', 'reject', 'shelve', 'close', 'owner_done'];
@@ -909,6 +1005,8 @@ export class Guardrails {
       || (decision.token !== undefined && !isSecret(decision.token)))) return refused('invalid_input');
     const digest = await digestOf({ tool: 'decide', item_id: input.item_id, etag: input.etag, decision });
     const tokenHash = decision.kind === 'approve' && decision.token !== undefined ? await sha256(decision.token) : null;
+    // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
+    const proof = await proofInput(input.proof);
     const before = this.inbox.get(number);
     const chosen = decision.kind === 'approve' && before !== null ? optionOf(before, decision.plan_id) : undefined;
     const holds = chosen === undefined || before === null ? false : await fingerprintHolds(chosen, before);
@@ -920,7 +1018,7 @@ export class Guardrails {
       // Home's own writes count towards none of the owner's caps (they are `/ops-owner`'s).
       const kind: OwnerClass = via === 'home' ? 'exempt' : decision.kind === 'approve' ? (chosen?.type === 'code_change' ? 'approve_code_fix' : 'approve_t2')
         : decision.kind === 'close' || decision.kind === 'shelve' ? 'close_or_shelve' : 'other';
-      const outcome = this.decided(via, ref, number, input.etag, decision, before, holds, tokenHash, kind, now);
+      const outcome = this.decided(via, ref, number, input.etag, decision, before, holds, tokenHash, proof, kind, now);
       this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
       return outcome;
     });
@@ -928,7 +1026,7 @@ export class Guardrails {
 
   private decided(
     via: Via, ref: AuditRef, number: number, etag: string, decision: OwnerDecision, before: Item | null, holds: boolean, tokenHash: string | null,
-    kind: OwnerClass, now: number,
+    proof: ProofInput, kind: OwnerClass, now: number,
   ): Outcome<{ item: ItemRef; run_id?: string }> {
     const op = decision.kind;
     const state = this.state();
@@ -967,15 +1065,15 @@ export class Guardrails {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, number, op, now, 'home_only', true);
     }
-    // Every approval on Home takes the owner's passkey, which a later release adds. A cleanup's verification is checked
-    // before it, so that the passkey's approval keeps the check.
+    // Every approval on Home takes the owner's passkey (below, spent last); `/ops-owner`'s its one-time token. A cleanup's
+    // verification is checked before either.
     if (via === 'home') {
       if (option !== undefined && this.unverified(policy, item, option)) return this.refuse(ref, number, op, now, 'verification_missing');
-      return this.refuse(ref, number, op, now, 'passkey_required');
+    } else {
+      if (tokenHash === null) return this.refuse(ref, number, op, now, 'token_invalid');
+      const spent = this.tokens.spend(tokenHash, item.number, item.etag, now);
+      if (spent !== 'ok') return this.refuse(ref, number, op, now, spent);
     }
-    if (tokenHash === null) return this.refuse(ref, number, op, now, 'token_invalid');
-    const spent = this.tokens.spend(tokenHash, item.number, item.etag, now);
-    if (spent !== 'ok') return this.refuse(ref, number, op, now, spent);
     if (option === undefined) return this.refuse(ref, number, op, now, 'plan_not_found');
     if (option.fingerprint !== decision.fingerprint || !holds) return this.refuse(ref, number, op, now, 'plan_changed');
     if (!this.writerEnded(item, now)) return this.refuse(ref, number, op, now, 'proposal_open');
@@ -1000,6 +1098,17 @@ export class Guardrails {
       const bound = hoursBound(rule, app, option.op, found.op.def.until_max_hours);
       const until = found.op.def.undo === 'expires' && bound !== null ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS : null;
       run = { offered: found.op, target, until };
+    }
+    // The passkey's proof is for exactly this option: the item, the option's id and fingerprint, and whether only Home takes it.
+    // What the inbox would refuse is refused before the proof is spent.
+    if (via === 'home') {
+      const dry = decide(item, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, 'owner', now, { policy: this.inbox.policy() });
+      if (!dry.ok) return this.refuse(approval, number, op, now, dry.code);
+      const purpose: PasskeyPurpose = {
+        kind: this.approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve', item: item.id, plan_id: option.plan_id, fingerprint: option.fingerprint,
+      };
+      const denied = this.proofDenied(proof, purpose, now);
+      if (denied !== null) return this.refuse(approval, number, op, now, denied);
     }
     const outcome = this.inbox.step(number, item.etag, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, approval, now);
     if (!outcome.ok) return refused(outcome.code);
@@ -1110,11 +1219,12 @@ export class Guardrails {
     return { ok: true, applied: command.op, until, run_id: runId };
   }
 
+  /** The undo of a change in effect: through `/ops-owner`'s ops_command, or on Home (undoChange), which also undoes Home's own. */
   private undo(ref: AuditRef, requestId: string, changeId: string, now: number): Outcome<{ applied: string; run_id: string }> {
     const change = this.ledger.get(changeId);
     if (change === null || !inEffect(change, now)) return this.refuse(ref, null, 'undo', now, 'change_not_found');
     // A change made on Home is undone on Home.
-    if (change.via === 'home') {
+    if (change.via === 'home' && ref.via !== 'home') {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, null, 'undo', now, 'home_only', true);
     }
@@ -1123,7 +1233,7 @@ export class Guardrails {
     if (def?.method !== 'set_guard') return this.refuse(ref, null, 'undo', now, 'not_yet_available');
     const runId = newId('op');
     this.ledger.record({
-      run_id: runId, at: now, via: 'ops_owner', lease_id: null, request_id: requestId, item: change.item, rule_id: null, kind: 'undo', app: change.app,
+      run_id: runId, at: now, via: ref.via, lease_id: null, request_id: requestId, item: change.item, rule_id: null, kind: 'undo', app: change.app,
       op: change.op, tier: change.tier, undo: change.undo, target: change.target, until: null, params: {}, undo_of: change.run_id, state: 'queued',
     });
     this.ledger.markUndone(change.run_id, now);
@@ -1145,6 +1255,158 @@ export class Guardrails {
     const item = this.inbox.update(created, { owner_note: note, active: false });
     this.audit(ref, item.number, OWNER_QUESTION, {}, 'ok', now);
     return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
+  }
+
+  // ---- Home's pages ---------------------------------------------------------------------------------------
+
+  /** Home's view of an item (any item, the security class's too): its runs, what may be approved and how, its incidents. */
+  homeItem(itemId: string): Outcome<HomeItemView> {
+    const number = parseItemId(itemId);
+    if (number === null) return refused('invalid_input');
+    const item = this.inbox.get(number);
+    if (item === null) return refused('item_not_found');
+    const policy = this.validPolicy();
+    const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
+      run_id: run.run_id, app: sourceOf(run.app), op: run.op, state: run.state, code: run.code, at: run.at, finished_at: run.finished_at,
+      effect_until: run.effect_until, counters: run.counters,
+      verify: runVerdict(run, item, policy === null ? CLEARED : this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, item.code,
+        run.finished_at ?? run.at)),
+    }));
+    const open = this.switches.incidents();
+    const incidents = item.app !== HOME_SOURCE ? [] : INCIDENT_NAMES.filter((name) => INCIDENT_ITEM[name] === item.code && open[name] !== undefined);
+    return { ok: true, item, security: this.security(policy, item), runs, approvable: this.homeApprovable(item), incidents };
+  }
+
+  /**
+   * The options of `item` the owner may approve on Home now: none outside needs_owner, never an owner-only one, and
+   * under a draft policy only on Home's self-test item (as the inbox decides); `home_only`: the passkey's purpose is
+   * `home_op`.
+   */
+  homeApprovable(item: Item): { plan_id: string; fingerprint: string; home_only: boolean }[] {
+    const state = this.state();
+    const policy = state.policy;
+    if (item.state !== 'needs_owner' || policy === null || (state.status === 'draft' && !isSelftest(item))) return [];
+    return options(item.plan).filter((option) => option.type !== 'owner_only').map((option) => ({
+      plan_id: option.plan_id, fingerprint: option.fingerprint, home_only: this.approvalHomeOnly(policy, item, option),
+    }));
+  }
+
+  /** Whether `item` is of the security class, as `/ops-owner` judges it (on Home it is shown and decided in full). */
+  isSecurity(item: Item): boolean {
+    return this.security(this.validPolicy(), item);
+  }
+
+  /** What Home's pages read of the guardrails: the switches, the open incidents, the changes in effect and the agent's health. */
+  homeFacts(now: number): HomeFacts {
+    const state = this.state();
+    const changes = this.ledger.inEffect(now, ITEMS_MAX).map((row): HomeChange => ({
+      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? effectEnd(row) : null, undo: row.via === 'home' ? 'home' : row.undo,
+      undoable: this.undoable(row),
+    }));
+    return {
+      switches: (Object.keys(SWITCH_ORDER) as SwitchName[]).map((name) => this.switchView(name, state)),
+      incidents: this.switches.incidents(), changes, health: this.briefFacts(now).health,
+    };
+  }
+
+  private switchView(name: SwitchName, state: PolicyState): SwitchView {
+    return { name, value: this.switches.effective(name, state), stored: this.switches.stored()[name] ?? null, blocked_by: this.switches.blocking(name) };
+  }
+
+  /** Whether the queue can run an undo of `row` (only the guard's shed has one so far). */
+  private undoable(row: LedgerRow): boolean {
+    return this.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op)?.method === 'set_guard';
+  }
+
+  /**
+   * Home's switch: down at once (as far as `value`, never above the value stored); up only while no incident that lowers
+   * it is open (`incident_open`) and with the owner's passkey proof for exactly that switch and value. A repeated request
+   * id answers its first result.
+   */
+  async setSwitch(via: Via, input: SwitchInput, now: number): Promise<Outcome<{ switch: SwitchView }>> {
+    if (via !== 'home') return refused('connection_not_allowed');
+    if (!isObject(input) || !isId(input.request_id) || !isSwitchName(input.setting) || !isSwitchValue(input.setting, input.value)
+      || (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    const name = input.setting;
+    const value = input.value;
+    const digest = await digestOf({ tool: 'switch', setting: name, value });
+    const proof = await proofInput(input.proof);
+    const ref: AuditRef = { via, request_id: input.request_id };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(input.request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ switch: SwitchView }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      const outcome = this.switched(ref, name, value, proof, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      return outcome;
+    });
+  }
+
+  private switched(ref: AuditRef, name: SwitchName, value: SwitchValue, proof: ProofInput, now: number): Outcome<{ switch: SwitchView }> {
+    const state = this.state();
+    const order = SWITCH_ORDER[name];
+    const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
+    const raising = base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
+    if (raising) {
+      if (this.switches.blocking(name).length > 0) return this.refuse(ref, null, 'switch', now, 'incident_open');
+      const denied = this.proofDenied(proof, { kind: 'switch', setting: name, value }, now);
+      if (denied !== null) return this.refuse(ref, null, 'switch', now, denied);
+      this.switches.raise(name, value, 'home', 'owner', now);
+    } else {
+      this.switches.lower(name, value, state, 'home', 'owner', now);
+    }
+    this.audit(ref, null, 'switch', { [name]: value }, 'ok', now);
+    return { ok: true, switch: this.switchView(name, state) };
+  }
+
+  /**
+   * Home's clearing of an incident (an `/ops` call outside its windows, a cap used up) with the owner's passkey proof
+   * for exactly it: the switch it lowered may go up again, and its item recovers at Home's next digest.
+   */
+  async clearIncident(via: Via, input: ClearInput, now: number): Promise<Outcome<{ incident: IncidentName }>> {
+    if (via !== 'home') return refused('connection_not_allowed');
+    if (!isObject(input) || !isId(input.request_id) || !isIncidentName(input.incident)
+      || (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    const incident = input.incident;
+    const digest = await digestOf({ tool: 'clear_incident', incident });
+    const proof = await proofInput(input.proof);
+    const ref: AuditRef = { via, request_id: input.request_id };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(input.request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ incident: IncidentName }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      const item = this.inbox.find(HOME_SOURCE, INCIDENT_ITEM[incident])?.number ?? null;
+      let outcome: Outcome<{ incident: IncidentName }>;
+      if (this.switches.incidents()[incident] === undefined) outcome = this.refuse(ref, item, 'clear_incident', now, 'incident_not_found');
+      else {
+        const denied = this.proofDenied(proof, { kind: 'clear_incident', incident }, now);
+        if (denied !== null) outcome = this.refuse(ref, item, 'clear_incident', now, denied);
+        else {
+          this.switches.clearIncident(incident, now);
+          this.audit(ref, item, 'clear_incident', { incident }, 'ok', now);
+          outcome = { ok: true, incident };
+        }
+      }
+      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      return outcome;
+    });
+  }
+
+  /** Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far). */
+  async undoChange(via: Via, input: UndoInput, now: number): Promise<Outcome<{ applied: string; run_id: string }>> {
+    if (via !== 'home') return refused('connection_not_allowed');
+    if (!isObject(input) || !isId(input.request_id) || !isId(input.change_id)) return refused('invalid_input');
+    const changeId = input.change_id;
+    const digest = await digestOf({ tool: 'undo', change_id: changeId });
+    const ref: AuditRef = { via, request_id: input.request_id };
+    return this.storage.transactionSync(() => {
+      const replay = this.requests.replay(input.request_id, digest);
+      if (replay.kind === 'replay') return replay.result as Outcome<{ applied: string; run_id: string }>;
+      if (replay.kind === 'conflict') return refused('request_conflict');
+      const outcome = this.validPolicy() === null ? this.refuse(ref, null, 'undo', now, 'policy_unavailable') : this.undo(ref, input.request_id, changeId, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      return outcome;
+    });
   }
 
   // ---- Home's self-test item ---------------------------------------------------------------------------------
