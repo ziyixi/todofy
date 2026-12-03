@@ -69,7 +69,7 @@ test_suite(name = "check", tests = [":leaf_test"], visibility = ["//visibility:p
             files[app + "/BUILD.bazel"] = f"""load("//:test_rule.bzl", "fixture_test")
 fixture_test(name = "source_test", data = ["source.txt"])
 genrule(name = "image", srcs = ["source.txt"], outs = ["image.txt"], cmd = "exit 99")
-fixture_test(name = "container_test", data = [":image"], tags = ["container"])
+fixture_test(name = "container_test", data = [":image"], tags = ["container", "no-cache"])
 test_suite(name = "check", tests = [":source_test", ":container_test"], visibility = ["//visibility:public"])
 filegroup(name = "artifact", srcs = [":image"], visibility = ["//visibility:public"])
 filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:public"], tags = ["release:image:{app}", "artifact://{app}:artifact"])
@@ -328,9 +328,14 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
             if (
                 added_checks != {"//app:new_test", "//app:orphan_test"}
                 or check_plan["releases"]
+                or check_plan["main_always"]
             ):
                 raise AssertionError(
-                    f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}"
+                    f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}, {check_plan['main_always']}"
+                )
+            if check_plan["tree"] != git("rev-parse", "HEAD^{tree}"):
+                raise AssertionError(
+                    f"Plan recorded the wrong tree: {check_plan['tree']}"
                 )
 
             release_base = git("rev-parse", "HEAD")
@@ -350,6 +355,18 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 raise AssertionError(
                     f"Added release selected unrelated work: {new_release_plan['groups']}, {new_releases}"
                 )
+
+            container_base = git("rev-parse", "HEAD")
+            (fixture / "newsletter/source.txt").write_text(
+                "changed image source again\n", encoding="utf-8"
+            )
+            git("add", "newsletter/source.txt")
+            git("commit", "-qm", "Synthetic image source change for main_always")
+            container_plan = planned(container_base)
+            if container_plan["main_always"] != ["//newsletter:container_test"]:
+                raise AssertionError(
+                    f"Selected container check is not main_always: {container_plan['main_always']}"
+                )
             return {
                 "public_check_roots": sorted(roots),
                 "private_root_and_orphan_leaf_excluded": True,
@@ -363,6 +380,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 "resume_images_built": False,
                 "added_check_leaves": sorted(added_checks),
                 "added_release_candidates": new_releases,
+                "container_change_main_always": container_plan["main_always"],
             }
         finally:
             subprocess.run(

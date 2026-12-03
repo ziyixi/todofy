@@ -78,7 +78,8 @@ baseline or a commit predating `MODULE.bazel` explicitly selects all current can
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,
-unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation and resume source checks. Its image
+unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation, resume source checks
+and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). Its image
 actions deliberately fail if built, so the resume case also proves that no image action ran. Run it after changing
 the planner's queries or upgrading Bazel or Target Determinator:
 
