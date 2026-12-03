@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
 # test_durations.json weighs the workerd leaves the planner packs into shards.
 py_library(

@@ -60,10 +60,15 @@ entire app because one test file changed.
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users. Independent units,
 including Recall's ZIP and Website's relay, remain separate. There is no second path-to-application dependency map.
-Editing HANDOFF.md, `handoff/` or the handoff archives selects only `//handoff:check` and the tests that read the
-whole repository's source manifest (`//:repository_audit_files`), never a release. Other Markdown is not release-safe
-by default: some app docs and prompt files are inputs to app tests or to a release, so run
-`bazel query "rdeps(//..., <file label>)"` before treating a documentation change as one that selects nothing.
+Markdown is not an input of the whole-repository audit (`//:repository_audit_files`). Every package's `.md` files go
+to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
+keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
+note, the account-ID and email scan of infra's docs, and the private-name scan (word and substring) of every
+document. Editing HANDOFF.md, `handoff/` or the handoff archives selects only `docs_test` and `//handoff:check`,
+never a release. Other documentation selects `docs_test` plus the app tests that read that document (for example
+Home's design and limits docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a
+release input, such as Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"`
+before treating a documentation change as release-free.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed

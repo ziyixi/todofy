@@ -1,5 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES", "source_manifest")
+load("//tools/bazel/audit:sources.bzl", "source_manifest")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -20,6 +21,13 @@ source_manifest(
     srcs = "//:repository_audit_files",
 )
 
+# Every package's Markdown. Only docs_test reads it, so a documentation change reselects the documentation checks
+# rather than the whole-repository audits.
+source_manifest(
+    name = "repository_docs",
+    srcs = "//:repository_doc_files",
+)
+
 py_test(
     name = "audit_test",
     srcs = ["bazel_test.py"],
@@ -37,6 +45,26 @@ py_test(
     ],
 )
 
+# docs_audit.py on the Markdown, staged with the declared sources the documents name.
+py_test(
+    name = "docs_test",
+    srcs = ["docs_test.py"],
+    args = [
+        "$(rootpath :repository_sources)",
+        "$(rootpath :repository_docs)",
+    ],
+    data = [
+        ":repository_docs",
+        ":repository_sources",
+    ],
+    legacy_create_init = False,
+    main = "docs_test.py",
+    deps = [
+        ":audit_workspace",
+        "@python_deps//pyyaml",
+    ],
+)
+
 py_test(
     name = "generated_config_test",
     srcs = ["check_generated.py"],
@@ -47,22 +75,7 @@ py_test(
     deps = [":audit_workspace"],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["*"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ) + glob(
-        [
-            ".env.example",
-            ".env.*.example",
-            ".dev.vars.example",
-        ],
-        allow_empty = True,
-    ),
-    visibility = ["//visibility:public"],
-)
+source_audit_files()
 
 py_test(
     name = "infra_guard_cases_test",
@@ -82,6 +95,7 @@ test_suite(
     name = "check",
     tests = [
         ":audit_test",
+        ":docs_test",
         ":generated_config_test",
         ":infra_guard_cases_test",
     ],

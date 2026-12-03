@@ -1,5 +1,5 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "ruff_test")
 
 package(default_visibility = ["//packages/research-datasets:__subpackages__"])

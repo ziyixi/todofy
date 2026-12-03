@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//storage:__subpackages__"])
 

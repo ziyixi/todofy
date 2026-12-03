@@ -1,4 +1,4 @@
-load("//website:bazel.bzl", "website_sources")
+load("//website:sources.bzl", "website_sources")
 
 package(default_visibility = ["//website:__subpackages__"])
 

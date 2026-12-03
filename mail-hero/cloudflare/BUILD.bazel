@@ -4,7 +4,7 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//mail-hero/cloudflare:wrangler/package_json.bzl", wrangler = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//mail-hero:__subpackages__"])
 

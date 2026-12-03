@@ -1,7 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//watch/web:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 package(default_visibility = ["//watch:__subpackages__"])
 

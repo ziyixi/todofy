@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//tools/bazel:js.bzl", "copied_source_files")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/task-dates:__subpackages__"])
 
@@ -27,14 +27,8 @@ js_library(
     ],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
 )
 
 copied_source_files(

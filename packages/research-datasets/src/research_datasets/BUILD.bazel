@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_library")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
 package(default_visibility = ["//packages/research-datasets:__subpackages__"])
 
@@ -62,14 +62,8 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
 )
 
 exports_files(

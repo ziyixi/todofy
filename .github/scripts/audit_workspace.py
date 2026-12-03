@@ -1,4 +1,4 @@
-"""Stage exactly the declared public source manifest for repository audits."""
+"""Stage exactly the declared public source manifests for repository audits."""
 
 import json
 import os
@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 
-def stage(manifest: str, *, git_index: bool = False) -> Path:
+def stage(*manifests: str, git_index: bool = False) -> Path:
+    """Copy the union of the manifests' files into a fresh workspace and make it the import root."""
     if node := os.environ.get("BAZEL_NODE"):
         os.environ["PATH"] = (
             str(Path(node).absolute().parent)
@@ -18,7 +19,10 @@ def stage(manifest: str, *, git_index: bool = False) -> Path:
     workspace = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     root = Path(os.environ["TEST_TMPDIR"]).resolve() / "repository"
     root.mkdir()
-    for relative in json.loads(Path(manifest).read_text()):
+    files = sorted({relative for manifest in manifests for relative in json.loads(Path(manifest).read_text())})
+    if not files:
+        raise ValueError("The repository fixture needs at least one declared file")
+    for relative in files:
         path = Path(relative)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError(

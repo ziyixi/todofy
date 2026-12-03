@@ -637,35 +637,49 @@ class Undeployed(unittest.TestCase):
             self.assertEqual(seen, inputs)
 
 
+DEV_COMMAND = re.compile(r"\b(?:py)?wrangler(?:@\S+)?\s+dev\b")
+PRODUCTION_DEV_CONFIG = re.compile(r"(?:-c|--config)[ =](?:\.\./)?(?:gateway/)?wrangler\.toml\b")
+DEV_COMMAND_FILES = re.compile(r"\.(md|json|ts|mjs|toml|py|sh|yml|example)$")
+
+
+def dev_commands(paths) -> list[tuple[str, str]]:
+    """(path, command) for each `wrangler dev` line of a production config, backslash continuations joined.
+    Markdown table rows are records of past experiments, not commands."""
+    found = []
+    for path in paths:
+        if path.startswith("website/") or "node_modules/" in path or path.endswith("package-lock.json"):
+            continue
+        if not DEV_COMMAND_FILES.search(path):
+            continue
+        try:
+            text = (REPO / path).read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in re.sub(r"\\\n\s*#?", " ", text).splitlines():
+            if line.lstrip().startswith("|"):
+                continue
+            if DEV_COMMAND.search(line) and PRODUCTION_DEV_CONFIG.search(line):
+                found.append((path, line.strip()))
+    return found
+
+
+def assert_dev_commands_pin_their_origin(case: unittest.TestCase, commands) -> None:
+    for path, command in commands:
+        with case.subTest(path=path, command=command):
+            case.assertRegex(command, r"--local-upstream[ =]\S+|--host[ =]\S+")
+            case.assertNotIn("--remote", command)
+
+
 class LocalDev(unittest.TestCase):
     """`wrangler dev` takes a config's first route as every local request's URL unless --local-upstream (or
     --host) names the origin. With the production routes committed, a bare dev command would make the Worker
     see its production host: the loopback / *.localhost DEV_AUTH_BYPASS then refuses (Mail Hero, dashboard)
-    and the gateway's host routing matches no local host. Every documented or scripted `wrangler dev` of a
-    production config therefore pins the origin. The website is left out: its Worker has no code that reads
-    the request URL (static assets only). Markdown table rows are records of past experiments, not commands."""
-
-    DEV = re.compile(r"\b(?:py)?wrangler(?:@\S+)?\s+dev\b")
-    PRODUCTION_CONFIG = re.compile(r"(?:-c|--config)[ =](?:\.\./)?(?:gateway/)?wrangler\.toml\b")
+    and the gateway's host routing matches no local host. Every scripted `wrangler dev` of a production config
+    therefore pins the origin; docs_audit.py checks the documented ones, since Markdown is not an input of this
+    audit. The website is left out: its Worker has no code that reads the request URL (static assets only)."""
 
     def commands(self):
-        """(path, command) for each `wrangler dev` line of a production config, backslash continuations joined."""
-        found = []
-        for path in tracked_files():
-            if path.startswith("website/") or "node_modules/" in path or path.endswith("package-lock.json"):
-                continue
-            if not re.search(r"\.(md|json|ts|mjs|toml|py|sh|yml|example)$", path):
-                continue
-            try:
-                text = (REPO / path).read_text()
-            except (OSError, UnicodeDecodeError):
-                continue
-            for line in re.sub(r"\\\n\s*#?", " ", text).splitlines():
-                if line.lstrip().startswith("|"):
-                    continue
-                if self.DEV.search(line) and self.PRODUCTION_CONFIG.search(line):
-                    found.append((path, line.strip()))
-        return found
+        return dev_commands(path for path in tracked_files() if not path.endswith(".md"))
 
     def test_the_production_configs_with_routes_are_the_ones_dev_runs(self):
         for worker in ("mail-hero", "todofy", "home", "links", "watch"):
@@ -675,21 +689,17 @@ class LocalDev(unittest.TestCase):
     def test_every_dev_command_of_a_production_config_pins_its_origin(self):
         commands = self.commands()
         paths = {path for path, _ in commands}
-        # The scripted and documented entry points of each app are all found (the scan still sees them).
+        # The scripted entry points of each app are all found (the scan still sees them).
         self.assertLessEqual(
             {
                 "mail-hero/cloudflare/package.json",
                 "dashboard/worker/package.json",
                 "links/worker/package.json",
                 "watch/worker/package.json",
-                "todofy/docs/dev-notes.md",
             },
             paths,
         )
-        for path, command in commands:
-            with self.subTest(path=path, command=command):
-                self.assertRegex(command, r"--local-upstream[ =]\S+|--host[ =]\S+")
-                self.assertNotIn("--remote", command)
+        assert_dev_commands_pin_their_origin(self, commands)
 
 
 class Hosts(unittest.TestCase):
@@ -1016,10 +1026,8 @@ class Workflow(unittest.TestCase):
                             self.assertEqual(environment[name], f"${{{{ vars.{name} }}}}")
         self.assertEqual(seen, TOGGLES)
 
-    def test_the_rollback_note_names_every_legacy_variable_and_ci_reads_none(self):
-        history = (REPO / "docs/history.md").read_text()
-        section = history.split("## Committed-config rollback", 1)[1].split("\n#", 1)[0]
-        self.assertEqual(set(re.findall(r"`([A-Z][A-Z0-9_]+)`", section)) & LEGACY_VARIABLES, LEGACY_VARIABLES)
+    def test_ci_reads_no_legacy_variable(self):
+        # docs_audit.RollbackNote checks that docs/history.md still names each of them for a revert.
         self.assertFalse(LEGACY_VARIABLES & set(re.findall(r"\b(?:vars|env)\.([A-Z0-9_]+)", effective_ci())))
         self.assertFalse(LEGACY_VARIABLES & TOGGLES)
 

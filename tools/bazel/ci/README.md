@@ -25,6 +25,12 @@ Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `w
 and Website site/relay inputs have independent filegroups. Test and source dependencies remain in their actual
 libraries; release groups add the execution inputs publication consumes.
 
+Markdown is not an input of the whole-repository audit (`//:repository_audit_files`), so a documentation-only change
+no longer selects `audit_test`, `generated_config_test` or the `cf-guard` tests. Each package's `.md` files are in its
+`doc_audit_files`, gathered by `//:repository_doc_files` for `//.github/scripts:docs_test` alone. A document then
+selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases that really
+read it (`bazel query 'kind(".*_test", rdeps(//..., <file label>))'` lists them).
+
 `releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, existing
 Newsletter/Platform pairing, held VPS resume, exact-SHA green branch artifact reuse, and exact-SHA green branch
 private verification reuse (`private_verified`). Artifact reuse requires all producers and their unexpired artifacts;

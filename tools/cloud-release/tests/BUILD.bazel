@@ -1,4 +1,4 @@
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//tools/cloud-release:__subpackages__"])
@@ -117,12 +117,6 @@ test_suite(
     ],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
 )

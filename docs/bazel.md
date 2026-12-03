@@ -26,8 +26,18 @@ source copies and public source audits. BUILD files still declare business depen
 Test helpers' `project` is the original runtime working directory, independent of the test target's owning package.
 
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
-Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Audit groups
-remain raw source collections and explicitly include child audits across package boundaries.
+Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit
+group comes from the `source_audit_files` macro in `tools/bazel/audit/audit_files.bzl` (Website packages reach it
+through `website/sources.bzl`): `source_audit_files` is the package's raw sources without Markdown and names child
+audits across package boundaries explicitly, and its companion `doc_audit_files` is the package's Markdown plus the
+children's. The root's `AUDIT_ROOTS` builds both `//:repository_audit_files` (the whole-repository audits) and
+`//:repository_doc_files` (`docs_test` only), so a documentation edit does not reselect the whole-repository audits.
+Target Determinator also reselects every target of a rule whose `.bzl` file, or a file it loads, changed. The Website
+release depends on rules in `website/bazel.bzl`, which loads `tools/bazel/audit/sources.bzl`, so an edit to either file
+publishes the Website; their older, unused audit macros stay until a Website change edits them anyway. A package
+that still loads `source_audit_files` from `sources.bzl` (one added on an older base, for example) emits no
+`doc_audit_files`, so its parent's group names a missing target and analysis fails; `test_audit_sources` names
+such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
 
 ## Setup and dependencies
 

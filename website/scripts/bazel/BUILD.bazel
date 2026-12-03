@@ -4,7 +4,7 @@ load("@npm//website:prettier/package_json.bzl", prettier = "bin")
 load("@npm//website:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel:js.bzl", "copied_source_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
-load("//website:bazel.bzl", "website_sources")
+load("//website:sources.bzl", "website_sources")
 
 package(default_visibility = ["//website:__subpackages__"])
 

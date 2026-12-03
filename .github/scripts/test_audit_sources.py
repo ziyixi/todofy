@@ -1,17 +1,31 @@
-"""The repository audits read every public package: one list entry per package root, which names its subpackages."""
+"""The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its subpackages."""
 
+import json
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
+SCRIPTS = Path(__file__).absolute().parent
 AUDIT = re.compile(r'"//([^:"]*):source_audit_files"')
 
 
+def root_build() -> str:
+    return (ROOT / "BUILD.bazel").read_text()
+
+
 def roots():
-    text = (ROOT / "BUILD.bazel").read_text()
-    block = text.split('name = "repository_audit_files"', 1)[1].split("\n)\n", 1)[0]
-    return AUDIT.findall(block)
+    block = root_build().split("AUDIT_ROOTS = [", 1)[1].split("\n]\n", 1)[0]
+    return re.findall(r'"//([^"]*)"', block)
+
+
+def aggregate(name: str) -> str:
+    """The srcs of a root filegroup, as written."""
+    block = root_build().split(f'name = "{name}"', 1)[1].split("\n)\n", 1)[0]
+    return re.search(r"srcs = (.*),\n", block).group(1)
 
 
 def audited(package):
@@ -28,11 +42,27 @@ def audited(package):
     return found
 
 
+def build_files() -> list[str]:
+    output = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.bazel", "*.bzl"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+    return sorted(path for path in output.split("\0") if path and (ROOT / path).is_file())
+
+
 class AuditSources(unittest.TestCase):
     def test_the_repository_list_names_package_roots_only(self):
+        self.assertTrue(roots())
+        self.assertEqual(len(roots()), len(set(roots())))
         for package in roots():
             with self.subTest(package=package):
                 self.assertTrue("/" not in package or re.fullmatch(r"packages/[^/]+", package))
+
+    def test_the_handoff_files_are_an_audit_root(self):
+        self.assertIn("handoff", roots())
 
     def test_each_root_audits_every_subpackage_its_checks_reach(self):
         # A new subpackage joins its root's check suite; its sources must join the root's audit sources too.
@@ -41,6 +71,62 @@ class AuditSources(unittest.TestCase):
             checked = set(re.findall(r'"//(' + re.escape(package) + r'/[^:"]+):check"', build.read_text()))
             with self.subTest(package=package or "//"):
                 self.assertLessEqual(checked, audited(package))
+
+    def test_doc_files_mirror_audit_roots(self):
+        # Both aggregates are built from the same list, so a root cannot join one and miss the other.
+        self.assertEqual(aggregate("repository_audit_files"), '[root + ":source_audit_files" for root in AUDIT_ROOTS]')
+        self.assertEqual(aggregate("repository_doc_files"), '[root + ":doc_audit_files" for root in AUDIT_ROOTS]')
+
+    def test_every_audit_package_uses_the_macro(self):
+        # Only the macro emits the doc_audit_files companion that //:repository_doc_files follows through deps.
+        raw = [
+            path
+            for path in build_files()
+            if path.endswith(".bazel") and re.search(r'name = "(?:source|doc)_audit_files"', (ROOT / path).read_text())
+        ]
+        self.assertEqual(raw, [])
+
+    def test_build_files_load_the_current_macros(self):
+        # The older copies in sources.bzl and website/bazel.bzl emit no doc_audit_files. They stay unused rather than
+        # edited, because the Website release's rules load both files (audit_files.bzl says why).
+        stale = {
+            "//tools/bazel/audit:sources.bzl": ("source_audit_files",),
+            "//website:bazel.bzl": ("website_sources",),
+        }
+        for path in build_files():
+            for label, names in stale.items():
+                for load in re.findall(r'^load\("' + re.escape(label) + r'",([^)]*)\)', (ROOT / path).read_text(), re.M):
+                    with self.subTest(path=path, label=label):
+                        self.assertFalse(set(re.findall(r'"([^"]+)"', load)) & set(names))
+
+
+class Manifests(unittest.TestCase):
+    """The runners refuse a manifest of the wrong kind before they stage anything."""
+
+    def run_with(self, script: str, *manifests: list[str]) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = []
+            for number, files in enumerate(manifests):
+                path = Path(temporary) / f"manifest-{number}.json"
+                path.write_text(json.dumps(files))
+                paths.append(str(path))
+            return subprocess.run(
+                [sys.executable, str(SCRIPTS / script), *paths],
+                cwd=temporary,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_the_audit_fails_loudly_on_markdown_in_its_manifest(self):
+        result = self.run_with("bazel_test.py", ["BUILD.bazel", "docs/guide.md"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Markdown must not enter the repository audit manifest", result.stderr)
+
+    def test_the_documentation_check_takes_markdown_only(self):
+        result = self.run_with("docs_test.py", ["BUILD.bazel"], ["docs/guide.md", "BUILD.bazel"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("The documentation manifest must hold Markdown files only", result.stderr)
 
 
 if __name__ == "__main__":

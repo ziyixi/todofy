@@ -5,7 +5,7 @@ load("@npm//links/web:eslint/package_json.bzl", eslint = "bin")
 load("@npm//links/web:vite/package_json.bzl", vite = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//links:__subpackages__"])

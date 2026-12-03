@@ -104,8 +104,8 @@ manifest; an empty table writes no part.
 | Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
-Model Router's request log is B tier, so neither is copied. Quant and Newsletter are not Workers and do not reach
-`BackupObjects`.
+Model Router's request log is B tier, so neither is copied. The private application and Newsletter are not Workers
+and do not reach `BackupObjects`.
 
 ## The daily estimate
 
