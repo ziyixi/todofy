@@ -6,6 +6,7 @@
  * bounded by the registry. Synthetic values only.
  */
 import { BackupOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import type { AppBackup, BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { describe, expect, it } from 'vitest';
 import { BACKUP_STALE_MS } from '../src/backup.ts';
@@ -13,6 +14,7 @@ import { appBackup, backupOverview, homeSecondCopy, homeVerification } from '../
 import type { VerifyResult } from '../src/backup-verify.ts';
 import type { StatusDoc } from '../src/docs.ts';
 import { REGISTRY } from '../src/registry.ts';
+import { VERIFY_DUE_CODE, VERIFY_DUE_DAYS, verifyDueConditions } from '../src/verify-due.ts';
 import { expectWire } from './wire-conformance.ts';
 
 const NOW = Date.parse('2026-11-29T12:00:00.000Z');
@@ -113,3 +115,36 @@ describe('the backup overview', () => {
     expect(unread.apps.filter((app) => app.entry !== 'home').every((app) => app.status_at === null && app.second_copy === null)).toBe(true);
   });
 });
+
+describe('verification due (src/verify-due.ts)', () => {
+  const DAY = 24 * HOUR;
+  const app = (entry: string, lastBackupAt: string | null, verifiedAgoDays: number | null): AppBackup => ({
+    entry, status_at: null, last_backup_at: lastBackupAt, second_copy: null,
+    verification: verifiedAgoDays === null ? null
+      : { result: 'passed', finished_at: new Date(NOW - verifiedAgoDays * DAY).toISOString(), backup_at: '2026-11-01T00:00:00.000Z' },
+  });
+
+  it('asks for a verification of each verifying app whose newest one is too old or missing, Home under its own source', () => {
+    const overview: BackupOverview = { name: 'backupOverview', apps: [
+      app('home', '2026-11-29T05:00:00Z', null),
+      app('tasks', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS + 10),
+      app('personal-mcp', '2026-11-29T10:00:00Z', 2),
+      app('links', '2026-11-29T10:00:00Z', null),
+    ] };
+    expect(REGISTRY.operations.filter((operation) => operation.id === 'backup_verify').map((operation) => operation.entry).sort())
+      .toEqual(['home', 'personal-mcp', 'tasks']);
+    expect(verifyDueConditions(REGISTRY, overview, NOW)).toEqual([
+      { source: 'dashboard', code: VERIFY_DUE_CODE, severity: 'info', metrics: { has_verify: 0 }, since: null },
+      { source: 'tasks', code: VERIFY_DUE_CODE, severity: 'info', metrics: { has_verify: 1, age_seconds: (VERIFY_DUE_DAYS + 10) * 86_400 }, since: null },
+    ]);
+  });
+
+  it('asks nothing of an app without a complete backup, nor within the bound', () => {
+    const overview: BackupOverview = { name: 'backupOverview', apps: [
+      app('tasks', null, null),
+      app('personal-mcp', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS - 1),
+    ] };
+    expect(verifyDueConditions(REGISTRY, overview, NOW)).toEqual([]);
+  });
+});
+

@@ -93,6 +93,7 @@ import {
 } from './passkeys.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
+import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { Guardrails } from './guardrails/gate.ts';
 import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
@@ -1610,11 +1611,27 @@ export class HomeState extends DurableObject<Env> {
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
     const own = this.policyState === null ? [] : [...policyConditions(this.policyState), ...guardConditions(this.guardSwitches,
-      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings), this.policyState, now)];
+      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings), this.policyState, now),
+      ...(this.policyState.status === 'approved' ? this.verifyDue(now) : [])];
     this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
+  }
+
+  /**
+   * The verification-due conditions at `now` (verify-due.ts), from the backups the overview reads (each app's stored
+   * status and HomeState's KV, no call and no second copy); none when they cannot be read, so the digest goes on.
+   */
+  private verifyDue(now: number): InboxCondition[] {
+    try {
+      const own = backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts;
+      const overview = backupOverview(this.registry, this.statusDocs(),
+        { last_backup_at: isoOrNull(own?.last_backup_at), second_copy: null, verification: homeVerification(own?.verify) });
+      return verifyDueConditions(this.registry, overview, now);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -1628,6 +1645,7 @@ export class HomeState extends DurableObject<Env> {
     const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
       ? (this.policyState?.policy ?? null) !== null
       : app === 'dashboard' && GUARD_CODES.includes(code) ? true
+      : code === VERIFY_DUE_CODE ? true
       : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     try {
       const result = projectItems(this.inbox, items, now, recovered);

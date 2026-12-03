@@ -273,6 +273,7 @@ proto_vitest_test(
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-types",
         "//dashboard/worker/src:resource-identities",
+        "//dashboard/worker/src:verify-due",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",

@@ -79,6 +79,15 @@ operations ([design](design.md) §15).
 A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
 that as below.
 
+### Verification due
+
+Once the private policy is approved, Home's tick adds its own inbox condition `backup_verify_due` (info; never on the
+strip or an app's level; `worker/src/verify-due.ts`) for each app whose catalog declares `backup_verify` (Tasks,
+Personal MCP and Home itself, under its source `dashboard`) when the app has a complete backup and its newest
+verification ended 30 days ago or more, or there is none (metrics `has_verify`, `age_seconds`). It reads only what the
+backup overview reads. A T1 rule of the private policy runs that app's `backup_verify` for it; the condition is gone at
+the next tick after a verification ends, which recovers the item. A draft policy adds nothing.
+
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
