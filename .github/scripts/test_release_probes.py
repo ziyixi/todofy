@@ -1016,14 +1016,12 @@ class LinksWorkerProbe(unittest.TestCase):
         self.assertEqual(urls, [])
 
 
-class StorageObjectProbe(unittest.TestCase):
-    """Storage deploy's start of its Durable Object, run as the workflow runs it against a stubbed curl.
+class StorageProbe:
+    """One of Storage deploy's post-deploy probes, run as the workflow runs it against a stubbed curl and sleep."""
 
-    The Worker itself refuses a request without a well-formed key, so only a well-formed unknown key reaches the
-    Durable Object; its 401 JSON shows the object started after the deploy."""
-
-    STEP = "- name: Verify the Durable Object starts and refuses an unknown key\n"
+    STEP = ""
     HOST = "storage.example.org"
+    CODE = ""
 
     def script(self):
         body = workflow_jobs()["storage-deploy"].split(self.STEP, 1)[1].split("        run: |\n", 1)[1]
@@ -1034,17 +1032,27 @@ class StorageObjectProbe(unittest.TestCase):
             lines.append(line[10:])
         return "\n".join(lines) + "\n"
 
-    def check(self, answer):
-        """Runs the step; curl records its arguments and prints answer. Returns (exit code, output, arguments)."""
+    def check(self, *answers):
+        """Runs the step; curl answers each request with the next of `answers` (the last one repeating), exiting
+        non-zero without an HTTP status as curl does. Returns (exit code, output, each request's arguments, sleeps)."""
         with tempfile.TemporaryDirectory() as root:
+            Path(root, "answers.json").write_text(json.dumps(list(answers)))
             curl = Path(root, "curl")
             curl.write_text(
                 f"#!{sys.executable}\n"
                 "import json, sys\n"
-                f"open({root!r} + '/args', 'w').write(json.dumps(sys.argv[1:]))\n"
-                f"sys.stdout.write({answer!r})\n"
+                f"root = {root!r}\n"
+                "open(root + '/calls', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                "queue = json.load(open(root + '/answers.json'))\n"
+                "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
+                "json.dump(queue, open(root + '/answers.json', 'w'))\n"
+                "sys.stdout.write(answer)\n"
+                "sys.exit(7 if answer.split('|')[0] in ('', '000') else 0)\n"
             )
-            curl.chmod(0o755)
+            sleep = Path(root, "sleep")
+            sleep.write_text(f'#!/usr/bin/env bash\necho "$1" >> {root!r}/sleeps\n')
+            for tool in (curl, sleep):
+                tool.chmod(0o755)
             result = subprocess.run(
                 ["bash", "-e", "-c", self.script()],
                 cwd=REPO,
@@ -1053,11 +1061,96 @@ class StorageObjectProbe(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            return result.returncode, result.stdout + result.stderr, json.loads(Path(root, "args").read_text())
+            calls = [json.loads(line) for line in Path(root, "calls").read_text().splitlines()]
+            sleeps = Path(root, "sleeps").read_text().split() if Path(root, "sleeps").exists() else []
+            return result.returncode, result.stdout + result.stderr, calls, sleeps
+
+    def test_another_answer_fails_at_once(self):
+        for answer in (
+            "401|text/html|",
+            "401|application/json|https://example.org/login",
+            "200|application/json|",
+            "302||https://example.cloudflareaccess.com/cdn-cgi/access/login/storage.example.org",
+            "403|application/json|",
+            "404|text/plain|",
+        ):
+            with self.subTest(answer=answer):
+                code, output, calls, sleeps = self.check(answer, "401|application/json|")
+                self.assertEqual(code, 1, output)
+                self.assertIn(self.CODE, output)
+                self.assertEqual((len(calls), sleeps), (1, []))
+
+    def test_no_answer_or_a_5xx_is_asked_again_nine_times_then_fails(self):
+        for answer in ("000||", "", "500|application/json|", "503|text/html|"):
+            with self.subTest(answer=answer):
+                code, output, calls, sleeps = self.check(answer)
+                self.assertEqual(code, 1, output)
+                self.assertIn(self.CODE, output)
+                self.assertEqual(len(calls), 10)
+                self.assertEqual(sleeps, ["15"] * 9)
+
+    def settle(self):
+        """No answer, then a 5xx, then the Worker's 401: the step waits twice and passes. Returns the requests."""
+        code, output, calls, sleeps = self.check("000||", "503|text/html|", "401|application/json; charset=utf-8|")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(sleeps, ["15", "15"])
+        self.assertIn("asking again in 15 s (wait 2 of 9)", output)
+        return calls
+
+
+class StorageMachineRouteProbe(StorageProbe, unittest.TestCase):
+    """Storage deploy's check that only its three machine routes bypass Access: each answers an anonymous POST with
+    the Worker's own 401 JSON, never an Access login. Unsettled answers share one budget of nine waits."""
+
+    STEP = "- name: Verify only the three machine routes bypass Access\n"
+    CODE = "STORAGE_MACHINE_BOUNDARY_FAILED"
+    ROUTES = ("/api/storage/v1/stat", "/api/storage/v1/list", "/api/storage/v1/content")
+
+    def test_each_machine_route_refuses_an_anonymous_request(self):
+        code, output, calls, sleeps = self.check("401|application/json; charset=utf-8|")
+        self.assertEqual(code, 0, output)
+        self.assertEqual([call[-1] for call in calls], [f"https://{self.HOST}{route}" for route in self.ROUTES])
+        for call in calls:
+            self.assertEqual(call[call.index("-X") + 1], "POST")
+            self.assertEqual(call[call.index("--proto") + 1], "=https")
+            self.assertNotIn("-H", call)
+        self.assertEqual(sleeps, [])
+
+    def test_a_settling_host_passes_once_it_answers(self):
+        calls = self.settle()
+        self.assertEqual(
+            [call[-1] for call in calls],
+            [f"https://{self.HOST}{route}" for route in (self.ROUTES[0],) * 3 + self.ROUTES[1:]],
+        )
+
+    def test_a_later_routes_answer_fails_at_once_and_the_budget_is_shared(self):
+        code, output, calls, sleeps = self.check("401|application/json|", "200|application/json|")
+        self.assertEqual((code, len(calls), sleeps), (1, 2, []), output)
+        self.assertIn(self.CODE, output)
+        code, output, calls, sleeps = self.check(*["000||"] * 5, "401|application/json|", "503|text/html|")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(sleeps, ["15"] * 9)
+        self.assertEqual(
+            [call[-1].removeprefix(f"https://{self.HOST}") for call in calls],
+            [self.ROUTES[0]] * 6 + [self.ROUTES[1]] * 5,
+        )
+        self.assertIn(f"Storage machine route {self.ROUTES[1]}: still 503 after 9 waits.", output)
+
+
+class StorageObjectProbe(StorageProbe, unittest.TestCase):
+    """Storage deploy's start of its Durable Object, run as the workflow runs it against a stubbed curl.
+
+    The Worker itself refuses a request without a well-formed key, so only a well-formed unknown key reaches the
+    Durable Object; its 401 JSON shows the object started after the deploy."""
+
+    STEP = "- name: Verify the Durable Object starts and refuses an unknown key\n"
+    CODE = "STORAGE_OBJECT_START_FAILED"
 
     def test_the_objects_refusal_of_a_well_formed_key_passes(self):
-        code, output, args = self.check("401|application/json; charset=utf-8|")
+        code, output, calls, sleeps = self.check("401|application/json; charset=utf-8|")
         self.assertEqual(code, 0, output)
+        self.assertEqual((len(calls), sleeps), (1, []))
+        args = calls[0]
         self.assertEqual(args[-1], f"https://{self.HOST}/api/storage/v1/stat")
         self.assertIn("--proto", args)
         # A key the Worker's own format check refused would be answered there, and the object would never start.
@@ -1065,12 +1158,10 @@ class StorageObjectProbe(unittest.TestCase):
         pattern = re.search(r"^export const MACHINE_AUTHORIZATION = /(.+)/;$", env, re.MULTILINE).group(1)
         self.assertRegex(args[args.index("-H") + 1].removeprefix("Authorization: "), pattern)
 
-    def test_an_object_that_did_not_answer_fails_the_release(self):
-        for answer in ("500|application/json|", "401|text/html|", "401|application/json|https://example.org/login"):
-            with self.subTest(answer=answer):
-                code, output, _ = self.check(answer)
-                self.assertEqual(code, 1, output)
-                self.assertIn("STORAGE_OBJECT_START_FAILED", output)
+    def test_a_settling_host_passes_once_it_answers(self):
+        calls = self.settle()
+        self.assertEqual(len(calls), 3)
+        self.assertEqual({call[-1] for call in calls}, {f"https://{self.HOST}/api/storage/v1/stat"})
 
 
 class LinksProductionCheck(unittest.TestCase):
