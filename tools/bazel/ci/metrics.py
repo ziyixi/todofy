@@ -6,12 +6,16 @@ Fetch main first (`git fetch origin main`), then run for example:
 
 `python3 tools/bazel/ci/metrics.py durations --output tools/bazel/ci/test_durations.json` rewrites the recorded
 workerd test times the planner packs shards by; that file is the only thing the script writes into the repository.
+`python3 tools/bazel/ci/metrics.py reuse --runs 20` aggregates the tree reuse decisions recent main pushes logged
+(REUSE_SHADOW), the minutes a full-scope reuse would have saved, and whether main and the named branch run built the
+same Worker archive digests for one tree; it writes nothing.
 
 Runs, jobs, the Changes job log, compare and tree reads come from `gh api`; file lists and gitlinks come from
-read-only Git commands. Reports carry category labels, counts and public commit prefixes only: never job names,
-commit titles, branch names or private revisions. A private gitlink is kept only as a truncated hash (unsalted, so
-it hides nothing the public tree does not already show) so runs can be compared. The script refuses private
-repositories and any cache or snapshot path inside the repository.
+read-only Git commands. Reports carry category labels, counts and public commit prefixes only (the reuse report
+also names public Worker apps and run IDs): never job names, commit titles, branch names or private revisions. A
+private gitlink is kept only as a truncated hash (unsalted, so it hides nothing the public tree does not already
+show) so runs can be compared. The script refuses private repositories and any cache or snapshot path inside the
+repository.
 """
 
 from __future__ import annotations
@@ -96,12 +100,14 @@ PIN_CLASSES = ("pin-only", "pin+md", "pin+code", "no-pin")
 PIN_RUNS = frozenset({"pin-only", "pin+md", "pin+code"})
 PURE_PIN = frozenset({"pin-only", "pin+md"})
 REUSE_VALUES = r"sha|tree|none|partial|full"
+RUN_URL = r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+"
 # Only these Changes outputs are read; any other log line (artifact_matrix JSON, commands, errors) is ignored.
-# reuse_basis/reuse_scope/reused_run_id/reuse_run_id/tree are reserved for tree-based reuse outputs.
+# `releases.py baseline` emits reuse_scope, reuse_run_id and reuse_run_url (none and empty until tree reuse is on);
+# reuse_basis and reused_run_id stay reserved.
 LOG_OUTPUT = re.compile(
     r"^\S+ (base|tree|proto_breaking|private_verified|artifacts_reused|has_artifacts|artifact_run_id"
-    r"|reused_run_id|reuse_run_id|[a-z_]+_deploy|recall_extension_publish|platform_publish"
-    r"|reuse_basis|reuse_scope)=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + r"|)$"
+    r"|reused_run_id|reuse_run_id|reuse_run_url|[a-z_]+_deploy|recall_extension_publish|platform_publish"
+    r"|reuse_basis|reuse_scope)=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + "|" + RUN_URL + r"|)$"
 )
 REUSE_KEYS = ("reuse_basis", "reuse_scope")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -1148,14 +1154,14 @@ def median_seconds(samples: dict[str, list[float]]) -> dict[str, int]:
     return {label: max(1, round(statistics.median(values))) for label, values in sorted(samples.items())}
 
 
-def main_push_runs(github: GitHub, repo: str, workflow: str, count: int) -> list[dict]:
-    """The newest successful push runs on main, newest first."""
+def main_push_runs(github: GitHub, repo: str, workflow: str, count: int, status: str = "success") -> list[dict]:
+    """The newest push runs on main with this status (`success`, or `completed` for every outcome), newest first."""
     runs: list[dict] = []
     size = min(count, RUN_PAGE_SIZE)
     page = 1
     while len(runs) < count:
         query = urllib.parse.urlencode(
-            {"branch": "main", "event": "push", "status": "success", "per_page": size, "page": page}
+            {"branch": "main", "event": "push", "status": status, "per_page": size, "page": page}
         )
         batch = github.json(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}").get("workflow_runs", [])
         if not batch:
@@ -1252,6 +1258,264 @@ def durations_main(argv: list[str], *, github: GitHub | None = None, stdout=None
     return 0
 
 
+# Tree reuse shadow (reads only) -----------------------------------------------------------------------
+
+REUSE_RUNS = 20
+# `releases.py baseline` logs one `REUSE_SHADOW {json}` line per run; only well-formed public fields are kept.
+SHADOW_LINE = re.compile(r"REUSE_SHADOW (\{.*\})")
+OPTIONAL_HEX40 = re.compile(r"(?:[0-9a-f]{40})?")
+SHADOW_FIELDS = {
+    "mode": re.compile(r"sha|tree"),
+    "tree": HEX40,
+    "base": OPTIONAL_HEX40,
+    "scope": re.compile(r"full|partial|none"),
+    "reason": re.compile(r"[A-Z][A-Z_]{0,63}"),
+    "run_id": re.compile(r"[0-9]{0,20}"),
+    "branch_head_sha": OPTIONAL_HEX40,
+}
+SCOPES = ("full", "partial", "none")
+# With full scope main would still run these check groups (their leaves are main_always), its images, the extension
+# and Home's archive; the estimate counts the other public check groups, the Worker archives and the private test
+# shards of that main run. A main_always leaf in another group would keep that group too, so this is an upper bound.
+MAIN_ALWAYS_GROUPS = frozenset({"cpu", "container"})
+PUBLIC_CHECK_JOB = re.compile(r"Bazel \((.+)\)")
+WORKER_ARTIFACT_JOB = re.compile(r"Build artifact \(worker, [a-z][a-z-]*\)")
+SAVED_PARTS = ("public_checks", "worker_artifacts", "private_tests")
+WORKER_ARTIFACT = re.compile(r"worker-([a-z][a-z-]*)-([0-9a-f]{40})")
+ARCHIVE_STATUSES = ("match", "mismatch", "invalid", "unreadable", "unpaired")
+
+
+def shadow_decision(text: str) -> dict[str, str] | None:
+    """The last well-formed REUSE_SHADOW line of a Changes job log, or None."""
+    found = None
+    for line in text.splitlines():
+        match = SHADOW_LINE.fullmatch(LOG_TIME.sub("", line.lstrip("\ufeff"), count=1).strip())
+        if not match:
+            continue
+        try:
+            data = json.loads(match.group(1))
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or not all(
+            isinstance(data.get(key), str) and pattern.fullmatch(data[key]) for key, pattern in SHADOW_FIELDS.items()
+        ):
+            continue
+        if data["scope"] != "none" and not (data["run_id"] and data["branch_head_sha"]):
+            continue
+        found = {key: data[key] for key in SHADOW_FIELDS}
+    return found
+
+
+def skipped_minutes(jobs: list[dict]) -> dict[str, float]:
+    """Runner minutes of the jobs a full-scope reuse would have skipped in this main run."""
+    parts = dict.fromkeys(SAVED_PARTS, 0.0)
+    for job in jobs:
+        name = job.get("name") or ""
+        group = PUBLIC_CHECK_JOB.fullmatch(name)
+        if group:
+            if group.group(1) not in MAIN_ALWAYS_GROUPS:
+                parts["public_checks"] += job_minutes(job)
+        elif WORKER_ARTIFACT_JOB.fullmatch(name):
+            parts["worker_artifacts"] += job_minutes(job)
+        elif name.startswith(PRIVATE_SHARD):
+            parts["private_tests"] += job_minutes(job)
+    return parts
+
+
+def worker_artifacts(github: GitHub, repo: str, run_id: int | str, tree: str) -> dict[str, int]:
+    """The run's unexpired `worker-<app>-<tree>` artifacts by app."""
+    listing = github.json(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
+    found = {}
+    for artifact in listing.get("artifacts", []):
+        match = WORKER_ARTIFACT.fullmatch(artifact.get("name") or "")
+        if match and match.group(2) == tree and artifact.get("expired") is False:
+            found[match.group(1)] = int(artifact["id"])
+    return found
+
+
+def archive_manifest(github: GitHub, repo: str, artifact_id: int) -> dict | None:
+    """A Worker artifact's manifest and whether its archive matches the recorded digest; None when unreadable."""
+    try:
+        archive = github.binary(f"repos/{repo}/actions/artifacts/{artifact_id}/zip")
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            digest = hashlib.sha256(bundle.read("worker.tar.gz")).hexdigest()
+    except GitHubError as error:
+        if error.status in (404, 410):
+            return None
+        raise
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    return {
+        "app": manifest.get("app"),
+        "tree": manifest.get("tree"),
+        "archive_sha256": manifest.get("archive_sha256"),
+        "intact": manifest.get("archive_sha256") == digest,
+    }
+
+
+def compare_archives(github: GitHub, repo: str, main_run: int, branch_run: str, tree: str) -> list[dict]:
+    """Per app built by both runs: whether main's and the branch's archives of this tree have one digest.
+
+    A run GitHub no longer serves lists no archives, so its apps count as unpaired.
+    """
+    built = gap_or(lambda: worker_artifacts(github, repo, main_run, tree), {})
+    reusable = gap_or(lambda: worker_artifacts(github, repo, branch_run, tree), {})
+    rows = []
+    for app in sorted(built.keys() | reusable.keys()):
+        if app not in built or app not in reusable:
+            rows.append({"app": app, "status": "unpaired"})
+            continue
+        main_manifest = archive_manifest(github, repo, built[app])
+        branch_manifest = archive_manifest(github, repo, reusable[app])
+        if main_manifest is None or branch_manifest is None:
+            status = "unreadable"
+        elif not all(
+            item["intact"] and item["app"] == app and item["tree"] == tree for item in (main_manifest, branch_manifest)
+        ):
+            status = "invalid"
+        elif main_manifest["archive_sha256"] == branch_manifest["archive_sha256"]:
+            status = "match"
+        else:
+            status = "mismatch"
+        rows.append({"app": app, "status": status})
+    return rows
+
+
+def collect_reuse(github: GitHub, repo: str, workflow: str, count: int, *, archives: bool = True) -> list[dict]:
+    """The shadow decision, would-be savings and archive comparison of each of the last `count` main pushes."""
+    rows = []
+    for run in main_push_runs(github, repo, workflow, count, status="completed"):
+        jobs = run_jobs(github, repo, run["id"], scope="latest")
+        decision = None
+        for job in jobs:
+            if job.get("name") == CHANGES and job.get("conclusion") not in NOT_RUN:
+                text = github.text(f"repos/{repo}/actions/jobs/{job['id']}/logs")
+                decision = shadow_decision(text) if text else None
+                break
+        scope = decision["scope"] if decision else None
+        rows.append(
+            {
+                "run_id": int(run["id"]),
+                "decision": decision,
+                "saved": skipped_minutes(jobs) if scope == "full" else None,
+                "archives": (
+                    compare_archives(github, repo, run["id"], decision["run_id"], decision["tree"])
+                    if archives and scope in ("full", "partial")
+                    else []
+                ),
+            }
+        )
+    return rows
+
+
+def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
+    decided = [row for row in rows if row["decision"]]
+    scopes = Counter(row["decision"]["scope"] for row in decided)
+    full = [row for row in decided if row["decision"]["scope"] == "full"]
+    saved = {part: round(sum(row["saved"][part] for row in full), 2) for part in SAVED_PARTS}
+    compared = [(row, item) for row in rows for item in row["archives"]]
+    statuses = Counter(item["status"] for _, item in compared)
+    return {
+        "main_runs": len(rows),
+        "decisions": len(decided),
+        "without_decision": len(rows) - len(decided),
+        "modes": dict(sorted(Counter(row["decision"]["mode"] for row in decided).items())),
+        "scopes": {scope: scopes.get(scope, 0) for scope in SCOPES},
+        "reasons": dict(sorted(Counter(row["decision"]["reason"] for row in decided).items())),
+        "full_share": share(scopes.get("full", 0), len(decided)),
+        "would_save_minutes": {
+            "full_runs": len(full),
+            **saved,
+            "total": round(sum(saved.values()), 2),
+            "per_full_run": summary([sum(row["saved"].values()) for row in full]),
+        },
+        "archives": {
+            "checked": archives,
+            "decisions_compared": sum(1 for row in rows if row["archives"]),
+            **{status: statuses.get(status, 0) for status in ARCHIVE_STATUSES},
+            "differences": [
+                {
+                    "main_run": row["run_id"],
+                    "branch_run": int(row["decision"]["run_id"]),
+                    "app": item["app"],
+                    "status": item["status"],
+                }
+                for row, item in compared
+                if item["status"] in ("mismatch", "invalid", "unreadable")
+            ],
+        },
+    }
+
+
+def render_reuse(report: dict) -> str:
+    scopes = report["scopes"]
+    saved = report["would_save_minutes"]
+    archives = report["archives"]
+    lines = [
+        f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
+        f"({report['without_decision']} without: older than the shadow or expired logs)",
+        "  modes: " + (", ".join(f"{mode} {count}" for mode, count in report["modes"].items()) or "none"),
+        f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
+        f"none {scopes['none']}",
+        "  reasons: " + (", ".join(f"{reason} {count}" for reason, count in report["reasons"].items()) or "none"),
+        f"  would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} runner min "
+        f"(public checks {number(saved['public_checks'])}, Worker archives {number(saved['worker_artifacts'])}, "
+        f"private tests {number(saved['private_tests'])}); per run p50 {number(saved['per_full_run']['p50'])}, "
+        f"p90 {number(saved['per_full_run']['p90'])}",
+    ]
+    if archives["checked"]:
+        lines.append(
+            f"  Worker archives, main vs branch build of one tree ({archives['decisions_compared']} decisions): "
+            + ", ".join(f"{archives[status]} {status}" for status in ARCHIVE_STATUSES)
+        )
+        lines += [
+            f"    {item['status']}: {item['app']} (main run {item['main_run']}, branch run {item['branch_run']})"
+            for item in archives["differences"]
+        ]
+    else:
+        lines.append("  Worker archives: not compared (--no-archives)")
+    return "\n".join(lines) + "\n"
+
+
+def reuse_parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        prog="metrics.py reuse",
+        description="Aggregate the tree reuse decisions (REUSE_SHADOW) that recent main pushes logged.",
+    )
+    result.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    result.add_argument("--workflow", default="ci.yml")
+    result.add_argument("--runs", type=positive, default=REUSE_RUNS, help="completed main push runs to read")
+    result.add_argument("--json", action="store_true", help="print the report as JSON")
+    result.add_argument(
+        "--no-archives", action="store_true", help="skip downloading and comparing the Worker archives"
+    )
+    return result
+
+
+def reuse_main(argv: list[str], *, github: GitHub | None = None, stdout=None) -> int:
+    stdout = stdout or sys.stdout
+    try:
+        args = reuse_parser().parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    try:
+        github = github or GitHub()
+        assert_public(github, args.repo)
+        rows = collect_reuse(github, args.repo, args.workflow, args.runs, archives=not args.no_archives)
+        report = compute_reuse_shadow(rows, archives=not args.no_archives)
+    except Refused as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 2
+    except (DataError, OSError, ValueError, KeyError) as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 1
+    stdout.write(json.dumps(report, indent=2) + "\n" if args.json else render_reuse(report))
+    return 0
+
+
 # Command line -----------------------------------------------------------------------------------------
 
 
@@ -1332,6 +1596,8 @@ def main(
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["durations"]:
         return durations_main(argv[1:], github=github, stdout=stdout)
+    if argv[:1] == ["reuse"]:
+        return reuse_main(argv[1:], github=github, stdout=stdout)
     try:
         args = parser().parse_args(argv)
     except SystemExit as exit_:

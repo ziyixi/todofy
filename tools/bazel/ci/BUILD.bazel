@@ -41,7 +41,8 @@ py_library(
     imports = ["."],
 )
 
-# The workflow files are data so a job or step rename reselects the name contract.
+# The workflow files are data so a job or step rename reselects the name contract; the planner is a dependency so
+# the REUSE_SHADOW line `releases.py` prints is the one `metrics.py reuse` parses.
 py_test(
     name = "metrics_test",
     srcs = ["test_metrics.py"],
@@ -54,7 +55,10 @@ py_test(
     ],
     legacy_create_init = False,
     main = "test_metrics.py",
-    deps = [":metrics"],
+    deps = [
+        ":metrics",
+        ":planner",
+    ],
 )
 
 py_library(

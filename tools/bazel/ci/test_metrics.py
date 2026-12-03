@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import zipfile
 from pathlib import Path
 
 import metrics
+import releases
 
 
 def repo_file(relative):
@@ -106,6 +108,13 @@ class PureRules(unittest.TestCase):
                 "2026-01-05T10:00:01.2Z reuse_basis=tree",
                 "  tasks_deploy=true",
                 "2026-01-05T10:00:01.3Z echo base=" + "d" * 40,
+                "2026-01-05T10:00:01.4Z tree=" + "e" * 40,
+                "2026-01-05T10:00:01.5Z reuse_scope=none",
+                "2026-01-05T10:00:01.6Z reuse_run_id=",
+                "2026-01-05T10:00:01.7Z reuse_run_url=https://github.com/o/r/actions/runs/42",
+                "2026-01-05T10:00:01.8Z reuse_run_url=https://example.test/run",
+                "2026-01-05T10:00:01.9Z reuse_scope=everything",
+                '2026-01-05T10:00:02.0Z REUSE_SHADOW {"scope":"full"}',
             ]
         )
         self.assertEqual(
@@ -118,6 +127,10 @@ class PureRules(unittest.TestCase):
                 "artifacts_reused": "true",
                 "artifact_run_id": "123456",
                 "reuse_basis": "tree",
+                "tree": "e" * 40,
+                "reuse_scope": "none",
+                "reuse_run_id": "",
+                "reuse_run_url": "https://github.com/o/r/actions/runs/42",
             },
         )
         self.assertEqual(metrics.parse_outputs("2026-01-05T10:00:00Z base=not-hex\n"), {})
@@ -716,6 +729,244 @@ class Durations(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("No such file or directory", stderr)
             self.assertEqual(os.listdir(directory), [])
+
+
+def worker_zip(app, tree, *, archive=b"worker archive", recorded=None):
+    """A Worker artifact as `artifact.py build` uploads it: the archive and its manifest."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        manifest = {
+            "app": app,
+            "tree": tree,
+            "source_sha": "0" * 40,
+            "archive_sha256": recorded or hashlib.sha256(archive).hexdigest(),
+        }
+        bundle.writestr("manifest.json", json.dumps(manifest, sort_keys=True) + "\n")
+        bundle.writestr("worker.tar.gz", archive)
+    return buffer.getvalue()
+
+
+class ReuseShadow(unittest.TestCase):
+    """`metrics.py reuse` aggregates the logged decisions of recent main pushes from recorded API answers only."""
+
+    TREE_A = "a" * 40
+    TREE_B = "b" * 40
+    RUNS = "repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=4&page=1"
+
+    @staticmethod
+    def jobs(run_id):
+        return f"repos/o/r/actions/runs/{run_id}/jobs?filter=latest&per_page=50&page=1"
+
+    @staticmethod
+    def artifacts(run_id):
+        return f"repos/o/r/actions/runs/{run_id}/artifacts?per_page=100"
+
+    @staticmethod
+    def zip_path(artifact_id):
+        return f"repos/o/r/actions/artifacts/{artifact_id}/zip"
+
+    @staticmethod
+    def job(job_id, name, minutes_=0, conclusion="success"):
+        start = dt.datetime(2026, 12, 3, 10, 0, tzinfo=dt.UTC)
+        return {
+            "id": job_id,
+            "name": name,
+            "conclusion": conclusion,
+            "started_at": metrics.iso(start),
+            "completed_at": metrics.iso(start + dt.timedelta(minutes=minutes_)),
+        }
+
+    @staticmethod
+    def log(*decisions, extra=()):
+        rows = [*extra, *(releases.shadow_line(decision) for decision in decisions)]
+        return "\ufeff" + "".join(f"2026-12-03T10:00:00.1234567Z {row}\n" for row in rows)
+
+    def decision(self, scope, reason, tree, run_id="", head=""):
+        return {"mode": "sha", "tree": tree, "base": "c" * 40, "scope": scope, "reason": reason,
+                "run_id": run_id, "branch_head_sha": head, "run_url": "https://github.com/o/r/actions/runs/1"}
+
+    def github(self):
+        a, b = self.TREE_A, self.TREE_B
+        jobs = {
+            # Full scope against branch run 201.
+            301: [
+                self.job(3011, "Changes", 2),
+                self.job(3012, "Bazel (node)", 5),
+                self.job(3013, "Bazel (workerd-1)", 4),
+                self.job(3014, "Bazel (cpu)", 3),
+                self.job(3015, "Bazel (${{ matrix.group }})", 0, "skipped"),
+                self.job(3016, "Build artifact (worker, tasks)", 2),
+                self.job(3017, "Build artifact (image, newsletter)", 3),
+                self.job(3018, "Private Bazel / Test private targets shard 0", 6),
+                self.job(3019, "Build Home artifact for private publication", 1.5),
+                self.job(3020, "Bazel (container)", 2),
+            ],
+            # Partial scope against branch run 202.
+            302: [self.job(3021, "Changes", 2), self.job(3022, "Bazel (node)", 7)],
+            # Before the shadow: no decision line, only malformed or forged ones.
+            303: [self.job(3031, "Changes", 2)],
+            # No green branch run of the tree.
+            304: [self.job(3041, "Changes", 2), self.job(3042, "Bazel (python)", 9)],
+        }
+        texts = {
+            "repos/o/r/actions/jobs/3011/logs": self.log(
+                self.decision("none", "NO_GREEN_TREE_RUN", a),
+                self.decision("full", "SAME_TREE_SAME_BASE", a, "201", "d" * 40),
+                extra=("base=" + "c" * 40,),
+            ),
+            "repos/o/r/actions/jobs/3021/logs": self.log(
+                self.decision("partial", "SAME_TREE_OTHER_BASE", b, "202", "e" * 40)
+            ),
+            "repos/o/r/actions/jobs/3031/logs": self.log(
+                extra=(
+                    "REUSE_SHADOW {not json",
+                    'REUSE_SHADOW {"mode":"sha","scope":"everything"}',
+                    "REUSE_SHADOW " + json.dumps({**self.decision("full", "SAME_TREE_SAME_BASE", a), "run_id": ""}),
+                    "REUSE_SHADOW " + json.dumps({**self.decision("none", "X", a), "branch_head_sha": "feature/x"}),
+                    "echo REUSE_SHADOW " + json.dumps(self.decision("none", "X", a)),
+                )
+            ),
+            "repos/o/r/actions/jobs/3041/logs": self.log(self.decision("none", "NO_GREEN_TREE_RUN", "f" * 40)),
+        }
+        listings = {
+            301: [("worker-tasks-" + a, 5001), ("worker-storage-" + a, 5002), ("worker-dashboard-" + a, 5003),
+                  ("bazel-plan-" + a, 5004), ("newsletter-image-" + "1" * 40, 5005)],
+            201: [("worker-tasks-" + a, 6001), ("worker-storage-" + a, 6002), ("worker-links-" + a, 6003),
+                  ("worker-tasks-" + b, 6004), ("worker-recall-" + a, 6005, True)],
+            302: [("worker-tasks-" + b, 5101), ("worker-mail-hero-" + b, 5102)],
+            202: [("worker-tasks-" + b, 6101), ("worker-mail-hero-" + b, 6102)],
+        }
+        binaries = {
+            self.zip_path(5001): worker_zip("tasks", a, archive=b"tasks"),
+            self.zip_path(6001): worker_zip("tasks", a, archive=b"tasks"),
+            self.zip_path(5002): worker_zip("storage", a, archive=b"storage main"),
+            self.zip_path(6002): worker_zip("storage", a, archive=b"storage branch"),
+            self.zip_path(5101): worker_zip("tasks", b, archive=b"tasks"),
+            # Its manifest does not describe its own archive.
+            self.zip_path(6101): worker_zip("tasks", b, archive=b"tasks", recorded="0" * 64),
+            self.zip_path(5102): b"not a zip",
+            self.zip_path(6102): worker_zip("mail-hero", b),
+        }
+        routes = {
+            "repos/o/r": {"private": False},
+            self.RUNS: {"workflow_runs": [{"id": run_id, "head_sha": str(run_id) * 13 + "0"} for run_id in jobs]},
+            **{self.jobs(run_id): {"total_count": len(items), "jobs": items} for run_id, items in jobs.items()},
+            **{
+                self.artifacts(run_id): {
+                    "artifacts": [
+                        {"id": entry[1], "name": entry[0], "expired": entry[2] if len(entry) > 2 else False}
+                        for entry in entries
+                    ]
+                }
+                for run_id, entries in listings.items()
+            },
+        }
+        return FakeGitHub(routes, texts, binaries)
+
+    def run_main(self, arguments, github):
+        stdout = io.StringIO()
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            code = metrics.main(["reuse", "--repo", "o/r", "--runs", "4", *arguments], github=github, stdout=stdout)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_decisions_savings_and_archive_digests_are_counted(self):
+        github = self.github()
+        code, stdout, stderr = self.run_main(["--json"], github)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(
+            json.loads(stdout),
+            {
+                "main_runs": 4,
+                "decisions": 3,
+                "without_decision": 1,
+                "modes": {"sha": 3},
+                "scopes": {"full": 1, "partial": 1, "none": 1},
+                "reasons": {"NO_GREEN_TREE_RUN": 1, "SAME_TREE_OTHER_BASE": 1, "SAME_TREE_SAME_BASE": 1},
+                "full_share": 0.3333,
+                "would_save_minutes": {
+                    "full_runs": 1,
+                    "public_checks": 9.0,
+                    "worker_artifacts": 2.0,
+                    "private_tests": 6.0,
+                    "total": 17.0,
+                    "per_full_run": {"n": 1, "p50": 17.0, "p90": 17.0},
+                },
+                "archives": {
+                    "checked": True,
+                    "decisions_compared": 2,
+                    "match": 1,
+                    "mismatch": 1,
+                    "invalid": 1,
+                    "unreadable": 1,
+                    "unpaired": 2,
+                    "differences": [
+                        {"main_run": 301, "branch_run": 201, "app": "storage", "status": "mismatch"},
+                        {"main_run": 302, "branch_run": 202, "app": "mail-hero", "status": "unreadable"},
+                        {"main_run": 302, "branch_run": 202, "app": "tasks", "status": "invalid"},
+                    ],
+                },
+            },
+        )
+        # Only the Changes logs are read, and only the archives of one tree in both runs are downloaded.
+        self.assertEqual(
+            [path for path in github.paths if path.endswith("/logs")],
+            [f"repos/o/r/actions/jobs/{job}/logs" for job in (3011, 3021, 3031, 3041)],
+        )
+        self.assertEqual(
+            sorted(path for path in github.paths if path.endswith("/zip")),
+            sorted(self.zip_path(item) for item in (5001, 6001, 5002, 6002, 5101, 6101, 5102, 6102)),
+        )
+        self.assertNotIn(self.artifacts(304), github.paths)
+
+        code, text, _ = self.run_main([], self.github())
+        self.assertEqual(code, 0)
+        self.assertIn("4 main push runs, 3 with a decision", text)
+        self.assertIn("scope: full 1 (33.3%), partial 1, none 1", text)
+        self.assertIn("would-be saved on 1 full-scope runs: 17 runner min", text)
+        self.assertIn("1 match, 1 mismatch, 1 invalid, 1 unreadable, 2 unpaired", text)
+        self.assertIn("mismatch: storage (main run 301, branch run 201)", text)
+        self.assertNotIn("feature", text)
+
+    def test_without_archives_nothing_is_downloaded(self):
+        github = self.github()
+        code, stdout, _ = self.run_main(["--json", "--no-archives"], github)
+        self.assertEqual(code, 0)
+        report = json.loads(stdout)
+        self.assertEqual(report["archives"]["checked"], False)
+        self.assertEqual(report["archives"]["decisions_compared"], 0)
+        self.assertFalse([path for path in github.paths if "/artifacts" in path])
+        self.assertEqual(report["scopes"], {"full": 1, "partial": 1, "none": 1})
+
+    def test_a_run_github_no_longer_serves_leaves_its_apps_unpaired(self):
+        def answer(status):
+            def read(path):
+                raise metrics.GitHubError(status)
+
+            return read
+
+        listing = {"artifacts": [{"id": 5001, "name": "worker-tasks-" + self.TREE_A, "expired": False}]}
+        github = FakeGitHub({self.artifacts(301): listing, self.artifacts(201): answer(404)})
+        self.assertEqual(
+            metrics.compare_archives(github, "o/r", 301, "201", self.TREE_A), [{"app": "tasks", "status": "unpaired"}]
+        )
+        github = FakeGitHub({self.artifacts(301): listing, self.artifacts(201): answer(502)})
+        with self.assertRaises(metrics.GitHubError):
+            metrics.compare_archives(github, "o/r", 301, "201", self.TREE_A)
+
+    def test_the_parser_reads_exactly_what_the_baseline_step_prints(self):
+        decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "private_check": True}
+        stream = io.StringIO()
+        releases.report_shadow(decision, "", stream)
+        expected = {key: decision[key] for key in releases.SHADOW_KEYS}
+        self.assertEqual(metrics.shadow_decision(stream.getvalue()), expected)
+        self.assertEqual(tuple(metrics.SHADOW_FIELDS), releases.SHADOW_KEYS)
+        self.assertIsNone(metrics.shadow_decision("base=" + "c" * 40 + "\n"))
+
+    def test_refusals_and_bad_arguments(self):
+        private = FakeGitHub({"repos/x/y": {"private": True}})
+        code, _, _ = self.run_main(["--repo", "x/y"], private)
+        self.assertEqual((code, private.paths), (2, ["repos/x/y"]))
+        self.assertEqual(self.run_main(["--runs", "0"], self.github())[0], 2)
 
 
 class Refusals(unittest.TestCase):
