@@ -161,7 +161,7 @@ export function CanaryToday({ canary, now }: { canary: CanaryView; now: Date }) 
   const day = utcDay(now)
   return (
     <div className="subsection">
-      <h5>{canary.active ? '正在运行' : `本 UTC 日（${day}）`}</h5>
+      <h5>{canary.active ? '正在运行' : `本 UTC 日（${formatUtcDay(day)}）`}</h5>
       {current ? <RunTimeline run={current} now={now} /> : <p className="small muted">本 UTC 日还没有运行。</p>}
     </div>
   )
@@ -220,7 +220,7 @@ export function CanaryFacts({ canary, now }: { canary: CanaryView; now: Date }) 
         <Fact label="下次定时运行">
           {canary.next_scheduled_at === null ? '已关闭' : <Time iso={canary.next_scheduled_at} now={now} />}
         </Fact>
-        <Fact label={`本 UTC 日（${utcDay(now)}）手动运行`}>
+        <Fact label={`本 UTC 日（${formatUtcDay(utcDay(now))}）手动运行`}>
           {canary.manual_today} / {canary.manual_limit} 次
         </Fact>
       </Facts>

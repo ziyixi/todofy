@@ -17,7 +17,7 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb'
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb'
 import {
-  AddUsageWindowRequestSchema, AddUsageWindowResponseSchema, ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema,
+  AddUsageWindowRequestSchema, AddUsageWindowResponseSchema, AppRecordSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema,
   DecideOpsItemResponseSchema, EndUsageWindowResponseSchema, FinishPasskeyRegistrationResponseSchema, GetUsageHistoryRequestSchema, ListOpsItemsResponseSchema,
   OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionRequestSchema,
@@ -25,7 +25,7 @@ import {
   VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
 import type {
-  AddUsageWindowResponse, ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, EndUsageWindowResponse, FinishPasskeyRegistrationResponse,
+  AddUsageWindowResponse, AppRecord, BackupStatus, ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, EndUsageWindowResponse, FinishPasskeyRegistrationResponse,
   ListOpsItemsResponse, OpsInbox, OpsItem, PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, SetOpsSwitchResponse, StartPasskeyAssertionResponse,
   StartPasskeyRegistrationResponse, UndoOpsChangeResponse, UsageHistory, VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
@@ -241,6 +241,11 @@ export const api = {
     wire(UndoOpsChangeResponseSchema, () => client.undoOpsChange({ name, requestId })),
   clearOpsIncident: (name: string, proof: string, requestId: string = newRequestId()): Promise<ClearOpsIncidentResponse> =>
     wire(ClearOpsIncidentResponseSchema, () => client.clearOpsIncident({ name, proof, requestId })),
+
+  // An app's page (docs/design.md "Home's pages"): its operations with their latest runs, and its items.
+  appRecord: (entry: string): Promise<AppRecord> => wire(AppRecordSchema, () => client.getAppRecord({ name: `appRecords/${entry}` })),
+  /** HomeState's own daily backup (dashboard/docs/backup.md): 备份 and Home's own page show it. */
+  backupStatus: (): Promise<BackupStatus> => wire(BackupStatusSchema, () => client.getBackupStatus({ name: 'backupStatus' })),
 
   // The usage history (docs/design.md §20).
   usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>

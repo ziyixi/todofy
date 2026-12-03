@@ -3,7 +3,7 @@ import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '../../../worke
 import { newRequestId } from '../api/client'
 import { useRequestWebsiteSync } from '../api/queries'
 import { httpsUrl } from '../lib/url'
-import { Button, Card, Fact, Facts, Notice, Time } from './ui'
+import { Button, Fact, Facts, Notice, Time } from './ui'
 
 const CHECK_STALE_MS = 26 * 60 * 60_000
 const OBSERVATION_STALE_MS = 60 * 60_000
@@ -34,6 +34,11 @@ const ERROR_GUIDANCE: Record<string, string> = {
   invalid_configuration: '网站同步配置无效。请核对仓库、工作流和每日检查时间后重新发布。',
 }
 
+/** A code without its own guidance, shown as sent (the only clue there is); a known one is said by its guidance alone. */
+function UnknownCode({ code }: { code: string | undefined }) {
+  return code && !Object.hasOwn(ERROR_GUIDANCE, code) ? <code> {code}</code> : null
+}
+
 function errorGuidance(code: string | undefined, fallback: string): string {
   return code ? ERROR_GUIDANCE[code] ?? fallback : fallback
 }
@@ -50,12 +55,11 @@ function RequestNotice({ request }: { request: WebsiteSyncRequestResult }) {
     case 'failed':
       return <Notice tone="danger">
         {errorGuidance(request.error_code, 'GitHub 未接受本次同步，请查看发布配置后重试。')}
-        {request.error_code ? <code> {request.error_code}</code> : null}
+        <UnknownCode code={request.error_code} />
       </Notice>
     case 'unconfirmed':
       return <Notice tone="warn">
         本次请求可能已到达 GitHub。点击“核对本次请求”查找结果，不会重复发送。
-        {request.error_code ? <code> {request.error_code}</code> : null}
       </Notice>
   }
 }
@@ -67,7 +71,7 @@ function ObservationNotice({ status, now }: { status: WebsiteSyncStatus | undefi
     return <Notice tone="warn">
       同步记录当前无法确认。{retained ? '下方保留上次读取的记录。' : ''}
       {errorGuidance(status.error_code, '请查看 Actions 并刷新控制台。')}
-      {status.error_code ? <code> {status.error_code}</code> : null}
+      <UnknownCode code={status.error_code} />
     </Notice>
   }
   if (status.last_check && now.getTime() - Date.parse(status.last_check.checked_at) > CHECK_STALE_MS) {
@@ -102,7 +106,7 @@ export function WebsiteSyncDetails({ status, now }: { status: WebsiteSyncStatus 
     <ObservationNotice status={status} now={now} />
     {failed ? <Notice tone="warn">
       {errorGuidance(attempt.error_code, `${PHASE[attempt.state]}。请查看本次 Actions，处理错误后立即同步。`)} <RunLink url={attempt.run_url} />
-      {attempt.error_code ? <code> {attempt.error_code}</code> : null}
+      <UnknownCode code={attempt.error_code} />
     </Notice> : null}
     <Facts>
       <Fact label="最近完成内容检查">
@@ -125,17 +129,11 @@ export function WebsiteSyncDetails({ status, now }: { status: WebsiteSyncStatus 
       </Fact>
       <Fact label="下次自动检查">{status ? <Time iso={status.next_check_at} now={now} /> : '尚未读取'}</Fact>
     </Facts>
-    <div className="row-wrap">
+    <div className="cluster">
       <Button onClick={requestSync} disabled={sync.isPending}>{buttonText}</Button>
       <span className="small muted">有任务在执行时，新请求会排队。</span>
     </div>
     {receipt ? <RequestNotice request={receipt} /> : null}
     {sync.isError ? <Notice tone="warn">没有收到请求回执。点击“核对本次请求”查找同一请求，避免重复提交。</Notice> : null}
   </>
-}
-
-export function WebsiteSyncPanel({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
-  return <Card title="网站同步" id="website-sync" level={2}>
-    <WebsiteSyncDetails status={status} now={now} />
-  </Card>
 }

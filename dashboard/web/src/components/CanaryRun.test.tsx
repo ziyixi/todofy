@@ -4,7 +4,7 @@ import type { CanaryRun } from '../../../worker/src/api-types.ts'
 import type { GuardView } from '../../../worker/src/api-types.ts'
 import { canaryActive, canaryDisabled, guardShed, healthy, type Scenario } from '../test/fixtures'
 import { apiError, freezeClock, json, renderApp, serve, type Call, type Handler, PATHS } from '../test/harness'
-import { canaryConfirmText } from './ActionsSection'
+import { canaryConfirmText } from './CanaryRun'
 
 const STARTED: CanaryRun = {
   ...canaryActive().ops.canary.active!,
@@ -13,18 +13,21 @@ const STARTED: CanaryRun = {
   queued_at: null,
 }
 
-/** Opens 操作与记录 on `scenario`; `mutation` answers the POSTs. */
-async function open(scenario: Scenario | (() => Scenario), mutation: Handler) {
+/**
+ * Opens an app's page on `scenario` (Home's own by default, where the canary runs; a guarded app's for its shed);
+ * `mutation` answers the POSTs. `actions` is the canary's group on Home's page, the 操作 section on another.
+ */
+async function open(scenario: Scenario | (() => Scenario), mutation: Handler, app = 'home') {
   freezeClock()
   const calls = serve(scenario, mutation)
-  renderApp('#/ops')
-  const actions = await screen.findByRole('region', { name: '降载与操作' })
+  renderApp(`#/apps/${app}`)
+  const actions = app === 'home' ? await screen.findByRole('group', { name: '手动运行金丝雀' }) : await screen.findByRole('region', { name: '操作' })
   return { calls, actions, user: userEvent.setup() }
 }
 
 const posts = (calls: Call[]) => calls.filter((call) => call.method === 'POST')
 
-describe('actions', () => {
+describe('the canary run and the guard on the apps\' pages', () => {
   it('confirms a canary run with the exact text and sends it with the CSRF token', async () => {
     const { calls, actions, user } = await open(healthy(), () => json({ run: STARTED }))
     const button = within(actions).getByRole('button', { name: '立即运行金丝雀' })
@@ -101,7 +104,7 @@ describe('actions', () => {
       ),
     )
     // The mail flow's canary block shows the same run, waiting to be queued.
-    await user.click(screen.getByRole('link', { name: '业务流程' }))
+    await user.click(screen.getByRole('link', { name: '流程' }))
     const mail = await screen.findByRole('article', { name: '邮件 → 任务' })
     await user.click(within(mail).getByRole('button', { name: '展开 邮件 → 任务' }))
     const steps = within(within(mail).getByRole('list', { name: '运行阶段' })).getAllByRole('listitem')
@@ -154,8 +157,8 @@ describe('actions', () => {
 
   it('targets only the selected service and shows its failed receipt', async () => {
     const guard: GuardView = guardShed().ops.guard
-    const { calls, actions, user } = await open(healthy(), () => json({ guard }))
-    await user.click(within(actions).getByRole('button', { name: 'Todofy：延后 24 小时' }))
+    const { calls, actions, user } = await open(healthy(), () => json({ guard }), 'todofy')
+    await user.click(await within(actions).findByRole('button', { name: 'Todofy：延后 24 小时' }))
     const dialog = screen.getByRole('dialog', { name: 'Todofy：延后非关键工作？' })
     expect(dialog).toHaveTextContent('只对Todofy生效，24 小时后自动结束')
     await user.click(within(dialog).getByRole('button', { name: '确认' }))
@@ -166,8 +169,8 @@ describe('actions', () => {
 
   it('restores only Mail Hero and states the automatic override expiry', async () => {
     const scenario = guardShed()
-    const { calls, actions, user } = await open(scenario, () => json({ guard: healthy().ops.guard }))
-    await user.click(within(actions).getByRole('button', { name: 'Mail Hero：恢复' }))
+    const { calls, actions, user } = await open(scenario, () => json({ guard: healthy().ops.guard }), 'mail-hero')
+    await user.click(await within(actions).findByRole('button', { name: 'Mail Hero：恢复' }))
     const dialog = screen.getByRole('dialog', { name: 'Mail Hero：恢复正常执行？' })
     expect(dialog).toHaveTextContent('其他服务保持原状态')
     expect(dialog).toHaveTextContent('00:00 UTC')
@@ -177,8 +180,8 @@ describe('actions', () => {
   })
 
   it('closes on Escape without sending and returns focus; Tab stays inside the dialog', async () => {
-    const { calls, actions, user } = await open(healthy(), () => json({}))
-    const button = within(actions).getByRole('button', { name: 'Mail Hero：延后 24 小时' })
+    const { calls, actions, user } = await open(healthy(), () => json({}), 'mail-hero')
+    const button = await within(actions).findByRole('button', { name: 'Mail Hero：延后 24 小时' })
     button.focus()
     await user.keyboard('{Enter}')
 

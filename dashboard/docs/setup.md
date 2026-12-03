@@ -40,7 +40,7 @@ secrets in the same map) let Home start the VPS applications' operations through
 ([design §17](design.md#17-vps-operations)): the first is the daemon's operations bearer (the value in
 `platform-settings`), the other two Home's service token for the operations path's Access application, from the
 encrypted Infra handoff (`platform-ops-bootstrap`). They are sent only with those requests to the runtime host. Then
-install Home's public key on the VPS: copy it from 操作与记录 (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` in
+install Home's public key on the VPS: copy it from 应用 › 个人控制台 (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` in
 `platform-settings` and the private bootstrap input, and restart `platform-runtime`
 ([the daemon's side](../../platform/src/personal_cloud/deployment/README.md#operations-channel)). Without the secrets
 Home sends nothing; without the key installed the daemon refuses every request (`signature_invalid`).
@@ -52,7 +52,7 @@ Shared owner-identity changes require checking the actual consumers through thei
 `DASHBOARD_PASSKEY_REGISTRATION_UNTIL` opens the passkey registration window ([passkeys](design.md#18-passkeys)):
 `closed` (also when unset or empty), or the RFC 3339 UTC instant, in whole seconds, at which the window closes, at most
 24 hours after the release that sends it. An instant already past sends `closed`; anything else fails the release. To
-register a passkey: set it to an instant an hour or so ahead, release Home, register on Home (事项, 通行密钥) before that instant, then
+register a passkey: set it to an instant an hour or so ahead, release Home, register on Home (应用 › 个人控制台, 通行密钥) before that instant, then
 set it back to `closed` and release again (the window also closes by itself at its instant). Then check that
 `GET /api/v1/passkeyStatus` lists only the passkeys you registered.
 Removing a passkey takes a proof by a registered passkey, or an open window.

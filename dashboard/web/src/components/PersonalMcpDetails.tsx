@@ -1,5 +1,5 @@
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
-import { Fact, Facts, Time } from './ui'
+import { Fact, Facts, Section, Time } from './ui'
 
 /** Safe connection observations from the existing Ops status; absence of activity is neutral. */
 export function PersonalMcpDetails({ status, now }: { status: OpsStatus; now: Date }) {
@@ -13,8 +13,7 @@ export function PersonalMcpDetails({ status, now }: { status: OpsStatus; now: Da
       ? <Time iso={at.toISOString()} now={now} /> : available ? '尚无记录' : '未读取'
   }
   return (
-    <div className="subsection">
-      <h4>ChatGPT 连接与订阅</h4>
+    <Section id="mcp-connection" level={3} title="ChatGPT 连接与订阅">
       <Facts>
         <Fact label="当前订阅">{count('active_subscriptions')}</Fact>
         <Fact label="最近工具调用">{observedAt('last_tool_at_ms')}</Fact>
@@ -28,6 +27,6 @@ export function PersonalMcpDetails({ status, now }: { status: OpsStatus; now: Da
       </Facts>
       {counters.active_subscriptions === 0 ? <p className="small muted">暂无订阅。可在 ChatGPT 对话中创建订阅。</p> : null}
       <p className="small muted">工具调用时间只记录已认证的调用。回调已接收表示 ChatGPT 接管事件，后续处理结果请在对应对话查看。</p>
-    </div>
+    </Section>
   )
 }

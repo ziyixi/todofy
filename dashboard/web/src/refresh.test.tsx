@@ -12,7 +12,7 @@ describe('refresh', () => {
     // A status was read 2 minutes ago: the next one is due in 8 minutes.
     const calls = serve({ ...scenario, home: { ...scenario.home, refresh: { ...scenario.home.refresh, next_refresh_at: new Date(NOW.getTime() + 8 * 60_000).toISOString() } } })
     renderApp()
-    await screen.findByRole('link', { name: /打开 Mail Hero/ })
+    await screen.findByRole('link', { name: /^Mail Hero：/ })
     const button = screen.getByRole('button', { name: '刷新' })
     await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
     // Still focusable, with the data age and the wait in its description; no wall-clock time with seconds.
@@ -57,19 +57,47 @@ describe('refresh', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
     vi.setSystemTime(NOW)
     const calls = serve(healthy())
-    renderApp('#/cloudflare')
+    renderApp('#/usage')
     await screen.findByRole('heading', { name: '账户额度' })
     // 用量's history is read with its view, on the same interval.
     const history = () => calls.filter((call) => call.path.startsWith(PATHS.usageHistory)).length
-    const views = () => calls.filter((call) => call.path !== PATHS.registry && !call.path.startsWith(PATHS.usageHistory)).map((call) => call.path)
+    // The inbox is read once for the 事项 badge; off 首页 and 事项 it is never polled.
+    const inbox = () => calls.filter((call) => call.path === PATHS.inbox).length
+    const views = () => calls.filter((call) => call.path !== PATHS.registry && call.path !== PATHS.inbox && !call.path.startsWith(PATHS.usageHistory)).map((call) => call.path)
     expect(views()).toEqual([PATHS.cloudflare])
     await waitFor(() => expect(history()).toBe(1))
+    await waitFor(() => expect(inbox()).toBe(1))
 
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS - 1_000))
     expect(views()).toHaveLength(1)
     await act(() => vi.advanceTimersByTimeAsync(2_000))
     await waitFor(() => expect(views()).toEqual([PATHS.cloudflare, PATHS.cloudflare]))
     await waitFor(() => expect(history()).toBe(2))
+    await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS))
+    expect(inbox()).toBe(1)
+  })
+
+  it('polls the inbox on 首页 and 事项, and reads a stale one again when the owner comes back to them', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+    vi.setSystemTime(NOW)
+    const calls = serve(healthy())
+    renderApp('#/items')
+    const inbox = () => calls.filter((call) => call.path === PATHS.inbox).length
+    await waitFor(() => expect(inbox()).toBe(1))
+    await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000))
+    await waitFor(() => expect(inbox()).toBe(2))
+    // Away on 用量 for over a minute: nothing; back on 首页 the stale inbox is read once.
+    act(() => {
+      window.history.pushState(null, '', '#/usage')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(90_000))
+    expect(inbox()).toBe(2)
+    act(() => {
+      window.history.pushState(null, '', '#/')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await waitFor(() => expect(inbox()).toBe(3))
   })
 
   it('keeps showing the last data when a background update fails', async () => {
@@ -83,11 +111,11 @@ describe('refresh', () => {
       return json(scenario.home)
     })
     renderApp()
-    await screen.findByRole('link', { name: /打开 Mail Hero/ })
+    await screen.findByRole('link', { name: /^Mail Hero：/ })
     fail = true
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000))
     const alert = (await screen.findByText(/自动更新失败/)).closest('[role="alert"]')
     expect(alert).toHaveTextContent('自动更新失败：无法连接个人控制台，或登录已过期，请刷新页面。下面显示的是')
-    expect(screen.getByRole('link', { name: /打开 Mail Hero/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Mail Hero：/ })).toBeInTheDocument()
   })
 })

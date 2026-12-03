@@ -136,14 +136,21 @@ export function formatFullTime(iso: string): string {
 
 const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['day', 86_400],
   ['hour', 3_600],
   ['minute', 60],
 ]
 
-/** "3 小时前" / "12 分钟后"; under a minute reads as "刚刚". */
+/**
+ * "3小时前" / "12分钟后"; under a minute reads as "刚刚". A day or more apart counts calendar days in the browser's time
+ * zone, as the date shown beside it reads: "昨天", "前天" (two calendar days back, never 2 days and 7 hours), "3天前".
+ */
 export function formatRelative(iso: string, now: Date = new Date()): string {
-  const seconds = Math.round((new Date(iso).getTime() - now.getTime()) / 1000)
+  const at = new Date(iso)
+  const seconds = Math.round((at.getTime() - now.getTime()) / 1000)
+  if (Math.abs(seconds) >= 86_400) {
+    const days = localDay(at) - localDay(now)
+    if (days !== 0) return relative.format(days, 'day')
+  }
   for (const [unit, size] of UNITS) {
     if (Math.abs(seconds) >= size) return relative.format(Math.trunc(seconds / size), unit)
   }
@@ -222,25 +229,6 @@ export function utcDayBefore(day: string, offset: number): string {
   const at = new Date(`${day}T00:00:00.000Z`)
   at.setUTCDate(at.getUTCDate() - offset)
   return at.toISOString().slice(0, 10)
-}
-
-/** A limit in the short Chinese form of the mini bars: "10 万", "500 万", "10 GB", "13,000 GB·s". */
-export function formatLimitShort(value: number, unit: QuotaUnit): string {
-  if (unit === 'bytes') return formatBytesDecimal(value)
-  if (unit === 'gb_seconds') return `${formatNumber(value)} GB·s`
-  if (unit === 'milliseconds') {
-    return value >= 10_000 && value % 10_000 === 0 ? `${formatNumber(value / 10_000)} 万 ms` : `${formatNumber(Math.round(value))} ms`
-  }
-  if (value >= 10_000 && value % 10_000 === 0) return `${formatNumber(value / 10_000)} 万`
-  return formatNumber(value)
-}
-
-/** A used amount without its unit word, for the compact bars: "7,142", "837 MB", "212 GB·s". */
-export function formatAmountShort(value: number, unit: QuotaUnit): string {
-  if (unit === 'bytes') return formatBytesDecimal(value)
-  if (unit === 'gb_seconds') return `${formatNumber(value)} GB·s`
-  if (unit === 'milliseconds') return `${formatNumber(Math.round(value))} ms`
-  return formatNumber(Math.round(value))
 }
 
 /** CPU microseconds as milliseconds with one decimal: "4.8 ms". */

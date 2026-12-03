@@ -1,7 +1,10 @@
 export interface AlertGuidance { explanation: string; next: string }
 
-/** Explain observable facts and a useful next step; never guess an outage's cause. */
-export function alertGuidance(code: string, source?: string): AlertGuidance {
+/**
+ * Explain observable facts and a useful next step; never guess an outage's cause. A code without guidance of its own
+ * has none (null): the strip and the pages never repeat a sentence that fits every code.
+ */
+export function alertGuidance(code: string, source?: string): AlertGuidance | null {
   if (source === 'personal-mcp') {
     if (code === 'delivery_failed') return { explanation: '个人 MCP 有事件回调未被 ChatGPT 接管。', next: '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。' }
     if (code === 'subscription_rejected') return { explanation: '最近一次订阅请求被拒绝。', next: '先解决回调配置或连接错误，再在 Dots 中重新订阅。' }
@@ -25,7 +28,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance {
     case 'actions_unavailable':
       return {
         explanation: 'Home 连续读取 GitHub Actions 失败，main 上工作流的结论暂时无法确认；失败越多，下一次读取等得越久。',
-        next: '看 rate_limited：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或 rate_limited 为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
+        next: '看「被限流」：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或「被限流」为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
       }
     case 'newsletter_config_failed':
       return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开 Fleet 查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }
@@ -114,6 +117,6 @@ export function alertGuidance(code: string, source?: string): AlertGuidance {
       }
       return code.startsWith('daemon_')
         ? { explanation: '最新主机报告显示该系统服务状态异常或尚未确认。', next: '打开 Fleet 查看具体服务状态，处理对应服务后刷新观测。' }
-        : { explanation: '监控发现了当前这项异常；详情中的时间、状态和计数说明已观察到的事实。', next: '先查看对应应用或流程详情；已处理或暂不需要跟进时，可以关闭当前提醒。' }
+        : null
   }
 }

@@ -2,7 +2,7 @@
  * Lookups over the public registry (GetRegistry, `GET /api/v1/registry`). The UI never hard-codes an entry, a
  * Worker or a flow: names, order, groups and links all come from the registry the Worker serves.
  */
-import type { Flow as FlowDef, GuardView, RegistryEntry, Registry, StorageKind, Stage as StageDef, Target } from '../../../worker/src/api-types.ts'
+import type { EntryGroup, Flow as FlowDef, GuardView, RegistryEntry, Registry, StorageKind, Stage as StageDef, Target } from '../../../worker/src/api-types.ts'
 import { routeHash } from '../router'
 import { PLATFORM_SOURCES } from './labels'
 import { httpsUrl } from './url'
@@ -71,19 +71,45 @@ export function flowsOfEntry(reg: Reg, entry: string): FlowDef[] {
     .filter((flow) => flow.stages.some((stage) => stage.entry === entry))
 }
 
-/** The hash an attention item links to. */
-export function targetHash(target: Target): string {
+/**
+ * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about (an
+ * entry's tile on 首页 and its details on 应用 both lead there); the tab otherwise. An `ops` target without an entry is
+ * Home's own item (its backup, its ticks, the guard): Home's page, which lists it under 信号.
+ */
+export function targetHash(reg: Reg, target: Target): string {
   switch (target.view) {
     case 'flows':
       if (!target.flow) return routeHash({ view: 'flows' })
       return routeHash(target.stage ? { view: 'flows', flow: target.flow, stage: target.stage } : { view: 'flows', flow: target.flow })
     case 'cloudflare':
-      return routeHash(target.script ? { view: 'cloudflare', script: target.script } : { view: 'cloudflare' })
-    case 'ops':
-      return routeHash({ view: 'ops' })
+      return routeHash(target.script ? { view: 'usage', script: target.script } : { view: 'usage' })
+    case 'ops': {
+      const app = target.entry ?? selfEntry(reg)?.id
+      return routeHash(app ? { view: 'apps', app } : { view: 'apps' })
+    }
     case 'home':
-      return routeHash({ view: 'home' })
+      return routeHash(target.entry ? { view: 'apps', app: target.entry } : { view: 'home' })
   }
+}
+
+/** An app's page. */
+export function appHash(entry: string): string {
+  return routeHash({ view: 'apps', app: entry })
+}
+
+/** Home's own entry (status `self`), whose page holds what the source `dashboard` reports. */
+function selfEntry(reg: Reg): RegistryEntry | undefined {
+  return reg.entries.find((entry) => entry.status_type === 'self')
+}
+
+/**
+ * Where an item's or a change's source leads: Home's own (`dashboard`) to Home's page, the account's (`cloudflare`) to
+ * 用量, an entry to its page; null for anything else (it has no page).
+ */
+export function sourceHash(reg: Reg, source: string): string | null {
+  if (source === 'cloudflare') return routeHash({ view: 'usage' })
+  const entry = source === 'dashboard' ? selfEntry(reg) : entryOf(reg, source)
+  return entry === undefined ? null : appHash(entry.id)
 }
 
 /** "邮件 → 任务 › Todofy 摘要", "Mail Hero", "Worker todofy" or the source's name. */
@@ -117,20 +143,16 @@ export function readIn(reg: Reg, entry: RegistryEntry | undefined): { url: strin
 }
 
 /**
- * A background service opens its registered console, or the console selected by READ_IN, in a new tab.
- * Other entries lead to their Worker, first flow or 操作与记录.
+ * The entries with a page on 应用, by launcher group: every entry but the hidden ones, of which only Home itself
+ * (`self`) has a page (the others declare that nothing is monitored).
  */
-export function entryPageHash(reg: Reg, entry: RegistryEntry): { hash: string; what: string; external?: true } {
-  const reader = readIn(reg, entry)
-  if (reader) return { hash: reader.url, what: `${reader.what}（新标签页）`, external: true }
-  if (entry.id === 'notion-publish' || entry.id === 'personal-mcp') return { hash: routeHash({ view: 'ops' }), what: '查看操作与记录' }
-  const consoleUrl = entry.group === 'services' ? httpsUrl(entry.url) : null
-  if (consoleUrl) return { hash: consoleUrl, what: '查看服务控制台（新标签页）', external: true }
-  const script = entry.scripts[0]
-  if (script !== undefined) return { hash: routeHash({ view: 'cloudflare', script }), what: '查看 Cloudflare 中的 Worker' }
-  const flow = flowsOfEntry(reg, entry.id)[0]
-  if (flow) return { hash: routeHash({ view: 'flows', flow: flow.id }), what: '查看业务流程' }
-  return { hash: routeHash({ view: 'ops' }), what: '查看操作与记录' }
+export function appGroups(reg: Reg): { group: EntryGroup; entries: RegistryEntry[] }[] {
+  return sortedByOrder(reg.entry_groups)
+    .map((group) => ({
+      group,
+      entries: sortedByOrder(reg.entries.filter((entry) => entry.group === group.id && (group.id !== 'hidden' || entry.status_type === 'self'))),
+    }))
+    .filter(({ entries }) => entries.length > 0)
 }
 
 /** The guarded entries in registry order (the keys of guard.apps), then any the registry lacks. */

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { IDS, NOW, analyticsUnavailable, configDrift, driftView, guardShed, healthy, quotaRows, withWorkers, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve, type Call, PATHS } from '../test/harness'
 
-async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), hash = '#/cloudflare') {
+async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), hash = '#/usage') {
   freezeClock()
   const calls = serve(scenario)
   renderApp(hash)
@@ -16,8 +16,9 @@ const section = (name: string) => screen.getByRole('region', { name })
 describe('Cloudflare 监控', () => {
   it('shows the 14 allowances in three groups, with the guard ticks and estimates', async () => {
     await showCloudflare(healthy())
-    expect(screen.getByText(/数据来自 Cloudflare GraphQL/)).toHaveTextContent('获取于 00:30（统计日 2026-09-29 UTC） · 最新')
-    expect(screen.getByText('用量按整个账户统计，其他项目也算在内。')).toBeInTheDocument()
+    // The day as every other date on the page reads; the whole account is the footer's line, not repeated here.
+    expect(screen.getByText(/数据来自 Cloudflare GraphQL/)).toHaveTextContent('获取于 00:30（统计日 9月29日，UTC） · 最新')
+    expect(screen.queryByText('用量按整个账户统计，其他项目也算在内。')).toBeNull()
 
     const quota = section('账户额度')
     expect(within(quota).getAllByRole('meter')).toHaveLength(14)
@@ -137,7 +138,9 @@ describe('Cloudflare 监控', () => {
     await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows: idle } } })
     const meter = within(section('账户额度')).getByRole('meter', { name: 'Workers AI neurons' })
     expect(meter).toHaveAttribute('aria-valuetext', '已用 0 neurons，上限 10,000 neurons，0%，剩余 10,000 neurons')
-    expect(within(meter.closest('li') as HTMLElement).getByText('0 neurons / 10,000 neurons')).toBeInTheDocument()
+    // Each amount whole: "10,000 neurons" never breaks between its number and its unit.
+    expect(meter.closest('li')?.querySelector('.quota-amount')).toHaveTextContent(/^0 neurons \/ 10,000 neurons$/)
+    expect(within(meter.closest('li') as HTMLElement).getByText('/ 10,000 neurons')).toHaveClass('nowrap')
     expect(within(meter.closest('li') as HTMLElement).getByText('剩余 10,000 neurons')).toBeInTheDocument()
     expect(meter.closest('li')).not.toHaveTextContent('无数据')
   })
@@ -451,7 +454,7 @@ describe('Cloudflare 监控', () => {
     expect(within(section('最近账户操作')).getByText('完成检查后显示账户操作历史。')).toBeInTheDocument()
   })
 
-  it('shows the guard read-only with a link to its actions', async () => {
+  it("shows the guard read-only, each service linked to its page, where it is adjusted", async () => {
     await showCloudflare(guardShed())
     const guard = section('非关键后台工作')
     expect(guard).toHaveTextContent('降载中')
@@ -459,7 +462,8 @@ describe('Cloudflare 监控', () => {
     expect(guard).toHaveTextContent('80% 自动降载 / 70% 解除')
     expect(guard).toHaveTextContent('Mail Hero 已生效')
     expect(guard).toHaveTextContent('Todofy 已生效（上次下发失败）')
-    expect(within(guard).getByRole('link', { name: '按服务调整 →' })).toHaveAttribute('href', '#/ops')
+    expect(within(guard).getByRole('link', { name: 'Todofy' })).toHaveAttribute('href', '#/apps/todofy')
+    expect(guard).toHaveTextContent('在各应用页调整')
     expect(within(guard).queryByRole('button')).toBeNull()
   })
 
@@ -501,7 +505,7 @@ describe('Cloudflare 监控', () => {
     const drift = section('配置漂移')
     const checkedAt = base.cloudflare.drift.checked_at as string
     expect(drift.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull()
-    expect(screen.getByText('刷新也会推进配置核验，完整检查可能需要多次刷新。')).toBeInTheDocument()
+    expect(within(drift).getByText(/「刷新用量与配置」也会推进配置核验，完整检查可能需要多次刷新。/)).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: '刷新用量与配置' }))
     await waitFor(() => expect(screen.getByText('用量已刷新，配置核验进行中。')).toHaveAttribute('role', 'status'))
     expect(within(drift).getByText(/配置核验进行中，下方为上次完成的结果/)).toBeInTheDocument()
@@ -522,13 +526,13 @@ describe('Cloudflare 监控', () => {
   })
 
   it('highlights the Worker named in the route', async () => {
-    await showCloudflare(healthy(), '#/cloudflare/worker/todofy-core')
+    await showCloudflare(healthy(), '#/usage/worker/todofy-core')
     const row = document.getElementById('worker-todofy-core') as HTMLElement
     expect(row).toHaveAttribute('aria-current', 'true')
   })
 
   it('says when the Worker named in the route has no data', async () => {
-    await showCloudflare(healthy(), '#/cloudflare/worker/old-worker')
+    await showCloudflare(healthy(), '#/usage/worker/old-worker')
     expect(screen.getByText(/没有 Worker/)).toHaveTextContent('没有 Worker old-worker 的数据：它最近 30 天没有请求，或还没有被发现。')
   })
 
@@ -560,7 +564,7 @@ describe('Cloudflare 监控', () => {
     const user = userEvent.setup()
     await user.click(within(quota).getByRole('button', { name: 'Workers Paid（月度含额）' }))
     expect(within(quota).getByText('本账期含额（Workers Paid 与 R2）')).toBeInTheDocument()
-    expect(within(quota).getByText(/账期 2026-09-24 – 2026-10-23 UTC（按订阅续费日累计，跨自然月不清零）/)).toBeInTheDocument()
+    expect(within(quota).getByText(/账期 9月24日 – 10月23日（UTC，按订阅续费日累计，跨自然月不清零）/)).toBeInTheDocument()
     expect(within(quota).getByRole('meter', { name: 'Workers 请求' })).toHaveAttribute('aria-valuetext', '已用 712 次，上限 10,000,000 次，0%')
     expect(within(quota).getByRole('meter', { name: 'Workers CPU 时间' })).toHaveAttribute('aria-valuetext', '已用 12,000 ms，上限 30,000,000 ms，0%')
     expect(within(quota).getByText('每天 1 万 neurons 以内免费，超出按量计费')).toBeInTheDocument()

@@ -65,7 +65,7 @@ export function reasonLabel(code: string): string {
   return Object.hasOwn(REASONS, code) ? (REASONS[code] as string) : signalLabel(code)
 }
 
-/** How an entry's status is obtained (操作与记录 › 注册表). */
+/** How an entry's status is obtained (an app page's 这个应用). */
 export const STATUS_SOURCE: Readonly<Record<StatusSourceType, string>> = {
   ops_v1: 'ops-v1 状态接口',
   public_http: '公开地址探测',
@@ -426,7 +426,7 @@ export function modeInfo(name: string, value: boolean): { label: string; usual: 
   return { label: known ? known.label : name, usual: known ? known.normal === value : !value }
 }
 
-type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd'
+type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd' | 'id'
 const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> = {
   database_ready: { label: '数据库可用', kind: 'count' },
   change_sequence: { label: '最近变更序号', kind: 'count' },
@@ -508,6 +508,94 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   claude_output_tokens: { label: 'Claude 本月输出 token（含思考）', kind: 'tokens' },
   claude_thinking_tokens: { label: 'Claude 本月思考 token', kind: 'tokens' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
+  // Signals' metrics every app may use (ops-v1 README's signal table).
+  count: { label: '数量', kind: 'count' },
+  age_seconds: { label: '距今', kind: 'seconds' },
+  age_hours: { label: '距今（小时）', kind: 'count' },
+  has_backup: { label: '有完整备份（1 是）', kind: 'count' },
+  hours: { label: '小时', kind: 'count' },
+  minutes: { label: '分钟', kind: 'count' },
+  failures: { label: '连续失败', kind: 'count' },
+  seconds_left: { label: '剩余', kind: 'seconds' },
+  used_bytes: { label: '已用', kind: 'bytes' },
+  limit_bytes: { label: '上限', kind: 'bytes' },
+  waiting_deliveries: { label: '等待投递', kind: 'count' },
+  current_blocked: { label: '当前阻断', kind: 'count' },
+  auto_recheck: { label: '自动复查（1 是）', kind: 'count' },
+  percent: { label: '比例', kind: 'percent' },
+  capacity_accounting_available: { label: '容量统计可用（1 是）', kind: 'count' },
+  // Mail Hero's pending_stale and Todofy's due_backlog; Personal MCP's subscription_rejected; the website sync's run
+  oldest_age_seconds: { label: '最久待处理', kind: 'seconds' },
+  rpc_code: { label: 'RPC 错误码', kind: 'id' },
+  run_id: { label: '运行编号', kind: 'id' },
+  // GitHub Actions on main (worker github-actions.ts): the failed run's conclusion as 1, its workflow; the reads' failures
+  failure: { label: '失败（1 是）', kind: 'count' },
+  startup_failure: { label: '未能启动（1 是）', kind: 'count' },
+  workflow_id: { label: '工作流编号', kind: 'id' },
+  rate_limited: { label: '被限流（1 是）', kind: 'count' },
+  // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
+  minutes_since: { label: '距上次检查（分钟）', kind: 'count' },
+  total: { label: '差异合计', kind: 'count' },
+  ...Object.fromEntries(Object.entries(DRIFT_CATEGORY).map(([category, label]) => [category, { label, kind: 'count' as const }])),
+  consecutive_failures: { label: '连续失败', kind: 'count' },
+  consecutive_failed_days: { label: '连续失败', kind: 'days' },
+  http_status: { label: 'HTTP 状态码', kind: 'id' },
+  last_http_status: { label: '最近 HTTP 状态码', kind: 'id' },
+  attempts: { label: '投递尝试', kind: 'count' },
+  timed_out: { label: '超时（1 是）', kind: 'count' },
+  used: { label: '已用', kind: 'count' },
+  limit: { label: '上限', kind: 'count' },
+  projected: { label: '预计用量', kind: 'count' },
+  projected_percent: { label: '预计比例', kind: 'percent' },
+  namespaces: { label: '偏高的命名空间', kind: 'count' },
+  baseline: { label: '基线', kind: 'count' },
+  ratio: { label: '为基线的倍数', kind: 'count' },
+  days_left: { label: '预计还能用', kind: 'days' },
+  period_days_left: { label: '账期还剩', kind: 'days' },
+  rate: { label: '每天约', kind: 'count' },
+  rate_days: { label: '日均取样', kind: 'days' },
+  remaining_at_period_end: { label: '账期末预计剩余', kind: 'count' },
+  window_extra: { label: '预期窗口多用', kind: 'count' },
+  windows: { label: '进行中的预期窗口', kind: 'count' },
+  remaining_after_window: { label: '窗口结束后预计剩余', kind: 'count' },
+  hours_left: { label: '剩余（小时）', kind: 'count' },
+  manual: { label: '手动（1 是）', kind: 'count' },
+  calls: { label: '窗口外调用', kind: 'count' },
+  agent: { label: '运维 agent 用完上限（次）', kind: 'count' },
+  owner: { label: '你用完上限（次）', kind: 'count' },
+  missing: { label: '策略缺失（1 是）', kind: 'count' },
+  selftest_case: { label: '自检场景（序号）', kind: 'count' },
+  // Todofy's model budget (gemini_budget_80/95)
+  used_tokens: { label: '已用 token', kind: 'tokens' },
+  reserved_tokens: { label: '预留 token', kind: 'tokens' },
+  budget_tokens: { label: 'token 预算', kind: 'tokens' },
+  // the watch app's notify_unsettled
+  open: { label: '未完成', kind: 'count' },
+  failed: { label: '失败', kind: 'count' },
+  // recall's no_captures, storage_high, reads_over_budget
+  visits: { label: '访问', kind: 'count' },
+  used_mib: { label: '已用（MiB）', kind: 'count' },
+  budget_mib: { label: '预算（MiB）', kind: 'count' },
+  rows_read: { label: '读取行', kind: 'count' },
+  budget: { label: '预算', kind: 'count' },
+  // Tasks' review_overdue
+  days: { label: '已过', kind: 'days' },
+  // Fleet's newsletter_side_effect_unknown splits its batch: records that may include a delivery, and Notion writes.
+  delivery: { label: '投递相关', kind: 'count' },
+  notion: { label: 'Notion 写入', kind: 'count' },
+  // Storage (its namespaces and quota)
+  total_bytes: { label: '总占用', kind: 'bytes' },
+  tier_a_bytes: { label: 'A 档占用', kind: 'bytes' },
+  tier_b_bytes: { label: 'B 档占用', kind: 'bytes' },
+  namespace_count: { label: '命名空间', kind: 'count' },
+  quota_limit_bytes: { label: '配额', kind: 'bytes' },
+  // Personal MCP (its connection facts show them; 全部计数 never lists them)
+  accepted_deliveries: { label: '已接收投递', kind: 'count' },
+  failed_deliveries: { label: '失败投递', kind: 'count' },
+  pending_deliveries: { label: '待投递', kind: 'count' },
+  open_work: { label: '进行中的工作', kind: 'count' },
+  waiting_work: { label: '等待中的工作', kind: 'count' },
+  unhandled_work_reports: { label: '未处理的工作报告', kind: 'count' },
   // recall
   visits_today: { label: '今日访问', kind: 'count' },
   texts_today: { label: '今日正文', kind: 'count' },
@@ -519,6 +607,14 @@ export function counterInfo(name: string): { label: string; kind: CounterKind } 
   return Object.hasOwn(COUNTERS, name) ? (COUNTERS[name] as { label: string; kind: CounterKind }) : { label: name, kind: 'count' }
 }
 
+/**
+ * Whether a counter or metric has a Chinese name. The page never shows an unnamed key inline: those go under one
+ * folded 原始计数 (components/ui.tsx RawCounts).
+ */
+export function isKnownCounter(name: string): boolean {
+  return Object.hasOwn(COUNTERS, name)
+}
+
 /** A counter value in its kind: bytes binary, seconds as a duration, the rest as numbers. */
 export function counterValue(name: string, value: number): string {
   const { kind } = counterInfo(name)
@@ -527,6 +623,7 @@ export function counterValue(name: string, value: number): string {
   if (kind === 'days') return `${formatNumber(value)} 天`
   if (kind === 'percent') return `${formatNumber(value)}%`
   if (kind === 'usd') return `US$ ${value.toFixed(2)}`
+  if (kind === 'id') return value === 0 ? '无' : String(value)
   return formatNumber(value)
 }
 

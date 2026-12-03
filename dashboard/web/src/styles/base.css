@@ -1,0 +1,1599 @@
+/* The base components (docs/design.md "Styles"): the page frame and the ten shapes every page is made of, tokens only
+   (tokens.css). React wrappers in components/ui.tsx and components/status.tsx; new and rewritten pages use nothing else.
+   app.css keeps the older pages' own rules (流程, 用量, 金丝雀) until they are rewritten.
+
+   1 card        .card (+ .card-tone-*, a.card-link)        Card, CardLink
+   2 status mark .level .mark, .pill, .tag                  LevelMark, Mark, Pill
+   3 number      .stats .stat                               Stats, Stat
+   4 table       .table, .facts                             Table, Facts
+   5 button      .btn (+ .btn-group)                        Button, ButtonGroup
+   6 tabs        .tabs .tab (the views), .filters           TabBar, Filters
+   7 list        .rows                                      Rows
+   8 notice      .notice, .empty                            Notice, Empty
+   9 section     .section .section-head, .more              Section
+   10 layout     .cols, .grid, .cluster, .stack             Columns, Grid
+   and the dialog (.modal, Modal) and the form field (.field).
+
+   Mobile first (390 px): one column, a fixed bottom tab bar; from 720 px a tab row under the title; the content width
+   from 1264 px. No gradients, no dark scheme. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 16px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: var(--text-m);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+p,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1 {
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+
+h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+h3 {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+h4 {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+main:focus {
+  outline: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: var(--text-s);
+}
+
+.strong {
+  font-weight: 650;
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+/* Text someone wrote (an agent's plan, the owner's relayed words): its line breaks kept, never formatted. */
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A time or a number never breaks inside ("12月2/日"). */
+.nowrap {
+  white-space: nowrap;
+}
+
+.text-warn {
+  color: var(--warn-text);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-3);
+  top: -48px;
+  z-index: 60;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}
+
+.skip-link:focus {
+  top: var(--space-2);
+}
+
+/* ---- the page frame: top bar, main, footer ------------------------------------------------------------------- */
+
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-icon {
+  color: var(--accent);
+  flex: none;
+}
+
+.brand-name {
+  font-size: var(--text-l);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.top-refresh {
+  margin-left: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.top-age {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.btn.btn-refresh {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-refresh-label {
+  display: none;
+}
+
+.refresh-message {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.refresh-message:empty {
+  display: none;
+}
+
+main {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.footer {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-4) calc(88px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.view-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--text-s);
+  align-self: flex-start;
+}
+
+.load-error {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.view-loading {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.skeleton-block {
+  min-height: 160px;
+  border-radius: var(--radius-m);
+  background: var(--track);
+  opacity: 0.6;
+}
+
+.skeleton-line {
+  display: block;
+  width: 70%;
+  height: 12px;
+  min-height: 12px;
+  border-radius: 6px;
+  background: var(--track);
+}
+
+@media (min-width: 720px) {
+  .topbar-inner {
+    min-height: 64px;
+    gap: 40px;
+  }
+
+  .brand-name {
+    font-size: 1.25rem;
+  }
+
+  .top-refresh {
+    gap: 14px;
+  }
+
+  .top-age {
+    font-size: var(--text-s);
+  }
+
+  .btn.btn-refresh {
+    width: auto;
+    min-height: 34px;
+    padding: 0 12px;
+    border-color: var(--border-strong);
+    background: var(--surface);
+  }
+
+  .btn-refresh-label {
+    display: inline;
+  }
+
+  main {
+    padding: 20px var(--space-4) var(--space-6);
+    gap: 28px;
+  }
+
+  .footer {
+    padding-bottom: var(--space-5);
+    border-top: 1px solid var(--line);
+  }
+
+  .view {
+    gap: var(--space-6);
+  }
+}
+
+/* ---- 1 card ------------------------------------------------------------------------------------------------ */
+
+.card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  color: inherit;
+}
+
+/* The title wraps in its own space; the pill on its right never drops below it, so cards of a row keep one head shape. */
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.card-title {
+  font-size: var(--text-m);
+  font-weight: 650;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  /* A name wraps between its words ("M-4 · / 浏览记录"), never inside one ("浏览记 / 录"). */
+  word-break: keep-all;
+}
+
+.card-head > .pill,
+.card-head > .cluster {
+  flex: none;
+}
+
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* One thing with a severity: a hairline of its colour on the left edge. */
+.card-tone-critical {
+  border-left: 3px solid var(--danger);
+}
+
+.card-tone-warning {
+  border-left: 3px solid var(--warn);
+}
+
+.card-tone-info {
+  border-left: 3px solid var(--info);
+}
+
+/* A card that is one link: the whole card opens it, the chevron says so. */
+a.card-link {
+  font-weight: 400;
+  text-decoration: none;
+  padding-right: 40px;
+}
+
+a.card-link:hover {
+  border-color: var(--border-strong);
+  text-decoration: none;
+}
+
+a.card-link > .chevron {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+
+/* A button keeps its own width inside a column of text. */
+.card > .btn {
+  align-self: flex-start;
+}
+
+@media (min-width: 720px) {
+  .card {
+    padding: var(--space-4) 20px;
+  }
+}
+
+/* A small card: one thing in two or three short lines (an app on 首页 and 应用). */
+.card-compact {
+  padding: var(--space-3);
+  gap: var(--space-1);
+}
+
+a.card-link.card-compact {
+  padding-right: 28px;
+}
+
+/* Its icon and name stay on one line; a long name wraps beside the icon. */
+.card-compact > .cluster {
+  flex-wrap: nowrap;
+}
+
+a.card-link.card-compact > .chevron {
+  right: var(--space-2);
+}
+
+/* An app's one-line description (应用): at most two lines on a phone, where its card is two to a row. */
+.card-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+@media (min-width: 720px) {
+  .card-desc {
+    display: block;
+  }
+}
+
+/* On a phone a small card's chevron and 2px of the icon's gap give their room to the name ("Newsletter 引擎" on one
+   line): the whole card is the link, and the page's cards say so by their border and hover. */
+@media (max-width: 719px) {
+  a.card-link.card-compact {
+    padding-right: var(--space-3);
+  }
+
+  a.card-link.card-compact > .chevron {
+    display: none;
+  }
+
+  .card-compact > .cluster {
+    column-gap: calc(var(--space-2) - 2px);
+  }
+}
+
+/* ---- 2 status mark: a shape and a word, never colour alone ------------------------------------------------- */
+
+.mark {
+  flex: none;
+}
+
+.mark-ok {
+  color: var(--ok);
+}
+
+.mark-warn {
+  color: var(--warn);
+}
+
+.mark-danger {
+  color: var(--danger);
+}
+
+.mark-info {
+  color: var(--info);
+}
+
+.mark-neutral {
+  color: var(--neutral);
+}
+
+.level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.level-word {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.level-ok .level-word,
+.level-word.level-ok {
+  color: var(--ok-text);
+}
+
+.level-warn .level-word,
+.level-word.level-warn {
+  color: var(--warn-text);
+}
+
+.level-danger .level-word,
+.level-word.level-danger {
+  color: var(--danger-text);
+}
+
+.level-info .level-word,
+.level-word.level-info {
+  color: var(--info-text);
+}
+
+.level-neutral .level-word,
+.level-word.level-neutral {
+  color: var(--muted);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.pill-strong {
+  font-size: var(--text-s);
+  padding: 2px 10px;
+}
+
+.pill-ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+
+.pill-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
+.pill-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.pill-info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-text);
+}
+
+.pill-neutral {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.tag-held {
+  border-color: var(--info-border);
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.tag-unregistered {
+  border-style: dashed;
+  border-color: var(--neutral-dash);
+  background: transparent;
+}
+
+/* An entry's icon on its accent chip. */
+.icon-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-s);
+}
+
+.icon-chip svg {
+  width: 20px;
+  height: 20px;
+}
+
+.icon-chip-small {
+  width: 28px;
+  height: 28px;
+}
+
+.icon-chip-small svg {
+  width: 16px;
+  height: 16px;
+}
+
+.accent-blue {
+  background: var(--accent-blue-bg);
+  color: var(--accent-blue-fg);
+}
+
+.accent-green {
+  background: var(--accent-green-bg);
+  color: var(--accent-green-fg);
+}
+
+.accent-teal {
+  background: var(--accent-teal-bg);
+  color: var(--accent-teal-fg);
+}
+
+.accent-rose {
+  background: var(--accent-rose-bg);
+  color: var(--accent-rose-fg);
+}
+
+.accent-violet {
+  background: var(--accent-violet-bg);
+  color: var(--accent-violet-fg);
+}
+
+.accent-slate {
+  background: var(--accent-slate-bg);
+  color: var(--accent-slate-fg);
+}
+
+.accent-amber {
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber-fg);
+}
+
+/* ---- 3 number: the few numbers that matter, large, each with its word ------------------------------------- */
+
+.stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3);
+  border-left: 1px solid var(--line);
+}
+
+.stat:first-child {
+  border-left: 0;
+}
+
+.stat-label {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.stat-value {
+  font-size: var(--text-l);
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.stat-hint {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+@media (min-width: 720px) {
+  .stat {
+    padding: var(--space-4) 20px;
+  }
+
+  .stat-label {
+    font-size: var(--text-s);
+  }
+
+  .stat-value {
+    font-size: var(--text-num);
+  }
+}
+
+/* ---- 4 table and facts ---------------------------------------------------------------------------------------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-s);
+}
+
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+}
+
+.table thead th {
+  border-top: 0;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: var(--text-xs);
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+
+/* Phone: each row is a block of label and value pairs, never a table that scrolls sideways. */
+@media (max-width: 719px) {
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table tr {
+    display: block;
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .table tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .table th,
+  .table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+  }
+
+  .table .num {
+    text-align: right;
+  }
+}
+
+.facts {
+  display: grid;
+  gap: 4px;
+}
+
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+  font-size: var(--text-s);
+}
+
+.fact dt {
+  color: var(--muted);
+}
+
+.fact dd {
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Each value under its key, left-aligned: the same shape whether a value is short or long. */
+.facts-stacked .fact {
+  flex-direction: column;
+  gap: 0;
+}
+
+.facts-stacked .fact dd {
+  text-align: left;
+}
+
+/* ---- 5 button ------------------------------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--surface-2);
+}
+
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--accent-fg);
+  border-color: var(--accent-fg);
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-text);
+}
+
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-icon {
+  padding: 0;
+  width: 44px;
+  min-height: 44px;
+}
+
+/* An action inside a line of text. */
+.btn-small {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-s);
+}
+
+/* A few actions side by side, wrapping evenly (two to a row on a phone), never one left alone on a line. */
+.btn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr));
+  gap: var(--space-2);
+}
+
+.btn-grid > .message:not(:empty) {
+  grid-column: 1 / -1;
+}
+
+/* A choice of one: the pressed option is the current value. */
+.btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-group .btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  opacity: 1;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* ---- 6 tabs: the views, and a page's filters ------------------------------------------------------------------ */
+
+/* Phone: a fixed bottom bar of four (首页、事项、应用、更多); 用量、备份、流程 open from 更多. */
+.tabs {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  min-height: calc(60px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  margin-top: -1px;
+  padding: 0;
+  border: 0;
+  border-top: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tab:hover {
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.tab[aria-current='page'],
+.tab-more.tab-current {
+  color: var(--accent);
+  border-top-color: var(--accent);
+  font-weight: 700;
+}
+
+.tab-secondary {
+  display: none;
+}
+
+.tab-icon-wrap {
+  position: relative;
+  display: flex;
+}
+
+.tab-badge {
+  position: absolute;
+  top: -5px;
+  right: -12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* 更多's menu: the three other views, above the bar. */
+.tab-menu {
+  position: fixed;
+  z-index: 31;
+  right: var(--space-3);
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.tab-menu a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-s);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.tab-menu a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tab-menu a:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.tab-menu .tab-badge {
+  position: static;
+  margin-left: auto;
+}
+
+@media (min-width: 720px) {
+  .tabs {
+    position: static;
+    align-self: stretch;
+    display: flex;
+    gap: 28px;
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  /* A tab label never breaks inside a word. */
+  .tab {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 0;
+    margin: 0;
+    padding-top: 2px;
+    border-top: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--fg-2);
+    font-size: 0.9375rem;
+    white-space: nowrap;
+  }
+
+  .tab[aria-current='page'] {
+    border-bottom-color: var(--accent);
+  }
+
+  .tab-secondary {
+    display: flex;
+  }
+
+  .tab-more,
+  .tab-menu {
+    display: none;
+  }
+
+  .tab-icon {
+    display: none;
+  }
+
+  .tab-icon-wrap {
+    order: 2;
+  }
+
+  .tab-badge {
+    position: static;
+    min-width: 18px;
+    height: 18px;
+    font-size: 11px;
+  }
+}
+
+/* 720–959 px: a tighter row, so the brand, six tabs and the refresh control fit on one line. */
+@media (min-width: 720px) and (max-width: 959px) {
+  .topbar-inner {
+    gap: 20px;
+  }
+
+  .tabs {
+    gap: 18px;
+  }
+}
+
+/* A page's filters: a row of choices, the current one marked. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.filter:hover {
+  text-decoration: none;
+  border-color: var(--border-strong);
+}
+
+.filter[aria-current='page'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.filter-count {
+  color: var(--muted);
+}
+
+/* ---- 7 list: records, one per row, a line and its details ----------------------------------------------------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.row:last-child {
+  padding-bottom: 0;
+}
+
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.row-title {
+  font-weight: 600;
+  min-width: 0;
+}
+
+/* A record's actions, set off from its text above. */
+.row-actions {
+  margin-top: var(--space-2);
+}
+
+/* A small heading inside a card (结论, 根因, 建议 …): one weight and colour for all of them. */
+.subhead {
+  font-size: var(--text-s);
+  font-weight: 650;
+  color: var(--fg-2);
+}
+
+.text-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* A timeline: the time in its own column. */
+.rows-timeline .row {
+  flex-direction: row;
+  gap: var(--space-3);
+  font-size: var(--text-s);
+}
+
+.row-at {
+  flex: none;
+  min-width: 5.5em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Short facts in one line, each after a separator; a wrapped line never starts with one (the wrapper clips the
+   separator of the first item of each line, which sits in the negative margin). */
+.dots-wrap {
+  flex: 1 1 18em;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  margin-left: -1em;
+}
+
+.dots > li {
+  position: relative;
+  padding-left: 1em;
+}
+
+.dots > li::before {
+  content: '·';
+  position: absolute;
+  left: 0;
+  width: 1em;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Parts of one line separated by "·" (components/ui.tsx Parts): as .dots, inline. A part wraps whole and keeps a CJK
+   phrase together; the "·" before the part that starts a line is clipped, and the clip sits 4px out so a focus ring
+   (2px outline, 2px offset) stays whole. */
+.parts {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+.parts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-left: -1em;
+}
+
+.part {
+  position: relative;
+  padding-left: 1em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.part::before {
+  content: '·';
+  content: '·' / '';
+  position: absolute;
+  left: 0;
+  width: 1em;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* A signal's or a counter's numbers in one quiet line. */
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: var(--text-xs);
+  color: var(--fg-2);
+}
+
+/* ---- 8 notice and empty ---------------------------------------------------------------------------------------- */
+
+.notice {
+  display: flex;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-s);
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.notice-ok {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+
+.notice-warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.notice-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.notice-info {
+  border-color: var(--info-border);
+  background: var(--info-bg);
+}
+
+.notice-neutral {
+  background: var(--surface-2);
+}
+
+/* Nothing to show: one quiet line, not a box. */
+.empty {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+/* An action's outcome line (OpsActions ActionMessage). */
+.message:empty {
+  display: none;
+}
+
+.message-error {
+  color: var(--danger-text);
+}
+
+/* ---- 9 section: a heading, an optional link or action, and its content ---------------------------------------- */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.section-head h2 {
+  font-size: var(--text-m);
+  font-weight: 650;
+}
+
+.section-head a {
+  font-size: var(--text-s);
+}
+
+.section-note {
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
+/* More of a section behind one line (a long list, a form). */
+.more summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: var(--text-s);
+  min-height: 28px;
+}
+
+.more[open] summary {
+  margin-bottom: var(--space-2);
+}
+
+.more-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* ---- 10 layout ------------------------------------------------------------------------------------------------ */
+
+/* Two columns on a wide screen (the main one wider), one on a phone in the same order. */
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .cols {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .cols-even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Cards of one kind, as many to a row as fit. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-3);
+}
+
+/* The cards of one row are as tall as its tallest. */
+.grid > li {
+  display: flex;
+}
+
+.grid > li > .card {
+  flex: 1;
+}
+
+/* A few cards across the whole row: they stretch instead of leaving its end empty. */
+.grid-fit {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+
+/* Small cards: two to a row on a phone. */
+.grid-narrow {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: var(--space-2);
+}
+
+@media (min-width: 720px) {
+  .grid-narrow {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: var(--space-3);
+  }
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---- the dialog and the form field ---------------------------------------------------------------------------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--backdrop);
+  padding: var(--space-3);
+}
+
+@media (min-width: 600px) {
+  .modal-backdrop {
+    align-items: center;
+  }
+}
+
+.modal {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0 var(--space-4);
+}
+
+.modal-head h2 {
+  font-size: var(--text-l);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.7;
+}
+
+.modal-sheet .modal-body {
+  padding-bottom: var(--space-5);
+  line-height: 1.55;
+}
+
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-s);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.field input,
+.field select {
+  min-height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}

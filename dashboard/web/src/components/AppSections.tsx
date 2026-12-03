@@ -1,0 +1,439 @@
+/**
+ * The sections of an app's page (docs/design.md "Home's pages"; DESIGN 4.10): 信号, 操作, 备份, 用量, 历史事项 and what
+ * the registry says about the app. Each reads what Home already has: the app's last ops-v1 status (GetOpsView), its
+ * entry's level (GetHomeView), its Workers' and resources' usage (GetCloudflareView) and its record (GetAppRecord: the
+ * catalog's operations with their latest runs, and its items). The owner acts here only through the paths Home already
+ * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); every other
+ * operation runs through an item's fix plan.
+ */
+import type { AppRecord, AppOperation } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { AppDetail, AttentionItem, CloudflareView, EntryState, OpsSeverity, OpsStatus, OpsView, RegistryEntry, ResourceRow, WebsiteSyncStatus } from '../../../worker/src/api-types.ts'
+import { toApiError } from '../api/client'
+import type { BackupState } from '../lib/backup'
+import { statusLine } from '../lib/entry-status'
+import { formatBytesDecimal, formatCpu, formatNumber, formatPercent, formatRelative, formatTime } from '../lib/format'
+import {
+  HEALTH, SEVERITY, STATUS_SOURCE, appErrorLabel, counterInfo, counterValue, isKnownCounter, modeInfo, reasonLabel, signalLabel, type Tone,
+} from '../lib/labels'
+import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels'
+import { appHash, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry'
+import { routeHash } from '../router'
+import { AttentionActions, SignalActions } from './AttentionActions'
+import { itemText } from './AttentionStrip'
+import { CanaryRun } from './CanaryRun'
+import { GuardControl, GuardRule } from './GuardControls'
+import { NewsletterConfigDetails } from './NewsletterConfigDetails'
+import { ItemCard } from './OpsCards'
+import { PersonalMcpDetails } from './PersonalMcpDetails'
+import { LevelMark } from './status'
+import { Empty, Fact, Facts, Grid, Metrics, More, Notice, Pill, RawCounts, Row, Rows, Section, Table, Time } from './ui'
+import { WebsiteSyncDetails } from './WebsiteSyncPanel'
+
+/** A status older than this is marked as possibly outdated (the cron reads it every 30 minutes). */
+const STATUS_STALE_MS = 60 * 60_000
+
+/** An ops-v1 app's own word on its health (its last status's `health`), beside the entry's level that Home judges. */
+export function healthOf(status: OpsStatus): { label: string; tone: Tone } {
+  return HEALTH[status.health] ?? { label: status.health, tone: 'neutral' }
+}
+
+/** Why the page's status may be old: the last read failed, or it is over an hour old; null when neither. */
+function statusNotice(card: AppDetail | undefined, now: Date): 'unreachable' | 'stale' | null {
+  if (card === undefined) return null
+  if (card.reachable === false) return 'unreachable'
+  return card.status_at !== null && now.getTime() - new Date(card.status_at).getTime() > STATUS_STALE_MS ? 'stale' : null
+}
+
+/** The notice of statusNotice. */
+export function StatusNotices({ card, now }: { card: AppDetail | undefined; now: Date }) {
+  const notice = statusNotice(card, now)
+  if (card === undefined || notice === null) return null
+  if (notice === 'unreachable') {
+    return (
+      <Notice tone="danger">
+        最近一次读取应用状态失败：{appErrorLabel(card.error ?? 'unavailable')}（连续 {card.consecutive_failures} 次）。
+        {card.status_at ? <>下面是 {formatTime(card.status_at, now)} 的最后一次成功状态。</> : '还没有成功读取过状态。'}
+      </Notice>
+    )
+  }
+  return <Notice tone="warn">状态数据来自 {formatRelative(card.status_at ?? '', now)}，可能已过时。</Notice>
+}
+
+// ---- 信号 ------------------------------------------------------------------------------------------------------
+
+/** A signal as 信号 lists it: an ops-v1 status's (with its metrics) or the entry's top signals. */
+interface Shown {
+  readonly code: string
+  readonly severity: OpsSeverity
+  readonly since?: string | null
+  readonly metrics?: Readonly<Record<string, number>>
+}
+
+/** The reasons the page's notices already say for an ops-v1 app (a failed read, an old status). */
+const NOTICE_REASONS: ReadonlySet<string> = new Set(['unreachable', 'app_unreachable', 'stale'])
+
+/**
+ * The entry's own reason when Home's checks add one its signals do not show (a probe's failure, a Worker's error rate,
+ * a degraded health without a signal), so the page never says less than its card and its reminder; null otherwise.
+ */
+function entryReason(state: EntryState | undefined, shown: readonly string[], card: AppDetail | undefined, now: Date): string | null {
+  if (state === undefined || state.level === 'ok' || state.reason === null || state.reason === 'never_checked') return null
+  if (NOTICE_REASONS.has(state.reason) && statusNotice(card, now) !== null) return null
+  return shown.includes(state.reason) ? null : state.reason
+}
+
+/**
+ * 信号: the app's active signals (each with its reminder's explanation and control), its modes and every counter; for
+ * an entry Home checks by itself (a probe, Home's own), the signals its level comes from; for Home itself, its own
+ * conditions (`own`: the strip's items of the source `dashboard`). The entry's own reason comes first when its signals
+ * do not show it.
+ */
+export function SignalsSection({ entry, card, state, own, now }: {
+  entry: RegistryEntry
+  card: AppDetail | undefined
+  state: EntryState | undefined
+  /** Home's own page: its conditions, open and dismissed. */
+  own?: readonly AttentionItem[]
+  now: Date
+}) {
+  const status = card?.status ?? null
+  if (entry.status_type === 'none') {
+    return (
+      <Section id="app-signals" title="信号">
+        <Empty>这个应用没有接入监控，Home 不读它的状态。</Empty>
+      </Section>
+    )
+  }
+  const signals: readonly Shown[] = status?.signals ?? (own !== undefined ? [] : state?.top_signals ?? [])
+  const reason = entryReason(state, [...signals.map((signal) => signal.code), ...(own ?? []).map((item) => item.code)], card, now)
+  const empty = signals.length === 0 && (own ?? []).length === 0 && reason === null
+  return (
+    <Section id="app-signals" title="信号">
+      {status?.app === 'personal-mcp' ? <PersonalMcpDetails status={status} now={now} /> : null}
+      {status?.app === 'newsletter' ? <NewsletterConfigDetails status={status} now={now} /> : null}
+      {empty ? <Empty>{status === null && entry.status_type === 'ops_v1' ? '还没有读到这个应用的状态。' : '没有活动信号。'}</Empty> : (
+        <Rows label="当前信号">
+          {reason !== null && state !== undefined ? (
+            <Row key={`reason:${reason}`} title={reasonLabel(reason)} aside={<LevelMark level={state.level} />}>
+              <SignalActions source={entry.id} code={reason} target={{ entry: entry.id }} />
+            </Row>
+          ) : null}
+          {(own ?? []).map((item) => (
+            <Row key={item.name ?? `${item.source}:${item.code}`} title={itemText(item)} aside={<Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>}>
+              {item.since ? <span className="small muted">开始于 <Time iso={item.since} now={now} /></span> : null}
+              <AttentionActions item={item} />
+            </Row>
+          ))}
+          {signals.map((signal) => (
+            <Row key={signal.code} title={signalLabel(signal.code)} aside={<Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>}>
+              {signal.since ? <span className="small muted">开始于 <Time iso={signal.since} now={now} /></span> : null}
+              {signal.metrics ? <Metrics metrics={signal.metrics} /> : null}
+              <SignalActions source={entry.id} code={signal.code} target={{ entry: entry.id }} />
+            </Row>
+          ))}
+        </Rows>
+      )}
+      {status !== null ? <Modes status={status} /> : null}
+      {status !== null ? <Counters status={status} /> : null}
+    </Section>
+  )
+}
+
+function Modes({ status }: { status: OpsStatus }) {
+  const modes = Object.entries(status.modes)
+  if (modes.length === 0) return null
+  return (
+    <div className="cluster" role="list" aria-label="运行模式">
+      {modes.map(([mode, value]) => {
+        const info = modeInfo(mode, value)
+        return (
+          <span key={mode} role="listitem">
+            <Pill tone={info.usual ? 'neutral' : 'warn'}>
+              {info.label}：{value ? '开' : '关'}
+              {info.usual ? null : <span className="visually-hidden">（非常规）</span>}
+            </Pill>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function Counters({ status }: { status: OpsStatus }) {
+  // Personal MCP's counters are its connection's facts above; Newsletter's configuration clocks are in 内容配置.
+  if (status.app === 'personal-mcp') return null
+  const counters = Object.entries(status.counters).filter(([key]) => status.app !== 'newsletter' || !key.startsWith('newsletter_config_'))
+  if (counters.length === 0) return null
+  const known = counters.filter(([key]) => isKnownCounter(key))
+  // Every counter, behind one line: the signals above are what needs a look. One without a Chinese name only under 原始计数.
+  return (
+    <details className="more">
+      <summary>全部计数（{String(counters.length)} 项）</summary>
+      <Facts label="计数">
+        {known.map(([key, value]) => (
+          <Fact key={key} label={counterInfo(key).label}>
+            {counterValue(key, value)}
+          </Fact>
+        ))}
+      </Facts>
+      <RawCounts entries={counters.filter(([key]) => !isKnownCounter(key))} />
+    </details>
+  )
+}
+
+// ---- 操作 ------------------------------------------------------------------------------------------------------
+
+/**
+ * An operation's latest runs (the ledger's: through items and commands). Where the owner has a direct control here (the
+ * guard's shed, the canary), what they do with it is not a run, and the empty line says so.
+ */
+function RunsLine({ operation, direct, now }: { operation: AppOperation; direct: boolean; now: Date }) {
+  if (operation.runs.length === 0) return <span className="small muted">{direct ? '还没有经事项或指令的运行。' : '还没有运行记录。'}</span>
+  return (
+    <ul className="small" aria-label={`${operation.title}的最近运行`}>
+      {operation.runs.map((run) => (
+        <li key={run.run_id}>
+          <span className="nowrap">{formatTime(run.at, now)}</span> · {VIA[run.via]} · {RUN_STATE[run.state] ?? run.state}
+          {run.code !== null ? <span className="muted" title={run.code}>（{runCodeLabel(run.code)}）</span> : null}
+          {run.item !== null ? <> · <a href={routeHash({ view: 'items', item: itemIdOf(run.item) })}>{itemIdOf(run.item)}</a></> : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Whether the owner has a direct control for `operation` on this page (the guard's shed, Home's canary). */
+function hasDirect(entry: RegistryEntry, operation: string, ops: OpsView | undefined): boolean {
+  return (operation === 'shed' && ops?.guard.apps[entry.id] !== undefined) || (operation === 'canary_run' && entry.status_type === 'self' && ops !== undefined)
+}
+
+/**
+ * The owner's direct controls while the record cannot be read: the guard's shed and Home's canary need only the ops view,
+ * so they never wait for the catalog. Named as the catalog names them.
+ */
+function DirectControls({ reg, entry, ops, now }: { reg: Reg; entry: RegistryEntry; ops: OpsView | undefined; now: Date }) {
+  if (ops === undefined) return null
+  const shed = hasDirect(entry, 'shed', ops) ? <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} /> : null
+  const canary = hasDirect(entry, 'canary_run', ops) ? <CanaryRun reg={reg} ops={ops} /> : null
+  if (shed === null && canary === null) return null
+  return (
+    <Rows label="你在 Home 上能做的">
+      {shed !== null ? <Row title="延后后台任务">{shed}</Row> : null}
+      {canary !== null ? <Row title="运行金丝雀">{canary}</Row> : null}
+    </Rows>
+  )
+}
+
+/** What the owner does with an operation on Home, through the paths Home already guards; null for none. */
+function OwnerPath({ reg, entry, operation, ops, now }: { reg: Reg; entry: RegistryEntry; operation: AppOperation; ops: OpsView | undefined; now: Date }) {
+  if (operation.id === 'shed' && ops?.guard.apps[entry.id]) return <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} rule={false} />
+  if (entry.status_type !== 'self') return null
+  switch (operation.id) {
+    case 'canary_run':
+      return ops ? <CanaryRun reg={reg} ops={ops} /> : null
+    case 'website_sync': {
+      const site = entryOf(reg, 'notion-publish')
+      return site ? <a className="small" href={appHash(site.id)}>在「{site.name}」页立即同步 →</a> : null
+    }
+    case 'refresh':
+      return <span className="small muted">用页面右上角的「刷新」。</span>
+    case 'switch_quota_plan':
+    case 'usage_window':
+      return <a className="small" href={routeHash({ view: 'usage' })}>在「用量」里做 →</a>
+    default:
+      return null
+  }
+}
+
+/** 操作: the catalog's operations of the app, what each does and how it is undone, its latest runs and the owner's path. */
+export function OperationsSection({ reg, entry, record, ops, now }: {
+  reg: Reg
+  entry: RegistryEntry
+  record: { data: AppRecord | undefined; error: unknown; isPending: boolean }
+  ops: OpsView | undefined
+  now: Date
+}) {
+  const operations = record.data?.operations ?? []
+  return (
+    <Section id="app-operations" title="操作" note="Agent 按运维规则运行；其余经事项的修复方案批准后运行。">
+      {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
+      {record.error ? <Notice tone="danger">无法读取操作：{toApiError(record.error).message}</Notice> : null}
+      {record.error && record.data === undefined ? <DirectControls reg={reg} entry={entry} ops={ops} now={now} /> : null}
+      {record.data && operations.length === 0 ? <Empty>这个应用没有登记操作。</Empty> : null}
+      {operations.length > 0 ? (
+        <Rows label="操作目录">
+          {operations.map((operation) => (
+            <Row key={operation.id} title={operation.title} aside={<Pill tone={operation.tier === 'T2' ? 'warn' : 'neutral'}>{TIER[operation.tier]}</Pill>}>
+              <span className="small muted">
+                {undoLabel(operation.undo, operation.until_max_hours)}
+                {operation.per_utc_day !== null ? ` · 每天最多 ${String(operation.per_utc_day)} 次` : ''}
+                {operation.home_only ? ' · 只能由你在 Home 上批准' : ''}
+              </span>
+              <OwnerPath reg={reg} entry={entry} operation={operation} ops={ops} now={now} />
+              {/* The catalog's long description and the runs, folded: the row stays its title, tier and one line. */}
+              <More summary={operation.runs.length > 0 ? `说明与最近 ${String(operation.runs.length)} 次运行` : '说明'}>
+                <p className="small muted">{operation.description}</p>
+                {operation.id === 'shed' && ops?.guard.apps[entry.id] ? <GuardRule guard={ops.guard} /> : null}
+                <RunsLine operation={operation} direct={hasDirect(entry, operation.id, ops)} now={now} />
+              </More>
+            </Row>
+          ))}
+        </Rows>
+      ) : null}
+    </Section>
+  )
+}
+
+// ---- 备份 ------------------------------------------------------------------------------------------------------
+
+/**
+ * 备份: the app's last complete backup as it reports it. The second copy and the verification are added here (and on
+ * 备份) when Home learns them; nothing is shown for them before.
+ */
+export function BackupSection({ backup, now }: { backup: BackupState; now: Date }) {
+  return (
+    <Section id="app-backup" title="备份" aside={<a href={routeHash({ view: 'backups' })}>全部备份 →</a>}>
+      <Facts>
+        <Fact label="状态">
+          <Pill tone={backup.tone}>{backup.label}</Pill>
+        </Fact>
+        <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
+      </Facts>
+      {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
+    </Section>
+  )
+}
+
+// ---- 用量 ------------------------------------------------------------------------------------------------------
+
+function resourceUse(row: ResourceRow): string {
+  switch (row.kind) {
+    case 'd1':
+      return `读 ${formatNumber(row.rows_read ?? 0)} 行 · 写 ${formatNumber(row.rows_written ?? 0)} 行`
+    case 'do':
+      return `请求 ${formatNumber(row.requests ?? 0)} · 读 ${formatNumber(row.rows_read ?? 0)} 行`
+    case 'r2':
+      return `A 类 ${formatNumber(row.class_a ?? 0)} · B 类 ${formatNumber(row.class_b ?? 0)}`
+  }
+}
+
+const KIND: Readonly<Record<ResourceRow['kind'], string>> = { d1: 'D1', do: 'Durable Objects', r2: 'R2' }
+
+/** 用量: today's (UTC) requests, errors and CPU of the app's Workers, and its storage resources (the whole account is 用量's). */
+export function UsageSection({ reg, entry, cloudflare }: { reg: Reg; entry: RegistryEntry; cloudflare: CloudflareView | undefined }) {
+  const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? []
+  const resources = cloudflare?.resources.filter((row) => row.entry === entry.id) ?? []
+  const first = entry.scripts[0]
+  return (
+    <Section
+      id="app-usage"
+      title="用量"
+      note="今天（UTC）的数字。"
+      aside={<a href={routeHash(first === undefined ? { view: 'usage' } : { view: 'usage', script: first })}>在「用量」查看 →</a>}
+    >
+      {cloudflare === undefined ? <div className="skeleton-line" aria-hidden="true" /> : null}
+      {cloudflare !== undefined && workers.length === 0 && resources.length === 0 ? <Empty>这个应用今天没有 Worker 或存储的用量记录。</Empty> : null}
+      {workers.length > 0 ? (
+        <Table
+          caption="Worker"
+          columns={[{ label: 'Worker' }, { label: '请求', num: true }, { label: '错误', num: true }, { label: 'CPU p99', num: true }]}
+          rows={workers.map((row) => ({
+            key: row.script,
+            cells: [
+              <code key="script">{row.script}</code>,
+              formatNumber(row.requests),
+              `${formatNumber(row.errors)}${row.error_percent === null ? '' : `（${formatPercent(row.error_percent)}）`}`,
+              row.cpu_p99_us === null ? '—' : formatCpu(row.cpu_p99_us),
+            ],
+          }))}
+        />
+      ) : null}
+      {resources.length > 0 ? (
+        <Table
+          caption="存储"
+          columns={[{ label: '存储' }, { label: '大小', num: true }, { label: '今天', num: true }]}
+          rows={resources.map((row) => ({
+            key: `${row.kind}:${row.id}`,
+            cells: [
+              <span key="name">{resourceOf(reg, row.resource)?.name ?? row.id} <span className="muted">· {KIND[row.kind]}</span></span>,
+              row.size_bytes === null || row.size_bytes === undefined ? '—' : formatBytesDecimal(row.size_bytes),
+              resourceUse(row),
+            ],
+          }))}
+        />
+      ) : null}
+    </Section>
+  )
+}
+
+// ---- 历史事项 ------------------------------------------------------------------------------------------------------
+
+/** 历史事项: the app's items in any state, newest first, as cards (the same as 事项's, without the app's name). */
+export function ItemsSection({ reg, record, now }: { reg: Reg; record: { data: AppRecord | undefined; isPending: boolean }; now: Date }) {
+  const items = record.data?.items ?? []
+  return (
+    <Section id="app-items" title="历史事项" aside={<a href={routeHash({ view: 'items' })}>全部事项 →</a>}>
+      {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
+      {record.data && items.length === 0 ? <Empty>这个应用还没有事项。</Empty> : null}
+      {items.length > 0 ? (
+        <Grid list label="这个应用的事项">
+          {items.map((item) => <ItemCard key={item.name} reg={reg} item={item} now={now} withApp={false} />)}
+        </Grid>
+      ) : null}
+      {record.data && record.data.items_omitted > 0 ? <p className="small muted">还有 {String(record.data.items_omitted)} 条更早的事项。</p> : null}
+    </Section>
+  )
+}
+
+// ---- 关于 ------------------------------------------------------------------------------------------------------
+
+/**
+ * What the registry says about the app: its group, where its status comes from, whether Cloudflare Access guards it,
+ * its Workers, its host and the flows it takes part in.
+ */
+export function AboutSection({ reg, entry }: { reg: Reg; entry: RegistryEntry }) {
+  const group = reg.entry_groups.find((candidate) => candidate.id === entry.group)
+  const flows = flowsOfEntry(reg, entry.id)
+  return (
+    <Section id="app-about" title="这个应用">
+      <Facts>
+        <Fact label="分组">{group?.name ?? entry.group}</Fact>
+        <Fact label="状态来源">{STATUS_SOURCE[entry.status_type] ?? entry.status_type}</Fact>
+        {entry.access ? <Fact label="登录">经 Cloudflare Access</Fact> : null}
+        <Fact label="Worker">{entry.scripts.length > 0 ? entry.scripts.map((script) => <code key={script}>{script} </code>) : '—'}</Fact>
+        {entry.host !== null ? <Fact label="地址">{entry.host}</Fact> : null}
+        {flows.length > 0 ? (
+          <Fact label="参与的流程">
+            <span className="cluster">
+              {flows.map((flow) => <a key={flow.id} href={routeHash({ view: 'flows', flow: flow.id })}>{flow.name}</a>)}
+            </span>
+          </Fact>
+        ) : null}
+      </Facts>
+    </Section>
+  )
+}
+
+/** The notion-publish page's sync: its status and the owner's 立即同步 (RequestWebsiteSync). */
+export function WebsiteSyncSection({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
+  return (
+    <Section id="app-website-sync" title="内容同步">
+      <WebsiteSyncDetails status={status} now={now} />
+    </Section>
+  )
+}
+
+/**
+ * The entry's level as its card says it (statusLine), with its reason when it is not ok: Home's own judgement, the
+ * same for every entry (an ops-v1 app's own word on its health sits beside it).
+ */
+export function EntryLevel({ entry, state, now }: { entry: RegistryEntry; state: EntryState | undefined; now: Date }) {
+  const line = statusLine(entry, state, now)
+  if (line === null) return null
+  return (
+    <span className="cluster">
+      <LevelMark level={line.level} word={line.word} />
+      {state !== undefined && state.level !== 'ok' && line.detail ? <span className="small">{line.detail}</span> : null}
+    </span>
+  )
+}

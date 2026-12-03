@@ -16,8 +16,8 @@
  *   API, which answers PASSKEY_REQUIRED for it and OPS_REFUSED for any other.
  */
 import {
-  ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema, SetOpsSwitchResponseSchema,
-  UndoOpsChangeResponseSchema,
+  AppRecordSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema,
+  SetOpsSwitchResponseSchema, UndoOpsChangeResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type * as W from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
@@ -26,7 +26,9 @@ import type { ActivityRow, ReadRows } from './items/audit.ts';
 import { itemId, ITEMS_MAX, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption } from './items/schema.ts';
 import { BRIEF_READS_KEY, type ItemStore } from './items/store.ts';
 import { INCIDENT_ITEM, type Guardrails, type GuardCode, type HomeChange, type HomeItemView, type Outcome, type SwitchView } from './guardrails/gate.ts';
-import { appOfSource, HOME_SOURCE } from './guardrails/rules.ts';
+import { appOfSource, HOME_SOURCE, sourceOf } from './guardrails/rules.ts';
+import type { RunState } from './guardrails/schema.ts';
+import { isSelftestOp } from './guardrails/selftest.ts';
 import { INCIDENT_NAMES, type IncidentName } from './guardrails/switches.ts';
 import type { PolicyState } from './ops-policy.ts';
 import type { RegistryDef } from './registry-types.ts';
@@ -38,12 +40,16 @@ export const NEEDS_OWNER_MAX = 20;
 export const ACTIVITY_MAX = 12;
 export const HISTORY_MAX = 20;
 export const PAGE_MAX = 50;
+/** An app's page (GetAppRecord): its items listed, and each operation's runs (the IDL's max_items). */
+export const APP_ITEMS_MAX = 20;
+export const APP_RUNS_MAX = 3;
 /** The reasons the owner closes an item with on Home ("不用修", "已在别处修好"). */
 export const CLOSE_REASONS: readonly string[] = ['not_needed', 'fixed_elsewhere'];
 const ITEM_PREFIX = 'opsItems/';
 const CHANGE_PREFIX = 'opsChanges/';
 const SWITCH_PREFIX = 'opsSwitches/';
 const INCIDENT_PREFIX = 'opsIncidents/';
+const RECORD_PREFIX = 'appRecords/';
 /** The refusals of a passkey proof (or its absence): the owner API answers them PASSKEY_REQUIRED. */
 const PROOF_CODES: ReadonlySet<string> = new Set<ProofRefusal | 'passkey_required'>(['passkey_required', 'proof_unknown', 'proof_expired', 'proof_used',
   'purpose_mismatch']);
@@ -81,7 +87,7 @@ function answer<Desc extends DescMessage>(schema: Desc, value: unknown): WireOf<
   return toWire(schema, fromWire(schema, value, { strict: true }).message);
 }
 
-function refusal<T>(code: GuardCode | 'invalid_input'): HomeAnswer<T> {
+function refusal<T>(code: GuardCode | 'invalid_input' | 'not_found'): HomeAnswer<T> {
   return { ok: false, code, proof: PROOF_CODES.has(code) };
 }
 
@@ -242,6 +248,39 @@ export class OpsHome {
         })),
         decisions, shelve_until_max: shelveMax, incidents: view.incidents,
       } satisfies W.OpsItem),
+    };
+  }
+
+  /**
+   * GetAppRecord: what an app's page shows beyond its status. The operations its app.toml declares (never the self-test
+   * item's synthetic ones), each with its latest runs from the ledger (its runs only: not proposals or undos), and the
+   * app's items in any state, newest first. The ledger's rows of the app are read once (no index by app: the policy's
+   * audit retention bounds them); the items through their (app, code, object) key.
+   */
+  record(name: string, now: number): HomeAnswer<W.AppRecord> {
+    const entry = name.startsWith(RECORD_PREFIX) ? name.slice(RECORD_PREFIX.length) : '';
+    if (!this.deps.registry.entries.some((known) => known.id === entry)) return refusal('not_found');
+    const runs = this.deps.readRows<{ run_id: string; via: W.AppOperationRun['via']; item: number | null; op: string; state: RunState; code: string | null;
+      at: number; finished_at: number | null }>(`SELECT run_id, via, item, op, state, code, at, finished_at FROM (SELECT *, row_number() OVER
+        (PARTITION BY op ORDER BY at DESC, rowid DESC) AS n FROM ops_runs WHERE app = ? AND kind = 'run') WHERE n <= ? ORDER BY at DESC, run_id`,
+    entry, APP_RUNS_MAX);
+    const operations = this.deps.registry.operations.filter((operation) => operation.entry === entry && !isSelftestOp(entry, operation.id));
+    const { items, total } = this.deps.inbox.ofApp(sourceOf(entry), APP_ITEMS_MAX);
+    return {
+      ok: true,
+      value: answer(AppRecordSchema, {
+        name: `${RECORD_PREFIX}${entry}`, generated_at: iso(now),
+        operations: operations.map((operation) => ({
+          id: operation.id, title: operation.title, description: operation.description, tier: operation.tier, undo: operation.undo,
+          until_max_hours: operation.until_max_hours, per_utc_day: operation.per_utc_day,
+          home_only: operation.via !== null && operation.via.every((via) => via === 'owner_home'),
+          runs: runs.filter((run) => run.op === operation.id).map((run) => ({
+            run_id: run.run_id, via: run.via, item: run.item === null ? null : `${ITEM_PREFIX}${itemId(run.item)}`, state: run.state, code: run.code,
+            at: iso(run.at), finished_at: isoOrNull(run.finished_at),
+          })),
+        })),
+        items: items.map((item) => this.summaryOf(item)), items_omitted: Math.max(total - items.length, 0),
+      } satisfies W.AppRecord),
     };
   }
 

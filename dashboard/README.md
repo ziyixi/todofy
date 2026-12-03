@@ -10,10 +10,12 @@ bazel build //dashboard
 
 ## 页面
 
-- 首页：应用、网站和后台服务入口，实际健康状态、提醒和流程摘要。
-- 业务流程：各处理阶段与来源、状态和下一步操作。
+- 首页：需要你处理的事项、开关、Agent 最近的处理，以及每个应用的状态和一个数字。
+- 事项：每条告警的状态、证据、修复方案和你的决定（[设计 §19](docs/design.md#19-homes-pages)）。
+- 应用：每个应用一页，状态和要紧的数字，信号、操作（含降载和金丝雀）、备份、用量、历史事项；个人控制台一页另有通行密钥和 Home 给 VPS 运维操作签名用的公钥。
 - 用量：账户用量和每日历史、预期用量窗口、耗尽预测（[设计 §20](docs/design.md#20-usage-history)），以及 Worker/D1/DO/R2 清单和配置差异。
-- 操作与记录：支持应用的单独降载、合成 canary 与可关闭的提醒，以及 Home 给 VPS 运维操作签名用的公钥。
+- 备份：各应用自己报告的最近一次完整备份，和 Home 自己的备份。
+- 流程：各处理阶段与来源、状态和下一步操作。
 
 每日配置检查比较已提交期望与实际资源；账户操作历史单独显示，不冒充当前漂移。关闭提醒不会修复差异，新事件
 仍可提醒。网站可访问与内容同步状态独立；VPS 状态来自 Fleet/daemon，模型请求统计链接到 Router。
@@ -22,7 +24,7 @@ bazel build //dashboard
 
 有界的 HomeState 作业汇集 Ops、共享用量、公开探针、配置差异和合成 canary，并整理成当前告警，显示在提醒条，
 也供个人 MCP 读取；Home 不在 Tasks 建任务。同一批告警也投影进 HomeState 的事项收件箱和审计表
-（[设计 §11](docs/design.md)），agent 和 Duet 经 OpsAgentApi、owner 经首页和「事项」页处理它们（[设计 §19](docs/design.md#19-homes-pages)）。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。HomeState 还保存 owner 的通行密钥（WebAuthn，[设计 §18](docs/design.md#18-passkeys)），只在部署变量打开的登记窗口内登记（「事项」页底部），备份不含它们；Home 上批准方案、调高开关、清除事件都要用它验证。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
+（[设计 §11](docs/design.md)），agent 和 Duet 经 OpsAgentApi、owner 经首页和「事项」页处理它们（[设计 §19](docs/design.md#19-homes-pages)）。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。HomeState 还保存 owner 的通行密钥（WebAuthn，[设计 §18](docs/design.md#18-passkeys)），只在部署变量打开的登记窗口内登记（「应用 › 个人控制台」页），备份不含它们；Home 上批准方案、调高开关、清除事件都要用它验证。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
 Email Routing 或 MIME 收件已验证。没有私有内容进入 Home 或通知。
 
 服务/流/资源来自现有清单与 Wrangler 配置。前端不维护主机名副本。降载只调用应用声明支持的能力，并保留自动

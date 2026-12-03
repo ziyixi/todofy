@@ -22,7 +22,7 @@ import { formatNumber, formatQuantity, formatTime, formatUtcDay } from '../lib/f
 import { QUOTA, QUOTA_UNIT, WINDOW_VIA } from '../lib/labels'
 import { nameOf, type Reg } from '../lib/registry'
 import { Modal } from './Modal'
-import { Button, Notice, Pill } from './ui'
+import { Button, Grid, More, Notice, Pill } from './ui'
 
 /** How far back the history goes (GetUsageHistory `days`): a month, a quarter, all Home keeps. */
 const RANGES = [30, 90, 400] as const
@@ -31,6 +31,11 @@ const HOUR_MS = 3_600_000
 
 function amount(line: QuotaResource, value: number): string {
   return formatQuantity(value, QUOTA_UNIT[line])
+}
+
+/** An amount that never breaks between its number and its unit ("10,000 / neurons"). */
+function Amount({ line, value }: { line: QuotaResource; value: number }) {
+  return <span className="nowrap">{amount(line, value)}</span>
 }
 
 function errorText(error: unknown): string {
@@ -55,7 +60,7 @@ export function UsagePanel({ reg, now }: { reg: Reg; now: Date }) {
         <h2 id="history-title">每日用量</h2>
         {data?.anomalies.map((anomaly) => <AnomalyNotice key={anomaly.quota} anomaly={anomaly} />)}
         <div className="usage-controls">
-          <label className="ops-field">
+          <label className="field">
             <span className="small muted">额度</span>
             <select value={line} onChange={(event) => setLine(event.target.value as QuotaResource)}>
               {HISTORY_LINES.map((id) => (
@@ -74,11 +79,13 @@ export function UsagePanel({ reg, now }: { reg: Reg; now: Date }) {
           </div>
         </div>
         {data && data.quota === line ? <DailyHistory reg={reg} history={data} /> : <p className="empty">正在读取…</p>}
-        <p className="small muted">
-          每根柱是一个 UTC 日，取当天最后一次读取（每半小时一次；最后一次读取离当天结束超过一小时的日子记为未知）；最右边浅色的是今天到现在。横线是基线：前{' '}
-          {BASELINE_WEEKS} 周同一星期几的中位数，不足 {BASELINE_WEEKS} 周不判断；超过基线 {ANOMALY_FACTOR} 倍的日子标为偏高，没有窗口覆盖时第二天生成事项。Workers
-          CPU 和 R2 操作按账期或自然月累计读取，用前后两天之差算当天，缺前一天或前一天未知就空着。
-        </p>
+        <More>
+          <p className="small muted">
+            每根柱是一个 UTC 日，取当天最后一次读取（每半小时一次；最后一次读取离当天结束超过一小时的日子记为未知）；最右边浅色的是今天到现在。横线是基线：前{' '}
+            {BASELINE_WEEKS} 周同一星期几的中位数，不足 {BASELINE_WEEKS} 周不判断；超过基线 {ANOMALY_FACTOR} 倍的日子标为偏高，没有窗口覆盖时第二天生成事项。Workers
+            CPU 和 R2 操作按账期或自然月累计读取，用前后两天之差算当天，缺前一天或前一天未知就空着。
+          </p>
+        </More>
       </section>
       {data ? <WindowsSection windows={data.windows} now={now} /> : null}
     </>
@@ -89,6 +96,7 @@ function Forecasts({ history, now }: { history: UsageHistory; now: Date }) {
   return (
     <section className="cf-section" aria-labelledby="forecast-title">
       <h2 id="forecast-title">耗尽预测</h2>
+      <p className="small muted">按最近 {RATE_DAYS} 天的平均速度估算，不是账单。</p>
       {history.forecasts.length === 0 ? (
         <p className="empty">
           {history.forecast_at === null
@@ -96,17 +104,19 @@ function Forecasts({ history, now }: { history: UsageHistory; now: Date }) {
             : `暂不预测：最新用量不是今天的，或还没有 ${RATE_MIN_DAYS} 个完整的 UTC 日，或当前套餐没有按账期计的额度。`}
         </p>
       ) : (
-        <ul className="ops-cards ops-cards-grid">
+        <Grid list fit>
           {history.forecasts.map((forecast) => (
             <ForecastCard key={forecast.quota} forecast={forecast} now={now} />
           ))}
-        </ul>
+        </Grid>
       )}
-      <p className="small muted">
-        按最近 {RATE_DAYS} 个完整 UTC 日（至少 {RATE_MIN_DAYS} 个）的平均速度推算，先扣掉预期窗口在这些天的预计增量，再把还在进行或未开始的窗口的预计增量算进剩余量。只预测当前套餐按账期计的额度（
-        {history.plan === 'paid' ? 'Workers Paid 账期' : 'Workers Free 下只有 R2 按自然月'}
-        ）。这是估算，不是账单。
-      </p>
+      <More>
+        <p className="small muted">
+          按最近 {RATE_DAYS} 个完整 UTC 日（至少 {RATE_MIN_DAYS} 个）的平均速度推算，先扣掉预期窗口在这些天的预计增量，再把还在进行或未开始的窗口的预计增量算进剩余量。只预测当前套餐按账期计的额度（
+          {history.plan === 'paid' ? 'Workers Paid 账期' : 'Workers Free 下只有 R2 按自然月'}
+          ）。这是估算，不是账单。
+        </p>
+      </More>
     </section>
   )
 }
@@ -114,7 +124,7 @@ function Forecasts({ history, now }: { history: UsageHistory; now: Date }) {
 function AnomalyNotice({ anomaly }: { anomaly: UsageAnomaly }) {
   return (
     <Notice tone="warn">
-      昨天（{formatUtcDay(anomaly.day)}，UTC）{QUOTA[anomaly.quota]}用了 {amount(anomaly.quota, anomaly.used)}，是基线 {amount(anomaly.quota, anomaly.baseline)} 的{' '}
+      昨天（{formatUtcDay(anomaly.day)}，UTC）{QUOTA[anomaly.quota]}用了 {amount(anomaly.quota, anomaly.used)}，是基线 {amount(anomaly.quota, anomaly.baseline)}的{' '}
       {formatNumber(anomaly.ratio)} 倍，没有预期窗口能解释，已生成事项。
     </Notice>
   )
@@ -124,26 +134,28 @@ function ForecastCard({ forecast, now }: { forecast: UsageForecast; now: Date })
   const line = forecast.quota
   const end = formatUtcDay(forecast.period_end)
   return (
-    <li className={`ops-card${forecast.runs_out ? ' ops-card-warning' : ''}`}>
-      <div className="ops-card-head">
-        <span className="ops-card-title">{QUOTA[line]}</span>
+    <li className={`card card-compact${forecast.runs_out ? ' card-tone-warning' : ''}`}>
+      <div className="card-head">
+        <span className="card-title">{QUOTA[line]}</span>
         {forecast.runs_out ? <Pill tone="warn">账期内用完</Pill> : <Pill tone="ok">够用到账期结束</Pill>}
       </div>
-      <p className="ops-card-reason">
-        {forecast.runs_out
-          ? `约 ${formatNumber(forecast.days_left ?? 0)} 天后用完，账期还有 ${formatNumber(forecast.period_days_left)} 天`
-          : `账期还有 ${formatNumber(forecast.period_days_left)} 天，${end}结束时预计剩余 ${amount(line, forecast.remaining_at_period_end)}`}
+      <p>
+        {forecast.runs_out ? (
+          <>约 {formatNumber(forecast.days_left ?? 0)} 天后用完，账期还有 {formatNumber(forecast.period_days_left)} 天</>
+        ) : (
+          <>账期还有 {formatNumber(forecast.period_days_left)} 天，{end}结束时预计剩余 <Amount line={line} value={forecast.remaining_at_period_end} /></>
+        )}
       </p>
       <p className="small">
-        已用 {amount(line, forecast.used)} / {amount(line, forecast.limit)} · 每天约 {amount(line, forecast.rate)}（近 {forecast.rate_days} 天）
+        已用 <Amount line={line} value={forecast.used} /> / <Amount line={line} value={forecast.limit} /> · 每天约 <Amount line={line} value={forecast.rate} />（近 {forecast.rate_days} 天）
       </p>
       {forecast.runs_out ? (
-        <p className="small">{end}结束时预计超出 {amount(line, Math.max(0, -forecast.remaining_at_period_end))}</p>
+        <p className="small">{end}结束时预计超出 <Amount line={line} value={Math.max(0, -forecast.remaining_at_period_end)} /></p>
       ) : null}
-      {forecast.window_extra > 0 ? <p className="small muted">已算进预期窗口还要多用的 {amount(line, forecast.window_extra)}</p> : null}
+      {forecast.window_extra > 0 ? <p className="small muted">已算进预期窗口还要多用的 <Amount line={line} value={forecast.window_extra} /></p> : null}
       {forecast.window_ends_at !== null && forecast.remaining_after_window !== null ? (
         <p className="small">
-          窗口结束（{formatTime(forecast.window_ends_at, now)}）后预计剩余 {amount(line, forecast.remaining_after_window)}
+          窗口结束（<span className="nowrap">{formatTime(forecast.window_ends_at, now)}</span>）后预计剩余 <Amount line={line} value={forecast.remaining_after_window} />
         </p>
       ) : null}
       {forecast.windows > 0 ? <p className="small muted">有 {forecast.windows} 个窗口进行中：Home 只上报，不自动停止任何工作。</p> : null}
@@ -153,9 +165,10 @@ function ForecastCard({ forecast, now }: { forecast: UsageForecast; now: Date })
 
 // ---- the windows of expected usage ---------------------------------------------------------------------------
 
-function windowState(window: UsageWindow, now: Date): { tone: 'warn' | 'ok' | 'neutral'; label: string } {
+/** A window's state: informational at every stage (an expected window is not a problem), never a warning. */
+function windowState(window: UsageWindow, now: Date): { tone: 'info' | 'neutral'; label: string } {
   if (!window.open) return { tone: 'neutral', label: '已结束' }
-  return new Date(window.starts_at) > now ? { tone: 'ok', label: '未开始' } : { tone: 'warn', label: '进行中' }
+  return new Date(window.starts_at) > now ? { tone: 'neutral', label: '未开始' } : { tone: 'info', label: '进行中' }
 }
 
 function WindowsSection({ windows, now }: { windows: readonly UsageWindow[]; now: Date }) {
@@ -173,24 +186,27 @@ function WindowsSection({ windows, now }: { windows: readonly UsageWindow[]; now
   return (
     <section className="cf-section" aria-labelledby="windows-title">
       <h2 id="windows-title">预期用量窗口</h2>
-      <p className="small muted">
-        登记一段预期的高用量（例如一次 backfill）：窗口覆盖的日子不再按异常生成事项，耗尽预测扣除它的预计增量；Home 不会因此启停或取消任何工作。最多{' '}
-        {WINDOWS_OPEN_MAX} 个未结束的窗口，每个最长 {WINDOW_MAX_DAYS} 天；运维 agent 和 Duet 登记的窗口针对一项或全部额度，不填预计增量。
-      </p>
+      <p className="small muted">预期的高用量（例如一次 backfill）：窗口内不按异常生成事项。</p>
+      <More>
+        <p className="small muted">
+          登记一段预期的高用量（例如一次 backfill）：窗口覆盖的日子不再按异常生成事项，耗尽预测扣除它的预计增量；Home 不会因此启停或取消任何工作。最多{' '}
+          {WINDOWS_OPEN_MAX} 个未结束的窗口，每个最长 {WINDOW_MAX_DAYS} 天；运维 agent 和 Duet 登记的窗口针对一项或全部额度，不填预计增量。
+        </p>
+      </More>
       {windows.length === 0 ? (
         <p className="empty">还没有窗口。</p>
       ) : (
-        <ul className="ops-cards ops-cards-grid">
+        <ul className="grid">
           {windows.map((window) => {
             const state = windowState(window, now)
             return (
-              <li key={window.name} className={`ops-card${state.label === '进行中' ? ' ops-card-info' : ''}`}>
-                <div className="ops-card-head">
-                  <span className="ops-card-title">{window.quota === null ? '全部额度' : QUOTA[window.quota]}</span>
+              <li key={window.name} className="card card-compact">
+                <div className="card-head">
+                  <span className="card-title">{window.quota === null ? '全部额度' : QUOTA[window.quota]}</span>
                   <Pill tone={state.tone}>{state.label}</Pill>
                 </div>
                 <p className="small">
-                  {formatTime(window.starts_at, now)} – {formatTime(window.ends_at, now)}
+                  <span className="nowrap">{formatTime(window.starts_at, now)}</span> – <span className="nowrap">{formatTime(window.ends_at, now)}</span>
                 </p>
                 <p className="small muted">
                   {window.quota !== null && window.expected_extra !== null ? `预计多用 ${amount(window.quota, window.expected_extra)}` : '未填预计增量'} ·{' '}
@@ -282,7 +298,7 @@ function WindowForm({ now }: { now: Date }) {
   return (
     <form className="panel usage-form" onSubmit={submit} aria-label="登记窗口">
       <div className="usage-form-fields">
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">额度</span>
           <select value={quota} onChange={(event) => setQuota(event.target.value as QuotaResource | 'all')}>
             {HISTORY_LINES.map((id) => (
@@ -293,21 +309,21 @@ function WindowForm({ now }: { now: Date }) {
             <option value="all">全部额度</option>
           </select>
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">开始（本地时间）</span>
           <input type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} required />
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">结束（本地时间）</span>
           <input type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} required />
         </label>
-        <label className="ops-field">
+        <label className="field">
           <span className="small muted">预计多用（{quota === 'all' ? '全部额度不填' : `单位：${formatQuantity(0, QUOTA_UNIT[quota]).replace(/^0\s*/, '')}，可不填`}）</span>
           <input type="number" min="0" step="any" inputMode="decimal" value={extra} disabled={quota === 'all'} onChange={(event) => setExtra(event.target.value)} />
         </label>
       </div>
       <p className="small muted">开始最早可以是 7 天前（解释已经发生的用量），最晚 30 天后；不填预计增量的窗口只用于解释异常，不影响预测。</p>
-      <div className="row-wrap">
+      <div className="cluster">
         <Button type="submit" variant="primary" disabled={add.isPending}>
           {add.isPending ? '正在登记…' : '登记'}
         </Button>
@@ -323,10 +339,50 @@ function WindowForm({ now }: { now: Date }) {
 
 // ---- one line's daily history ----------------------------------------------------------------------------------
 
-const CHART_W = 720
-const CHART_H = 180
-const CHART_LEFT = 52
-const CHART_BOTTOM = 22
+/**
+ * The chart's geometry, in percent of its plot box. The bars are an SVG stretched to the box (preserveAspectRatio none,
+ * its strokes not scaled); every label is HTML in the page's own type size, so no width of screen scales the text up or
+ * down. The top value sits PLOT_HEADROOM below the frame, so its label stays clear of it.
+ */
+export const PLOT_HEADROOM = 0.12
+/** One day's slot in the SVG's own units (the viewBox is days × SLOT wide, 100 high). */
+const SLOT = 10
+
+/** A value's height in the plot, as a percent from its top (0: the frame, 100: the axis). */
+export function plotY(value: number, top: number): number {
+  return 100 - (value / Math.max(1, top)) * (100 - PLOT_HEADROOM * 100)
+}
+
+export interface ChartLabel {
+  readonly text: string
+  /** Percent of the plot box: from its left (an x label) or from its top (a y label). */
+  readonly at: number
+  /** Which edge of the text sits at `at`: the first and last day keep inside the box, never clipped at its edges. */
+  readonly align: 'start' | 'middle' | 'end'
+}
+
+/** The day labels: the first, the middle and the last day; the first starts at the box's left edge, the last ends at its right. */
+export function dayLabels(days: readonly string[]): ChartLabel[] {
+  const n = days.length
+  if (n === 0) return []
+  const picks = [...new Set([0, Math.floor((n - 1) / 2), n - 1])]
+  return picks.map((index) => ({
+    text: formatUtcDay(days[index] as string),
+    at: index === 0 ? 0 : index === n - 1 ? 100 : ((index + 0.5) / n) * 100,
+    align: index === 0 ? 'start' : index === n - 1 ? 'end' : 'middle',
+  }))
+}
+
+/** A y label's number: whole numbers up to 99,999, then the short Chinese form ("12万", "50亿"), so the gutter stays narrow. */
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
+function tickText(value: number): string {
+  return value < 100_000 ? formatNumber(Math.round(value)) : compact.format(value)
+}
+
+/** The value labels: 0, the half and the top, at their heights. */
+export function valueLabels(top: number): ChartLabel[] {
+  return [0, 0.5, 1].map((share) => ({ text: tickText(share * top), at: plotY(share * top, top), align: 'middle' }))
+}
 
 function consumerName(reg: Reg, consumer: UsageConsumer): string {
   return consumer.app !== null ? nameOf(reg, consumer.app) : (consumer.name ?? '—')
@@ -340,41 +396,45 @@ function DailyHistory({ reg, history }: { reg: Reg; history: UsageHistory }) {
     return <p className="empty">还没有这项额度的历史：每个 UTC 日结束后的第一次读取会记下前一天。</p>
   }
   const top = Math.max(1, ...days.map((day) => Math.max(day.used ?? 0, day.baseline ?? 0)))
-  const slot = (CHART_W - CHART_LEFT) / days.length
-  const y = (value: number): number => CHART_H - CHART_BOTTOM - (value / top) * (CHART_H - CHART_BOTTOM - 8)
   const high = days.filter((day) => day.high && !day.partial)
   const label = `${QUOTA[line]}，${formatUtcDay(days[0]?.day ?? '')} 至 ${formatUtcDay(days.at(-1)?.day ?? '')}，最高 ${amount(line, Math.max(...days.map((day) => day.used ?? 0)))}${
     high.length > 0 ? `，${String(high.length)} 天偏高` : ''
   }`
-  const ticks = [0, 0.5, 1].map((f) => f * top)
-  const labelled = new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])
+  const width = days.length * SLOT
   return (
     <div className="panel usage-history">
-      <svg className="usage-chart" viewBox={`0 0 ${String(CHART_W)} ${String(CHART_H)}`} role="img" aria-label={label}>
-        {ticks.map((value) => (
-          <g key={value}>
-            <line className={value === 0 ? 'usage-axis' : 'usage-grid'} x1={CHART_LEFT} x2={CHART_W} y1={y(value)} y2={y(value)} />
-            <text className="usage-tick" x={CHART_LEFT - 6} y={y(value) + 4} textAnchor="end">
-              {formatNumber(Math.round(value))}
-            </text>
-          </g>
-        ))}
-        {days.map((day, index) => (
-          <DayBar key={day.day} day={day} x={CHART_LEFT + index * slot} width={slot} y={y} line={line} />
-        ))}
-        {days.map((day, index) =>
-          labelled.has(index) ? (
-            <text key={`label-${day.day}`} className="usage-tick" x={CHART_LEFT + (index + 0.5) * slot} y={CHART_H - 6} textAnchor="middle">
-              {formatUtcDay(day.day)}
-            </text>
-          ) : null,
-        )}
-      </svg>
-      <p className="small muted usage-legend">
-        <span className="usage-key usage-key-bar" /> 当天用量 <span className="usage-key usage-key-high" /> 偏高 <span className="usage-key usage-key-explained" /> 有窗口
-        <span className="usage-key usage-key-baseline" /> 基线
-        {history.first_day !== null ? ` · 自 ${formatUtcDay(history.first_day)} 起有记录` : ''}
-      </p>
+      <div className="usage-chart" role="img" aria-label={label}>
+        <div className="usage-plot">
+          <svg viewBox={`0 0 ${String(width)} 100`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            {valueLabels(top).map((tick) => (
+              <line key={tick.at} className={tick.at === 100 ? 'usage-axis' : 'usage-grid'} x1={0} x2={width} y1={tick.at} y2={tick.at} />
+            ))}
+            {days.map((day, index) => (
+              <DayBar key={day.day} day={day} x={index * SLOT} top={top} line={line} />
+            ))}
+          </svg>
+          {valueLabels(top).map((tick) => (
+            <span key={tick.at} className="usage-ytick" style={{ top: `${String(tick.at)}%` }}>
+              {tick.text}
+            </span>
+          ))}
+        </div>
+        <div className="usage-xticks">
+          {dayLabels(days.map((day) => day.day)).map((tick) => (
+            <span key={tick.text} className={`usage-xtick usage-xtick-${tick.align}`} style={{ left: `${String(tick.at)}%` }}>
+              {tick.text}
+            </span>
+          ))}
+        </div>
+      </div>
+      {/* Each key is one unbreakable item: a swatch never ends a line its word starts the next. */}
+      <ul className="small muted usage-legend" aria-label="图例">
+        <li><span className="usage-key usage-key-bar" />当天用量</li>
+        <li><span className="usage-key usage-key-high" />偏高</li>
+        <li><span className="usage-key usage-key-explained" />有窗口</li>
+        <li><span className="usage-key usage-key-baseline" />基线</li>
+        {history.first_day !== null ? <li>自 {formatUtcDay(history.first_day)} 起有记录</li> : null}
+      </ul>
       <details className="more">
         <summary>逐日明细</summary>
         <div className="table-wrap">
@@ -395,7 +455,7 @@ function DailyHistory({ reg, history }: { reg: Reg; history: UsageHistory }) {
               {[...days].reverse().map((day) => (
                 <tr key={day.day}>
                   <th scope="row">
-                    {day.day}
+                    {formatUtcDay(day.day)}
                     {day.partial ? '（今天到现在）' : ''}
                   </th>
                   <td className="num">
@@ -414,21 +474,21 @@ function DailyHistory({ reg, history }: { reg: Reg; history: UsageHistory }) {
   )
 }
 
-function DayBar({ day, x, width, y, line }: { day: UsageDay; x: number; width: number; y: (value: number) => number; line: QuotaResource }) {
-  const gap = Math.min(2, width * 0.2)
-  const base = y(0)
+function DayBar({ day, x, top, line }: { day: UsageDay; x: number; top: number; line: QuotaResource }) {
+  const gap = SLOT * 0.2
   const kind = day.partial ? 'usage-bar-partial' : day.high ? (day.explained ? 'usage-bar-explained' : 'usage-bar-high') : day.explained ? 'usage-bar-explained' : 'usage-bar'
-  const title = `${day.day}${day.partial ? '（今天到现在）' : ''}：${day.used === null ? '未知' : amount(line, day.used)}${
+  const title = `${formatUtcDay(day.day)}${day.partial ? '（今天到现在）' : ''}：${day.used === null ? '未知' : amount(line, day.used)}${
     day.baseline === null ? '' : `，基线 ${amount(line, day.baseline)}`
   }${day.explained ? '，有窗口' : ''}`
+  const y = day.used === null ? 100 : plotY(day.used, top)
   return (
     <g>
       {day.used !== null ? (
-        <rect className={kind} x={x + gap / 2} y={y(day.used)} width={Math.max(0.5, width - gap)} height={Math.max(0, base - y(day.used))}>
+        <rect className={kind} x={x + gap / 2} y={y} width={SLOT - gap} height={Math.max(0, 100 - y)}>
           <title>{title}</title>
         </rect>
       ) : null}
-      {day.baseline !== null ? <line className="usage-baseline" x1={x} x2={x + width} y1={y(day.baseline)} y2={y(day.baseline)} /> : null}
+      {day.baseline !== null ? <line className="usage-baseline" x1={x} x2={x + SLOT} y1={plotY(day.baseline, top)} y2={plotY(day.baseline, top)} /> : null}
     </g>
   )
 }

@@ -13,111 +13,58 @@ async function showHome(scenario: Scenario) {
   return calls
 }
 
-const launcher = () => screen.getByRole('region', { name: '入口' })
+const apps = () => screen.getByRole('region', { name: '应用' })
 
 describe('首页', () => {
-  it('shows the tiles grouped by kind, in registry order, as real links to new tabs', async () => {
+  it('shows every app, site and background service as a card opening its page, in registry order', async () => {
     await showHome(healthy())
-    const apps = within(launcher()).getByRole('region', { name: '应用' })
-    const links = within(apps).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      '打开 Mail Hero（新标签页），mail-hero.ziyixi.science',
-      '打开 Todofy（新标签页），todofy.ziyixi.science',
-      '打开 短链接（新标签页），s.ziyixi.science',
-      '打开 网页监视（新标签页），watch.ziyixi.science',
-      '打开 服务器监控（新标签页），fleet.ziyixi.science',
-      '打开 邮件分拣（新标签页），sort.ziyixi.science',
-      '打开 浏览记录（新标签页），recall.ziyixi.science',
-      '打开 Newsletter（新标签页），news.ziyixi.science',
-      '打开 Tasks（新标签页），tasks.ziyixi.science',
-      '打开 Model Router（新标签页），models.ziyixi.science',
-      '打开 存储（新标签页），storage.ziyixi.science',
+    // 应用's grid rule (two to a row on a phone), without the descriptions.
+    expect(within(apps()).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
+    expect(apps().querySelector('.card-desc')).toBeNull()
+    const links = within(apps()).getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('#/apps/'))
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '#/apps/mail-hero', '#/apps/todofy', '#/apps/links', '#/apps/watch', '#/apps/fleet', '#/apps/mailsort', '#/apps/recall',
+      '#/apps/newsletter-console', '#/apps/tasks', '#/apps/model-router', '#/apps/storage', '#/apps/website', '#/apps/notion-publish',
+      '#/apps/newsletter', '#/apps/personal-mcp', '#/apps/codex-gateway',
     ])
-    for (const link of links) {
-      expect(link).toHaveAttribute('target', '_blank')
-      expect(link).toHaveAttribute('rel', 'noreferrer noopener')
-      expect(link.getAttribute('href')).toMatch(/^https:\/\/[a-z-]+\.ziyixi\.science\/(?:_\/)?$/)
-    }
-    // The links tile opens its launcher, the Access-protected /_/ of the short-link host.
-    expect(within(apps).getByRole('link', { name: /打开 短链接/ })).toHaveAttribute('href', 'https://s.ziyixi.science/_/')
-    // Access-protected entries carry the lock with its own name; never an emoji.
-    expect(within(apps).getAllByRole('img', { name: '受 Access 保护' })).toHaveLength(11)
-
-    // Status lines are separate buttons (never inside the link).
-    const mail = within(apps).getByRole('button', { name: 'Mail Hero 状态：正常，查看详情' })
-    expect(mail).toHaveTextContent('正常· 今日收件 37')
-    expect(within(apps).getByRole('button', { name: 'Todofy 状态：正常，查看详情' })).toHaveTextContent('24 小时 41 封')
-    // The watch app's and Fleet's tiles have their own status buttons (their ops-v1 statuses are not in these
-    // fixtures: 未知).
-    // mailsort's tile has its own status button too, and so has recall's (not in these fixtures either: 未知).
-    expect(within(apps).getAllByRole('button')).toHaveLength(11)
-    // The Newsletter console reports its own availability (its pages read the engine below), and Storage its own status.
-    expect(within(apps).getByRole('button', { name: 'Newsletter 状态：正常，查看详情' })).toBeInTheDocument()
-    expect(within(apps).getByRole('button', { name: '存储 状态：正常，查看详情' })).toBeInTheDocument()
-    expect(within(apps).getByRole('button', { name: '浏览记录 状态：未知，查看详情' })).toBeInTheDocument()
-    expect(within(apps).getByRole('button', { name: 'Tasks 状态：未知，查看详情' })).toBeInTheDocument()
-    // The links app: its probe's latency, like the website.
-    expect(within(apps).getByRole('button', { name: '短链接 状态：正常，查看详情' })).toHaveTextContent('正常· 响应 40 ms')
-
-    const sites = within(launcher()).getByRole('region', { name: '站点' })
-    expect(within(sites).getByRole('link', { name: '打开 个人网站（新标签页），www.ziyixi.science' })).toHaveAttribute('href', 'https://www.ziyixi.science/')
-    expect(within(sites).getByRole('button', { name: '个人网站 状态：正常，查看详情' })).toHaveTextContent('响应 180 ms')
-
-    const services = within(launcher()).getByRole('region', { name: '后台服务' })
-    expect(within(services).getByRole('link', { name: '网站同步：正常，查看操作与记录' })).toHaveAttribute(
-      'href',
-      '#/ops',
-    )
-    // The engine's row opens the console its runs and issues are read in, as the Codex row opens Model Router's.
-    const newsletter = within(services).getByRole('link', { name: 'Newsletter 引擎：未接入监控，在 Newsletter 控制台查看运行与期刊（新标签页）' })
-    expect(newsletter).toHaveAttribute('href', 'https://news.ziyixi.science/')
-    expect(newsletter).toHaveAttribute('target', '_blank')
-    expect(newsletter).toHaveAttribute('rel', 'noreferrer noopener')
-    expect(newsletter).toHaveTextContent('未接入监控')
-
-    // The dashboard itself has no tile.
-    expect(within(launcher()).queryByText('个人控制台')).toBeNull()
-    expect(within(services).getByRole('link', { name: /^个人 MCP：未知.*查看操作与记录$/ })).toHaveAttribute('href', '#/ops')
+    // One status mark and one number each; never a made-up green for what Home does not read.
+    expect(within(apps()).getByRole('link', { name: 'Mail Hero：正常，今日收件 37，查看应用页' })).toHaveTextContent('Mail Hero正常 · 今日收件 37')
+    expect(within(apps()).getByRole('link', { name: 'Todofy：正常，24 小时 41 封，查看应用页' })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: '短链接：正常，响应 40 ms，查看应用页' })).toBeInTheDocument()
+    // Storage reports its own status through its Ops entrypoint.
+    expect(within(apps()).getByRole('link', { name: '存储：正常，查看应用页' })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: '网页监视：未知，查看应用页' })).toBeInTheDocument()
+    // Home itself is on 应用, not here; the whole list is one link away.
+    expect(within(apps()).queryByText('个人控制台')).toBeNull()
+    expect(within(apps()).getByRole('link', { name: '全部应用 →' })).toHaveAttribute('href', '#/apps')
+    // Nothing on 首页 opens another site: the app's page does.
+    expect(within(apps()).queryAllByRole('link').filter((link) => link.getAttribute('target') === '_blank')).toEqual([])
   })
 
-  it('links MCP subscription observations to the existing operation details', async () => {
+  it("shows a background service's number like any app's", async () => {
     const scenario = healthy()
     scenario.home = { ...scenario.home, entries: [...scenario.home.entries, { id: 'personal-mcp', level: 'ok', reason: null,
       checked_at: scenario.home.generated_at, consecutive_failures: 0, top_signals: [],
       metric: { kind: 'counter', name: 'active_subscriptions', value: 0 } }] }
     await showHome(scenario)
-    expect(within(launcher()).getByRole('link', { name: '个人 MCP：正常，当前订阅 0，查看操作与记录' })).toHaveAttribute('href', '#/ops')
+    expect(within(apps()).getByRole('link', { name: '个人 MCP：正常，当前订阅 0，查看应用页' })).toHaveAttribute('href', '#/apps/personal-mcp')
   })
 
-  it('links the Codex service row to the Model Router console, where its usage is recorded', async () => {
+  it('says why first when an app is not ok', async () => {
+    await showHome(oneWarning())
+    expect(within(apps()).getByRole('link', { name: 'Todofy：需关注，模型预算超过 80%，查看应用页' })).toBeInTheDocument()
+  })
+
+  it('opens the Codex service on its own page, which leads to the Model Router console', async () => {
     await showHome(withCodex())
-    const link = within(launcher()).getByRole('link', { name: 'Codex 推理：正常，在 Model Router 查看用量（新标签页）' })
-    expect(link).toHaveAttribute('href', 'https://models.ziyixi.science/')
-    expect(link).toHaveAttribute('target', '_blank')
+    expect(within(apps()).getByRole('link', { name: /^Codex 推理：正常/ })).toHaveAttribute('href', '#/apps/codex-gateway')
   })
 
-  it('opens a supplemental background service in its registered console', async () => {
-    const scenario = healthy()
-    const engine = scenario.registry.entries.find((entry) => entry.id === 'newsletter')!
-    scenario.registry = { ...scenario.registry, entries: [...scenario.registry.entries, {
-      ...engine, id: 'private-engine', name: '私有数据引擎', url: 'https://private-example.ziyixi.science/',
-      scripts: [], order: 90, status_type: 'public_http',
-    }] }
-    await showHome(scenario)
-    const link = within(launcher()).getByRole('link', { name: /^私有数据引擎：/ })
-    expect(link).toHaveAttribute('href', 'https://private-example.ziyixi.science/')
-    expect(link).toHaveAttribute('target', '_blank')
-    expect(link).toHaveAttribute('rel', 'noreferrer noopener')
-  })
-
-  it('shows a link-only tile as its host: no status button, no fake green', async () => {
+  it('shows a link-only entry by its host: no status, no fake green', async () => {
     await showHome(withLinkOnly())
-    const apps = within(launcher()).getByRole('region', { name: '应用' })
-    const link = within(apps).getByRole('link', { name: '打开 Link Demo（新标签页），link-demo.ziyixi.science，未接入监控（仅链接）' })
-    expect(link).toHaveAttribute('href', 'https://link-demo.ziyixi.science/')
-    expect(link).toHaveAttribute('target', '_blank')
-    expect(within(apps).getAllByRole('img', { name: '受 Access 保护' })).toHaveLength(12)
-    expect(within(apps).queryByRole('button', { name: /Link Demo/ })).toBeNull()
+    const link = within(apps()).getByRole('link', { name: 'Link Demo，查看应用页' })
+    expect(link).toHaveTextContent('link-demo.ziyixi.science')
+    expect(link.querySelector('.level')).toBeNull()
   })
 
   it('shows fresh Fleet and Newsletter monitoring without claiming provider success', async () => {
@@ -140,12 +87,9 @@ describe('首页', () => {
       },
     ] }
     await showHome(monitored)
-    const apps = within(launcher()).getByRole('region', { name: '应用' })
-    expect(within(apps).getByRole('button', { name: '服务器监控 状态：正常，查看详情' })).toHaveTextContent('距主机报告 1 分钟')
-    const services = within(launcher()).getByRole('region', { name: '后台服务' })
-    const newsletter = within(services).getByRole('link', { name: 'Newsletter 引擎：正常，排队 3，在 Newsletter 控制台查看运行与期刊（新标签页）' })
-    expect(newsletter).toHaveAttribute('href', 'https://news.ziyixi.science/')
-    expect(within(services).queryByText('邮件成功')).toBeNull()
+    expect(within(apps()).getByRole('link', { name: '服务器监控：正常，距主机报告 1 分钟，查看应用页' })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: 'Newsletter 引擎：正常，排队 3，查看应用页' })).toBeInTheDocument()
+    expect(within(apps()).queryByText('邮件成功')).toBeNull()
   })
 
   it('shows one quiet line when everything is fine', async () => {
@@ -174,43 +118,26 @@ describe('首页', () => {
     expect(screen.queryByText('全部正常')).toBeNull()
   })
 
-  it('shows one warning on its tile and the strip', async () => {
+  it('counts what waits for the owner beside the reminders, so the strip never contradicts 需要你处理', async () => {
+    await showHome({ ...oneWarning(), inbox: opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' }), itemSummary({ name: 'opsItems/M-19' })] }) })
+    const strip = await screen.findByRole('region', { name: '1 项需关注' })
+    expect(await within(strip).findByRole('link', { name: '3 件需要你处理' })).toHaveAttribute('href', '#/items')
+    expect(screen.getByRole('region', { name: '需要你处理' }).querySelectorAll('article')).toHaveLength(3)
+  })
+
+  it('shows one warning on its card and the strip, without a sentence that fits every code', async () => {
     await showHome(oneWarning())
     const strip = screen.getByRole('region', { name: '1 项需关注' })
     const item = within(strip).getByRole('listitem')
     expect(item).toHaveTextContent('邮件 → 任务 › Todofy 摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20')
-    expect(within(item).getByRole('link')).toHaveAttribute('href', '#/flows/mail-to-task/consume')
-
-    const todofy = within(launcher()).getByRole('button', { name: 'Todofy 状态：需关注，查看详情' })
-    expect(todofy).toHaveTextContent('需关注· 24 小时 41 封')
-    expect(within(launcher()).getByRole('button', { name: 'Mail Hero 状态：正常，查看详情' })).toBeInTheDocument()
+    expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', '#/flows/mail-to-task/consume')
+    // A code without guidance of its own gets none (no generic two sentences on every tab).
+    expect(within(item).queryByText(/下一步/)).toBeNull()
+    expect(within(apps()).getByRole('link', { name: /^Todofy：需关注/ })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: /^Mail Hero：正常/ })).toBeInTheDocument()
   })
 
-  it('opens a tile\'s detail sheet from its status line and returns focus', async () => {
-    await showHome(oneWarning())
-    const user = userEvent.setup()
-    const button = within(launcher()).getByRole('button', { name: 'Todofy 状态：需关注，查看详情' })
-    await user.click(button)
-    const sheet = screen.getByRole('dialog', { name: 'Todofy 状态' })
-    expect(within(sheet).getByText('原因').nextElementSibling).toHaveTextContent('模型预算超过 80%')
-    const signals = within(sheet).getByRole('list', { name: '主要信号' })
-    expect(within(signals).getByText('gemini_budget_80')).toBeInTheDocument()
-    const links = within(within(sheet).getByRole('list', { name: '相关位置' })).getAllByRole('link')
-    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['查看流程：邮件 → 任务 →', '#/flows/mail-to-task'],
-      ['查看流程：GTD 循环 →', '#/flows/gtd'],
-      ['查看流程：每日 Newsletter →', '#/flows/daily-newsletter'],
-      ['查看 Worker：todofy →', '#/cloudflare/worker/todofy'],
-      ['查看 Worker：todofy-core →', '#/cloudflare/worker/todofy-core'],
-      ['应用详情 →', '#/ops'],
-      ['打开 Todofy（新标签页）', 'https://todofy.ziyixi.science/'],
-    ])
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(button).toHaveFocus()
-  })
-
-  it('shows a stale links backup on its tile and in its sheet, with its Worker and no flow', async () => {
+  it('shows a stale links backup on its card and links the strip to its page', async () => {
     const base = healthy()
     const since = '2026-09-26T05:30:00Z'
     const links = { level: 'critical' as const, reason: 'backup_stale', consecutive_failures: 0, metric: null, top_signals: [{ code: 'backup_stale', severity: 'critical' as const, since }] }
@@ -222,29 +149,28 @@ describe('首页', () => {
       badges: { ...base.home.badges, ops: 1 },
     }
     await showHome({ ...base, home })
-    const user = userEvent.setup()
     const strip = screen.getByRole('region', { name: '1 项故障' })
     expect(within(strip).getByRole('listitem')).toHaveTextContent('短链接：备份过旧')
-    const button = within(launcher()).getByRole('button', { name: '短链接 状态：故障，查看详情' })
-    expect(button).toHaveTextContent('故障· 备份过旧')
-    await user.click(button)
-    const sheet = screen.getByRole('dialog', { name: '短链接 状态' })
-    const related = within(within(sheet).getByRole('list', { name: '相关位置' })).getAllByRole('link')
-    expect(related.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['查看 Worker：links →', '#/cloudflare/worker/links'],
-      ['应用详情 →', '#/ops'],
-      ['打开 短链接（新标签页）', 'https://s.ziyixi.science/_/'],
-    ])
+    expect(within(strip).getByRole('link', { name: /^查看：短链接/ })).toHaveAttribute('href', '#/apps/links')
+    expect(within(apps()).getByRole('link', { name: '短链接：故障，备份过旧，查看应用页' })).toHaveAttribute('href', '#/apps/links')
+    // The tab of the apps' pages carries its badge.
+    expect(screen.getByRole('link', { name: '应用，1 项需关注' })).toBeInTheDocument()
+    // 首页 spells out the explanation; another tab folds it under 说明.
+    expect(within(strip).getByText(/没有新的完整成功备份记录/).closest('details')).toBeNull()
+    renderApp('#/items')
+    await waitFor(() => expect(document.querySelector('details.attention-more')).not.toBeNull())
+    const folded = document.querySelector('details.attention-more') as HTMLElement
+    expect(folded.querySelector('summary')).toHaveTextContent('说明')
+    expect(folded).toHaveTextContent('没有新的完整成功备份记录')
   })
 
   it('greys only the unreachable app and says why', async () => {
     await showHome(todofyUnreachable())
-    const todofy = within(launcher()).getByRole('button', { name: 'Todofy 状态：无法连接，查看详情' })
-    expect(todofy).toHaveTextContent('无法连接· 连续 2 次')
-    expect(within(launcher()).getByRole('button', { name: 'Mail Hero 状态：正常，查看详情' })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: 'Todofy：无法连接，连续 2 次，查看应用页' })).toBeInTheDocument()
+    expect(within(apps()).getByRole('link', { name: /^Mail Hero：正常/ })).toBeInTheDocument()
     const strip = screen.getByRole('region', { name: '1 项故障' })
     expect(within(strip).getByRole('listitem')).toHaveTextContent('Todofy：应用无法连接')
-    expect(within(strip).getByRole('link')).toHaveAttribute('href', '#/ops')
+    expect(within(strip).getByRole('link', { name: /^查看/ })).toHaveAttribute('href', '#/apps/todofy')
   })
 
   it('never says 全部正常 while a tile is 未知 or 需关注: observed items lead, unknown first, with badges', async () => {
@@ -253,7 +179,8 @@ describe('首页', () => {
     const strip = screen.getByRole('region', { name: '1 项未知 · 1 项需关注' })
     const items = within(strip).getAllByRole('listitem')
     expect(items.map((item) => item.querySelector('.strip-text')?.textContent)).toEqual(['Todofy：无法连接', '个人网站：HTTP 状态异常'])
-    expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', '#/')
+    // An observed item of an entry opens the entry's page.
+    expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', '#/apps/todofy')
     expect(screen.getByRole('link', { name: '首页，2 项需关注' })).toBeInTheDocument()
   })
 
@@ -288,15 +215,14 @@ describe('首页', () => {
     expect(screen.queryByText('全部正常')).toBeNull()
   })
 
-  it('keeps the tiles as links while loading, with same-size skeletons', async () => {
+  it('keeps the cards as links while loading, with skeleton status lines', async () => {
     freezeClock()
     const scenario = healthy()
     installFetch((call) => (call.path === PATHS.registry ? json(scenario.registry) : new Promise<Response>(() => undefined)))
     renderApp()
-    await screen.findByRole('link', { name: /打开 Mail Hero/ })
-    expect(launcher()).toHaveAttribute('aria-busy', 'true')
-    expect(within(launcher()).getByRole('status')).toHaveTextContent('正在加载')
-    expect(within(launcher()).queryAllByRole('button')).toHaveLength(0)
+    const mail = await screen.findByRole('link', { name: 'Mail Hero，查看应用页' })
+    expect(mail).toHaveAttribute('href', '#/apps/mail-hero')
+    expect(mail.querySelector('.skeleton-line')).not.toBeNull()
   })
 
   it('marks every status unknown when the view fails, keeping the links', async () => {
@@ -308,9 +234,7 @@ describe('首页', () => {
     await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       expect.stringContaining('无法加载首页数据：服务暂时不可用'), expect.stringContaining('无法读取事项：服务暂时不可用'),
     ]))
-    const mail = await within(launcher()).findByRole('button', { name: 'Mail Hero 状态：未知，查看详情' })
-    expect(mail).toHaveTextContent('无法获取这一项的数据')
-    expect(within(launcher()).getByRole('link', { name: /打开 Mail Hero/ })).toBeInTheDocument()
+    expect(await within(apps()).findByRole('link', { name: 'Mail Hero：未知，查看应用页' })).toHaveAttribute('href', '#/apps/mail-hero')
   })
 
   it('renders control_unavailable_count notice, held badges, and expand/collapse toggle on the attention strip', async () => {

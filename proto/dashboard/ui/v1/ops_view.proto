@@ -1,4 +1,4 @@
-// 操作与记录, the ops view (dashboard/docs/design-v2.md §5): the guard and canary actions, the digest and every
+// The ops view (dashboard/docs/design-v2.md §5), which 应用 and 备份 read: the guard and canary actions, the digest and every
 // ops-v1 app's last status. The wire rules of attention.proto apply.
 //
 // (-- api-linter: core::0142::time-field-type=disabled

@@ -34,6 +34,9 @@
  * | GetPlatformOpsKey     | GET  /api/v1/platformOpsKey           | DO, 1 call     | 1 row; the first read makes it |
  * | RotatePlatformOpsKey  | POST /api/v1/platformOpsKey:rotate    | DO             | CSRF + Origin; request_id      |
  *
+ * An app's page (docs/design.md §19): GetAppRecord (GET /api/v1/appRecords/{entry}, one DO call reading the app's
+ * operation runs within the audit retention and its items by their key).
+ *
  * The usage history (docs/design.md §20): GetUsageHistory (GET /api/v1/usageHistory, one DO call reading at most a line's
  * HISTORY_DAYS + 4 weeks of days and the windows), AddUsageWindow and EndUsageWindow (POSTs: CSRF + Origin, request_id).
  *

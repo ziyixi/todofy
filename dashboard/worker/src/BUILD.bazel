@@ -575,6 +575,8 @@ ts_source_library(
     deps = [
         ":guardrails/gate",
         ":guardrails/rules",
+        ":guardrails/schema",
+        ":guardrails/selftest",
         ":guardrails/switches",
         ":items/audit",
         ":items/schema",

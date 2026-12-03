@@ -34,7 +34,7 @@ message Registry {
   string build = 2 [(google.api.field_behavior) = REQUIRED];
   // The launcher's groups on 首页, by kind.
   repeated EntryGroup entry_groups = 3 [(google.api.field_behavior) = REQUIRED];
-  // The business groups on 业务流程.
+  // The business groups on 流程.
   repeated FlowGroup flow_groups = 4 [(google.api.field_behavior) = REQUIRED];
   // Every entry, in registry order.
   repeated RegistryEntry entries = 5 [(google.api.field_behavior) = REQUIRED];
@@ -125,7 +125,7 @@ message RegistryEntry {
       ]
     }
   ];
-  // The tile's accent; each has light and dark tokens in web/src/styles.
+  // The tile's accent; each has its tokens in web/src/styles/tokens.css.
   string accent = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {

@@ -229,10 +229,10 @@ enum View {
   VIEW_UNSPECIFIED = 0;
   // 首页.
   VIEW_HOME = 1;
-  // 业务流程.
+  // 流程 (formerly 业务流程).
   VIEW_FLOWS = 2;
-  // Cloudflare.
+  // 用量 (formerly Cloudflare 监控).
   VIEW_CLOUDFLARE = 3;
-  // 操作与记录.
+  // 应用: the apps' pages (formerly 操作与记录).
   VIEW_OPS = 4;
 }

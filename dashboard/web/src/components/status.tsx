@@ -7,7 +7,6 @@ import {
   Globe,
   Link,
   ListChecks,
-  Lock,
   Mail,
   Newspaper,
   NotebookPen,
@@ -44,16 +43,7 @@ export function EntryIcon({ icon, accent, small = false }: { icon: IconKey; acce
   )
 }
 
-/** The Access lock: informational, with its own accessible name (never an emoji). */
-export function AccessLock({ size = 14 }: { size?: number }) {
-  return (
-    <span className="access-lock" role="img" aria-label="受 Access 保护" title="受 Access 保护">
-      <Lock size={size} aria-hidden="true" />
-    </span>
-  )
-}
-
-export type Shape = 'circle' | 'bars' | 'triangle' | 'square' | 'diamond' | 'ring' | 'none'
+export type Shape = 'circle' | 'bars' | 'triangle' | 'square' | 'diamond' | 'ring' | 'info' | 'none'
 
 const LEVEL_SHAPE: Readonly<Record<Level, Shape>> = {
   ok: 'circle',
@@ -65,15 +55,16 @@ const LEVEL_SHAPE: Readonly<Record<Level, Shape>> = {
   link: 'none',
 }
 
+/** A tone's shape. Info (处理中, 新发现, 已修复，待验证) is ⓘ: ‖ is a level's 已暂停 only, never a word that is not paused. */
 const TONE_SHAPE: Readonly<Record<Tone, Shape>> = {
   ok: 'circle',
   warn: 'triangle',
   danger: 'square',
-  info: 'bars',
+  info: 'info',
   neutral: 'diamond',
 }
 
-/** The shape half of a status mark (● ‖ ▲ ■ ◆ ○). Decorative: the word next to it carries the meaning. */
+/** The shape half of a status mark (● ‖ ▲ ■ ◆ ○ ⓘ). Decorative: the word next to it carries the meaning. */
 export function Mark({ shape, tone, size = 11 }: { shape: Shape; tone: Tone; size?: number }) {
   if (shape === 'none') return null
   return (
@@ -83,6 +74,13 @@ export function Mark({ shape, tone, size = 11 }: { shape: Shape; tone: Tone; siz
       {shape === 'triangle' ? <path d="M6 1.2 11.2 10.6H.8z" fill="currentColor" /> : null}
       {shape === 'square' ? <rect x="1.5" y="1.5" width="9" height="9" rx="1" fill="currentColor" /> : null}
       {shape === 'diamond' ? <path d="M6 .8 11.2 6 6 11.2.8 6z" fill="currentColor" /> : null}
+      {shape === 'info' ? (
+        <>
+          <circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <circle cx="6" cy="3.75" r="0.95" fill="currentColor" />
+          <rect x="5.25" y="5.2" width="1.5" height="3.9" rx=".5" fill="currentColor" />
+        </>
+      ) : null}
       {shape === 'bars' ? (
         <>
           <rect x="2.5" y="1.5" width="2.6" height="9" rx=".6" fill="currentColor" />

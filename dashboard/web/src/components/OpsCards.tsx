@@ -1,45 +1,62 @@
-import { ChevronRight, ShieldAlert } from 'lucide-react'
+import { Info, ShieldAlert } from 'lucide-react'
 import { useState } from 'react'
 import type { OpsActivity, OpsChange, OpsIncident, OpsInbox, OpsItemSummary, OpsSwitch } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import { api } from '../api/client'
 import { failureText } from '../api/passkey-proof'
 import { useOpsWrite } from '../api/queries'
-import { formatClock, formatRelative, formatTime } from '../lib/format'
-import { SEVERITY, signalLabel } from '../lib/labels'
+import { formatClock, formatDayTime, formatRelative, formatTime } from '../lib/format'
+import { reasonLabel, SEVERITY } from '../lib/labels'
 import {
-  activityLabel, INCIDENTS, itemIdOf, optionLabel, PLAN_TYPE, SWITCH_REASON, SWITCHES, switchValueLabel, VIA, VERIFY,
+  activityLabel, INCIDENTS, itemIdOf, ITEM_STATE, optionLabel, PLAN_TYPE, switchOrigin, SWITCHES, switchValueLabel, VERIFY,
   type IncidentName, type SwitchName,
 } from '../lib/ops-labels'
-import { nameOf, type Reg } from '../lib/registry'
+import { nameOf, sourceHash, type Reg } from '../lib/registry'
 import { routeHash } from '../router'
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions'
-import { Button, Pill } from './ui'
+import { Button, Card, CardLink, Empty, Parts, Pill, Row, Rows, Section, type CardTone } from './ui'
 
 const itemHash = (name: string): string => routeHash({ view: 'items', item: itemIdOf(name) })
+
+/** A source's name, linked to where it is shown (sourceHash); plain when it has no page. */
+function SourceName({ reg, source }: { reg: Reg; source: string }) {
+  const href = sourceHash(reg, source)
+  return href === null ? <>{nameOf(reg, source)}</> : <a href={href}>{nameOf(reg, source)}</a>
+}
+
+/** A severity's hairline on a card. */
+export function toneOf(severity: string): CardTone | undefined {
+  return severity === 'critical' || severity === 'warning' || severity === 'info' ? severity : undefined
+}
+
+/** A time on a timeline: the clock today, with the day otherwise ("昨天 23:30", "11月27日 09:06"). */
+export function timelineAt(iso: string, now: Date): string {
+  const today = new Date(iso).toDateString() === now.toDateString()
+  return today ? formatClock(iso) : formatDayTime(iso, now)
+}
 
 /** The agent's health in one line: Duet's last read, the last round, the agent mode; the policy when it is not active. */
 export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
   const { health } = inbox
   const agent = inbox.switches.find((entry) => entry.name === 'opsSwitches/agent_mode')
   return (
-    <div className="ops-status small" aria-label="运维状态">
+    <div className="cluster small muted" aria-label="运维状态">
       <span>Duet 上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
       <span>
         上一轮运维：
-        {health.round_running ? '进行中' : health.last_round_result === null ? '还没有' : `${health.last_round_result === 'ok' ? '正常结束' : '未正常结束'}（${formatTime(health.last_round_at ?? '', now)}）`}
+        {health.round_running ? '进行中' : health.last_round_result === null ? '还没有' : `${health.last_round_result === 'ok' ? '正常结束' : '未正常结束'}（${timelineAt(health.last_round_at ?? '', now)}）`}
       </span>
-      {agent !== undefined ? <span>agent：{switchValueLabel('agent_mode', agent.value)}</span> : null}
-      {health.agent_missing ? <span className="text-warn">agent 已连续错过运维轮</span> : null}
-      {inbox.policy !== 'active' ? <span className="text-warn">{inbox.policy === 'draft' ? '运维策略为草稿：agent 最多只读' : '运维策略未加载：agent 已停'}</span> : null}
+      {agent !== undefined ? <span>Agent 模式：{switchValueLabel('agent_mode', agent.value)}</span> : null}
+      {health.agent_missing ? <span className="text-warn">Agent 已连续错过运维轮</span> : null}
+      {inbox.policy !== 'active' ? <span className="text-warn">{inbox.policy === 'draft' ? '运维策略为草稿：Agent 最多只读' : '运维策略未加载：Agent 已停'}</span> : null}
     </div>
   )
 }
 
 /**
- * 「agent 当前生效的改动」: only while there are any, each with its end or 「直到你恢复」, and an undo when Home can. A
- * switch lowered by Duet or by Home's own triggers is one too, held until the owner raises it in 开关 (with a passkey):
- * Duet's brief lists it the same way (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it
- * ends on 用量 (EndUsageWindow), which the line links to.
+ * 「生效中的改动」 (DESIGN 4.10's 「agent 当前生效的改动」): one slim line, only while there are any, each with its end or
+ * 「直到你恢复」, and an undo when Home can. A switch lowered by Duet or by Home's own triggers is one too, held until the
+ * owner raises it in 开关 (with a passkey): Duet's brief lists it the same way (guardrails/gate.ts briefFacts). A window
+ * of expected usage has no undo here: it ends on 用量 (EndUsageWindow), which the line links to.
  */
 export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes: readonly OpsChange[]; switches: readonly OpsSwitch[]; now: Date }) {
   const undo = useOpsWrite((name: string) => api.undoOpsChange(name))
@@ -47,54 +64,82 @@ export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes
   const held = switches.filter((entry) => entry.stored !== null && entry.changed_via !== null && entry.changed_via !== 'home')
   if (changes.length === 0 && held.length === 0) return null
   return (
-    <section className="ops-changes" aria-labelledby="ops-changes-title">
-      <h2 id="ops-changes-title" className="ops-changes-title">agent 当前生效的改动</h2>
-      <ul className="ops-changes-list">
-        {changes.map((change) => (
-          <li key={change.name} className="ops-change">
-            <span>
-              {nameOf(reg, change.app)} · {change.op_title ?? change.op} · {change.until === null ? '直到你恢复' : `到 ${formatTime(change.until, now)}`}
-              {!change.undoable && change.app === 'dashboard' && change.op === 'usage_window' ? (
-                <>
-                  {' · '}
-                  <a href={routeHash({ view: 'cloudflare' })}>在「用量」里结束</a>
-                </>
-              ) : null}
-            </span>
-            {change.undoable ? (
-              <Button
-                variant="ghost"
-                disabled={undo.isPending}
-                onClick={() => {
-                  setMessage(null)
-                  undo.mutate(change.name ?? '', {
-                    onSuccess: () => setMessage({ ok: true, text: '已撤销，下一次 Alarm 执行。' }),
-                    onError: (error) => setMessage({ ok: false, text: errorText(error) }),
-                  })
-                }}
-              >
-                撤销
-              </Button>
-            ) : null}
-          </li>
-        ))}
-        {held.map((entry) => {
-          const name = (entry.name ?? '').replace(/^opsSwitches\//, '') as SwitchName
-          return (
-            <li key={entry.name} className="ops-change">
-              <span>
-                {SWITCHES[name].title}：{switchValueLabel(name, entry.stored ?? '')} · {entry.changed_via !== null ? VIA[entry.changed_via] : ''} · 直到你恢复（在「开关」里调高）
-              </span>
-            </li>
-          )
-        })}
-      </ul>
-      <ActionMessage message={message} />
+    <section className="notice notice-info" aria-labelledby="ops-changes-title">
+      <Info size={16} aria-hidden="true" />
+      <div className="stack">
+        <div className="cluster">
+          <h2 id="ops-changes-title" className="small strong">生效中的改动</h2>
+          <ul className="cluster" aria-labelledby="ops-changes-title">
+            {changes.map((change) => (
+              <li key={change.name} className="cluster">
+                <span>
+                  <SourceName reg={reg} source={change.app} /> · {change.op_title ?? change.op} ·{' '}
+                  <span className="nowrap">{change.until === null ? '直到你恢复' : `到 ${formatTime(change.until, now)}`}</span>
+                  {!change.undoable && change.app === 'dashboard' && change.op === 'usage_window' ? (
+                    <>
+                      {' · '}
+                      <a href={routeHash({ view: 'usage' })}>在「用量」里结束</a>
+                    </>
+                  ) : null}
+                </span>
+                {change.undoable ? (
+                  <Button
+                    className="btn-small"
+                    disabled={undo.isPending}
+                    onClick={() => {
+                      setMessage(null)
+                      undo.mutate(change.name ?? '', {
+                        onSuccess: () => setMessage({ ok: true, text: '已撤销，下一次 Alarm 执行。' }),
+                        onError: (error) => setMessage({ ok: false, text: failureText(error) }),
+                      })
+                    }}
+                  >
+                    撤销
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+            {held.map((entry) => {
+              const name = (entry.name ?? '').replace(/^opsSwitches\//, '') as SwitchName
+              return (
+                <li key={entry.name}>
+                  {SWITCHES[name].title}：{switchValueLabel(name, entry.stored ?? '')} · {switchOrigin(entry.changed_via, entry.reason)} · 直到你在「开关」里调高
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+        <ActionMessage message={message} />
+      </div>
     </section>
   )
 }
 
-const errorText = failureText
+/**
+ * One item as a card opening it (事项's list, an app's 历史事项): its id, its source (`withApp`; an app's own page leaves
+ * it out), its state, one line of reason, its severity and when its state last changed.
+ */
+export function ItemCard({ reg, item, now, withApp = true }: { reg: Reg; item: OpsItemSummary; now: Date; withApp?: boolean }) {
+  const id = itemIdOf(item.name)
+  const state = ITEM_STATE[item.state]
+  return (
+    <li>
+      <CardLink href={itemHash(item.name)} label={`${withApp ? `${id}：${nameOf(reg, item.app)}，` : `${id}：`}${state.label}`} tone={toneOf(item.severity)}>
+        <span className="card-head">
+          {/* The id and the app wrap as whole parts: never "M-4 ·" above its app. */}
+          <span className="card-title">{withApp ? <Parts>{[id, nameOf(reg, item.app)]}</Parts> : id}</span>
+          <Pill tone={state.tone}>{state.label}</Pill>
+        </span>
+        <span className="wrap">{item.conclusion ?? reasonLabel(item.code)}</span>
+        <span className="small muted">
+          {SEVERITY[item.severity].label}{item.conclusion !== null ? ` · ${reasonLabel(item.code)}` : ''} · <span className="nowrap">{formatTime(item.state_at, now)}</span>
+          {item.shelved_until !== null ? <> · 搁置到 <span className="nowrap">{formatTime(item.shelved_until, now)}</span></> : ''}
+          {item.security ? ' · 安全类' : ''}
+        </span>
+      </CardLink>
+    </li>
+  )
+}
 
 /** One item that needs the owner: one line of reason, the plan's recommendation, one primary action. */
 export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now: Date }) {
@@ -104,26 +149,26 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
     ? { etag: item.etag, kind, plan_id: option?.plan_id, fingerprint: option?.fingerprint, ...(proof === null ? {} : { proof }) }
     : { etag: item.etag, kind }))
   return (
-    <article className={`ops-card ops-card-${item.severity}`} aria-labelledby={`card-${id}`}>
-      <header className="ops-card-head">
-        <h3 id={`card-${id}`} className="ops-card-title">
-          <a href={itemHash(item.name)}>{id}</a> · {nameOf(reg, item.app)}
+    <article className={`card card-tone-${toneOf(item.severity) ?? 'info'}`} aria-labelledby={`card-${id}`}>
+      <header className="card-head">
+        <h3 id={`card-${id}`} className="card-title">
+          <Parts>{[<a key="id" href={itemHash(item.name)}>{id}</a>, <SourceName key="app" reg={reg} source={item.app} />]}</Parts>
         </h3>
         <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>
       </header>
-      <p className="ops-card-reason">{item.conclusion ?? signalLabel(item.code)}</p>
+      <p className="wrap">{item.conclusion ?? reasonLabel(item.code)}</p>
       {option !== null ? (
-        <p className="small muted ops-card-plan">
+        <p className="small muted wrap">
           建议（{PLAN_TYPE[option.type]}）：{option.type === 'runtime_op' ? `${optionLabel(option)} · ` : ''}
-          <span className="ops-agent-text">{option.summary}</span>
+          {option.summary}
         </p>
       ) : null}
       {item.security ? (
-        <p className="small ops-card-note">
+        <p className="small text-warn">
           <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Duet 只看到条数。
         </p>
       ) : null}
-      <footer className="ops-card-foot">
+      <footer className="card-foot">
         {option?.approvable === true ? (
           <ConfirmAction
             label="批准建议"
@@ -140,15 +185,14 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
             {option.home_only ? <p className="small">这是只能在 Home 上批准的操作。</p> : null}
           </ConfirmAction>
         ) : option?.type === 'owner_only' ? (
-          <ConfirmAction label="我已处理" title={`${id}：我已处理`} variant="primary" run={() => decide('owner_done', null)} done="已记下，agent 下一轮验证。">
-            <p>按方案做完了吗？确认后事项转为「已修复，待验证」，agent 下一轮验证。</p>
+          <ConfirmAction label="我已处理" title={`${id}：我已处理`} variant="primary" run={() => decide('owner_done', null)} done="已记下，Agent 下一轮验证。">
+            <p>按方案做完了吗？确认后事项转为「已修复，待验证」，Agent 下一轮验证。</p>
           </ConfirmAction>
         ) : null}
-        <a className="ops-card-link" href={itemHash(item.name)}>
-          {option?.approvable === true || option?.type === 'owner_only' ? '详情' : '查看并处理'}
-          <ChevronRight size={14} aria-hidden="true" />
+        <a className="small" href={itemHash(item.name)}>
+          {option?.approvable === true || option?.type === 'owner_only' ? '详情' : '查看并处理'} →
         </a>
-        <span className="small muted ops-card-age">{formatRelative(item.state_at, now)}转给你</span>
+        <span className="small muted nowrap">{formatRelative(item.state_at, now)}转给你</span>
       </footer>
     </article>
   )
@@ -159,19 +203,19 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
   const name = (incident.name ?? '').replace(/^opsIncidents\//, '') as IncidentName
   const info = INCIDENTS[name]
   return (
-    <article className="ops-card ops-card-critical" aria-labelledby={`incident-${name}`}>
-      <header className="ops-card-head">
-        <h3 id={`incident-${name}`} className="ops-card-title">
+    <article className="card card-tone-critical" aria-labelledby={`incident-${name}`}>
+      <header className="card-head">
+        <h3 id={`incident-${name}`} className="card-title">
           {incident.item !== null ? <a href={itemHash(incident.item)}>{itemIdOf(incident.item)}</a> : null}
           {incident.item !== null ? ' · ' : null}
           {info.title}
         </h3>
         <Pill tone="danger">严重</Pill>
       </header>
-      <p className="ops-card-reason">
-        {String(incident.count)} 次，最近 {formatTime(incident.last_at, now)}。{info.effect}
+      <p>
+        {String(incident.count)} 次，最近 <span className="nowrap">{formatTime(incident.last_at, now)}</span>。{info.effect}
       </p>
-      <footer className="ops-card-foot">
+      <footer className="card-foot">
         <ConfirmAction
           label="清除"
           title={`清除事件：${info.title}`}
@@ -191,49 +235,45 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
 export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now: Date }) {
   const empty = inbox.incidents.length === 0 && inbox.needs_owner.length === 0
   return (
-    <section className="ops-needs" aria-labelledby="ops-needs-title">
-      <div className="block-head">
-        <h2 id="ops-needs-title">需要你处理</h2>
-        <a href={routeHash({ view: 'items' })}>全部事项 →</a>
-      </div>
-      {empty ? <p className="empty">没有需要你处理的事。</p> : null}
-      <div className="ops-cards">
-        {inbox.incidents.map((incident) => <IncidentCard key={incident.name} incident={incident} now={now} />)}
-        {inbox.needs_owner.map((item) => <NeedsOwnerCard key={item.name} reg={reg} item={item} now={now} />)}
-      </div>
+    <Section id="ops-needs" title="需要你处理" aside={<a href={routeHash({ view: 'items' })}>全部事项 →</a>}>
+      {empty ? <Empty>没有需要你处理的事。</Empty> : null}
+      {empty ? null : (
+        <div className="stack">
+          {inbox.incidents.map((incident) => <IncidentCard key={incident.name} incident={incident} now={now} />)}
+          {inbox.needs_owner.map((item) => <NeedsOwnerCard key={item.name} reg={reg} item={item} now={now} />)}
+        </div>
+      )}
       {inbox.needs_owner_omitted > 0 ? (
         <p className="small">
           还有 {String(inbox.needs_owner_omitted)} 项，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>在事项页查看</a>。
         </p>
       ) : null}
-    </section>
+    </Section>
   )
 }
 
-/** 「agent 最近处理的」: the agent's latest writes on items, newest first. */
+/** 「Agent 最近处理的」: the agent's latest writes on items, newest first, each with its day when not today. */
 export function ActivityTimeline({ reg, activity, now }: { reg: Reg; activity: readonly OpsActivity[]; now: Date }) {
   return (
-    <section className="ops-activity" aria-labelledby="ops-activity-title">
-      <h2 id="ops-activity-title" className="block-title">agent 最近处理的</h2>
+    <Section id="ops-activity" title="Agent 最近处理的">
       {activity.length === 0 ? (
-        <p className="empty">agent 最近没有处理事项。</p>
+        <Empty>Agent 最近没有处理事项。</Empty>
       ) : (
-        <ol className="ops-timeline">
+        <Rows timeline label="Agent 最近处理的">
           {activity.map((row, index) => (
-            <li key={`${row.at}-${String(index)}`} className="ops-timeline-row">
-              <time className="ops-timeline-at small muted" dateTime={row.at} title={formatTime(row.at, now)}>
-                {formatClock(row.at)}
-              </time>
-              <span className="ops-timeline-text">
+            <Row key={`${row.at}-${String(index)}`} at={<time dateTime={row.at} title={formatTime(row.at, now)}>{timelineAt(row.at, now)}</time>}>
+              <span>
                 {row.item !== null ? <a href={itemHash(row.item)}>{itemIdOf(row.item)}</a> : null}
                 {row.app !== null ? ` · ${nameOf(reg, row.app)}` : ''} · {activityLabel(row)}
-                {row.verify !== null && Object.hasOwn(VERIFY, row.verify) ? `（${(VERIFY[row.verify] as { label: string }).label}）` : ''}
+                {/* An operation's verification; the inbox's own verify events already say theirs. */}
+                {row.verify !== null && row.op !== 'verified' && row.op !== 'verify_failed' && Object.hasOwn(VERIFY, row.verify)
+                  ? `（${(VERIFY[row.verify] as { label: string }).label}）` : ''}
               </span>
-            </li>
+            </Row>
           ))}
-        </ol>
+        </Rows>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -246,25 +286,21 @@ function SwitchRow({ entry }: { entry: OpsSwitch }) {
   const current = values.findIndex((option) => option.value === (entry.stored ?? entry.value))
   const capped = entry.stored !== null && entry.stored !== entry.value
   return (
-    <div className="ops-switch" role="group" aria-labelledby={`switch-${name}`}>
-      <div className="ops-switch-head">
-        <span id={`switch-${name}`} className="ops-switch-title">{SWITCHES[name].title}</span>
-        <span className="ops-switch-value">{switchValueLabel(name, entry.value)}</span>
-      </div>
-      <div className="ops-switch-options">
+    <Row title={<span id={`switch-${name}`}>{SWITCHES[name].title}</span>} aside={<span className="small">{switchValueLabel(name, entry.value)}</span>}>
+      <div className="stack" role="group" aria-labelledby={`switch-${name}`}>
+      <div className="btn-group">
         {values.map((option, index) => {
           const selected = index === current
           if (index < current || current < 0) {
             return (
               <Button
                 key={option.value}
-                className="ops-switch-option"
                 disabled={lower.isPending}
                 onClick={() => {
                   setMessage(null)
                   lower.mutate(option.value, {
                     onSuccess: () => setMessage({ ok: true, text: `已调为${option.label}。` }),
-                    onError: (error) => setMessage({ ok: false, text: errorText(error) }),
+                    onError: (error) => setMessage({ ok: false, text: failureText(error) }),
                   })
                 }}
               >
@@ -274,7 +310,7 @@ function SwitchRow({ entry }: { entry: OpsSwitch }) {
           }
           if (selected) {
             return (
-              <Button key={option.value} className="ops-switch-option" aria-pressed="true" disabled>
+              <Button key={option.value} aria-pressed="true" disabled>
                 {option.label}
               </Button>
             )
@@ -294,24 +330,24 @@ function SwitchRow({ entry }: { entry: OpsSwitch }) {
           )
         })}
       </div>
-      <p className="small muted">
+      <span className="small muted">
         {entry.blocked_by.length > 0 ? `${entry.blocked_by.map((incident) => INCIDENTS[incident].title).join('、')}：清除后才能调高。` : null}
         {capped ? `已设为${switchValueLabel(name, entry.stored ?? '')}，运维策略当前只允许${switchValueLabel(name, entry.value)}。` : null}
-        {entry.stored !== null && entry.changed_at !== null && entry.changed_via !== null
-          ? `${VIA[entry.changed_via]} · ${entry.reason !== null && Object.hasOwn(SWITCH_REASON, entry.reason) ? (SWITCH_REASON[entry.reason] as string) : ''}`
-          : '运维策略的默认值'}
-      </p>
+        {entry.stored !== null && entry.changed_at !== null && entry.changed_via !== null ? switchOrigin(entry.changed_via, entry.reason) : '运维策略的默认值'}
+      </span>
       <ActionMessage message={message} />
-    </div>
+      </div>
+    </Row>
   )
 }
 
 /** The agent mode and the MCP command switch. */
 export function SwitchesCard({ switches }: { switches: readonly OpsSwitch[] }) {
   return (
-    <section className="ops-switches card" aria-labelledby="ops-switches-title">
-      <h2 id="ops-switches-title" className="block-title">开关</h2>
-      {switches.map((entry) => <SwitchRow key={entry.name} entry={entry} />)}
-    </section>
+    <Card id="ops-switches" title="开关" level={2}>
+      <Rows>
+        {switches.map((entry) => <SwitchRow key={entry.name} entry={entry} />)}
+      </Rows>
+    </Card>
   )
 }

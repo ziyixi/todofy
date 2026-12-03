@@ -8,13 +8,13 @@ async function showFlows(scenario: Scenario, hash = '#/flows') {
   freezeClock()
   serve(scenario)
   renderApp(hash)
-  await screen.findByRole('heading', { level: 1, name: '业务流程' })
+  await screen.findByRole('heading', { level: 1, name: '流程' })
   return userEvent.setup()
 }
 
 const card = (name: string) => screen.getByRole('article', { name })
 
-describe('业务流程', () => {
+describe('流程', () => {
   it('shows a saved dismissal in open, collapsed and Home tile summaries without changing the underlying level', async () => {
     const base = oneWarning()
     const item = base.flows.attention.items[0]!
@@ -28,9 +28,9 @@ describe('业务流程', () => {
     expect(base.flows.flows.find(flow => flow.id === 'mail-to-task')?.level).toBe('warning')
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }))
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed')
-    // 首页 lists the flows no more; its app tile says the same.
+    // 首页 lists the flows no more; its app card says the same.
     await user.click(screen.getByRole('link', { name: '首页' }))
-    expect(await screen.findByRole('button', { name: 'Todofy 状态：本批提醒已关闭，查看详情' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /^Todofy：本批提醒已关闭/ })).toBeInTheDocument()
   })
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -150,11 +150,14 @@ describe('业务流程', () => {
 
     const detail = within(mail).getByRole('region', { name: /^Todofy 摘要/ })
     expect(within(detail).getByText('模型预算超过 80%')).toBeInTheDocument()
-    expect(within(detail).getByText('gemini_budget_80')).toBeInTheDocument()
+    // Chinese only: no raw code beside the label, every metric by its name and unit.
+    expect(within(detail).queryByText('gemini_budget_80')).toBeNull()
+    expect(within(detail).getByRole('list', { name: '指标' })).toHaveTextContent(/^比例 82.4%$/)
+    expect(detail).not.toHaveTextContent(/[a-z]+_[a-z]+/)
     expect(within(detail).getByText(/24 小时 41 封 · 模型调用 43 · 处理中事件 0/)).toBeInTheDocument()
-    expect(within(detail).getByRole('link', { name: '在 Cloudflare 中查看 todofy、todofy-core →' })).toHaveAttribute(
+    expect(within(detail).getByRole('link', { name: '在「用量」中查看 todofy、todofy-core →' })).toHaveAttribute(
       'href',
-      '#/cloudflare/worker/todofy',
+      '#/usage/worker/todofy',
     )
     expect(within(detail).getByRole('link', { name: '打开 Todofy（新标签页）' })).toHaveAttribute('target', '_blank')
   })
@@ -171,7 +174,8 @@ describe('业务流程', () => {
 
   it('shows the canary inside the mail flow: 14 days, today and its scope verbatim', async () => {
     await showFlows(oneWarning())
-    const canary = within(card('邮件 → 任务')).getByRole('region', { name: /^金丝雀 · 每天 16:00 UTC（本地 00:00） ?定时$/ })
+    // Its heading's two parts wrap whole (components/ui.tsx Parts); the name keeps their unseen "·".
+    const canary = within(card('邮件 → 任务')).getByRole('region', { name: /^金丝雀 ?· ?每天 16:00 UTC（本地 00:00） ?定时$/ })
     const list = within(canary).getByRole('list', { name: '近 14 天金丝雀结果（按 UTC 日）' })
     // Real list semantics (F8): 14 listitems, each holding one named cell.
     expect(within(list).getAllByRole('listitem')).toHaveLength(14)
@@ -194,8 +198,8 @@ describe('业务流程', () => {
       expect.stringMatching(/^Todofy 完成完成 · 00:06（\+6 分钟）/),
       expect.stringMatching(/^结束完成 · 00:06（\+6 分钟）/),
     ])
-    expect(within(canary).getByText('本 UTC 日（2026-09-29）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次')
-    expect(within(canary).getByRole('link', { name: '“操作与记录”' })).toHaveAttribute('href', '#/ops')
+    expect(within(canary).getByText('本 UTC 日（9月29日）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次')
+    expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home')
     expect(within(canary).getByText('最近 14 次运行')).toBeInTheDocument()
   })
 
@@ -226,7 +230,9 @@ describe('业务流程', () => {
     const serve = within(site).getByRole('button', { name: '阶段 3 网站可用：正常，HTTP 200 · 180 ms' })
     await user.click(serve)
     const detail = within(site).getByRole('region', { name: /^网站可用/ })
-    expect(within(detail).getByText(/HTTP 200 · 180 ms · 今天 00:30 检查/)).toBeInTheDocument()
+    expect(within(detail).getByText(/^探测/).closest('p')).toHaveTextContent('探测 HTTP 200 · 180 ms · 今天 00:30 检查')
+    // The time never breaks inside ("今 / 天").
+    expect(within(detail).getByText('今天 00:30 检查')).toHaveClass('nowrap')
     await user.click(within(site).getByRole('button', { name: /^阶段 2 内容同步/ }))
     expect(within(site).getByRole('region', { name: /^内容同步/ })).toBeInTheDocument()
     expect(within(site).queryByText(/最近有请求/)).toBeNull()

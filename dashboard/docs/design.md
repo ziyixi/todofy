@@ -213,6 +213,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 | Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
+| App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -235,18 +236,24 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has four hash-routed views: Home launcher/attention, business flows, usage (用量: the Cloudflare observations with
-the usage history, §20) and operations.
-Only the visible view polls, every five minutes; registry is read once per load. Cards keep registry order. Light/dark
-styles use text plus status shapes, with separate launch links and status-detail controls; links use
-`noopener noreferrer`. A failing source affects its own evidence, not the entire layout.
+The UI has six hash-routed tabs (§19): 首页, 事项, 应用 (one page per app), 用量 (the Cloudflare observations with the
+usage history, §20), 备份 and 流程. Only what the shown tab needs is read, every five minutes; registry is read once per
+load. Cards keep registry order. Status uses text plus status shapes; links use `noopener noreferrer`. A failing source
+affects its own evidence, not the entire layout.
 
-The visual contract is the warm-paper/ink-blue token set in `web/src/styles/tokens.css`: paper `#f3f1ec`, cards
-`#fcfbf8`, ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`. Components use the light/dark tokens, with
-4.5:1 text and 3:1 non-text contrast requirements. Status uses shape plus word; external fonts, gradients and
-status-only color meanings are avoided. On phones, apps/sites share a three-column launcher grid, services are
-readable rows and the four-tab bar reserves 60px plus safe area; desktop tabs sit below the title. Launch links
-and status-detail controls remain separate accessible elements.
+**Styles.** The design tokens are `web/src/styles/tokens.css`: paper `#f3f1ec`, cards `#fcfbf8`, ink `#1d2126`, muted
+text `#5a5f66` and accent `#2b5c8a`, one light scheme only. `styles/tokens.test.ts` measures 4.5:1 for every word colour
+on the grounds it is written on and 3:1 for every status shape and entry icon. The base components are
+`styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
+(shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
+button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
+dialog and form field. 首页, 事项, 应用 and 备份 use only these; the older pages' own rules (the strip, 流程, 用量's
+tables, 金丝雀) stay in `styles/app.css` until they are rewritten. External fonts, gradients and status-only colour
+meanings are avoided. On a phone the bottom bar holds 首页, 事项, 应用 and 更多 (用量, 备份, 流程) in 60 px plus the safe
+area; on one of those three, 更多's slot shows that tab (its icon, its name and only its own count); from 720 px the six
+tabs sit in the top bar. Text is never scaled with a chart: 用量's daily chart stretches its bars only, its labels are
+the page's own type. A key or code without a Chinese name is never shown inline, only under a folded 原始计数.
+`styles/layout.test.ts` pins these rules.
 
 | Observation | Level rule |
 | --- | --- |
@@ -732,13 +739,13 @@ first read of its public key, or the first signed request) and keeps it in one r
 key never leaves the object: the backup leaves the table out and a restore never fills it (schema version 4,
 [backup](backup.md)), nothing serves or logs it, and the owner API answers the public part only: GetPlatformOpsKey
 (`GET /api/v1/platformOpsKey`: the key id, `home_` and 12 hex digits of the public key's SHA-256, the raw public key in
-unpadded base64url and when it was made). 操作与记录 shows them in a card, whose button copies the key as the one JSON
-entry the daemon's installed keys take. A new key in place of this one (RotatePlatformOpsKey, the card's 更换密钥) is
-an action only Home takes, with a passkey proof for exactly the stored key (purpose `rotate_platform_ops_key` with its
-`key_id`, §18): the proof is spent and the row replaced in one transaction, after the new pair is made, so a page that
-showed an older key replaces nothing; a repeated `request_id` answers the key the first request made. The old key
-signs nothing more, and the daemon refuses Home (`signature_invalid`) until the owner installs the new public key and
-removes the old one.
+unpadded base64url and when it was made). Home's own page (应用 › 个人控制台) shows them under VPS 运维签名, whose button
+copies the key as the one JSON entry the daemon's installed keys take. A new key in place of this one
+(RotatePlatformOpsKey, the section's 更换密钥) is an action only Home takes, with a passkey proof for exactly the stored
+key (purpose `rotate_platform_ops_key` with its `key_id`, §18): the proof is spent and the row replaced in one
+transaction, after the new pair is made, so a page that showed an older key replaces nothing; a repeated `request_id`
+answers the key the first request made. The old key signs nothing more, and the daemon refuses Home
+(`signature_invalid`) until the owner installs the new public key and removes the old one.
 
 **The client.** `worker/src/platform-ops-client.ts` sends a request only for an operation the registry declares with
 `platform_op`, and only with all of the channel's settings: `PLATFORM_OPS_ORIGIN` (the runtime host, written by
@@ -824,27 +831,48 @@ ceremonies through the real Worker with a synthetic P-256 authenticator made in 
 
 ## 19. Home's pages
 
-首页 and 事项 are the owner's view of the incident inbox and its one way to do what only Home takes
-(`worker/src/ops-home.ts`, `web/src/views/HomeView.tsx`, `web/src/views/ItemsView.tsx`). They read the inbox through
-their own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection
-`home`: the owner behind Access, each mutation checked for Origin and CSRF (§6) and carrying its request id, counted
-towards none of the owner's caps.
+首页, 事项, 应用 and 备份 are the owner's view of the incident inbox, the apps and their backups, and Home's one way to do
+what only Home takes (`worker/src/ops-home.ts`, `web/src/views/`). They read the inbox and an app's record through their
+own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection `home`, or
+through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
+mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
 - **首页**: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the policy when
-  it is not approved) and, only while there are any, the changes in effect: an operation's, each with its end or
-  「直到你恢复」 and an undo where Home can run one (a shed so far), and a switch that Duet or Home's own triggers
-  lowered, 「直到你恢复」 until the owner raises it (as Duet's brief lists it). Then, in two columns on a wide screen and
-  one on a phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and
-  the longest waiting next, each a card with one line of reason (the plan's conclusion), its recommendation and one
-  primary action, and below them the two switches; on the right the agent's latest writes on items, the apps (one
-  status mark and one number each) and the website sync.
+  it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
+  end or 「直到你恢复」 and an undo where Home can run one (a shed so far), and a switch that Duet or Home's own triggers
+  lowered, until the owner raises it (as Duet's brief lists it). Then, in two columns on a wide screen and one on a
+  phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
+  longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
+  recommendation and one primary action, and below them the two switches; on the right the agent's latest writes on
+  items (each with its day when not today) and every app, site and background service as a card with one status mark
+  and its number (its reason first when it is not ok), opening its page.
 - **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
   the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to 事项.
-- **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`), 50 a page by number; one item
-  in full at `#/items/M-17`: its signals (codes, metrics, times and ids as Home observed them), the plan (conclusion,
-  root cause, consequence, and each option with its operation or the files a code change may touch), its newest runs
-  with their verification, its newest audit rows, and the decisions open now. Below the list, the owner's passkeys.
+  critical item among them) and links to 事项; beside reminders the strip names the same count. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
+  on 首页 and folded under 说明 on the other tabs; a code without any gets no sentence.
+- **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
+  that have items), 50 a page by number; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
+  ids as Home observed them, by their names), the plan (conclusion, root cause, consequence, marked once as the
+  agent's, and each option with its operation or the files a code change may touch), its newest runs with their
+  verification, its newest audit rows, and the decisions open now.
+- **应用** (`#/apps`): every entry with a page, by launcher group (Home itself under 平台; the platform's declared
+  unmonitored entries have none). **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder
+  about Home itself, an `ops` target without an entry, opens Home's page): its status, the entry's level as its card
+  says it with its reason (an ops-v1 app's own word on its health beside it where that differs; Home's own judged from
+  its last tick, as the Worker judges it), and the first three of its numbers (its own number, today's requests, its
+  open items, its last backup unless its status shows it reports none, its signals); then 信号 (its signals with their
+  reminders and metrics, its modes and every counter, each by its Chinese name; first the entry's own reason when its signals do not show it, a probe's
+  failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
+  `dashboard`), 操作 (the catalog's operations its app.toml declares, each with its tier, how a run is undone, its daily
+  limit, and its description and latest runs with who asked folded under 说明, and the owner's path where Home has one: the guard's shed, the canary and the
+  website sync, the first two also when the record cannot be read; every other operation runs through an item's fix
+  plan), 备份, 用量 (today's requests, errors and CPU of its Workers, and its storage resources) and 历史事项 (its items
+  in any state, newest first, as 事项's cards), and what the registry says about it (with Access and the flows it takes
+  part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
+- **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
+  and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
+  read (未接入监控, or probed or linked only), are named once with why. The second copies and
+  the verifications are added when Home learns them; nothing stands in for them before.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).
@@ -856,21 +884,25 @@ towards none of the owner's caps.
   within what the policy's state allows; the page says when it caps the value stored.
 - **Incidents** (an `/ops` call outside its windows, a cap used up, the agent's or the owner's) stay until the owner
   clears one with a passkey proof (`clear_incident`); its item recovers at Home's next tick.
-- **Passkeys.** The registered ones by label and time (no authenticator model), each removable with a proof for its
-  removal or, while the window is open, without one; this device's registration only while the deployment's window is
-  open, and otherwise the steps that open it (setup).
+- **Passkeys**, on Home's own page (应用 › 个人控制台). The registered ones by label and time (no authenticator model),
+  each removable with a proof for its removal or, while the window is open, without one; this device's registration
+  only while the deployment's window is open, and otherwise one sentence on opening it (the variable is in setup).
 
 Every page states the purpose before a ceremony (the authenticator's own prompt does not), and a refusal is its closed
 code as a sentence: OPS_REFUSED for the guardrails' (`item_changed`, `plan_changed`, `proposal_open`, ...),
 PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), with the code in ErrorInfo's
 metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
 and marked as whose they are; operations are named by their app's title (app.toml). The inbox (GetOpsInbox: at most 20
-items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read while 首页 or 事项 is shown,
-every five minutes like the views. `/ops-owner`'s answers for what only Home takes point here (`/#/items`).
-`test/ops-home.test.ts` checks the answers on HomeState's schema; `test/runtime/ops-home.test.ts` runs an approval
-and an incident's clearing with a synthetic authenticator's proofs (none, another purpose's and a replayed one
-refused), the switches (one held down by the incident until it is cleared), the refusals and the CSRF checks through
-the real Worker.
+items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read once on any tab for 事项's
+badge, every five minutes while 首页 or 事项 is shown (and again on coming back to them once it is a minute old), an
+app's record (GetAppRecord: at most 16 operations with their 3 latest runs each, and 20 items with a count of the rest)
+while its page is, every five minutes like the views. GetAppRecord reads the app's rows of the operation ledger once
+(no index by app: the policy's audit retention bounds them) and its items through their (app, code, object) key; an
+entry the registry does not have is NOT_FOUND. `/ops-owner`'s answers for what only Home takes point here
+(`/#/items`). `test/ops-home.test.ts` checks the answers on HomeState's schema; `test/runtime/ops-home.test.ts` runs an
+approval and an incident's clearing with a synthetic authenticator's proofs (none, another purpose's and a replayed one
+refused), the switches (one held down by the incident until it is cleared), the refusals, an app's record and the CSRF
+checks through the real Worker.
 
 ## 20. Usage history
 
@@ -927,7 +959,7 @@ It has no undo of its own: its line in Home's changes in effect links to 用量,
 forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an
 exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
 
-**用量.** The tab Cloudflare 监控 was, at the same route (`#/cloudflare`): after the allowances, the forecasts as cards,
+**用量.** The tab Cloudflare 监控 was, now at `#/usage` (`#/cloudflare` still opens it): after the allowances, the forecasts as cards,
 one line's daily bars (30, 90 or 400 days; the baseline as a tick, high and explained days marked, today so far lighter;
 the days newest first behind a disclosure) and the windows as cards with their end and a form behind a disclosure.
 GetUsageHistory (one line, the days asked, the windows, today's forecasts and anomalies) is read while the tab is shown,

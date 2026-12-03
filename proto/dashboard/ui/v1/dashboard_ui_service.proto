@@ -564,6 +564,16 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // An app's page beyond its status (AIP-131; dashboard/docs/design.md "Home's pages"): the operations its app.toml
+  // declares, each with its latest runs, and its items, newest first. Read once per call from HomeState's tables and
+  // the compiled registry, bounded; it calls no app. An entry the registry does not have is NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetAppRecord(GetAppRecordRequest) returns (AppRecord) {
+    option (google.api.http) = {get: "/api/v1/{name=appRecords/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
   // Home's usage history (AIP-131, a singleton; dashboard/docs/design.md §20): one quota line's days with their
   // baselines and largest consumers, the windows of expected usage, the exhaustion forecasts and the last day's
   // anomalies. Read once per call from HomeState's tables, bounded; it calls no provider.
@@ -2127,6 +2137,145 @@ message OpsRun {
   optional string op_title = 9 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "ShortText"
+  ];
+}
+
+// An app's page beyond its status: its catalog operations with their latest runs, and its items.
+message AppRecord {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/AppRecord"
+    pattern: "appRecords/{app_record}"
+    singular: "appRecord"
+    plural: "appRecords"
+  };
+
+  // `appRecords/<entry>`: a registry entry's id.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When HomeState read it.
+  string generated_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The operations the entry's app.toml declares, in its order.
+  repeated AppOperation operations = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 16
+  ];
+  // The entry's items in any state, newest first; Home's self-test item left out.
+  repeated OpsItemSummary items = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many more items the entry has than `items` lists.
+  int32 items_omitted = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// An operation of the catalog (an app.toml `[[operations]]`) as its app declares it, and its latest runs.
+message AppOperation {
+  // The operation, unique per entry.
+  string id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Its title, written by the app's author.
+  string title = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+  // What a run does, written by the app's author.
+  string description = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ShortText"
+  ];
+  // T1 runs without an approval; T2 needs one.
+  string tier = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "T1",
+        "T2"
+      ]
+    }
+  ];
+  // How a run is undone: harmless to repeat, ending by itself, or by hand.
+  string undo = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "idempotent",
+        "expires",
+        "manual"
+      ]
+    }
+  ];
+  // The longest a run's change lasts (`expires`); null otherwise.
+  optional int32 until_max_hours = 6 [(google.api.field_behavior) = REQUIRED];
+  // The app's own limit of runs per UTC day; null: it has none.
+  optional int32 per_utc_day = 7 [(google.api.field_behavior) = REQUIRED];
+  // Only the owner on Home may ask for it.
+  bool home_only = 8 [(google.api.field_behavior) = REQUIRED];
+  // Its latest runs (not proposals or undos), newest first.
+  repeated AppOperationRun runs = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 3
+  ];
+}
+
+// A run of a catalog operation, as the ledger keeps it.
+message AppOperationRun {
+  // The run.
+  string run_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // Who asked: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home.
+  string via = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "ops",
+        "ops_owner",
+        "home"
+      ]
+    }
+  ];
+  // The item it was run for; null for one without (a command).
+  optional string item = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // Its state in the queue.
+  string state = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Its refusal's or failure's code; null otherwise.
+  optional string code = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it was accepted.
+  string at = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it ended; null before.
+  optional string finished_at = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// Input of GetAppRecord.
+message GetAppRecordRequest {
+  // `appRecords/<entry>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/AppRecord"
   ];
 }
 
