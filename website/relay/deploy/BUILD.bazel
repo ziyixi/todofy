@@ -11,12 +11,14 @@ exports_files(
     visibility = ["//website:__subpackages__"],
 )
 
+# The shared recipe code (//tools/cloud-config:worker-secrets) is not a dependency: it belongs to
+# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
+# this wrapper list it as data.
 js_library(
     name = "vars",
     srcs = [":deploy-vars.mjs"],
     visibility = ["//visibility:public"],
     deps = [
-        "//tools/cloud-config:worker-secrets",
         "//tools/cloud-config/secrets:ziyixi-notion-publish",
     ],
 )

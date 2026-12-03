@@ -3,11 +3,13 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//tasks:__subpackages__"])
 
+# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
+# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
+# this wrapper list it as data.
 js_library(
     name = "deploy_vars",
     srcs = ["deploy-vars.mjs"],
     deps = [
-        "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config/secrets:tasks",
     ],
 )
@@ -17,6 +19,7 @@ js_test(
     data = [
         ":deploy_vars",
         "//tasks:public_config",
+        "//tools/cloud-config:worker-deploy",
     ],
     entry_point = "test/deploy-vars.test.mjs",
     node_options = ["--test"],

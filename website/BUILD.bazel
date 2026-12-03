@@ -284,13 +284,12 @@ filegroup(
     srcs = [
         ":relay",
         "//.github/actions:release-website-relay/action.yml",
-        "//tools:release_probes",
-        "//tools/cloud-release:release_inputs",
         "//website/relay/deploy:retire-secrets.py",
         "//website/relay/deploy:vars",
     ],
     tags = [
         "artifact://website:relay",
+        "recipe-user:worker",
         "release:worker:website-relay",
     ],
     visibility = ["//visibility:public"],
