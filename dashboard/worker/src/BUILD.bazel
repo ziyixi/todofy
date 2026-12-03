@@ -349,6 +349,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "verify-due",
+    srcs = [":verify-due.ts"],
+    deps = [
+        ":items/project",
+        ":registry-types",
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "second-copy",
     srcs = [":second-copy.ts"],
     deps = [
@@ -732,6 +743,7 @@ ts_source_library(
         ":registry",
         ":registry-types",
         ":backup-overview",
+        ":verify-due",
         ":restore",
         ":second-copy",
         ":time",
