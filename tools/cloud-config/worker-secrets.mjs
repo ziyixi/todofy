@@ -2,17 +2,30 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const specs = JSON.parse(readFileSync(new URL('./worker-secrets.json', import.meta.url), 'utf8'))
+// A Worker's name, as cloud_profile.py requires it of a borrowed identity's source: it names a file, so it never
+// holds a path separator or a dot.
+const WORKER_NAME = /^[a-z][a-z0-9-]{0,63}$/
+const specs = new Map()
 // The core's retired secrets, as todofy/deploy/deploy_vars.py RETIRED_CORE_SECRETS: older maps may retain them.
 const RETIRED_CORE_SECRETS = ['GEMINI_API_KEY', 'TODOIST_API_KEY', 'TODOIST_DEFAULT_PROJECT_ID', 'TODOIST_OPS_PROJECT_ID',
   'TODOIST_REVIEW_PROJECT_ID']
 // The keyless owner apps whose older maps may still hold the retired CSRF key.
 const KEYLESS = ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router']
 
+/** The Worker's generated manifest, ./secrets/<worker>.json (cloud_profile.worker_secret_manifests): only its own. */
 export function workerSecretSpec(worker) {
-  const spec = specs[worker]
-  if (!spec) throw new Error('Unknown Worker secret declaration')
-  return spec
+  if (typeof worker !== 'string' || !WORKER_NAME.test(worker)) throw new Error('Unknown Worker secret declaration')
+  if (!specs.has(worker)) {
+    let text
+    try {
+      text = readFileSync(new URL(`./secrets/${worker}.json`, import.meta.url), 'utf8')
+    } catch (error) {
+      if (error?.code === 'ENOENT') throw new Error('Unknown Worker secret declaration')
+      throw error
+    }
+    specs.set(worker, JSON.parse(text))
+  }
+  return specs.get(worker)
 }
 
 /** Empty GitHub secret means legacy deployment. A supplied map must be complete after personal overlay. */
@@ -33,9 +46,9 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
     && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) delete parsed.CSRF_SIGNING_KEY
   if (spec.identity_from) {
     // A borrowed owner identity (cloud_profile.py identity_from): the source's map must be a valid (possibly partial)
-    // map of the source, and only the keys this Worker declares are taken from it, so none of the source's other
-    // bindings (its tokens) can reach this Worker.
-    if (!validWorkerSecrets(spec.identity_from, parsed, false)) throw new SettingError(spec.github_secret)
+    // map of the source, whose declared names this Worker's manifest carries (`source`), and only the keys this Worker
+    // declares are taken from it, so none of the source's other bindings (its tokens) can reach this Worker.
+    if (!spec.source || !validSecrets(spec.source, parsed, false)) throw new SettingError(spec.github_secret)
     parsed = Object.fromEntries([...spec.required, ...spec.optional]
       .filter((name) => Object.hasOwn(parsed, name)).map((name) => [name, parsed[name]]))
   }
@@ -50,8 +63,11 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
 
 /** Reject undeclared bindings and non-string/empty values without including the value in diagnostics. */
 export function validWorkerSecrets(worker, content, complete) {
+  return validSecrets(workerSecretSpec(worker), content, complete)
+}
+
+function validSecrets({ required, optional }, content, complete) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) return false
-  const { required, optional } = workerSecretSpec(worker)
   const allowed = new Set([...required, ...optional])
   if (!Object.entries(content).every(([name, value]) => allowed.has(name)
     && typeof value === 'string' && value.length > 0 && value.length <= 65536 && !value.includes('\0'))) return false

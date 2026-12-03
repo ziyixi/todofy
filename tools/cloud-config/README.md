@@ -69,6 +69,12 @@ manifest: the assets-only website has no deploy wrapper and may declare no secre
 whose Worker is gone, and generation removes it. Bootstrap validates private values separately; no secret values are
 written by this generator.
 
+Every deploy wrapper reads only its own Worker's manifest: `worker-secrets.mjs` loads `secrets/<worker>.json` for a
+plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name, and Todofy's `deploy_vars.py` reads its two.
+`tools/cloud-release/control.py` reads the manifest from the release source, falling back to the shared
+`worker-secrets.json` of a source older than the manifests (an app's last_good tree that reconcile still checks or
+repairs); remove that fallback once every app has released after the change.
+
 The existing app deploy wrappers accept `<APP>_WORKER_SECRETS` JSON, reject undeclared bindings, merge the
 map with their validated personal inputs, and write an exclusive file with mode 0600. Personal inputs take
 precedence. A supplied map must contain all required bindings after that merge.
@@ -90,7 +96,8 @@ those consumers' checks/publications; compiled artifacts and real provider readb
 
 A Worker whose owner is another Worker's declares `identity_from = "<worker>"` and only `ACCESS_OWNER` (and optional
 `ACCESS_OWNER_ALIASES`). It has no map of its own: its spec names the source's map and `identity_from`, the deploy
-validates that map as the source's and takes only those two keys from it (`worker-secrets.mjs`), under the source's
+validates that map against the source's declared names, which its own manifest carries as `source`, and takes only
+those two keys from it (`worker-secrets.mjs`), under the source's
 identity secrets as the source's own deploy merges them, so none of the source's other bindings can reach it; and
 bootstrap never writes a map for it. The Newsletter console borrows Home's.
 

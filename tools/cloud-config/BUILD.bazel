@@ -10,6 +10,7 @@ js_library(
         "worker-secrets.json",
         "worker-secrets.mjs",
     ],
+    deps = ["//tools/cloud-config/secrets:all_workers"],
 )
 
 js_library(

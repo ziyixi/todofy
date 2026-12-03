@@ -150,8 +150,7 @@ test("a machine token's digest never enters a secrets file: a RECALL_WORKER_SECR
 })
 
 test('the public GitHub secrets spec leaves the digests out; app.toml declares them owner-machine only', () => {
-  const specs = JSON.parse(readFileSync(new URL('../../../tools/cloud-config/worker-secrets.json', import.meta.url), 'utf8'))
-  const spec = specs.recall
+  const spec = JSON.parse(readFileSync(new URL('../../../tools/cloud-config/secrets/recall.json', import.meta.url), 'utf8'))
   for (const name of OWNER_ONLY_SECRETS) assert.ok(![...spec.required, ...spec.optional].includes(name), name)
   const manifest = readFileSync(new URL('../../app.toml', import.meta.url), 'utf8')
   const line = manifest.split('\n').find((item) => item.startsWith('owner_machine_secrets = '))
