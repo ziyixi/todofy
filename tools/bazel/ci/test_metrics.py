@@ -681,6 +681,7 @@ class Durations(unittest.TestCase):
             self.assertEqual(stdout, "")
             text = output.read_text()
             self.assertEqual(os.listdir(directory), ["test_durations.json"])
+            self.assertEqual(output.stat().st_mode & 0o777, 0o644)
         document = json.loads(text)
         self.assertEqual(text, json.dumps(document, indent=2) + "\n")
         self.assertEqual(
@@ -711,6 +712,9 @@ class Durations(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertNotIn("//private/x", stderr)
             self.assertEqual(self.run_main(["--runs", "0"], self.github())[0], 2)
+            code, _, stderr = self.run_main(["--output", str(Path(directory) / "missing" / "file.json")], self.github())
+            self.assertEqual(code, 1)
+            self.assertIn("No such file or directory", stderr)
             self.assertEqual(os.listdir(directory), [])
 
 

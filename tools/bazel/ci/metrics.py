@@ -1143,7 +1143,7 @@ def passed_seconds(text: str) -> dict[str, float]:
 def median_seconds(samples: dict[str, list[float]]) -> dict[str, int]:
     """The median of each label's samples in whole seconds (at least 1), sorted by label."""
     if any(not PUBLIC_LABEL.match(label) for label in samples):
-        # Count only: a label that is not public must not reach a log either.
+        # Never name it: a label that is not public must not reach a log either.
         raise DataError("A workerd log named a test outside the public graph")
     return {label: max(1, round(statistics.median(values))) for label, values in sorted(samples.items())}
 
@@ -1194,9 +1194,15 @@ def collect_durations(github: GitHub, repo: str, workflow: str, count: int) -> t
 
 
 def write_atomically(path: Path, text: str) -> None:
+    """Replace `path` whole, so an interrupted refresh never leaves a truncated file behind."""
     with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name, suffix=".tmp", delete=False) as handle:
         handle.write(text)
-    os.replace(handle.name, path)
+    try:
+        os.chmod(handle.name, 0o644)
+        os.replace(handle.name, path)
+    except OSError:
+        os.unlink(handle.name)
+        raise
 
 
 def positive(value: str) -> int:
@@ -1228,17 +1234,17 @@ def durations_main(argv: list[str], *, github: GitHub | None = None, stdout=None
         github = github or GitHub()
         assert_public(github, args.repo)
         document, counts = collect_durations(github, args.repo, args.workflow, args.runs)
+        text = json.dumps(document, indent=2) + "\n"
+        if args.output:
+            write_atomically(Path(args.output), text)
+        else:
+            stdout.write(text)
     except Refused as error:
         print(f"metrics.py: {error}", file=sys.stderr)
         return 2
     except (DataError, OSError, ValueError, KeyError) as error:
         print(f"metrics.py: {error}", file=sys.stderr)
         return 1
-    text = json.dumps(document, indent=2) + "\n"
-    if args.output:
-        write_atomically(Path(args.output), text)
-    else:
-        stdout.write(text)
     print(
         f"metrics.py: {counts['labels']} tests from {counts['logs']} workerd logs in {counts['runs']} main runs",
         file=sys.stderr,
