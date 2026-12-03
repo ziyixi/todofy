@@ -1,0 +1,624 @@
+"""The read-only CI metrics keep their counting rules, stay hermetic and never report private or personal text."""
+
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import metrics
+
+
+def repo_file(relative):
+    """A declared data file from Bazel runfiles, or the source checkout for direct runs."""
+    if os.environ.get("TEST_SRCDIR") and os.environ.get("TEST_WORKSPACE"):
+        candidate = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"] / relative
+        if candidate.exists():
+            return candidate
+    return Path(__file__).absolute().parents[3] / relative
+
+
+FIXTURE = repo_file("tools/bazel/ci/metrics_fixture.json")
+SENTINEL = "SENTINEL-"
+
+
+def fixture():
+    return json.loads(FIXTURE.read_text())
+
+
+class FakeGitHub:
+    """Answer `gh api` paths from a table of values or callables; unknown paths are a test failure."""
+
+    def __init__(self, routes=None, texts=None, binaries=None):
+        self.routes = routes or {}
+        self.texts = texts or {}
+        self.binaries = binaries or {}
+        self.paths = []
+
+    def json(self, path):
+        self.paths.append(path)
+        value = self.routes[path]
+        return value(path) if callable(value) else value
+
+    def text(self, path):
+        self.paths.append(path)
+        return self.texts.get(path)
+
+    def binary(self, path):
+        self.paths.append(path)
+        return self.binaries[path]
+
+
+class FakeGit:
+    def __init__(self, commits=(), changes=None, gitlinks=None, merges=None):
+        self.commits = set(commits)
+        self.changes = changes or {}
+        self.gitlinks = gitlinks or {}
+        self.merges = merges or {}
+        self.calls = []
+
+    def has(self, revision):
+        return revision in self.commits
+
+    def changed(self, base, head):
+        self.calls.append(("changed", base, head))
+        return self.changes.get((base, head))
+
+    def first_parent_changed(self, sha):
+        return self.changed(sha + "^1", sha) if sha in self.commits else None
+
+    def gitlink(self, revision):
+        return self.gitlinks.get(revision)
+
+    def merging_parent(self, sha, ref):
+        self.calls.append(("merging_parent", sha, ref))
+        return self.merges.get(sha)
+
+    def first_parent_count(self, path, since, until, ref):
+        return 0
+
+
+def completed(stdout=b"", stderr=b"", returncode=0):
+    return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
+
+
+class PureRules(unittest.TestCase):
+    def test_log_outputs_keep_only_allowlisted_keys(self):
+        log = "\n".join(
+            [
+                "﻿2026-01-05T10:00:00.1Z ##[group]Run python3 tools/bazel/ci/releases.py baseline",
+                "2026-01-05T10:00:00.2Z base=" + "c" * 40,
+                "2026-01-05T10:00:00.3Z private_verified=false",
+                "2026-01-05T10:00:00.4Z tasks_deploy=true",
+                "2026-01-05T10:00:00.5Z model_router_deploy=false",
+                "2026-01-05T10:00:00.6Z artifacts_reused=true",
+                "2026-01-05T10:00:00.7Z artifact_run_id=123456",
+                "2026-01-05T10:00:00.8Z artifact_run_url=https://example.test/run",
+                '2026-01-05T10:00:00.9Z artifact_matrix={"include":[]}',
+                "2026-01-05T10:00:01.0Z secret=x",
+                "2026-01-05T10:00:01.1Z proto_breaking=not-a-flag",
+                "2026-01-05T10:00:01.2Z reuse_basis=tree",
+                "  tasks_deploy=true",
+                "2026-01-05T10:00:01.3Z echo base=" + "d" * 40,
+            ]
+        )
+        self.assertEqual(
+            metrics.parse_outputs(log),
+            {
+                "base": "c" * 40,
+                "private_verified": "false",
+                "tasks_deploy": "true",
+                "model_router_deploy": "false",
+                "artifacts_reused": "true",
+                "artifact_run_id": "123456",
+                "reuse_basis": "tree",
+            },
+        )
+        self.assertEqual(metrics.parse_outputs("2026-01-05T10:00:00Z base=not-hex\n"), {})
+
+    def test_pin_classes(self):
+        self.assertEqual(metrics.pin_class(["private"]), "pin-only")
+        self.assertEqual(metrics.pin_class(["private", "HANDOFF.md"]), "pin+md")
+        self.assertEqual(metrics.pin_class(["private", "tasks/x.ts"]), "pin+code")
+        self.assertEqual(metrics.pin_class(["tasks/x.ts"]), "no-pin")
+        self.assertEqual(metrics.pin_class([]), "no-pin")
+        self.assertIsNone(metrics.pin_class(None))
+
+    def test_percentile_matches_linear_interpolation(self):
+        values = list(range(10, 0, -1))
+        self.assertEqual(metrics.percentile(values, 0.5), 5.5)
+        self.assertAlmostEqual(metrics.percentile(values, 0.9), 9.1)
+        self.assertEqual(metrics.percentile([7], 0.9), 7)
+        self.assertIsNone(metrics.percentile([], 0.5))
+
+    def test_selected_apps_and_their_directories(self):
+        outputs = {
+            "tasks_deploy": "true",
+            "website_relay_deploy": "true",
+            "dashboard_deploy": "false",
+            "recall_extension_publish": "true",
+            "platform_publish": "true",
+        }
+        self.assertEqual(metrics.selected_apps(outputs), ["tasks", "website-relay", "recall"])
+        self.assertEqual(metrics.app_dir("website-relay"), "website")
+        self.assertEqual(metrics.app_dir("model-router"), "model-router")
+
+    def test_rerun_copies_of_passed_jobs_count_once(self):
+        first = {"name": "Changes", "run_attempt": 1, "conclusion": "success",
+                 "started_at": "2026-01-05T10:00:00Z", "completed_at": "2026-01-05T10:02:00Z"}
+        copy = {**first, "run_attempt": 2}
+        skipped = {**first, "name": "Tasks deploy", "conclusion": "skipped"}
+        self.assertEqual(metrics.executed([copy, first, skipped]), [first])
+
+    def test_aggregators_count_only_when_nothing_else_failed(self):
+        gate_only = {
+            "id": 1, "lane": "main", "event": "push", "status": "completed", "conclusion": "failure",
+            "run_attempt": 1,
+            "jobs": [{"name": "CI gate", "run_attempt": 1, "conclusion": "failure",
+                      "steps": [{"name": "Require all selected checks and compiled artifacts",
+                                 "conclusion": "failure"}]}],
+        }
+        self.assertEqual(
+            metrics.compute_failures([gate_only]),
+            {"runs": 1, "by_category": {"gate": 1},
+             "public_failed_steps": {"Require all selected checks and compiled artifacts": 1}},
+        )
+
+
+class WorkflowContract(unittest.TestCase):
+    """Later CI changes that rename jobs or steps must update the metrics in the same change."""
+
+    def jobs(self, relative):
+        body = repo_file(relative).read_text().split("\njobs:\n", 1)[1]
+        body = re.split(r"^(?=\S)", body, maxsplit=1, flags=re.MULTILINE)[0]
+        parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.MULTILINE)
+        jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
+        # Any other key at job depth (an ID with `_` or capitals, or a trailing comment) would hide in the job above.
+        self.assertEqual(list(jobs), re.findall(r"^  ([^\s#][^:\n]*):", body, re.MULTILINE), relative)
+        return jobs
+
+    def job_names(self):
+        names = set()
+        for job_id, body in self.jobs(".github/workflows/ci.yml").items():
+            name = re.search(r"^    name: (.+)$", body, re.MULTILINE)
+            self.assertIsNotNone(name, job_id)
+            names.add(name.group(1))
+            call = re.search(r"^    uses: \./(\.github/workflows/[a-z-]+\.yml)$", body, re.MULTILINE)
+            if not call:
+                continue
+            app = re.search(r"^      app: (\S+)$", body, re.MULTILINE)
+            for callee in self.jobs(call.group(1)).values():
+                callee_name = re.search(r"^    name: (.+)$", callee, re.MULTILINE).group(1)
+                if app:
+                    callee_name = callee_name.replace("${{ inputs.app }}", app.group(1))
+                names.add(name.group(1) + " / " + callee_name)
+        return names
+
+    def test_every_ci_job_name_has_a_category(self):
+        names = self.job_names()
+        self.assertEqual(sorted(name for name in names if metrics.classify_job(name) == "other"), [])
+        for name in names:
+            if name.startswith(("Private", "Prepare private")):
+                self.assertIn(metrics.classify_job(name), metrics.PRIVATE_CATEGORIES, name)
+        for exact in (
+            metrics.CHANGES,
+            metrics.GATE,
+            metrics.HOME_RELEASE,
+            metrics.HOME_ARTIFACT,
+            metrics.PRIVATE_PLAN,
+            metrics.PRIVATE_AGGREGATE,
+            metrics.EXTENSION_JOB,
+            *metrics.IMAGE_JOBS,
+        ):
+            self.assertIn(exact, names)
+        self.assertTrue(any(name.startswith(metrics.PRIVATE_SHARD) for name in names))
+        releases = {name for name in names if metrics.WORKER_RELEASE_JOB.match(name)}
+        self.assertEqual(len(releases - {metrics.HOME_RELEASE}), metrics.FULL_FLEET)
+        self.assertEqual(metrics.classify_job("Bazel (${{ matrix.group }})"), "public-check")
+        self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
+
+    def test_step_names_the_metrics_rely_on_exist(self):
+        def steps(relative):
+            return set(re.findall(r"^      - name: (.+)$", repo_file(relative).read_text(), re.MULTILINE))
+
+        release = steps(".github/workflows/worker-release.yml")
+        self.assertIn(metrics.HOME_RELEASE_STEP, release)
+        for name in self.job_names():
+            if metrics.WORKER_RELEASE_JOB.match(name):
+                app = name.split(" / ", 1)[1].removesuffix(" production release")
+                self.assertIn(f"Release {app}", release)
+        private = steps(".github/workflows/private-check.yml")
+        self.assertLessEqual({metrics.VERIFIED_SKIP_STEP, metrics.PRIVATE_TEST_STEP}, private)
+        self.assertLessEqual(metrics.VERIFIED_SKIP_STEPS, private)
+        self.assertIn("Install fixed Target Determinator", steps(".github/workflows/ci.yml"))
+
+
+class SnapshotMetrics(unittest.TestCase):
+    def test_snapshot_metrics_match_expected(self):
+        report = metrics.compute(fixture())
+        self.assertEqual(
+            report["coverage"],
+            {"runs": 12, "completed": 11, "main": 6, "branch": 4, "other_events": 1, "jobs": 11, "logs": 10,
+             "main_logs": 5, "main_plans": 0, "files": 11, "truncated": 1, "release_bases": 5,
+             "main_gitlinks": 6},
+        )
+        self.assertEqual(
+            report["main_wall"], {"n": 6, "p50": 17.5, "p90": 22.5, "success": {"n": 4, "p50": 13.5, "p90": 18.5}}
+        )
+        self.assertEqual(
+            report["reuse"],
+            {
+                "main_runs": 6,
+                "sha_eligible": 1,
+                "tree_eligible": 3,
+                "tree_base_eligible": 2,
+                "actual": {"artifacts_reused": 1, "private_verified": 2, "tree_reused": 0,
+                           "known_artifacts": 5, "known_private": 6},
+                "wall_p50_sha_eligible": 5.0,
+                "wall_p50_other": 20.0,
+            },
+        )
+        self.assertEqual(
+            report["runner_minutes"],
+            {
+                "total": 208.0,
+                "by_pin_class": {"pin-only": 98.0, "pin+md": 45.0, "pin+code": 3.0, "no-pin": 62.0},
+                "runs_by_pin_class": {"pin-only": 5, "pin+md": 1, "pin+code": 1, "no-pin": 4},
+                "pin_share": 0.7019,
+                "pure_pin": {"runs": 6, "runner_share": 0.6875, "wall_share": 0.5829},
+                "by_category": {"artifact": 13.0, "gate": 10.0, "plan": 21.0, "private-check": 70.0,
+                                "private-release": 28.0, "public-check": 34.0, "worker-release": 32.0},
+                "private_share": 0.4712,
+            },
+        )
+        self.assertEqual(
+            report["releases_without_app_change"],
+            {
+                "app_releases": 5,
+                "without_app_change": 1,
+                "share": 0.2,
+                "by_app": {
+                    "dashboard": {"releases": 1, "without_app_change": 0},
+                    "model-router": {"releases": 1, "without_app_change": 1},
+                    "tasks": {"releases": 2, "without_app_change": 0},
+                    "website-relay": {"releases": 1, "without_app_change": 0},
+                },
+                "worker_release_jobs": 8,
+                "worker_uploads": 7,
+                "image_jobs": 0,
+                "extension_jobs": 0,
+            },
+        )
+        self.assertEqual(
+            report["home"],
+            {"release_jobs": 4, "runs_succeeded": 3, "uploads": 3, "own": 1, "private_triggered": 3,
+             "dashboard_commits": 2},
+        )
+        self.assertEqual(
+            report["main_failures"],
+            {"runs": 2, "by_category": {"private-check": 1, "worker-release": 1},
+             "public_failed_steps": {"Release dashboard": 1}},
+        )
+        self.assertEqual(report["reruns"], {"runs": 2, "recovered": 1, "main_runs": 2, "main_recovered": 1})
+        self.assertEqual(
+            report["private_retests"],
+            {"main_moved": 4, "tested": 3, "sharded": 2, "already_passed_on_branch": 1, "runner_minutes": 4.0},
+        )
+        self.assertEqual(
+            report["post_gate"], {"full_fleet": {"n": 0, "p50": None}, "narrow": {"n": 6, "p50": 4.5}}
+        )
+
+    def test_a_main_run_without_its_first_parent_is_a_gap_not_a_gitlink_move(self):
+        snapshot = fixture()
+        report = metrics.compute(snapshot)
+        run = next(run for run in snapshot["runs"] if run["id"] == 102)
+        self.assertNotEqual(run["gitlink"], run["parent_gitlink"])
+        run["parent_gitlink"], run["gitlinks_read"] = None, False
+        gap = metrics.compute(snapshot)
+        self.assertEqual(gap["coverage"]["main_gitlinks"], report["coverage"]["main_gitlinks"] - 1)
+        self.assertEqual(gap["private_retests"]["main_moved"], report["private_retests"]["main_moved"] - 1)
+        _, main, branches, _ = metrics.lanes(snapshot)
+        self.assertEqual(
+            gap["private_retests"],
+            metrics.compute_private_retests([item for item in main if item["id"] != 102], branches),
+        )
+
+    def test_dispatch_cancelled_and_in_progress_runs_are_excluded_from_main_and_green_sets(self):
+        runs, main, branches, green = metrics.lanes(fixture())
+        self.assertNotIn(112, [run["id"] for run in runs])
+        self.assertEqual([run["id"] for run in main], [102, 104, 105, 107, 108, 110])
+        self.assertEqual([run["id"] for run in branches], [101, 103, 106, 109])
+        self.assertEqual([run["id"] for run in green], [101, 103, 109])
+        rows = {row["id"]: row for row in metrics.details(fixture())}
+        self.assertIsNone(rows[111]["sha_eligible"])
+        self.assertFalse(rows[107]["tree_eligible"])
+
+    def test_reports_never_contain_titles_branch_names_job_names_or_gitlinks(self):
+        snapshot = fixture()
+        report = metrics.compute(snapshot)
+        rows = metrics.details(snapshot)
+        outputs = [
+            json.dumps(report),
+            metrics.render_text(report, metrics.compare_reports(report, report)),
+            json.dumps(rows),
+            metrics.render_details(rows),
+        ]
+        job_names = {job["name"] for run in snapshot["runs"] for job in run["jobs"]}
+        tokens = {run[key] for run in snapshot["runs"] for key in ("gitlink", "parent_gitlink") if run[key]}
+        for text in outputs:
+            self.assertNotIn(SENTINEL, text)
+            self.assertNotIn(snapshot["raw"]["gitlink"], text)
+            for name in job_names | tokens:
+                self.assertNotIn(name, text)
+            self.assertNotIn("Private", text)
+        self.assertEqual(
+            {label for label in report["runner_minutes"]["by_category"] if "private" in label},
+            {"private-check", "private-release"},
+        )
+
+    def test_cli_computes_a_saved_snapshot_without_network_or_git(self):
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            code = metrics.main(
+                ["--snapshot", str(FIXTURE), "--json", "--details"],
+                roots=lambda _: [Path(directory)],
+                stdout=output,
+            )
+        self.assertEqual(code, 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["main_wall"], metrics.compute(fixture())["main_wall"])
+        self.assertEqual(len(result["details"]), 11)
+
+
+class Collection(unittest.TestCase):
+    def test_github_reads_retry_server_errors_and_lost_connections_only(self):
+        outcomes = [
+            completed(stderr=b"gh: Server Error (HTTP 502)", returncode=1),
+            completed(stderr=b"error connecting to api.github.com", returncode=1),
+            completed(stdout=b'{"ok": true}'),
+        ]
+        calls, sleeps = [], []
+
+        def runner(arguments, **_):
+            calls.append(arguments)
+            return outcomes[min(len(calls), len(outcomes)) - 1]
+
+        github = metrics.GitHub(runner=runner, sleep=sleeps.append)
+        self.assertEqual(github.json("repos/o/r"), {"ok": True})
+        self.assertEqual(sleeps, [2, 5])
+        self.assertEqual(calls[0][:2], ["gh", "api"])
+
+        for status in (403, 404):
+            calls.clear()
+            outcomes[:] = [completed(stderr=f"gh: Error (HTTP {status})".encode(), returncode=1)]
+            with self.assertRaises(metrics.GitHubError) as raised:
+                github.json("repos/o/r")
+            self.assertEqual((raised.exception.status, len(calls)), (status, 1))
+
+        calls.clear()
+        sleeps.clear()
+        outcomes[:] = [completed(stderr=b"gh: Server Error (HTTP 504)", returncode=1)]
+        with self.assertRaises(metrics.GitHubError):
+            github.json("repos/o/r")
+        self.assertEqual((len(calls), sleeps), (3, [2, 5]))
+
+        calls.clear()
+        outcomes[:] = [completed(stderr=b"gh: Gone (HTTP 410)", returncode=1)]
+        self.assertIsNone(github.text("repos/o/r/actions/jobs/1/logs"))
+        self.assertEqual(len(calls), 1)
+
+    def test_job_pages_are_collected_until_total_count(self):
+        jobs = [{"id": index, "name": f"Job {index}", "run_attempt": 1 + index % 3} for index in range(193)]
+
+        def page(path):
+            number = int(re.search(r"&page=(\d+)$", path).group(1))
+            return {"total_count": 193, "jobs": jobs[(number - 1) * 50 : number * 50]}
+
+        prefix = "repos/o/r/actions/runs/7/jobs?filter=all&per_page=50&page="
+        github = FakeGitHub({prefix + str(number): page for number in range(1, 6)})
+        self.assertEqual(metrics.run_jobs(github, "o/r", 7), jobs)
+        self.assertEqual(github.paths, [prefix + str(number) for number in range(1, 5)])
+
+    def test_branch_base_falls_back_to_merge_commit_parent_when_branch_is_merged(self):
+        sha, parent, base = "b" * 40, "c" * 40, "d" * 40
+        run = {"id": 1, "head_sha": sha, "lane": "branch", "outputs": None}
+        compare = "repos/o/r/compare/main..." + sha
+
+        merged = FakeGitHub({compare: {"merge_base_commit": {"sha": sha}, "files": []}})
+        git = FakeGit(commits={sha, parent}, changes={(parent, sha): ["docs/x.md", "private"]},
+                      merges={sha: parent})
+        self.assertEqual(metrics.run_files(merged, git, "o/r", run, "origin/main"), (["docs/x.md", "private"], False))
+        self.assertIn(("merging_parent", sha, "origin/main"), git.calls)
+
+        listed = [{"filename": f"tasks/{index}.ts"} for index in range(300)]
+        listed[0] = {"filename": "tasks/new.ts", "previous_filename": "links/old.ts"}
+        open_branch = FakeGitHub({compare: {"merge_base_commit": {"sha": base}, "files": listed}})
+        files, truncated = metrics.run_files(open_branch, FakeGit(), "o/r", run, "origin/main")
+        self.assertTrue(truncated)
+        self.assertIn("links/old.ts", files)
+
+        logged = {**run, "outputs": {"base": base}}
+        remote = FakeGitHub({f"repos/o/r/compare/{base}...{sha}": {"files": [{"filename": "private"}]}})
+        self.assertEqual(metrics.run_files(remote, FakeGit(), "o/r", logged, "origin/main"), (["private"], False))
+
+    def test_plan_artifact_fallback_reads_commit_and_tree_names(self):
+        sha, tree = "a" * 40, "e" * 40
+        plan = {
+            "base": "c" * 40,
+            "releases": [
+                {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
+                {"app": "recall", "kind": "extension", "target": "//recall:extension"},
+                {"app": "website-relay", "kind": "worker", "target": "//website:relay"},
+            ],
+        }
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("bazel-plan.json", json.dumps(plan))
+        listing = "repos/o/r/actions/runs/5/artifacts?name=bazel-plan-{}&per_page=10"
+        github = FakeGitHub(
+            {
+                listing.format(sha): {"artifacts": []},
+                listing.format(tree): {"artifacts": [{"id": 77, "name": "bazel-plan-" + tree, "expired": False}]},
+            },
+            binaries={"repos/o/r/actions/artifacts/77/zip": archive.getvalue()},
+        )
+        self.assertEqual(
+            metrics.plan_outputs(github, "o/r", {"id": 5, "head_sha": sha, "tree_id": tree}),
+            {
+                "base": "c" * 40,
+                "newsletter_deploy": "true",
+                "platform_deploy": "true",
+                "recall_extension_publish": "true",
+                "website_relay_deploy": "true",
+            },
+        )
+        self.assertEqual(github.paths[:2], [listing.format(sha), listing.format(tree)])
+
+    def test_collection_keeps_no_titles_branch_names_or_raw_gitlinks(self):
+        raw = fixture()["raw"]
+        run = raw["run"]
+        tree = run["head_commit"]["tree_id"]
+        github = FakeGitHub(
+            {
+                "repos/o/r/actions/workflows/ci.yml/runs?created=A..B&per_page=100&page=1": {
+                    "total_count": 1,
+                    "workflow_runs": [run],
+                },
+                "repos/o/r/actions/runs/900/jobs?filter=all&per_page=50&page=1": {
+                    "total_count": 2,
+                    "jobs": raw["jobs"],
+                },
+                f"repos/o/r/compare/{'c2' * 20}...{run['head_sha']}": {"files": [{"filename": "private"}]},
+                f"repos/o/r/git/trees/{tree}": raw["tree"],
+            },
+            texts={"repos/o/r/actions/jobs/9001/logs": raw["log"]},
+        )
+        snapshot = metrics.collect(github, FakeGit(), "o/r", "ci.yml", "A", "B", workers=1)
+        stored = snapshot["runs"][0]
+        self.assertEqual(stored["outputs"], {"base": "c2" * 20, "private_verified": "false", "tasks_deploy": "true"})
+        self.assertEqual(stored["files"], ["private"])
+        self.assertEqual(stored["gitlink"], metrics.gitlink_token(raw["gitlink"]))
+        self.assertEqual(
+            stored["jobs"][1]["steps"],
+            [{"name": metrics.VERIFIED_SKIP_STEP, "conclusion": "skipped"},
+             {"name": metrics.PRIVATE_TEST_STEP, "conclusion": "skipped"}],
+        )
+        self.assertEqual(stored["jobs"][0]["steps"], [])
+        dumped = json.dumps(snapshot)
+        self.assertNotIn(SENTINEL, dumped)
+        self.assertNotIn(raw["gitlink"], dumped)
+        self.assertNotIn("example.org", dumped)
+
+
+    def test_gitlinks_of_a_main_run_need_its_first_parent_in_the_clone(self):
+        sha, tree, link, parent_link = "a" * 40, "7" * 40, "e" * 40, "d" * 40
+        github = FakeGitHub(
+            {f"repos/o/r/git/trees/{tree}": {"tree": [{"path": "private", "type": "commit", "sha": link}]}}
+        )
+        token, parent = metrics.gitlink_token(link), metrics.gitlink_token(parent_link)
+        main = {"head_sha": sha, "lane": "main", "tree_id": tree}
+        branch = {**main, "lane": "branch"}
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(), "o/r", main), (token, None, False))
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(), "o/r", branch), (token, None, True))
+        local = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": parent_link})
+        self.assertEqual(metrics.run_gitlinks(github, local, "o/r", main), (token, parent, True))
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(commits={sha}, gitlinks={sha: link}), "o/r", main),
+                         (token, None, False))
+        unchanged = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": link})
+        self.assertEqual(metrics.run_gitlinks(github, unchanged, "o/r", main), (token, token, True))
+
+    def test_runs_whose_commits_the_clone_lacked_are_not_cached(self):
+        sha, base = "a" * 40, "b" * 40
+        commits = {sha, sha + "^1", base}
+        main = {"head_sha": sha, "lane": "main", "outputs": {"base": base}, "files": []}
+        self.assertTrue(metrics.local_history(FakeGit(commits=commits), main))
+        for missing in sorted(commits):
+            self.assertFalse(metrics.local_history(FakeGit(commits=commits - {missing}), main), missing)
+        self.assertTrue(metrics.local_history(FakeGit(commits={sha, sha + "^1"}), {**main, "outputs": None}))
+        branch = {"head_sha": sha, "lane": "branch", "outputs": None, "files": ["tasks/a.py"]}
+        self.assertTrue(metrics.local_history(FakeGit(), branch))
+        self.assertFalse(metrics.local_history(FakeGit(commits=commits), {**branch, "files": None}))
+
+    def test_a_main_run_collected_before_main_was_fetched_is_not_cached(self):
+        raw = fixture()["raw"]
+        run = {**raw["run"], "head_branch": "main"}
+        sha, base, tree = run["head_sha"], "c2" * 20, run["head_commit"]["tree_id"]
+        routes = {
+            "repos/o/r/actions/workflows/ci.yml/runs?created=A..B&per_page=100&page=1": {
+                "total_count": 1,
+                "workflow_runs": [run],
+            },
+            "repos/o/r/actions/runs/900/jobs?filter=all&per_page=50&page=1": {"total_count": 2, "jobs": raw["jobs"]},
+            f"repos/o/r/git/trees/{tree}": raw["tree"],
+        }
+        texts = {"repos/o/r/actions/jobs/9001/logs": raw["log"]}
+        fetched = FakeGit(
+            commits={sha, sha + "^1", base},
+            changes={(sha + "^1", sha): ["private"], (base, sha): ["private"]},
+            gitlinks={sha: raw["gitlink"], sha + "^1": "d" * 40},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cache = metrics.Cache(Path(directory), "o/r")
+
+            def collect(git):
+                github = FakeGitHub(routes, texts)
+                return metrics.collect(github, git, "o/r", "ci.yml", "A", "B", cache=cache, workers=1)
+
+            before = collect(FakeGit())
+            self.assertFalse(before["runs"][0]["gitlinks_read"])
+            self.assertEqual(metrics.compute(before)["private_retests"]["main_moved"], 0)
+            self.assertEqual(metrics.compute(before)["coverage"]["main_gitlinks"], 0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+            after = collect(fetched)
+            self.assertTrue(after["runs"][0]["gitlinks_read"])
+            self.assertEqual(after["runs"][0]["files"], ["private"])
+            self.assertEqual(metrics.compute(after)["private_retests"]["main_moved"], 1)
+            self.assertEqual(len(list(Path(directory).iterdir())), 1)
+            self.assertEqual(collect(FakeGit())["runs"], after["runs"])
+
+
+class Refusals(unittest.TestCase):
+    def run_main(self, arguments, root, **kwargs):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return metrics.main(
+                arguments,
+                roots=lambda _: [root],
+                now=lambda: dt.datetime(2026, 1, 6, tzinfo=dt.UTC),
+                stdout=io.StringIO(),
+                **kwargs,
+            )
+
+    def test_refuses_private_repository_and_in_repo_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = (Path(directory) / "checkout").resolve()
+            root.mkdir()
+            inside = root / "tools" / "snapshot.json"
+            self.assertEqual(self.run_main(["--snapshot", str(FIXTURE), "--save-snapshot", str(inside)], root), 2)
+            self.assertEqual(self.run_main(["--snapshot", str(FIXTURE), "--cache-dir", str(root / "c")], root), 2)
+            self.assertEqual(list(root.iterdir()), [])
+
+            private = FakeGitHub({"repos/x/y": {"private": True}})
+            self.assertEqual(self.run_main(["--repo", "x/y"], root, github=private, git=FakeGit()), 2)
+            self.assertEqual(private.paths, ["repos/x/y"])
+
+            self.assertEqual(self.run_main(["--snapshot", str(FIXTURE), "--since", "2026-01-07"], root), 2)
+            self.assertEqual(self.run_main(["--no-such-flag"], root), 2)
+            outside = Path(directory) / "cache"
+            self.assertEqual(self.run_main(["--snapshot", str(FIXTURE), "--cache-dir", str(outside)], root), 0)
+
+    def test_git_commands_are_read_only(self):
+        git = metrics.Git(Path("."), runner=lambda *args, **kwargs: completed())
+        for command in ("fetch", "checkout", "commit", "update-ref", "gc"):
+            with self.assertRaises(ValueError):
+                git.run(command)
+
+
+if __name__ == "__main__":
+    unittest.main()

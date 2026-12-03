@@ -103,11 +103,19 @@ jobs:
         if: ${{ !inputs.verified }}
         run: python3 .github/scripts/ops_bindings.py --private private
       - uses: ./.github/actions/setup-bazel
+      # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
+      # never retries); only a verified download is installed, and exhaustion fails the job.
       - name: Install fixed Target Determinator
         run: |
-          curl -fsSL https://github.com/bazel-contrib/target-determinator/releases/download/v0.34.0/target-determinator.linux.amd64 -o "$RUNNER_TEMP/bazel-tools/target-determinator"
-          echo "115e1c63d39e2cd0d0b011c9fadc80f059f021176a4ae0de2232cdd83b1f8011  $RUNNER_TEMP/bazel-tools/target-determinator" | sha256sum --check --status
-          chmod +x "$RUNNER_TEMP/bazel-tools/target-determinator"
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/bazel-tools"
+          binary="$RUNNER_TEMP/bazel-tools/target-determinator"
+          partial="$binary.partial"
+          trap 'rm -f "$partial"' EXIT
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 90 --connect-timeout 10 --max-time 60 https://github.com/bazel-contrib/target-determinator/releases/download/v0.34.0/target-determinator.linux.amd64 -o "$partial"
+          printf '115e1c63d39e2cd0d0b011c9fadc80f059f021176a4ae0de2232cdd83b1f8011  %s\n' "$partial" | sha256sum --check --status
+          chmod +x "$partial"
+          mv -f "$partial" "$binary"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository

@@ -22,11 +22,35 @@ py_test(
 test_suite(
     name = "check",
     tests = [
+        ":metrics_test",
         ":private_diagnostics_test",
         ":release_tests",
         ":tests",
     ],
     visibility = ["//visibility:public"],
+)
+
+# Read-only operator tool (`python3 tools/bazel/ci/metrics.py`); no workflow runs it.
+py_library(
+    name = "metrics",
+    srcs = ["metrics.py"],
+    imports = ["."],
+)
+
+# The workflow files are data so a job or step rename reselects the name contract.
+py_test(
+    name = "metrics_test",
+    srcs = ["test_metrics.py"],
+    data = [
+        "metrics_fixture.json",
+        "//.github/workflows:ci.yml",
+        "//.github/workflows:private-check.yml",
+        "//.github/workflows:private-release.yml",
+        "//.github/workflows:worker-release.yml",
+    ],
+    legacy_create_init = False,
+    main = "test_metrics.py",
+    deps = [":metrics"],
 )
 
 py_library(

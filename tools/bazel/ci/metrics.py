@@ -1,0 +1,1248 @@
+"""Read-only CI and deploy metrics from GitHub Actions REST data and local Git history.
+
+Fetch main first (`git fetch origin main`), then run for example:
+
+    python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json
+
+Runs, jobs, the Changes job log, compare and tree reads come from `gh api`; file lists and gitlinks come from
+read-only Git commands. Reports carry category labels, counts and public commit prefixes only: never job names,
+commit titles, branch names or private revisions. A private gitlink is kept only as a truncated hash (unsalted, so
+it hides nothing the public tree does not already show) so runs can be compared. The script refuses private
+repositories and any cache or snapshot path inside the repository.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime as dt
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import zipfile
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+SCHEMA = 1
+DEFAULT_REPO = "ziyixi/todofy"
+JOB_PAGE_SIZE = 50
+MAX_JOB_PAGES = 20
+RUN_PAGE_SIZE = 100
+RETRY_DELAYS = (2, 5)
+REQUEST_TIMEOUT = 120
+COMPARE_FILE_LIMIT = 300
+FULL_FLEET = 13
+
+# Ordered: the first matching rule names a job's category. Skipped matrices keep their template names.
+JOB_RULES = [
+    (re.compile(pattern), category)
+    for pattern, category in (
+        (r"^Changes$", "plan"),
+        (r"^Bazel \(", "public-check"),
+        (r"^Build artifact \(", "artifact"),
+        (r"^Build Home artifact for private publication$", "artifact"),
+        (r"^Prepare private verification$", "private-check"),
+        (r"^Private Bazel( / .*)?$", "private-check"),
+        (r"^Private deploy( / .*)?$", "private-release"),
+        (
+            (
+                r"^(Observer workload access( / .*)?|Newsletter image publish|Platform image|Codex gateway image"
+                r"|VPS bootstrap bundle|VPS deploy|Codex gateway deploy)$"
+            ),
+            "vps",
+        ),
+        (r"^Recall extension release$", "extension"),
+        (r"^Website deploy$", "website"),
+        (r"^.+ deploy( / .+ (production release|receipt only))?$", "worker-release"),
+        (r"^CI gate$", "gate"),
+    )
+]
+PRIVATE_CATEGORIES = frozenset({"private-check", "private-release"})
+# Failed step names are reported only for these public categories.
+PUBLIC_STEP_CATEGORIES = frozenset(
+    {"plan", "public-check", "artifact", "worker-release", "extension", "website", "gate"}
+)
+GATE = "CI gate"
+CHANGES = "Changes"
+HOME_RELEASE = "Dashboard deploy / dashboard production release"
+HOME_RELEASE_STEP = "Release dashboard"
+HOME_ARTIFACT = "Build Home artifact for private publication"
+PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
+PRIVATE_AGGREGATE = "Private Bazel / Build and test pinned private sources"
+PRIVATE_SHARD = "Private Bazel / Test private targets shard "
+PRIVATE_TEST_STEP = "Build and test private targets"
+VERIFIED_SKIP_STEP = "Check the compiled ops policy with Home's parser and registry"
+VERIFIED_SKIP_STEPS = frozenset({VERIFIED_SKIP_STEP, "Check the private Workers' bindings of Home"})
+AGGREGATORS = frozenset({GATE, PRIVATE_AGGREGATE})
+IMAGE_JOBS = frozenset({"Newsletter image publish", "Platform image", "Codex gateway image"})
+EXTENSION_JOB = "Recall extension release"
+WORKER_RELEASE_JOB = re.compile(r"^.+ / [a-z][a-z-]* production release$")
+RELEASE_STEP = re.compile(r"^Release [a-z][a-z-]*$")
+FAILED = frozenset({"failure", "timed_out"})
+NOT_RUN = frozenset({None, "", "skipped"})
+PIN_CLASSES = ("pin-only", "pin+md", "pin+code", "no-pin")
+PIN_RUNS = frozenset({"pin-only", "pin+md", "pin+code"})
+PURE_PIN = frozenset({"pin-only", "pin+md"})
+REUSE_VALUES = r"sha|tree|none|partial|full"
+# Only these Changes outputs are read; any other log line (artifact_matrix JSON, commands, errors) is ignored.
+# reuse_basis/reuse_scope/reused_run_id/reuse_run_id/tree are reserved for tree-based reuse outputs.
+LOG_OUTPUT = re.compile(
+    r"^\S+ (base|tree|proto_breaking|private_verified|artifacts_reused|has_artifacts|artifact_run_id"
+    r"|reused_run_id|reuse_run_id|[a-z_]+_deploy|recall_extension_publish|platform_publish"
+    r"|reuse_basis|reuse_scope)=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + r"|)$"
+)
+REUSE_KEYS = ("reuse_basis", "reuse_scope")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+READ_ONLY_GIT = frozenset({"cat-file", "diff", "ls-tree", "merge-base", "rev-list", "rev-parse"})
+
+
+class Refused(Exception):
+    """Usage the script declines: private repository, in-repository output, bad window."""
+
+
+class DataError(RuntimeError):
+    """A data source returned something the metrics cannot use."""
+
+
+class GitHubError(DataError):
+    def __init__(self, status: int | None):
+        super().__init__(f"GitHub API request failed (HTTP {status or 'unavailable'})")
+        self.status = status
+
+
+# Pure helpers -------------------------------------------------------------------------------------------
+
+
+def classify_job(name: str) -> str:
+    for pattern, category in JOB_RULES:
+        if pattern.match(name):
+            return category
+    return "other"
+
+
+def parse_outputs(text: str) -> dict[str, str]:
+    values = {}
+    for line in text.splitlines():
+        match = LOG_OUTPUT.match(line.strip().lstrip("﻿"))
+        if match:
+            values[match.group(1)] = match.group(2)
+    return values
+
+
+def pin_class(files: Iterable[str] | None) -> str | None:
+    """Pin runs move the private gitlink; pin+md also edits Markdown only; pin+code edits anything else."""
+    if files is None:
+        return None
+    names = set(files)
+    if "private" not in names:
+        return "no-pin"
+    rest = names - {"private"}
+    if not rest:
+        return "pin-only"
+    if all(name.endswith(".md") for name in rest):
+        return "pin+md"
+    return "pin+code"
+
+
+def app_dir(app: str) -> str:
+    return "website" if app == "website-relay" else app
+
+
+def selected_apps(outputs: dict[str, str]) -> list[str]:
+    apps = sorted(
+        key.removesuffix("_deploy").replace("_", "-")
+        for key, value in outputs.items()
+        if key.endswith("_deploy") and value == "true"
+    )
+    if outputs.get("recall_extension_publish") == "true":
+        apps.append("recall")
+    return apps
+
+
+def percentile(values: Iterable[float], fraction: float) -> float | None:
+    """Linear interpolation between closest ranks."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    position = (len(ordered) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+def timestamp(value: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(value)
+
+
+def minutes(start: str | None, end: str | None) -> float:
+    if not start or not end:
+        return 0.0
+    return max(0.0, (timestamp(end) - timestamp(start)).total_seconds() / 60)
+
+
+def wall(run: dict) -> float:
+    return minutes(run.get("run_started_at"), run.get("updated_at"))
+
+
+def job_minutes(job: dict) -> float:
+    if job.get("conclusion") in NOT_RUN:
+        return 0.0
+    return minutes(job.get("started_at"), job.get("completed_at"))
+
+
+def executed(jobs: Iterable[dict]) -> list[dict]:
+    """Jobs that ran, once each: a re-run of failed jobs repeats the passed ones with their original times."""
+    seen = set()
+    result = []
+    for job in sorted(jobs, key=lambda item: item.get("run_attempt", 1)):
+        if job.get("conclusion") in NOT_RUN or not job.get("started_at"):
+            continue
+        key = (job["name"], job.get("started_at"), job.get("completed_at"))
+        if key not in seen:
+            seen.add(key)
+            result.append(job)
+    return result
+
+
+def final_attempt(run: dict) -> list[dict]:
+    return [job for job in run.get("jobs") or [] if job.get("run_attempt", 1) == run["run_attempt"]]
+
+
+def gitlink_token(sha: str | None) -> str | None:
+    if not sha:
+        return None
+    return hashlib.sha256(("gitlink:" + sha).encode()).hexdigest()[:16]
+
+
+def sanitize_run(raw: dict) -> dict:
+    """Keep only what the metrics use: no title, commit message, actor or branch name."""
+    return {
+        "id": int(raw["id"]),
+        "head_sha": raw["head_sha"],
+        "lane": "main" if raw.get("head_branch") == "main" else "branch",
+        "event": raw.get("event"),
+        "status": raw.get("status"),
+        "conclusion": raw.get("conclusion"),
+        "run_attempt": int(raw.get("run_attempt") or 1),
+        "created_at": raw.get("created_at"),
+        "run_started_at": raw.get("run_started_at"),
+        "updated_at": raw.get("updated_at"),
+        "tree_id": (raw.get("head_commit") or {}).get("tree_id"),
+    }
+
+
+def kept_steps(name: str, category: str, steps: list[dict] | None) -> list[dict]:
+    kept = []
+    for step in steps or []:
+        label = step.get("name", "")
+        conclusion = step.get("conclusion")
+        if (
+            (category == "worker-release" and RELEASE_STEP.match(label))
+            or (name == PRIVATE_PLAN and (label in VERIFIED_SKIP_STEPS or label == PRIVATE_TEST_STEP))
+            or (category in PUBLIC_STEP_CATEGORIES and conclusion in FAILED)
+        ):
+            kept.append({"name": label, "conclusion": conclusion})
+    return kept
+
+
+def sanitize_job(raw: dict) -> dict:
+    name = raw.get("name", "")
+    return {
+        "name": name,
+        "run_attempt": int(raw.get("run_attempt") or 1),
+        "status": raw.get("status"),
+        "conclusion": raw.get("conclusion"),
+        "started_at": raw.get("started_at"),
+        "completed_at": raw.get("completed_at"),
+        "steps": kept_steps(name, classify_job(name), raw.get("steps")),
+    }
+
+
+def plan_selection(plan: dict) -> dict[str, str]:
+    """Changes-style outputs from a plan artifact, after the Newsletter/Platform pairing releases.py applies."""
+    base = plan.get("base") or ""
+    values = {"base": base if HEX40.match(base) else ""}
+    selected = {(item["kind"], item["app"]) for item in plan.get("releases", [])}
+    if selected & {("image", "newsletter"), ("image", "platform")}:
+        selected |= {("image", "newsletter"), ("image", "platform")}
+    for kind, app in sorted(selected):
+        if kind == "extension":
+            values["recall_extension_publish"] = "true"
+        else:
+            values[app.replace("-", "_") + "_deploy"] = "true"
+    return values
+
+
+def plan_artifact_names(run: dict) -> list[str]:
+    """Plans are uploaded per commit today; tree-keyed reuse may name them per tree."""
+    names = [f"bazel-plan-{run['head_sha']}"]
+    if run.get("tree_id"):
+        names.append(f"bazel-plan-{run['tree_id']}")
+    return names
+
+
+# Metrics over a snapshot -------------------------------------------------------------------------------
+
+
+def share(part: float, whole: float) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def summary(values: list[float]) -> dict:
+    return {
+        "n": len(values),
+        "p50": rounded(percentile(values, 0.5)),
+        "p90": rounded(percentile(values, 0.9)),
+    }
+
+
+def rounded(value: float | None, digits: int = 2) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def outputs_of(run: dict) -> dict[str, str]:
+    return run.get("outputs") or {}
+
+
+def private_verified(run: dict) -> bool | None:
+    outputs = outputs_of(run)
+    if "private_verified" in outputs:
+        return outputs["private_verified"] == "true"
+    for job in final_attempt(run):
+        if job["name"] == PRIVATE_PLAN and job.get("conclusion") == "success":
+            return any(
+                step["name"] == VERIFIED_SKIP_STEP and step.get("conclusion") == "skipped"
+                for step in job.get("steps", [])
+            )
+    return None
+
+
+def reuse_rows(main: list[dict], green: list[dict]) -> list[dict]:
+    rows = []
+    for run in main:
+        earlier = [item for item in green if item["created_at"] < run["created_at"]]
+        trees = [item for item in earlier if run.get("tree_id") and item.get("tree_id") == run["tree_id"]]
+        outputs = outputs_of(run)
+        base = outputs.get("base")
+        rows.append(
+            {
+                "run": run,
+                "sha": any(item["head_sha"] == run["head_sha"] for item in earlier),
+                "tree": bool(trees),
+                "tree_base": bool(base) and any(outputs_of(item).get("base") == base for item in trees),
+                "artifacts": outputs["artifacts_reused"] == "true" if "artifacts_reused" in outputs else None,
+                "private": private_verified(run),
+                "tree_reused": any(outputs.get(key) in {"tree", "partial", "full"} for key in REUSE_KEYS),
+            }
+        )
+    return rows
+
+
+def compute_reuse(rows: list[dict]) -> dict:
+    sha = [wall(row["run"]) for row in rows if row["sha"]]
+    other = [wall(row["run"]) for row in rows if not row["sha"]]
+    return {
+        "main_runs": len(rows),
+        "sha_eligible": sum(row["sha"] for row in rows),
+        "tree_eligible": sum(row["tree"] for row in rows),
+        "tree_base_eligible": sum(row["tree_base"] for row in rows),
+        "actual": {
+            "artifacts_reused": sum(row["artifacts"] is True for row in rows),
+            "private_verified": sum(row["private"] is True for row in rows),
+            "tree_reused": sum(row["tree_reused"] for row in rows),
+            "known_artifacts": sum(row["artifacts"] is not None for row in rows),
+            "known_private": sum(row["private"] is not None for row in rows),
+        },
+        "wall_p50_sha_eligible": rounded(percentile(sha, 0.5)),
+        "wall_p50_other": rounded(percentile(other, 0.5)),
+    }
+
+
+def compute_runner_minutes(runs: list[dict]) -> dict:
+    total = 0.0
+    by_category: Counter = Counter()
+    by_class: Counter = Counter()
+    runs_by_class: Counter = Counter()
+    wall_by_class: Counter = Counter()
+    for run in runs:
+        spent = 0.0
+        for job in executed(run.get("jobs") or []):
+            used = job_minutes(job)
+            by_category[classify_job(job["name"])] += used
+            spent += used
+        total += spent
+        label = pin_class(run.get("files")) or "unknown"
+        by_class[label] += spent
+        runs_by_class[label] += 1
+        wall_by_class[label] += wall(run)
+    walls = sum(wall_by_class.values())
+    return {
+        "total": round(total, 1),
+        "by_pin_class": {label: round(by_class[label], 1) for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]},
+        "runs_by_pin_class": {label: runs_by_class[label] for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]},
+        "pin_share": share(sum(by_class[label] for label in PIN_RUNS), total),
+        "pure_pin": {
+            "runs": sum(runs_by_class[label] for label in PURE_PIN),
+            "runner_share": share(sum(by_class[label] for label in PURE_PIN), total),
+            "wall_share": share(sum(wall_by_class[label] for label in PURE_PIN), walls),
+        },
+        "by_category": {label: round(value, 1) for label, value in sorted(by_category.items())},
+        "private_share": share(sum(by_category[label] for label in PRIVATE_CATEGORIES), total),
+    }
+
+
+def compute_releases(main: list[dict]) -> dict:
+    total = foreign = 0
+    by_app: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    release_jobs = uploads = images = extensions = 0
+    for run in main:
+        outputs = outputs_of(run)
+        tops = run.get("release_tops")
+        if outputs and tops is not None:
+            for app in selected_apps(outputs):
+                total += 1
+                by_app[app][0] += 1
+                if app_dir(app) not in tops:
+                    foreign += 1
+                    by_app[app][1] += 1
+        for job in executed(run.get("jobs") or []):
+            if WORKER_RELEASE_JOB.match(job["name"]):
+                release_jobs += 1
+                uploads += any(
+                    RELEASE_STEP.match(step["name"]) and step.get("conclusion") == "success"
+                    for step in job.get("steps", [])
+                )
+            images += job["name"] in IMAGE_JOBS
+            extensions += job["name"] == EXTENSION_JOB
+    return {
+        "app_releases": total,
+        "without_app_change": foreign,
+        "share": share(foreign, total),
+        "by_app": {app: {"releases": value[0], "without_app_change": value[1]} for app, value in sorted(by_app.items())},
+        "worker_release_jobs": release_jobs,
+        "worker_uploads": uploads,
+        "image_jobs": images,
+        "extension_jobs": extensions,
+    }
+
+
+def compute_home(main: list[dict], dashboard_commits: int | None) -> dict:
+    jobs = succeeded = uploads = own = private = 0
+    for run in main:
+        ran = executed(run.get("jobs") or [])
+        home = [job for job in ran if job["name"] == HOME_RELEASE]
+        if not home:
+            continue
+        succeeded += any(job["conclusion"] == "success" for job in home)
+        outputs = outputs_of(run)
+        if outputs:
+            triggered_privately = outputs.get("dashboard_deploy") != "true"
+        else:
+            triggered_privately = any(job["name"] == HOME_ARTIFACT for job in ran)
+        for job in home:
+            jobs += 1
+            uploads += any(
+                step["name"] == HOME_RELEASE_STEP and step.get("conclusion") == "success"
+                for step in job.get("steps", [])
+            )
+            private += triggered_privately
+            own += not triggered_privately
+    return {
+        "release_jobs": jobs,
+        "runs_succeeded": succeeded,
+        "uploads": uploads,
+        "own": own,
+        "private_triggered": private,
+        "dashboard_commits": dashboard_commits,
+    }
+
+
+def compute_failures(main: list[dict]) -> dict:
+    failed = [run for run in main if run["conclusion"] == "failure"]
+    categories: Counter = Counter()
+    steps: Counter = Counter()
+    for run in failed:
+        jobs = [job for job in final_attempt(run) if job.get("conclusion") in FAILED]
+        primary = [job for job in jobs if job["name"] not in AGGREGATORS] or jobs
+        labels = {classify_job(job["name"]) for job in primary} or {"unknown"}
+        categories.update(labels)
+        for job in primary:
+            if classify_job(job["name"]) in PUBLIC_STEP_CATEGORIES:
+                steps.update(
+                    {step["name"] for step in job.get("steps", []) if step.get("conclusion") in FAILED}
+                )
+    return {
+        "runs": len(failed),
+        "by_category": dict(sorted(categories.items())),
+        "public_failed_steps": dict(sorted(steps.items())),
+    }
+
+
+def compute_reruns(runs: list[dict]) -> dict:
+    rerun = [run for run in runs if run["run_attempt"] > 1]
+    main = [run for run in rerun if run["lane"] == "main"]
+    return {
+        "runs": len(rerun),
+        "recovered": sum(run["conclusion"] == "success" for run in rerun),
+        "main_runs": len(main),
+        "main_recovered": sum(run["conclusion"] == "success" for run in main),
+    }
+
+
+def private_tests(run: dict) -> list[dict]:
+    tests = []
+    for job in executed(run.get("jobs") or []):
+        single = job["name"] == PRIVATE_PLAN and any(
+            step["name"] == PRIVATE_TEST_STEP and step.get("conclusion") not in NOT_RUN
+            for step in job.get("steps", [])
+        )
+        if single or job["name"].startswith(PRIVATE_SHARD):
+            tests.append(job)
+    return tests
+
+
+def compute_private_retests(main: list[dict], branches: list[dict]) -> dict:
+    passed = [
+        run
+        for run in branches
+        if run.get("gitlink")
+        and any(job["name"] == PRIVATE_AGGREGATE and job["conclusion"] == "success" for job in run.get("jobs") or [])
+    ]
+    moved = tested = sharded = retested = 0
+    spent = 0.0
+    for run in main:
+        # A first parent the clone did not have is a coverage gap (`main_gitlinks`), not a move.
+        if not run.get("gitlinks_read") or not run.get("gitlink") or run["gitlink"] == run.get("parent_gitlink"):
+            continue
+        moved += 1
+        tests = private_tests(run)
+        if not tests:
+            continue
+        tested += 1
+        sharded += any(job["name"].startswith(PRIVATE_SHARD) for job in tests)
+        if any(item["gitlink"] == run["gitlink"] and item["created_at"] < run["created_at"] for item in passed):
+            retested += 1
+            spent += sum(job_minutes(job) for job in tests)
+    return {
+        "main_moved": moved,
+        "tested": tested,
+        "sharded": sharded,
+        "already_passed_on_branch": retested,
+        "runner_minutes": round(spent, 1),
+    }
+
+
+def compute_post_gate(main: list[dict]) -> dict:
+    full, narrow = [], []
+    for run in main:
+        jobs = [job for job in final_attempt(run) if job.get("conclusion") not in NOT_RUN and job.get("completed_at")]
+        gates = [job for job in jobs if job["name"] == GATE]
+        if not gates:
+            continue
+        end = max(timestamp(job["completed_at"]) for job in jobs)
+        after = max(0.0, (end - timestamp(gates[-1]["completed_at"])).total_seconds() / 60)
+        workers = {
+            job["name"].split(" / ")[0]
+            for job in jobs
+            if WORKER_RELEASE_JOB.match(job["name"]) and job["name"] != HOME_RELEASE
+        }
+        (full if len(workers) >= FULL_FLEET else narrow).append(after)
+    return {
+        "full_fleet": {"n": len(full), "p50": rounded(percentile(full, 0.5))},
+        "narrow": {"n": len(narrow), "p50": rounded(percentile(narrow, 0.5))},
+    }
+
+
+def lanes(snapshot: dict) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    runs = [run for run in snapshot["runs"] if run.get("status") == "completed"]
+    main = [run for run in runs if run["lane"] == "main" and run["event"] == "push"]
+    branches = [run for run in runs if run["lane"] == "branch" and run["event"] == "push"]
+    green = [run for run in branches if run["conclusion"] == "success"]
+    return runs, main, branches, green
+
+
+def compute(snapshot: dict) -> dict:
+    if snapshot.get("schema") != SCHEMA:
+        raise DataError("Unsupported snapshot schema")
+    runs, main, branches, green = lanes(snapshot)
+    successful = [wall(run) for run in main if run["conclusion"] == "success"]
+    return {
+        "schema": SCHEMA,
+        "repo": snapshot["repo"],
+        "workflow": snapshot["workflow"],
+        "window": snapshot["window"],
+        "coverage": {
+            "runs": len(snapshot["runs"]),
+            "completed": len(runs),
+            "main": len(main),
+            "branch": len(branches),
+            "other_events": len(runs) - len(main) - len(branches),
+            "jobs": sum(bool(run.get("jobs")) for run in runs),
+            "logs": sum(run.get("outputs_source") == "log" for run in runs),
+            "main_logs": sum(run.get("outputs_source") == "log" for run in main),
+            "main_plans": sum(run.get("outputs_source") == "plan" for run in main),
+            "files": sum(run.get("files") is not None for run in runs),
+            "truncated": sum(bool(run.get("files_truncated")) for run in runs),
+            "release_bases": sum(run.get("release_tops") is not None for run in main),
+            "main_gitlinks": sum(bool(run.get("gitlinks_read")) for run in main),
+        },
+        "main_wall": {**summary([wall(run) for run in main]), "success": summary(successful)},
+        "reuse": compute_reuse(reuse_rows(main, green)),
+        "runner_minutes": compute_runner_minutes(runs),
+        "releases_without_app_change": compute_releases(main),
+        "home": compute_home(main, snapshot.get("dashboard_commits")),
+        "main_failures": compute_failures(main),
+        "reruns": compute_reruns(runs),
+        "private_retests": compute_private_retests(main, branches),
+        "post_gate": compute_post_gate(main),
+    }
+
+
+def details(snapshot: dict) -> list[dict]:
+    """Per-run rows with public identifiers only."""
+    runs, main, _, green = lanes(snapshot)
+    reuse = {row["run"]["id"]: row for row in reuse_rows(main, green)}
+    rows = []
+    for run in runs:
+        row = reuse.get(run["id"], {})
+        rows.append(
+            {
+                "id": run["id"],
+                "sha": run["head_sha"][:8],
+                "lane": run["lane"],
+                "event": run["event"],
+                "conclusion": run["conclusion"],
+                "attempt": run["run_attempt"],
+                "pin": pin_class(run.get("files")) or "unknown",
+                "wall": round(wall(run), 1),
+                "runner_min": round(sum(job_minutes(job) for job in executed(run.get("jobs") or [])), 1),
+                "sha_eligible": row.get("sha"),
+                "tree_eligible": row.get("tree"),
+                "tree_base_eligible": row.get("tree_base"),
+                "artifacts_reused": row.get("artifacts"),
+                "private_verified": row.get("private"),
+            }
+        )
+    return rows
+
+
+HEADLINES = (
+    ("main p50 min", ("main_wall", "p50")),
+    ("main p90 min", ("main_wall", "p90")),
+    ("sha-eligible", ("reuse", "sha_eligible")),
+    ("tree-eligible", ("reuse", "tree_eligible")),
+    ("tree+base-eligible", ("reuse", "tree_base_eligible")),
+    ("runner min", ("runner_minutes", "total")),
+    ("pin-run share", ("runner_minutes", "pin_share")),
+    ("private-job share", ("runner_minutes", "private_share")),
+    ("releases without app change", ("releases_without_app_change", "share")),
+    ("Home release jobs", ("home", "release_jobs")),
+    ("main failures", ("main_failures", "runs")),
+)
+
+
+def headline(report: dict, keys: tuple[str, str]):
+    value = report
+    for key in keys:
+        value = (value or {}).get(key)
+    return value
+
+
+def compare_reports(previous: dict, current: dict) -> dict:
+    result = {}
+    for label, keys in HEADLINES:
+        before, after = headline(previous, keys), headline(current, keys)
+        delta = round(after - before, 4) if isinstance(before, (int, float)) and isinstance(after, (int, float)) else None
+        result[label] = {"before": before, "after": after, "delta": delta}
+    return result
+
+
+def percent(part: float | None, whole: float | None = None) -> str:
+    if whole is not None:
+        part = part / whole if whole else None
+    return "n/a" if part is None else f"{part * 100:.1f}%"
+
+
+def number(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:g}"
+
+
+def render_text(report: dict, compared: dict | None = None) -> str:
+    coverage = report["coverage"]
+    wall_ = report["main_wall"]
+    reuse = report["reuse"]
+    minutes_ = report["runner_minutes"]
+    releases = report["releases_without_app_change"]
+    home = report["home"]
+    failures = report["main_failures"]
+    reruns = report["reruns"]
+    retests = report["private_retests"]
+    post = report["post_gate"]
+    actual = reuse["actual"]
+    window = report["window"]
+    classes = ", ".join(f"{label} {count} runs" for label, count in minutes_["runs_by_pin_class"].items())
+    categories = ", ".join(f"{label} {count}" for label, count in failures["by_category"].items())
+    steps = ", ".join(f"{label} {count}" for label, count in failures["public_failed_steps"].items())
+    lines = [
+        (
+            f"{report['repo']} {report['workflow']} {window['since']}..{window['until']}: runs {coverage['completed']}"
+            f" completed of {coverage['runs']} (main push {coverage['main']}, branch push {coverage['branch']},"
+            f" other {coverage['other_events']}); coverage: jobs {coverage['jobs']}, plan logs {coverage['logs']}"
+            f" (main {coverage['main_logs']}, plan artifacts {coverage['main_plans']}), files {coverage['files']},"
+            f" truncated {coverage['truncated']}, release bases {coverage['release_bases']},"
+            f" main gitlinks {coverage['main_gitlinks']}"
+        ),
+        (
+            f"main wall: n {wall_['n']}, p50 {number(wall_['p50'])} min, p90 {number(wall_['p90'])} min"
+            f" (successful n {wall_['success']['n']}, p50 {number(wall_['success']['p50'])},"
+            f" p90 {number(wall_['success']['p90'])})"
+        ),
+        (
+            f"reuse eligibility of main runs: same SHA {reuse['sha_eligible']}/{reuse['main_runs']}"
+            f" ({percent(reuse['sha_eligible'], reuse['main_runs'])}), same tree {reuse['tree_eligible']}/{reuse['main_runs']}"
+            f" ({percent(reuse['tree_eligible'], reuse['main_runs'])}), same tree and base"
+            f" {reuse['tree_base_eligible']}/{reuse['main_runs']}; actual: artifacts {actual['artifacts_reused']}"
+            f"/{actual['known_artifacts']}, private check {actual['private_verified']}/{actual['known_private']},"
+            f" tree {actual['tree_reused']}; wall p50 same-SHA {number(reuse['wall_p50_sha_eligible'])} vs other"
+            f" {number(reuse['wall_p50_other'])} min"
+        ),
+        (
+            f"runner minutes: {number(minutes_['total'])}; pin runs {percent(minutes_['pin_share'])}"
+            f" ({classes});"
+            f" pure pin {minutes_['pure_pin']['runs']} runs, {percent(minutes_['pure_pin']['runner_share'])} of runner"
+            f" minutes, {percent(minutes_['pure_pin']['wall_share'])} of wall; private jobs {percent(minutes_['private_share'])}"
+        ),
+        (
+            f"app releases without an app change: {releases['without_app_change']}/{releases['app_releases']}"
+            f" ({percent(releases['share'])}); Worker release jobs {releases['worker_release_jobs']},"
+            f" uploads {releases['worker_uploads']}; image jobs {releases['image_jobs']}, extension jobs"
+            f" {releases['extension_jobs']}"
+        ),
+        (
+            f"Home: release jobs {home['release_jobs']} (runs succeeded {home['runs_succeeded']}, uploads {home['uploads']});"
+            f" own {home['own']}, private-triggered {home['private_triggered']}; first-parent dashboard/ commits"
+            f" {number(home['dashboard_commits'])}"
+        ),
+        (
+            f"main failures: {failures['runs']}"
+            + (f" ({categories})" if categories else "")
+            + (f"; public failed steps: {steps}" if steps else "")
+        ),
+        f"reruns: {reruns['recovered']}/{reruns['runs']} recovered (main {reruns['main_recovered']}/{reruns['main_runs']})",
+        (
+            f"private re-tests: {retests['tested']} of {retests['main_moved']} main gitlink moves ran private tests"
+            f" ({retests['sharded']} sharded); {retests['already_passed_on_branch']} re-tested a revision already passed"
+            f" on a branch ({number(retests['runner_minutes'])} runner min)"
+        ),
+        (
+            f"after the gate: p50 {number(post['full_fleet']['p50'])} min with {FULL_FLEET}+ Worker releases"
+            f" (n {post['full_fleet']['n']}), {number(post['narrow']['p50'])} min otherwise (n {post['narrow']['n']})"
+        ),
+    ]
+    if compared:
+        lines.append(
+            "compared: "
+            + "; ".join(
+                f"{label} {number(value['before'])} -> {number(value['after'])}" for label, value in compared.items()
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def render_details(rows: list[dict]) -> str:
+    columns = list(rows[0]) if rows else []
+    lines = ["\t".join(columns)]
+    lines += ["\t".join("" if row[column] is None else str(row[column]) for column in columns) for row in rows]
+    return "\n".join(lines) + "\n"
+
+
+# Collection (network and Git, read-only) --------------------------------------------------------------
+
+
+def http_status(stderr: bytes | str) -> int | None:
+    text = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else stderr
+    match = re.search(r"\(HTTP (\d{3})\)", text)
+    return int(match.group(1)) if match else None
+
+
+class GitHub:
+    """`gh api` reads with a bounded retry on server errors and lost connections; 4xx is never retried."""
+
+    def __init__(self, runner: Callable = subprocess.run, sleep: Callable[[float], None] = time.sleep):
+        self.runner = runner
+        self.sleep = sleep
+
+    def request(self, path: str) -> bytes:
+        for delay in (*RETRY_DELAYS, None):
+            try:
+                result = self.runner(
+                    ["gh", "api", "-H", "Accept: application/vnd.github+json", path],
+                    capture_output=True,
+                    check=False,
+                    timeout=REQUEST_TIMEOUT,
+                )
+            except subprocess.TimeoutExpired:
+                status = None
+            else:
+                if result.returncode == 0:
+                    return result.stdout
+                status = http_status(result.stderr)
+            if delay is None or (status is not None and status < 500):
+                raise GitHubError(status)
+            self.sleep(delay)
+        raise AssertionError("unreachable")
+
+    def json(self, path: str) -> dict:
+        try:
+            return json.loads(self.request(path))
+        except json.JSONDecodeError as error:
+            raise DataError("GitHub API returned invalid JSON") from error
+
+    def text(self, path: str) -> str | None:
+        """Expired or deleted logs are a coverage gap, not an error."""
+        try:
+            return self.request(path).decode("utf-8", "replace")
+        except GitHubError as error:
+            if error.status in (404, 410):
+                return None
+            raise
+
+    def binary(self, path: str) -> bytes:
+        return self.request(path)
+
+
+class Git:
+    """Read-only Git queries against a local clone; never fetches."""
+
+    def __init__(self, directory: Path, runner: Callable = subprocess.run):
+        self.directory = Path(directory)
+        self.runner = runner
+
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        if args[0] not in READ_ONLY_GIT:
+            raise ValueError("metrics.py only runs read-only Git commands")
+        return self.runner(
+            ["git", "-C", str(self.directory), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+        )
+
+    def has(self, revision: str) -> bool:
+        return self.run("cat-file", "-e", revision + "^{commit}").returncode == 0
+
+    def changed(self, base: str, head: str) -> list[str] | None:
+        result = self.run("diff", "--name-only", "--no-renames", base, head, "--")
+        return sorted(set(result.stdout.split("\n")) - {""}) if result.returncode == 0 else None
+
+    def first_parent_changed(self, sha: str) -> list[str] | None:
+        if not self.has(sha) or not self.has(sha + "^1"):
+            return None
+        return self.changed(sha + "^1", sha)
+
+    def gitlink(self, revision: str) -> str | None:
+        result = self.run("ls-tree", revision, "private")
+        match = re.match(r"^160000 commit ([0-9a-f]{40})\tprivate$", result.stdout.strip())
+        return match.group(1) if result.returncode == 0 and match else None
+
+    def merging_parent(self, sha: str, ref: str) -> str | None:
+        """First parent of the main commit that merged an already-merged branch head."""
+        result = self.run("rev-list", "--first-parent", "--ancestry-path", "--reverse", f"{sha}..{ref}")
+        merge = result.stdout.split("\n", 1)[0].strip() if result.returncode == 0 else ""
+        if not merge:
+            return None
+        parent = self.run("rev-parse", "--verify", "--quiet", merge + "^1")
+        return parent.stdout.strip() or None
+
+    def first_parent_count(self, path: str, since: str, until: str, ref: str) -> int | None:
+        result = self.run(
+            "rev-list", "--count", "--first-parent", f"--since={since}", f"--until={until}", ref, "--", path
+        )
+        return int(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip().isdigit() else None
+
+
+def assert_public(github: GitHub, repo: str) -> None:
+    if github.json(f"repos/{repo}").get("private") is not False:
+        raise Refused("metrics.py reads public repositories only")
+
+
+def list_runs(github: GitHub, repo: str, workflow: str, since: str, until: str) -> list[dict]:
+    """All runs created in the window; the API caps one search at 1,000 results, so split by day."""
+    runs: list[dict] = []
+    page = 1
+    while True:
+        query = urllib.parse.urlencode(
+            {"created": f"{since}..{until}", "per_page": RUN_PAGE_SIZE, "page": page}, safe=":."
+        )
+        data = github.json(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}")
+        total = int(data.get("total_count", 0))
+        if total > 1000 and page == 1:
+            start, end = timestamp(since), timestamp(until)
+            if end - start <= dt.timedelta(days=1):
+                raise DataError("More than 1,000 runs in one day")
+            split = []
+            while start <= end:
+                stop = min(start + dt.timedelta(days=1) - dt.timedelta(seconds=1), end)
+                split += list_runs(github, repo, workflow, iso(start), iso(stop))
+                start += dt.timedelta(days=1)
+            return list({run["id"]: run for run in split}.values())
+        batch = data.get("workflow_runs", [])
+        runs += batch
+        if not batch or len(runs) >= total:
+            return list({run["id"]: run for run in runs}.values())
+        page += 1
+
+
+def run_jobs(github: GitHub, repo: str, run_id: int) -> list[dict]:
+    """Every attempt's jobs, paged at 50 until total_count: heavy runs time out at larger pages."""
+    jobs: list[dict] = []
+    for page in range(1, MAX_JOB_PAGES + 1):
+        data = github.json(
+            f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page={JOB_PAGE_SIZE}&page={page}"
+        )
+        batch = data.get("jobs", [])
+        jobs += batch
+        if not batch or len(jobs) >= int(data.get("total_count", len(jobs))):
+            return jobs
+    raise DataError("A run has more jobs than the page bound")
+
+
+def changes_outputs(github: GitHub, repo: str, jobs: list[dict]) -> dict[str, str] | None:
+    candidates = sorted(
+        (job for job in jobs if job.get("name") == CHANGES and job.get("conclusion") not in NOT_RUN),
+        key=lambda job: -int(job.get("run_attempt") or 1),
+    )
+    for job in candidates:
+        text = github.text(f"repos/{repo}/actions/jobs/{job['id']}/logs")
+        values = parse_outputs(text) if text is not None else {}
+        if values:
+            return values
+    return None
+
+
+def plan_outputs(github: GitHub, repo: str, run: dict) -> dict[str, str] | None:
+    """Fallback while the plan artifact is unexpired: release selection and base, no reuse flags."""
+    for name in plan_artifact_names(run):
+        query = urllib.parse.urlencode({"name": name, "per_page": 10})
+        listing = github.json(f"repos/{repo}/actions/runs/{run['id']}/artifacts?{query}")
+        for artifact in listing.get("artifacts", []):
+            if artifact.get("name") != name or artifact.get("expired"):
+                continue
+            archive = github.binary(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip")
+            try:
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    return plan_selection(json.loads(bundle.read("bazel-plan.json")))
+            except (zipfile.BadZipFile, KeyError, ValueError) as error:
+                raise DataError("A plan artifact is unreadable") from error
+    return None
+
+
+def compare_listing(data: dict) -> tuple[list[str], bool]:
+    files = data.get("files") or []
+    names = {item["filename"] for item in files} | {
+        item["previous_filename"] for item in files if item.get("previous_filename")
+    }
+    return sorted(names), len(files) >= COMPARE_FILE_LIMIT
+
+
+def run_files(github: GitHub, git: Git, repo: str, run: dict, ref: str) -> tuple[list[str] | None, bool]:
+    """Main: the diff to the first parent. Branch: the diff from its merge base."""
+    sha = run["head_sha"]
+    if run["lane"] == "main":
+        return git.first_parent_changed(sha), False
+    base = outputs_of(run).get("base", "")
+    if base:
+        if git.has(base) and git.has(sha):
+            return git.changed(base, sha), False
+        return compare_listing(github.json(f"repos/{repo}/compare/{base}...{sha}"))
+    data = github.json(f"repos/{repo}/compare/{ref.removeprefix('origin/')}...{sha}")
+    if (data.get("merge_base_commit") or {}).get("sha") == sha:
+        parent = git.merging_parent(sha, ref)
+        if parent and git.has(sha):
+            return git.changed(parent, sha), False
+        return None, False
+    return compare_listing(data)
+
+
+def release_tops(git: Git, run: dict) -> list[str] | None:
+    base = outputs_of(run).get("base", "")
+    if run["lane"] != "main" or not HEX40.match(base) or not git.has(base) or not git.has(run["head_sha"]):
+        return None
+    files = git.changed(base, run["head_sha"])
+    return None if files is None else sorted({name.split("/", 1)[0] for name in files})
+
+
+def run_gitlinks(github: GitHub, git: Git, repo: str, run: dict) -> tuple[str | None, str | None, bool]:
+    """Gitlink tokens of the run's commit and, for main, of its first parent, and whether both were read.
+
+    Only the local clone has a main commit's first parent, so a main run read from the REST tree is a gap.
+    """
+    sha = run["head_sha"]
+    main = run["lane"] == "main"
+    if git.has(sha):
+        if not main:
+            return gitlink_token(git.gitlink(sha)), None, True
+        if git.has(sha + "^1"):
+            return gitlink_token(git.gitlink(sha)), gitlink_token(git.gitlink(sha + "^1")), True
+        return gitlink_token(git.gitlink(sha)), None, False
+    if run.get("tree_id"):
+        tree = github.json(f"repos/{repo}/git/trees/{run['tree_id']}")
+        entry = next(
+            (item for item in tree.get("tree", []) if item.get("path") == "private" and item.get("type") == "commit"),
+            None,
+        )
+        return gitlink_token(entry["sha"]) if entry else None, None, not main
+    return None, None, False
+
+
+def local_history(git: Git, run: dict) -> bool:
+    """Whether the clone had every commit the run's Git-derived fields read; a run without them is not cached.
+
+    A branch run's files can need the local main commit that merged it, so a branch run without files is re-read too.
+    """
+    if run["lane"] != "main":
+        return run.get("files") is not None
+    sha = run["head_sha"]
+    base = outputs_of(run).get("base", "")
+    return git.has(sha) and git.has(sha + "^1") and (not HEX40.match(base) or git.has(base))
+
+
+def collect_run(github: GitHub, git: Git, repo: str, raw: dict, *, logs: bool, ref: str) -> dict:
+    run = sanitize_run(raw)
+    jobs = run_jobs(github, repo, run["id"])
+    run["jobs"] = [sanitize_job(job) for job in jobs]
+    outputs = changes_outputs(github, repo, jobs) if logs else None
+    run["outputs_source"] = "log" if outputs else None
+    if not outputs and run["lane"] == "main" and run["event"] == "push":
+        outputs = plan_outputs(github, repo, run)
+        run["outputs_source"] = "plan" if outputs else None
+    run["outputs"] = outputs
+    run["files"], run["files_truncated"] = gap_or(lambda: run_files(github, git, repo, run, ref), (None, False))
+    run["release_tops"] = release_tops(git, run)
+    run["gitlink"], run["parent_gitlink"], run["gitlinks_read"] = gap_or(
+        lambda: run_gitlinks(github, git, repo, run), (None, None, False)
+    )
+    return run
+
+
+def gap_or(read: Callable, missing):
+    """A commit GitHub no longer serves is a coverage gap; other failures stop the collection."""
+    try:
+        return read()
+    except GitHubError as error:
+        if error.status in (404, 409, 422):
+            return missing
+        raise
+
+
+class Cache:
+    """Completed runs by id and attempt, outside the repository.
+
+    `collect` skips a main run whose commits the clone lacked, so a later run after a fetch reads its Git fields.
+    """
+
+    def __init__(self, directory: Path, repo: str):
+        self.directory = Path(directory)
+        self.prefix = repo.replace("/", "_")
+
+    def path(self, raw: dict) -> Path:
+        return self.directory / f"{self.prefix}-{int(raw['id'])}-{int(raw.get('run_attempt') or 1)}.json"
+
+    def load(self, raw: dict, logs: bool) -> dict | None:
+        if raw.get("status") != "completed":
+            return None
+        try:
+            entry = json.loads(self.path(raw).read_text())
+        except (OSError, ValueError):
+            return None
+        if entry.get("schema") != SCHEMA or (logs and not entry.get("logs")):
+            return None
+        return entry["run"]
+
+    def store(self, raw: dict, run: dict, logs: bool) -> None:
+        if run.get("status") != "completed":
+            return
+        self.directory.mkdir(parents=True, exist_ok=True)
+        target = self.path(raw)
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"schema": SCHEMA, "logs": logs, "run": run}))
+        temporary.replace(target)
+
+
+def collect(
+    github: GitHub,
+    git: Git,
+    repo: str,
+    workflow: str,
+    since: str,
+    until: str,
+    *,
+    logs: bool = True,
+    cache: Cache | None = None,
+    ref: str = "origin/main",
+    workers: int = 4,
+) -> dict:
+    raws = list_runs(github, repo, workflow, since, until)
+
+    def one(raw: dict) -> dict:
+        cached = cache.load(raw, logs) if cache else None
+        if cached is not None:
+            return cached
+        run = collect_run(github, git, repo, raw, logs=logs, ref=ref)
+        if cache and local_history(git, run):
+            cache.store(raw, run, logs)
+        return run
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        runs = list(pool.map(one, raws))
+    runs.sort(key=lambda run: (run["created_at"], run["id"]))
+    return {
+        "schema": SCHEMA,
+        "repo": repo,
+        "workflow": workflow,
+        "window": {"since": since, "until": until},
+        "runs": runs,
+        "dashboard_commits": git.first_parent_count("dashboard", since, until, ref),
+    }
+
+
+# Command line -----------------------------------------------------------------------------------------
+
+
+def iso(value: dt.datetime) -> str:
+    return value.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_time(value: str) -> dt.datetime:
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return dt.datetime.fromisoformat(value).replace(tzinfo=dt.UTC)
+        parsed = timestamp(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("use ISO 8601 or YYYY-MM-DD (UTC)") from error
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.UTC)
+    return parsed
+
+
+def default_cache() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "todofy-ci-metrics"
+
+
+def repository_roots(git_dir: str | None) -> list[Path]:
+    """Top levels the script must never write into: the clone it reads and the one it lives in."""
+    roots = set()
+    for directory in {git_dir or os.getcwd(), str(Path(__file__).resolve().parent)}:
+        result = subprocess.run(
+            ["git", "-C", directory, "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            roots.add(Path(result.stdout.strip()).resolve())
+    return sorted(roots)
+
+
+def inside(path: str | Path, roots: Iterable[Path]) -> bool:
+    resolved = Path(path).expanduser().resolve()
+    return any(resolved == root or root in resolved.parents for root in roots)
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    result.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    result.add_argument("--workflow", default="ci.yml")
+    result.add_argument("--since", type=parse_time, help="window start (default: 8 days before --until)")
+    result.add_argument("--until", type=parse_time, help="window end (default: now)")
+    result.add_argument("--json", action="store_true", help="print the report as JSON")
+    result.add_argument("--details", action="store_true", help="add per-run rows (public identifiers only)")
+    result.add_argument("--git-dir", help="local clone with origin/main fetched (default: the repository top level)")
+    result.add_argument("--ref", default="origin/main", help="main ref in the local clone")
+    result.add_argument("--no-logs", action="store_true", help="skip Changes job logs")
+    result.add_argument(
+        "--cache-dir",
+        nargs="?",
+        const=str(default_cache()),
+        help=f"keep completed runs here (default when given without a value: {default_cache()})",
+    )
+    result.add_argument("--save-snapshot", metavar="FILE", help="write the collected snapshot (outside the repository)")
+    result.add_argument("--snapshot", metavar="FILE", help="compute from a saved snapshot, without gh or Git")
+    result.add_argument("--compare", metavar="PREV.json", help="add deltas against an earlier --json report")
+    return result
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    github: GitHub | None = None,
+    git: Git | None = None,
+    roots: Callable[[str | None], list[Path]] = repository_roots,
+    now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+    stdout=None,
+) -> int:
+    stdout = stdout or sys.stdout
+    try:
+        args = parser().parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    try:
+        until = args.until or now()
+        since = args.since or until - dt.timedelta(days=8)
+        if since >= until:
+            raise Refused("--since must be before --until")
+        protected = roots(args.git_dir)
+        for path in (args.cache_dir, args.save_snapshot):
+            if path and inside(path, protected):
+                raise Refused("metrics.py never writes inside the repository; choose a path outside it")
+        if args.snapshot:
+            snapshot = json.loads(Path(args.snapshot).read_text())
+        else:
+            github = github or GitHub()
+            assert_public(github, args.repo)
+            git = git or Git(Path(args.git_dir or os.getcwd()))
+            snapshot = collect(
+                github,
+                git,
+                args.repo,
+                args.workflow,
+                iso(since),
+                iso(until),
+                logs=not args.no_logs,
+                cache=Cache(Path(args.cache_dir), args.repo) if args.cache_dir else None,
+                ref=args.ref,
+            )
+            if args.save_snapshot:
+                Path(args.save_snapshot).expanduser().write_text(json.dumps(snapshot, indent=1) + "\n")
+        report = compute(snapshot)
+        compared = compare_reports(json.loads(Path(args.compare).read_text()), report) if args.compare else None
+    except Refused as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 2
+    except (DataError, OSError, ValueError, KeyError) as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        if compared:
+            report["compare"] = compared
+        if args.details:
+            report["details"] = details(snapshot)
+        stdout.write(json.dumps(report, indent=2, sort_keys=False) + "\n")
+    else:
+        stdout.write(render_text(report, compared))
+        if args.details:
+            stdout.write(render_details(details(snapshot)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,6 +7,8 @@ import json
 import os
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -14,8 +16,20 @@ from pathlib import Path
 
 Release = dict[str, str]
 
+# Sleeps between the three attempts of one read.
+GET_RETRY_DELAYS = (2, 5)
+# Heavy runs' job listings have returned 502 at 100 per page.
+JOB_PAGE_SIZE = 50
+MAX_JOB_PAGES = 10
 
-def github_get(path: str) -> dict:
+
+def github_get(
+    path: str,
+    *,
+    opener: Callable = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
+    """Read only. Server errors and lost connections get three attempts; 4xx and exhaustion raise as before."""
     request = urllib.request.Request(
         os.environ.get("GITHUB_API_URL", "https://api.github.com") + path,
         headers={
@@ -23,9 +37,36 @@ def github_get(path: str) -> dict:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         },
+        method="GET",
     )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+    for delay in (*GET_RETRY_DELAYS, None):
+        try:
+            with opener(request, timeout=20) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or delay is None:
+                raise
+            error.close()
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if delay is None:
+                raise
+        sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def run_jobs(repository: str, run_id: str, get: Callable[[str], dict]) -> list[dict]:
+    """The latest attempt's jobs, paged until total_count. A bounded, incomplete listing only refuses reuse."""
+    jobs: list[dict] = []
+    for page in range(1, MAX_JOB_PAGES + 1):
+        data = get(
+            f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest"
+            f"&per_page={JOB_PAGE_SIZE}&page={page}"
+        )
+        batch = data["jobs"]
+        jobs += batch
+        if len(batch) < JOB_PAGE_SIZE or len(jobs) >= data.get("total_count", len(jobs)):
+            break
+    return jobs
 
 
 def select(
@@ -93,9 +134,7 @@ def reusable_artifacts(
         and run["conclusion"] == "success"
     ]
     for run in candidates[:5]:
-        jobs = get(
-            f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
-        )["jobs"]
+        jobs = run_jobs(repository, run["id"], get)
         passed = {
             job["name"]
             for job in jobs
@@ -138,9 +177,7 @@ def reusable_private_check(
         and run["conclusion"] == "success"
     ]
     for run in candidates[:5]:
-        jobs = get(
-            f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
-        )["jobs"]
+        jobs = run_jobs(repository, run["id"], get)
         passed = {
             job["name"]
             for job in jobs
