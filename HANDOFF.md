@@ -8,6 +8,11 @@ Documentation entrypoints are in [docs/README](docs/README.md).
 - Private application work, operating limits, and owner follow-ups are recorded only in [private/HANDOFF.md](private/HANDOFF.md).
 - Storage owner console (live since `71f87df7`): while applications are idle, owner may disconnect and reconnect Dropbox in the Storage console so the space tile populates (no Dropbox App Console change needed), then run 扫描对象 to count each namespace's objects.
 - Newsletter retrieval follow-ups on branch `claude/newsletter-followups` (based on `07dbfab7`, not yet merged): holds mapped node items rather than whole spans to per-attempt budgets; adds `Run.must_know_candidates` (`搜集标为必知`) and notes when the Wikipedia reference page is read early; keeps Law and crime and International relations in the reference; reads Nature and Nature Machine Intelligence via Crossref by ISSN (papers with abstracts only, [sources](newsletter/docs/content-config.md#研究员订阅源)). Main publication ships the Newsletter image under the drain contract, console Worker, and unchanged todofy Worker before publishing the two content-config registry entries. Verify on the first natural run after landing.
+- Personal MCP's OAuth grant on branch `claude/mcp-grant-one-year`: the main, operations and owner-operations
+  connections keep a refresh token for 8760h instead of 336h, so the owner's scheduled Duet reads and ops rounds in
+  claude.ai need a sign-in once a year, not every 14 days. After merge the reconcile shows three in-place updates of
+  the Personal MCP Access applications; Infra apply with that plan's `expect`. The private policy's
+  `renewal_after_days` (at most 11) stays: Home reports no connection renewal yet.
 - Private source in public CI: `Private Bazel` streams build/test logs directly, shares single-pass planned target lists across shards via artifact, and caches non-secret Bazel repository/action state on `main` while keeping release/infra credentials isolated in protected workflows. Scheduled reconcile compares live private sources against the pinned gitlink (or its newest settled release).
 
 ## Latest verified release

@@ -103,7 +103,10 @@ resource "cloudflare_zero_trust_access_application" "owner" {
     }
     grant = {
       access_token_lifetime = "15m"
-      session_duration      = "336h"
+      # The refresh token's life: the owner's scheduled Duet reads and ops rounds connect through claude.ai, which
+      # cannot re-authenticate unattended, so the owner signs in again only once a year. Access re-evaluates its
+      # policies at every refresh; removing the owner or the connector still ends access at once.
+      session_duration = "8760h"
     }
   } : null
 
@@ -161,7 +164,10 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
     }
     grant = {
       access_token_lifetime = "15m"
-      session_duration      = "336h"
+      # The refresh token's life: the owner's scheduled Duet reads and ops rounds connect through claude.ai, which
+      # cannot re-authenticate unattended, so the owner signs in again only once a year. Access re-evaluates its
+      # policies at every refresh; removing the owner or the connector still ends access at once.
+      session_duration = "8760h"
     }
   }
 
