@@ -21,7 +21,7 @@ locks, deployment ordering and live verification.
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
-| Release every Worker with a shared release recipe change | Push to `main` with a commit whose trailer block holds `Release-All: true` (exactly; lowercase `true`) |
+| Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | Resume a held VPS release that CI started | CI and deploy, `app=platform` (`codex-gateway` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
@@ -86,6 +86,20 @@ change in its cumulative diff and repeats the canary and the checks. The canary,
 not wait for the check: after a recipe-only change the private release can still follow the canary while Home waits
 for the check, and a Worker that was releasing for its own change and is held by a failed check holds the private
 release as well.
+
+The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
+no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a
+release would update. It runs none of the shared deploy and secret helpers, the prepare and deploy actions' steps,
+cf-guard, the release probes or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
+changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
+a path the canary does not run: D1 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy
+without static assets (Personal MCP, Storage), `production: 'false'` (Home), no bundle budget or no Access paths
+(Personal MCP), the owner taken from the app's own secret map (`owner: null`, Tasks), Durable Object migrations (the
+canary declares none), and the Todofy and Website relay release actions, which use neither shared action. Without the
+trailer those Workers keep their previous deployment until they next release for a change of their own, and a repair
+redeploys their last verified source with that source's own helpers, so it does not bring them up to date either.
+Put the trailer in the trailer block of the commit that lands on `main`: for a squash merge that is the squash
+commit's message, and a trailer that only a branch commit carried is not certain to survive the squash.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed

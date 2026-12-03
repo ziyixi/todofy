@@ -16,9 +16,13 @@ test that loads a deploy wrapper lists the shared helper as data instead of the 
 
 When a `main` push changes the recipe, CI really releases only the canary and calls this workflow with `check_only`
 for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and `preflight`
-run, so the new recipe code reads every user's live configuration, and nothing is downloaded, deployed or recorded.
-The other Worker deploys wait for those checks. A commit trailer `Release-All: true` releases every Worker instead.
-[CI/CD](../../docs/ci-cd.md#what-runs) has the full rule.
+run, so this commit's `control.py` compares each user's committed configuration with Cloudflare, and nothing is
+downloaded, deployed or recorded. The other Worker deploys wait for those checks. Apart from errors, it fails only on a
+manual reason: it passes when the configuration differs in a way a release would update, and it runs none of the shared
+deploy and secret helpers, the prepare and deploy actions' steps, cf-guard, the probes or `assets-session-retry.sh`.
+A commit trailer `Release-All: true` releases every Worker instead; a recipe change that alters what other Workers
+deploy, or touches a path the canary does not run, needs it in the commit that lands on `main`.
+[CI/CD](../../docs/ci-cd.md#what-runs) has the full rule and lists those paths.
 
 ## Release sequence
 

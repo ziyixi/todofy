@@ -204,6 +204,8 @@ python3 tools/bazel/ci/metrics.py reuse --runs 20
 
 A later change that copies `base`, `release_catalog` and `releases` from a reused branch plan instead of planning
 again must also copy `recipes` and `release_all`: without them the canary rule and the Release-All trailer would be
-lost, and `releases.py select` reads both keys and fails when they are missing.
+lost, and `releases.py select` reads both keys and fails when they are missing. Main must still compute `release_all`
+over its own `base..HEAD` (`plan.release_all`) and take the union with the copied value: a trailer that only the
+squash message carries is in no branch commit, so the branch plan cannot have seen it.
 
 See [CI/CD](../../../docs/ci-cd.md) for publication gates and runtime verification.
