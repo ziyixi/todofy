@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,13 +18,14 @@ from cloudflare import (
     routes_differences,
     verify_resources,
 )
-from control import WORKERS, prepare
+from control import WORKERS, declared_tree, operational_values, prepare
 from deployments import APPS, last_good, record_success, release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
 from catalog import REPO, load_catalog  # noqa: E402
 
 SHA = "a" * 40
+TREE = "c" * 40
 UUID = "6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
 
 
@@ -425,6 +427,94 @@ class ReleaseTests(unittest.TestCase):
         )
         self.assertNotIn("changed.example.com", json.dumps(changes))
         self.assertNotIn("unknown", json.dumps(changes))
+
+    def test_a_declared_code_tree_must_be_the_selected_sources_tree(self):
+        identity = [
+            {"name": "BUILD_SHA", "type": "plain_text", "source": "deploy"},
+            {"name": "BUILD_TREE", "type": "plain_text", "source": "deploy"},
+        ]
+        declared = {"bindings": identity}
+
+        def live(tree):
+            return [
+                {"name": "BUILD_SHA", "type": "plain_text", "text": SHA},
+                {"name": "BUILD_TREE", "type": "plain_text", "text": tree},
+            ]
+
+        changed = [{"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}]
+        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, TREE), [])
+        self.assertEqual(
+            binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed
+        )
+        # A caller that cannot name the tree never accepts a live one.
+        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA), changed)
+        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, TREE)
+        self.assertIn({"field": "BUILD_TREE", "reason": "BINDING_MISSING"}, missing)
+        self.assertIn(changed[0], missing)
+        # A Worker that does not declare the tree is checked by its commit alone.
+        commit_only = {"bindings": identity[:1]}
+        self.assertEqual(
+            binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), []
+        )
+        self.assertEqual(
+            binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), []
+        )
+
+    def test_build_identities_are_never_operational_inputs(self):
+        desired = {
+            "bindings": [
+                {"name": "BUILD_SHA", "type": "plain_text", "source": "deploy"},
+                {"name": "BUILD_TREE", "type": "plain_text", "source": "deploy"},
+                {"name": "PAUSED", "type": "plain_text", "source": "deploy"},
+            ]
+        }
+        with patch.dict(os.environ, {"TASKS_PAUSED": "false"}):
+            os.environ.pop("TASKS_BUILD_SHA", None)
+            os.environ.pop("TASKS_BUILD_TREE", None)
+            self.assertEqual(operational_values("tasks", desired), {"PAUSED": "false"})
+
+    def test_the_tree_is_read_from_the_source_only_when_a_worker_declares_it(self):
+        configs = [{"name": "tasks"}]
+        declared = {
+            "tasks": {"bindings": [{"name": "BUILD_TREE", "type": "plain_text"}]}
+        }
+        undeclared = {
+            "tasks": {"bindings": [{"name": "BUILD_SHA", "type": "plain_text"}]}
+        }
+        env = {
+            **os.environ,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Example",
+            "GIT_AUTHOR_EMAIL": "release@example.org",
+            "GIT_COMMITTER_NAME": "Example",
+            "GIT_COMMITTER_EMAIL": "release@example.org",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            self.assertIsNone(declared_tree(source, configs, undeclared))
+            # Not a checkout (git stops looking above the temporary directory): no tree, no release.
+            with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": directory}), self.assertRaisesRegex(
+                ReleaseError, "RELEASE_SOURCE_TREE_UNAVAILABLE"
+            ):
+                declared_tree(source, configs, declared)
+            (source / "file").write_text("tree\n")
+            for command in (
+                ["init", "-q"],
+                ["add", "file"],
+                ["commit", "-q", "-m", "source"],
+            ):
+                subprocess.run(["git", "-C", str(source), *command], env=env, check=True)
+            tree = subprocess.run(
+                ["git", "-C", str(source), "rev-parse", "HEAD^{tree}"],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            self.assertRegex(tree, r"^[0-9a-f]{40}$")
+            self.assertEqual(declared_tree(source, configs, declared), tree)
 
     def test_a_new_binding_is_only_missing_and_a_changed_target_is_stateful(self):
         config = {

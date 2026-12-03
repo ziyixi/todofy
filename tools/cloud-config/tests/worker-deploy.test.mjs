@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BUILD_SHA, SettingError, workerDeploy } from '../worker-deploy.mjs'
+import { BUILD_SHA, BUILD_TREE, SettingError, workerDeploy } from '../worker-deploy.mjs'
 
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 
@@ -54,6 +54,24 @@ test('injected rows become --var flags in their order; the commit may come from 
       ['BUILD_SOURCE_SHA', { ...owner, APP_MODE: 'on', BUILD_SOURCE_SHA: 'E'.repeat(40) }]]) {
       assert.throws(() => deploy.injectedVars(env), (error) => error instanceof SettingError && error.setting === name)
     }
+  })
+})
+
+test('the code tree row comes only from BUILD_SOURCE_TREE, never from a commit', () => {
+  scratch((_, url) => {
+    assert.deepEqual(BUILD_TREE, { name: 'BUILD_TREE', from: 'BUILD_SOURCE_TREE', kind: 'build', pattern: /^[0-9a-f]{40}$/ })
+    const deploy = standard(url, { injected: [BUILD_SHA, BUILD_TREE] })
+    const tree = 'd'.repeat(40)
+    assert.deepEqual(deploy.wranglerArgs({ ...owner, BUILD_SOURCE_TREE: tree }),
+      ['--var', `BUILD_SHA:${'c'.repeat(40)}`, '--var', `BUILD_TREE:${tree}`])
+    assert.deepEqual(deploy.injectedVars({ ...owner, BUILD_SOURCE_SHA: 'e'.repeat(40), BUILD_SOURCE_TREE: tree }),
+      { BUILD_SHA: 'e'.repeat(40), BUILD_TREE: tree })
+    for (const env of [{ ...owner }, { ...owner, BUILD_SOURCE_TREE: '' }, { ...owner, BUILD_SOURCE_TREE: 'D'.repeat(40) },
+      { ...owner, BUILD_SOURCE_TREE: tree + '0' }]) {
+      assert.throws(() => deploy.injectedVars(env), (error) => error instanceof SettingError && error.setting === 'BUILD_SOURCE_TREE')
+    }
+    // An app that does not declare the row never needs the input.
+    assert.deepEqual(standard(url).injectedVars(owner), { BUILD_SHA: 'c'.repeat(40) })
   })
 })
 

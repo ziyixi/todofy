@@ -82,6 +82,8 @@ export async function startHarness(
     copies?: boolean;
     /** BUILD_SHA, which a release sets; unset, as in development, by default. */
     build?: string;
+    /** BUILD_TREE, which a release sets beside BUILD_SHA; unset by default. */
+    tree?: string;
   } = {},
 ) {
   const temp = await mkdtemp(join(tmpdir(), 'tasks-d1-'));
@@ -122,6 +124,7 @@ export async function startHarness(
             ACCESS_AUDIENCE: 'b'.repeat(64),
             DEV_AUTH_BYPASS: options.bypass === false ? 'false' : 'true',
             ...(options.build ? { BUILD_SHA: options.build } : {}),
+            ...(options.tree ? { BUILD_TREE: options.tree } : {}),
           },
           outboundService: (request: Request) =>
             options.jwks && request.url === 'https://synthetic.cloudflareaccess.com/cdn-cgi/access/certs'

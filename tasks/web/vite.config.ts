@@ -1,11 +1,12 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
-// The commit a release builds, which its Worker also answers as BUILD_SHA (src/outdated.ts): the same choice
-// as deploy/deploy-vars.mjs. Empty in development; fixed in unit tests.
+// The code tree a release builds, which its Worker also answers as BUILD_TREE (src/outdated.ts): the same input
+// as deploy/deploy-vars.mjs. A stamped Bazel build sets it from --embed_label instead (tools/bazel/js.bzl).
+// Empty in development; fixed in unit tests.
 const build = process.env.VITEST
   ? "unit-test-build"
-  : process.env.BUILD_SOURCE_SHA || process.env.GITHUB_SHA || "";
+  : process.env.BUILD_SOURCE_TREE || "";
 
 export default defineConfig({
   plugins: [react()],

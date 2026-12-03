@@ -227,6 +227,60 @@ class GroupsTest(unittest.TestCase):
             self.assertIn("--target_pattern_file=/tmp/targets.txt", command)
 
 
+class MainAlwaysTest(unittest.TestCase):
+    @staticmethod
+    def xml(entries):
+        return (
+            "<query>"
+            + "".join(
+                f'<rule name="//a:{name}" class="{kind}"><list name="tags">'
+                + "".join(f'<string value="{tag}"/>' for tag in tags)
+                + "</list></rule>"
+                for name, kind, tags in entries
+            )
+            + "</query>"
+        )
+
+    def test_cpu_container_and_explicit_leaves_are_listed_when_selected(self):
+        xml = self.xml(
+            [
+                ("cpu", "js_test", ["cpu", "exclusive", "external", "workerd"]),
+                ("image", "py_test", ["container", "no-cache"]),
+                ("clock", "js_test", ["main_always", "external"]),
+                ("unselected_cpu", "js_test", ["cpu", "external"]),
+                ("manual_cpu", "js_test", ["cpu", "manual"]),
+                ("workerd", "js_test", ["workerd"]),
+                ("node", "js_test", []),
+            ]
+        )
+        selected = {
+            "//a:" + name
+            for name in ("cpu", "image", "clock", "manual_cpu", "workerd", "node")
+        }
+        self.assertEqual(
+            plan.main_always_targets(xml, selected),
+            ["//a:clock", "//a:cpu", "//a:image"],
+        )
+        self.assertEqual(plan.main_always_targets(xml, set()), [])
+        # The CI groups are unchanged: main_always is an extra list, not a group.
+        self.assertEqual(plan.target_groups(xml, selected)["cpu"], ["//a:cpu"])
+
+    def test_a_rerun_leaf_that_bazel_could_cache_fails_even_when_unselected(self):
+        for tags in (["cpu", "exclusive", "workerd"], ["container"], ["main_always"]):
+            with self.subTest(tags=tags):
+                with self.assertRaisesRegex(
+                    ValueError, "//a:leaf.*external or no-cache"
+                ):
+                    plan.main_always_targets(
+                        self.xml([("leaf", "js_test", tags)]), set()
+                    )
+
+    def test_the_tree_is_read_from_the_checked_out_commit(self):
+        with patch.object(plan, "run", return_value="e" * 40) as run:
+            self.assertEqual(plan.source_tree(), "e" * 40)
+        run.assert_called_once_with(["git", "rev-parse", "HEAD^{tree}"])
+
+
 class GarbageCollectionTest(unittest.TestCase):
     def test_least_recently_used_files_go_first_until_the_cache_fits(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -464,6 +518,7 @@ class DispatchTest(unittest.TestCase):
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "release_scope", return_value=self.catalog),
                 patch.object(plan, "run", side_effect=["\n".join(self.roots), xml]),
+                patch.object(plan, "source_tree", return_value="c" * 40),
                 patch.object(
                     plan,
                     "baseline_targets",
@@ -651,6 +706,7 @@ class ReleaseTest(unittest.TestCase):
         xml = '<query><rule name="//tasks/private:leaf_test" class="js_test"/></query>'
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "plan.json"
+            github_output = Path(temporary) / "github-output"
             with (
                 patch.object(
                     sys,
@@ -664,7 +720,8 @@ class ReleaseTest(unittest.TestCase):
                         str(output),
                     ],
                 ),
-                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": str(github_output)}),
+                patch.object(plan, "source_tree", return_value="d" * 40),
                 patch.object(
                     plan,
                     "check_scope",
@@ -685,9 +742,15 @@ class ReleaseTest(unittest.TestCase):
             ):
                 plan.main()
             result = json.loads(output.read_text())
+            written = github_output.read_text().splitlines()
         affected.assert_called_once()
         self.assertEqual(result["groups"], {})
         self.assertEqual(result["releases"], [records["//tasks:release"]])
+        # The code tree names the plan; main_always is present even when it is empty.
+        self.assertEqual(result["tree"], "d" * 40)
+        self.assertEqual(result["main_always"], [])
+        self.assertIn("tree=" + "d" * 40, written)
+        self.assertIn("has_work=false", written)
 
 
 class BaselineTest(unittest.TestCase):

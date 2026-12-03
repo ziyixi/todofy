@@ -4,6 +4,12 @@
 Determinator compares the targets present in both. New compatible checks and releases are selected individually, so
 adding a test does not select unrelated publications. The planner emits test groups and releases from the Bazel graph.
 
+The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
+artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
+results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,
+so Bazel never answers it from a cache; planning fails otherwise. Main still reuses only exact-SHA branch runs; the
+tree and the list prepare reuse across a squash merge, whose new SHA keeps the branch's tree.
+
 Each public release filegroup includes its real archive, own publication wrapper/action and shared release tooling:
 
 ```starlark
@@ -25,7 +31,9 @@ private verification reuse (`private_verified`). Artifact reuse requires all pro
 private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
 verification when selected, and never skips the cumulative public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
-at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed.
+at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
+archives are named `worker-<app>-<tree>` (an exact-SHA run has the same tree); images (`<app>-image-<sha>`) and the
+Recall extension (`recall-extensions-<sha>`) embed the commit and keep their SHA names.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
@@ -70,7 +78,8 @@ baseline or a commit predating `MODULE.bazel` explicitly selects all current can
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,
-unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation and resume source checks. Its image
+unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation, resume source checks
+and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). Its image
 actions deliberately fail if built, so the resume case also proves that no image action ran. Run it after changing
 the planner's queries or upgrading Bazel or Target Determinator:
 

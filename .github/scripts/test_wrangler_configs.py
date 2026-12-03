@@ -397,6 +397,7 @@ class Files(unittest.TestCase):
                         names
                         & {
                             "BUILD_SHA",
+                            "BUILD_TREE",
                             "MAINTENANCE_MODE",
                             "FORCE_SEND_PAUSED",
                             "PROCESSING_PAUSED",
@@ -845,12 +846,15 @@ class Workflow(unittest.TestCase):
         return {name: block for name, block in self.jobs.items() if name.startswith(f"{app}-")}
 
     def test_every_wrapper_call_sets_every_input(self):
-        """A missing --var deletes that var: each wrapper receives each input through the job or step env
-        (GITHUB_* come from Actions itself), and each app's checks and deploy both call it."""
+        """A missing --var deletes that var: each wrapper receives each input through the job or step env, or from an
+        earlier step of the job that appends it to $GITHUB_ENV (GITHUB_* come from Actions itself), and each app's
+        checks and deploy both call it."""
+        exported_pattern = re.compile(r"""^printf '([A-Z][A-Z0-9_]*)=%s\\n' "\$[a-z_]+" >> "\$GITHUB_ENV"$""", re.M)
         for app, (wrapper, pattern, _) in WRAPPERS.items():
             inputs = markers(wrapper)
             calls = 0
             for job_name, job in self.app_jobs(app).items():
+                exported: set[str] = set()
                 for step in steps(job):
                     for call in re.findall(pattern, step["run"]):
                         mode = wrapper_mode(call)
@@ -858,8 +862,18 @@ class Workflow(unittest.TestCase):
                         needed = {name for name in inputs.get(mode, []) if not name.startswith("GITHUB_")}
                         calls += 1
                         with self.subTest(job=job_name, step=step["name"], call=call):
-                            self.assertLessEqual(needed, set(job_environment(job)) | set(step["env"]))
+                            self.assertLessEqual(needed, set(job_environment(job)) | set(step["env"]) | exported)
+                    exported |= set(exported_pattern.findall(step["run"]))
             self.assertGreaterEqual(calls, 2, app)
+
+    def test_the_release_job_exports_the_selected_source_tree_before_any_wrapper_runs(self):
+        """Tasks' wrapper needs BUILD_SOURCE_TREE; the recipe sets it right after checking out the selected source."""
+        self.assertIn("BUILD_SOURCE_TREE", markers(WRAPPERS["tasks"][0])["exec"])
+        job = self.jobs["tasks-deploy"]
+        names = [step["name"] for step in steps(job)]
+        tree = names.index("Read the selected source's code tree")
+        self.assertLess(tree, min(index for index, step in enumerate(steps(job)) if "deploy-vars.mjs" in step["run"]))
+        self.assertIn('''printf 'BUILD_SOURCE_TREE=%s\\n' "$tree" >> "$GITHUB_ENV"''', steps(job)[tree]["run"])
 
     def test_every_production_deploy_of_these_apps_runs_through_its_wrapper(self):
         for app in WRAPPERS:

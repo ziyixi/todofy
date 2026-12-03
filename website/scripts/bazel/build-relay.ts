@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
@@ -18,3 +19,5 @@ const result = spawnSync(
 );
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
+// Wrangler dates a README.md in its outdir; without it one code tree builds one relay archive.
+rmSync(resolve("relay_bundle", "README.md"), { force: true });

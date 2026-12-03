@@ -5,8 +5,8 @@
  * Worker imports it. A wrapper that needs more than these declarations stays the app's own (Mail Hero's, Home's).
  *
  * A wrapper adds at deploy time the values never committed to the app's wrangler.toml:
- * - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the commit (BUILD_SHA) and
- *   any GitHub-variable switch;
+ * - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the commit (BUILD_SHA), for
+ *   an app whose UI is stamped with it the code tree (BUILD_TREE), and any GitHub-variable switch;
  * - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses and any other personal
  *   input, over the app's optional <APP>_WORKER_SECRETS map (worker-secrets.mjs).
  *
@@ -56,6 +56,12 @@ export class SettingError extends Error {
 
 /** The commit, injected by every wrapper; a repair's BUILD_SOURCE_SHA, when set, is used in place of GITHUB_SHA. */
 export const BUILD_SHA = { name: 'BUILD_SHA', from: 'GITHUB_SHA', kind: 'build', pattern: /^[0-9a-f]{40}$/ }
+/**
+ * The selected source's code tree (`git rev-parse HEAD^{tree}`), which worker-release.yml exports as BUILD_SOURCE_TREE.
+ * Release archives are stamped with it (tools/cloud-release/artifact.py), so an app that compares its UI's build with
+ * its Worker's answers the tree: one archive serves every commit of that tree.
+ */
+export const BUILD_TREE = { name: 'BUILD_TREE', from: 'BUILD_SOURCE_TREE', kind: 'build', pattern: /^[0-9a-f]{40}$/ }
 
 function checked(env, name, pattern) {
   const value = env[name]
@@ -85,7 +91,7 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
  * wrangler.toml beside deploy/):
  * - worker: its manifest, secrets/<worker>.json (the <APP>_WORKER_SECRETS map and the bindings it may hold), which
  *   the app's deploy library depends on (//tools/cloud-config/secrets:<worker>);
- * - injected: the --var rows {name, from, kind, pattern} in flag order, BUILD_SHA among them;
+ * - injected: the --var rows {name, from, kind, pattern} in flag order, BUILD_SHA (and any BUILD_TREE) among them;
  * - owner: the input holding the owner's address, whose aliases are `<owner>_ALIASES`; or null when the owner and the
  *   optional aliases come from the app's own map, which is then required;
  * - secrets: every other personal input, a {name, from, pattern} row like the injected ones;

@@ -2,11 +2,14 @@ import { expect, test } from 'vitest';
 import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../../shared/build.ts';
 import { startHarness } from './harness.ts';
 
+const commit = 'a'.repeat(40);
 const build = 'c'.repeat(40);
 
 test('every owner answer names the Worker build, an unknown route says so, and nothing anonymous shows it', async () => {
-  const owner = await startHarness({ build });
-  const anonymous = await startHarness({ build, bypass: false });
+  // A release sets both: the answer is the code tree the web bundle is stamped with, never the commit.
+  const owner = await startHarness({ build: commit, tree: build });
+  const anonymous = await startHarness({ build: commit, tree: build, bypass: false });
+  const earlier = await startHarness({ build });
   try {
     // Tasks' own API, the CSRF token, Todofy's proxied Mail API (here unconnected) and the page.
     for (const path of ['/api/tasks/v1/catalog', '/api/tasks/csrf', '/api/plus/v1/mailItems', '/'])
@@ -16,9 +19,12 @@ test('every owner answer names the Worker build, an unknown route says so, and n
     expect([unknown.status, unknown.headers.get(BUILD_HEADER), body.error.message]).toEqual([404, build, UNKNOWN_ROUTE]);
     const refused = await anonymous.fetch('/api/tasks/v1/catalog');
     expect([refused.status, refused.headers.get(BUILD_HEADER)]).toEqual([401, null]);
+    // A release from before BUILD_TREE still names its build by the commit.
+    expect((await earlier.fetch('/api/tasks/v1/catalog')).headers.get(BUILD_HEADER)).toBe(build);
   } finally {
     await owner.dispose();
     await anonymous.dispose();
+    await earlier.dispose();
   }
 });
 

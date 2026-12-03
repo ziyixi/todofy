@@ -186,12 +186,13 @@ afterwards.
      ```sh
      pnpm install --frozen-lockfile --ignore-scripts
      source_sha=$(git rev-parse HEAD)
-     bazel build //tasks --stamp --embed_label="$source_sha"
-     archive=$(bazel cquery //tasks --stamp --embed_label="$source_sha" --output=files)
+     source_tree=$(git rev-parse 'HEAD^{tree}')
+     bazel build //tasks --stamp --embed_label="$source_tree"
+     archive=$(bazel cquery //tasks --stamp --embed_label="$source_tree" --output=files)
      mkdir "$PRIV/compiled-tasks"
      tar -xzf "$archive" -C "$PRIV/compiled-tasks"
      node tools/cf-guard/cf-guard.mjs --config tasks/wrangler.toml
-     (cd tasks/worker && GITHUB_SHA="$source_sha" node ../deploy/deploy-vars.mjs exec -- \
+     (cd tasks/worker && GITHUB_SHA="$source_sha" BUILD_SOURCE_TREE="$source_tree" node ../deploy/deploy-vars.mjs exec -- \
        npx --no-install wrangler deploy "$PRIV/compiled-tasks/worker/index.js" --no-bundle \
        --config ../wrangler.toml --assets "$PRIV/compiled-tasks/web/dist")
      ```

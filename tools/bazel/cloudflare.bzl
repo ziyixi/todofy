@@ -1,8 +1,23 @@
 """The common Wrangler dry-run and Cloudflare release archive layout."""
 
 load("@aspect_rules_js//js:defs.bzl", "js_run_binary")
+load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+def wrangler_release_outdir(name, bundle, outdir):
+    """Copy the Wrangler `--outdir` that `bundle` writes, at workspace path `outdir`, without its README.md.
+
+    Wrangler writes a README.md that names the build time into every outdir. A release archive leaves it out, so one
+    code tree builds one archive (tools/cloud-release/artifact.py names Worker archives by that tree). Only the
+    outdir's own README.md is left out; the bundle itself, which budget tests read, keeps it.
+    """
+    copy_to_directory(
+        name = name,
+        srcs = [bundle],
+        root_paths = [outdir],
+        exclude_srcs_patterns = ["README.md"],
+    )
 
 def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix = "web/dist", tools = [], args = [], visibility = None, bundle_visibility = None):
     """Build the existing Worker/config/UI tarball from explicit application inputs.
@@ -22,11 +37,16 @@ def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix
         tool = tool,
         **bundle_kwargs
     )
+    wrangler_release_outdir(
+        name = "worker_release_bundle",
+        bundle = ":worker_bundle",
+        outdir = native.package_name() + "/worker_bundle",
+    )
     pkg_files(
         name = "worker_files",
-        srcs = [":worker_bundle"],
+        srcs = [":worker_release_bundle"],
         prefix = "worker",
-        strip_prefix = strip_prefix.from_pkg("worker_bundle"),
+        strip_prefix = strip_prefix.from_pkg("worker_release_bundle"),
     )
     pkg_files(
         name = "config_files",
