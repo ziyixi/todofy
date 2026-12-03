@@ -150,19 +150,30 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertFalse(self.condition("private-deploy"))
 
     def test_only_a_job_that_waits_for_the_recipe_check_reads_a_held_deploy_as_skipped(self):
-        """A failed recipe check skips a selected Worker deploy, so `result == 'skipped'` no longer means "not
-        selected". Only a job that waits for the check itself may accept a held deploy's skip; every other job asks
-        the selection (`needs.changes.outputs.<app>_deploy != 'true'`) instead."""
-        held = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
-        self.assertIn("fleet-deploy", held)
+        """A failed recipe check skips a selected Worker deploy, and through it every job that needs that deploy's
+        success when it is selected, so `result == 'skipped'` no longer means "not selected" for any of them. Only a
+        job that waits for the check itself may accept such a skip; every other job asks the selection
+        (`needs.changes.outputs.<app>_deploy != 'true'`) instead. The canary is the one deliberate exception: it
+        waits for no check result, so it also follows a VPS rollout that a held Fleet or Model Router holds."""
+        waits = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
+        selected_success = re.compile(
+            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.changes\.outputs\.[a-z_]+ != 'true'"
+        )
+        held = set(waits)
+        while more := {
+            name for name, job in self.jobs.items()
+            if name not in held and held & set(selected_success.findall(job.get("if", "")))
+        }:
+            held |= more
         readers = {
             (name, need)
             for name, job in self.jobs.items()
-            if name not in held
+            if name not in waits
             for need in re.findall(r"needs\.([a-z-]+)\.result == 'skipped'", job.get("if", ""))
             if need in held
         }
-        self.assertEqual(readers, set())
+        self.assertEqual(readers, {("newsletter-console-deploy", "vps-deploy")})
+        self.assertTrue({"fleet-deploy", "model-router-deploy", "vps-deploy", "codex-gateway-deploy"} <= held)
 
     def test_a_vps_rollout_does_not_pass_a_fleet_deploy_held_by_the_recipe_check(self):
         """The VPS rollouts wait for the Fleet consumer when Fleet is selected. A Fleet deploy held by a failed recipe

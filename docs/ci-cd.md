@@ -81,12 +81,13 @@ user that is not releasing for its own change runs the recipe's read-only `check
 those checks. A commit in the cumulative range whose trailer block holds exactly `Release-All: true` releases all 14
 Workers instead and runs no check. A dispatch releases what it names and ignores both.
 
-A failed or cancelled check holds those 13 deploys, and with a selected Fleet deploy also the VPS and Codex gateway
-rollouts that wait for Fleet, and it fails the run, so the next `main` push still has the recipe change in its
-cumulative diff and repeats the canary and the checks. The canary, the gate and the private release do
-not wait for the check: after a recipe-only change the private release can still follow the canary while Home waits
-for the check, and a Worker that was releasing for its own change and is held by a failed check holds the private
-release as well.
+A failed or cancelled check holds those 13 deploys, and with them the VPS rollout when a selected Fleet or Model Router
+deploy is held and the Codex gateway rollout when a selected Fleet deploy is held, and it fails the run, so the next
+`main` push still has the recipe change in its cumulative diff and repeats the canary and the checks. The canary, the
+gate and the private release do not need the check to pass (the canary and the private release still start only after it
+finishes, through the VPS rollout and the Worker deploys they follow): after a recipe-only change the private release
+can still follow the canary while Home waits for the check, and a Worker that was releasing for its own change and is
+held by a failed check holds the private release as well.
 
 The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
@@ -99,7 +100,7 @@ guard, deploys static assets and declares no D1 or Durable Object migrations, so
 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
 Storage), `production: 'false'` and the private catalog step (Home), no bundle budget or no Access paths (Personal MCP),
 the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
-Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` vars (Mailsort, Recall), a toggle var
+Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
 (Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy and Website relay release actions, which use
 neither shared action. When unsure, add the trailer. Without it those Workers keep their previous deployment until they
 next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it

@@ -20,7 +20,8 @@ those checks. `Release-All: true` in the landing commit's trailer block releases
 3. `//fleet:release` and `//newsletter-console:release` still reach `//tools/cf-guard:toml.mjs`, a recipe file,
    through their public-navigation libraries, so a change to it releases those two directly as well.
 4. The canary does not wait for the VPS rollout when that rollout is held (as before for any skipped rollout). Revisit
-   only if a console change ever needs its newsletter backend first.
+   only if a console change ever needs its newsletter backend first. In clock time the canary still starts only after
+   every check leg finished, because it follows the VPS rollout, which follows Fleet and Model Router.
 5. The check legs have no `max-parallel`; each holds its app's `<app>-production` lock, as reconcile's check does.
 
 ## After release

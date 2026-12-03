@@ -13,8 +13,8 @@ Archived: 2026-12-03
   recipe's canary and lists its other users that are not releasing as `recipe_check_matrix`, or releases all 14
   Workers when a commit's trailer block carries `Release-All: true`.
 - `worker-recipe-check` runs the recipe's `check_only` preflight for those users. The 13 other Worker deploys wait for
-  it, and so do the VPS and Codex gateway rollouts while a selected Fleet deploy is held. The canary, the gate and the
-  private release do not.
+  it; a held Fleet deploy also holds the VPS and Codex gateway rollouts, and a held Model Router deploy the VPS
+  rollout. The canary, the gate and the private release do not need it to pass.
 - `metrics.py` counts recipe checks as their own category and mirrors the canary and Release-All in its plan fallback.
 - docs/ci-cd.md says when a recipe change needs `Release-All: true` and where the trailer goes.
 
