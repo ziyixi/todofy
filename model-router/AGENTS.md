@@ -1,6 +1,6 @@
 # Model Router
 
-先读根 AGENTS、HANDOFF 和本目录 README。
+先读根 AGENTS、HANDOFF（含 `handoff/`）和本目录 README。
 
 - 应用推理与 owner 查询使用根 `modelrouter.inference.v1` 的独立文件；TS/Python 客户端都由相同 proto 类型和 wire profile 发送。供应商协议只出现在 `worker/src/providers/` 和 VPS 执行层。
 - 一个 `router-v1` DO 处理当前个人使用量。独立调用可并发，同一个短会话同时只有一个 turn；不增加通用任务队列或应用工作流。

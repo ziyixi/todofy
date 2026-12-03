@@ -4,7 +4,7 @@ One repository manages Cloudflare applications, a static website, browser extens
 The [service catalog](service-catalog.md) owns inventory/presentation, including the runtime operations each application
 declares for Home; application configs and code own behavior, and each application's own test holds its declared
 operations equal to its code.
-[HANDOFF](../HANDOFF.md) distinguishes released facts from current work. This page describes the committed design,
+[HANDOFF](../HANDOFF.md) and its `handoff/` files hold current work, apart from released facts. This page describes the committed design,
 not a live production check.
 
 ## Data and communication

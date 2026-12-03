@@ -34,7 +34,7 @@ GitHub Actions 发布受影响的服务，Home 和 Fleet 核对实际运行状�
 
 ## 开发
 
-先读 [HANDOFF](HANDOFF.md)、[协作规则](AGENTS.md) 和目标应用的 README；工具安装见[开发环境](docs/dependencies.md)。
+先读 [HANDOFF](HANDOFF.md) 与相关的 `handoff/` 文件、[协作规则](AGENTS.md) 和目标应用的 README；工具安装见[开发环境](docs/dependencies.md)。
 
 ```sh
 bazel build //tasks

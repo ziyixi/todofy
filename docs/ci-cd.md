@@ -60,6 +60,13 @@ changed.
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users. Independent units,
 including Recall's ZIP and Website's relay, remain separate. There is no second path-to-application dependency map.
+A documentation change selects only the tests whose inputs include it (today the repository audits, plus
+`//handoff:check` for HANDOFF.md, `handoff/` and the handoff archives) and never a release.
+
+On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
+handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
+that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
+token or extra permission, so another branch's state can fail a branch run but never a deploy.
 
 A branch compares with its merge base against `origin/main`. A `main` push compares with the newest successful main
 workflow ancestor, so a failed publication remains in the next cumulative release diff. A manual dispatch checks the requested applications plus shared contract/tool/infrastructure roots, then selects
@@ -84,6 +91,8 @@ The private check job restores the shared repository and Bazel action caches and
 `plan` job and hands the affected target list to test shards via a short-lived Actions artifact so shards skip repeated
 Target Determinator work. Bazel build and test output streams directly to the Actions log with `--test_output=errors`
 for direct debugging; production secrets, credentials and private deployment outputs remain protected.
+Scheduled Personal cloud reconcile runs compare the live private sources with the pinned gitlink (or its newest
+settled release).
 
 For each selected VPS publication, the observer access job first checks and applies the canonical read-only
 discovery grants through native Actions. The VPS rollout waits for both that job and the Fleet consumer, so a new

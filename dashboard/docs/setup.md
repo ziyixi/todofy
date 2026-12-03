@@ -1,7 +1,7 @@
 # Home configuration and operations
 
 Runtime behavior is in [design.md](design.md); configured quota references are in [limits.md](limits.md).
-Production acceptance is recorded separately in root HANDOFF and [dated verification](verification.md).
+Production acceptance is recorded separately in the [handoff files](../../HANDOFF.md) and [dated verification](verification.md).
 
 ## 1. Sources and resources
 

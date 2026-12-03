@@ -5,7 +5,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 
 | Need / 想做什么 | Read / 从这里开始 |
 | --- | --- |
-| Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md): branches, merge order, remaining verification and owner actions |
+| Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md), then [handoff/](../handoff/) and each branch's own file: merge order, remaining verification and owner actions |
 | Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions |
 | Understand service and data boundaries / 理解边界 | [Architecture](architecture.md) |
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
@@ -20,8 +20,8 @@ The documents below have different jobs; keep one authoritative home for each fa
 
 - **README:** an introduction and useful links, not a deployment manifest or test ledger.
 - **AGENTS:** mandatory collaboration, privacy, contract and release constraints; link implementation detail.
-- **HANDOFF:** in-flight and unreleased work in detail, one latest verified release, open checks and owner items.
-  Released detail moves to dated history; no run-ID or Worker-version ledgers.
+- **HANDOFF:** a short static root; one `handoff/<slug>.md` per in-progress branch or open follow-up; merged work
+  moves to `docs/history/handoff/`; no release ledger, run IDs or Worker versions.
 - **app.toml + Wrangler:** validated service declarations and committed Cloudflare configuration.
   The catalog references Wrangler hostnames/resources; it does not invent a parallel production configuration.
 - **proto + contracts:** the IDL and wire profile, consumer semantics and frozen compatibility evidence.

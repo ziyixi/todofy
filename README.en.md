@@ -35,7 +35,7 @@ See the [architecture](docs/architecture.md) for service boundaries and the [ser
 
 ## Development
 
-Read [HANDOFF](HANDOFF.md), the [repository rules](AGENTS.md) and the application's README first.
+Read [HANDOFF](HANDOFF.md) with the relevant `handoff/` files, the [repository rules](AGENTS.md) and the application's README first.
 Install the tools described in [workspace setup](docs/dependencies.md).
 
 ```sh
