@@ -10,7 +10,7 @@ Rules (each message names its file, line and rule id, never the text that matche
 - R1  the root HANDOFF.md is at most ROOT_MAX_BYTES.
 - R2  the root is static: no Branch/Status/Updated lines and no backticked commit SHAs (fenced
       code blocks, such as the file template, are exempt).
-- R3  handoff/ holds only BUILD.bazel and <slug>.md files.
+- R3  handoff/ holds only BUILD.bazel and <slug>.md files; any other file there still gets the R8 scan.
 - R4  each handoff file is at most HANDOFF_MAX_BYTES.
 - R5  each handoff file starts with `Branch: <name>|none`, `Status: <state>` and `Updated: YYYY-MM-DD`
       before its first section; `none` goes only with `Status: follow-up`, and `main` is never a branch here.
@@ -45,6 +45,7 @@ ROOT_RULES = frozenset({"R1", "R2"})
 
 ROOT_NAME = "HANDOFF.md"
 HANDOFF_DIR = "handoff"
+HANDOFF_BUILD = f"{HANDOFF_DIR}/BUILD.bazel"
 ARCHIVE_DIR = "docs/history/handoff"
 LEGACY_ARCHIVE_DIR = "docs/history"
 ALLOWED_PRIVATE_LINK = "private/HANDOFF.md"
@@ -320,6 +321,20 @@ def check(
         )
     for document in handoffs:
         name = posixpath.basename(document.path)
+        if document.path == HANDOFF_BUILD:
+            continue
+        if posixpath.dirname(document.path) != HANDOFF_DIR or not name.endswith(".md"):
+            # A stray or nested file: refused, but still scanned so a private value in it is reported too.
+            findings.append(
+                Finding(
+                    document.path,
+                    0,
+                    "R3",
+                    f"is not allowed; {HANDOFF_DIR}/ holds only BUILD.bazel and <slug>.md files",
+                )
+            )
+            findings += privacy(document, live=True)
+            continue
         if not HANDOFF_NAME.fullmatch(name) or len(name) > MAX_NAME:
             findings.append(
                 Finding(
@@ -369,35 +384,37 @@ def read(path: Path, display: str | None = None) -> Document:
     return Document(display, path.read_bytes())
 
 
+def tree_files(repo: Path, directory: str) -> tuple[list[Document], list[str]]:
+    """Every file under `directory`, nested ones included, and the entries that are not regular files.
+
+    Bazel's filegroups glob the same directories with `**`, so //handoff:check sees the same files."""
+    documents, entries = [], []
+    top = repo / directory
+    if top.is_dir():
+        for entry in sorted(top.rglob("*")):
+            display = f"{directory}/{entry.relative_to(top).as_posix()}"
+            if entry.is_dir() and not entry.is_symlink():
+                continue
+            if entry.is_file() and not entry.is_symlink():
+                documents.append(read(entry, display))
+            else:
+                entries.append(display)
+    return documents, entries
+
+
 def from_repo(repo: Path) -> tuple[Document | None, list[Document], list[Document], list[str], list[str]]:
-    """The working tree's root, handoff files, archives and stray directory entries."""
+    """The working tree's root, handoff files, archives and directory entries that are not regular files."""
     root_path = repo / ROOT_NAME
     root = read(root_path, ROOT_NAME) if root_path.is_file() else None
-    handoffs, handoff_entries = [], []
-    directory = repo / HANDOFF_DIR
-    if directory.is_dir():
-        for entry in sorted(directory.iterdir()):
-            display = f"{HANDOFF_DIR}/{entry.name}"
-            if entry.name == "BUILD.bazel" and entry.is_file():
-                continue
-            if entry.is_file() and entry.suffix == ".md":
-                handoffs.append(read(entry, display))
-            else:
-                handoff_entries.append(display)
-    archives, archive_entries = [], []
+    handoffs, handoff_entries = tree_files(repo, HANDOFF_DIR)
+    handoffs = [document for document in handoffs if document.path != HANDOFF_BUILD]
+    archives = []
     legacy = repo / LEGACY_ARCHIVE_DIR
     if legacy.is_dir():
         for entry in sorted(legacy.glob("handoff-*.md")):
             archives.append(read(entry, f"{LEGACY_ARCHIVE_DIR}/{entry.name}"))
-    directory = repo / ARCHIVE_DIR
-    if directory.is_dir():
-        for entry in sorted(directory.iterdir()):
-            display = f"{ARCHIVE_DIR}/{entry.name}"
-            if entry.is_file() and entry.suffix == ".md":
-                archives.append(read(entry, display))
-            else:
-                archive_entries.append(display)
-    return root, handoffs, archives, handoff_entries, archive_entries
+    archived, archive_entries = tree_files(repo, ARCHIVE_DIR)
+    return root, handoffs, archives + archived, handoff_entries, archive_entries
 
 
 def report(findings: list[Finding], files: int, out=None) -> int:
@@ -415,8 +432,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, help="check the working tree of this repository")
     parser.add_argument("--root-file", type=Path, help="the root HANDOFF.md")
-    parser.add_argument("--handoff", type=Path, nargs="*", default=[], help="handoff/<slug>.md files")
-    parser.add_argument("--archive", type=Path, nargs="*", default=[], help="archive files")
+    parser.add_argument(
+        "--handoff", type=Path, nargs="*", default=[], help="every file under handoff/ (R3 refuses all but <slug>.md)"
+    )
+    parser.add_argument(
+        "--archive", type=Path, nargs="*", default=[], help="every file under docs/history/handoff/ and the dailies"
+    )
     arguments = parser.parse_args(argv)
     if arguments.repo:
         if arguments.root_file or arguments.handoff or arguments.archive:
@@ -426,8 +447,10 @@ def main(argv: list[str] | None = None) -> int:
         if not arguments.root_file:
             parser.error("pass --repo or --root-file")
         root = read(arguments.root_file)
-        # An empty Bazel glob can expand to one empty argument.
+        # An empty Bazel glob can expand to one empty argument. check() classifies each path, so a stray or
+        # nested file Bazel's `**` glob passes in is refused (R3/R7) and still scanned for privacy (R8).
         handoffs = [read(path) for path in arguments.handoff if str(path) not in ("", ".")]
+        handoffs = [document for document in handoffs if document.path != HANDOFF_BUILD]
         archives = [read(path) for path in arguments.archive if str(path) not in ("", ".")]
         handoff_entries, archive_entries = [], []
     findings = check(

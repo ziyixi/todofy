@@ -127,16 +127,38 @@ class HandoffCheck(unittest.TestCase):
         self.tree.write("handoff/one-two-three-four-five-six-seven.md", handoff(branch="claude/b"))
         self.tree.write("handoff/" + "a" * 46 + ".md", handoff(branch="claude/c"))
         self.tree.write("handoff/notes.txt", "stray\n")
+        self.tree.write("handoff/Upper.MD", handoff(branch="claude/f"))
         self.tree.write("handoff/nested/x.md", handoff(branch="claude/d"))
+        self.tree.write("handoff/nested/BUILD.bazel", "# a nested package is not allowed either\n")
         self.tree.write("handoff/" + "a" * 45 + ".md", handoff(branch="claude/e"))
         self.assertEqual(
             [rule for rule in self.tree.rules() if rule[0] == "R3"],
             [
                 ("R3", "handoff/Bad_Name.md", 0),
+                ("R3", "handoff/Upper.MD", 0),
                 ("R3", "handoff/" + "a" * 46 + ".md", 0),
-                ("R3", "handoff/nested", 0),
+                ("R3", "handoff/nested/BUILD.bazel", 0),
+                ("R3", "handoff/nested/x.md", 0),
                 ("R3", "handoff/notes.txt", 0),
                 ("R3", "handoff/one-two-three-four-five-six-seven.md", 0),
+            ],
+        )
+
+    def test_stray_files_are_still_scanned_for_privacy(self):
+        self.tree.write("handoff/notes.txt", f"The {PRIVATE} notes.\n")
+        self.tree.write("handoff/nested/x.md", "Mail owner@gmail.example.net.\n")
+        self.tree.write("docs/history/handoff/notes.txt", f"The {PRIVATE} notes.\n")
+        self.tree.write("docs/history/handoff/nested/2026-12-02-x.md", archive(archived="2026-12-02"))
+        self.assertEqual(
+            self.tree.rules(),
+            [
+                ("R3", "handoff/nested/x.md", 0),
+                ("R3", "handoff/notes.txt", 0),
+                ("R7", "docs/history/handoff/nested/2026-12-02-x.md", 0),
+                ("R7", "docs/history/handoff/notes.txt", 0),
+                ("R8", "docs/history/handoff/notes.txt", 1),
+                ("R8", "handoff/nested/x.md", 1),
+                ("R8", "handoff/notes.txt", 1),
             ],
         )
 
@@ -283,6 +305,50 @@ class HandoffCheck(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("error: handoff/synthetic-work.md: R7", output.getvalue())
         self.assertIn("handoff check: 4 files, 1 errors, 0 warnings", output.getvalue())
+
+    def test_explicit_file_arguments_refuse_stray_files_like_the_tree(self):
+        # //handoff:check_test passes every file its `**` globs find, so the Bazel path refuses what --repo refuses.
+        self.tree.write("handoff/synthetic-work.md", handoff())
+        self.tree.write("handoff/notes.txt", f"The {PRIVATE} notes.\n")
+        self.tree.write("handoff/Upper.MD", handoff(branch="claude/f"))
+        self.tree.write("handoff/nested/x.md", handoff(branch="claude/d"))
+        self.tree.write("docs/history/handoff/2026-11-30-earlier-work.md", archive(archived="2026-11-30"))
+        self.tree.write("docs/history/handoff/notes.txt", "stray\n")
+        self.tree.write("docs/history/handoff/nested/2026-12-02-x.md", archive(archived="2026-12-02"))
+        self.tree.write("docs/history/handoff-2026-11-01.md", "# Daily\n")
+        handoff_files = sorted(
+            path.relative_to(self.tree.root).as_posix() for path in (self.tree.root / "handoff").rglob("*") if path.is_file()
+        )
+        archive_files = sorted(
+            path.relative_to(self.tree.root).as_posix()
+            for path in (self.tree.root / "docs/history").rglob("*")
+            if path.is_file()
+        )
+        self.assertIn("handoff/BUILD.bazel", handoff_files)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.chdir(self.tree.root):
+            status = handoff_check.main(
+                ["--root-file", "HANDOFF.md", "--handoff", *handoff_files, "--archive", *archive_files]
+            )
+            explicit = sorted(
+                (finding.rule, finding.path, finding.line)
+                for finding in handoff_check.check(
+                    handoff_check.read(Path("HANDOFF.md")),
+                    [handoff_check.read(Path(path)) for path in handoff_files],
+                    [handoff_check.read(Path(path)) for path in archive_files],
+                )
+            )
+        self.assertEqual(status, 1)
+        printed = output.getvalue()
+        self.assertIn("error: handoff/notes.txt: R3", printed)
+        self.assertIn("error: handoff/notes.txt:1: R8", printed)
+        self.assertIn("error: handoff/Upper.MD: R3", printed)
+        self.assertIn("error: handoff/nested/x.md: R3", printed)
+        self.assertIn("error: docs/history/handoff/notes.txt: R7", printed)
+        self.assertIn("error: docs/history/handoff/nested/2026-12-02-x.md: R7", printed)
+        self.assertNotIn("handoff/BUILD.bazel", printed)
+        self.assertNotIn(PRIVATE.lower(), printed.lower())
+        self.assertEqual(explicit, self.tree.rules())
 
     def test_explicit_file_arguments_accept_no_handoff_files(self):
         output = io.StringIO()

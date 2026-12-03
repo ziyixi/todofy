@@ -49,12 +49,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Archived handoff files, read by //handoff:check_test with the root HANDOFF.md and handoff/*.md.
+# Archived handoff files, read by //handoff:check_test with the root HANDOFF.md and handoff/. Every file under
+# docs/history/handoff/ is taken, so a misnamed or nested one fails R7 and is still scanned for privacy.
 filegroup(
     name = "handoff_archive",
     srcs = glob(
         [
-            "docs/history/handoff/*.md",
+            "docs/history/handoff/**",
             "docs/history/handoff-*.md",
         ],
         allow_empty = True,

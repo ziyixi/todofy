@@ -3,12 +3,14 @@ load("//tools/bazel/audit:sources.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
-# One <slug>.md per in-progress branch or open follow-up; see the root HANDOFF.md.
+# One <slug>.md per in-progress branch or open follow-up; see the root HANDOFF.md. The glob takes every file,
+# nested ones included, so check_test refuses anything else here (R3) and still scans it for privacy (R8).
 filegroup(
     name = "files",
     srcs = glob(
-        ["*.md"],
+        ["**"],
         allow_empty = True,
+        exclude = ["BUILD.bazel"],
     ),
 )
 
