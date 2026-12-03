@@ -1173,7 +1173,8 @@ export class Guardrails {
     }
     switch (command.kind) {
       case 'usage_window':
-        return this.refuse(ref, null, op, now, 'not_yet_available');
+        // Home's own operation of that name, tightened like any other (its window: usage-history.ts).
+        return this.tighten(ref, requestId, policy, { kind: 'tighten', app: HOME_SOURCE, op: 'usage_window', until: command.until }, now);
       case 'owner_question':
         return this.ownerQuestion(ref, requestId, command, now);
       case 'undo':

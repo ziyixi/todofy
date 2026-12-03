@@ -15,7 +15,7 @@ describe('page shell', () => {
     const nav = screen.getByRole('navigation', { name: '视图' })
     const tabs = within(nav).getAllByRole('link')
     expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['#/', '#/items', '#/flows', '#/cloudflare', '#/ops'])
-    expect(tabs.map((tab) => tab.querySelector('.visually-hidden')?.textContent)).toEqual(['首页', '事项', '业务流程', 'Cloudflare 监控', '操作与记录'])
+    expect(tabs.map((tab) => tab.querySelector('.visually-hidden')?.textContent)).toEqual(['首页', '事项', '业务流程', '用量', '操作与记录'])
     expect(within(nav).getByRole('link', { name: '首页' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: '业务流程' })).not.toHaveAttribute('aria-current')
 
@@ -41,14 +41,17 @@ describe('page shell', () => {
     // A tab change moves focus to the new view for keyboard and screen-reader users.
     expect(document.getElementById('main')).toHaveFocus()
 
-    await user.click(screen.getByRole('link', { name: 'Cloudflare 监控' }))
+    await user.click(screen.getByRole('link', { name: '用量' }))
     expect(await screen.findByRole('heading', { name: '账户额度' })).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: '操作与记录' }))
     expect(await screen.findByRole('region', { name: '降载与操作' })).toBeInTheDocument()
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1)
-    // 操作与记录 also reads the public key Home signs VPS operations with, once per page load.
-    expect(views(calls.map((call) => call.path)).filter((path) => path !== PATHS.inbox)).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops, PATHS.platformOpsKey])
+    // 操作与记录 also reads the public key Home signs VPS operations with, once per page load; 用量 its usage history,
+    // once, while it is shown.
+    const paths = views(calls.map((call) => call.path))
+    expect(paths.filter((path) => path !== PATHS.inbox && !path.startsWith(PATHS.usageHistory))).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops, PATHS.platformOpsKey])
+    expect(paths.filter((path) => path.startsWith(PATHS.usageHistory))).toEqual([`${PATHS.usageHistory}?quota=do_requests&days=30`])
     expect(calls.filter((call) => call.path === PATHS.inbox)).toHaveLength(1)
   })
 
@@ -70,7 +73,7 @@ describe('page shell', () => {
     const nav = await screen.findByRole('navigation', { name: '视图' })
     await waitFor(() => expect(within(nav).getByRole('link', { name: '业务流程，1 项需关注' })).toBeInTheDocument())
     expect(within(nav).getByRole('link', { name: '首页' })).toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'Cloudflare 监控' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: '用量' })).toBeInTheDocument()
   })
 
   it('shows the attention strip on every view, the same items', async () => {

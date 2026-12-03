@@ -88,16 +88,28 @@ export function alertGuidance(code: string, source?: string): AlertGuidance {
     case 'endpoint_blocked':
       return { explanation: '邮件处理或目标投递出现了需要处理的记录。', next: '打开 Mail Hero 查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。' }
     default:
+      if (source === 'cloudflare' && code.endsWith('_anomaly')) {
+        return {
+          explanation: '昨天（UTC）这项用量超过了基线（过去 4 周同一星期几的中位数）的 3 倍，且没有登记的预期窗口能解释它。',
+          next: '打开「用量」看这一天的主要来源；是预期的批量任务就登记预期窗口，不是就找到最大的消耗方处理。',
+        }
+      }
+      if (source === 'cloudflare' && code.endsWith('_exhaustion')) {
+        return {
+          explanation: '按近 7 天的速度（扣除预期窗口的预计增量），这项含量会在本账期结束前用完；超出后 Workers / Durable Objects 会被消费上限拦截到账期结束。',
+          next: '打开「用量」看预测和主要来源，先让最大的消耗方减负；登记窗口内的任务只上报，不会被自动停止。',
+        }
+      }
       if (code.endsWith('_projected_high')) {
         return {
           explanation: '按当前速度线性估算，本账期结束前该项用量将达到或超过 Workers Paid 套餐包含量（100%）。超出套餐包含量后，Workers / Durable Objects 会被消费上限全部拦截到账期结束。',
-          next: '打开 Cloudflare 监控页查看主要来源与账期余量，先暂停或限速批量任务，确保日常服务留有余量。',
+          next: '打开「用量」页查看主要来源与账期余量，先暂停或限速批量任务，确保日常服务留有余量。',
         }
       }
       if (source === 'cloudflare' && code.endsWith('_high')) {
         return {
           explanation: '该项配额已用达到或超过 80%（95% 为严重）。Workers Paid 下若超出套餐包含量，Workers / Durable Objects 会被消费上限全部拦截到账期结束；Workers Free 下日常配额超 80% 会触发自动降载。',
-          next: '打开 Cloudflare 监控页核对主要来源与账期余量，必要时暂停批量任务。',
+          next: '打开「用量」页核对主要来源与账期余量，必要时暂停批量任务。',
         }
       }
       return code.startsWith('daemon_')

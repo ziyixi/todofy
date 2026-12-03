@@ -367,7 +367,9 @@ describe('OpsCalls', () => {
     expect(outcome(await command({ kind: 'usage_window', note: 'synthetic' }, 8))).toBe('invalid_input');
     // The right shapes reach the guardrails.
     expect(await command({ kind: 'switch', switch: 'agent_mode', to: 'read_only' }, 9)).toMatchObject({ ok: true, applied: 'agent_mode' });
-    expect(outcome(await command({ kind: 'usage_window' }, 10))).toBe('not_yet_available');
+    // A usage window takes its end; this policy does not list Home's operation.
+    expect(outcome(await command({ kind: 'usage_window' }, 10))).toBe('invalid_input');
+    expect(outcome(await command({ kind: 'usage_window', hours: 2 }, 11))).toBe('op_unknown');
     const round = await lease(c);
     const write = (event: JsonObject) => call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event });
     expect(outcome(await write({ kind: 'start', reason: 'synthetic' }))).toBe('invalid_input');

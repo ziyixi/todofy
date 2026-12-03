@@ -62,6 +62,8 @@ export async function agentPolicyBindings(): Promise<Record<string, string>> {
   delete value.sha256;
   value.status = 'approved';
   for (const op of ['refresh', 'canary_run', 'website_sync']) value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+  // Home's window of expected usage, with its declared bound (dashboard/app.toml).
+  value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op: 'usage_window', tier: 'T1', undo: 'expires', until_max_hours: 72 });
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
   return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
 }

@@ -473,3 +473,112 @@ a.ops-card-link-card .chevron {
   flex-direction: column;
   gap: var(--space-2);
 }
+
+/* ---- 用量: the usage history's forecasts, daily bars and windows (components/UsagePanel.tsx) ---------------------- */
+
+.usage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.usage-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.usage-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.usage-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.usage-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.usage-tick {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.usage-bar {
+  fill: var(--accent);
+}
+
+.usage-bar-high {
+  fill: var(--warn);
+}
+
+.usage-bar-explained {
+  fill: var(--info-border);
+}
+
+.usage-bar-partial {
+  fill: var(--accent-bg);
+  stroke: var(--accent);
+  stroke-width: 0.5;
+}
+
+.usage-baseline {
+  stroke: var(--fg-2);
+  stroke-width: 1.5;
+}
+
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+}
+
+.usage-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.usage-key-bar {
+  background: var(--accent);
+}
+
+.usage-key-high {
+  background: var(--warn);
+}
+
+.usage-key-explained {
+  background: var(--info-border);
+}
+
+.usage-key-baseline {
+  height: 2px;
+  background: var(--fg-2);
+}
+
+.usage-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.usage-form-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.usage-form-fields .ops-field {
+  flex-direction: column;
+  align-items: stretch;
+}

@@ -32,7 +32,7 @@ alerts and the automatic shed guard via `SwitchQuotaPlan`.
 
 ### 1.2 Workers Paid
 
-Paid monthly rows track the Workers Paid subscription billing cycle (anchored on the 24th UTC from the 2026-11-24 upgrade, without resetting on the 1st of the calendar month). All Paid monthly rows keep `guardTrigger = no`: exceeding 80% used or 100% projected to the billing-period end emits owner alerts warning that spend limits would hard-block Workers / Durable Objects until the billing period ends, without auto-shedding daily apps (background batch jobs read `HomeService.ReadUsage` and yield separately). Durable Object requests exclude cross-Worker `WorkerEntrypoint` RPC calls identified by caller `namespaceId` != `scriptName`, and measure Analytics RPC invocations & alarms (Cloudflare Billing counts RPC sessions).
+Paid monthly rows track the Workers Paid subscription billing cycle (anchored on the 24th UTC from the 2026-11-24 upgrade, without resetting on the 1st of the calendar month). All Paid monthly rows keep `guardTrigger = no`: exceeding 80% used or 100% projected to the billing-period end (a row with today's exhaustion forecast, [design §20](design.md#20-usage-history), is judged by that forecast instead of the straight-line projection) emits owner alerts warning that spend limits would hard-block Workers / Durable Objects until the billing period ends, without auto-shedding daily apps (background batch jobs read `HomeService.ReadUsage` and yield separately). Durable Object requests exclude cross-Worker `WorkerEntrypoint` RPC calls identified by caller `namespaceId` != `scriptName`, and measure Analytics RPC invocations & alarms (Cloudflare Billing counts RPC sessions).
 
 | Resource id | Period | Allowance | `limits.ts` value | Guard trigger | Source |
 | --- | --- | --- | --- | --- | --- |
@@ -100,6 +100,13 @@ The UI labels this a straight-line estimate.
 - Home's assets pass through its Worker for authentication/private headers. Page polling, probes, Ops calls,
   analytics, drift and manual refreshes all consume their relevant resources; no fixed daily cost estimate covers
   every registered producer or owner session.
+
+## 4. Usage history
+
+Home keeps each per-period quota's UTC days, judges a day against the median of the same weekday in the four weeks
+before (three times is high), and forecasts each monthly row of the active plan from the last seven complete days,
+the windows of expected usage taken out; see [usage history](design.md#20-usage-history). These are estimates for
+the owner and the ops agent, not a bill, and they never shed or stop anything.
 
 Run `bazel test //dashboard:check` for acceptance. Historical measurements and live checks are scoped and dated in
 [verification.md](verification.md); current configuration ownership is in [setup.md](setup.md).

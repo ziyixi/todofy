@@ -52,7 +52,7 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv): 
 
   server.registerTool('ops_command', {
     title: 'Ops command',
-    description: 'Carry out one tightening command: switch (lower agent_mode or mcp_command; raising one is only on Home), tighten (a whitelisted pause of one app\'s operation for hours or until a time, which Home caps), undo (a change made through /ops or /ops-owner, by its id from ops_brief changes), owner_question (an item the next round diagnoses, the owner\'s words as note) or usage_window. Each kind takes only its own fields. Anything else is refused; what only Home takes answers home_path. ' + OWNER_WORDS + ' ' + DATA,
+    description: 'Carry out one tightening command: switch (lower agent_mode or mcp_command; raising one is only on Home), tighten (a whitelisted pause of one app\'s operation for hours or until a time, which Home caps), undo (a change made through /ops or /ops-owner, by its id from ops_brief changes), owner_question (an item the next round diagnoses, the owner\'s words as note) or usage_window (a window of expected usage over every quota line, for hours or until a time as tighten takes them and without an expected amount: Home reports the high usage it explains as expected and starts or stops nothing). Each kind takes only its own fields. Anything else is refused; what only Home takes answers home_path. ' + OWNER_WORDS + ' ' + DATA,
     inputSchema: INPUTS.command, annotations: OWNER_WRITE,
   }, call('command'));
 

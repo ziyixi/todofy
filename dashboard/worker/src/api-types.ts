@@ -34,6 +34,9 @@
  * | GetPlatformOpsKey     | GET  /api/v1/platformOpsKey           | DO, 1 call     | 1 row; the first read makes it |
  * | RotatePlatformOpsKey  | POST /api/v1/platformOpsKey:rotate    | DO             | CSRF + Origin; request_id      |
  *
+ * The usage history (docs/design.md §20): GetUsageHistory (GET /api/v1/usageHistory, one DO call reading at most a line's
+ * HISTORY_DAYS + 4 weeks of days and the windows), AddUsageWindow and EndUsageWindow (POSTs: CSRF + Origin, request_id).
+ *
  * The views carry `ETag: "<rev>-<hash>"` (the hash covers the body except generated_at) and answer 304 to a matching
  * If-None-Match; sizes are a normal day's (VIEW_BODY_BUDGET, VIEW_BODY_MAX for a bad day), rows are VIEW_ROWS_READ
  * (measured in workerd).
@@ -114,7 +117,23 @@ import type {
   TileMetricDef,
   TileMetricKind,
 } from '@ziyixi/proto/dashboard/ui/v1/registry_wire';
-import type { QuotaBreakdownItem, QuotaPeriod, QuotaPlan, QuotaResource, QuotaRow, QuotaUnit, StorageKind, Usage, Usage_State } from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
+import type {
+  QuotaBreakdownItem,
+  QuotaPeriod,
+  QuotaPlan,
+  QuotaResource,
+  QuotaRow,
+  QuotaUnit,
+  StorageKind,
+  Usage,
+  Usage_State,
+  UsageAnomaly,
+  UsageConsumer,
+  UsageDay,
+  UsageForecast,
+  UsageWindow,
+} from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
+import type { UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { GuardLevel, GuardState, OpsReportItem, OpsReportReceipt, OpsStatus, Severity, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
 
@@ -198,6 +217,12 @@ export type {
   TopSignal,
   UnclassifiedSignal,
   Usage,
+  UsageAnomaly,
+  UsageConsumer,
+  UsageDay,
+  UsageForecast,
+  UsageHistory,
+  UsageWindow,
   WorkerRow,
 };
 export type { GuardLevel, GuardState, OpsReportItem, OpsReportReceipt, OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus };
@@ -408,6 +433,42 @@ export const HOME_QUOTA_IDS: readonly QuotaResource[] = ['workers_requests', 'd1
 /** The four mini bars of 首页 under Workers Paid (bounded by HOME_QUOTA_MAX = 4). */
 export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = ['workers_requests', 'workers_cpu_ms', 'do_duration', 'd1_rows_read'];
 // HOME_QUOTA_IDS.length is CloudflareSummary.quota's max_items (idl.ts HOME_QUOTA_MAX; test/idl.test.ts).
+
+/**
+ * Home's usage history (docs/design.md §20). It keeps each quota line's UTC days for HISTORY_DAYS. A day's baseline is
+ * the median of the same weekday in the BASELINE_WEEKS weeks before it, and a complete day above ANOMALY_FACTOR times it
+ * that no window explains is an anomaly; without all those weeks no day is judged. The exhaustion forecast takes the
+ * rate over the last RATE_DAYS complete days, and none with fewer than RATE_MIN_DAYS of them.
+ */
+export const HISTORY_DAYS = 400;
+/** The quota lines Home keeps days of: every quota used per period (a storage row is a size, not a day's use). */
+export const HISTORY_LINES = [
+  'workers_requests', 'workers_cpu_ms', 'd1_rows_read', 'd1_rows_written', 'do_requests', 'do_duration', 'do_rows_read', 'do_rows_written',
+  'ai_neurons', 'r2_class_a', 'r2_class_b',
+] as const satisfies readonly QuotaResource[];
+/** The line the forecasts, the history's default and the brief's headline put first. */
+export const FIRST_LINE = 'do_requests' satisfies (typeof HISTORY_LINES)[number];
+export const BASELINE_WEEKS = 4;
+export const ANOMALY_FACTOR = 3;
+export const RATE_DAYS = 7;
+export const RATE_MIN_DAYS = 3;
+/**
+ * A day is known only from a last read at most this long before its end (one failed half-hourly read at the end still
+ * counts): an earlier one (failed reads, a restore) leaves the day unknown, and a period-total line's next day too.
+ */
+export const DAY_END_SLACK_MS = 3_600_000;
+/** The days GetUsageHistory answers when asked for none. */
+export const HISTORY_DAYS_DEFAULT = 90;
+/**
+ * Windows of expected usage: at most WINDOWS_OPEN_MAX open or still to come; one the owner registers starts no earlier
+ * than WINDOW_PAST_DAYS before today and within WINDOW_AHEAD_DAYS, and lasts at most WINDOW_MAX_DAYS; an ended one is
+ * kept WINDOW_KEEP_DAYS (the anomalies and the rate look back that far at most).
+ */
+export const WINDOWS_OPEN_MAX = 8;
+export const WINDOW_PAST_DAYS = 7;
+export const WINDOW_AHEAD_DAYS = 30;
+export const WINDOW_MAX_DAYS = 14;
+export const WINDOW_KEEP_DAYS = 35;
 
 /** The strip level of an item: the observed level, else the digest severity. */
 export function attentionLevel(item: Pick<AttentionItem, 'severity' | 'observed'>): 'info' | 'warning' | 'critical' | 'unknown' {

@@ -17,16 +17,17 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb'
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb'
 import {
-  ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema,
-  ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
-  RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema,
-  StartPasskeyAssertionRequestSchema, StartPasskeyAssertionResponseSchema, StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema,
+  AddUsageWindowRequestSchema, AddUsageWindowResponseSchema, ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema,
+  DecideOpsItemResponseSchema, EndUsageWindowResponseSchema, FinishPasskeyRegistrationResponseSchema, GetUsageHistoryRequestSchema, ListOpsItemsResponseSchema,
+  OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
+  RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionRequestSchema,
+  StartPasskeyAssertionResponseSchema, StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema, UsageHistorySchema,
   VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
 import type {
-  ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, FinishPasskeyRegistrationResponse, ListOpsItemsResponse, OpsInbox, OpsItem,
-  PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, SetOpsSwitchResponse, StartPasskeyAssertionResponse, StartPasskeyRegistrationResponse,
-  UndoOpsChangeResponse, VerifyPasskeyAssertionResponse,
+  AddUsageWindowResponse, ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, EndUsageWindowResponse, FinishPasskeyRegistrationResponse,
+  ListOpsItemsResponse, OpsInbox, OpsItem, PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, SetOpsSwitchResponse, StartPasskeyAssertionResponse,
+  StartPasskeyRegistrationResponse, UndoOpsChangeResponse, UsageHistory, VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb'
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb'
@@ -48,6 +49,7 @@ import type {
   QuotaPlan,
   OverrideGuardResponse,
   PlatformOpsKey,
+  QuotaResource,
   Registry,
   RunCanaryResponse,
   RequestWebsiteSyncResponse,
@@ -177,6 +179,14 @@ export type ItemState = NonNullable<OpsItem['state']>
 /** DecideOpsItem's fields but the item's name and the request id. */
 export type Decision = Omit<DecideOpsItemRequest, 'name' | 'request_id'>
 
+/** A window of expected usage the owner registers (AddUsageWindow): a line or every line (null), from–to, the extra expected. */
+export interface UsageWindowAsk {
+  readonly quota: QuotaResource | null
+  readonly starts_at: string
+  readonly ends_at: string
+  readonly expected_extra: number | null
+}
+
 /** The fields of VerifyPasskeyAssertion, in base64url (lib/passkey.ts getPasskey). */
 export interface AssertionFields {
   readonly credential_id: string
@@ -231,6 +241,18 @@ export const api = {
     wire(UndoOpsChangeResponseSchema, () => client.undoOpsChange({ name, requestId })),
   clearOpsIncident: (name: string, proof: string, requestId: string = newRequestId()): Promise<ClearOpsIncidentResponse> =>
     wire(ClearOpsIncidentResponseSchema, () => client.clearOpsIncident({ name, proof, requestId })),
+
+  // The usage history (docs/design.md §20).
+  usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>
+    wire(UsageHistorySchema, () =>
+      client.getUsageHistory(fromWire(GetUsageHistoryRequestSchema, { name: 'usageHistory', quota, days }, { strict: true }).message)),
+  addUsageWindow: (ask: UsageWindowAsk, requestId: string = newRequestId()): Promise<AddUsageWindowResponse> =>
+    wire(AddUsageWindowResponseSchema, () => client.addUsageWindow(fromWire(AddUsageWindowRequestSchema, {
+      name: 'usageHistory', starts_at: ask.starts_at, ends_at: ask.ends_at, request_id: requestId,
+      ...(ask.quota === null ? {} : { quota: ask.quota }), ...(ask.expected_extra === null ? {} : { expected_extra: ask.expected_extra }),
+    }, { strict: true }).message)),
+  endUsageWindow: (name: string, requestId: string = newRequestId()): Promise<EndUsageWindowResponse> =>
+    wire(EndUsageWindowResponseSchema, () => client.endUsageWindow({ name, requestId })),
 
   // The owner's passkeys (docs/design.md "Passkeys"); the ceremonies take no request id.
   passkeyStatus: (): Promise<PasskeyStatus> => wire(PasskeyStatusSchema, () => client.getPasskeyStatus({ name: 'passkeyStatus' })),

@@ -159,6 +159,7 @@ copied_source_files(
         "registry.test.ts",
         "restore.test.ts",
         "usage.test.ts",
+        "usage-history.test.ts",
         "v2-fixtures.ts",
         "views.test.ts",
         "wire-conformance.test.ts",
@@ -1080,6 +1081,24 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "usage-history_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":usage-history.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:usage-history",
+    ],
+)
+
+proto_vitest_test(
     name = "usage_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -1245,6 +1264,18 @@ workerd_vitest_test(
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
+    ],
+)
+
+workerd_vitest_test(
+    name = "runtime_usage-history_test",
+    data = COMMON_TEST_DATA_4,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/usage-history.test.ts"],
+    deps = COMMON_TEST_DEPS + [
+        "//proto/dashboard/mcp/v1:ts",
+        "//proto/ts:rpc-status",
     ],
 )
 

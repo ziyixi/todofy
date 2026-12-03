@@ -41,9 +41,11 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * guardrails' ops_rounds, ops_runs, ops_requests and ops_fix_locks (guardrails/schema.ts); an older backup restores
  * with them empty. 4: the signing key of the VPS operations method, platform_ops_key (platform-ops-key.ts), which a
  * backup leaves out; an older backup restores as before. 5: the passkeys' passkeys and passkey_challenges
- * (passkeys.ts), which a backup leaves out too; an older backup restores as before.
+ * (passkeys.ts), which a backup leaves out too; an older backup restores as before. 6: the usage history's usage_days
+ * and usage_windows (usage-history.ts); an older backup restores with them empty, and the history starts again from
+ * the next day.
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';

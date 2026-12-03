@@ -1,6 +1,6 @@
 # Mail Hero
 
-Mail Hero 是个人使用的邮件收件箱和通用 webhook 服务，完全运行在 **Cloudflare Workers Free + D1 + 私有 R2 + SQLite Durable Object Alarm** 上。React UI 由同一 Worker 托管，登录使用 Cloudflare Access。每天约 50–100 封邮件、一个固定收信地址，Todofy 是独立的可选消费者。
+Mail Hero 是个人使用的邮件收件箱和通用 webhook 服务，完全运行在 **Cloudflare Workers + D1 + 私有 R2 + SQLite Durable Object Alarm** 上：账户是 owner 授权的 Workers Paid，Mail Hero 仍按 Workers Free 级的轻量预算运行。React UI 由同一 Worker 托管，登录使用 Cloudflare Access。每天约 50–100 封邮件、一个固定收信地址，Todofy 是独立的可选消费者。
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     H --> D
 ```
 
-原件先保存，解析和投递随后进行。普通 Email Worker 保持短小；MIME 解析由 Durable Object Alarm 执行，避免在免费 Worker 的 10ms CPU 预算内解析整封邮件。原件、解析正文、附件和冻结事件放在 R2，D1 保存查询字段、状态和去重记录。重试沿用同一事件 ID，消费者需要自行持久接管和去重。
+原件先保存，解析和投递随后进行。普通 Email Worker 保持短小，仍按 Workers Free 普通 handler 的 10ms CPU 预算设计；MIME 解析由 Durable Object Alarm 执行，不在请求内解析整封邮件。原件、解析正文、附件和冻结事件放在 R2，D1 保存查询字段、状态和去重记录。重试沿用同一事件 ID，消费者需要自行持久接管和去重。
 
 首次初始化时仅归档且强制暂停自动投递，不自动删除邮件。唯一收信地址通过 Worker 的 `RECEIVE_ADDRESS` 配置；没有地址管理平台，也不需要原邮箱密码。UI 支持邮件列表/正文/附件、解析状态、交付尝试、目标配置、重试和删除。消费者接入与转发验收见 [Mail Hero → Todofy](docs/todofy-integration.md)。
 
@@ -39,7 +39,7 @@ bazel build //mail-hero
 当前来源、部署和业务验收边界见[验收记录](docs/verification-native.md)。日常使用不需要重做旧上线测试清单，
 转发或恢复变更仍按运行手册单独验收。
 
-目标是使用免费额度，把日常增量费用控制在每月 $0–2；**这不是 Cloudflare 的硬账单上限**。不需要 Workers Paid 的 $5/月订阅。R2 仍须单独开通订阅，超额会计费；免费额度由账户内所有项目共享。具体限额、容量预警和停止条件在设置说明中列出。
+账户的 Workers Paid 订阅（$5/月）由所有应用共享；Mail Hero 的目标是不增加额外费用，把用量留在账户含量和 R2 免费额度内，**这不是 Cloudflare 的硬账单上限**。R2 仍须单独开通订阅，超额会计费；含量和免费额度由账户内所有项目共享。具体限额、容量预警和停止条件在设置说明中列出。
 
 本地模拟、账户部署、真实来源转发和灾难恢复是不同验收阶段。测试使用合成邮件；不能把成功构建或一次健康检查描述成邮件链路已经上线。
 

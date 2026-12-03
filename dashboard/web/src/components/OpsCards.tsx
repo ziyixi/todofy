@@ -38,7 +38,8 @@ export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
 /**
  * 「agent 当前生效的改动」: only while there are any, each with its end or 「直到你恢复」, and an undo when Home can. A
  * switch lowered by Duet or by Home's own triggers is one too, held until the owner raises it in 开关 (with a passkey):
- * Duet's brief lists it the same way (guardrails/gate.ts briefFacts).
+ * Duet's brief lists it the same way (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it
+ * ends on 用量 (EndUsageWindow), which the line links to.
  */
 export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes: readonly OpsChange[]; switches: readonly OpsSwitch[]; now: Date }) {
   const undo = useOpsWrite((name: string) => api.undoOpsChange(name))
@@ -53,6 +54,12 @@ export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes
           <li key={change.name} className="ops-change">
             <span>
               {nameOf(reg, change.app)} · {change.op_title ?? change.op} · {change.until === null ? '直到你恢复' : `到 ${formatTime(change.until, now)}`}
+              {!change.undoable && change.app === 'dashboard' && change.op === 'usage_window' ? (
+                <>
+                  {' · '}
+                  <a href={routeHash({ view: 'cloudflare' })}>在「用量」里结束</a>
+                </>
+              ) : null}
             </span>
             {change.undoable ? (
               <Button

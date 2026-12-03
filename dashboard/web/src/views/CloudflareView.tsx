@@ -19,6 +19,7 @@ import { wireEnum } from '@ziyixi/proto/wire-json'
 import { ApiError } from '../api/client'
 import { useRefreshCloudflare, useSwitchQuotaPlan } from '../api/queries'
 import { QuotaGroups } from '../components/QuotaBars'
+import { UsagePanel } from '../components/UsagePanel'
 import { LevelMark } from '../components/status'
 import { Button, Notice, Time } from '../components/ui'
 import {
@@ -655,7 +656,10 @@ function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; pl
   )
 }
 
-/** Cloudflare 监控 `#/cloudflare[/worker/<script>]`: allowances, Workers, resources, the guard. */
+/**
+ * 用量 `#/cloudflare[/worker/<script>]` (formerly Cloudflare 监控): allowances, then the usage history's forecasts, daily
+ * history and windows (UsagePanel), Workers, drift, resources, the guard.
+ */
 export function CloudflareView({ registry, cloudflare, focus, now }: { registry: Reg; cloudflare: CloudflareViewData; focus?: string; now: Date }) {
   const usage = cloudflare.usage
   const activePlan: QuotaPlan = usage.plan ?? 'free'
@@ -668,7 +672,7 @@ export function CloudflareView({ registry, cloudflare, focus, now }: { registry:
   const statusLevel = usage.status === 'ok' ? 'ok' : usage.status === 'stale' || usage.status === 'not_configured' ? 'warning' : 'critical'
   return (
     <div className="view view-cloudflare">
-      <h1 className="visually-hidden">Cloudflare 监控</h1>
+      <h1 className="visually-hidden">用量</h1>
       <div className="cf-status">
         <div>
           <p className="cf-source">
@@ -772,6 +776,8 @@ export function CloudflareView({ registry, cloudflare, focus, now }: { registry:
           <p className="empty">还没有用量数据。</p>
         )}
       </section>
+
+      <UsagePanel reg={registry} now={now} />
 
       <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} plan={activePlan} />
 

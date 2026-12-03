@@ -7,7 +7,8 @@
  *   pause cap. An operation outside the whitelist is not run (a T2 one becomes a proposal in a later release).
  * - `undo`: of a change still in effect that was made through `/ops` or `/ops-owner`; one made on Home only Home undoes.
  * - `owner_question`: an item for the next round to diagnose, with the owner's words as a note marked as relayed.
- * - `usage_window`: not available yet.
+ * - `usage_window`: Home's own window of expected usage (its operation `usage_window`, every line, no amount) for hours
+ *   or until a time: the tightening of that operation, by its own name.
  *
  * Parsing only: the command's shape and formats, nothing about whether it may run (gate.ts).
  */
@@ -20,7 +21,7 @@ export type OwnerCommand =
   | { readonly kind: 'tighten'; readonly app: string; readonly op: string; readonly until: { readonly hours: number } | { readonly at: number } }
   | { readonly kind: 'undo'; readonly change_id: string }
   | { readonly kind: 'owner_question'; readonly app: string; readonly note: string }
-  | { readonly kind: 'usage_window' };
+  | { readonly kind: 'usage_window'; readonly until: { readonly hours: number } | { readonly at: number } };
 
 export type CommandKind = OwnerCommand['kind'];
 
@@ -40,6 +41,15 @@ function shaped(value: unknown, required: readonly string[], optional: readonly 
 /** The longest end a command names, in hours: beyond any cap, so arithmetic stays finite. */
 const HOURS_MAX = 24 * 400;
 
+/** A tightening's end: exactly one of `hours` (1 to HOURS_MAX) and `until` (a timestamp), or null. */
+function endOf(object: Record<string, unknown>): { readonly hours: number } | { readonly at: number } | null {
+  const { hours, until } = object;
+  if ((hours === undefined) === (until === undefined)) return null;
+  if (hours !== undefined) return typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1 && hours <= HOURS_MAX ? { hours } : null;
+  const at = parseTimestamp(until);
+  return at === null ? null : { at };
+}
+
 /** A command of the closed shapes, or null. */
 export function parseCommand(value: unknown): OwnerCommand | null {
   const kind = plain(value)?.kind;
@@ -54,14 +64,8 @@ export function parseCommand(value: unknown): OwnerCommand | null {
     case 'tighten': {
       const object = shaped(value, ['kind', 'app', 'op'], ['hours', 'until']);
       if (object === null || !isSource(object.app) || !isCode(object.op)) return null;
-      const { hours, until } = object;
-      if ((hours === undefined) === (until === undefined)) return null;
-      if (hours !== undefined) {
-        return typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1 && hours <= HOURS_MAX
-          ? { kind, app: object.app, op: object.op, until: { hours } } : null;
-      }
-      const at = parseTimestamp(until);
-      return at === null ? null : { kind, app: object.app, op: object.op, until: { at } };
+      const end = endOf(object);
+      return end === null ? null : { kind, app: object.app, op: object.op, until: end };
     }
     case 'undo': {
       const object = shaped(value, ['kind', 'change_id']);
@@ -71,8 +75,11 @@ export function parseCommand(value: unknown): OwnerCommand | null {
       const object = shaped(value, ['kind', 'app', 'note']);
       return object !== null && isSource(object.app) && isText(object.note, NOTE_MAX, true) ? { kind, app: object.app, note: object.note } : null;
     }
-    case 'usage_window':
-      return plain(value) === null ? null : { kind };
+    case 'usage_window': {
+      const object = shaped(value, ['kind'], ['hours', 'until']);
+      const end = object === null ? null : endOf(object);
+      return end === null ? null : { kind, until: end };
+    }
     default:
       return null;
   }

@@ -22,6 +22,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
 | `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
+| `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
@@ -70,8 +71,10 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
 | `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
+| `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 
-HomeState's Alarm backs every table up daily into `home-backups`, runs a restore and runs the operation queue (§15), one
+HomeState's Alarm prunes the inbox, the guardrails and the usage history (§20), backs every table up daily into
+`home-backups`, runs a restore and runs the operation queue (§15), one
 bounded step per invocation through the same serialized chain; it arms itself for whichever is due first, and a tick
 arms a lost one. The KV holds only the backup's and a
 restore's own state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused
@@ -209,6 +212,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Backup status and restore | GetBackupStatus reads HomeState's own state; RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 | Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
+| Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -231,7 +235,8 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has four hash-routed views: Home launcher/attention, business flows, Cloudflare observations and operations.
+The UI has four hash-routed views: Home launcher/attention, business flows, usage (用量: the Cloudflare observations with
+the usage history, §20) and operations.
 Only the visible view polls, every five minutes; registry is read once per load. Cards keep registry order. Light/dark
 styles use text plus status shapes, with separate launch links and status-detail controls; links use
 `noopener noreferrer`. A failing source affects its own evidence, not the entire layout.
@@ -421,12 +426,12 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
 | Newsletter | `newsletter_notion_reconcile` (T1, idempotent); `newsletter_notion_retry` (T2, manual), through the deployment daemon (§17), only on a batch of unknown Notion writes alone |
-| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `switch_quota_plan` (T2, manual, `owner_home` only) |
+| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
 binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
-canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `switch_quota_plan`
-SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
+canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `usage_window` a window
+of expected usage to the run's end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
 (`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
 declarations and the generated registry equal to it.
 
@@ -585,7 +590,7 @@ policy a switch with no stored value is stored only at `off`, never above the de
 of the policy's whitelisted operations until an absolute time capped at the lower of the operation's bound and the
 policy's pause cap, the undo of a change made through a connection (one made on Home is undone there; only a shed has an
 undo the queue can run so far, any other is `not_yet_available`), and an owner's question with the owner's words as a
-relayed note; a usage window is not available yet. Nothing raises a switch through a connection: up is Home's, with the
+relayed note; `usage_window` is the tightening of Home's operation of that name, with its hours or end (§20). Nothing raises a switch through a connection: up is Home's, with the
 owner's passkey (§19). A command's run has no item for its signals to hang under, so its operation's expected
 signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
 on Home does.
@@ -686,7 +691,8 @@ runs' tools answer `not_yet_available`: the fix runs open in a later release.
 its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round
 (`ok`, `expired` or `failed`: the code the agent ended it with stays on Home), whether one is under way, the agent only
 as `normal` or `stopped`, Home's last tick, the brief's previous read and the connections due for renewal (none yet:
-nothing reports one). Its headline has no usage forecast yet (not connected), counts the open items whose backup is
+nothing reports one). Its headline names the usage line that runs out first (§20; not connected before a tick computed a
+forecast that day), counts the open items whose backup is
 stale as the overdue backups, and lists the reserved apps' reported numbers (none, and named not connected, before a
 report). It says nothing of when the next round is, how much of a cap is left, which rule applies or when a grant ends.
 
@@ -865,3 +871,68 @@ every five minutes like the views. `/ops-owner`'s answers for what only Home tak
 and an incident's clearing with a synthetic authenticator's proofs (none, another purpose's and a replayed one
 refused), the switches (one held down by the incident until it is cleared), the refusals and the CSRF checks through
 the real Worker.
+
+## 20. Usage history
+
+HomeState keeps each quota line's UTC days, windows of expected usage, and what it judges on them
+(`worker/src/usage-history.ts`); 用量 shows them (§19's pages' sibling, `web/src/components/UsagePanel.tsx`). Nothing
+here calls a provider: the days come from the one GraphQL read a tick already makes (§4).
+
+| Table | Contents and bound |
+| --- | --- |
+| `usage_days` | One row per quota line and UTC day: what the account used that day, the read's time, its three largest consumers by app (a Worker's or a registered resource's entry; a Workers AI model or an unregistered key stays its key), and whether a window overlapped it (written with the day or by a later window, so it outlasts the window). Kept 400 days |
+| `usage_windows` | Windows of expected usage: a line or every line, start and end, the extra expected (one line only), who registered it and the run that did. At most 8 open or still to come and 16 rows in all (the oldest ended make room); kept 35 days after their end |
+
+**Days.** A day is written once, when the first successful read of a later UTC day replaces the day's last read. A day
+whose last read came more than an hour before its end (failed reads, a restore) is unknown (null), and so is a
+period-total line's next day; a known day misses at most its last hour. A line Cloudflare reports per day (Worker
+requests, D1 and Durable Object rows, Durable Object requests and duration, Workers AI neurons) is that read's value.
+Workers CPU (Paid's billing period) and R2 operations (the UTC month) are read only as a period's total: their day is
+the growth since the day before's row, its consumers the growth of those in both days' five largest, the total itself
+on the period's first day, and unknown (null) without the day before. Storage rows are sizes and have no days. The
+Alarm prunes both tables with the inbox's and the guardrails' retention.
+
+**Baseline and anomaly.** A day's baseline is the median of the same weekday in the four weeks before it; without all
+four nothing is judged, so the first four weeks only forecast. A complete day above three times a baseline above zero
+is high; with no window of its line (or of every line) overlapping it, it is an anomaly. Yesterday's anomalies are the
+digest's `cloudflare` `<line>_anomaly` (warning; `used`, `baseline`, `ratio`) for the day after, so the inbox opens an
+item per line; the private rules decide what the agent does with it.
+
+**Forecast.** For each monthly row of the active plan (Paid's billing-period rows; on Free only R2's UTC month) on a
+fresh read: the rate is the mean of the last seven complete days (at least three known), each without what the windows
+expected that day; what is left is the allowance less the use so far less what the open and future windows still
+expect before the period ends; the days left walk the windows' starts and ends, so a window's extra counts as it falls
+due. Running out before the period ends is the digest's `cloudflare` `<line>_exhaustion` (warning; days left, the
+period's days left, the rate, the remainder at the period's end, the windows' extra, the windows open now and, with
+one, the remainder when the last window ends). On Paid a line with today's forecast no longer raises the straight-line
+`<line>_projected_high` ([limits](limits.md)), which knows no windows; that item stays for a line without one (fewer
+than three known days). A tick, a usage refresh, a window's change and a plan switch compute them again into
+`usage_forecast` (`state`); only today's count. Durable Object requests come first: in the forecasts, the history's
+default line and the brief's headline, which names the line that runs out first (one that lasts its period counts the
+reset and how long a whole allowance lasts at its rate, at most one more period), so a period's last week never reads
+as running out. `HomeService.ReadUsage` answers the forecasts beside the usage for the background callers that yield
+on it.
+
+**Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to explain
+a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window` (§12; T1,
+ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for Duet's
+`ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): to the run's
+end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line, without an amount; from
+the run's start, or, run from a line's anomaly item, from the start of the UTC day that item is about, so the window
+explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open ones,
+and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra cut
+to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in effect.
+It has no undo of its own: its line in Home's changes in effect links to 用量, and `ops_command`'s undo of it answers
+`not_yet_available` (§14). A window changes only what Home reports: the days it overlaps open no anomaly item and the
+forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an
+exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
+
+**用量.** The tab Cloudflare 监控 was, at the same route (`#/cloudflare`): after the allowances, the forecasts as cards,
+one line's daily bars (30, 90 or 400 days; the baseline as a tick, high and explained days marked, today so far lighter;
+the days newest first behind a disclosure) and the windows as cards with their end and a form behind a disclosure.
+GetUsageHistory (one line, the days asked, the windows, today's forecasts and anomalies) is read while the tab is shown,
+every five minutes like the views; it reads at most the days asked plus four weeks and the windows, never the views'
+budgets. AddUsageWindow and EndUsageWindow are owner mutations with Origin, CSRF and a request id (USAGE_WINDOW_LIMIT at
+eight). `test/usage-history.test.ts` checks the days, the judgements and the windows on HomeState's schema;
+`test/runtime/usage-history.test.ts` the owner API, the readUsage read and the CSRF checks through the real Worker, and
+`test/runtime/op-queue.test.ts` the operation through the queue.

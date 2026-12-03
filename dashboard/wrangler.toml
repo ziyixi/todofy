@@ -130,7 +130,7 @@ binding = "NEWSLETTER_CONSOLE"
 service = "newsletter-console"
 entrypoint = "Ops"
 
-# One trigger (the account's Free plan allows 5 in total): status, usage, guard, canary, digest.
+# One trigger, every half hour: status, usage, guard, canary, digest (the usage history's day and forecast with it).
 [triggers]
 crons = ["*/30 * * * *"]
 

@@ -433,7 +433,8 @@ describe('GetBackupStatus', () => {
     expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 8, part_count: 8, finished_at: new Date(SLOT).toISOString() } });
     expect(done.restore?.tables.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
       ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_fix_locks', true],
-      ['ops_items', true], ['ops_requests', true], ['ops_rounds', true], ['ops_runs', true], ['state', true], ['website_sync_requests', true],
+      ['ops_items', true], ['ops_requests', true], ['ops_rounds', true], ['ops_runs', true], ['state', true], ['usage_days', true], ['usage_windows', true],
+      ['website_sync_requests', true],
     ]);
   });
 });

@@ -2079,12 +2079,12 @@ message OwnerCommand {
   optional string app = 4 [(common.wire.v1.field).format = "Source"];
   // The whitelisted operation (tighten).
   optional string op = 5 [(common.wire.v1.field).format = "Code"];
-  // For how many hours (tighten; this or until).
+  // For how many hours (tighten, usage_window; this or until).
   optional int32 hours = 6 [(common.wire.v1.field) = {
     minimum: 1
     maximum: 9600
   }];
-  // Until when (tighten; this or hours).
+  // Until when (tighten, usage_window; this or hours).
   optional string until = 7 [(common.wire.v1.field).format = "Timestamp"];
   // The change to undo (undo).
   optional string change_id = 8 [(common.wire.v1.field).format = "Id"];

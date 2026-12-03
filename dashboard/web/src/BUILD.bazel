@@ -44,6 +44,7 @@ COMMON_TEST_DEPS = [
     ":src__components__PersonalMcpDetails",
     ":src__components__PlatformKeyCard",
     ":src__components__QuotaBars",
+    ":src__components__UsagePanel",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
     ":src__components__ui",
@@ -137,6 +138,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__PersonalMcpDetails",
     ":src__components__PlatformKeyCard",
     ":src__components__QuotaBars",
+    ":src__components__UsagePanel",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
     ":src__components__ui",
@@ -223,6 +225,8 @@ copied_source_files(
         "components/PersonalMcpDetails.tsx",
         "components/PlatformKeyCard.tsx",
         "components/QuotaBars.tsx",
+        "components/UsagePanel.test.tsx",
+        "components/UsagePanel.tsx",
         "components/WebsiteSyncPanel.test.tsx",
         "components/WebsiteSyncPanel.tsx",
         "components/status.tsx",
@@ -437,12 +441,28 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__components__UsagePanel",
+    srcs = [":components/UsagePanel.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__api__queries",
+        ":src__components__Modal",
+        ":src__components__ui",
+        ":src__lib__format",
+        ":src__lib__registry",
+        "//dashboard/web:node_modules/react",
+        "//dashboard/worker/src:api_types_web",
+    ],
+)
+
+ts_source_library(
     name = "src__views__CloudflareView",
     srcs = [":views/CloudflareView.tsx"],
     deps = [
         ":src__api__client",
         ":src__api__queries",
         ":src__components__QuotaBars",
+        ":src__components__UsagePanel",
         ":src__components__status",
         ":src__components__ui",
         ":src__lib__format",
@@ -787,6 +807,7 @@ js_library(
         ":src__components__PersonalMcpDetails",
         ":src__components__PlatformKeyCard",
         ":src__components__QuotaBars",
+        ":src__components__UsagePanel",
         ":src__components__WebsiteSyncPanel",
         ":src__components__status",
         ":src__components__ui",
@@ -1132,6 +1153,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":components/OpsCards.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__components__UsagePanel_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/UsagePanel.test.tsx"],
     deps = COMMON_TEST_DEPS,
 )
 

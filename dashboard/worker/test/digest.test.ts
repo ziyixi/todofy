@@ -151,6 +151,25 @@ describe('digest items', () => {
     ]);
   });
 
+  it("reports the usage history's anomaly of yesterday, and a line that runs out before its period ends on a fresh read only", () => {
+    const forecast = {
+      quota: 'do_requests' as const, used: 700_000, limit: 1_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 25_000, rate_days: 7, window_extra: 0,
+      days_left: 12, runs_out: true, remaining_at_period_end: -300_000, window_ends_at: null, remaining_after_window: null, windows: 0, period_days: 30,
+    };
+    const usageHistory = {
+      anomalies: [{ quota: 'workers_requests' as const, day: '2026-09-28', used: 9000, baseline: 2000, ratio: 4.5 }],
+      forecasts: [forecast, { ...forecast, quota: 'd1_rows_read' as const, runs_out: false, days_left: null }],
+    };
+    expect(items({ usageHistory }).map((item) => [item.source, item.code, item.severity, item.metrics])).toEqual([
+      ['cloudflare', 'do_requests_exhaustion', 'warning', { days_left: 12, period_days_left: 24, used: 700_000, limit: 1_000_000, rate: 25_000, rate_days: 7,
+        remaining_at_period_end: -300_000, window_extra: 0, windows: 0 }],
+      ['cloudflare', 'workers_requests_anomaly', 'warning', { used: 9000, baseline: 2000, ratio: 4.5 }],
+    ]);
+    const stale = { configured: true, fresh: false, rows: [], fetched_at: NOW - 3 * 3_600_000, consecutive_failures: 0, last_http_status: 200 };
+    expect(items({ usageHistory, usage: stale }).map((item) => item.code)).toEqual(['workers_requests_anomaly']);
+    expect(items({ usageHistory: null })).toEqual([]);
+  });
+
   it('reports stopped cron ticks (none completed for 75 minutes, or none ever)', () => {
     expect(items({ lastTickAt: NOW - 75 * 60_000 })).toEqual([]);
     expect(items({ lastTickAt: NOW - 3 * 3_600_000 })).toEqual([
@@ -320,5 +339,22 @@ describe('digest items', () => {
       }),
     );
     expect(free.find((item) => item.code === 'workers_cpu_ms_projected_high')).toBeUndefined();
+  });
+
+  it("leaves a line forecast today to its forecast, not to the straight-line projection, which knows no windows", () => {
+    const row: QuotaRow = { ...quota('do_requests', 54), period: 'monthly', limit: 1_000_000, used: 540_000, percent: 54, projected: 1_080_000,
+      projected_percent: 108, guard_trigger: false };
+    const usage = { configured: true, fresh: true, plan: 'paid' as const, rows: [row], fetched_at: NOW, consecutive_failures: 0, last_http_status: 200 };
+    // The forecast takes a window's expected extra out of the rate: the line lasts its period.
+    const lasts = {
+      quota: 'do_requests' as const, used: 540_000, limit: 1_000_000, period_end: '2026-10-13', period_days_left: 15, rate: 30_000, rate_days: 7, window_extra: 0,
+      days_left: null, runs_out: false, remaining_at_period_end: 10_000, window_ends_at: null, remaining_after_window: null, windows: 0, period_days: 30,
+    };
+    const codes = (usageHistory: NonNullable<DigestInput['usageHistory']> | null) => items({ usage, usageHistory }).map((item) => item.code);
+    expect(codes({ anomalies: [], forecasts: [lasts] })).toEqual([]);
+    expect(codes({ anomalies: [], forecasts: [{ ...lasts, runs_out: true, days_left: 12 }] })).toEqual(['do_requests_exhaustion']);
+    // Without today's forecast of the line, the projection still opens its item.
+    expect(codes(null)).toEqual(['do_requests_projected_high']);
+    expect(codes({ anomalies: [], forecasts: [{ ...lasts, quota: 'd1_rows_read' }] })).toEqual(['do_requests_projected_high']);
   });
 });
