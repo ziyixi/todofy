@@ -58,6 +58,11 @@ import bootstrap_state  # noqa: E402
 import infra_state  # noqa: E402
 import reconcile_policy  # noqa: E402
 
+# A Cloudflare account or zone ID and an email address: neither is committed under infra/. docs_audit.InfraDocPrivacy
+# applies the same two patterns to infra's Markdown, which is not an input of this audit.
+ACCOUNT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{32}(?![0-9a-f-])")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
 # Production Workers whose D1 database and Access applications are not adopted into infra/ yet. Empty since IaC P4
 # adopted the links app. A new app's Worker goes here until a change writes its import blocks.
 NOT_ADOPTED: dict[str, str] = {}
@@ -172,8 +177,8 @@ class Boundary(unittest.TestCase):
                     # account IDs still come only from var.account_id, and no other literal is allowed.
                     self.assertEqual(text, generate.platform_identity(load_profile(REPO), load_resources(REPO)))
                     text = text.replace(load_resources(REPO)["zone_id"], "ZONE_ID")
-                self.assertNotRegex(text, r"(?<![0-9a-f-])[0-9a-f]{32}(?![0-9a-f-])")
-                self.assertNotRegex(text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+                self.assertNotRegex(text, ACCOUNT_ID)
+                self.assertNotRegex(text, EMAIL)
         # State, plan and values files of any name: infra_guard.ALLOWED_FILES (test_the_guard_finds_nothing).
 
 

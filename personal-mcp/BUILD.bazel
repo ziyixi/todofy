@@ -65,6 +65,7 @@ worker_artifact(
 source_audit_files(
     patterns = [
         "*",
+        "claude/**",
         "docs/**",
         "plugin/**",
     ],

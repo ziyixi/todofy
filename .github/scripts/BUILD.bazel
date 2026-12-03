@@ -21,6 +21,13 @@ source_manifest(
     srcs = "//:repository_audit_files",
 )
 
+# Every package's Markdown. Only docs_test reads it, so a documentation change reselects the documentation checks
+# rather than the whole-repository audits.
+source_manifest(
+    name = "repository_docs",
+    srcs = "//:repository_doc_files",
+)
+
 py_test(
     name = "audit_test",
     srcs = ["bazel_test.py"],
@@ -32,6 +39,26 @@ py_test(
     env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
     legacy_create_init = False,
     main = "bazel_test.py",
+    deps = [
+        ":audit_workspace",
+        "@python_deps//pyyaml",
+    ],
+)
+
+# docs_audit.py on the Markdown, staged with the declared sources the documents name.
+py_test(
+    name = "docs_test",
+    srcs = ["docs_test.py"],
+    args = [
+        "$(rootpath :repository_sources)",
+        "$(rootpath :repository_docs)",
+    ],
+    data = [
+        ":repository_docs",
+        ":repository_sources",
+    ],
+    legacy_create_init = False,
+    main = "docs_test.py",
     deps = [
         ":audit_workspace",
         "@python_deps//pyyaml",
@@ -68,6 +95,7 @@ test_suite(
     name = "check",
     tests = [
         ":audit_test",
+        ":docs_test",
         ":generated_config_test",
         ":infra_guard_cases_test",
     ],

@@ -1,11 +1,15 @@
 """The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its subpackages."""
 
+import json
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
+SCRIPTS = Path(__file__).absolute().parent
 AUDIT = re.compile(r'"//([^:"]*):source_audit_files"')
 
 
@@ -94,6 +98,35 @@ class AuditSources(unittest.TestCase):
                 for load in re.findall(r'^load\("' + re.escape(label) + r'",([^)]*)\)', (ROOT / path).read_text(), re.M):
                     with self.subTest(path=path, label=label):
                         self.assertFalse(set(re.findall(r'"([^"]+)"', load)) & set(names))
+
+
+class Manifests(unittest.TestCase):
+    """The runners refuse a manifest of the wrong kind before they stage anything."""
+
+    def run_with(self, script: str, *manifests: list[str]) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = []
+            for number, files in enumerate(manifests):
+                path = Path(temporary) / f"manifest-{number}.json"
+                path.write_text(json.dumps(files))
+                paths.append(str(path))
+            return subprocess.run(
+                [sys.executable, str(SCRIPTS / script), *paths],
+                cwd=temporary,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_the_audit_fails_loudly_on_markdown_in_its_manifest(self):
+        result = self.run_with("bazel_test.py", ["BUILD.bazel", "docs/guide.md"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Markdown must not enter the repository audit manifest", result.stderr)
+
+    def test_the_documentation_check_takes_markdown_only(self):
+        result = self.run_with("docs_test.py", ["BUILD.bazel"], ["docs/guide.md", "BUILD.bazel"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("The documentation manifest must hold Markdown files only", result.stderr)
 
 
 if __name__ == "__main__":
