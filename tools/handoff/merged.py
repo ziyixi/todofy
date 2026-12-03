@@ -38,6 +38,14 @@ class GitError(RuntimeError):
     pass
 
 
+def _escape_data(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(text: str) -> str:
+    return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
 @dataclass(frozen=True)
 class Message:
     path: str
@@ -45,11 +53,15 @@ class Message:
     text: str
 
     def annotation(self, level: str) -> str:
+        """The message as printed. File names and branch names come from the pushed branch, and this runs before
+        //handoff:check, so both are masked like handoff_check.py's findings: the public Actions log never spells
+        the private application, and a crafted name cannot start another workflow command."""
+        path, text = shown(self.path), shown(self.text)
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            where = f"file={self.path}" + (f",line={self.line}" if self.line else "")
-            return f"::{level} {where}::{self.text}"
-        location = self.path + (f":{self.line}" if self.line else "")
-        return f"{level}: {location}: {self.text}"
+            where = f"file={_escape_property(path)}" + (f",line={self.line}" if self.line else "")
+            return f"::{level} {where}::{_escape_data(text)}"
+        location = path + (f":{self.line}" if self.line else "")
+        return f"{level}: {location}: {text}"
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -237,7 +249,7 @@ def list_files(repo: Path, remote: str, main: str, out=None) -> int:
     print("ref\tfile\tBranch\tStatus\tUpdated", file=out)
     for ref, path, fields in listed:
         values = [fields.get(key, ("?", 0))[0] for key in ("Branch", "Status", "Updated")]
-        print("\t".join([ref, shown(path), *values]), file=out)
+        print("\t".join(shown(value) for value in [ref, path, *values]), file=out)
     return 0
 
 
@@ -270,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
             today=today,
         )
     except GitError as error:
-        print(f"error: {error}", file=sys.stderr)
+        print(f"error: {shown(str(error))}", file=sys.stderr)
         return 1
     for message in warnings:
         print(message.annotation("warning"))

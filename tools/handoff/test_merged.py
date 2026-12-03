@@ -13,6 +13,8 @@ from unittest import mock
 import merged
 
 TODAY = dt.date(2026, 12, 3)
+# Synthetic only: the private application's name is built as in handoff_check.py, never spelled.
+PRIVATE = "quan" + "t"
 ENVIRONMENT = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -219,6 +221,37 @@ class Merged(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(merged.main(arguments), 0)
             self.assertEqual(merged.main([*arguments[:-4], "--base", "", "--today", "2026-12-03"]), 0)
+
+    def test_output_masks_the_private_name_and_escapes_annotations(self):
+        # merged.py runs in the Changes job before //handoff:check can refuse such a name, so it masks it itself.
+        name = f"handoff/{PRIVATE}-fix.md"
+        self.clone.commit(
+            "Badly named",
+            **{
+                name.replace("/", "__"): handoff(f"claude/{PRIVATE}-fix", updated="2026-10-01"),
+                "handoff__odd,name.md": handoff("claude/gone"),
+            },
+        )
+        self.clone.git("push", "--quiet", "origin", "HEAD:claude/listed")
+        arguments = ["--repo", str(self.clone.path), "--branch", f"claude/{PRIVATE}-current", "--base", self.base]
+        plain = io.StringIO()
+        with contextlib.redirect_stdout(plain):
+            self.assertEqual(merged.main([*arguments, "--today", "2026-12-03"]), 1)
+        actions = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), contextlib.redirect_stdout(actions):
+            self.assertEqual(merged.main([*arguments, "--today", "2026-12-03"]), 1)
+        self.clone.git("fetch", "--quiet", "origin")
+        listing = io.StringIO()
+        with contextlib.redirect_stdout(listing):
+            self.assertEqual(merged.main(["--repo", str(self.clone.path), "--list"]), 0)
+        for output in (plain, actions, listing):
+            with self.subTest(output=output.getvalue()[:40]):
+                self.assertIn("***-fix", output.getvalue())
+                self.assertNotIn(PRIVATE, output.getvalue().lower())
+        self.assertIn("error: handoff/***-fix.md:3: names branch claude/***-fix, which is gone", plain.getvalue())
+        self.assertIn("::error file=handoff/***-fix.md,line=3::names branch claude/***-fix", actions.getvalue())
+        self.assertIn("::warning file=handoff/***-fix.md,line=5::was last updated", actions.getvalue())
+        self.assertIn("::error file=handoff/odd%2Cname.md,line=3::names branch claude/gone", actions.getvalue())
 
     def test_list_shows_main_and_what_each_branch_adds(self):
         output = io.StringIO()
