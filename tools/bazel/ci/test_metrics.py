@@ -174,11 +174,14 @@ class PureRules(unittest.TestCase):
 class WorkflowContract(unittest.TestCase):
     """Later CI changes that rename jobs or steps must update the metrics in the same change."""
 
-    @staticmethod
-    def jobs(relative):
+    def jobs(self, relative):
         body = repo_file(relative).read_text().split("\njobs:\n", 1)[1]
+        body = re.split(r"^(?=\S)", body, maxsplit=1, flags=re.MULTILINE)[0]
         parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.MULTILINE)
-        return dict(zip(parts[1::2], parts[2::2], strict=True))
+        jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
+        # Any other key at job depth (an ID with `_` or capitals, or a trailing comment) would hide in the job above.
+        self.assertEqual(list(jobs), re.findall(r"^  ([^\s#][^:\n]*):", body, re.MULTILINE), relative)
+        return jobs
 
     def job_names(self):
         names = set()
