@@ -556,7 +556,7 @@ jobs:
         || (!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
           && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success'
           && needs.vps-bootstrap-bundle.result == 'success'))
-      && (needs.fleet-deploy.result == 'success' || needs.fleet-deploy.result == 'skipped')
+      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
       && needs.observer-access.result == 'success'
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && needs.gate.result == 'success'
@@ -598,7 +598,7 @@ jobs:
           && needs.codex-gateway-image.result == 'skipped')
         || (!(github.event_name == 'workflow_dispatch' && inputs.resume_vps_release)
           && needs.codex-gateway-image.result == 'success'))
-      && (needs.fleet-deploy.result == 'success' || needs.fleet-deploy.result == 'skipped')
+      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
       && needs.gate.result == 'success' && github.ref == 'refs/heads/main'
       && needs.changes.outputs.codex_gateway_deploy == 'true'
       && vars.VPS_DEPLOY_ENABLED == 'true' }}

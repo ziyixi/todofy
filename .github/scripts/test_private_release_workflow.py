@@ -149,6 +149,49 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertFalse(self.condition("links-deploy"))
         self.assertFalse(self.condition("private-deploy"))
 
+    def test_only_a_job_that_waits_for_the_recipe_check_reads_a_held_deploy_as_skipped(self):
+        """A failed recipe check skips a selected Worker deploy, so `result == 'skipped'` no longer means "not
+        selected". Only a job that waits for the check itself may accept a held deploy's skip; every other job asks
+        the selection (`needs.changes.outputs.<app>_deploy != 'true'`) instead."""
+        held = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
+        self.assertIn("fleet-deploy", held)
+        readers = {
+            (name, need)
+            for name, job in self.jobs.items()
+            if name not in held
+            for need in re.findall(r"needs\.([a-z-]+)\.result == 'skipped'", job.get("if", ""))
+            if need in held
+        }
+        self.assertEqual(readers, set())
+
+    def test_a_vps_rollout_does_not_pass_a_fleet_deploy_held_by_the_recipe_check(self):
+        """The VPS rollouts wait for the Fleet consumer when Fleet is selected. A Fleet deploy held by a failed recipe
+        check holds them as well, so a new observer never arrives before its receiver."""
+        self.context.update({
+            "needs.changes.outputs.platform_deploy": "true",
+            "needs.changes.outputs.codex_gateway_deploy": "true",
+            "needs.changes.outputs.fleet_deploy": "true",
+            "needs.changes.outputs.recipe_check": "true",
+            "needs.worker-recipe-check.result": "failure",
+            "needs.newsletter-deploy.result": "success",
+            "needs.platform-image.result": "success",
+            "needs.vps-bootstrap-bundle.result": "success",
+            "needs.codex-gateway-image.result": "success",
+            "needs.observer-access.result": "success",
+        })
+        self.assertFalse(self.condition("fleet-deploy"))
+        self.context["needs.fleet-deploy.result"] = "skipped"
+        self.assertFalse(self.condition("vps-deploy"))
+        self.assertFalse(self.condition("codex-gateway-deploy"))
+        self.context["needs.fleet-deploy.result"] = "success"
+        self.assertTrue(self.condition("vps-deploy"))
+        self.assertTrue(self.condition("codex-gateway-deploy"))
+        # Fleet not selected: its skip lets both rollouts go ahead, as before the recipe check existed.
+        self.context["needs.changes.outputs.fleet_deploy"] = "false"
+        self.context["needs.fleet-deploy.result"] = "skipped"
+        self.assertTrue(self.condition("vps-deploy"))
+        self.assertTrue(self.condition("codex-gateway-deploy"))
+
     def test_private_only_selection_builds_home_and_releases_it_once_after_private(self):
         self.assertTrue(self.condition("private-home-artifact"))
         self.assertTrue(self.condition("private-deploy"))
