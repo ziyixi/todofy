@@ -1,15 +1,41 @@
 """Release selection follows declared Bazel targets and preserves publication boundaries."""
 
+import io
+import os
 import unittest
+import urllib.error
+from functools import partial
+from unittest import mock
 
 from releases import (
+    github_get,
     job_name,
     outputs,
     reusable_artifacts,
     reusable_private_check,
+    run_jobs,
     select,
     successful_main_base,
 )
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://api.example.com/x", code, "synthetic", {}, io.BytesIO(b"{}"))
+
+
+class Opener:
+    """Serve scripted outcomes in order: an exception to raise or a JSON body to return."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.requests = []
+
+    def __call__(self, request, timeout):
+        self.requests.append((request.get_method(), request.full_url, timeout))
+        outcome = self.outcomes[min(len(self.requests), len(self.outcomes)) - 1]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return io.BytesIO(outcome)
 
 
 def release(app, kind="worker", target=None):
@@ -255,6 +281,126 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(
             reusable_private_check("owner/repo", "99", sha, missing_private_job)
         )
+
+
+@mock.patch.dict(os.environ, {"GH_TOKEN": "synthetic-token", "GITHUB_API_URL": "https://api.example.com"})
+class GitHubReadRetryTests(unittest.TestCase):
+    def read(self, opener):
+        sleeps = []
+        return partial(github_get, opener=opener, sleep=sleeps.append), sleeps
+
+    def test_server_error_then_success_retries_the_same_get(self):
+        opener = Opener(http_error(502), b'{"workflow_id": 7}')
+        get, sleeps = self.read(opener)
+        self.assertEqual(get("/repos/owner/repo/actions/runs/1"), {"workflow_id": 7})
+        self.assertEqual(sleeps, [2])
+        self.assertEqual(
+            opener.requests,
+            [("GET", "https://api.example.com/repos/owner/repo/actions/runs/1", 20)] * 2,
+        )
+
+    def test_lost_connections_and_timeouts_are_retried(self):
+        for failure in (
+            urllib.error.URLError("synthetic"),
+            TimeoutError("synthetic"),
+            ConnectionResetError("synthetic"),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                opener = Opener(failure, http_error(504), b"{}")
+                get, sleeps = self.read(opener)
+                self.assertEqual(get("/x"), {})
+                self.assertEqual(sleeps, [2, 5])
+                self.assertEqual(len(opener.requests), 3)
+
+    def test_client_errors_are_not_retried(self):
+        for code in (403, 404):
+            with self.subTest(code=code):
+                opener = Opener(http_error(code), b"{}")
+                get, sleeps = self.read(opener)
+                with self.assertRaises(urllib.error.HTTPError) as raised:
+                    get("/x")
+                self.assertEqual(raised.exception.code, code)
+                self.assertEqual(len(opener.requests), 1)
+                self.assertEqual(sleeps, [])
+
+    def test_exhaustion_raises_and_the_main_base_still_fails_closed(self):
+        opener = Opener(http_error(502))
+        get, sleeps = self.read(opener)
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            get("/x")
+        self.assertEqual(raised.exception.code, 502)
+        self.assertEqual(len(opener.requests), 3)
+        self.assertEqual(sleeps, [2, 5])
+
+        opener = Opener(urllib.error.URLError("synthetic"))
+        get, _ = self.read(opener)
+        with self.assertRaises(urllib.error.URLError):
+            successful_main_base(["a" * 40], "owner/repo", "99", get)
+        self.assertEqual(len(opener.requests), 3)
+
+
+class JobListingTests(unittest.TestCase):
+    def listing(self, total):
+        jobs = [
+            {"name": f"Bazel (group {index})", "status": "completed", "conclusion": "success"}
+            for index in range(total - 1)
+        ] + [{"name": "CI gate", "status": "completed", "conclusion": "success"}]
+        paths = []
+
+        def get(path):
+            paths.append(path)
+            if path.endswith("/runs/99"):
+                return {"workflow_id": 7}
+            if "/workflows/7/runs?" in path:
+                return {
+                    "workflow_runs": [
+                        {
+                            "id": 42,
+                            "head_sha": "a" * 40,
+                            "head_branch": "feature/ready",
+                            "event": "push",
+                            "workflow_id": 7,
+                            "conclusion": "success",
+                        }
+                    ]
+                }
+            page = int(path.rsplit("&page=", 1)[1])
+            return {"total_count": total, "jobs": jobs[(page - 1) * 50 : page * 50]}
+
+        return get, paths
+
+    def test_jobs_are_paged_at_fifty_until_total_count(self):
+        for total in (49, 50, 120):
+            with self.subTest(total=total):
+                get, paths = self.listing(total)
+                jobs = run_jobs("owner/repo", 42, get)
+                self.assertEqual(len(jobs), total)
+                pages = -(-total // 50)
+                self.assertEqual(
+                    paths,
+                    [
+                        f"/repos/owner/repo/actions/runs/42/jobs?filter=latest&per_page=50&page={page}"
+                        for page in range(1, pages + 1)
+                    ],
+                )
+
+    def test_private_reuse_sees_required_jobs_beyond_the_first_page(self):
+        get, paths = self.listing(120)
+
+        def with_private(path):
+            data = get(path)
+            if "/jobs?" in path and "&page=3" in path:
+                data["jobs"] = data["jobs"] + [
+                    {
+                        "name": "Private Bazel / Build and test pinned private sources",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ]
+            return data
+
+        self.assertTrue(reusable_private_check("owner/repo", "99", "a" * 40, with_private))
+        self.assertTrue(all("per_page=100" not in path for path in paths if "/jobs?" in path))
 
 
 if __name__ == "__main__":
