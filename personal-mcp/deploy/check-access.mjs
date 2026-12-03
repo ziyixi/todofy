@@ -42,24 +42,36 @@ export function connectionHosts(text) {
     [role, new RegExp(`^${name} = "([^"\\n]*)"$`, 'm').exec(text)?.[1] ?? '']))
 }
 
+/** Waits before each repeat of an unsettled probe: 15 s, 30 s, then 60 s for every later one. */
+export const RETRY_WAITS_MS = [15_000, 30_000, 60_000]
+/** One budget for all connections' waits, so that the serial probes end well inside the release job's timeout. */
+export const DEADLINE_MS = 6 * 60_000
+
 /**
  * One managed OAuth challenge probe per connection, so that every host the Worker serves is behind Access. A first
- * deploy of a host waits for its Custom Domain's DNS and certificate, so only no connection and a 5xx are repeated
- * (`attempts` times, `waitMs` apart). The safe error code of each failed probe, by connection; empty when all passed.
+ * deploy of a host waits for its Custom Domain's DNS and certificate, so only no connection and a 5xx are repeated, after
+ * `waits` (the last one repeating), while the next repeat would still start before the deadline that all connections
+ * share; any other answer fails at once. The safe error code of each failed probe, by connection; empty when all passed.
  */
-export async function checkConnections(hosts, fetcher = fetch, { attempts = 10, waitMs = 15_000, sleep = delay } = {}) {
+export async function checkConnections(hosts, fetcher = fetch, {
+  waits = RETRY_WAITS_MS, deadlineMs = DEADLINE_MS, sleep = delay, now = Date.now, log = console.log,
+} = {}) {
   const failures = {}
+  const deadline = now() + deadlineMs
   for (const [role, host] of Object.entries(hosts)) {
     for (let attempt = 1; ; attempt += 1) {
       try {
         await checkAccessChallenge(host, fetcher)
         break
       } catch (error) {
-        if (error instanceof Unsettled && attempt < attempts) {
-          await sleep(waitMs)
+        const code = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'MANAGED_OAUTH_PROBE_FAILED'
+        const wait = waits[Math.min(attempt, waits.length) - 1]
+        if (error instanceof Unsettled && now() + wait <= deadline) {
+          log(`${role}: ${code} on attempt ${String(attempt)}; probing again in ${String(wait / 1000)} s.`)
+          await sleep(wait)
           continue
         }
-        failures[role] = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'MANAGED_OAUTH_PROBE_FAILED'
+        failures[role] = code
         break
       }
     }
