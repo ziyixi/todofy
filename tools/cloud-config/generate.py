@@ -19,12 +19,16 @@ from cloud_profile import (
     load_resources,
     read_public,
     require,
+    worker_secret_manifests,
     worker_secret_specs,
 )
 
 REPO = Path(__file__).resolve().parents[2]
 IDENTITY_MODULE = "dashboard/worker/src/resource-identities.ts"
 PLATFORM_IDENTITY = "infra/platform-identity.tf"
+# One public secret manifest per Worker that runs a script (cloud_profile.worker_secret_manifests); generation owns every
+# *.json here, so a manifest whose Worker is gone is stale too.
+SECRET_MANIFESTS = "tools/cloud-config/secrets"
 
 
 def literal_field(text: str, name: str, value: str, section: str | None = None) -> str:
@@ -305,6 +309,8 @@ def generated_files(root: Path) -> dict[str, str]:
     outputs[PLATFORM_IDENTITY] = platform_identity(profile, resources)
     if (root / "tools/cloud-config").is_dir():
         outputs["tools/cloud-config/worker-secrets.json"] = json.dumps(worker_secret_specs(root), indent=2, sort_keys=True) + "\n"
+        for worker, manifest in worker_secret_manifests(root).items():
+            outputs[SECRET_MANIFESTS + "/" + worker + ".json"] = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     outputs.update(application_files(root, profile))
     ids_path = root / "infra/ids.tf"
     if ids_path.is_file():
@@ -328,10 +334,19 @@ def bootstrap_infra_files(root: Path) -> dict[str, str]:
     }
 
 
+def extra(root: Path, outputs: dict[str, str]) -> list[str]:
+    """Generated secret manifests that no output names any more (their Worker is gone or runs no script)."""
+    directory = root / SECRET_MANIFESTS
+    if not directory.is_dir():
+        return []
+    return sorted(relative for path in directory.iterdir()
+                  if path.name.endswith(".json") and (relative := path.relative_to(root).as_posix()) not in outputs)
+
+
 def check(root: Path, outputs: dict[str, str]) -> list[str]:
     return [relative for relative, text in outputs.items()
             if not (root / relative).is_file() or (root / relative).is_symlink()
-            or (root / relative).read_text(encoding="utf-8") != text]
+            or (root / relative).read_text(encoding="utf-8") != text] + extra(root, outputs)
 
 
 def write(root: Path, outputs: dict[str, str]) -> list[str]:
@@ -339,6 +354,9 @@ def write(root: Path, outputs: dict[str, str]) -> list[str]:
     for relative in stale:
         path = root / relative
         require(not path.is_symlink() and not any(parent.is_symlink() for parent in path.parents), relative)
+        if relative not in outputs:
+            path.unlink()
+            continue
         require(path.parent.is_dir(), relative)
         fd, temporary = tempfile.mkstemp(prefix=".cloud-config-", dir=path.parent)
         try:

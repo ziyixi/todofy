@@ -29,8 +29,8 @@ URL policy must refuse. Runtime apps do not import this tool or one another. Sta
 domain separation strings, historical fixtures and frozen event bytes keep their existing identity.
 
 Generation also writes Home's private `resource-identities.ts`, `infra/platform-identity.tf` public DNS locals,
-the existing `infra/ids.tf` inventory locals, Fleet's public repair links, and the public `worker-secrets.json`
-binding declarations used during deployment. Other configuration bytes
+the existing `infra/ids.tf` inventory locals, Fleet's public repair links, and the public Worker secret manifests
+(binding declarations used during deployment). Other configuration bytes
 and comments remain unchanged. There is no second production Wrangler config, environment or keep-vars mode.
 `--check` refuses stale files without writing. Validation names fields, never rejected values.
 
@@ -62,7 +62,11 @@ up or create a Cloudflare workers.dev subdomain. Bootstrap must first provision 
 Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing
 binding names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
 `github_secret`, `required` and `optional` lists. The generator writes the same public map to
-`tools/cloud-config/worker-secrets.json`. Bootstrap validates private values separately; no secret values are
+`tools/cloud-config/worker-secrets.json`, and each Worker's entry to its own manifest,
+`tools/cloud-config/secrets/<worker>.json` (`cloud_profile.worker_secret_manifests`), one Bazel target per file so
+that one Worker's declarations are a release input of that Worker only. Only a Worker that runs a script has a
+manifest: the assets-only website has no deploy wrapper and may declare no secret. `--check` also refuses a manifest
+whose Worker is gone, and generation removes it. Bootstrap validates private values separately; no secret values are
 written by this generator.
 
 The existing app deploy wrappers accept `<APP>_WORKER_SECRETS` JSON, reject undeclared bindings, merge the

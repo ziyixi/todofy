@@ -59,4 +59,7 @@ test_suite(
     tests = ["//tools/cloud-config/tests:check"],
 )
 
-source_audit_files(deps = ["//tools/cloud-config/tests:source_audit_files"])
+source_audit_files(deps = [
+    "//tools/cloud-config/secrets:source_audit_files",
+    "//tools/cloud-config/tests:source_audit_files",
+])

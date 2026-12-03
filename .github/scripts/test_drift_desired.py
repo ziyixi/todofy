@@ -78,6 +78,16 @@ class DesiredState(unittest.TestCase):
                     with self.subTest(worker=worker, name=name):
                         self.assertEqual(binding.get("optional", False), name in spec["optional"])
 
+    def test_each_wrapper_worker_has_its_own_secret_manifest(self):
+        """Every Worker a wrapper writes a secrets file for reads its own generated manifest
+        (tools/cloud-config/secrets/<worker>.json), and no other Worker has one."""
+        targets = set()
+        for wrapper in drift_desired.WRAPPERS.values():
+            secrets = wrapper["secrets"]
+            targets |= set(secrets.values()) if isinstance(secrets, dict) else {secrets}
+        manifests = drift_desired.REPO / "tools" / "cloud-config" / "secrets"
+        self.assertEqual({path.stem for path in manifests.glob("*.json")}, targets)
+
     def test_personal_values_are_named_for_the_secret_check(self):
         """A personal wrapper value sent with --var would be listed under `personal`; every wrapper now writes its
         personal values with --secrets-file, so no Worker lists one (each is a secret_text deploy binding instead)."""

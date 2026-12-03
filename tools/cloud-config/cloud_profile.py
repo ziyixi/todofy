@@ -171,6 +171,29 @@ def worker_secret_specs(root: Path) -> dict[str, dict]:
     return {name: declared["spec"] for name, declared in _worker_secret_declarations(root).items()}
 
 
+def worker_secret_manifests(root: Path) -> dict[str, dict]:
+    """Per Worker that runs a script, the public secret manifest its deploy reads (generate.py writes each to
+    tools/cloud-config/secrets/<worker>.json, a Bazel target of its own, so one Worker's declarations are a release
+    input of that Worker only): its worker_secret_specs entry. A Worker that borrows the owner identity (identity_from)
+    also carries the source's declared names as `source`, so its deploy validates the source's map strictly without
+    reading the source's manifest. An assets-only Worker (no `main` script, the static website) runs no code, has no
+    deploy wrapper and may declare no secret: it gets no manifest."""
+    declarations = _worker_secret_declarations(root)
+    specs = {name: declared["spec"] for name, declared in declarations.items()}
+    manifests = {}
+    for name, spec in specs.items():
+        if not declarations[name]["script"]:
+            require(not spec["required"] and not spec["optional"] and not declarations[name]["owner_machine"],
+                    "worker secret manifest")
+            continue
+        manifest = dict(spec)
+        source = spec.get("identity_from")
+        if source is not None:
+            manifest["source"] = {"required": specs[source]["required"], "optional": specs[source]["optional"]}
+        manifests[name] = manifest
+    return manifests
+
+
 def owner_machine_secrets(root: Path) -> dict[str, list[str]]:
     """Per Worker, the secrets only the owner puts, from their own machine (`wrangler secret put`), such as
     mailsort's Gmail grant. They are never part of a GitHub secret or a deploy; the drift check still expects them
@@ -213,6 +236,7 @@ def _worker_secret_declarations(root: Path) -> dict[str, dict]:
                          "required": sorted((personal | manual) - optional), "optional": sorted(optional)},
                 "owner_machine": sorted(owner_machine),
                 "identity_from": source,
+                "script": "main" in config,
             }
     # A borrowed identity names its source's map; the source must hold its own map with that identity.
     borrowed = {name: declared.pop("identity_from") for name, declared in result.items()}
