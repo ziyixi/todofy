@@ -383,6 +383,30 @@ class Cloud(unittest.TestCase):
         for address, identifier in ids.items():
             self.assertEqual(imports[address], ACCOUNT + "/" + identifier)
 
+    def test_platform_operations_identities_are_managed_ids_and_never_owner_tables(self):
+        """Home's platform operations token, its policy and path application are created by IaC, like the inference
+        gateway's: their ids land in managed_ids (accepted by the public inventory loader), not in the owner tables."""
+        import cloud_profile
+
+        self.assertEqual(inventory.MANAGED_ADDRESSES, cloud_profile.MANAGED_ADDRESSES)
+        addresses = sorted(f"cloudflare_zero_trust_access_{kind}.platform_ops"
+                           for kind in ("service_token", "policy", "application"))
+        ids = {address: f"0000000{index}-0000-4000-8000-000000000000"
+               for index, address in enumerate(addresses, start=1)}
+        plan = {"planned_values": {"outputs": {"access_aud": {"value": {}}, "d1_database_ids": {"value": {}}},
+                "root_module": {"resources": [{"mode": "managed", "address": address,
+                                               "values": {"id": identifier, "client_secret": "synthetic-hidden"}}
+                                              for address, identifier in ids.items()]}}}
+        previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
+        exported = inventory.exported_resources(previous, plan, fresh=False)
+        self.assertEqual(exported["managed_ids"], ids)
+        self.assertEqual(exported["access_app_ids"], {})
+        self.assertEqual(exported["access_policy_ids"], {})
+        self.assertNotIn("synthetic-hidden", json.dumps(exported))
+        imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE, "managed_ids": ids}, {})
+        for address, identifier in ids.items():
+            self.assertEqual(imports[address], ACCOUNT + "/" + identifier)
+
     def test_watch_evidence_bucket_is_adopted_by_exact_name(self):
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE}, {})
         self.assertEqual(imports['cloudflare_r2_bucket.app["watch-evidence"]'], ACCOUNT + "/watch-evidence")

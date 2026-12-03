@@ -18,6 +18,8 @@ PATH_RULES = (
      "/api/codex/v1/*"),
     ("/api/newsletter/v1/.*", "http://127.0.0.1:18767",
      'cloudflare_zero_trust_access_application.owner["newsletter-console"]', "/api/newsletter/v1/*"),
+    ("/api/ops/v1/.*", "http://127.0.0.1:18765", "cloudflare_zero_trust_access_application.platform_ops",
+     "/api/ops/v1/*"),
 )
 
 

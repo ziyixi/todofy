@@ -393,6 +393,34 @@ class MatchesTheApps(unittest.TestCase):
                       outputs)
         self.assertNotIn("client_", outputs)
 
+    def test_home_platform_operations_identity_is_limited_to_the_operations_path(self):
+        """Home's own service token reaches only the deployment daemon's operations path: a path application with a
+        non-identity policy for that token, and a tunnel rule to the daemon that requires this application's audience,
+        before the daemon's catch-all (which keeps the release credential's application)."""
+        code = (INFRA / "platform.tf").read_text()
+        application = re.search(r'resource "cloudflare_zero_trust_access_application" "platform_ops" \{(.*?)^\}', code, re.S | re.M).group(1)
+        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "platform_ops" \{(.*?)^\}', code, re.S | re.M).group(1)
+        handoff = re.search(r'^output "platform_ops_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
+        self.assertIn('domain                     = "${local.platform_runtime_hostname}/api/ops/v1/*"', application)
+        self.assertEqual(re.findall(r'uri = "([^"]+)"', application), ["${local.platform_runtime_hostname}/api/ops/v1/*"])
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.platform_ops.id", policy)
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["platform_ops"])
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.platform_ops.id"), 1)
+        for other in ("platform_deploy", "codex_gateway", "owner", "bypass"):
+            self.assertNotIn(other, application + policy)
+        self.assertIn("sensitive = true", handoff)
+        self.assertNotIn("platform_ops", (INFRA / "outputs.tf").read_text())
+        ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.S | re.M).group(1)
+        rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.S | re.M)
+        [ops] = [rule for rule in rules if 'path     = "/api/ops/v1/.*"' in rule]
+        self.assertIn("hostname = local.platform_runtime_hostname", ops)
+        self.assertIn('service  = "http://127.0.0.1:18765"', ops)
+        self.assertIn("required  = true", ops)
+        self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]", ops)
+        self.assertIn("team_name = local.platform_access_team", ops)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_application.platform_ops.aud"), 2)
+
     def test_k3s_transport_reuses_the_runtime_access_identity_and_preserves_http_routes(self):
         code = (INFRA / "platform.tf").read_text()
         self.assertEqual(hcl_map(code, "platform_machine_hosts"), {"runtime": "local.platform_runtime_hostname"})
@@ -407,7 +435,8 @@ class MatchesTheApps(unittest.TestCase):
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.S | re.M).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.S | re.M)
         self.assertEqual([re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules], [
-            "http://127.0.0.1:18766", "http://127.0.0.1:18767", "http://127.0.0.1:18765", "tcp://127.0.0.1:6443"])
+            "http://127.0.0.1:18766", "http://127.0.0.1:18767", "http://127.0.0.1:18765", "http://127.0.0.1:18765",
+            "tcp://127.0.0.1:6443"])
         api = rules[-1]
         self.assertIn("hostname = local.platform_k3s_api_hostname", api)
         self.assertNotIn("path", api)

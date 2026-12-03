@@ -1035,7 +1035,8 @@ class ApplyCommand(InfraTestCase):
                 session,
                 {"VPS_BOOTSTRAP_CERT": "cert-pem", "CLOUDFLARE_API_TOKEN": TOKEN},
             )
-        self.assertEqual(calls, ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap"])
+        self.assertEqual(calls, ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap",
+                                 "platform_ops_bootstrap"])
         # Every sensitive output is exported to its own artifact, and nothing else is.
         self.assertEqual(list(platform_export.ARTIFACTS), calls)
         self.assertEqual(set(infra_state.OUTPUTS) - set(infra_state.PUBLIC_OUTPUTS), set(calls))

@@ -21,6 +21,7 @@ ARTIFACTS = {
     "platform_bootstrap": "platform-bootstrap.cms",
     "codex_gateway_bootstrap": "codex-gateway-bootstrap.cms",
     "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.cms",
+    "platform_ops_bootstrap": "platform-ops-bootstrap.cms",
 }
 
 
