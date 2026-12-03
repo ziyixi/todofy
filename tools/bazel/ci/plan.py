@@ -22,6 +22,10 @@ WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3")
 # Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it).
 DURATIONS = Path(__file__).with_name("test_durations.json")
 GROUPS = ("node", "python", "browser", *WORKERD_SHARDS, "cpu", "container", "check")
+# Leaves whose result depends on the runner as well as the source: CPU bounds and container probes. A run on main
+# repeats them even after a green branch run of the same code tree, so Bazel must never serve them from a cache.
+MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
+UNCACHED_TAGS = frozenset({"external", "no-cache"})
 TD_VERSION = "target-determinator v0.34.0"
 
 
@@ -122,6 +126,30 @@ def target_groups(
         seconds = recorded_durations() if durations is None else durations
         groups.update(pack(workerd, WORKERD_SHARDS, seconds))
     return {group: sorted(targets) for group, targets in sorted(groups.items())}
+
+
+def main_always_targets(xml: str, selected: set[str]) -> list[str]:
+    """The selected leaves main reruns; every such leaf in the scope must opt out of Bazel's caches."""
+    labels = []
+    for rule in ET.fromstring(xml).findall("rule"):
+        tags = {
+            item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")
+        }
+        if "manual" in tags or not tags & MAIN_ALWAYS_TAGS:
+            continue
+        label = rule.attrib["name"]
+        if not tags & UNCACHED_TAGS:
+            raise ValueError(
+                f"{label}: a main_always, cpu or container test needs the external or no-cache tag"
+            )
+        if label in selected:
+            labels.append(label)
+    return sorted(labels)
+
+
+def source_tree() -> str:
+    """The checked-out commit's code tree: equal trees build equal Worker archives whatever the commit SHA."""
+    return run(["git", "rev-parse", "HEAD^{tree}"])
 
 
 def cache_family(group: str) -> str:
@@ -466,7 +494,9 @@ def main() -> None:
         before,
     )
     groups = target_groups(xml, selected)
+    tree = source_tree()
     plan = {
+        "tree": tree,
         "base": base,
         "reason": reason,
         "selector": selector,
@@ -476,6 +506,7 @@ def main() -> None:
         "releases": [
             releases[label] for label in sorted(releases) if label in selected
         ],
+        "main_always": main_always_targets(xml, selected),
     }
     args.output.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     matrix = ci_matrix(groups)
@@ -484,6 +515,7 @@ def main() -> None:
             handle.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
             handle.write("has_work=" + str(bool(groups)).lower() + "\n")
             handle.write("base=" + base + "\n")
+            handle.write("tree=" + tree + "\n")
     print(
         f"{reason}; {selector}: {sum(map(len, groups.values()))} targets in {len(groups)} groups"
     )

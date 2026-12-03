@@ -776,6 +776,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )
@@ -808,6 +809,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )
@@ -840,6 +842,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )
@@ -872,6 +875,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )
@@ -904,6 +908,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )
@@ -936,6 +941,7 @@ js_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
 )

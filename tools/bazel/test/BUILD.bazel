@@ -1,5 +1,7 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
 load("@npm//packages/task-dates:vitest/package_json.bzl", vitest = "bin")
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel:cloudflare.bzl", "worker_artifact")
 load("//tools/bazel:js.bzl", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
@@ -52,11 +54,40 @@ js_test(
     entry_point = ":toolchain-versions.mjs",
 )
 
+# worker_artifact over a stand-in Wrangler: the archive must not carry the README.md Wrangler dates.
+js_binary(
+    name = "fake_wrangler",
+    entry_point = "fake-wrangler.mjs",
+)
+
+# Not named wrangler.toml, so repository scans of real Worker configs never read it.
+worker_artifact(
+    name = "fixture_worker",
+    srcs = ["fixture.toml"],
+    config = "fixture.toml",
+    tool = ":fake_wrangler",
+)
+
+py_test(
+    name = "worker_archive_test",
+    srcs = ["worker_archive_test.py"],
+    data = [
+        ":fixture_worker",
+        ":worker_bundle",
+    ],
+    env = {
+        "WORKER_ARCHIVE": "$(rootpath :fixture_worker)",
+        "WORKER_BUNDLE": "$(rootpath :worker_bundle)",
+    },
+    legacy_create_init = False,
+)
+
 test_suite(
     name = "check",
     tests = [
         ":planning_ui_exports_test",
         ":toolchain_versions_test",
+        ":worker_archive_test",
         ":workspace_link_test",
     ],
 )

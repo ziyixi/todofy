@@ -19,8 +19,15 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.
-4. When `required=true`, download and verify the same-SHA compiled archive from its successful producer; a repair
-   rebuilds its recorded source with Bazel. Stage the compiled Worker/UI without a publisher build, run the hostname guard,
+4. When `required=true`, download and verify the compiled archive from its successful producer; a repair
+   rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
+   (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
+   the archive's checksum and that tree, so an archive built from another commit with the same tree is the same
+   release; the building commit stays in the manifest as `source_sha` provenance. The archives leave out the README.md
+   that Wrangler dates in its outdir (`wrangler_release_outdir` in `tools/bazel/cloudflare.bzl`), so commits with one
+   tree build byte-identical archives. A repair of a source that predates
+   tree identities rebuilds with that source's own `artifact.py`, whose manifest names the exact release SHA instead.
+   Stage the compiled Worker/UI without a publisher build, run the hostname guard,
    apply the existing app migrations, deploy, and run its production probes. The deploy wrappers
    use `BUILD_SOURCE_SHA` for build identity; a repair can therefore build an older app revision
    while the workflow runs from a newer main revision. A Worker this workflow releases with static
@@ -28,8 +35,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    upload session (HTTP 500, code 10013) before anything is uploaded, and wrangler does not retry
    that request, so the helper repeats the identical deploy after 60 s and 180 s on exactly that
    error. Any other failure fails the step at once. The website's own release does not use it.
-5. `record` reads the provider again, verifies the exact build SHA, configuration, routes, and
-   persistent resource identities, then writes a GitHub Deployment and a `success` status.
+5. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
+   `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
+   identities, then writes a GitHub Deployment and a `success` status.
 
 `prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`.
 `preflight` appends `required=true|false` to `GITHUB_OUTPUT`. GitHub makes the environment output

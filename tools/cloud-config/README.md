@@ -87,7 +87,9 @@ Todofy's core uses `TODOFY_CORE_WORKER_SECRETS`; its gateway uses `TODOFY_WORKER
 `DASHBOARD_WORKER_SECRETS`, and the Website relay uses `WEBSITE_RELAY_WORKER_SECRETS`. The relay has its own
 `website/relay/deploy/deploy-vars.mjs` wrapper with the same `check`, `secrets <path>` and `exec --` commands.
 Wrappers use `BUILD_SOURCE_SHA` when supplied, otherwise `GITHUB_SHA`, and require a full lowercase 40-hex SHA.
-Both the normal release and a repair can therefore report the exact source they built.
+Both the normal release and a repair can therefore report the exact source they built. A wrapper that also injects
+`BUILD_TREE` (Tasks) reads only `BUILD_SOURCE_TREE`, the selected source's code tree that `worker-release.yml` exports,
+and requires the same 40-hex form; the release's preflight and record check that binding against the source's tree.
 
 `worker-deploy.mjs` is the deploy-vars core of the standard Workers. A wrapper built on it declares only what differs
 (the options listed in `worker-deploy.mjs`: its Worker secret entry, the vars it injects, its owner and other personal

@@ -52,7 +52,7 @@ workerd_vitest_test(
     project = "storage/worker",
     runner = vitest.vitest_test,
     data = [":backup_fixture", "//tools/workerd-cpu:lib"],
-    tags = ["cpu", "exclusive", "workerd"],
+    tags = ["cpu", "exclusive", "external", "workerd"],
 )
 test_suite(name = "check", tests = [":unit_test", ":runtime_test", ":runtime_cpu_test"])
 source_audit_files(exclude = SOURCE_AUDIT_EXCLUDES, patterns = ["**"])

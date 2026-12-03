@@ -387,6 +387,7 @@ test_suite(
     tags = ["workerd"] + ([
         "cpu",
         "exclusive",
+        "external",
     ] if test.endswith("/cpu.test.ts") else []),
     tests = [test],
 ) for test in glob(["runtime/*.test.ts"])]

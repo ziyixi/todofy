@@ -20,6 +20,8 @@ from api import Api, ReleaseError
 from control import ROOT, preflight, record, release_inputs
 
 SHA = "a" * 40
+# The selected source's code tree; control.source_tree is replaced, so no test needs a git checkout.
+TREE = "c" * 40
 VERSION = "a1234567-1234-4234-8234-123456789abc"
 
 
@@ -45,8 +47,12 @@ class ProviderFixture:
                     continue
                 binding = {"name": item["name"], "type": item["type"]}
                 if item["type"] == "plain_text":
-                    value = config.get("vars", {}).get(item["name"], SHA)
-                    if item.get("source") == "deploy" and item["name"] != "BUILD_SHA":
+                    identity = TREE if item["name"] == "BUILD_TREE" else SHA
+                    value = config.get("vars", {}).get(item["name"], identity)
+                    if item.get("source") == "deploy" and item["name"] not in {
+                        "BUILD_SHA",
+                        "BUILD_TREE",
+                    }:
                         value = "false"
                         self.operational[
                             app.upper().replace("-", "_") + "_" + item["name"]
@@ -212,6 +218,48 @@ class ProviderFixture:
 
 
 class DriftAcceptance(unittest.TestCase):
+    def setUp(self):
+        tree = patch.object(control, "source_tree", return_value=TREE)
+        self.source_tree = tree.start()
+        self.addCleanup(tree.stop)
+
+    def test_tasks_answers_the_selected_sources_code_tree(self):
+        fixture = self.fixture("tasks")
+        self.source_tree.assert_called_with(ROOT)
+        self.assertEqual(fixture.binding("BUILD_TREE")["text"], TREE)
+        self.assertNotIn("TASKS_BUILD_TREE", fixture.operational)
+        fixture.binding("BUILD_TREE")["text"] = "d" * 40
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertTrue(
+                preflight(ROOT, "tasks", SHA, False, fixture.cloud, fixture.github)
+            )
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "state": "repairable",
+                "changes": [
+                    {
+                        "script": "tasks",
+                        "field": "BUILD_TREE",
+                        "reason": "BUILD_IDENTITY_CHANGED",
+                    }
+                ],
+            },
+        )
+        self.assert_readonly(fixture)
+        with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
+            record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)
+        self.assertEqual(len(fixture.deployments), 1)
+        fixture.binding("BUILD_TREE")["text"] = TREE
+        self.assertTrue(
+            record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)["verified"]
+        )
+
+    def test_only_a_worker_that_declares_the_tree_reads_the_source_tree(self):
+        self.fixture("watch")
+        self.source_tree.assert_not_called()
+
     def test_real_provider_api_settles_only_confirmed_receipt_writes(self):
         for stage in ("create", "status"):
             for committed in (False, True):

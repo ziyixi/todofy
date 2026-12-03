@@ -670,13 +670,34 @@ class Finalize(unittest.TestCase):
                     github=SimpleNamespace(),
                     cloud=SimpleNamespace(),
                 )
+        with mock.patch.object(
+            finalize.subprocess,
+            "run",
+            side_effect=[
+                SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
+                SimpleNamespace(returncode=128, stdout=b""),
+            ],
+        ):
+            with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_TREE_INVALID"):
+                finalize.namespaces(
+                    {"cloudflare_api_token": "tok"},
+                    {"repository": "owner/repo"},
+                    {},
+                    github=SimpleNamespace(),
+                    cloud=SimpleNamespace(),
+                )
+
+        checked_tree = "c" * 40
+        sources = [(sha + "\n").encode(), (checked_tree + "\n").encode()]
 
         with (
             mock.patch.object(finalize, "APPS", ("app-a", "app-b")),
             mock.patch.object(
                 finalize.subprocess,
                 "run",
-                return_value=SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
+                side_effect=lambda arguments, **_: SimpleNamespace(
+                    returncode=0, stdout=sources[arguments[-1] == "HEAD^{tree}"]
+                ),
             ),
             mock.patch.object(
                 finalize,
@@ -699,8 +720,8 @@ class Finalize(unittest.TestCase):
             mock.patch.object(
                 finalize,
                 "observe",
-                side_effect=lambda cloud, cfg, des, res, s, exp: {
-                    "changes": [],
+                side_effect=lambda cloud, cfg, des, res, s, exp, *, tree: {
+                    "changes": [] if (s, tree) == (sha, checked_tree) else [{"field": "BUILD_TREE"}],
                     "namespaces": (
                         {k: expected_ns[k] for k in app_keys[:1]}
                         if cfg["name"] == "worker-a"

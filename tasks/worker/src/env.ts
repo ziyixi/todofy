@@ -20,6 +20,8 @@ export interface Env {
   ACCESS_OWNER_ALIASES?: string;
   DEV_AUTH_BYPASS?: string;
   BUILD_SHA?: string;
+  /** The code tree the release's web bundle is stamped with; x-tasks-build answers it (http.ts). */
+  BUILD_TREE?: string;
 }
 export function accountZone(env: Env): string {
   return env.TIME_ZONE || 'UTC';

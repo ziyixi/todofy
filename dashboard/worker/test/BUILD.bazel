@@ -1306,6 +1306,7 @@ workerd_vitest_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
     tests = [":runtime/api-cpu.test.ts"],
@@ -1425,6 +1426,7 @@ workerd_vitest_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
     tests = [":runtime/cpu.test.ts"],
@@ -1512,6 +1514,7 @@ workerd_vitest_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
     tests = [":runtime/op-queue-cpu.test.ts"],

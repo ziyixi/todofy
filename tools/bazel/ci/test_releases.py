@@ -8,6 +8,7 @@ from functools import partial
 from unittest import mock
 
 from releases import (
+    artifact_name,
     github_get,
     job_name,
     outputs,
@@ -36,6 +37,9 @@ class Opener:
         if isinstance(outcome, BaseException):
             raise outcome
         return io.BytesIO(outcome)
+
+
+TREE = "c" * 40
 
 
 def release(app, kind="worker", target=None):
@@ -119,9 +123,7 @@ class ReleaseTests(unittest.TestCase):
                 }
             if "/artifacts?" in path:
                 return {
-                    "artifacts": [
-                        {"name": "worker-tasks-" + "a" * 40, "expired": False}
-                    ]
+                    "artifacts": [{"name": "worker-tasks-" + TREE, "expired": False}]
                 }
             return {
                 "jobs": [
@@ -135,7 +137,7 @@ class ReleaseTests(unittest.TestCase):
             }
 
         self.assertEqual(
-            reusable_artifacts("owner/repo", "99", "a" * 40, [artifact], get), {}
+            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get), {}
         )
 
     def test_green_exact_revision_branch_artifact_is_reused(self):
@@ -146,9 +148,7 @@ class ReleaseTests(unittest.TestCase):
                 return {"workflow_id": 7}
             if "/artifacts?" in path:
                 return {
-                    "artifacts": [
-                        {"name": "worker-tasks-" + "a" * 40, "expired": False}
-                    ]
+                    "artifacts": [{"name": "worker-tasks-" + TREE, "expired": False}]
                 }
             if "/workflows/7/runs?" in path:
                 return {
@@ -181,7 +181,9 @@ class ReleaseTests(unittest.TestCase):
             }
 
         self.assertEqual(
-            reusable_artifacts("owner/repo", "99", "a" * 40, [artifact], get)["id"],
+            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get)[
+                "id"
+            ],
             "42",
         )
 
@@ -192,7 +194,82 @@ class ReleaseTests(unittest.TestCase):
             return result
 
         self.assertEqual(
-            reusable_artifacts("owner/repo", "99", "a" * 40, [artifact], expired), {}
+            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], expired),
+            {},
+        )
+
+    def test_worker_archives_are_named_by_tree_and_commit_stamped_artifacts_by_sha(
+        self,
+    ):
+        sha = "a" * 40
+        self.assertEqual(
+            [
+                artifact_name(item, sha, TREE)
+                for item in self.catalog
+                if item["kind"] != "website"
+            ],
+            [
+                "worker-tasks-" + TREE,
+                "worker-recall-" + TREE,
+                "recall-extensions-" + sha,
+                "worker-website-relay-" + TREE,
+                "newsletter-image-" + sha,
+                "platform-image-" + sha,
+                "codex-gateway-image-" + sha,
+            ],
+        )
+
+    def test_exact_sha_reuse_needs_the_tree_named_worker_and_sha_named_image(self):
+        selected = [release("tasks"), release("newsletter", "image")]
+
+        def get_with(names):
+            def get(path):
+                if path.endswith("/runs/99"):
+                    return {"workflow_id": 7}
+                if "/workflows/7/runs?" in path:
+                    return {
+                        "workflow_runs": [
+                            {
+                                "id": 42,
+                                "head_sha": "a" * 40,
+                                "head_branch": "codex/test",
+                                "event": "push",
+                                "workflow_id": 7,
+                                "conclusion": "success",
+                                "html_url": "https://example.test/run",
+                            }
+                        ]
+                    }
+                if "/artifacts?" in path:
+                    return {
+                        "artifacts": [
+                            {"name": name, "expired": False} for name in names
+                        ]
+                    }
+                return {
+                    "jobs": [
+                        {"name": name, "status": "completed", "conclusion": "success"}
+                        for name in ("CI gate", *map(job_name, selected))
+                    ]
+                }
+
+            return get
+
+        def reuse(names):
+            return reusable_artifacts(
+                "owner/repo", "99", "a" * 40, TREE, selected, get_with(names)
+            )
+
+        self.assertEqual(
+            reuse(["worker-tasks-" + TREE, "newsletter-image-" + "a" * 40])["id"],
+            "42",
+        )
+        # A run from before tree names holds only SHA-named Worker archives: main builds its own.
+        self.assertEqual(
+            reuse(["worker-tasks-" + "a" * 40, "newsletter-image-" + "a" * 40]), {}
+        )
+        self.assertEqual(
+            reuse(["worker-tasks-" + TREE, "newsletter-image-" + TREE]), {}
         )
 
     def test_failed_publish_remains_in_the_cumulative_main_diff(self):

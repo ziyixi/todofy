@@ -377,8 +377,8 @@ browser's private immutable cache. The service worker only supplies a clear offl
 private tasks, credentials or writes. The installed PWA needs a connection to use task data.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
-(`BUILD_SHA`) in `x-tasks-build`, and the release builds the web from the same commit. When an answer comes from
-another build, the tab shows "Tasks was updated." with Reload in place of the page and its errors. Where either
+(`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the
+web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload in place of the page and its errors. Where either
 build is unnamed (development, a manual build), an unknown route (404 "Unknown API route", or 405) does the same
 (`web/src/outdated.ts`, `shared/build.ts`).
 

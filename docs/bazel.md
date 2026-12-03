@@ -98,8 +98,9 @@ Push a private commit before updating the parent's gitlink to it, so every recor
 | `<app>:config` | Static configuration; no provider writes |
 | `<app>:release` | Actual artifact plus its publication inputs, for CI selection |
 
-Build images for the VPS with `--platforms=//tools/bazel/images:linux_amd64`. Actions stamps release outputs with the
-checked source SHA. Ordinary local builds remain unstamped. Website publication supplies its validated snapshot;
+Build images for the VPS with `--platforms=//tools/bazel/images:linux_amd64`. Actions stamps Worker archives with the
+checked source's code tree (`git rev-parse 'HEAD^{tree}'`), so commits with one tree build one archive, and images and
+the Recall extension with the checked source SHA. Ordinary local builds remain unstamped. Website publication supplies its validated snapshot;
 the default unconfigured input deliberately fails when someone tries to build a production site without content.
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,
