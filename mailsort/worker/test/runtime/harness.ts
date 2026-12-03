@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
@@ -91,6 +92,8 @@ export interface HarnessOptions {
   readonly provider?: 'claude' | 'none';
   /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
   readonly backups?: boolean;
+  /** Binds BACKUP_COPIES to a fake BackupObjects (the worker `storage`); unbound, so nothing is copied, by default. */
+  readonly copies?: boolean;
   /**
    * The directory the object's SQLite and the buckets persist in, kept by dispose(): a harness opened on it again is the
    * same object after a release (with or without BACKUPS). A new temporary one, removed by dispose(), by default.
@@ -123,6 +126,8 @@ export interface Harness {
   readonly persistTo: string;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
   rows(): Promise<{ read: number; written: number }>;
+  /** The fake BackupObjects' view (@ziyixi/backup-copy/testing): GET /state, /object?key=, POST /fault. */
+  storage(path: string, init?: RequestInit): Promise<Response>;
   dispose(): Promise<void>;
 }
 
@@ -145,6 +150,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     serviceBindings: {
       ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
       MODEL_ROUTER: (request: Request) => up.handle(request),
+      ...(options.copies === true ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'mailsort', namespace: 'mailsort-copies' } } } : {}),
     },
     bindings,
     outboundService: outbound,
@@ -163,6 +169,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       workers: [
         mailsort('mailsort', options.splitObject === true),
         ...(options.splitObject === true ? [{ ...mailsort(OBJECT_WORKER, false) }] : []),
+        ...(options.copies === true ? [{ name: 'storage', modules: true, compatibilityDate: '2026-09-08', script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
         {
           name: 'probe',
           modules: true,
@@ -263,6 +270,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async rows() {
       return (await probe('meter', [])) as { read: number; written: number };
+    },
+    async storage(path, init) {
+      const worker = await mf.getWorker('storage');
+      return (await worker.fetch(`http://storage.internal${path}`, init as never)) as unknown as Response;
     },
     async dispose() {
       await mf.dispose();

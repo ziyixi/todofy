@@ -45,6 +45,7 @@ _D1_DATA = [
     "//tasks/worker:typecheck_proto_link",
     "//tasks/worker:node_modules/@ziyixi/edge-auth",
     "//tasks/worker:node_modules/@ziyixi/task-dates",
+    "//tasks/worker:node_modules/@ziyixi/backup-copy",
     "//tasks:migrations",
 ]
 

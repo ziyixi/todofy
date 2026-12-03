@@ -145,7 +145,7 @@ describe('entry health (the tile: the entry\'s own health, Q2)', () => {
   });
 
   it('judges the links app by its Ops status and its probe together: the worse of the two on its tile', () => {
-    expect(entry('links').app_only_signals).toEqual(['backup_stale', 'backup_failed']);
+    expect(entry('links').app_only_signals).toEqual(['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale']);
     expect(state('links', { statuses: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
     const stale = status('links', { health: 'degraded', signals: [signal('backup_stale', 'critical', { age_seconds: 345_600, has_backup: 1 }), signal('backup_failed', 'warning')] });
     expect(state('links', { statuses: { links: stale } })).toMatchObject({ level: 'critical', reason: 'backup_stale', metric: null });

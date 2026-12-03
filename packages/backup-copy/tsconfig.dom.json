@@ -1,0 +1,8 @@
+{
+  // Personal MCP's lib set (ES2024 + DOM): the DOM's BufferSource rejects Uint8Array<ArrayBufferLike>.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src"]
+}

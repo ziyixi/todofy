@@ -10,7 +10,8 @@
  *
  * Backup and restore (../../docs/backup.md): while a restore runs (restore.ts) or a backup job copies the store
  * (backup.ts), each alarm runs one of its steps instead of a pass, and every owner write is refused (RESTORE_RUNNING,
- * BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. Home's
+ * BACKUP_RUNNING), so the copy is one consistent point and a restore's rows are never mixed with new ones. Otherwise a
+ * step of the newest backup's second copy into Dropbox (second-copy.ts) takes an alarm when one is due. Home's
  * backup_now (ops.catalog.v1, op-runs.ts) queues the same job for its run, which the next step starts. An object
  * the Worker no longer addresses (WATCH_OBJECT moved to a new, empty object for a restore) keeps its data and stops:
  * its alarm is not armed again.
@@ -35,6 +36,7 @@ import { ALARM_ERROR_RETRY_MS, ALARM_IDLE_MS, FETCH_MAX_BYTES, FETCH_TIMEOUT_MS,
 import { PreviewCache, preview } from './preview.ts';
 import { API_DOMAIN, localize, REASONS, watchError } from './reasons.ts';
 import { restoreBlocking, runRestore, startRestore, type RestoreDeps } from './restore.ts';
+import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { errorCode, runAlarm, type AlarmResult } from './scheduler.ts';
 import { HostLocks } from './host-locks.ts';
 import { Store, type RowMeter } from './store.ts';
@@ -64,7 +66,7 @@ function authorize(_request: Request, route: { method: { localName: string } }, 
 export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
 
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
-export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' };
+export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'second_copy' };
 
 const api = new HttpTranscoder(WatchUiService, handlers, {
   domain: API_DOMAIN,
@@ -175,7 +177,10 @@ export class WatchState extends DurableObject<Env> {
     if (this.manual()) return;
     const now = Date.now();
     const at = await this.ctx.storage.getAlarm();
-    const backup = this.env.BACKUPS === undefined ? Infinity : Math.max(backupDue(this.store, now), now + WAKE_MS);
+    const held = backupRunning(this.store) || restoreBlocking(this.store);
+    const copy = secondCopyDue(this.env, this.ctx.storage.kv, this.store, held);
+    const backup = this.env.BACKUPS === undefined ? Infinity
+      : Math.max(Math.min(backupDue(this.store, now), copy), now + WAKE_MS);
     if (at === null) await this.ctx.storage.setAlarm(now + WAKE_MS);
     else if (at > backup) await this.ctx.storage.setAlarm(backup);
   }
@@ -226,7 +231,15 @@ export class WatchState extends DurableObject<Env> {
         // A failed restore: writes, checks and backups wait for a repeated RestoreBackup.
         else if (restoreBlocking(this.store)) result = { next: now + ALARM_IDLE_MS, job: 'restore' };
         else if (backup?.ran === true) result = { next: backup.next, job: 'backup' };
-        else result = await this.pass(now, backup?.next ?? Infinity);
+        else {
+          // A step of the backup's second copy (second-copy.ts) when one is due: no backup job or restore runs here.
+          const copyAt = secondCopyDue(this.env, this.ctx.storage.kv, this.store, false);
+          if (copyAt <= now) {
+            // The next alarm comes soon: the copy's next step if it is due by then, else a pass, which sets its own.
+            await runSecondCopy(this.env, this.ctx.storage.kv, this.store, now, false);
+            result = { next: now + WAKE_MS, job: 'second_copy' };
+          } else result = await this.pass(now, Math.min(backup?.next ?? Infinity, copyAt));
+        }
       } catch (error) {
         const code = errorCode(error);
         console.log(JSON.stringify({ event: 'alarm_failed', code }));
@@ -310,7 +323,7 @@ export class WatchState extends DurableObject<Env> {
    */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return watchStatus(this.store, this.env, this.now());
+    return watchStatus(this.store, this.env, this.now(), secondCopyFacts(this.env, this.ctx.storage.kv, this.store));
   }
 
   /** setGuard(): shed or normal (ops-status.ts); the next alarm pass applies it. */

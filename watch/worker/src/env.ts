@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "watch" (../../wrangler.toml, ../../docs/design.md §7).
  */
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { FetchFn } from './fetcher.ts';
 import type { WatchState } from './state.ts';
 import type { TaskInboxEntrypoint } from './tasks.ts';
@@ -25,6 +26,8 @@ export interface Env {
    * workerd tests: then nothing is backed up.
    */
   readonly BACKUPS?: R2Bucket;
+  /** Storage's BackupObjects, props {app: watch, namespace: watch-copies}: the backup's second copy (second-copy.ts). */
+  readonly BACKUP_COPIES?: BackupObjects;
   /**
    * Browser Run for rendered page evidence (browser.ts). Production uses the official Puppeteer transport;
    * local manual tests inject their synthetic renderer.

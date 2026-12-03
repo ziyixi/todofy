@@ -2,7 +2,8 @@
  * BackupObjects (src/backup-objects.ts) through real service bindings with props in workerd: a caller the allowlist
  * pairs with its namespace creates, reads the metadata of and lists objects there, create-only, with its length and
  * content hash checked and its bytes counted in the quota; a caller asking for another namespace, one the allowlist does
- * not name and one without props are refused before anything is read; there is no way to delete. Fake Dropbox only.
+ * not name and one without props are refused before anything is read; there is no way to delete. Its namespace starts
+ * at tier A. Fake Dropbox only.
  */
 import { afterEach, expect, it } from 'vitest';
 import { HASH, harness } from './harness.ts';
@@ -38,12 +39,15 @@ it('creates, reads and lists in the namespace its binding names, and refuses eve
   }
   expect([...current.provider.files.keys()].filter((path) => !path.startsWith('/namespaces/home-copies/'))).toEqual([]);
 
-  // Counted in the quota: tier B is refused at it, tier A writes on.
-  const overview = async () => (await (await current?.owner('overview'))?.json<{ quota: { used_bytes?: number } }>())?.quota;
-  expect(await overview()).toMatchObject({ used_bytes: body.byteLength });
+  // Counted in the quota. The namespace started at tier A, so it writes on at the quota; set to tier B by the owner,
+  // it is refused there, and back at A it writes on.
+  const overview = async () => (await (await current?.owner('overview'))?.json<{ quota: { used_bytes?: number; namespaces?: { name: string; tier: string }[] } }>())?.quota;
+  expect(await overview()).toMatchObject({ used_bytes: body.byteLength, namespaces: [{ name: 'namespaces/home-copies', tier: 'a' }] });
   expect((await current.owner('quota?update_mask=limit_bytes', 'PATCH', { name: 'quota', limit_bytes: body.byteLength })).status).toBe(200);
+  expect(await current.backupObjects('allowed', 'create', ['home/2026-11-28/part-0002.gz', body.byteLength, HASH(body)], body)).toMatchObject({ ok: { size_bytes: body.byteLength } });
+  expect((await current.owner('namespaces/home-copies?update_mask=tier', 'PATCH', { name: 'namespaces/home-copies', tier: 'b' })).status).toBe(200);
   expect(await current.backupObjects('allowed', 'create', ['home/2026-11-29/part-0001.gz', body.byteLength, HASH(body)], body)).toEqual({ error: 'QUOTA_EXCEEDED' });
   expect((await current.owner('namespaces/home-copies?update_mask=tier', 'PATCH', { name: 'namespaces/home-copies', tier: 'a' })).status).toBe(200);
   expect(await current.backupObjects('allowed', 'create', ['home/2026-11-29/part-0001.gz', body.byteLength, HASH(body)], body)).toMatchObject({ ok: { size_bytes: body.byteLength } });
-  expect(await overview()).toMatchObject({ used_bytes: 2 * body.byteLength });
+  expect(await overview()).toMatchObject({ used_bytes: 3 * body.byteLength });
 }, 120_000);

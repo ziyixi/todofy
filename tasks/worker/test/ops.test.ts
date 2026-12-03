@@ -7,6 +7,8 @@ import { GTD_STALE_MS, Ops, REVIEW_OVERDUE_DAYS } from '../src/ops.ts';
 
 const NOW = Date.parse('2030-04-15T12:00:00Z');
 const DAY_MS = 24 * 3_600_000;
+/** The second copy without its binding (second-copy.ts). */
+const NO_COPY = { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null } as const;
 
 function sampleDayRow(overrides: Partial<DayRow> = {}): DayRow {
   return {
@@ -55,6 +57,7 @@ function makeOps(options: FakeOpsOptions = {}): Ops {
               since: NOW - 3_600_000,
               backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
               verify: null,
+              second_copy: NO_COPY,
             },
           );
         },
@@ -140,6 +143,7 @@ test('Ops.status falls back to jobs.since for gtd_stale, review.first for review
       since: staleJobsSince,
       backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
       verify: null,
+      second_copy: NO_COPY,
     },
   });
   const degraded = await staleOps.status();
@@ -177,6 +181,7 @@ test("Ops.status reports the last backup verification, and backup_verify_failed 
         since: NOW - DAY_MS,
         backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - DAY_MS },
         verify,
+        second_copy: NO_COPY,
       },
     }).status();
   const passed = await status(checked);
@@ -198,6 +203,35 @@ test("Ops.status reports the last backup verification, and backup_verify_failed 
     { code: 'backup_verify_failed', severity: 'warning', metrics: { part_missing: 1, sha256_mismatch: 1 } },
   ]);
   expect((await status(null)).counters).not.toHaveProperty('backup_verify_ok');
+});
+
+test('Ops.status reports the second copy: its two counters, second_copy_failed and second_copy_stale; nothing unbound', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  const status = (second_copy: JobsStatus['second_copy']) =>
+    makeOps({
+      days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
+      review: { first: NOW - 2 * DAY_MS, done: NOW - 2 * DAY_MS },
+      jobsStatus: {
+        since: NOW - 5 * DAY_MS,
+        backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - 5 * DAY_MS },
+        verify: null,
+        second_copy,
+      },
+    }).status();
+  const copied = { status: 'ok', copied_at: NOW - 3_600_000, backup_at: NOW - 2 * 3_600_000, code: null, since: NOW - 5 * DAY_MS } as const;
+  const ok = await status(copied);
+  expect(ok.health).toBe('ok');
+  expect(ok.counters).toMatchObject({ second_copy_at_ms: NOW - 3_600_000, second_copy_backup_at_ms: NOW - 2 * 3_600_000 });
+  const failed = await status({ ...copied, status: 'failed', code: 'quota_exceeded' });
+  expect(failed.health).toBe('degraded');
+  expect(failed.signals).toEqual([{ code: 'second_copy_failed', severity: 'warning', metrics: { quota_exceeded: 1 } }]);
+  // No copy three days after the copy found its binding.
+  const never = await status({ status: 'waiting', copied_at: null, backup_at: null, code: null, since: NOW - 4 * DAY_MS });
+  expect(never.signals).toEqual([{ code: 'second_copy_stale', severity: 'warning', metrics: { has_copy: 0 } }]);
+  const unbound = await status(NO_COPY);
+  expect(Object.keys(unbound.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
+  expect(unbound.signals).toEqual([]);
 });
 
 test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_input', async () => {

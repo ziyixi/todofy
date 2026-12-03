@@ -1,3 +1,4 @@
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { TaskJobs } from './jobs.ts';
 
 export interface Env {
@@ -6,6 +7,8 @@ export interface Env {
   JOBS: DurableObjectNamespace<TaskJobs>;
   /** The daily backup's private bucket (backup-runner.ts); without it there is no backup. */
   BACKUPS?: R2Bucket;
+  /** Storage's BackupObjects, props {app: tasks, namespace: tasks-copies}: the backup's second copy (second-copy.ts). */
+  BACKUP_COPIES?: BackupObjects;
   ASSETS: Fetcher;
   /** Todofy's Mail entry (todofy.mail.v1), read-write. */
   MAIL?: Fetcher;

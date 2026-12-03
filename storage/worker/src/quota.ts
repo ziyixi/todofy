@@ -7,10 +7,11 @@
  * (state.ts), so they never race its listing. Once the sum reaches the limit, writes into a tier-B namespace are
  * refused with QUOTA_EXCEEDED, which is not Dropbox's INSUFFICIENT_SPACE, and tier-A namespaces keep writing.
  *
- * The owner sets the limit, each namespace's tier (A or B, default B) and whether a namespace's manifest cleanup may run
- * (cleanup.ts; off by default) in the console. The limit is at most MAX_QUOTA_BYTES, 500 GB: a higher one takes a code
- * change. Recall's own Dropbox archive is a separate connection that Storage never sees, so the limit should leave room
- * for it (Home adds Recall's reported bytes beside Storage's).
+ * The owner sets the limit, each namespace's tier (A or B, default B; a namespace BackupObjects writes into starts at
+ * A) and whether a namespace's manifest cleanup may run (cleanup.ts; off by default) in the console. The limit is at
+ * most MAX_QUOTA_BYTES, 500 GB: a higher one takes a code change. Recall's own Dropbox archive is a separate
+ * connection that Storage never sees, so the limit should leave room for it (Home adds Recall's reported bytes beside
+ * Storage's).
  */
 import { Code } from '@ziyixi/proto/rpc-status';
 import { failure } from './errors.ts';
@@ -103,6 +104,14 @@ export class Quota {
   setTier(namespace: string, tier: Tier): NamespaceRow {
     this.sql.exec(`INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET tier = excluded.tier`, namespace, tier);
     return this.row(namespace);
+  }
+
+  /**
+   * A namespace's first tier: its row is made with `tier` when it has none yet, and the owner's later choice stays.
+   * BackupObjects' namespaces start at tier A (second copies of data nothing can produce again).
+   */
+  startTier(namespace: string, tier: Tier): void {
+    this.sql.exec('INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO NOTHING', namespace, tier);
   }
 
   /** Whether the owner lets a manifest cleanup run in `namespace`, or turns it off. */

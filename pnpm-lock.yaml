@@ -466,6 +466,9 @@ importers:
 
   links/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -638,6 +641,9 @@ importers:
 
   mailsort/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -896,6 +902,18 @@ importers:
         specifier: 'catalog:'
         version: 4.142.0(@cloudflare/workers-types@5.20260929.1)(@types/node@26.6.3)
 
+  packages/backup-copy:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20260929.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
   packages/edge-auth:
     devDependencies:
       '@cloudflare/workers-types':
@@ -997,6 +1015,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.3.1
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -1313,6 +1334,9 @@ importers:
 
   tasks/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -1569,6 +1593,9 @@ importers:
       '@cloudflare/puppeteer':
         specifier: 'catalog:'
         version: 1.1.0(supports-color@10.2.2)
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

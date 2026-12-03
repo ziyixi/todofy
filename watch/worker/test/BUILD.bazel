@@ -42,6 +42,7 @@ copied_source_files(
         "op-runs.test.ts",
         "ops-golden.test.ts",
         "rules.test.ts",
+        "second-copy.test.ts",
         "store.test.ts",
         "stubs/browser-state.ts",
         "stubs/evidence-probe.ts",
@@ -85,6 +86,7 @@ proto_vitest_test(
     name = "config_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -105,6 +107,7 @@ proto_vitest_test(
     name = "fetch_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -124,6 +127,7 @@ proto_vitest_test(
     name = "normalize_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -139,10 +143,11 @@ proto_vitest_test(
     name = "op-runs_test",
     config = "//watch/worker:test_config",
     data = [
-        "//watch:config",
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/smol-toml",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
+        "//watch:config",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -160,6 +165,25 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "second-copy_test",
+    config = "//watch/worker:test_config",
+    data = [
+        "//watch/worker:backup_copy_types_link",
+        "//watch/worker:node_modules/vitest",
+        "//watch/worker:package_json",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":second-copy.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//watch/worker/src:backup",
+        "//watch/worker/src:second-copy",
+    ],
+)
+
+proto_vitest_test(
     name = "ops-golden_test",
     config = "//watch/worker:test_config",
     data = [
@@ -168,6 +192,7 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
         "//contracts:ops-v1/ops-v1.schema.json_data",
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -186,6 +211,7 @@ proto_vitest_test(
     name = "rules_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -222,6 +248,7 @@ proto_vitest_test(
     name = "store_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -239,6 +266,7 @@ proto_vitest_test(
     name = "tasks_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -259,6 +287,7 @@ proto_vitest_test(
     name = "triggers_test",
     config = "//watch/worker:test_config",
     data = [
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
     ],
@@ -296,6 +325,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -308,6 +338,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -322,7 +353,10 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_backup_test",
-    data = [":test_support"],
+    data = [
+        ":test_support",
+        "//watch/worker:backup_copy_types_link",
+    ],
     project = "watch/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/backup.test.ts"],
@@ -334,6 +368,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -348,6 +383,7 @@ workerd_vitest_test(
         ":jwt.ts",
         ":test_support",
         "//tools/workerd-cpu:lib",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -365,6 +401,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -374,7 +411,10 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_evidence-extract_test",
-    data = [":test_support"],
+    data = [
+        ":test_support",
+        "//watch/worker:backup_copy_types_link",
+    ],
     project = "watch/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/evidence-extract.test.ts"],
@@ -385,6 +425,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -402,6 +443,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -414,6 +456,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -433,6 +476,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -445,6 +489,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -453,13 +498,27 @@ workerd_vitest_test(
 )
 
 workerd_vitest_test(
+    name = "runtime_second-copy_test",
+    data = [
+        ":fake-sites.ts",
+        ":test_support",
+        "//watch/worker:backup_copy_types_link",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/second-copy.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+workerd_vitest_test(
     name = "runtime_restore_test",
     data = [
         ":fake-sites.ts",
         ":test_support",
-        "//watch:config",
         "//watch/tools:backup-restore",
+        "//watch/worker:backup_copy_types_link",
         "//watch/worker:wrangler",
+        "//watch:config",
     ],
     env = {"BAZEL_WRANGLER": "$(rootpath //watch/worker:wrangler)"},
     project = "watch/worker",
@@ -473,6 +532,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,
@@ -485,6 +545,7 @@ workerd_vitest_test(
     data = [
         ":fake-sites.ts",
         ":test_support",
+        "//watch/worker:backup_copy_types_link",
     ],
     project = "watch/worker",
     runner = vitest.vitest_test,

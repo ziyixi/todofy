@@ -131,7 +131,8 @@ that workflow. Its component code SHA follows the source/build closure declared 
 ## Production ordering and recovery
 
 Publishing is restricted to `main`, after the gate, under each application's existing production lock. Model Router
-precedes its callers; Todofy precedes Tasks; Tasks precedes Watch; Home waits for the Ops/service entrypoints it binds.
+precedes its callers; Todofy precedes Tasks; Tasks precedes Watch; Storage precedes the apps that bind its
+`BackupObjects`; Home waits for the Ops/service entrypoints it binds.
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway can
 release independently. Website keeps its own content/publication lock.
 

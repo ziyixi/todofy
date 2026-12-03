@@ -86,6 +86,11 @@ alias(
     actual = ":cycle_backup_runner",
 )
 
+alias(
+    name = "second-copy",
+    actual = ":cycle_backup_runner",
+)
+
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
@@ -390,6 +395,7 @@ ts_source_library(
         ":gtd",
         ":jobs",
         ":op-runs",
+        ":second-copy",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
@@ -569,6 +575,7 @@ ts_source_library(
         ":mail.ts",
         ":review.ts",
         ":schedule.ts",
+        ":second-copy.ts",
     ],
     deps = [
         ":backup",
@@ -579,6 +586,7 @@ ts_source_library(
         ":receipts",
         ":task-read",
         ":task-write",
+        "//packages/backup-copy:lib",
         "//packages/task-dates:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

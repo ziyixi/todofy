@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "mailsort" (../../wrangler.toml, ../../docs/design.md §10).
  */
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { MailsortState } from './state.ts';
 import type { ModelBinding } from '@ziyixi/model-router-client';
 
@@ -16,6 +17,8 @@ export interface Env {
   readonly ASSETS: Fetcher;
   /** The private bucket `mailsort-backups`: the daily backups (backup.ts) a restore reads (restore.ts). */
   readonly BACKUPS?: R2Bucket;
+  /** Storage's BackupObjects, props {app: mailsort, namespace: mailsort-copies}: the backup's second copy (second-copy.ts). */
+  readonly BACKUP_COPIES?: BackupObjects;
 
   // vars (committed in ../../wrangler.toml; BUILD_SHA and MODE added at deploy by deploy/deploy-vars.mjs)
   /** The app's host, sort.ziyixi.science: the CSRF Origin. */

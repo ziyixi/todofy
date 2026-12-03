@@ -76,6 +76,14 @@ class_name = "LinksBackup"
 tag = "v1"
 new_sqlite_classes = ["LinksBackup"]
 
+# The second copy of the newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "links", namespace = "links-copies" }
+
 # No cron trigger. The empty list removes the five-minute one the backup had (a config without it would leave it).
 [triggers]
 crons = []

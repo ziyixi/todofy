@@ -121,6 +121,31 @@ since included.
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
   (warning: the last job failed, and no job has succeeded since). Both are app-only signals (`app.toml`).
 
+## Second copy
+
+The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
+`watch`, `watch-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+
+- After a backup completes, scheduled or manual, the alarm copies it a second apart when neither a restore nor a backup
+  step is due, so never while a job or a restore runs: each step at most 10 objects or 32 MiB, its parts table by table,
+  then the evidence copies its manifest names (each under its key in `watch-backups`, `evidence/<key>`), and the
+  manifest last. A copy is complete only once its manifest is there. An evidence copy is copied once: one the last
+  complete copy's manifest named is already in the namespace and is skipped, so once the object has copied a backup,
+  a day sends only its new evidence. The first copy in an object (after the release, or after a restore into a new
+  object) skips none: it sends every evidence copy, and after a restore each one the namespace holds already is found
+  there by its metadata.
+  Storage is create-only: a key already there with the same content is taken as copied, one with other content ends
+  the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
+  stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
+  failed is tried again from there an hour later, three times for a backup.
+- Home's tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
+  `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
+  Without the binding nothing is copied or reported. Its state is the object's key-value key `second_copy`, outside
+  every table a backup holds; a restore never reads the copy.
+- Nothing deletes a copy yet. To restore from it, download the namespace's `backups/<job start>/` and the
+  `evidence/` copies its manifest names into a bucket and restore as below.
+
 ## Storage and execution bounds
 
 Backup/restore step limits and retained evidence are enforced by the code and runtime tests. Account quotas are shared; observed storage and step counts determine recovery planning. A stopped job keeps its last good copies. No unmeasured size estimate is a billing or recovery guarantee.

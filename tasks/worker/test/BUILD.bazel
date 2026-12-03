@@ -8,6 +8,7 @@ package(default_visibility = ["//tasks:__subpackages__"])
 COMMON_TEST_DATA = [
     "//tasks/worker:package_json",
     "//tasks/worker:test_config",
+    ":backup-copy_link",
     ":cloudflare-workers.ts",
     ":task-dates_link",
 ]
@@ -160,6 +161,22 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "second-copy_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":second-copy.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//tasks/worker/src:backup-runner",
+        "//tasks/worker/src:backup-verify",
+        "//tasks/worker/src:second-copy",
+    ],
+)
+
+proto_vitest_test(
     name = "op-runs_test",
     config = "//tasks/worker:test_config",
     data = COMMON_TEST_DATA + [
@@ -280,6 +297,12 @@ proto_vitest_test(
 )
 
 workspace_link(
+    name = "backup-copy_link",
+    src = "//packages/backup-copy:pkg",
+    project = "tasks/worker",
+)
+
+workspace_link(
     name = "task-dates_link",
     src = "//packages/task-dates:pkg",
     project = "tasks/worker",
@@ -345,6 +368,7 @@ test_suite(
     size = "large",
     config = "//tasks/worker:runtime_test_config",
     data = [
+        ":backup-copy_link",
         ":edge-auth_link",
         ":runtime_harness",
         ":runtime_proto_link",

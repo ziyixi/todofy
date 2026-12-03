@@ -89,6 +89,14 @@ service = "tasks"
 entrypoint = "TaskInbox"
 props = { source = "watch" }
 
+# The second copy of the newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "watch", namespace = "watch-copies" }
+
 [vars]
 # The watch host: the only origin a mutation may come from (CSRF).
 PUBLIC_HOST = "watch.ziyixi.science"

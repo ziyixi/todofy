@@ -26,7 +26,7 @@ accent = "blue"
 access = true
 # maintenance_mode: the shared code exists in ops-v1 but this app never raises it. The daily backup's two signals
 # (docs/backup.md) are the app's own.
-app_only_signals = ["maintenance_mode", "backup_stale", "backup_failed"]
+app_only_signals = ["maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale"]
 order = 7
 worker = "watch"
 url_path = "/"

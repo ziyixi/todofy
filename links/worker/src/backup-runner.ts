@@ -204,6 +204,16 @@ export async function backupNowState(bucket: R2Bucket, now: number): Promise<Bac
 }
 
 /**
+ * The newest complete backup (its prefix and when it completed) and whether a job runs, from state.json, for the
+ * second copy (second-copy.ts); none before the first. Throws when the bucket does not answer.
+ */
+export async function backupLatest(bucket: R2Bucket): Promise<{ latest: { prefix: string; backup_at: number } | null; running: boolean }> {
+  const state = await readState(bucket);
+  const latest = state?.last_key && state.last_backup_at !== null ? { prefix: state.last_key, backup_at: state.last_backup_at } : null;
+  return { latest, running: state?.job != null };
+}
+
+/**
  * Ops' view of the backup (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, and the
  * signals backup_stale (critical) and backup_failed (warning: the last job that ended failed, also while a later one
  * runs). Nothing without the binding.

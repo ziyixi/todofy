@@ -60,7 +60,7 @@ const values = readFileSync(CONFIG, 'utf8').split('\n').filter((line) => !line.t
 const HOST = 's.ziyixi.science'
 
 // Every key the Worker "links" uses; a new one must be added here on purpose (and checked below).
-const KEYS = ['name', 'account_id', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'routes', 'observability', 'assets', 'd1_databases', 'r2_buckets', 'durable_objects', 'migrations', 'triggers', 'vars']
+const KEYS = ['name', 'account_id', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'routes', 'observability', 'assets', 'd1_databases', 'r2_buckets', 'durable_objects', 'migrations', 'services', 'triggers', 'vars']
 
 test('the top level is the production Worker: known keys only, no workers.dev or preview URL', () => {
   assert.deepEqual(Object.keys(config).sort(), [...KEYS].sort())
@@ -69,6 +69,10 @@ test('the top level is the production Worker: known keys only, no workers.dev or
   assert.equal(config.preview_urls, false)
   // The account every Worker shares (.github/scripts/test_wrangler_configs.py compares it across the apps).
   assert.match(config.account_id, /^[a-f0-9]{32}$/)
+})
+
+test("one service binding: Storage's create-only BackupObjects for the backup's second copy, in links-copies", () => {
+  assert.deepEqual(config.services, [{ binding: 'BACKUP_COPIES', service: 'storage', entrypoint: 'BackupObjects', props: { app: 'links', namespace: 'links-copies' } }])
 })
 
 test('no request URL reaches a log: invocation logs and traces are off', () => {

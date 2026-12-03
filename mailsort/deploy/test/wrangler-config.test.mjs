@@ -39,12 +39,16 @@ test('every request reaches the Worker first (Access, private headers)', () => {
   assert.deepEqual(config.assets, { directory: 'web/dist', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' })
 })
 
-test('one SQLite Durable Object, its backup bucket, bundled prompt and authenticated Model Router binding', () => {
+test('one SQLite Durable Object, its backup bucket, bundled prompt, and its Model Router and BackupObjects bindings', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'MAILSORT', class_name: 'MailsortState' }] })
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailsortState'] }])
   assert.deepEqual(config.r2_buckets, [{ binding: 'BACKUPS', bucket_name: 'mailsort-backups' }])
   assert.equal(config.ai, undefined)
-  assert.deepEqual(config.services, [{ binding: 'MODEL_ROUTER', service: 'model-router', entrypoint: 'Inference', props: { app: 'mailsort' } }])
+  // Model Router for inference, and Storage's create-only BackupObjects for the backup's second copy (mailsort-copies).
+  assert.deepEqual(config.services, [
+    { binding: 'MODEL_ROUTER', service: 'model-router', entrypoint: 'Inference', props: { app: 'mailsort' } },
+    { binding: 'BACKUP_COPIES', service: 'storage', entrypoint: 'BackupObjects', props: { app: 'mailsort', namespace: 'mailsort-copies' } },
+  ])
   assert.deepEqual(config.rules, [{ type: 'Text', globs: ['**/*.txt'], fallthrough: false }])
   for (const key of ['d1_databases', 'kv_namespaces', 'queues', 'browser']) assert.equal(config[key], undefined, key)
 })

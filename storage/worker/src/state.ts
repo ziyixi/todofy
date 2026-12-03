@@ -360,6 +360,8 @@ export class StorageState extends DurableObject<Env> {
     try {
       if (restoreUnfinished(this.ctx.storage)) restoreRunning();
       if (typeof key !== 'string' || typeof sizeBytes !== 'number' || typeof contentHash !== 'string') badRequest();
+      // A second copy is tier-A data: its namespace starts there, until the owner sets it otherwise.
+      this.quota.startTier(namespace, 'a');
       this.quota.refuseWrite(namespace);
       const written = await writeObject({ namespace, access: Client_Access.READ_WRITE }, this.dropbox,
         { key: objectKey(key), mode: { '.tag': 'add' }, length: sizeBytes, expectedHash: contentHash, body });

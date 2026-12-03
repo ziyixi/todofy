@@ -98,6 +98,27 @@ Tasks, and it creates and deletes nothing:
 A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
 that as below.
 
+## Second copy
+
+The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
+`tasks`, `tasks-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+
+- After a backup completes, daily or manual, the jobs object's Alarm copies it a second apart, never while a backup job
+  runs: each step at most 10 objects or 32 MiB, its parts table by table and the manifest last, each under its key in
+  `tasks-backups` (`backups/<job start>/...` or `manual/<job start>/...`). A copy is complete only once its manifest is
+  there. Storage is create-only: a key already there with the same content is taken as copied, one with other content
+  ends the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
+  stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
+  failed is tried again from there an hour later, three times for a backup.
+- The jobs object's status reports `second_copy`: `not_configured` (no binding), `waiting`, `copying`, `ok` or `failed`
+  with its code. Home's Tasks status reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed,
+  and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last
+  three days). Without the binding nothing is copied or reported. Its state is the jobs object's key `second_copy`,
+  never in D1.
+- Nothing deletes a copy yet. To restore from it, download the namespace's `backups/<job start>/` (or `manual/...`)
+  into a bucket and restore as below.
+
 ## Recent mistake: Time Travel (within 7 days)
 
 From `tasks/worker`, find the time just before the mistake and restore the database in place:

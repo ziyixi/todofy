@@ -1,6 +1,7 @@
 /**
  * Bindings, vars and secrets of the Worker "links" (../../wrangler.toml, ../../docs/design.md §7).
  */
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { LinksBackup } from './backup-alarm.ts';
 
 export interface Env {
@@ -11,6 +12,8 @@ export interface Env {
   readonly BACKUPS?: R2Bucket;
   /** The LinksBackup object whose Alarm runs the backup (backup-alarm.ts); none runs without it (local dev). */
   readonly BACKUP_ALARM?: DurableObjectNamespace<LinksBackup>;
+  /** Storage's BackupObjects, props {app: links, namespace: links-copies}: the backup's second copy (second-copy.ts). */
+  readonly BACKUP_COPIES?: BackupObjects;
 
   // vars (committed in ../../wrangler.toml; BUILD_SHA added at deploy by deploy/deploy-vars.mjs)
   /** The links host, e.g. s.ziyixi.science: the CSRF Origin, and the one host no target may name. */

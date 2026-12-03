@@ -196,6 +196,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "second-copy",
+    srcs = [":second-copy.ts"],
+    deps = [
+        ":backup",
+        ":backup-verify",
+        "//packages/backup-copy:lib",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "watch-events",
     srcs = [":watch-events.ts"],
     deps = [
@@ -246,11 +257,13 @@ ts_source_library(
         ":ops-owner-tools",
         ":ops-server",
         ":restore",
+        ":second-copy",
         ":server",
         ":watch",
         ":watch-events",
         ":webhook",
         ":work-store",
+        "//packages/backup-copy:lib",
         "//packages/edge-auth:lib",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//proto/ops/catalog/v1:ts",
@@ -359,6 +372,7 @@ js_library(
         ":ops-tools",
         ":recall",
         ":restore",
+        ":second-copy",
         ":server",
         ":source-tools",
         ":tasks",

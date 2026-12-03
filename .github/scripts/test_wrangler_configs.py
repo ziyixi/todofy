@@ -16,6 +16,7 @@ from workflow_sources import effective_ci, jobs as source_jobs, workflow_data
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -439,10 +440,15 @@ class Files(unittest.TestCase):
                 if expected == "WebsiteSync":
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
-        # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted).
+        # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted), and
+        # Storage only through BackupObjects for its backup's second copy.
         self.assertEqual(
             load(PRODUCTION["watch"])["services"],
-            [{"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}}],
+            [
+                {"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}},
+                {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
+                 "props": {"app": "watch", "namespace": "watch-copies"}},
+            ],
         )
 
     def test_only_personal_mcp_binds_homes_ops_entrypoints(self):
@@ -530,14 +536,37 @@ class Files(unittest.TestCase):
             # The log names no file and no binding: only that the rule is broken.
             self.assertEqual(output.getvalue(), "::error::PRIVATE_OPS_BINDINGS_INVALID\n")
 
+    def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
+        """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
+        BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id and
+        `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace."""
+        bound = {}
+        for worker, path in PRODUCTION.items():
+            for service in load(path).get("services", []):
+                if service.get("entrypoint") != "BackupObjects":
+                    continue
+                with self.subTest(worker=worker):
+                    self.assertEqual(service["service"], "storage")
+                    self.assertEqual(service["binding"], "BACKUP_COPIES")
+                    self.assertEqual(set(service["props"]), {"app", "namespace"})
+                    self.assertEqual(service["props"]["app"], worker)
+                    self.assertEqual(service["props"]["namespace"], worker + "-copies")
+                    bound[service["props"]["app"]] = service["props"]["namespace"]
+        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch"})
+        allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
+        self.assertEqual(allowlist, bound)
+
     def test_native_task_bindings_select_the_matching_source_and_access(self):
         tasks = load(PRODUCTION["tasks"])
         core = load(PRODUCTION["todofy-core"])
         gateway = load(PRODUCTION["todofy"])
-        # Tasks converts mail through Todofy's Mail entry; Todofy writes and reads no task, and Tasks backs itself up.
-        self.assertEqual(tasks["services"], [{
-            "binding": "MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "read-write"},
-        }])
+        # Tasks converts mail through Todofy's Mail entry; Todofy writes and reads no task, and Tasks backs itself up
+        # (its second copy through Storage's BackupObjects).
+        self.assertEqual(tasks["services"], [
+            {"binding": "MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "read-write"}},
+            {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
+             "props": {"app": "tasks", "namespace": "tasks-copies"}},
+        ])
         # The core uses only the authenticated inference boundary; native task ownership stays in Tasks.
         self.assertEqual(core["services"], [{"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}}])
         self.assertNotIn("services", gateway)

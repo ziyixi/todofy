@@ -150,6 +150,7 @@ class DesiredState(unittest.TestCase):
                 ("ASSETS", "assets"),
                 ("BACKUPS", "r2_bucket"),
                 ("BACKUP_ALARM", "durable_object_namespace"),
+                ("BACKUP_COPIES", "service"),
                 ("DB", "d1"),
                 ("PUBLIC_HOST", "plain_text"),
             },

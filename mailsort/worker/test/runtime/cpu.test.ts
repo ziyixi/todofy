@@ -11,8 +11,8 @@
  *   with the same limit;
  * - MailsortState (30 s per invocation): those API calls (and runOp's ledger), and the alarm path at its bounds: three
  *   history pages of 100 records and DRAIN_MAX mails decided in one model request, with a live write each; the heaviest
- *   step of the daily backup of that store (2,000 examples with 4 KiB embeddings among it), and of its restore into the
- *   store emptied.
+ *   step of the daily backup of that store (2,000 examples with 4 KiB embeddings among it), of its second copy into a
+ *   fake BackupObjects (ten parts read, hashed and streamed), and of its restore into the store emptied.
  *
  * No dev bypass: Access is verified as in production. Bounds are milliseconds of the reference machine.
  */
@@ -54,6 +54,7 @@ const ALARM = `alarm pass: 3 history pages, ${String(DRAIN_MAX)} mails with 1200
 const COLD_LABEL = "GET /api/csrf as the fetch handler's very first request";
 const BACKUP = 'the heaviest step of the daily backup of that store';
 const RESTORE = 'the heaviest step of its restore into the store emptied';
+const COPY = 'the heaviest step of its second copy';
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
 
@@ -75,6 +76,7 @@ async function startIsolate(): Promise<SortIsolate> {
     inspectorPort: 0,
     splitObject: true,
     backups: true,
+    copies: true,
     // No bypass: Access is verified, and Google and Model Router are reached as in production (through the fakes).
     bindings: { DEV_AUTH_BYPASS: undefined, DEV_FAKE_UPSTREAM: undefined },
     routes: new Map([[`${ISSUER}/cdn-cgi/access/certs`, () => Response.json(jwks)]]),
@@ -301,14 +303,26 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
   const backupSteps = await steps('backup');
   expect(backupSteps.length).toBeGreaterThan(3);
   const prefix = ((await h.kv('backup')) as { last_key: string }).last_key;
+  // Its second copy (second-copy.ts), a step a second apart until the manifest is there.
+  const copySteps: number[] = [];
+  for (let i = 0; ; i++) {
+    if (i === 100) throw new Error('the second copy did not end');
+    clock += 1000;
+    copySteps.push(await object.cpu(async () => {
+      await h.tick(clock);
+    }));
+    const state = (await h.kv('second_copy')) as { job?: unknown; copied?: unknown } | null;
+    if (state !== null && state.job === null && state.copied !== null) break;
+  }
+  expect(copySteps.length).toBeGreaterThan(2);
   const tables = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`);
   for (const { name } of tables) await h.sql(`DELETE FROM "${name}"`);
   await expectOk(`/api/v2/backupRestore:start`, { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ name: 'backupRestore', backup: prefix, request_id: op() }) });
   const restoreSteps = await steps('restore');
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
   expect(await h.sql(`SELECT count(*) AS n FROM examples`)).toEqual([{ n: EXAMPLES }]);
-  console.log(`cpu backup steps (ms): ${backupSteps.map((ms) => ms.toFixed(0)).join(' ')}; restore steps: ${restoreSteps.map((ms) => ms.toFixed(0)).join(' ')}`);
-  return [cold, alarm, ...api, summarize(BACKUP, [Math.max(...backupSteps)]), summarize(RESTORE, [Math.max(...restoreSteps)])];
+  console.log(`cpu backup steps (ms): ${backupSteps.map((ms) => ms.toFixed(0)).join(' ')}; copy steps: ${copySteps.map((ms) => ms.toFixed(0)).join(' ')}; restore steps: ${restoreSteps.map((ms) => ms.toFixed(0)).join(' ')}`);
+  return [cold, alarm, ...api, summarize(BACKUP, [Math.max(...backupSteps)]), summarize(COPY, [Math.max(...copySteps)]), summarize(RESTORE, [Math.max(...restoreSteps)])];
 }
 
 describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
@@ -332,9 +346,10 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
     expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
     console.log(`cpu backup (reference ms): step < ${OBJECT_BACKUP_BOUND_MS.toFixed(0)}`);
     expect(get(BACKUP).first, BACKUP).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
+    expect(get(COPY).first, COPY).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
     expect(get(RESTORE).first, RESTORE).toBeLessThan(OBJECT_BACKUP_BOUND_MS);
     // The cold request, the alarm pass, 8 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
-    // step and a restore step.
-    expect(reference.size).toBe(1 + 1 + 2 * 10 + 2);
+    // step, a copy step and a restore step.
+    expect(reference.size).toBe(1 + 1 + 2 * 10 + 3);
   });
 });

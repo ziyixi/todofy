@@ -6,7 +6,8 @@
  * Workers Free's 10 ms of CPU, and the Gmail and model calls get the object's 30 s.
  *
  * Scheduling: `alarm()` runs `tick`: a step of a restore while one is unfinished (restore.ts), else a step of the
- * daily backup while a job runs or is due (backup.ts), else one pass (pipeline.ts) when its time has come;
+ * daily backup while a job runs or is due (backup.ts), else a step of its second copy when one is due (second-copy.ts),
+ * else one pass (pipeline.ts) when its time has come;
  * then it arms the next alarm (soon while a backlog waits, a second while a backup or restore runs, else five
  * minutes). A pass error is caught, logged as a code and retried after ALARM_ERROR_RETRY_MS. Every API call and every
  * status() arms an alarm when none is set (the fallback for a lost one) or brings it forward to a backup due sooner.
@@ -35,6 +36,7 @@ import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
 import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
 import { restoreUnfinished, runRestore } from './restore.ts';
+import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
@@ -123,9 +125,11 @@ export class MailsortState extends DurableObject<Env> {
 
   // ---- scheduling -------------------------------------------------------------------------------------------------
 
-  /** When a backup step or job is due: never while a restore is unfinished. */
+  /** When a backup step or job, or a step of its second copy, is due: never while a restore is unfinished. */
   private backupDue(): number {
-    return restoreUnfinished(this.kv) ? Infinity : backupSchedule(this.env.BACKUPS, this.kv).due;
+    if (restoreUnfinished(this.kv)) return Infinity;
+    const backup = backupSchedule(this.env.BACKUPS, this.kv);
+    return Math.min(backup.due, secondCopyDue(this.env, this.kv, backup.running));
   }
 
   private async ensureAlarm(): Promise<void> {
@@ -194,9 +198,15 @@ export class MailsortState extends DurableObject<Env> {
               now,
             )
           : backup;
-        return { next: after.running ? after.due : Math.min(after.due, this.passAt), code: 'backup' };
+        return { next: after.running ? after.due : Math.min(after.due, this.passAt, secondCopyDue(this.env, this.kv, false)), code: 'backup' };
       }
-      if (this.passAt > now) return { next: Math.min(this.passAt, backup.due), code: 'waiting' };
+      // A step of the backup's second copy (second-copy.ts) when one is due: no backup job runs here.
+      const copyAt = secondCopyDue(this.env, this.kv, false);
+      if (copyAt <= now) {
+        const next = await runSecondCopy(this.env, this.kv, now, false);
+        return { next: Math.min(next, this.passAt, backup.due), code: 'second_copy' };
+      }
+      if (this.passAt > now) return { next: Math.min(this.passAt, backup.due, copyAt), code: 'waiting' };
       const pass = await this.pass(now);
       return { ...pass, next: Math.min(pass.next, this.backupDue()) };
     });
@@ -276,7 +286,7 @@ export class MailsortState extends DurableObject<Env> {
   /** status(): counts and codes (ops-status.ts). Its one write: an alarm when none is set. */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return sortStatus(this.store, this.env, this.now(), backupFacts(this.env.BACKUPS, this.kv));
+    return sortStatus(this.store, this.env, this.now(), backupFacts(this.env.BACKUPS, this.kv), secondCopyFacts(this.env, this.kv));
   }
 
   opsSetGuard(input: unknown): GuardOutcome {

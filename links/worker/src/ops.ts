@@ -31,7 +31,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     // Arms the backup's Alarm (a lost one comes back at Home's next tick), at once while there is no backup state yet.
     // Not arming leaves the answer as it is: the next call tries again.
     await armBackup(this.env, backup?.status === 'never').catch(() => undefined);
-    return linksStatus({ now, host: publicHost(this.env), database, backup });
+    // The backup's second copy (second-copy.ts), only with its binding: an object that does not answer reports none.
+    const copy = this.env.BACKUP_COPIES ? await backupObject(this.env)?.secondCopy().catch(() => null) ?? null : null;
+    return linksStatus({ now, host: publicHost(this.env), database, backup, copy });
   }
 
   setGuard(): Promise<wire.GuardState> {

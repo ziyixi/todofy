@@ -16,8 +16,9 @@
     "check": "bazel test //mailsort:check"
   },
   "dependencies": {
-    "@ziyixi/model-router-client": "workspace:*",
+    "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/proto": "workspace:*"
   },
   "devDependencies": {

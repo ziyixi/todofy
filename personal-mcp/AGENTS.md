@@ -42,6 +42,9 @@ Read the root AGENTS, this app's README and docs/connection.md.
   return a real MCP image content block when an image is available. Do not treat a base64 string as a viewed image.
 - The DO backs up every table and KV key it keeps into its own bucket daily; leave out only what a restore rebuilds,
   and say why in docs/backup.md. A restore fills only an empty store, through the owner call; other requests wait.
+  The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`,
+  `worker/src/second-copy.ts`), never while a backup job or a restore runs: under the bucket's keys, the manifest last,
+  never overwriting or deleting a copy; its state is a KV key the backup leaves out (`STATE_KEYS`).
 - Tests use synthetic content and local receivers. Do not read real task, mail or browsing content to test a tool.
   Do not add a generic event bus, replay service, compensation framework or extra scheduling infrastructure.
 - Release by branch CI and the same-SHA main Actions path. Deploy private source entrypoints before binding them.

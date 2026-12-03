@@ -188,7 +188,8 @@ what Dropbox lists, plus what was written while it ran, so a total is off by at 
 (high for a create or a replacement that grew, low for one that shrank); a namespace the scan did not list keeps only
 those writes, unless the scan met 64 namespaces, as many as it keeps. A cleanup's moves and purges wait while a scan
 runs, so they never race its listing. Each namespace has a tier the owner sets in the console:
-A for data nothing can produce again, B for the rest (the default). At 80% of the quota the Ops status warns; at 100%
+A for data nothing can produce again, B for the rest (the default; a [BackupObjects](#backupobjects) namespace starts
+at A). At 80% of the quota the Ops status warns; at 100%
 every write into a tier-B namespace is refused with 507 `QUOTA_EXCEEDED`, which is not Dropbox's own
 `INSUFFICIENT_SPACE`, while tier-A namespaces keep writing.
 
@@ -276,7 +277,11 @@ second copy of its backups in Dropbox through a service binding, without an appl
 `{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
 of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
-argument can change the namespace. No binding and no allowlist entry exist yet.
+argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort
+and Watch, each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES` with those props
+and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md)). Second copies are
+data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
+owner may set it to B in the console like any other, and that choice stays.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -289,7 +294,7 @@ checked as an application PUT's are; its bytes count in the namespace's quota to
 namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete. A refusal
 rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
 provider content. These requests are not in the per-key request counters. Each call is one request to `StorageState`;
-[docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies would add.
+[docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies add.
 
 ## Development
 

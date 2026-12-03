@@ -15,6 +15,7 @@ import { WorkStore, type WorkAttention } from './work-store.ts';
 import { WorkWatchSource } from './watch-events.ts';
 import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, startManual } from './backup.ts';
 import { lastVerify, runVerify, startVerify, verifyDue, verifyFacts, verifying, verifyProgress } from './backup-verify.ts';
+import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 
@@ -323,6 +324,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       last_subscription_request: await this.ctx.storage.get<SubscriptionRequest>('last_subscription_request') ?? null,
       ...this.backupView(),
       verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
+      second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
       meaning: 'accepted means ChatGPT received the webhook; it does not prove the Dot finished its work.' };
   }
 
@@ -334,8 +336,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const status = await this.status();
     if (this.serving()) {
       const alarm = await this.ctx.storage.getAlarm();
-      const backupAt = restoreUnfinished(this.ctx.storage) ? Infinity
-        : Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS));
+      const backupAt = restoreUnfinished(this.ctx.storage) ? Infinity : this.backupDue();
       if (alarm === null) await this.schedulePending();
       else if (backupAt < alarm) await this.ctx.storage.setAlarm(Math.max(backupAt, Date.now()));
     }
@@ -364,12 +365,21 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   /**
    * One step of the backup due at `now` (backup.ts), then, while no backup job runs, of a verification
-   * (backup-verify.ts); a run's end goes into the run ledger with the step that stores it.
+   * (backup-verify.ts) and of the second copy (second-copy.ts); a run's end goes into the run ledger with the step that
+   * stores it.
    */
   protected async runBackupStep(now: number, bucket = this.env.BACKUPS): Promise<void> {
     await runBackup(this.ctx.storage, bucket, now, end => { this.runs.finishRun(end, now); });
     const held = backupStatus(this.ctx.storage, bucket).facts?.status === 'running';
     await runVerify(this.ctx.storage, bucket, now, held, end => { this.runs.finishRun(end, now); });
+    await runSecondCopy(this.ctx.storage, bucket, this.env.BACKUP_COPIES, now, held);
+  }
+
+  /** When the backup, a verification or the second copy is next due (Infinity: none). */
+  private backupDue(): number {
+    const held = backupStatus(this.ctx.storage, this.env.BACKUPS).facts?.status === 'running';
+    return Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS),
+      secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, held));
   }
 
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
@@ -548,7 +558,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const checks = this.activeSources().map(name => this.source(name)?.checked_at ?? Date.now());
     if (this.hasWorkSubscription() && this.workWatches.hasLinks()) checks.push(this.workWatches.status().checked_at ?? Date.now());
     const sourceAt = checks.length ? Math.min(...checks) + SOURCE_INTERVAL_MS : null;
-    const backupAt = Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS));
+    const backupAt = this.backupDue();
     const next = [row.next_at, sourceAt, Number.isFinite(backupAt) ? backupAt : null].filter((value): value is number => value !== null);
     if (!next.length) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, Math.min(...next)));

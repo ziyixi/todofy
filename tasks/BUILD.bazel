@@ -55,6 +55,7 @@ worker_artifact(
         ":public_config",
         "//tasks/web:bundle",
         "//tasks/worker:application_sources",
+        "//tasks/worker:node_modules/@ziyixi/backup-copy",
         "//tasks/worker:node_modules/@ziyixi/edge-auth",
         "//tasks/worker:node_modules/@ziyixi/task-dates",
         "//tasks/worker:typecheck_proto_link",

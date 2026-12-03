@@ -426,6 +426,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BUILD_SHA",
           "type": "plain_text",
           "source": "deploy"
@@ -623,6 +628,11 @@
         {
           "name": "BACKUPS",
           "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
           "source": "config"
         },
         {
@@ -906,6 +916,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BUILD_SHA",
           "type": "plain_text",
           "source": "deploy"
@@ -1104,6 +1119,11 @@
           "optional": true
         },
         {
+          "name": "BACKUP_OBJECT_CALLERS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "BUILD_SHA",
           "type": "plain_text",
           "source": "deploy"
@@ -1165,6 +1185,11 @@
         {
           "name": "BACKUPS",
           "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
           "source": "config"
         },
         {
@@ -1414,6 +1439,11 @@
         {
           "name": "BACKUPS",
           "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
           "source": "config"
         },
         {

@@ -34,8 +34,10 @@ import {
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
+import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupFacts, backupOps } from './backup.ts';
 import { activePause } from './op-runs.ts';
+import { secondCopyOps } from './second-copy.ts';
 import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
 import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
@@ -167,7 +169,7 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
-export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown }, now: number): wire.OpsStatus {
+export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown }, now: number, copy: CopyFacts | null = null): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const base = {
     version: 'ops-v1',
@@ -220,6 +222,9 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
     // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
     const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
     for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));
+    // Its second copy (second-copy.ts): second_copy_failed and second_copy_stale (warnings), two counters.
+    const copies = secondCopyOps(copy, now);
+    for (const item of copies.signals) signals.push(signal(item.code, item.severity, item.metrics));
     signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
     const counters = {
@@ -235,6 +240,7 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
       // Created in Tasks this UTC day (INTENTS_PER_DAY's count).
       intents_sent_today: sent,
       ...backup.counters,
+      ...copies.counters,
     };
     return toWire(
       OpsStatusSchema,

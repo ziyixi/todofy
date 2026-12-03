@@ -1,11 +1,11 @@
 /**
- * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts and ops.test.ts
- * drive the backup and the restore step by step at fixed clocks through the real BACKUPS bucket. Bundled into workerd
- * with the real Ops entrypoint, which reaches the `owner` object; synthetic rows only. `/<object name>` with
- * {method, args} calls one of the methods below (or the store's own) on that object.
+ * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts, ops.test.ts and
+ * second-copy.test.ts drive the backup, its second copy and the restore step by step at fixed clocks through the real
+ * BACKUPS bucket. Bundled into workerd with the real Ops entrypoint, which reaches the `owner` object; synthetic rows
+ * only. `/<object name>` with {method, args} calls one of the methods below (or the store's own) on that object.
  */
 import { SubscriptionStore } from '../../src/store.ts';
-import { BACKUP_KEY, backupStatus, storeTables } from '../../src/backup.ts';
+import { BACKUP_KEY, backupStatus, MANIFEST, SECOND_COPY_KEY, STATE_KEYS, storeTables } from '../../src/backup.ts';
 import { restoreState, restoreStep, startRestore } from '../../src/restore.ts';
 
 export { Ops } from '../../src/ops.ts';
@@ -14,11 +14,14 @@ export { Ops } from '../../src/ops.ts';
 const failures = { put: 0, putAfter: 0, get: 0, getAfter: 0 };
 /** R2 calls made, each a subrequest of its invocation. */
 let calls = 0;
+/** The keys R2 get read, in order. */
+let gets: string[] = [];
 
 function flaky(bucket: R2Bucket, onGet?: () => void, onPut?: () => void): R2Bucket {
   const counted = <T extends unknown[], R>(call: (...args: T) => R) => (...args: T): R => { calls++; return call(...args); };
   const wrap = (method: 'put' | 'get') => (...args: unknown[]) => {
     calls++;
+    if (method === 'get') gets.push(String(args[0]));
     if (method === 'get') onGet?.();
     else onPut?.();
     const after = method === 'put' ? 'putAfter' : 'getAfter';
@@ -35,6 +38,20 @@ function flaky(bucket: R2Bucket, onGet?: () => void, onPut?: () => void): R2Buck
 /** Every value as JSON can hold it, a blob as its bytes. */
 function plain(row: unknown[]): unknown[] {
   return row.map(value => value instanceof ArrayBuffer ? { bytes: [...new Uint8Array(value)] } : value);
+}
+
+/** A manifest's family: its byte count and its parts'. */
+interface Family { bytes: number; parts: { key: string; bytes: number }[] }
+
+/** `size` bytes that never repeat a 4 MiB block: second-copy.test.ts computes the same ones. */
+function bigBytes(size: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(size);
+  let value = 1;
+  for (let index = 0; index < size; index++) {
+    value = (Math.imul(value, 1103515245) + 12345) >>> 0;
+    bytes[index] = value >>> 24;
+  }
+  return bytes;
 }
 
 const text = (seed: number, length: number) =>
@@ -56,6 +73,9 @@ export class TestStore extends SubscriptionStore {
 
   /** The R2 calls since the last time this was asked. */
   r2Calls(): number { const made = calls; calls = 0; return made; }
+
+  /** The keys R2 get read since the last time this was asked. */
+  r2Gets(): string[] { const read = gets; gets = []; return read; }
 
   fail(counts: Partial<typeof failures>): void { Object.assign(failures, { put: 0, putAfter: 0, get: 0, getAfter: 0 }, counts); }
 
@@ -129,7 +149,7 @@ export class TestStore extends SubscriptionStore {
       out[name] = name === 'delivery_totals'
         ? sql.exec('SELECT state, count FROM delivery_totals WHERE count <> 0 ORDER BY state').toArray()
         : [...sql.exec(`SELECT rowid, * FROM "${name}" ORDER BY rowid`).raw()].map(plain);
-    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => key !== 'backup' && key !== 'restore' && key !== 'verify');
+    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => !STATE_KEYS.includes(key));
     return out;
   }
 
@@ -137,6 +157,39 @@ export class TestStore extends SubscriptionStore {
   async backupStep(now: number) {
     await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket));
     return { state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null, due: backupStatus(this.ctx.storage, this.env.BACKUPS).due };
+  }
+
+  /** The second copy's state (second-copy.ts), null before the copy first ran with its binding. */
+  secondCopy() {
+    return this.ctx.storage.kv.get(SECOND_COPY_KEY) ?? null;
+  }
+
+  /** Deletes every row of the store's tables, as a new object holds none, so a restore may start. */
+  empty(): void {
+    for (const { name } of storeTables(this.ctx.storage.sql)) this.ctx.storage.sql.exec(`DELETE FROM "${name}"`);
+  }
+
+  /** The restore's state, read only. */
+  restore() {
+    return restoreState(this.ctx.storage) ?? null;
+  }
+
+  /**
+   * Puts `size` synthetic bytes (bigBytes) under `key`, a part of the backup `prefix`, and makes its manifest name that
+   * size, so the second copy reads an object above one content-hash block from real R2 and streams it.
+   */
+  async bigPart(prefix: string, key: string, size: number): Promise<void> {
+    const bucket = this.env.BACKUPS as R2Bucket;
+    await bucket.put(key, bigBytes(size));
+    const object = await bucket.get(prefix + MANIFEST);
+    if (!object) throw new Error('No manifest');
+    const manifest = await object.json<{ tables: Family[]; kv: Family }>();
+    const family = [...manifest.tables, manifest.kv].find(item => item.parts.some(part => part.key === key));
+    const part = family?.parts.find(item => item.key === key);
+    if (!family || !part) throw new Error('No such part');
+    family.bytes += size - part.bytes;
+    part.bytes = size;
+    await bucket.put(prefix + MANIFEST, JSON.stringify(manifest));
   }
 
   /**
@@ -163,7 +216,10 @@ export class TestStore extends SubscriptionStore {
     return { next, state: restoreState(this.ctx.storage) ?? null };
   }
 
-  /** The store's own Alarm, which an object the Worker no longer routes to must not run. */
+  /**
+   * The store's own Alarm at the real clock: an object the Worker no longer routes to must not run it, and while a
+   * restore is unfinished it runs only the restore's step.
+   */
   async realAlarm() {
     await this.ctx.storage.setAlarm(Date.now() + 60_000);
     await super.alarm();

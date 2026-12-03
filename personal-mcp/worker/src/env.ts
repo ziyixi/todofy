@@ -1,3 +1,4 @@
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { SubscriptionStore } from './store.ts';
 import type { ContentToolEnv } from './content.ts';
 import type { OpsAgentToolEnv } from './ops-agent-tools.ts';
@@ -14,6 +15,11 @@ export interface Env extends ContentToolEnv, WatchToolEnv, OpsAgentToolEnv, OpsO
   SUBSCRIPTIONS: DurableObjectNamespace<SubscriptionStore>;
   /** The daily backup's private bucket (backup.ts), which a restore also reads; without it there is no backup. */
   BACKUPS?: R2Bucket;
+  /**
+   * Storage's BackupObjects, props {app: personal-mcp, namespace: personal-mcp-copies}: the second copy of the newest
+   * backup (second-copy.ts); without it there is none.
+   */
+  BACKUP_COPIES?: BackupObjects;
   PUBLIC_HOST: string;
   ACCESS_ISSUER: string;
   ACCESS_AUDIENCE?: string;

@@ -11,14 +11,18 @@
  * brings the Alarm forward to now, so the first job starts at once.
  *
  * Ops.runOp() (backup_now) records a run here and brings the Alarm forward to now; the Alarm's run starts the run's job,
- * a manual one, and tells the ledger when it runs and when it ended. The Alarm and runOp run one at a time (serial.ts):
- * both decide on state.json, and while one waits for R2 another call could enter the object.
+ * a manual one, and tells the ledger when it runs and when it ended. After the backup's step, a step of its second copy
+ * into Dropbox (second-copy.ts) when one is due, never while a job runs; its state is this object's key `second_copy`.
+ * The Alarm and runOp run one at a time (serial.ts): both decide on state.json, and while one waits for R2 another call
+ * could enter the object.
  */
 import { DurableObject } from 'cloudflare:workers';
+import { RETRY_MS as COPY_RETRY_MS, type CopyFacts } from '@ziyixi/backup-copy';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { backupNowState, runBackup, STEP_MS } from './backup-runner.ts';
+import { backupLatest, backupNowState, runBackup, STEP_MS } from './backup-runner.ts';
 import type { Env } from './env.ts';
 import { OpRunStore } from './ops-catalog.ts';
+import { runSecondCopy, secondCopyFacts } from './second-copy.ts';
 import { serial } from './serial.ts';
 
 export const BACKUP_OBJECT = 'backup-v1';
@@ -66,6 +70,28 @@ export class LinksBackup extends DurableObject<Env> {
     return this.runs.read(runId);
   }
 
+  /** The second copy's facts (second-copy.ts) for Ops: one read of state.json, none without the binding. */
+  async secondCopy(): Promise<CopyFacts> {
+    const bucket = this.env.BACKUPS;
+    const latest = this.env.BACKUP_COPIES && bucket ? (await backupLatest(bucket)).latest : null;
+    return secondCopyFacts(this.env, this.ctx.storage.kv, latest);
+  }
+
+  /**
+   * A step of the second copy after the backup's (second-copy.ts), never while a job runs; answers when the next is due.
+   * Without the binding it reads nothing (Infinity); a state.json that does not answer tries again a minute later.
+   */
+  private async copyStep(now: number): Promise<number> {
+    const bucket = this.env.BACKUPS;
+    if (!this.env.BACKUP_COPIES || !bucket) return Infinity;
+    try {
+      const { latest, running } = await backupLatest(bucket);
+      return await runSecondCopy(this.env, this.ctx.storage.kv, latest, now, running);
+    } catch {
+      return now + COPY_RETRY_MS;
+    }
+  }
+
   override alarm(): Promise<void> {
     return this.serially(async () => {
       const now = Date.now();
@@ -74,7 +100,8 @@ export class LinksBackup extends DurableObject<Env> {
         const ran = await runBackup(this.env, now, this.runs.queued());
         // The ledger follows a backup_now run's job: started, then ended (state.json keeps its end).
         this.runs.settle(ran, now);
-        run = { step: ran.step, next: ran.next };
+        const copy = await this.copyStep(now);
+        run = { step: ran.step, next: ran.next === null ? null : Math.min(ran.next, copy) };
       } catch (error) {
         // R2 did not answer for state.json: the step runs again STEP_MS later.
         run = { step: 'error', next: now + STEP_MS, error: error instanceof Error ? error.name : 'unknown' };

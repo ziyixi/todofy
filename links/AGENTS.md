@@ -37,6 +37,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   last and a complete backup is never rewritten. Retention stays in the code (the newest 30 scheduled backups, and
   the newest manual one, `trigger: manual`, beside them), never an R2 lifecycle rule on `links-backups`. Home reads
   the backup's facts and starts a manual backup only through the `Ops` entrypoint (its `LINKS` binding).
+  The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`,
+  `worker/src/second-copy.ts`), a step of the same Alarm after the backup's and never while a job runs: under the
+  bucket's keys, the manifest last, never overwriting or deleting a copy; its state stays in `LinksBackup`.
 - **The API is `links.ui.v1`** (`proto/links/ui/v1`, AIP-style, through the shared transcoder and client of
   `proto/ts`). Change the IDL there first (`npm run lint && npm run api-lint` in `proto/`), never hand-write a route
   under `/_/api/`.

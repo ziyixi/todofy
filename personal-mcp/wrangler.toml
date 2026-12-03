@@ -86,3 +86,11 @@ binding = "HOME_OPS_OWNER"
 service = "home"
 entrypoint = "OpsAgentApi"
 props = { role = "owner" }
+
+# The second copy of the newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "personal-mcp", namespace = "personal-mcp-copies" }

@@ -644,13 +644,17 @@ class BazelCI(unittest.TestCase):
     def test_service_binding_predecessors_still_release_first(self):
         for app, predecessors in {
             "todofy-deploy": {"model-router-deploy"},
-            "tasks-deploy": {"todofy-deploy"},
-            "watch-deploy": {"tasks-deploy"},
+            # Storage's BackupObjects allowlist is live before the apps whose second copies bind it.
+            "links-deploy": {"storage-deploy"},
+            "tasks-deploy": {"todofy-deploy", "storage-deploy"},
+            "watch-deploy": {"tasks-deploy", "storage-deploy"},
+            "mailsort-deploy": {"model-router-deploy", "storage-deploy"},
             "personal-mcp-deploy": {
                 "tasks-deploy",
                 "todofy-deploy",
                 "watch-deploy",
                 "recall-deploy",
+                "storage-deploy",
             },
             "dashboard-deploy": {
                 "todofy-deploy",
@@ -670,6 +674,9 @@ class BazelCI(unittest.TestCase):
             with self.subTest(app=app):
                 self.assertLessEqual(predecessors, set(self.jobs[app]["needs"]))
                 self.assertIn("!cancelled()", self.jobs[app]["if"])
+                # !cancelled() alone would release after a failed predecessor.
+                for predecessor in predecessors:
+                    self.assertIn(f"needs.{predecessor}.result == 'success'", self.jobs[app]["if"])
 
     def test_resume_never_publishes_new_images(self):
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):

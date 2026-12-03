@@ -5,7 +5,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // Planning facts, dependencies and Plan moved into Tasks: 137.1 KiB gzip on 2026-10-20, with 20% growth allowance.
 // GTD's indexed period report + root-proto descriptors measure 167.1 KiB gzip (2026-10-25).
 // A 175 KiB budget admits this requested feature while retaining a small growth ratchet; Free remains 3 MiB.
-export const BUDGET_GZIP_BYTES = 175 * 1024;
+// The backup's second copy (second-copy.ts and packages/backup-copy) measures 175.7 KiB gzip (2026-11-28): 180 KiB.
+export const BUDGET_GZIP_BYTES = 180 * 1024;
 
 if (isMain(import.meta.url)) {
   process.exitCode = checkWorkerBundle('Tasks', process.argv[2], BUDGET_GZIP_BYTES);
