@@ -1,0 +1,50 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# //handoff:check_test runs handoff_check.py on the real files; CI's Changes job runs merged.py directly.
+exports_files([
+    "handoff_check.py",
+    "merged.py",
+])
+
+py_library(
+    name = "handoff_check",
+    srcs = ["handoff_check.py"],
+    imports = ["."],
+)
+
+py_library(
+    name = "merged",
+    srcs = ["merged.py"],
+    imports = ["."],
+    deps = [":handoff_check"],
+)
+
+unittest_test(
+    name = "handoff_check_test",
+    srcs = ["test_handoff_check.py"],
+    imports = ["."],
+    modules = ["test_handoff_check"],
+    deps = [":handoff_check"],
+)
+
+unittest_test(
+    name = "merged_test",
+    srcs = ["test_merged.py"],
+    imports = ["."],
+    modules = ["test_merged"],
+    deps = [":merged"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":handoff_check_test",
+        ":merged_test",
+    ],
+)
+
+source_audit_files()
