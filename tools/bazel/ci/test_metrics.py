@@ -519,6 +519,32 @@ class Collection(unittest.TestCase):
         )
         self.assertEqual(github.paths[:2], [listing.format(sha), listing.format(tree)])
 
+    def test_plan_fallback_adds_recipe_canaries_and_release_all_like_releases_select(self):
+        catalog = [
+            {"app": "links", "kind": "worker", "target": "//links:release"},
+            {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
+            {"app": "newsletter-console", "kind": "worker", "target": "//newsletter-console:release"},
+            {"app": "recall", "kind": "extension", "target": "//recall:extension"},
+            {"app": "website-relay", "kind": "worker", "target": "//website:relay_release"},
+        ]
+        recipe = {"kind": "worker", "target": "//tools/cloud-release:worker_recipe",
+                  "users": ["links", "newsletter-console", "website-relay"], "canary": "newsletter-console"}
+        plan = {"base": "c" * 40, "release_catalog": catalog, "releases": [], "recipes": [recipe], "release_all": False}
+        self.assertEqual(metrics.plan_selection(plan), {"base": "c" * 40, "newsletter_console_deploy": "true"})
+        self.assertEqual(
+            metrics.plan_selection({**plan, "releases": [catalog[0]]}),
+            {"base": "c" * 40, "links_deploy": "true", "newsletter_console_deploy": "true"},
+        )
+        self.assertEqual(
+            metrics.plan_selection({**plan, "recipes": [], "release_all": True}),
+            {"base": "c" * 40, "links_deploy": "true", "newsletter_console_deploy": "true",
+             "website_relay_deploy": "true"},
+        )
+        # A plan from before recipes, and a dispatch's plan, select only their releases.
+        self.assertEqual(metrics.plan_selection({"base": "c" * 40, "releases": [catalog[0]]}),
+                         {"base": "c" * 40, "links_deploy": "true"})
+        self.assertEqual(metrics.plan_selection({**plan, "recipes": [], "release_all": False}), {"base": "c" * 40})
+
     def test_collection_keeps_no_titles_branch_names_or_raw_gitlinks(self):
         raw = fixture()["raw"]
         run = raw["run"]

@@ -290,10 +290,16 @@ def sanitize_job(raw: dict) -> dict:
 
 
 def plan_selection(plan: dict) -> dict[str, str]:
-    """Changes-style outputs from a plan artifact, after the Newsletter/Platform pairing releases.py applies."""
+    """Changes-style outputs from a plan artifact, after the additions releases.py select makes to a push's releases:
+    each affected recipe's canary, every Worker under Release-All, and the Newsletter/Platform pairing. A plan from
+    before recipes has neither key."""
     base = plan.get("base") or ""
     values = {"base": base if HEX40.match(base) else ""}
     selected = {(item["kind"], item["app"]) for item in plan.get("releases", [])}
+    selected |= {(recipe["kind"], recipe["canary"]) for recipe in plan.get("recipes", [])}
+    if plan.get("release_all") is True:
+        catalog = plan.get("release_catalog", [])
+        selected |= {(item["kind"], item["app"]) for item in catalog if item["kind"] == "worker"}
     if selected & {("image", "newsletter"), ("image", "platform")}:
         selected |= {("image", "newsletter"), ("image", "platform")}
     for kind, app in sorted(selected):
