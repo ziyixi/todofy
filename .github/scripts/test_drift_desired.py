@@ -88,6 +88,19 @@ class DesiredState(unittest.TestCase):
         manifests = drift_desired.REPO / "tools" / "cloud-config" / "secrets"
         self.assertEqual({path.stem for path in manifests.glob("*.json")}, targets)
 
+    def test_each_wrapper_package_depends_on_its_workers_manifest(self):
+        """A Worker's release is selected by a change to its declared secrets only through its deploy library's
+        dependency on //tools/cloud-config/secrets:<worker> (deploys run from the release source, so a missing
+        dependency would not fail them: the change would just never release). The wrapper's own package must name it.
+        """
+        for app, wrapper in drift_desired.WRAPPERS.items():
+            secrets = wrapper["secrets"]
+            build = (drift_desired.REPO / wrapper["file"]).parent / "BUILD.bazel"
+            text = build.read_text(encoding="utf-8")
+            for worker in sorted(set(secrets.values()) if isinstance(secrets, dict) else {secrets}):
+                with self.subTest(app=app, worker=worker):
+                    self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)
+
     def test_personal_values_are_named_for_the_secret_check(self):
         """A personal wrapper value sent with --var would be listed under `personal`; every wrapper now writes its
         personal values with --secrets-file, so no Worker lists one (each is a secret_text deploy binding instead)."""
