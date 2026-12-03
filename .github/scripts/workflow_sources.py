@@ -150,6 +150,10 @@ def effective_ci():
     source = (ROOT / ".github/workflows/ci.yml").read_text()
     releases = release_jobs()
     for name, caller in jobs(source).items():
+        if re.search(r"^      check_only: true$", caller, re.M):
+            # The shared recipe check runs every recipe user's read-only preflight and deploys nothing, so it has no
+            # single app to expand; test_worker_release_workflow checks that check_only stops before any release step.
+            continue
         if "uses: ./.github/workflows/worker-release.yml" in caller:
             checked = caller.split("    permissions:\n", 1)[0]
             recipe = "    runs-on:" + releases[name].split("    runs-on:", 1)[1]

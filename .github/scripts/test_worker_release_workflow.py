@@ -86,7 +86,8 @@ class WorkerReleaseWorkflow(unittest.TestCase):
 
     def test_each_app_calls_the_recipe_with_the_checked_sha_and_explicit_gate(self):
         calls = {name for name, job in self.caller_data.items()
-                 if job.get("uses") == "./.github/workflows/worker-release.yml"}
+                 if job.get("uses") == "./.github/workflows/worker-release.yml"
+                 and job["with"].get("check_only", "false") == "false"}
         self.assertEqual(calls, {app + "-deploy" for app in APPS})
         self.assertEqual(set(self.releases), calls)
         for app in APPS:
@@ -100,6 +101,50 @@ class WorkerReleaseWorkflow(unittest.TestCase):
                 self.assertEqual(caller["with"]["app"], app)
                 self.assertEqual(caller["with"]["source_sha"], "${{ github.sha }}")
                 self.assertEqual(caller["secrets"], "inherit")
+
+    def test_the_shared_recipe_check_runs_only_the_check_only_preflight_of_the_listed_users(self):
+        """A changed shared recipe really releases only its canary; releases.py lists every other user that is not
+        releasing, and one matrix job runs the same recipe check_only for each after the gate. check_only stops at the
+        read-only preflight (test_check_only_forwards_to_preflight_and_guards_every_following_write), so the check
+        downloads no archive and deploys or records nothing."""
+        checks = {name for name, job in self.caller_data.items()
+                  if job.get("uses") == "./.github/workflows/worker-release.yml"
+                  and job["with"].get("check_only", "false") != "false"}
+        self.assertEqual(checks, {"worker-recipe-check"})
+        check = self.caller_data["worker-recipe-check"]
+        self.assertEqual(check["name"], "Recipe check (${{ matrix.app }})")
+        self.assertEqual(check["needs"], ["changes", "gate"])
+        self.assertEqual(
+            check["if"],
+            "${{ !cancelled() && needs.changes.result == 'success' && needs.gate.result == 'success'"
+            " && github.ref == 'refs/heads/main' && needs.changes.outputs.recipe_check == 'true' }}",
+        )
+        self.assertEqual(check["strategy"], {
+            "fail-fast": "false",
+            "matrix": "${{ fromJSON(needs.changes.outputs.recipe_check_matrix) }}",
+        })
+        self.assertEqual(check["with"], {
+            "app": "${{ matrix.app }}",
+            "check_only": "true",
+            "source_sha": "${{ github.sha }}",
+            "artifact_run_id": "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
+        })
+        self.assertEqual(check["secrets"], "inherit")
+        self.assertNotIn("environment", check)
+        outputs = self.caller_data["changes"]["outputs"]
+        self.assertEqual(outputs["recipe_check"], "${{ steps.releases.outputs.recipe_check }}")
+        self.assertEqual(outputs["recipe_check_matrix"], "${{ steps.releases.outputs.recipe_check_matrix }}")
+        # A check-only call is not a release: preflight answers required=false, and every step that downloads,
+        # stages, deploys or records needs required == 'true'.
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        preflight = next(step for step in recipe if step.get("id") == "preflight")
+        self.assertIn("--check-only", preflight["run"])
+        for step in recipe[recipe.index(preflight) + 1:]:
+            if step.get("uses", "").startswith(("./.github/actions/release-", "actions/download-artifact@")) or (
+                "control.py record" in step.get("run", "") or "artifact.py" in step.get("run", "")
+            ):
+                with self.subTest(step=step.get("name") or step.get("uses")):
+                    self.assertIn(REQUIRED, step["if"])
 
     def test_worker_archives_travel_under_their_source_tree_and_others_under_the_sha(self):
         recipe = self.release_data["jobs"]["release"]["steps"]
@@ -153,9 +198,9 @@ class WorkerReleaseWorkflow(unittest.TestCase):
     def test_write_permission_is_granted_by_the_real_caller_and_recipe(self):
         permissions = {"contents": "read", "actions": "read", "deployments": "write"}
         self.assertEqual(self.release_data["permissions"], permissions)
-        for app in APPS:
-            with self.subTest(app=app):
-                self.assertEqual(self.caller_data[app + "-deploy"]["permissions"], permissions)
+        for job in [app + "-deploy" for app in APPS] + ["worker-recipe-check"]:
+            with self.subTest(job=job):
+                self.assertEqual(self.caller_data[job]["permissions"], permissions)
 
     def test_router_connections_gate_runs_after_publish_even_when_upload_is_not_required(self):
         recipe = self.release_data["jobs"]["release"]["steps"]

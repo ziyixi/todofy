@@ -140,9 +140,11 @@ TOGGLES = {
 }
 # The single non-toggle CI variable: main's reuse rule (unset means sha), read only by `releases.py baseline`.
 CI_VARIABLE = "CI_REUSE_MODE"
-# Every Worker deploy job: the ci.yml jobs that call the release recipe.
+# Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
+# check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
 DEPLOY_JOBS = tuple(name for name, block in source_jobs(WORKFLOW.read_text()).items()
-                    if "uses: ./.github/workflows/worker-release.yml" in block)
+                    if "uses: ./.github/workflows/worker-release.yml" in block
+                    and not re.search(r"^      check_only: true$", block, re.M))
 # The retired generators' required GitHub variables, still set in production: a revert of the committed-config
 # layout needs them (README "Rolling back the committed-config layout"), and nothing may read them now.
 LEGACY_VARIABLES = {

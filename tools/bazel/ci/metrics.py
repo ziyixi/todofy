@@ -69,6 +69,8 @@ JOB_RULES = [
         ),
         (r"^Recall extension release$", "extension"),
         (r"^Website deploy$", "website"),
+        # A changed shared recipe's check_only preflight of one Worker: it reads, and deploys nothing.
+        (r"^Recipe check \(.+\)( / .+ (production release|receipt only))?$", "recipe-check"),
         (r"^.+ deploy( / .+ (production release|receipt only))?$", "worker-release"),
         (r"^CI gate$", "gate"),
     )
@@ -76,7 +78,7 @@ JOB_RULES = [
 PRIVATE_CATEGORIES = frozenset({"private-check", "private-release"})
 # Failed step names are reported only for these public categories.
 PUBLIC_STEP_CATEGORIES = frozenset(
-    {"plan", "public-check", "artifact", "worker-release", "extension", "website", "gate"}
+    {"plan", "public-check", "artifact", "recipe-check", "worker-release", "extension", "website", "gate"}
 )
 GATE = "CI gate"
 CHANGES = "Changes"
@@ -92,7 +94,8 @@ VERIFIED_SKIP_STEPS = frozenset({VERIFIED_SKIP_STEP, "Check the private Workers'
 AGGREGATORS = frozenset({GATE, PRIVATE_AGGREGATE})
 IMAGE_JOBS = frozenset({"Newsletter image publish", "Platform image", "Codex gateway image"})
 EXTENSION_JOB = "Recall extension release"
-WORKER_RELEASE_JOB = re.compile(r"^.+ / [a-z][a-z-]* production release$")
+# A deploy job's release only: a recipe check calls the same recipe ("Recipe check (app) / app production release").
+WORKER_RELEASE_JOB = re.compile(r"^.+ deploy / [a-z][a-z-]* production release$")
 RELEASE_STEP = re.compile(r"^Release [a-z][a-z-]*$")
 FAILED = frozenset({"failure", "timed_out"})
 NOT_RUN = frozenset({None, "", "skipped"})
@@ -104,10 +107,13 @@ RUN_URL = r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-
 # Only these Changes outputs are read; any other log line (artifact_matrix JSON, commands, errors) is ignored.
 # `releases.py baseline` emits reuse_scope, reuse_run_id and reuse_run_url (none and empty until tree reuse is on);
 # reuse_basis and reused_run_id stay reserved.
+# recipe_check_matrix is the one JSON value read, and only as a list of Worker app names.
+RECIPE_CHECK_MATRIX = r'(?<=recipe_check_matrix=)\{"include":\[(?:\{"app":"[a-z][a-z0-9-]*"\}(?:,\{"app":"[a-z][a-z0-9-]*"\})*)?\]\}'
 LOG_OUTPUT = re.compile(
     r"^\S+ (base|tree|proto_breaking|private_verified|artifacts_reused|has_artifacts|artifact_run_id"
     r"|reused_run_id|reuse_run_id|reuse_run_url|[a-z_]+_deploy|recall_extension_publish|platform_publish"
-    r"|reuse_basis|reuse_scope)=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + "|" + RUN_URL + r"|)$"
+    r"|reuse_basis|reuse_scope|recipe_check|recipe_check_matrix|release_all)"
+    r"=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + "|" + RUN_URL + r"|" + RECIPE_CHECK_MATRIX + r"|)$"
 )
 REUSE_KEYS = ("reuse_basis", "reuse_scope")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")

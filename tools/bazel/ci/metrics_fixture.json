@@ -356,6 +356,29 @@
        "conclusion": "success"
       }
      ]
+    },
+    {
+     "name": "Newsletter console deploy / newsletter-console production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:32:00Z",
+     "completed_at": "2026-01-05T10:34:00Z",
+     "steps": [
+      {
+       "name": "Release newsletter-console",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Recipe check (links) / links production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:32:00Z",
+     "completed_at": "2026-01-05T10:33:00Z",
+     "steps": []
     }
    ],
    "outputs": {
@@ -369,17 +392,23 @@
     "platform_publish": "false",
     "artifact_run_id": "103",
     "artifacts_reused": "true",
-    "has_artifacts": "false"
+    "has_artifacts": "false",
+    "newsletter_console_deploy": "true",
+    "recipe_check": "true",
+    "recipe_check_matrix": "{\"include\":[{\"app\":\"links\"}]}",
+    "release_all": "false"
    },
    "outputs_source": "log",
    "files": [
     "dashboard/web/app.ts",
-    "tasks/worker/index.ts"
+    "tasks/worker/index.ts",
+    "tools/cloud-release/control.py"
    ],
    "files_truncated": false,
    "release_tops": [
     "dashboard",
-    "tasks"
+    "tasks",
+    "tools"
    ],
    "gitlink": "0000000000000002",
    "parent_gitlink": "0000000000000002",
@@ -1227,7 +1256,7 @@
     ]
    }
   ],
-  "log": "\ufeff2026-01-05T18:00:01.0000000Z ##[group]Run python3 tools/bazel/ci/releases.py baseline\n2026-01-05T18:00:02.0000000Z base=c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\n2026-01-05T18:00:02.0000001Z private_verified=false\n2026-01-05T18:01:00.0000000Z tasks_deploy=true\n2026-01-05T18:01:00.0000001Z artifact_matrix={\"include\":[]}\n2026-01-05T18:01:00.0000002Z SENTINEL-TITLE=true\n2026-01-05T18:01:00.0000003Z secret=SENTINEL-SECRET",
+  "log": "\ufeff2026-01-05T18:00:01.0000000Z ##[group]Run python3 tools/bazel/ci/releases.py baseline\n2026-01-05T18:00:02.0000000Z base=c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\n2026-01-05T18:00:02.0000001Z private_verified=false\n2026-01-05T18:01:00.0000000Z tasks_deploy=true\n2026-01-05T18:01:00.0000001Z artifact_matrix={\"include\":[]}\n2026-01-05T18:01:00.0000004Z recipe_check=true\n2026-01-05T18:01:00.0000005Z recipe_check_matrix={\"include\":[{\"app\":\"links\"}]}\n2026-01-05T18:01:00.0000006Z release_all=false\n2026-01-05T18:01:00.0000002Z SENTINEL-TITLE=true\n2026-01-05T18:01:00.0000003Z secret=SENTINEL-SECRET",
   "tree": {
    "sha": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
    "tree": [
