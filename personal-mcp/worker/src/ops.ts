@@ -5,6 +5,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup.ts';
+import { verifyOps } from './backup-verify.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { parseRunId, parseRunOpInput } from './op-runs.ts';
 import type { SubscriptionStore } from './store.ts';
@@ -56,6 +57,9 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
   const backup = backupOps(status?.backup ?? null, now);
   Object.assign(counters, backup.counters);
   signals.push(...backup.signals);
+  const verify = verifyOps(status?.verify ?? null);
+  Object.assign(counters, verify.counters);
+  signals.push(...verify.signals);
   // A restore that has not finished refuses every request: the app is in maintenance until it is done.
   const maintenance = status?.restore !== undefined && status.restore !== null && status.restore.phase !== 'done';
   if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });

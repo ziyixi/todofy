@@ -187,6 +187,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "backup-verify",
+    srcs = [":backup-verify.ts"],
+    deps = [
+        ":backup",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "watch-events",
     srcs = [":watch-events.ts"],
     deps = [
@@ -228,6 +237,7 @@ ts_source_library(
     ],
     deps = [
         ":backup",
+        ":backup-verify",
         ":connections",
         ":content",
         ":events",
@@ -336,6 +346,7 @@ js_library(
     name = "lib",
     deps = [
         ":backup",
+        ":backup-verify",
         ":connections",
         ":content",
         ":events",

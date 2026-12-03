@@ -28,7 +28,7 @@ Each alarm runs at most one ledger step (a summary), then any due report and
 retention ticks (v2 plan §5.3).
 A canary event (contracts/ops-v1) takes the same summary step and then ends:
 it never reaches the reports or the attention list.
-An ops guard (``shed``) defers only the weekly backup, retention and the
+An ops guard (``shed``) defers only the daily backup, retention and the
 metrics rollup, each within its own bound (runtime/ops.py).
 An invocation with no due mail makes the next step of Home's retry_stuck_events run instead
 (runtime/op_catalog.py): one more summary attempt of an event whose automatic retries stopped.

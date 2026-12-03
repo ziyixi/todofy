@@ -234,7 +234,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TASKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['backup_stale', 'backup_failed'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed'],
     order: 30,
   },
   {
@@ -248,7 +248,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: false },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'maintenance_mode'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode'],
     order: 4,
   },
   {
@@ -370,7 +370,7 @@ const RESOURCES: readonly ResourceDef[] = [
   // The links app's daily backup Alarm (links/wrangler.toml BACKUP_ALARM).
   { id: 'links-backup', kind: 'do', name: 'LinksBackup', entry: 'links', script: 'links', match: RESOURCE_IDENTITIES['links-backup'] ?? null },
   { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
-  // Tasks' scheduled work (GTD counts, the Sunday review, the weekly backup).
+  // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
   { id: 'tasks-jobs', kind: 'do', name: 'TaskJobs', entry: 'tasks', script: 'tasks', match: RESOURCE_IDENTITIES['tasks-jobs'] ?? null },
   // Created by the watch app's first deploy (W2, 2026-10-02); id read from the account's Durable Object namespace list.
   { id: 'watch-state', kind: 'do', name: 'WatchState', entry: 'watch', script: 'watch', match: RESOURCE_IDENTITIES['watch-state'] ?? null },
@@ -380,7 +380,7 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'todofy-backups', kind: 'r2', name: 'todofy 备份', entry: 'todofy', match: 'todofy-backups' },
   // recall's captured texts (recall/wrangler.toml STORE), created by "Infra apply" before recall's first deploy.
   { id: 'recall-store', kind: 'r2', name: 'recall 正文存储', entry: 'recall', match: 'recall-store' },
-  // Tasks' own weekly backups (tasks/wrangler.toml BACKUPS), created by "Infra apply" before Tasks bound it.
+  // Tasks' own daily backups (tasks/wrangler.toml BACKUPS), created by "Infra apply" before Tasks bound it.
   { id: 'tasks-backups', kind: 'r2', name: 'Tasks 备份', entry: 'tasks', match: 'tasks-backups' },
   // Mailsort's own daily backups (mailsort/wrangler.toml BACKUPS), created by "Infra apply" before mailsort bound it.
   { id: 'mailsort-backups', kind: 'r2', name: 'mailsort 备份', entry: 'mailsort', match: 'mailsort-backups' },
@@ -615,7 +615,7 @@ const OPERATIONS: readonly OperationDef[] = [
     entry: 'todofy',
     id: 'shed',
     title: '延后后台任务',
-    description: '到期前延后每周备份（最长到上次完整备份满 7.5 天）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。',
+    description: '到期前延后每日备份（最长到上次完整备份满 36 小时）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。',
     method: 'set_guard',
     tier: 'T1',
     undo: 'expires',
@@ -822,6 +822,21 @@ const OPERATIONS: readonly OperationDef[] = [
     expected_signals: [],
   },
   {
+    entry: 'home',
+    id: 'backup_verify',
+    title: '校验备份',
+    description: '在 Home 自己的 Worker 里读回最新一份完整备份，按清单逐个分片核对大小、SHA-256 和行数（最多 10,000 个分片），不建不删任何对象，内容不离开 Home；未通过时 Home 自己提醒，直到之后一次校验通过。备份、恢复或校验进行中拒绝，每个 UTC 日最多一次。',
+    method: 'home',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
     entry: 'mailsort',
     id: 'backup_now',
     title: '立即备份',
@@ -900,7 +915,22 @@ const OPERATIONS: readonly OperationDef[] = [
     entry: 'tasks',
     id: 'backup_now',
     title: '立即备份',
-    description: '立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每周轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。',
+    description: '立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每日轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。',
+    method: 'run_op',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
+    entry: 'tasks',
+    id: 'backup_verify',
+    title: '校验备份',
+    description: '在 Tasks 自己的 Worker 里读回最新一份完整备份，按清单逐个分片核对大小、SHA-256 和行数（最多 10,000 个分片），不建不删任何对象，内容不离开 Tasks；结果计入下一次状态。备份或校验进行中拒绝，每个 UTC 日最多一次。',
     method: 'run_op',
     tier: 'T1',
     undo: 'idempotent',
@@ -916,6 +946,21 @@ const OPERATIONS: readonly OperationDef[] = [
     id: 'backup_now',
     title: '立即备份',
     description: '立即把个人 MCP 的工作记录、订阅和投递完整备份到 R2，只保留最新一份手动备份、不占定时轮转；备份期间工具调用、订阅和事件投递照常，到点的定时备份等它结束再开始。每个 UTC 日最多一次，20 小时内已有完整备份或尚无数据时拒绝。',
+    method: 'run_op',
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
+    cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+    expected_signals: [],
+  },
+  {
+    entry: 'personal-mcp',
+    id: 'backup_verify',
+    title: '校验备份',
+    description: '在个人 MCP 自己的 Worker 里读回最新一份完整备份，按清单逐个分片核对大小、SHA-256 和行数（最多 10,000 个分片），不建不删任何对象，内容不离开个人 MCP；结果计入下一次状态。备份或校验进行中拒绝，每个 UTC 日最多一次。',
     method: 'run_op',
     tier: 'T1',
     undo: 'idempotent',

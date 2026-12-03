@@ -129,7 +129,7 @@ export class TestStore extends SubscriptionStore {
       out[name] = name === 'delivery_totals'
         ? sql.exec('SELECT state, count FROM delivery_totals WHERE count <> 0 ORDER BY state').toArray()
         : [...sql.exec(`SELECT rowid, * FROM "${name}" ORDER BY rowid`).raw()].map(plain);
-    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => key !== 'backup' && key !== 'restore');
+    out.kv = [...this.ctx.storage.kv.list()].filter(([key]) => key !== 'backup' && key !== 'restore' && key !== 'verify');
     return out;
   }
 

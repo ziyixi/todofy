@@ -19,7 +19,8 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
   run is a row too, but no data: it never makes a store non-empty. Left out, because a restore rebuilds them or they are not the app's data:
   `delivery_totals` (counts of deliveries by state, rebuilt by the deliveries triggers as rows go in),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
-  tables, and the KV keys `backup` and `restore` (this job's and a restore's own state). The Alarm is not data: a
+  tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state).
+  The Alarm is not data: a
   restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
@@ -69,6 +70,33 @@ backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three f
 
 The bucket holds Work memory, callback URLs and signing secrets: keep it private, and keep downloads outside the
 repository.
+
+## Verification (`backup_verify`)
+
+Home's operation `backup_verify` (`app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete backup
+still reads back as its manifest says, without restoring it. It runs in the store, so no content leaves Personal MCP,
+and it creates and deletes nothing:
+
+- The run fixes the backup it checks when it starts (the one `latest.json` names). The store's Alarm then takes a step
+  a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB) of its
+  tables and its KV keys, and checks that each part exists, has the manifest's size and SHA-256, and gunzips to its
+  row count. A manifest of more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is
+  tried again a minute later; three in a row end the run `storage_error`.
+- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
+  `failed_parts`, or `failed` with the first problem found and the same counters: `manifest_missing`,
+  `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or
+  `backup_unconfigured`.
+- It is refused with `invalid_argument` for a target or an until, `backup_unconfigured` without the bucket,
+  `backup_missing` before the first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a
+  backup job or another verification runs. While it runs, `backup_now` is refused `busy` too: a manual backup's cleanup
+  could delete the manual backup it checks. While a restore is unfinished it answers `unavailable`, as every run does.
+- Home's status then reports `backup_verify_at_ms`, `backup_verify_ok` (1 or 0) and `backup_verify_backup_at_ms` (when
+  the checked backup completed, as `last_backup_at` reported it), and while the last verification failed the warning
+  `backup_verify_failed`, whose metrics count each problem by its code. Its state is the KV key `verify`, which no
+  backup holds and no restore writes.
+
+A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
+that as below.
 
 ## A recent mistake
 

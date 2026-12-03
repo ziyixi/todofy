@@ -1,6 +1,13 @@
 /**
  * Request-log copies: the daily one under `daily/<date>/`, and Home's backup_now (ops-catalog.ts) under
  * `manual/<start>/` with the same steps. The engine owns the cursors and Alarm; this module owns no runtime state.
+ *
+ * The code keeps the copies, not a bucket lifecycle: after a daily copy completes, `planDailyPrune` names what goes (every
+ * daily copy but the newest DAILY_KEEP complete ones and the one being written, and a manual copy once it is older than
+ * the oldest daily copy kept), and `pruneStep` deletes it a bounded batch per Alarm. The code therefore never deletes a
+ * copy until a newer daily copy completes (a bucket expiry rule, while one is declared, still expires copies by age);
+ * while it runs daily, a retained body stays in the backups about as long as before, up to about fourteen days (seven
+ * in the body bucket, seven more in the oldest copy).
  */
 export interface BackupEnv {
   DB: D1Database;
@@ -16,6 +23,13 @@ export const MANUAL_ROOT = 'manual/';
 export const MANUAL_PREFIX = /^manual\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/;
 /** At most this many objects of an older manual copy are deleted in one step (one R2 list and one delete). */
 export const PRUNE_KEYS_PER_STEP = 1000;
+/** Where the daily copies go: `daily/YYYY-MM-DD/`, the job's start date in UTC. */
+export const DAILY_ROOT = 'daily/';
+export const DAILY_PREFIX = /^daily\/[0-9]{4}-[0-9]{2}-[0-9]{2}\/$/;
+/** Complete daily copies kept, the newest first (a week of them). */
+export const DAILY_KEEP = 7;
+/** At most this many listing pages of copy prefixes are read to plan a prune (a page holds 1,000). */
+const MAX_PREFIX_PAGES = 10;
 
 export interface RequestRow {
   id: string;
@@ -183,7 +197,8 @@ export async function backupStep(env: BackupEnv, cursor: BackupCursor, now = Dat
 /**
  * One bounded step of keeping only the newest manual copy: deletes up to PRUNE_KEYS_PER_STEP objects of one manual copy
  * that `keep` does not name (an older complete copy, or a failed job's parts) and answers whether one may remain. Never
- * touches `daily/`. The bucket's seven-day lifecycle still expires every copy, manual ones too.
+ * touches `daily/`; the daily prune (planDailyPrune) deletes the kept manual copy once it is older than every daily copy
+ * kept.
  */
 export async function pruneManualStep(bucket: R2Bucket, keep: readonly string[]): Promise<boolean> {
   const copies = await bucket.list({ prefix: MANUAL_ROOT, delimiter: '/' });
@@ -192,4 +207,52 @@ export async function pruneManualStep(bucket: R2Bucket, keep: readonly string[])
   const objects = await bucket.list({ prefix: stale, limit: PRUNE_KEYS_PER_STEP });
   if (objects.objects.length) await bucket.delete(objects.objects.map((object) => object.key));
   return true;
+}
+
+/** Every copy prefix directly under `root` (`daily/` or `manual/`), in key order. */
+async function copyPrefixes(bucket: R2Bucket, root: string): Promise<string[]> {
+  const prefixes: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PREFIX_PAGES; page += 1) {
+    const listed = await bucket.list({ prefix: root, delimiter: '/', ...(cursor ? { cursor } : {}) });
+    prefixes.push(...listed.delimitedPrefixes);
+    if (!listed.truncated) return prefixes;
+    cursor = listed.cursor;
+  }
+  throw new Error('backup_too_many_copies');
+}
+
+/**
+ * The copies to delete once a daily copy completed: every daily copy but the newest DAILY_KEEP complete ones (a copy is
+ * complete once its `complete.json` exists) and `current`, the one a daily job is writing (none when null); and, once
+ * DAILY_KEEP daily copies are complete, every manual copy started on a day before the oldest of them. A failed daily
+ * job's parts go with the older copies, as they never restore. Reads two listings and at most one head per daily copy.
+ */
+export async function planDailyPrune(bucket: R2Bucket, current: string | null): Promise<string[]> {
+  const daily = (await copyPrefixes(bucket, DAILY_ROOT)).filter((prefix) => DAILY_PREFIX.test(prefix)).sort().reverse();
+  const kept: string[] = [];
+  for (const prefix of daily) {
+    if (kept.length === DAILY_KEEP) break;
+    if (prefix !== current && (await bucket.head(`${prefix}complete.json`)) !== null) kept.push(prefix);
+  }
+  const doomed = daily.filter((prefix) => prefix !== current && !kept.includes(prefix)).sort();
+  const oldest = kept.length === DAILY_KEEP ? kept[kept.length - 1]!.slice(DAILY_ROOT.length, -1) : null;
+  if (oldest === null) return doomed;
+  const manual = (await copyPrefixes(bucket, MANUAL_ROOT)).filter(
+    (prefix) => MANUAL_PREFIX.test(prefix) && prefix.slice(MANUAL_ROOT.length, MANUAL_ROOT.length + 10) < oldest,
+  );
+  return [...doomed, ...manual.sort()];
+}
+
+/**
+ * One bounded step of a daily prune: deletes up to PRUNE_KEYS_PER_STEP objects of the first copy in `doomed` and answers
+ * the copies still to delete (the first one again while objects of it may remain).
+ */
+export async function pruneStep(bucket: R2Bucket, doomed: readonly string[]): Promise<string[]> {
+  const [first, ...rest] = doomed;
+  if (first === undefined) return [];
+  if (!DAILY_PREFIX.test(first) && !MANUAL_PREFIX.test(first)) return rest;
+  const objects = await bucket.list({ prefix: first, limit: PRUNE_KEYS_PER_STEP });
+  if (objects.objects.length) await bucket.delete(objects.objects.map((object) => object.key));
+  return objects.truncated ? [first, ...rest] : rest;
 }

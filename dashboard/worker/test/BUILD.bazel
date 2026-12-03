@@ -108,6 +108,7 @@ copied_source_files(
         "attention-state.test.ts",
         "backup.test.ts",
         "backup-fixture.ts",
+        "backup-verify.test.ts",
         "canary.test.ts",
         "cloudflare-workers.ts",
         "config.test.ts",
@@ -235,6 +236,20 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":backup.test.ts"],
+    deps = [
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+    ],
+)
+
+proto_vitest_test(
+    name = "backup-verify_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":backup-verify.test.ts"],
     deps = [
         "//dashboard/worker/src:backup",
         "//dashboard/worker/src:module_group_18",

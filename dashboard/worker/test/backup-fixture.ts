@@ -131,7 +131,10 @@ export class MemoryBucket {
     if (object === undefined) return Promise.resolve(null);
     const bytes = object.data;
     return Promise.resolve({
+      size: bytes.byteLength,
+      body: new Blob([bytes.slice()]).stream(),
       arrayBuffer: () => Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      text: () => Promise.resolve(new TextDecoder().decode(bytes)),
       json: () => Promise.resolve(JSON.parse(new TextDecoder().decode(bytes)) as unknown),
       customMetadata: object.customMetadata,
     } as unknown as R2ObjectBody);

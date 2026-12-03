@@ -187,11 +187,12 @@ Counters: `active_events`, `attention_events`, `received_24h`, `oldest_due_age_s
 The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer`, `guard` and `op_catalog`;
 modes are `maintenance`, `processing_paused` and `backup_active`.
 
-`todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new weekly backup until the last
-complete backup is 7.5 days old, and retention/metrics-rollup
+`todofy/app.toml` declares the guard as the operation `shed`. A shed may defer a new daily backup until the last
+complete backup is 36 hours old, and retention/metrics-rollup
 until 72 hours since a completed pass. Already-running backups and incomplete cleanup/rollup passes continue.
 Intake, real-mail processing, canaries, integrity recovery, report precomputation and scheduling continue.
-Ending shed makes deferred jobs due again. `GuardState.deferred` is `weekly_backup`, `retention`, `metrics_rollup`.
+Ending shed makes deferred jobs due again. `GuardState.deferred` is `weekly_backup`, `retention`, `metrics_rollup`
+(the backup's code keeps its name although the backup runs daily).
 
 A canary takes the normal model-summary step, consumes its real budget and ends `complete` or `ignored`; transient
 failures retry up to three attempts. Its summary never enters reports or the mailbox. Canary rows remain excluded
@@ -202,7 +203,7 @@ keyed by event ID, including after restore.
 With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (`worker/todofy/core/op_catalog.py` has the
 rules, `runtime/op_catalog.py` the ledger and the alarm's step). The core reads the input strictly with the generated
 Python code of `proto/ops/catalog/v1` and writes every OpRun with it; the gateway passes JSON text, as for setGuard.
-The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no weekly backup holds it and a restore
+The run ledger is TodofyCore SQLite (`op_runs`), beside the guard: not D1, so no backup holds it and a restore
 into a new database leaves it (a run accepted before reads `failed`/`maintenance`). A started run is kept 30 days and
 a refused one a day, at most 1,000 of each; a repeated `run_id` answers the recorded run, another input with it
 `run_id_reused`, and getOpRun answers `not_found` for a run the ledger does not hold.
@@ -395,7 +396,7 @@ kept upload after it; the operation declares both signals.
 creation/completion. TaskJobs supplies backup facts and re-arms or advances its alarm when needed.
 
 Counters: `database_ready`, `change_sequence`, available `inbox_open`, `inbox_oldest_days`, `overdue`, `completed_7d`,
-`review_age_days`, `backup_age_seconds`. Backup stale means eight days without a complete backup (weekly or manual),
+`review_age_days`, `backup_age_seconds`. Backup stale means three days without a complete backup (daily or manual),
 counted from its first step when none exists. Other signals are `gtd_stale`, `backup_failed` and `review_overdue`.
 There is no guard capability; `maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
 
@@ -405,19 +406,31 @@ restore leaves it alone) and answers it; `getOpRun` reads that ledger and the ba
 rejects with `not_found` for a run it has none of. Retention and bounds are Mail Hero's (2.7): a started run 30 days,
 a refused one a day, at most 1,000 of each. `tasks/app.toml` declares `backup_now` as `op-runs.ts`'s
 `OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
-compares the two. `backup_now` starts the weekly backup's own job (`backup-runner.ts`) marked manual, at once from the
+compares the two. `backup_now` starts the daily backup's own job (`backup-runner.ts`) marked manual, at once from the
 Alarm: it writes under `manual/<job start>/`, becomes `latest.json`, and only the newest manual backup is kept beside
-the six weekly ones; it never moves the weekly schedule (a weekly job due meanwhile runs right after it). Nothing
+the daily ones; it never moves the daily schedule (a daily job due meanwhile runs right after it). Nothing
 pauses while it copies (about a minute; owner edits made meanwhile may or may not be in it). A complete manual backup
 is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` (`storage_error`)
-and raises `backup_failed`; neither moves the weekly schedule or its retries. Refusals, in this order:
+and raises `backup_failed`; neither moves the daily schedule or its retries. Refusals, in this order:
 `invalid_argument` (a target or until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all),
-`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a weekly or manual job runs; a weekly
+`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a daily or manual job runs; a daily
 job is stored before its first D1 read, so one that just started counts), `recent_backup` (a complete backup within
 `RECENT_BACKUP_MS`, 20 hours, of `backup-runner.ts`). A run is `queued` until its job planned and `running` until it
 ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it
 ended, or at the latest when the next run starts. Without the `BACKUPS` binding a stored manual job's run reads
 `failed` (`backup_unconfigured`) and the next Alarm drops the job.
+
+`backup_verify` (T1, idempotent, no target or until, once a UTC day, any caller; `backup-verify.ts`) reads the newest
+complete backup back from the bucket in the Worker: from the Alarm, a step a second apart while no backup job runs,
+each step reading the manifest and at most 20 parts (16 MiB), at most 10,000 parts in all. Each part must exist and
+match the manifest's size, SHA-256 and row count; it creates and deletes nothing, and only counts and codes leave it.
+Refusals: `invalid_argument`, `backup_unconfigured`, `backup_missing` (no complete backup yet), `daily_cap`, `busy` (a
+backup job or a verification runs); `backup_now` is also `busy` while a verification runs. The run ends `succeeded`
+(counters `parts`, `rows`, `bytes`, `failed_parts`) or `failed` with the first problem (`manifest_missing`,
+`manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error` after three
+failed steps in a row, `backup_unconfigured`). The status then carries `backup_verify_at_ms`, `backup_verify_ok` (1 or
+0) and `backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the
+warning `backup_verify_failed`, whose metrics count each problem by its code.
 
 ## 3h. Personal MCP
 
@@ -441,6 +454,11 @@ backup is kept beside the 30 scheduled ones, and the daily schedule stays where 
 it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed` (`storage_error`), recorded in the step that
 stores the job's end. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and write
 nothing.
+
+`backup_verify` is Tasks' (3g) in SubscriptionStore (`backup-verify.ts`): the same refusals, steps, bounds, outcomes
+and status counters and signal, over the manifest's tables and its KV family; `backup_now` is `busy` while it runs.
+Its run's end is recorded in the step that stores it, with its counters also when it failed. Its state is the KV key
+`verify`, one of the backup's excluded state keys: no backup holds it and no restore writes it.
 
 ## 3i. Links
 
@@ -534,7 +552,7 @@ request log with the daily backup's own bounded steps (`backup.ts`) under `manua
 Alarm before a due daily job, which continues after it; inference goes on. The run's row holds the
 job's cursor, so the run and its job are one record. A successful copy is the last complete backup Ops reports; then
 every other `manual/` copy is deleted in bounded steps (only the newest complete one stays, `daily/` is never touched),
-and the bucket's lifecycle expires it like the daily ones. Refusals, in this order: `invalid_argument` (a target or
+and the daily prune deletes it once it started on a day before the oldest daily copy kept. Refusals, in this order: `invalid_argument` (a target or
 until), `maintenance` (the restore runbook keeps maintenance on), `daily_cap` (a run already started this UTC day, a
 failed one included), `busy` (a backup_now job runs, or a daily job advanced within 15 minutes: one whose Alarm retries
 ended is not running), `recent_backup` (a complete backup within `RECENT_BACKUP_MS`, 20 hours). A run is `queued` until

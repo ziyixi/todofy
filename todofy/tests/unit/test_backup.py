@@ -83,22 +83,23 @@ def test_a_page_walks_the_snapshot_once_and_flags_payloads(db):
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
-        ("2026-09-29T08:00:00", "2026-10-04T10:00:00"),  # Tuesday
-        ("2026-10-04T09:59:59", "2026-10-04T10:00:00"),  # Sunday before the slot
-        ("2026-10-04T10:00:00", "2026-10-11T10:00:00"),  # at the slot: the next week
-        ("2026-10-04T23:00:00", "2026-10-11T10:00:00"),
+        ("2026-09-29T08:00:00", "2026-09-29T10:00:00"),  # before the slot: today's
+        ("2026-10-04T09:59:59", "2026-10-04T10:00:00"),
+        ("2026-10-04T10:00:00", "2026-10-05T10:00:00"),  # at the slot: the next day's
+        ("2026-10-04T23:00:00", "2026-10-05T10:00:00"),
+        ("2026-12-31T12:00:00", "2027-01-01T10:00:00"),
     ],
 )
-def test_next_run_is_the_next_sunday_ten_utc(now, expected):
+def test_next_run_is_the_next_ten_utc(now, expected):
     assert backup.next_run(utc(now)) == utc(expected)
 
 
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
-        ("2026-10-03T23:00:00", "2026-10-04T10:00:00"),  # Saturday: the next day's run still happens
-        ("2026-10-04T04:00:00", "2026-10-11T10:00:00"),  # a retry done early on Sunday: not again at 10:00
-        ("2026-10-04T10:00:40", "2026-10-11T10:00:00"),
+        ("2026-10-03T23:00:00", "2026-10-04T10:00:00"),  # late in the day: the next day's run still happens
+        ("2026-10-04T04:00:00", "2026-10-05T10:00:00"),  # a retry done early in the day: not again at 10:00
+        ("2026-10-04T10:00:40", "2026-10-05T10:00:00"),
     ],
 )
 def test_after_a_backup_the_same_day_is_skipped(now, expected):
@@ -107,7 +108,7 @@ def test_after_a_backup_the_same_day_is_skipped(now, expected):
 
 def test_keys_and_timestamps():
     now = utc("2026-09-27T10:00:05")
-    assert backup.weekly_prefix(now) == "backups/2026-09-27T100005Z/"
+    assert backup.job_prefix(now) == "backups/2026-09-27T100005Z/"
     assert (
         backup.part_key("backups/2026-09-27T100005Z/", "mail_events", 3)
         == "backups/2026-09-27T100005Z/mail_events/00003.ndjson.gz"
@@ -116,25 +117,48 @@ def test_keys_and_timestamps():
 
 
 def test_every_job_has_its_own_prefix_in_time_order():
-    # A second job on the same day (a first deploy early on Sunday, lost object state) must never
+    # A second job on the same day (a first deploy early in the day, lost object state) must never
     # reuse, and so clear, the prefix of a complete backup.
     first, second = utc("2026-10-04T09:00:00"), utc("2026-10-04T10:00:00")
-    assert backup.weekly_prefix(first) < backup.weekly_prefix(second)
-    assert backup.weekly_prefix(first) < backup.weekly_prefix(first + 1)
-    assert backup.weekly_prefix(utc("2026-09-27T23:59:59")) < backup.weekly_prefix(first)
+    assert backup.job_prefix(first) < backup.job_prefix(second)
+    assert backup.job_prefix(first) < backup.job_prefix(first + 1)
+    assert backup.job_prefix(utc("2026-09-27T23:59:59")) < backup.job_prefix(first)
 
 
-def test_retention_keeps_the_newest_six_complete_backups():
-    days = [f"backups/2026-0{month}-01/" for month in range(1, 10)]
-    current = days[-1]
-    incomplete = {days[3], days[6]}
-    complete = set(days[:-1]) - incomplete
-    expired = backup.expired_prefixes([*days, "backups/2027-01-01/"], complete, current)
-    kept = {current, *(sorted(complete, reverse=True)[: backup.KEEP_WEEKLY - 1])}
-    assert len(kept) == backup.KEEP_WEEKLY
+def daily(count: int, newest: str) -> list[str]:
+    """``count`` daily prefixes at 10:00 UTC, the newest on ``newest``, newest first."""
+    start = utc(f"{newest}T10:00:00")
+    return [backup.job_prefix(start - day * 86400) for day in range(count)]
+
+
+def test_retention_keeps_the_newest_seven_and_six_iso_weeks():
+    prefixes = daily(60, "2026-11-25")  # a Wednesday
+    current, older = prefixes[0], prefixes[1:]
+    incomplete = {daily(1, "2026-11-23")[0], daily(1, "2026-10-01")[0]}
+    complete = set(older) - incomplete
+    expired = backup.expired_prefixes([*prefixes, "backups/2027-01-01T100000Z/"], complete, current)
+    # The seven newest complete backups (23 November has none, so 18 November is the seventh), then the newest of each
+    # ISO week back to the sixth: W48 and W47 among the seven, then the Sundays of W46 to W43.
+    sundays = ("2026-11-15", "2026-11-08", "2026-11-01", "2026-10-25")
+    kept = {*daily(8, "2026-11-25"), *(daily(1, sunday)[0] for sunday in sundays)} - incomplete
+    assert len(kept) == backup.KEEP_RECENT + 4
     # Every older prefix not kept goes, incomplete ones included; nothing newer than the current one.
-    assert expired == sorted(set(days) - kept)
+    assert expired == sorted(set(prefixes) - kept)
     assert backup.expired_prefixes([current], set(), current) == []
+    assert (backup.KEEP_RECENT, backup.KEEP_WEEKS) == (7, 6)
+
+
+def test_retention_keeps_two_backups_of_a_day_and_iso_weeks_across_a_new_year():
+    # Two backups on one day (a job after the object lost its state) are two of the newest seven: the later one never
+    # takes the earlier one's place.
+    today = ["backups/2026-11-24T100000Z/", "backups/2026-11-24T160000Z/"]
+    expected = {*today, *daily(5, "2026-11-23"), "backups/2026-11-15T100000Z/"}  # and W46's newest
+    assert backup.retained([*today, *daily(10, "2026-11-23")]) == expected
+    # Past the seven a week is its ISO week: 2026's week 53 runs from 28 December to 3 January, and 2027's week 1
+    # starts on 4 January, so 4 January shares a week with the ones kept and 28 December one with 3 January.
+    prefixes = [*daily(8, "2027-01-11"), "backups/2027-01-03T100000Z/", "backups/2026-12-28T100000Z/"]
+    assert backup.retained(prefixes) == {*daily(7, "2027-01-11"), "backups/2027-01-03T100000Z/"}
+    assert backup.retained([]) == set()
 
 
 @pytest.mark.parametrize(

@@ -40,6 +40,7 @@
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, MAX_OUTBOUND_PER_TICK, type OpsApp } from './api-types.ts';
+import { BACKUP_VERIFY_OPERATION } from './backup-verify.ts';
 import { effectEnd, Ledger, numbers, type Dispatch, type LedgerRow } from './guardrails/ledger.ts';
 import { lookupOp } from './guardrails/rules.ts';
 import { isSelftestOp } from './guardrails/selftest.ts';
@@ -109,6 +110,8 @@ export interface HomeOperationFacts {
  * - `usage_window`: a window of expected usage from the run's start (from the day before's start when run from a line's
  *   anomaly item, usage-history.ts windowStartOf) to its end, for the line of the run's item or every line, without an
  *   amount; it only changes what Home reports, and ends by itself.
+ * - `backup_verify`: the newest complete backup read back from Home's own bucket and checked against its manifest
+ *   (backup-verify.ts), once a UTC day; its start only records the run, the Alarm's own steps read the bucket.
  */
 export const HOME_OPERATIONS = {
   refresh: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
@@ -116,6 +119,7 @@ export const HOME_OPERATIONS = {
   website_sync: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
   switch_quota_plan: { tier: 'T2', undo: 'manual', until_max_hours: null, target: null, per_utc_day: null, via: ['owner_home'] },
   usage_window: { tier: 'T1', undo: 'expires', until_max_hours: USAGE_WINDOW_MAX_HOURS, target: null, per_utc_day: null, via: null },
+  backup_verify: BACKUP_VERIFY_OPERATION,
 } as const satisfies Readonly<Record<string, HomeOperationFacts>>;
 export type HomeOperation = keyof typeof HOME_OPERATIONS;
 
@@ -137,11 +141,14 @@ export function homeOperationCalls(op: HomeOperation, registry: RegistryDef = RE
       return registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
     case 'usage_window':
       return 0;
+    case 'backup_verify':
+      // Its R2 reads are the Alarm's verification steps (state.ts), never the queue's.
+      return 0;
   }
 }
 
 /** The calls a resumed run of Home's operation `op` makes: a website request is read again; the others read Home's own state. */
-const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, canary_run: 0, website_sync: 1, switch_quota_plan: 0, usage_window: 0 };
+const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, canary_run: 0, website_sync: 1, switch_quota_plan: 0, usage_window: 0, backup_verify: 0 };
 
 /** The outbound calls one Alarm's queue step makes at most. */
 export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number {

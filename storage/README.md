@@ -288,7 +288,8 @@ Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 Mi
 checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B
 namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete. A refusal
 rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
-provider content. These requests are not in the per-key request counters.
+provider content. These requests are not in the per-key request counters. Each call is one request to `StorageState`;
+[docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies would add.
 
 ## Development
 

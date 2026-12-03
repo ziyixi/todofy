@@ -58,7 +58,7 @@ session = "24h"
 # ops-v1's guard (contracts/ops-v1 IMPLEMENTATION.md 3), reached through setGuard.
 id = "shed"
 title = "延后后台任务"
-description = "到期前延后每周备份（最长到上次完整备份满 7.5 天）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。"
+description = "到期前延后每日备份（最长到上次完整备份满 36 小时）、保留期清理和指标汇总（最长到上次完整执行满 72 小时）；收件、真实邮件处理和金丝雀照常，到期自动恢复。"
 method = "set_guard"
 tier = "T1"
 undo = "expires"

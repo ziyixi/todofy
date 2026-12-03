@@ -21,6 +21,7 @@ copied_source_files(
         "attention-rollup.ts",
         "attention-state.ts",
         "backup.ts",
+        "backup-verify.ts",
         "canary.ts",
         "config.ts",
         "digest.ts",
@@ -303,7 +304,10 @@ ts_source_library(
 
 ts_source_library(
     name = "backup",
-    srcs = [":backup.ts"],
+    srcs = [
+        ":backup.ts",
+        ":backup-verify.ts",
+    ],
     deps = [
         ":api-types",
         ":guardrails/schema",

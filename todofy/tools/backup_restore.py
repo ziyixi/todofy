@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore a weekly Todofy D1 backup (worker/todofy/runtime/backup.py) into an empty D1 database.
+"""Restore a daily Todofy D1 backup (worker/todofy/runtime/backup.py) into an empty D1 database.
 
   download  fetch a backup's manifest and parts from R2 with `wrangler r2 object get`; check every
             part's SHA-256 and row count. The Tasks section of a backup made while Todofy still copied

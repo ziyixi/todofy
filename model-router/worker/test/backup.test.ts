@@ -6,8 +6,8 @@ import { test, onTestFinished } from 'vitest';
 import { URL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import {
-  backupStep, bodyKey, manualPrefix, newBackup, pageKey, pruneManualStep, BODIES_PER_STEP, MANUAL_PREFIX, PRUNE_KEYS_PER_STEP,
-  type BackupEnv, type BackupComplete, type RequestRow,
+  backupStep, bodyKey, manualPrefix, newBackup, pageKey, planDailyPrune, pruneManualStep, pruneStep, BODIES_PER_STEP, DAILY_KEEP,
+  MANUAL_PREFIX, PRUNE_KEYS_PER_STEP, type BackupEnv, type BackupComplete, type RequestRow,
 } from '../src/backup.ts';
 import { Store } from '../src/store.ts';
 import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
@@ -66,10 +66,16 @@ class Bucket {
     this.lists += 1;
     if (this.failList) return Promise.reject(new Error('synthetic_list_failure'));
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
-    if (!delimiter) return Promise.resolve({ objects: keys.slice(0, limit).map((key) => ({ key })), delimitedPrefixes: [] as string[] });
+    if (!delimiter)
+      return Promise.resolve({ objects: keys.slice(0, limit).map((key) => ({ key })), delimitedPrefixes: [] as string[], truncated: keys.length > limit });
     const prefixes = [...new Set(keys.map((key) => key.slice(prefix.length)).filter((rest) => rest.includes(delimiter))
       .map((rest) => prefix + rest.slice(0, rest.indexOf(delimiter) + delimiter.length)))];
-    return Promise.resolve({ objects: [], delimitedPrefixes: prefixes.slice(0, limit) });
+    return Promise.resolve({ objects: [], delimitedPrefixes: prefixes.slice(0, limit), truncated: prefixes.length > limit });
+  }
+  heads: string[] = [];
+  head(key: string) {
+    this.heads.push(key);
+    return Promise.resolve(this.objects.has(key) ? { key } : null);
   }
   delete(keys: string[]) {
     this.deletes.push(keys);
@@ -348,6 +354,67 @@ test('the cleanup deletes every manual copy but the kept ones, a bounded batch p
   assert.equal(backups.lists - lists, 1, 'one list when there is nothing to delete');
   backups.failList = true;
   await assert.rejects(pruneManualStep(bucket, []), /synthetic_list_failure/);
+});
+
+test('the daily prune keeps the newest seven complete daily copies and the one being written, whatever their age', async () => {
+  const backups = new Bucket();
+  const bucket = backups as unknown as R2Bucket;
+  const day = (offset: number) => new Date(NOW - offset * DAY).toISOString().slice(0, 10);
+  // Ten complete daily copies a day apart, two of them a year old (the job stopped once); one failed job's parts between
+  // them, and one older than all; the copy a daily job is writing now.
+  const complete = [0, 1, 2, 4, 5, 6, 7, 8, 370, 371].map((offset) => `daily/${day(offset)}/`);
+  for (const prefix of complete) {
+    backups.seed(`${prefix}complete.json`, '{}');
+    backups.seed(`${prefix}requests/00000.ndjson.gz`, '');
+  }
+  backups.seed(`daily/${day(3)}/requests/00000.ndjson.gz`, '');
+  backups.seed(`daily/${day(400)}/bodies/requests/todofy/synthetic-1.json`, '{}');
+  const current = `daily/${new Date(NOW + DAY).toISOString().slice(0, 10)}/`;
+  backups.seed(`${current}requests/00000.ndjson.gz`, '');
+  // Manual copies: one started the day before the oldest daily copy kept, one on that day, one today.
+  for (const prefix of [`manual/${day(8)}T235959Z/`, `manual/${day(7)}T000000Z/`, `manual/${day(0)}T120000Z/`])
+    backups.seed(`${prefix}complete.json`, '{}');
+  backups.seed('daily/notes.txt', '');
+  const doomed = await planDailyPrune(bucket, current);
+  assert.deepEqual(doomed, [
+    `daily/${day(400)}/`, `daily/${day(371)}/`, `daily/${day(370)}/`, `daily/${day(8)}/`, `daily/${day(3)}/`,
+    `manual/${day(8)}T235959Z/`,
+  ]);
+  assert.equal(backups.lists, 2, 'one listing of the daily copies and one of the manual ones');
+  assert.ok(backups.heads.length <= DAILY_KEEP + 1, 'it stops reading markers once seven complete copies are found');
+  let left = doomed;
+  for (let step = 0; left.length; step += 1) {
+    assert.ok(step < 20);
+    left = await pruneStep(bucket, left);
+  }
+  const prefixes = new Set([...backups.objects.keys()].map((key) => key.slice(0, key.indexOf('/', key.indexOf('/') + 1) + 1)));
+  assert.deepEqual([...prefixes].filter((prefix) => prefix.startsWith('daily/')).sort(),
+    [...[0, 1, 2, 4, 5, 6, 7].map((offset) => `daily/${day(offset)}/`), current].sort());
+  assert.deepEqual([...prefixes].filter((prefix) => prefix.startsWith('manual/')).sort(), [`manual/${day(7)}T000000Z/`, `manual/${day(0)}T120000Z/`]);
+  assert.ok(backups.objects.has('daily/notes.txt'), 'nothing but copy prefixes is touched');
+  // Fewer than seven complete copies: every one stays, and so does every manual copy.
+  const young = new Bucket();
+  for (const offset of [0, 1, 30]) young.seed(`daily/${day(offset)}/complete.json`, '{}');
+  young.seed(`manual/${day(90)}T000000Z/complete.json`, '{}');
+  assert.deepEqual(await planDailyPrune(young as unknown as R2Bucket, null), []);
+});
+
+test('a daily prune step deletes a bounded batch of one copy and keeps it listed until it is empty', async () => {
+  const backups = new Bucket();
+  const bucket = backups as unknown as R2Bucket;
+  for (let index = 0; index < PRUNE_KEYS_PER_STEP + 3; index += 1)
+    backups.seed(`daily/2026-01-02/bodies/requests/todofy/synthetic-${String(index).padStart(5, '0')}.json`, '{}');
+  backups.seed('daily/2026-01-03/complete.json', '{}');
+  let left = await pruneStep(bucket, ['daily/2026-01-02/', 'daily/2026-01-03/']);
+  assert.deepEqual(left, ['daily/2026-01-02/', 'daily/2026-01-03/']);
+  left = await pruneStep(bucket, left);
+  assert.deepEqual(left, ['daily/2026-01-03/']);
+  assert.deepEqual(backups.deletes.map((keys) => keys.length), [PRUNE_KEYS_PER_STEP, 3]);
+  assert.deepEqual(await pruneStep(bucket, ['daily/../', 'models/x/']), ['models/x/'], 'a name that is not a copy is dropped');
+  assert.deepEqual(await pruneStep(bucket, left), []);
+  assert.deepEqual([...backups.objects.keys()], []);
+  backups.failList = true;
+  await assert.rejects(pruneStep(bucket, ['daily/2026-01-04/']), /synthetic_list_failure/);
 });
 
 test('the restore tool downloads a daily copy by date or the manual one by its prefix, never both', () => {

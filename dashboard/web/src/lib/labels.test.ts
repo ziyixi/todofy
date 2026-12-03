@@ -250,4 +250,18 @@ describe('labels', () => {
     expect(runCodeLabel('internal')).toBe('内部出错')
     expect(runCodeLabel('signature_invalid')).toBe('签名未通过：VPS 上没有装这把公钥')
   })
+
+  it("words every code a backup verification's run ends with, and every problem its warning counts", () => {
+    // worker/src/backup-verify.ts, and Tasks' and Personal MCP's: refusals, and the first problem found.
+    for (const code of [
+      'busy', 'daily_cap', 'backup_unconfigured', 'backup_missing', 'run_lost', 'manifest_missing', 'manifest_invalid', 'too_many_parts', 'part_missing',
+      'sha256_mismatch', 'rows_mismatch', 'storage_error',
+    ]) expect(runCodeLabel(code), code).not.toBe(code)
+    // backup_verify_failed's metrics.
+    for (const metric of ['manifest_missing', 'manifest_invalid', 'too_many_parts', 'part_missing', 'sha256_mismatch', 'rows_mismatch', 'storage_error']) {
+      expect(isKnownCounter(metric), metric).toBe(true)
+    }
+    expect(runCodeLabel('sha256_mismatch')).toBe('SHA-256 与清单不符')
+    expect(counterInfo('part_missing').label).toBe('缺失的分片')
+  })
 })

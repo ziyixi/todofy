@@ -91,7 +91,7 @@ delete the plaintext input and SQL. Do not run ad-hoc production SQL or commit s
 
 ## Backup and testing
 
-The existing weekly backup includes all three tables and reference columns. Restore orders Objective before KR
+The existing daily backup includes all three tables and reference columns. Restore orders Objective before KR
 before progress. Pre-Goals backups restore them empty and use default empty Task/Bet references.
 
 Tests use synthetic definitions/mail/tasks and local D1. They cover result CRUD, masks/replay, Step inheritance,

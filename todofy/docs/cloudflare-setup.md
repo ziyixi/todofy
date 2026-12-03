@@ -34,19 +34,25 @@ and storage boundaries are in the [gateway contract](gateway-contract.md).
 
 ## 7. Backups and restore
 
-The coordinator backs D1 up to the private bucket `todofy-backups` every Sunday at 10:00 UTC, and once
+The coordinator backs D1 up to the private bucket `todofy-backups` every day at 10:00 UTC, and once
 right after its first deploy or whenever the object lost its state (`worker/todofy/runtime/backup.py`;
 the owner UI's health page shows the last one). Each job writes every table, `legacy_mail_text`
 included, under its own prefix named after the second it started: `backups/<job start>/<table>/<n>.ndjson.gz`
 plus `manifest.json`, written last (tables, columns, row counts, SHA-256 per part, schema version from
 `d1_migrations`); a prefix without a manifest is incomplete. A job never deletes or rewrites another
-backup, so a job that fails cannot cost a complete one. After each new backup, the newest 6 complete
-ones are kept and older complete ones and every older incomplete prefix are deleted. A backup that
-finished early on a Sunday is not repeated at 10:00 the same day. While a backup runs (a few minutes,
-30 at most) mail processing waits and owner writes answer 503; webhooks are still accepted.
+backup, so a job that fails cannot cost a complete one. After each new backup, the 7 newest complete ones
+and the newest of each of the last 6 ISO weeks are kept (about a dozen, as far back as the six weekly
+copies reached before the backup ran daily), and the other complete ones and every older incomplete prefix
+are deleted. A backup that finished early in the day is not repeated at 10:00 the same
+day. A slot the weekly releases stored, up to a week ahead, counts as the day's 10:00 (the next day's after a
+backup that completed that day), so the first daily backup comes on the day of the release that made it daily. While a backup runs (a few minutes, 30 at most) mail processing waits and owner writes answer 503;
+webhooks are still accepted. Since the backup runs daily, that pause comes once a day around 10:00 UTC.
+A day's failed job is tried again 6 hours later, twice, then at the next day's 10:00; `backup_stale` is
+raised after 3 days without a complete backup, and an ops guard (`shed`) holds a new backup back for at most
+36 hours since the last complete one.
 
 Before Tasks backed itself up, each backup also held the Tasks app's D1 (`backups/<job start>/tasks/` and the
-manifest's `tasks` section). Tasks now keeps its own weekly backups in its own bucket
+manifest's `tasks` section). Tasks now keeps its own daily backups in its own bucket
 ([tasks/docs/backup.md](../../tasks/docs/backup.md)), and its restore tool also reads those older backups until they
 rotate out; `download` below fetches Todofy's parts only.
 

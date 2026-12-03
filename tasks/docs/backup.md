@@ -1,14 +1,16 @@
 # Backup and restore
 
 Tasks' D1 holds the only copy of every task, project and completion. Two copies protect it: D1 Time Travel
-(7 days on Workers Free) for a recent mistake, and Tasks' own weekly backup in its private R2 bucket `tasks-backups`
+(7 days on Workers Free) for a recent mistake, and Tasks' own daily backup in its private R2 bucket `tasks-backups`
 for older points and a lost database. Home can also ask for one manual backup a day ([below](#manual-backup-backup_now)).
 
-## What the weekly backup holds
+## What the daily backup holds
 
-The `TaskJobs` object (`worker/src/jobs.ts`) runs the backup (`worker/src/backup-runner.ts`) every Sunday at 10:00
+The `TaskJobs` object (`worker/src/jobs.ts`) runs the backup (`worker/src/backup-runner.ts`) every day at 10:00
 UTC, and at once when the object has no backup state yet: right after the release that bound the bucket, or after the
-object lost its storage. It needs no cron, secret, credential or binding to another app; "Infra apply" created the
+object lost its storage. A slot the weekly releases stored, up to a week ahead, counts as the day's 10:00 (the next
+day's after a backup that completed that day), so the first daily backup comes on the day of the release that made the
+backup daily. It needs no cron, secret, credential or binding to another app; "Infra apply" created the
 bucket (`infra/storage.tf`).
 
 - Each job writes under its own prefix, named after the second it started:
@@ -27,11 +29,14 @@ bucket (`infra/storage.tf`).
 - A job runs in steps a second apart, each bounded for Workers Free: the plan (one batch), then at most 30 D1
   statements of pages (15 pages of at most 100 rows and half a MiB) stored as one part per table, then the manifest.
   A failed step runs again from the parts stored so far; three failed steps in a row fail the job, which starts again
-  6 hours later, or on the next Sunday after the third failed job in a row.
-- After each new backup the newest six complete ones are kept, and older ones and every incomplete prefix older than
-  the new one are deleted. A job never rewrites a complete backup.
+  6 hours later, or at the next day's 10:00 after the third failed job in a row.
+- After each new backup the retention keeps the 7 newest complete backups and the newest of each of the 6 newest ISO
+  weeks: about a dozen copies, the last seven days' and one a week back five to six weeks, as far as the six weekly
+  copies reached before the backup ran daily. Two backups of one day are two of the seven, so a later one never
+  takes an earlier one's place. Every other complete backup and every incomplete prefix older than the new one are
+  deleted. A job never rewrites a complete backup.
 - Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (critical: no
-  complete backup for 8 days) and `backup_failed` (warning: the last job failed).
+  complete backup for 3 days) and `backup_failed` (warning: the last job failed).
 
 Owner edits continue while a job runs (about a minute), so the copy is a fuzzy snapshot: an edit made meanwhile may
 or may not be in it. The restore tool warns when the manifest's two change sequences differ, and it refuses a backup
@@ -45,26 +50,53 @@ way.
 ## Manual backup (`backup_now`)
 
 Home reaches the operation `backup_now` (`tasks/app.toml` `[[operations]]`) through Tasks' Ops entrypoint, which
-answers ops.catalog.v1 (`worker/src/op-runs.ts`). It starts the same job as the weekly backup, at once from the jobs
+answers ops.catalog.v1 (`worker/src/op-runs.ts`). It starts the same job as the daily backup, at once from the jobs
 object's Alarm, marked manual:
 
 - It writes under `manual/<job start>/` with the same parts and manifest, then `latest.json` names it. Only the newest
-  manual backup is kept: once it completes, every other `manual/` prefix is deleted, and each weekly job also deletes
-  the parts of a manual job that failed. A manual backup never takes one of the six weekly places and never moves the
-  weekly schedule: a weekly job that falls due meanwhile runs right after it.
+  manual backup is kept: once it completes, every other `manual/` prefix is deleted, and each daily job also deletes
+  the parts of a manual job that failed. A manual backup never takes one of the daily backups' places and never moves
+  the daily schedule: a daily job that falls due meanwhile runs right after it.
 - Nothing pauses: owner edits, Plan, Focus, Mail and TaskInbox go on, and an edit made meanwhile may or may not be in
   the copy. A complete manual backup counts as the last backup, so `backup_stale` and `backup_failed` clear; a failed
-  one ends its run `failed` (`storage_error`) and raises `backup_failed`, as a failed weekly job does. Either way the
-  weekly schedule and its retries stay as they were.
+  one ends its run `failed` (`storage_error`) and raises `backup_failed`, as a failed daily job does. Either way the
+  daily schedule and its retries stay as they were.
 - It is refused (never started, and not counted) with `invalid_argument` for a target or an until,
   `backup_unconfigured` without the bucket (then Tasks makes no backup at all), `daily_cap` once a run started this
-  UTC day (a failed one included), `busy` while a weekly or manual job runs, and `recent_backup` when a complete
+  UTC day (a failed one included), `busy` while a daily or manual job runs, and `recent_backup` when a complete
   backup finished less than 20 hours ago (`RECENT_BACKUP_MS`).
 - A run reads `queued` until its job planned, `running` until it ends, then `succeeded` with the counters `tables`,
   `rows` and `bytes`, or `failed`. A release that removes the bucket's binding while a manual job is stored ends its
-  run `failed` (`backup_unconfigured`), and the next Alarm drops the job; a weekly job waits for the binding instead.
+  run `failed` (`backup_unconfigured`), and the next Alarm drops the job; a daily job waits for the binding instead.
   The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state, not D1: no backup holds it, a
   restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
+
+## Verification (`backup_verify`)
+
+Home's operation `backup_verify` (`tasks/app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete
+backup still reads back as its manifest says, without restoring it. It runs in the jobs object, so no content leaves
+Tasks, and it creates and deletes nothing:
+
+- The run fixes the backup it checks when it starts (the one `latest.json` names). The jobs object's Alarm then takes
+  a step a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB),
+  and checks that each part exists, has the manifest's size and SHA-256, and gunzips to its row count. A manifest of
+  more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is tried again a minute later;
+  three in a row end the run `storage_error`.
+- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
+  `failed_parts`, or `failed` with the first problem found: `manifest_missing`, `manifest_invalid`, `too_many_parts`,
+  `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or `backup_unconfigured` when the binding went
+  away meanwhile.
+- It is refused with `invalid_argument` for a target or an until, `backup_unconfigured` without the bucket,
+  `backup_missing` before the first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a
+  backup job or another verification runs. While it runs, `backup_now` is refused `busy` too: a manual backup's cleanup
+  could delete the manual backup it checks.
+- Home's Tasks status then reports `backup_verify_at_ms` (when it ended), `backup_verify_ok` (1 or 0) and
+  `backup_verify_backup_at_ms` (when the checked backup completed, as `last_backup_at` reported it), and while the last
+  verification failed the warning `backup_verify_failed`, whose metrics count each problem by its code. The result
+  stays in the jobs object (`verify`, beside the backup's state) until the next verification ends.
+
+A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
+that as below.
 
 ## Recent mistake: Time Travel (within 7 days)
 
@@ -88,7 +120,7 @@ afterwards.
 3. From `tasks/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part with
    `wrangler r2 object get` and checks each against the manifest; `--backup backups/<job start>` picks an older
    one, and `--backup manual/<job start>` the manual one (the R2 dashboard lists the prefixes). A backup made after
-   the mistake, weekly or manual, holds it too: pick one from before it by its prefix. A `backup_now` that completes
+   the mistake, daily or manual, holds it too: pick one from before it by its prefix. A `backup_now` that completes
    meanwhile becomes `latest.json` and deletes every other `manual/` prefix, so run `download` right after choosing
    and start no `backup_now` on Home until it ends; a part deleted meanwhile stops it with
    `wrangler r2 object get failed`, and you then choose again:

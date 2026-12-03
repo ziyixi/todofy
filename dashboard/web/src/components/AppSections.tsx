@@ -9,7 +9,7 @@
 import type { AppRecord, AppOperation } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { AppDetail, AttentionItem, CloudflareView, EntryState, OpsSeverity, OpsStatus, OpsView, RegistryEntry, ResourceRow, WebsiteSyncStatus } from '../../../worker/src/api-types.ts'
 import { toApiError } from '../api/client'
-import type { BackupState } from '../lib/backup'
+import { VERIFY_COUNTERS, type BackupState, type Verification } from '../lib/backup'
 import { statusLine } from '../lib/entry-status'
 import { formatBytesDecimal, formatCpu, formatNumber, formatPercent, formatRelative, formatTime } from '../lib/format'
 import {
@@ -160,9 +160,12 @@ function Modes({ status }: { status: OpsStatus }) {
 }
 
 function Counters({ status }: { status: OpsStatus }) {
-  // Personal MCP's counters are its connection's facts above; Newsletter's configuration clocks are in 内容配置.
+  // Personal MCP's counters are its connection's facts above; Newsletter's configuration clocks are in 内容配置; a
+  // backup verification's are one fact under 备份.
   if (status.app === 'personal-mcp') return null
-  const counters = Object.entries(status.counters).filter(([key]) => status.app !== 'newsletter' || !key.startsWith('newsletter_config_'))
+  const counters = Object.entries(status.counters).filter(
+    ([key]) => (status.app !== 'newsletter' || !key.startsWith('newsletter_config_')) && !VERIFY_COUNTERS.has(key),
+  )
   if (counters.length === 0) return null
   const known = counters.filter(([key]) => isKnownCounter(key))
   // Every counter, behind one line: the signals above are what needs a look. One without a Chinese name only under 原始计数.
@@ -287,10 +290,10 @@ export function OperationsSection({ reg, entry, record, ops, now }: {
 // ---- 备份 ------------------------------------------------------------------------------------------------------
 
 /**
- * 备份: the app's last complete backup as it reports it. The second copy and the verification are added here (and on
- * 备份) when Home learns them; nothing is shown for them before.
+ * 备份: the app's last complete backup as it reports it, and its newest verification once one ended. The second copy is
+ * added here (and on 备份) when Home learns it; nothing is shown for it before.
  */
-export function BackupSection({ backup, now }: { backup: BackupState; now: Date }) {
+export function BackupSection({ backup, verification, now }: { backup: BackupState; verification: Verification | null; now: Date }) {
   return (
     <Section id="app-backup" title="备份" aside={<a href={routeHash({ view: 'backups' })}>全部备份 →</a>}>
       <Facts>
@@ -298,9 +301,25 @@ export function BackupSection({ backup, now }: { backup: BackupState; now: Date 
           <Pill tone={backup.tone}>{backup.label}</Pill>
         </Fact>
         <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
+        <VerificationFact verification={verification} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
     </Section>
+  )
+}
+
+/**
+ * The newest verification as one fact, none before the first: a passed one is 已校验，未演练 (it read the backup back, no
+ * restore was drilled), and says so when the backup it checked is not the newest.
+ */
+export function VerificationFact({ verification, lastBackupAt, now }: { verification: Verification | null; lastBackupAt: string | null; now: Date }) {
+  if (verification === null) return null
+  const older = lastBackupAt !== null && Date.parse(verification.backupAt) < Date.parse(lastBackupAt)
+  return (
+    <Fact label="备份校验">
+      {verification.passed ? '已校验，未演练' : '校验未通过'} · <Time iso={verification.at} now={now} />
+      {older ? <span className="muted"> · 校验的不是最新一份</span> : null}
+    </Fact>
   )
 }
 

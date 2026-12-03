@@ -1,5 +1,5 @@
 /**
- * Tasks' weekly backup (src/backup-runner.ts) on real D1 and R2 at fixed clocks, with the object's storage as a Map,
+ * Tasks' daily backup (src/backup-runner.ts) on real D1 and R2 at fixed clocks, with the object's storage as a Map,
  * and backup_now's manual job beside it; then the jobs object running it from its Alarm, Ops reporting it and
  * tools/backup-restore.ts restoring it with wrangler into a new local D1, as docs/backup.md rehearses. Synthetic rows
  * only.
@@ -28,8 +28,11 @@ import {
   MANUAL_ROOT,
   MAX_FAILED_JOBS,
   manualProgress,
+  KEEP_RECENT,
+  KEEP_WEEKS,
   nextRun,
   QUERY_BUDGET,
+  retainedBackups,
   runBackup,
   startManualBackup,
   type BackupPart,
@@ -45,8 +48,8 @@ const WRANGLER = process.env.BAZEL_WRANGLER
   ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
   : join(HERE, '../../node_modules/.bin/wrangler');
 const DAY = 86_400_000;
-/** A Sunday at 10:00 UTC, the weekly slot. */
-const SUNDAY = Date.parse('2026-10-25T10:00:00Z');
+/** A day's 10:00 UTC, the daily slot (a Sunday). */
+const SLOT = Date.parse('2026-10-25T10:00:00Z');
 /** More tasks than one step's pages hold: 1,600 rows are 16 pages of 100. */
 const TASK_ROWS = 1600;
 
@@ -136,34 +139,37 @@ async function partRows(parts: BackupPart[]): Promise<unknown[][]> {
 test('a job plans, writes one part per table and step, then its manifest and latest.json', async () => {
   const store = new Store();
   // Without a state the job is due at once, so Home's status brings the Alarm forward.
-  expect(await backupStatus(env(), store)).toEqual({
+  expect(await backupStatus(env(), store, SLOT)).toEqual({
     facts: { status: 'never', last_backup_at: null, since: null },
     due: 0,
   });
   // The first step only plans, in one batch; nothing is stored yet.
   const planning = measuredReads(harness.db);
-  expect(await runBackup(env({ DB: planning.db }), store, SUNDAY)).toBe(SUNDAY + CONTINUE_MS);
+  expect(await runBackup(env({ DB: planning.db }), store, SLOT)).toBe(SLOT + CONTINUE_MS);
   expect(planning.metrics.statements).toBe(PLAN_STATEMENTS);
   expect(store.state.job?.prefix).toBe('backups/2026-10-25T100000Z/');
   expect((await bucket.list({ prefix: 'backups/' })).objects).toEqual([]);
   // A running job keeps its own pace: the status does not bring its next step forward.
-  expect(await backupStatus(env(), store)).toEqual({
-    facts: { status: 'running', last_backup_at: null, since: SUNDAY },
+  expect(await backupStatus(env(), store, SLOT)).toEqual({
+    facts: { status: 'running', last_backup_at: null, since: SLOT },
     due: Infinity,
   });
   // Every later step stays within its statement budget.
-  let next = SUNDAY + CONTINUE_MS;
-  for (let steps = 0; next === SUNDAY + CONTINUE_MS; steps++) {
+  let next = SLOT + CONTINUE_MS;
+  for (let steps = 0; next === SLOT + CONTINUE_MS; steps++) {
     expect(steps).toBeLessThan(20);
     const step = measuredReads(harness.db);
-    next = await runBackup(env({ DB: step.db }), store, SUNDAY);
+    next = await runBackup(env({ DB: step.db }), store, SLOT);
     expect(step.metrics.statements).toBeLessThanOrEqual(QUERY_BUDGET);
   }
-  // Done: the next job is next Sunday's.
-  expect(next).toBe(SUNDAY + 7 * DAY);
-  expect(nextRun(SUNDAY, true)).toBe(next);
-  expect(store.state).toMatchObject({ status: 'ok', last_backup_at: SUNDAY, failed_jobs: 0, job: null });
-  expect((await backupStatus(env(), store)).due).toBe(SUNDAY + 7 * DAY);
+  // Done: the next job is the next day's.
+  expect(next).toBe(SLOT + DAY);
+  expect(nextRun(SLOT, true)).toBe(next);
+  expect(nextRun(SLOT - 1)).toBe(SLOT);
+  expect(nextRun(SLOT + 1)).toBe(SLOT + DAY);
+  expect(nextRun(SLOT - 9 * 3_600_000, true)).toBe(SLOT + DAY);
+  expect(store.state).toMatchObject({ status: 'ok', last_backup_at: SLOT, failed_jobs: 0, job: null });
+  expect((await backupStatus(env(), store, SLOT)).due).toBe(SLOT + DAY);
 
   expect(await json(LATEST)).toEqual({ key: 'backups/2026-10-25T100000Z/' });
   const manifest = await json<Manifest>(`backups/2026-10-25T100000Z/${MANIFEST}`);
@@ -180,8 +186,8 @@ test('a job plans, writes one part per table and step, then its manifest and lat
   const tasks = manifest.tasks.tables.find((table) => table.name === 'tasks');
   expect(tasks?.parts.length).toBeGreaterThan(1);
   expect(tasks?.rows).toBe(TASK_ROWS);
-  // Not due again before next Sunday.
-  expect(await runBackup(env(), store, SUNDAY + DAY)).toBe(SUNDAY + 7 * DAY);
+  // Not due again before the next day's slot.
+  expect(await runBackup(env(), store, SLOT + 3_600_000)).toBe(SLOT + DAY);
 });
 
 test('a failed step repeats its pages; three in a row fail the job, which is tried again later', async () => {
@@ -199,7 +205,7 @@ test('a failed step repeats its pages; three in a row fail the job, which is tri
     list: bucket.list.bind(bucket),
     delete: bucket.delete.bind(bucket),
   } as unknown as R2Bucket;
-  const at = SUNDAY + 7 * DAY;
+  const at = SLOT + 7 * DAY;
   const store = new Store();
   await runBackup(env({ BACKUPS: flaky }), store, at); // the plan
   failures = 1;
@@ -218,65 +224,117 @@ test('a failed step repeats its pages; three in a row fail the job, which is tri
   for (let step = 1; step <= 3; step++) await runBackup(env({ BACKUPS: flaky }), failing, later);
   expect(failing.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
   expect(failing.state.next_run).toBe(later + FAILED_RETRY_MS);
-  expect((await backupStatus(env(), failing)).facts).toMatchObject({ status: 'failed', last_backup_at: null });
+  expect((await backupStatus(env(), failing, later)).facts).toMatchObject({ status: 'failed', last_backup_at: null });
   failures = 0;
 });
 
-test('the newest six complete backups stay; older ones and incomplete leftovers go', async () => {
-  const older = Array.from({ length: 6 }, (_, index) => `backups/2020-0${String(index + 1)}-05T100000Z/`);
-  const incomplete = 'backups/2020-01-12T100000Z/';
+test('the newest seven complete backups and the newest of six ISO weeks stay; others and incomplete leftovers go', async () => {
+  // The earlier tests left complete backups on 25 October and 1 November. Older ones: some days apart, two on one day,
+  // a failed job's parts among them, and one long gone by.
+  const older = [
+    'backups/2020-01-04T100000Z/',
+    'backups/2026-09-01T100000Z/',
+    'backups/2026-09-30T100000Z/',
+    'backups/2026-10-02T100000Z/',
+    'backups/2026-10-05T100000Z/',
+    'backups/2026-10-14T100000Z/',
+    'backups/2026-10-15T100000Z/',
+    'backups/2026-10-15T160000Z/',
+    'backups/2026-11-05T100000Z/',
+    'backups/2026-11-06T100000Z/',
+    'backups/2026-11-07T100000Z/',
+  ];
+  const incomplete = ['backups/2026-10-16T100000Z/', 'backups/2026-11-07T160000Z/'];
   for (const prefix of older) {
     await bucket.put(`${prefix}${MANIFEST}`, '{}');
     await bucket.put(`${prefix}tasks/00001.ndjson.gz`, 'x');
   }
-  await bucket.put(`${incomplete}tasks/00001.ndjson.gz`, 'x');
+  for (const prefix of incomplete) await bucket.put(`${prefix}tasks/00001.ndjson.gz`, 'x');
   const store = new Store();
-  await finish(store, SUNDAY + 14 * DAY);
-  // This job's, the two before it (25 October and 1 November) and the three newest seeded ones.
+  await finish(store, SLOT + 14 * DAY);
   expect(store.state.last_key).toBe('backups/2026-11-08T100000Z/');
+  // The newest seven: 8, 7, 6, 5 and 1 November, 25 October and the later one of 15 October. ISO weeks: 2026-W45
+  // (8 November), W44 (1 November), W43 (25 October), W42 (15 October, the later one), W41 (5 October) and W40
+  // (2 October).
   expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual([
-    ...older.slice(3),
+    'backups/2026-10-02T100000Z/',
+    'backups/2026-10-05T100000Z/',
+    'backups/2026-10-15T160000Z/',
     'backups/2026-10-25T100000Z/',
     'backups/2026-11-01T100000Z/',
+    'backups/2026-11-05T100000Z/',
+    'backups/2026-11-06T100000Z/',
+    'backups/2026-11-07T100000Z/',
     'backups/2026-11-08T100000Z/',
   ]);
-  expect((await bucket.list({ prefix: incomplete })).objects).toEqual([]);
+  for (const prefix of incomplete) expect((await bucket.list({ prefix })).objects).toEqual([]);
+});
+
+test('the retention keeps two backups of a day among the newest, and a week by the ISO week of its start', () => {
+  const days = (count: number, from: string) =>
+    Array.from({ length: count }, (_, index) => `backups/${new Date(Date.parse(from) - index * DAY).toISOString().slice(0, 10)}T100000Z/`);
+  // Daily for 60 days: the last seven, then each ISO week's Sunday (its newest day) back to the sixth week.
+  const daily = days(60, '2026-11-25T00:00:00Z');
+  expect([...retainedBackups(daily)].sort()).toEqual(
+    [
+      ...days(7, '2026-11-25T00:00:00Z'),
+      'backups/2026-11-15T100000Z/',
+      'backups/2026-11-08T100000Z/',
+      'backups/2026-11-01T100000Z/',
+      'backups/2026-10-25T100000Z/',
+    ].sort(),
+  );
+  // Two backups of one day (a job after the object lost its state) are two of the newest seven.
+  const today = ['backups/2026-11-24T100000Z/', 'backups/2026-11-24T160000Z/'];
+  expect([...retainedBackups([...today, ...days(10, '2026-11-23T00:00:00Z')])].sort()).toEqual(
+    [...today, ...days(5, '2026-11-23T00:00:00Z'), 'backups/2026-11-15T100000Z/'].sort(),
+  );
+  // Past the seven, a week is its ISO week: 2026's week 53 runs from 28 December to 3 January, and 2027's week 1
+  // starts on 4 January, so 4 January shares a week with the ones kept and 28 December one with 3 January.
+  expect([...retainedBackups([...days(8, '2027-01-11T00:00:00Z'), 'backups/2027-01-03T100000Z/', 'backups/2026-12-28T100000Z/'])].sort()).toEqual(
+    [...days(7, '2027-01-11T00:00:00Z'), 'backups/2027-01-03T100000Z/'].sort(),
+  );
+  expect(KEEP_RECENT).toBe(7);
+  expect(KEEP_WEEKS).toBe(6);
+  expect(retainedBackups([]).size).toBe(0);
 });
 
 test('Ops reports the age of the last backup, a stale one and a failed job', () => {
-  const now = SUNDAY + DAY;
+  const now = SLOT + DAY;
   expect(backupOps(null, now)).toEqual({ counters: {}, signals: [], lastBackupAt: null });
   expect(backupOps({ status: 'never', last_backup_at: null, since: null }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'ok', last_backup_at: SUNDAY, since: SUNDAY - 30 * DAY }, now)).toEqual({
+  expect(backupOps({ status: 'ok', last_backup_at: SLOT, since: SLOT - 30 * DAY }, now)).toEqual({
     counters: { backup_age_seconds: 86_400 },
     signals: [],
     lastBackupAt: '2026-10-25T10:00:00.000Z',
   });
+  expect(BACKUP_STALE_MS).toBe(3 * DAY);
   const stale = backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, since: 0 }, now);
   expect(stale.signals).toEqual([
-    { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { age_seconds: 8 * 86_400 + 1, has_backup: 1 } },
+    { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
   // Before a first complete backup, from the first step on.
   expect(backupOps({ status: 'running', last_backup_at: null, since: now - DAY }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'failed', last_backup_at: null, since: now - 9 * DAY }, now).signals).toEqual([
+  expect(backupOps({ status: 'failed', last_backup_at: null, since: now - 4 * DAY }, now).signals).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
 });
 
-test('a manual job stores under manual/, keeps only the newest manual backup, sets the status and leaves the weekly schedule', async () => {
-  const weekly = await bucket.list({ prefix: 'backups/', delimiter: '/' });
+test('a manual job stores under manual/, keeps only the newest manual backup, sets the status and leaves the daily schedule', async () => {
+  const daily = await bucket.list({ prefix: 'backups/', delimiter: '/' });
   const manual = async () => (await bucket.list({ prefix: MANUAL_ROOT, delimiter: '/' })).delimitedPrefixes;
-  const next = SUNDAY + 21 * DAY;
-  const at = SUNDAY + 15 * DAY;
+  const hour = 3_600_000;
+  const next = SLOT + 16 * DAY;
+  const at = SLOT + 15 * DAY;
   const store = new Store();
   const signals = async (now: number) =>
-    backupOps((await backupStatus(env(), store)).facts, now).signals.map((signal) => signal.code);
-  // The weekly state after failed jobs in a row (the next one on 15 November), the last complete backup more than
-  // eight days old: backup_stale and backup_failed.
+    backupOps((await backupStatus(env(), store, now)).facts, now).signals.map((signal) => signal.code);
+  // The daily state after failed jobs in a row (the next one at the next day's 10:00), the last complete backup more
+  // than three days old: backup_stale and backup_failed.
   store.values.set('backup', {
-    since: SUNDAY,
+    since: SLOT,
     next_run: next,
     failed_jobs: MAX_FAILED_JOBS,
     status: 'failed',
@@ -292,7 +350,7 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
   expect(manualProgress(store.state, 'op-2026-11-09-00000001')).toEqual({ state: 'running' });
   await finish(store, at);
   const first = `${MANUAL_ROOT}2026-11-09T100000Z/`;
-  // Complete: the last backup and latest.json, its counts on the run, both signals clear; the weekly schedule and its
+  // Complete: the last backup and latest.json, its counts on the run, both signals clear; the daily schedule and its
   // failed jobs as they were.
   const total = (await harness.db.prepare('SELECT count(*) AS n FROM tasks').first<number>('n')) ?? 0;
   expect(store.state).toMatchObject({
@@ -320,15 +378,15 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
   });
   expect(await runBackup(env(), store, at + 1000)).toBe(next);
   expect(backupNowRefusal(env(), {}, store.state, 0, at + 1000)).toBe('recent_backup');
-  expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual(weekly.delimitedPrefixes);
+  expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual(daily.delimitedPrefixes);
 
-  // The next day's manual backup replaces it.
-  store.values.set('backup', startManualBackup(store.state, 'op-2026-11-10-00000002', at + DAY));
-  await finish(store, at + DAY);
-  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`]);
-  expect(await json(LATEST)).toEqual({ key: `${MANUAL_ROOT}2026-11-10T100000Z/` });
+  // A later manual backup replaces it.
+  store.values.set('backup', startManualBackup(store.state, 'op-2026-11-09-00000002', at + 2 * hour));
+  await finish(store, at + 2 * hour);
+  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-09T120000Z/`]);
+  expect(await json(LATEST)).toEqual({ key: `${MANUAL_ROOT}2026-11-09T120000Z/` });
 
-  // A manual job that fails after its first parts: its run's code and backup_failed; the weekly schedule and its
+  // A manual job that fails after its first parts: its run's code and backup_failed; the daily schedule and its
   // failed jobs stay, and its parts until the next complete backup.
   let failing = false;
   const flaky = {
@@ -340,11 +398,11 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
     delete: bucket.delete.bind(bucket),
   } as unknown as R2Bucket;
   const before = store.state;
-  store.values.set('backup', startManualBackup(store.state, 'op-2026-11-11-00000003', at + 2 * DAY));
-  await runBackup(env({ BACKUPS: flaky }), store, at + 2 * DAY); // the plan
-  await runBackup(env({ BACKUPS: flaky }), store, at + 2 * DAY); // the first parts
+  store.values.set('backup', startManualBackup(store.state, 'op-2026-11-09-00000003', at + 4 * hour));
+  await runBackup(env({ BACKUPS: flaky }), store, at + 4 * hour); // the plan
+  await runBackup(env({ BACKUPS: flaky }), store, at + 4 * hour); // the first parts
   failing = true;
-  for (let step = 1; step <= 3; step++) await runBackup(env({ BACKUPS: flaky }), store, at + 2 * DAY);
+  for (let step = 1; step <= 3; step++) await runBackup(env({ BACKUPS: flaky }), store, at + 4 * hour);
   failing = false;
   expect({ ...store.state, manual: null }).toEqual({
     ...before,
@@ -352,29 +410,71 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
     error_code: 'storage_error',
     manual: null,
   });
-  expect(await signals(at + 2 * DAY)).toEqual(['backup_failed']);
-  expect(store.state.manual).toMatchObject({ run_id: 'op-2026-11-11-00000003', outcome: 'failed', code: 'storage_error' });
-  expect(manualProgress(store.state, 'op-2026-11-11-00000003')).toMatchObject({ state: 'failed', code: 'storage_error' });
-  expect(manualProgress(store.state, 'op-2026-11-10-00000002')).toEqual({ state: 'failed', code: 'run_lost' });
-  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`, `${MANUAL_ROOT}2026-11-11T100000Z/`]);
+  expect(await signals(at + 4 * hour)).toEqual(['backup_failed']);
+  expect(store.state.manual).toMatchObject({ run_id: 'op-2026-11-09-00000003', outcome: 'failed', code: 'storage_error' });
+  expect(manualProgress(store.state, 'op-2026-11-09-00000003')).toMatchObject({ state: 'failed', code: 'storage_error' });
+  expect(manualProgress(store.state, 'op-2026-11-09-00000002')).toEqual({ state: 'failed', code: 'run_lost' });
+  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-09T120000Z/`, `${MANUAL_ROOT}2026-11-09T140000Z/`]);
 
-  // The weekly job, due when it was, deletes the failed job's parts and keeps the newest complete manual backup; it
+  // The daily job, due when it was, deletes the failed job's parts and keeps the newest complete manual backup; it
   // clears the failed jobs.
   expect(await finish(store, next)).toBeGreaterThan(1);
   expect(store.state).toMatchObject({
     status: 'ok',
     failed_jobs: 0,
-    last_key: 'backups/2026-11-15T100000Z/',
-    next_run: next + 7 * DAY,
+    last_key: 'backups/2026-11-10T100000Z/',
+    next_run: next + DAY,
   });
   expect(await signals(next)).toEqual([]);
-  expect(await json(LATEST)).toEqual({ key: 'backups/2026-11-15T100000Z/' });
-  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-10T100000Z/`]);
+  expect(await json(LATEST)).toEqual({ key: 'backups/2026-11-10T100000Z/' });
+  expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-09T120000Z/`]);
 });
 
-test('a weekly job is stored before its first step reads D1, so a backup_now meanwhile finds it busy', async () => {
+test("a slot the weekly releases stored counts as the day's 10:00; the daily slots and retries stay", async () => {
+  // The last weekly backup finished on Sunday 22 November and stored the next Sunday's slot. After the release that
+  // backs up daily, the first daily job comes at 10:00 on the day of the release, at once when that has passed, and on
+  // the Monday when the release comes that Sunday: never on 29 November.
+  const hour = 3_600_000;
+  const sunday = SLOT + 28 * DAY;
   const store = new Store();
-  const at = SUNDAY + 28 * DAY;
+  const weekly: BackupState = {
+    since: SLOT,
+    next_run: sunday + 7 * DAY,
+    failed_jobs: 0,
+    status: 'ok',
+    last_backup_at: sunday + 60_000,
+    last_key: 'backups/2026-11-22T100000Z/',
+    error_code: '',
+    job: null,
+  };
+  store.values.set('backup', weekly);
+  const due = async (now: number) => (await backupStatus(env(), store, now)).due;
+  expect(await due(sunday + 5 * hour)).toBe(sunday + DAY);
+  expect(await due(sunday + DAY - 2 * hour)).toBe(sunday + DAY);
+  expect(await due(sunday + 3 * DAY + 5 * hour)).toBe(sunday + 3 * DAY);
+  expect(await runBackup(env(), store, sunday + DAY - 2 * hour)).toBe(sunday + DAY);
+  expect(store.state.job).toBeNull();
+  // The Alarm comes a little after 10:00: the job starts.
+  expect(await runBackup(env(), store, sunday + DAY + 50)).toBe(sunday + DAY + 50 + CONTINUE_MS); // the plan
+  expect(store.state.job?.prefix).toBe('backups/2026-11-23T100000Z/');
+  // The slot stays stored until a daily job ends.
+  expect(store.state.next_run).toBe(sunday + 7 * DAY);
+
+  // What the daily code stores is left alone: the next day's slot after a backup that finished before 10:00 (no second
+  // backup that day), and a failed job's retry.
+  const early = sunday + DAY - 5 * hour;
+  store.values.set('backup', { ...weekly, last_backup_at: early, next_run: nextRun(early, true) });
+  expect(await due(early + hour)).toBe(sunday + 2 * DAY);
+  expect(await runBackup(env(), store, sunday + DAY + 50)).toBe(sunday + 2 * DAY);
+  expect(store.state.job).toBeNull();
+  const failed = sunday + DAY + 5 * 60_000;
+  store.values.set('backup', { ...weekly, status: 'failed', failed_jobs: 1, next_run: failed + FAILED_RETRY_MS });
+  expect(await due(failed + hour)).toBe(failed + FAILED_RETRY_MS);
+});
+
+test('a daily job is stored before its first step reads D1, so a backup_now meanwhile finds it busy', async () => {
+  const store = new Store();
+  const at = SLOT + 28 * DAY;
   const seen: (string | null)[] = [];
   const db = {
     prepare: harness.db.prepare.bind(harness.db),
@@ -387,8 +487,8 @@ test('a weekly job is stored before its first step reads D1, so a backup_now mea
   expect(seen).toEqual(['backups/2026-11-22T100000Z/', 'busy']);
 });
 
-test('without the binding a stored manual job ends its run backup_unconfigured, and a weekly job waits for it', async () => {
-  const at = SUNDAY + 35 * DAY;
+test('without the binding a stored manual job ends its run backup_unconfigured, and a daily job waits for it', async () => {
+  const at = SLOT + 35 * DAY;
   const run = 'op-2026-11-29-00000004';
   const unbound = { DB: harness.db } as unknown as Env;
   const store = new Store();
@@ -401,7 +501,7 @@ test('without the binding a stored manual job ends its run backup_unconfigured, 
     code: 'backup_unconfigured',
     finishedAt: at + 1000,
   });
-  // A weekly job stays stored without the binding and goes on once it is back.
+  // A daily job stays stored without the binding and goes on once it is back.
   expect(await runBackup(env(), store, at + 2000)).toBe(at + 2000 + CONTINUE_MS); // the plan
   const prefix = 'backups/2026-11-29T100002Z/';
   expect(store.state.job?.prefix).toBe(prefix);

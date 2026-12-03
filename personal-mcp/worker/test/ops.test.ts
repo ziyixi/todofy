@@ -116,7 +116,7 @@ describe('the operation table', () => {
     const answered = buildOpsStatus({
       stage: 'work_memory', build_sha: 'synthetic', subscriptions: 0, deliveries: {}, last_delivery: null, sources: [],
       work: { open: 0, waiting: 0, pending_reports: 0 }, last_tool_at: null, last_subscription_at: null,
-      last_subscription_request: null, backup: null, restore: null, meaning: 'synthetic',
+      last_subscription_request: null, backup: null, restore: null, verify: null, meaning: 'synthetic',
     }, NOW);
     expect(answered.capabilities).toEqual(['op_catalog']);
     expect(buildOpsStatus(undefined, NOW).capabilities).toEqual([]);
@@ -149,8 +149,8 @@ describe('the op ledger', () => {
     host.progress = 'running';
     expect(valid(store.read(id, NOW + 2000) as catalog.OpRun)).toMatchObject({ state: 'running', finished_at: null });
     // The job's end is recorded once, in the step that stores it.
-    store.finishBackupNow({ runId: id, succeeded: true, code: null, counters: { rows: 42, parts: 11, bytes: 5120 } }, NOW + HOUR);
-    store.finishBackupNow({ runId: id, succeeded: false, code: 'storage_error', counters: {} }, NOW + 2 * HOUR);
+    store.finishRun({ runId: id, succeeded: true, code: null, counters: { rows: 42, parts: 11, bytes: 5120 } }, NOW + HOUR);
+    store.finishRun({ runId: id, succeeded: false, code: 'storage_error', counters: {} }, NOW + 2 * HOUR);
     host.progress = null;
     expect(valid(store.read(id, NOW + 3 * HOUR) as catalog.OpRun)).toEqual({ run_id: id, op: 'backup_now', state: 'succeeded', code: null,
       started_at: '2026-11-28T12:00:00.000Z', finished_at: '2026-11-28T13:00:00.000Z', effect_until: null,
@@ -168,7 +168,7 @@ describe('the op ledger', () => {
     host.facts = { ...FACTS };
     // Refusals never count toward the day: this run starts, and the next one is the day's second.
     expect(store.run(input('op-2026-11-28-0005'), NOW)).toMatchObject({ state: 'queued' });
-    store.finishBackupNow({ runId: 'op-2026-11-28-0005', succeeded: false, code: 'storage_error', counters: { rows: 3 } }, NOW + HOUR);
+    store.finishRun({ runId: 'op-2026-11-28-0005', succeeded: false, code: 'storage_error', counters: { rows: 3 } }, NOW + HOUR);
     expect(valid(store.read('op-2026-11-28-0005', NOW + HOUR) as catalog.OpRun))
       .toMatchObject({ state: 'failed', code: 'storage_error', counters: {} });
     host.facts = { ...FACTS };
@@ -176,7 +176,7 @@ describe('the op ledger', () => {
     expect(store.run(input('op-2026-11-29-0007'), NOW + DAY)).toMatchObject({ state: 'queued' });
     expect(host.started).toEqual(['op-2026-11-28-0005', 'op-2026-11-29-0007']);
     // A failure code that is not a Code is reported as backup_failed; a job gone without its end as run_lost.
-    store.finishBackupNow({ runId: 'op-2026-11-29-0007', succeeded: false, code: 'R2 failed', counters: {} }, NOW + DAY);
+    store.finishRun({ runId: 'op-2026-11-29-0007', succeeded: false, code: 'R2 failed', counters: {} }, NOW + DAY);
     expect(store.read('op-2026-11-29-0007', NOW + DAY)).toMatchObject({ state: 'failed', code: 'backup_failed' });
     host.facts = { ...FACTS };
     expect(store.run(input('op-2026-11-30-0008'), NOW + 2 * DAY)).toMatchObject({ state: 'queued' });
@@ -192,7 +192,7 @@ describe('the op ledger', () => {
     store.run(input('op-2026-11-28-0010'), NOW);
     host.facts = { ...FACTS };
     store.run(input('op-2026-11-28-0011'), NOW);
-    store.finishBackupNow({ runId: 'op-2026-11-28-0011', succeeded: true, code: null, counters: { rows: 1, parts: 1, bytes: 1 } }, NOW);
+    store.finishRun({ runId: 'op-2026-11-28-0011', succeeded: true, code: null, counters: { rows: 1, parts: 1, bytes: 1 } }, NOW);
     host.facts = { ...FACTS };
     store.run(input('op-2026-11-29-0012'), NOW + REFUSED_RETENTION_MS + 1);
     expect(ids()).toEqual(['op-2026-11-28-0011', 'op-2026-11-29-0012']);

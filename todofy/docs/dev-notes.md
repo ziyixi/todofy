@@ -42,7 +42,7 @@ uv run pywrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 | `runtime/model.py`, `model_settings.py` | Provider-neutral Router calls and separate saved mail/report selections |
 | `runtime/reports.py`, `retention.py` | Bounded reports/precompute and retention |
 | `runtime/owner_ui.py`, `mail.py` | Current owner/private Mail methods |
-| `runtime/backup.py`, `metrics.py`, `ops.py` | Weekly D1 snapshots, counters and content-free operations |
+| `runtime/backup.py`, `metrics.py`, `ops.py` | Daily D1 snapshots, counters and content-free operations |
 | `runtime/op_catalog.py` | ops.catalog.v1 run ledger (object SQLite `op_runs`, not D1) and the alarm's step of a run |
 | `core/sql/` | Every D1 statement and its expected index |
 | `migrations/`, `api/`, root `proto/`/`contracts/` | Storage history, machine contract, current messages and frozen fixtures |
@@ -111,7 +111,7 @@ ordering. Keep dated old-client responses until [their window](../../docs/histor
 
 ## 6. Backups, metrics and local harness details
 
-Weekly backups freeze their column set, write table parts and the manifest last, and temporarily hold ledger writes.
+Daily backups freeze their column set, write table parts and the manifest last, and temporarily hold ledger writes.
 Restore into a new empty D1 and verify it before switching bindings under maintenance. Details and actual commands
 are in [setup/recovery](cloudflare-setup.md#7-backups-and-restore).
 

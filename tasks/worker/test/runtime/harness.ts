@@ -68,7 +68,7 @@ export async function startHarness(
     ownerToken?: string;
     /** Todofy's Mail entry (fake-mail.ts); unbound when absent. */
     mail?: (request: Request) => Promise<Response>;
-    /** Binds the weekly backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
+    /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
     backups?: boolean;
     /** BUILD_SHA, which a release sets; unset, as in development, by default. */
     build?: string;

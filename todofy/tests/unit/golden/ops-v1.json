@@ -27,9 +27,9 @@
       "gemini_token_budget": 3000000,
       "gemini_calls": 64,
       "carryover_open": 9,
-      "backup_age_seconds": 363600
+      "backup_age_seconds": 104400
     },
-    "last_backup_at": "2026-09-25T10:00:00Z",
+    "last_backup_at": "2026-09-28T10:00:00Z",
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",

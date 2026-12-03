@@ -74,11 +74,11 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 
 HomeState's Alarm prunes the inbox, the guardrails and the usage history (§20), backs every table up daily into
-`home-backups`, runs a restore and runs the operation queue (§15), one
-bounded step per invocation through the same serialized chain; it arms itself for whichever is due first, and a tick
-arms a lost one. The KV holds only the backup's and a
-restore's own state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused
-(`RESTORE_RUNNING`) and ticks do nothing. Details and hazards are in [backup](backup.md).
+`home-backups`, checks the newest backup while a `backup_verify` runs, runs a restore and runs the operation queue
+(§15), one bounded step per invocation through the same serialized chain; it arms itself for whichever is due first,
+and a tick arms a lost one. The KV holds only the backup's, a verification's and a restore's own state. While a
+restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`) and ticks do
+nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
@@ -186,8 +186,8 @@ The digest is Home's list of current warning and critical conditions; it is neve
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
-`backup_failed` (warning) report its own backup ([backup](backup.md)); the `actions_*` warnings report GitHub Actions on
-`main` (§4.1).
+`backup_failed` (warning) report its own backup, and `backup_verify_failed` (warning) its last failed verification
+([backup](backup.md)); the `actions_*` warnings report GitHub Actions on `main` (§4.1).
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
@@ -425,20 +425,22 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Mail Hero | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `retry_failed_deliveries` (T1, idempotent, four a UTC day); `pause_sending` (T2, expires, 24 h) |
 | Todofy | `shed` (T1, expires, 36 h); `retry_stuck_events` (T1, idempotent, three times a UTC day, a model spend cap per run); `pause_processing` (T2, expires, 24 h) |
 | Watch | `shed` (T1, expires, 36 h); `backup_now` (T1, idempotent, once a UTC day); `pause_checks` (T2, expires, 24 h) |
-| Tasks | `backup_now` (T1, idempotent, once a UTC day) |
+| Tasks | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Links | `backup_now` (T1, idempotent, once a UTC day) |
-| Personal MCP | `backup_now` (T1, idempotent, once a UTC day) |
+| Personal MCP | `backup_now`, `backup_verify` (T1, idempotent, once a UTC day each) |
 | Model Router | `backup_now` (T1, idempotent, once a UTC day); `pause_background_callers` (T2, expires, 24 h) |
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `cleanup_by_manifest`, `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
 | Newsletter | `newsletter_notion_reconcile` (T1, idempotent); `newsletter_notion_retry` (T2, manual), through the deployment daemon (§17), only on a batch of unknown Notion writes alone |
-| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `switch_quota_plan` (T2, manual, `owner_home` only) |
+| Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `backup_verify` (T1, idempotent, once a UTC day); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
 binding reaches and which the operation queue runs (§15): `refresh` is RefreshHomeView's work, `canary_run` a manual
 canary of its own (`canary-<run id>`), `website_sync` the relay's sync request with the run's id, `usage_window` a window
-of expected usage to the run's end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan. `worker/src/op-queue.ts` holds the table Home's code runs
+of expected usage to the run's end (§20), `switch_quota_plan` SwitchQuotaPlan's switch to the other plan,
+`backup_verify` the check of the newest backup ([backup](backup.md)), whose steps the Alarm takes in place of the
+queue's. `worker/src/op-queue.ts` holds the table Home's code runs
 (`HOME_OPERATIONS`), and `worker/test/home-operations.test.ts`, the dashboard's `operations_test`, holds app.toml's
 declarations and the generated registry equal to it.
 
@@ -637,8 +639,9 @@ Home changes only on Home; and no shed is shortened. So the owner's command may 
 shed replaces a shorter one made through a connection, which is then no longer a change in effect; so is a queue's
 shed that an override the owner sets on Home replaces. Home's operations
 are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
-receipt) and a canary already created are read back; a refresh or a plan switch ends `lost` (`interrupted`) and never
-runs twice; a shed undone or replaced meanwhile ends `lost` (`undone`) and is never applied again.
+receipt), a canary already created and a backup verification are read back (a verification its start never recorded
+ends `lost`, `run_lost`); a refresh or a plan switch ends `lost` (`interrupted`) and never runs twice; a shed undone
+or replaced meanwhile ends `lost` (`undone`) and is never applied again.
 
 Before any call a run is refused, with Home's code, when the registry no longer declares its operation (`not_offered`),
 when it was undone before it was sent (`undone`), when the declaration refuses its caller (`via_refused`), when it was
@@ -659,9 +662,10 @@ that was refused or failed leaves its change in effect.
 daemon's RunOperation and GetOperation, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
 tick's own bound of 45 (Workers Free: 50 subrequests per invocation). The rest waits for the next Alarm. An Alarm runs
-the queue only when no backup step is due and no restore is unfinished: one invocation's calls are the one's or the
-other's bound, never both. A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a
-run waiting before the one armed, so no accepted run waits for the next day's backup. A restore ends every run the
+the queue only when no backup step or verification step is due and no restore is unfinished: one invocation's calls
+are one of their bounds, never two (a verification's start reads only Home's state; its R2 reads are its own steps).
+A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one
+armed, so no accepted run waits for the next day's backup. A restore ends every run the
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the
 queue over real service bindings through HomeState's probe (`test/stubs/home-queue-probe.js`, its wall-clock Alarm off)
 and measures an Alarm with a full queue against the tick's CPU bounds.
@@ -871,8 +875,9 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
   and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
-  read (未接入监控, or probed or linked only), are named once with why. The second copies and
-  the verifications are added when Home learns them; nothing stands in for them before.
+  read (未接入监控, or probed or linked only), are named once with why. An app's newest verification is a fact of
+  its card once one ended (已校验，未演练 when it passed: the backup was read back, no restore was drilled); the second
+  copies are added when Home learns them; nothing stands in for them before.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).

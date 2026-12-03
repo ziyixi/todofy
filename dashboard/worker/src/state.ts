@@ -41,6 +41,7 @@ import {
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
 import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
+import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
@@ -1012,10 +1013,10 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * The Alarm runs the backup, a restore and the operation queue, one bounded step per invocation, through the serialized
-   * chain, so it never interleaves with a tick or a write; it arms itself for the next step, the next daily job or the
-   * next run due, whichever comes first. An object the Worker no longer routes to (left behind by a restore into a new
-   * one, docs/backup.md) keeps its data and stays quiet.
+   * The Alarm runs the backup, its verification (backup-verify.ts), a restore and the operation queue, one bounded step
+   * per invocation, through the serialized chain, so it never interleaves with a tick or a write; it arms itself for the
+   * next step, the next daily job or the next run due, whichever comes first. An object the Worker no longer routes to
+   * (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
    */
   override async alarm(): Promise<void> {
     if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
@@ -1032,8 +1033,9 @@ export class HomeState extends DurableObject<Env> {
 
   /**
    * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
-   * store being filled); else the retention, then a backup step when one is due, or else the queue's step, so an
-   * invocation's calls are the one's or the other's bound, never both.
+   * store being filled); else the retention, then a backup step when one is due, or else a step of its verification
+   * when one is due (never while a backup job runs: backup-verify.ts verifyDue), or else the queue's step, so an
+   * invocation's calls are one of their bounds, never two.
    */
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
@@ -1050,6 +1052,7 @@ export class HomeState extends DurableObject<Env> {
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now) await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else {
         const step = await this.queue.step(now);
         if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
@@ -1059,14 +1062,15 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Arms the Alarm for the next backup or restore step or the next run due, the only work it does; without one,
-   * disarms it. While a restore is unfinished no run is due.
+   * Arms the Alarm for the next backup, verification or restore step or the next run due, the only work it does;
+   * without one, disarms it. While a restore is unfinished no run is due.
    */
   private async scheduleAlarm(): Promise<void> {
     const restore = restoreState(this.ctx.storage);
     const due = restore?.phase === 'running' ? Date.now()
       : restore?.phase === 'failed' ? Infinity
-      : Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, this.queue.nextDue());
+      : Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
+        this.queue.nextDue());
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -1103,6 +1107,9 @@ export class HomeState extends DurableObject<Env> {
         return this.switchPlanRun(now);
       case 'usage_window':
         return this.usageWindowRun(run, now);
+      case 'backup_verify':
+        // It only records the run; the Alarm's verification steps read the bucket (alarmStep).
+        return startBackupVerify(this.ctx.storage, this.env.HOME_BACKUPS, run.run_id, now, restoreUnfinished(this.ctx.storage));
     }
   }
 
@@ -1118,6 +1125,9 @@ export class HomeState extends DurableObject<Env> {
         const window = this.usageHistory.byRun(run.run_id);
         return window === null ? { state: 'lost', code: 'interrupted' } : { state: 'succeeded', started_at: window.created_at, effect_until: window.ends_at };
       }
+      case 'backup_verify':
+        // Running, ended, or lost (`run_lost`) when its start never recorded it: never a second start.
+        return backupVerifyOutcome(this.ctx.storage, run.run_id);
       case 'refresh':
       case 'switch_quota_plan':
         return { state: 'lost', code: 'interrupted' };

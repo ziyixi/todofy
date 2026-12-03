@@ -1,4 +1,4 @@
-/** What the weekly backup reads (src/backup.ts): its plan and pages on real D1. Synthetic rows only. */
+/** What the daily backup reads (src/backup.ts): its plan and pages on real D1. Synthetic rows only. */
 import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';

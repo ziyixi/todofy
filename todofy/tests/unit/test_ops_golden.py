@@ -47,7 +47,7 @@ FACTS = ops.Facts(
     backup_bound=True,
     backup_active=False,
     backup_status="ok",
-    last_backup_at=NOW - 363_600,
+    last_backup_at=NOW - 104_400,  # yesterday's daily backup, 29 hours ago
     guard=ops.NORMAL,
     public_host="todofy.example.com",
 )

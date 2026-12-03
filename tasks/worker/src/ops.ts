@@ -5,6 +5,7 @@ import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup-runner.ts';
+import { verifyOps } from './backup-verify.ts';
 import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
@@ -19,11 +20,11 @@ export const REVIEW_OVERDUE_DAYS = 10;
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
 /**
- * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the weekly
+ * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the daily
  * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
  * none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
- * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the one operation
- * is backup_now (backup-runner.ts).
+ * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the operations
+ * are backup_now (backup-runner.ts) and backup_verify (backup-verify.ts), whose last result the status reports.
  */
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
@@ -80,6 +81,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       const backup = backupOps(jobs?.backup ?? null, now);
       Object.assign(counters, backup.counters);
       signals.push(...backup.signals);
+      const verify = verifyOps(jobs?.verify ?? null);
+      Object.assign(counters, verify.counters);
+      signals.push(...verify.signals);
       signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
       return toWire(
         OpsStatusSchema,

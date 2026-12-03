@@ -81,6 +81,11 @@ alias(
     actual = ":cycle_backup_runner",
 )
 
+alias(
+    name = "backup-verify",
+    actual = ":cycle_backup_runner",
+)
+
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
@@ -557,6 +562,7 @@ ts_source_library(
     name = "cycle_backup_runner",
     srcs = [
         ":backup-runner.ts",
+        ":backup-verify.ts",
         ":env.ts",
         ":gtd.ts",
         ":jobs.ts",

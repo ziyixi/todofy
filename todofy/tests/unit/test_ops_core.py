@@ -133,7 +133,9 @@ def test_defer_until_holds_a_job_within_its_bound(guard, last_run, expected):
 def test_only_the_three_deferrable_jobs_are_listed():
     assert [str(job) for job in ops.DEFERRED] == ["weekly_backup", "retention", "metrics_rollup"]
     assert set(ops.JOB_BOUND) == {ops.Job.RETENTION, ops.Job.METRICS_ROLLUP}
-    assert ops.BACKUP_BOUND == 7 * 86400 + 12 * HOUR
+    # 12 h after the next daily slot, and far ahead of backup_stale.
+    assert ops.BACKUP_BOUND == 86400 + 12 * HOUR
+    assert ops.BACKUP_STALE == 3 * 86400
     assert ops.BACKUP_STALE - ops.BACKUP_BOUND >= 12 * HOUR
 
 
@@ -150,9 +152,9 @@ def test_only_a_run_that_caught_up_restarts_the_bound(finished, next_at, expecte
     assert ops.completed_run(finished, next_at, NOW, 60) is expected
 
 
-def test_a_renewed_shed_guard_never_makes_the_weekly_backup_stale():
+def test_a_renewed_shed_guard_never_makes_the_daily_backup_stale():
     """F3: a backup on schedule, held by a guard renewed every day, starts before backup_stale."""
-    last = NOW - 7 * 86400  # the weekly slot is now
+    last = NOW - 86400  # the daily slot is now
     guard = ops.Guard("shed", "d1_reads_high", (NOW + 36 * HOUR) * 1000, NOW * 1000)
     held_until = ops.defer_until(guard, NOW, last, ops.BACKUP_BOUND)
     assert held_until == last + ops.BACKUP_BOUND  # the bound comes before the guard's end
@@ -224,7 +226,7 @@ FACTS = ops.Facts(
     backup_bound=True,
     backup_active=False,
     backup_status="ok",
-    last_backup_at=NOW - 363_600,
+    last_backup_at=NOW - 104_400,  # yesterday's daily backup, 29 hours ago
     guard=ops.NORMAL,
     public_host="todofy.example.com",
 )
@@ -239,7 +241,11 @@ def test_a_healthy_status_matches_the_contract_fixture_shape():
     assert errors("OpsStatus", status) == []
     # Modes and counters are open maps; the counters keep the fixture's order.
     expected = fixture("OpsStatus/todofy-ok.json")
-    assert status == expected | {"generated_at": "2026-09-29T15:00:00Z", "last_backup_at": "2026-09-25T10:00:00Z"}
+    assert status == expected | {
+        "generated_at": "2026-09-29T15:00:00Z",
+        "last_backup_at": "2026-09-28T10:00:00Z",
+        "counters": expected["counters"] | {"backup_age_seconds": 104_400},
+    }
 
 
 def test_status_counts_the_pending_mail_the_brief_carries():

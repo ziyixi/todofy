@@ -61,10 +61,12 @@ describe("Home's own operations", () => {
     expect(isHomeOperation('toString')).toBe(false);
   });
 
-  it("bound their own calls: a refresh's are an owner refresh's, the others' a few", () => {
+  it("bound their own calls: a refresh's are an owner refresh's, the others' a few, a verification's none", () => {
     expect(homeOperationCalls('canary_run')).toBe(3);
     expect(homeOperationCalls('website_sync')).toBe(1);
     expect(homeOperationCalls('switch_quota_plan')).toBe(REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length);
     expect(homeOperationCalls('usage_window')).toBe(0);
+    // Its start only records the run; its R2 reads are the Alarm's own steps (src/backup-verify.ts).
+    expect(homeOperationCalls('backup_verify')).toBe(0);
   });
 });

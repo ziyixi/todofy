@@ -9,7 +9,7 @@ bazel build //todofy
 ```
 
 The TypeScript gateway owns host routing, Access/CSRF, machine credentials, static UI and cron. The private Python
-Worker hosts `TodofyCore`, the single D1 writer and scheduler. Weekly backups go to its private R2 bucket. See the
+Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go to its private R2 bucket. See the
 [architecture diagram](architecture-diagram.md) and [gateway contract](docs/gateway-contract.md).
 
 ## Use
@@ -42,8 +42,8 @@ still taken over and stored; an `until` at or before now ends it at once. The ho
 SQLite, adds to the switch and never lifts it; the status reports it as `op_paused`. See the
 [adapter reference](../contracts/ops-v1/IMPLEMENTATION.md) (sections 1 and 3).
 
-A weekly backup copies D1 and keeps six completed snapshots. Restore into a new empty database, verify it, then change
-bindings under maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
+A daily backup copies D1 and keeps the 7 newest and one for each of the last 6 weeks. Restore into a new empty
+database, verify it, then change bindings under maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
 
 CI selects actual dependencies and publishes the tested core/gateway/UI archive. The core deploys before the gateway;
 Tasks deploys afterwards. Require matching main publication and Personal cloud reconcile. See

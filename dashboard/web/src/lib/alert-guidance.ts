@@ -86,6 +86,8 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'backup_stale':
     case 'backup_failed':
       return { explanation: '没有新的完整成功备份记录，部署成功不能替代数据备份。', next: '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。' }
+    case 'backup_verify_failed':
+      return { explanation: '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。', next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。' }
     case 'parse_failed':
     case 'delivery_failed':
     case 'endpoint_blocked':

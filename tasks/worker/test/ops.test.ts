@@ -54,6 +54,7 @@ function makeOps(options: FakeOpsOptions = {}): Ops {
             options.jobsStatus ?? {
               since: NOW - 3_600_000,
               backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
+              verify: null,
             },
           );
         },
@@ -138,6 +139,7 @@ test('Ops.status falls back to jobs.since for gtd_stale, review.first for review
     jobsStatus: {
       since: staleJobsSince,
       backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
+      verify: null,
     },
   });
   const degraded = await staleOps.status();
@@ -152,6 +154,50 @@ test('Ops.status falls back to jobs.since for gtd_stale, review.first for review
   const healthy = await healthyOps.status();
   expect(healthy.health).toBe('ok');
   expect(healthy.counters.review_age_days).toBe(2);
+});
+
+test("Ops.status reports the last backup verification, and backup_verify_failed with each problem's count", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  const checked = {
+    run_id: 'op-2030-04-15-v001',
+    prefix: 'backups/2030-04-15T100000Z/',
+    backup_at: NOW - 2 * 3_600_000,
+    started_at: NOW - 3_600_000,
+    finished_at: NOW - 3_000_000,
+    counters: { parts: 30, rows: 900, bytes: 40_000, failed_parts: 0 },
+    failures: {},
+    code: null,
+  };
+  const status = (verify: JobsStatus['verify']) =>
+    makeOps({
+      days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
+      review: { first: NOW - 2 * DAY_MS, done: NOW - 2 * DAY_MS },
+      jobsStatus: {
+        since: NOW - DAY_MS,
+        backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - DAY_MS },
+        verify,
+      },
+    }).status();
+  const passed = await status(checked);
+  expect(passed.health).toBe('ok');
+  expect(passed.counters).toMatchObject({
+    backup_verify_at_ms: NOW - 3_000_000,
+    backup_verify_ok: 1,
+    backup_verify_backup_at_ms: NOW - 2 * 3_600_000,
+  });
+  const failed = await status({
+    ...checked,
+    counters: { ...checked.counters, failed_parts: 2 },
+    failures: { part_missing: 1, sha256_mismatch: 1 },
+    code: 'part_missing',
+  });
+  expect(failed.health).toBe('degraded');
+  expect(failed.counters.backup_verify_ok).toBe(0);
+  expect(failed.signals).toEqual([
+    { code: 'backup_verify_failed', severity: 'warning', metrics: { part_missing: 1, sha256_mismatch: 1 } },
+  ]);
+  expect((await status(null)).counters).not.toHaveProperty('backup_verify_ok');
 });
 
 test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_input', async () => {

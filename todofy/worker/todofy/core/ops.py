@@ -65,7 +65,8 @@ SEVERITY_RANK = {Severity.CRITICAL: 0, Severity.WARNING: 1, Severity.INFO: 2}
 
 
 class Job(StrEnum):
-    """Background jobs a shed guard defers (IMPLEMENTATION.md §3.7), with their bounds."""
+    """Background jobs a shed guard defers (IMPLEMENTATION.md §3.7), with their bounds. The backup's wire name
+    stays ``weekly_backup`` (GuardState.deferred, the contract's fixtures) although it runs daily now."""
 
     WEEKLY_BACKUP = "weekly_backup"
     RETENTION = "retention"
@@ -75,12 +76,13 @@ class Job(StrEnum):
 DEFERRED = (Job.WEEKLY_BACKUP, Job.RETENTION, Job.METRICS_ROLLUP)
 # A deferred job still runs once its last run is this old, however long the guard is renewed.
 JOB_BOUND = {Job.RETENTION: 72 * 3600, Job.METRICS_ROLLUP: 72 * 3600}
-# status() reports backup_stale (critical) once the last complete backup is older than this.
-BACKUP_STALE = 8 * 86400
+# status() reports backup_stale (critical) once the last complete backup is older than this: three
+# days, as the other daily backups' (a failed day's jobs and their retries raise backup_failed first).
+BACKUP_STALE = 3 * 86400
 # A held backup starts anyway once the last complete one is this old (or there is none): 12 h
-# after its weekly slot and 12 h before backup_stale, so a renewed shed guard never makes its own
-# weekly backup late enough to raise a critical signal (a job takes about a minute).
-BACKUP_BOUND = 7 * 86400 + 12 * 3600
+# after its next daily slot, so a renewed shed guard defers at most one day's backup and never makes
+# it late enough to raise a critical signal (a job takes about a minute).
+BACKUP_BOUND = 36 * 3600
 DUE_BACKLOG = 3600
 
 

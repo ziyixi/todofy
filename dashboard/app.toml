@@ -105,3 +105,13 @@ tier = "T1"
 undo = "expires"
 until_max_hours = 72
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
+
+[[operations]]
+id = "backup_verify"
+title = "校验备份"
+description = "在 Home 自己的 Worker 里读回最新一份完整备份，按清单逐个分片核对大小、SHA-256 和行数（最多 10,000 个分片），不建不删任何对象，内容不离开 Home；未通过时 Home 自己提醒，直到之后一次校验通过。备份、恢复或校验进行中拒绝，每个 UTC 日最多一次。"
+method = "home"
+tier = "T1"
+undo = "idempotent"
+per_utc_day = 1
+cost = { source_requests = 0, model_microusd = 0 }

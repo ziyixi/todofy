@@ -230,8 +230,8 @@ function backupNow(
   const { kv, storage } = object;
   return { kv, storage, store: new OpRunStore(storage, { backup_now: backupNowHost(env, kv) }) };
 }
-/** The weekly backup's state after a failed job: the last complete backup two days old, a retry due in six hours. */
-function weekly(change: Partial<BackupState> = {}): BackupState {
+/** The daily backup's state after a failed job: the last complete backup two days old, a retry due in six hours. */
+function daily(change: Partial<BackupState> = {}): BackupState {
   return {
     since: NOW - 30 * DAY,
     next_run: NOW + 6 * HOUR,
@@ -248,7 +248,7 @@ function weekly(change: Partial<BackupState> = {}): BackupState {
 describe('backup_now', () => {
   it('refuses a target or an until, a missing bucket, a running job and a recent backup, without starting it', () => {
     const { kv, store } = backupNow();
-    kv.state = weekly();
+    kv.state = daily();
     expect(store.run(input('op-2026-11-28-0101', { target: 'tasks' }), NOW)).toMatchObject({ code: 'invalid_argument' });
     expect(store.run(input('op-2026-11-28-0102', { until: '2026-11-28T13:00:00Z' }), NOW)).toMatchObject({
       code: 'invalid_argument',
@@ -256,30 +256,30 @@ describe('backup_now', () => {
     const unbound = backupNow({});
     expect(unbound.store.run(input('op-2026-11-28-0103'), NOW)).toMatchObject({ code: 'backup_unconfigured' });
     expect(unbound.kv.state).toBeUndefined();
-    // A manual or weekly job runs: busy.
-    const job = startManualBackup(weekly(), 'op-2026-11-28-0100', NOW - HOUR).job;
-    kv.state = weekly({ job });
+    // A manual or daily job runs: busy.
+    const job = startManualBackup(daily(), 'op-2026-11-28-0100', NOW - HOUR).job;
+    kv.state = daily({ job });
     expect(store.run(input('op-2026-11-28-0104'), NOW)).toMatchObject({ code: 'busy' });
-    const weeklyJob = { ...job, run_id: undefined, prefix: 'backups/2026-11-28T110000Z/' };
-    kv.state = weekly({ job: JSON.parse(JSON.stringify(weeklyJob)) as BackupState['job'] });
+    const dailyJob = { ...job, run_id: undefined, prefix: 'backups/2026-11-28T110000Z/' };
+    kv.state = daily({ job: JSON.parse(JSON.stringify(dailyJob)) as BackupState['job'] });
     expect(store.run(input('op-2026-11-28-0107'), NOW)).toMatchObject({ code: 'busy' });
-    // A complete backup within RECENT_BACKUP_MS, weekly or manual.
-    kv.state = weekly({ last_backup_at: NOW - RECENT_BACKUP_MS + 1, status: 'ok' });
+    // A complete backup within RECENT_BACKUP_MS, daily or manual.
+    kv.state = daily({ last_backup_at: NOW - RECENT_BACKUP_MS + 1, status: 'ok' });
     expect(store.run(input('op-2026-11-28-0105'), NOW)).toMatchObject({ state: 'refused', code: 'recent_backup' });
-    expect(kv.state).toEqual(weekly({ last_backup_at: NOW - RECENT_BACKUP_MS + 1, status: 'ok' }));
+    expect(kv.state).toEqual(daily({ last_backup_at: NOW - RECENT_BACKUP_MS + 1, status: 'ok' }));
     // None of these counted: one exactly RECENT_BACKUP_MS old lets the day's run start.
-    kv.state = weekly({ last_backup_at: NOW - RECENT_BACKUP_MS });
+    kv.state = daily({ last_backup_at: NOW - RECENT_BACKUP_MS });
     expect(store.run(input('op-2026-11-28-0106'), NOW)).toMatchObject({ state: 'queued' });
   });
 
-  it('starts a manual job beside the weekly state, reads queued, running, then how it ended, once a UTC day', () => {
+  it('starts a manual job beside the daily state, reads queued, running, then how it ended, once a UTC day', () => {
     const { kv, store } = backupNow();
-    kv.state = weekly();
+    kv.state = daily();
     const run = 'op-2026-11-28-0201';
     expect(store.run(input(run), NOW)).toMatchObject({ run_id: run, state: 'queued', finished_at: null });
-    // The weekly schedule, status and failure count stay as they were; the job is the run's, under manual/.
+    // The daily schedule, status and failure count stay as they were; the job is the run's, under manual/.
     const { job, manual, ...rest } = kv.current;
-    expect({ ...rest, job: null }).toEqual(weekly());
+    expect({ ...rest, job: null }).toEqual(daily());
     expect(job).toMatchObject({ prefix: `${MANUAL_ROOT}2026-11-28T120000Z/`, run_id: run, planned: false, started_at: NOW });
     const started = { run_id: run, outcome: null, code: '', finished_at: null, tables: 0, rows: 0, bytes: 0 };
     expect(manual).toEqual(started);
@@ -291,7 +291,7 @@ describe('backup_now', () => {
     expect(store.read(run, NOW + 1000)).toMatchObject({ state: 'running' });
     // The runner ended it (backup-runner.ts finish): counts only.
     const ended = { outcome: 'succeeded', finished_at: NOW + 60_000, tables: 21, rows: 340, bytes: 9000 } as const;
-    kv.state = { ...weekly({ status: 'ok', last_backup_at: NOW + 60_000 }), manual: { ...started, ...ended } };
+    kv.state = { ...daily({ status: 'ok', last_backup_at: NOW + 60_000 }), manual: { ...started, ...ended } };
     expect(store.read(run, NOW + 2 * HOUR)).toEqual({
       run_id: run,
       op: 'backup_now',
@@ -313,7 +313,7 @@ describe('backup_now', () => {
   it('reports a failed job with its code, records an unread end before the next run starts, and a lost run', () => {
     const { kv, store } = backupNow();
     const first = 'op-2026-11-28-0301';
-    // A new object without backup state (the first weekly job is due at once): the manual job starts the state.
+    // A new object without backup state (the first daily job is due at once): the manual job starts the state.
     expect(store.run(input(first), NOW)).toMatchObject({ state: 'queued' });
     expect(kv.state).toMatchObject({
       since: NOW,
@@ -322,11 +322,11 @@ describe('backup_now', () => {
       last_backup_at: null,
       job: { run_id: first },
     });
-    /** The manual job ended as `change` says (backup-runner.ts), with the weekly state's `weeklyChange`. */
-    const end = (change: Partial<ManualRun>, weeklyChange: Partial<BackupState> = {}) => {
+    /** The manual job ended as `change` says (backup-runner.ts), with the daily state's `dailyChange`. */
+    const end = (change: Partial<ManualRun>, dailyChange: Partial<BackupState> = {}) => {
       const state = kv.current;
       if (!state.manual) throw new Error('No manual run');
-      kv.state = { ...state, ...weeklyChange, job: null, manual: { ...state.manual, ...change } };
+      kv.state = { ...state, ...dailyChange, job: null, manual: { ...state.manual, ...change } };
     };
     // As the runner ends it: the status reports the failure too (backup_failed).
     end({ outcome: 'failed', code: 'storage_error', finished_at: NOW + 3 * 60_000 }, {
@@ -360,7 +360,7 @@ describe('backup_now', () => {
 
   it('ends a stored manual job backup_unconfigured once a release removed the bucket, and never reads it running', () => {
     const bound = backupNow();
-    bound.kv.state = weekly();
+    bound.kv.state = daily();
     const run = 'op-2026-11-28-0401';
     expect(bound.store.run(input(run), NOW)).toMatchObject({ state: 'queued' });
     // The next release, without the binding, reads it before its Alarm drops the job.
@@ -374,7 +374,7 @@ describe('backup_now', () => {
     expect(bound.store.read(run, NOW + HOUR)).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
     // Another run's stored job is not this run's: without an end of its own the run is lost, as with the binding.
     const kv = new Kv();
-    kv.state = startManualBackup(weekly(), 'op-2026-11-28-0402', NOW);
+    kv.state = startManualBackup(daily(), 'op-2026-11-28-0402', NOW);
     expect(backupNowHost({}, kv).progress('op-2026-11-28-0403')).toEqual({ state: 'failed', code: 'run_lost' });
   });
 });

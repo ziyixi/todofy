@@ -1,4 +1,4 @@
-"""The weekly backup job (runtime/backup.py) across releases that change its columns or its saved state, on host
+"""The daily backup job (runtime/backup.py) across releases that change its columns or its saved state, on host
 CPython: D1 and the object's SQLite are host SQLite (host_support.py) and R2 a dict. The whole job in workerd,
 restored, is tests/runtime/test_backup.py. Synthetic rows only.
 """
@@ -49,8 +49,9 @@ class Bucket:
 
 
 class Job:
-    def __init__(self, backup: Any) -> None:
+    def __init__(self, backup: Any, clock: dict[str, int]) -> None:
         self.backup = backup
+        self.clock = clock
         self.d1 = D1()
         self.d1.db.execute(D1_MIGRATIONS)
         self.d1.db.executemany("INSERT INTO d1_migrations (name) VALUES (?)", [(path.name,) for path in MIGRATIONS])
@@ -65,8 +66,15 @@ class Job:
         for statement in backup.DO_SCHEMA:
             self.store.exec(statement)
 
-    def step(self) -> int | None:
-        return asyncio.run(self.backup.run(self.env, self.store, NOW))
+    def step(self, now: int = NOW) -> int | None:
+        """One alarm invocation at ``now`` (the clock moves there too)."""
+        self.clock["ms"] = now * 1000
+        return asyncio.run(self.backup.run(self.env, self.store, now))
+
+    def save(self, doc: str) -> None:
+        self.store.exec(
+            "INSERT INTO backup_state (id, doc) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc", doc
+        )
 
     def state(self) -> dict[str, Any]:
         return json.loads(self.store.exec("SELECT doc FROM backup_state").toArray()[0].doc)
@@ -93,7 +101,7 @@ def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[Job]:
         from todofy.runtime import backup
 
         stubs["clock"]["ms"] = NOW * 1000
-        yield Job(backup)
+        yield Job(backup, stubs["clock"])
 
 
 def test_a_job_exports_the_columns_it_was_planned_with(job, monkeypatch):
@@ -110,7 +118,7 @@ def test_a_job_exports_the_columns_it_was_planned_with(job, monkeypatch):
 def test_a_job_saved_without_its_columns_starts_over_under_a_new_prefix(job):
     """The release before saved no columns, so the parts it stored may have another width: the job starts over,
     and its incomplete prefix is deleted once the new manifest is stored."""
-    old = layout.weekly_prefix(NOW - 600)
+    old = layout.job_prefix(NOW - 600)
     part = old + "summaries/00001.ndjson.gz"
     job.bucket.objects[part] = gzip.compress(b'["e1",1,"s","s","m","t1",0]\n')
     cursor = {"table": "summaries", "max_rid": 1, "last_rid": 1, "done": True, "parts": [{"key": part, "rows": 1}]}
@@ -160,7 +168,7 @@ def test_a_failed_job_does_not_restart_at_once(job):
 
 
 def test_a_state_saved_while_todofy_copied_tasks_keeps_its_last_backup_and_slot(job):
-    """The release before saved ``tasks_included``, which this one lacks: the last backup and the weekly slot
+    """The release before saved ``tasks_included``, which this one lacks: the last backup and the next slot
     load, so the release starts no job at once and the health page keeps the last backup."""
     job.store.exec("INSERT INTO backup_state (id, doc) VALUES (1, ?)", saved_state(tasks_included=True))
     assert job.step() is None and job.state()["job"] is None
@@ -171,7 +179,7 @@ def test_a_state_saved_while_todofy_copied_tasks_keeps_its_last_backup_and_slot(
 def test_a_job_planned_with_tasks_starts_over_without_it(job):
     """A job the release before planned holds Tasks cursors (``source``, ``key``) this release cannot export:
     it is dropped, and the job that replaces it writes Todofy's tables only."""
-    old = layout.weekly_prefix(NOW - 60)
+    old = layout.job_prefix(NOW - 60)
     cursors = [
         {
             "table": "tasks",
@@ -201,3 +209,41 @@ def test_a_job_planned_with_tasks_starts_over_without_it(job):
     manifest = job.finish()
     assert manifest["started_at"] == layout.timestamp(NOW) and "tasks" not in manifest
     assert {entry["name"] for entry in manifest["tables"]} == set(sql.TABLES)
+
+
+def test_a_slot_the_weekly_releases_stored_counts_as_the_days_slot(job):
+    """The last weekly backup (Sunday NOW) stored the next Sunday's slot. After the release that backs up daily, the
+    first daily job comes at 10:00 on the day of the release, at once when that has passed, and on the Monday when the
+    release comes that Sunday; the alarm and the health page say so."""
+    sunday = NOW - 600
+    monday, early = sunday + 86400, sunday + 86400 - 2 * 3600
+    job.save(saved_state(last_backup_at=sunday + 60, next_run=sunday + 7 * 86400))
+
+    def next_at(now: int) -> str:
+        return job.backup.overview(job.env, job.store, now)["next_backup_at"]
+
+    assert next_at(sunday + 5 * 3600) == layout.timestamp(monday)
+    assert next_at(early) == layout.timestamp(monday)
+    wednesday = sunday + 3 * 86400 + 5 * 3600
+    assert next_at(wednesday) == layout.timestamp(wednesday)
+    assert job.step(early) is None and job.state()["job"] is None
+    assert job.backup.next_run(job.env, job.store) == monday
+    # The alarm comes a little after 10:00: the job starts.
+    assert job.step(monday + 1) is not None
+    state = job.state()
+    assert state["job"]["prefix"] == layout.job_prefix(monday + 1) and state["next_run"] == sunday + 7 * 86400
+
+
+def test_the_daily_slots_and_retries_stay_where_they_are(job):
+    """What the daily code stores is never moved: the next day's slot after a backup that finished before 10:00 (no
+    second backup that day), and a failed job's retry six hours on."""
+    monday = NOW - 600 + 86400
+    finished = monday - 5 * 3600
+    job.save(saved_state(last_backup_at=finished, next_run=layout.next_run(finished, skip_today=True)))
+    assert job.step(monday - 1) is None and job.state()["job"] is None
+    assert job.step(monday + 1) is None and job.state()["job"] is None
+    assert job.backup.next_run(job.env, job.store) == monday + 86400
+    retry = monday + 300 + 6 * 3600
+    job.save(saved_state(failed_jobs=1, last_status="failed", next_run=retry))
+    assert job.step(monday + 3600) is None
+    assert job.backup.next_run(job.env, job.store) == retry
