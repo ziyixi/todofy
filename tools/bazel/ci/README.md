@@ -4,6 +4,12 @@
 Determinator compares the targets present in both. New compatible checks and releases are selected individually, so
 adding a test does not select unrelated publications. The planner emits test groups and releases from the Bazel graph.
 
+The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
+artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
+results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,
+so Bazel never answers it from a cache; planning fails otherwise. Main still reuses only exact-SHA branch runs; the
+tree and the list prepare reuse across a squash merge, whose new SHA keeps the branch's tree.
+
 Each public release filegroup includes its real archive, own publication wrapper/action and shared release tooling:
 
 ```starlark

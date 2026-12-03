@@ -49,6 +49,7 @@ jobs:
       artifacts_reused: ${{ steps.releases.outputs.artifacts_reused }}
       base: ${{ steps.baseline.outputs.base }}
       private_sha: ${{ steps.private.outputs.sha }}
+      tree: ${{ steps.tree.outputs.tree }}
       # Per-application outputs keep the production dependency ordering explicit below.
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
@@ -75,6 +76,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Commits with one code tree build the same checks and Worker archives, so the tree names the plan and archives.
+      - name: Read the checked-out code tree
+        id: tree
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Read the pinned private revision
         id: private
         run: |
@@ -150,7 +155,7 @@ jobs:
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: bazel-plan-${{ github.sha }}
+          name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
           retention-days: 7
       # Only main pushes write caches; branches restore main's entries instead of filling the 10 GB quota.
@@ -194,7 +199,7 @@ jobs:
             bazel-9.3.1-${{ runner.os }}-${{ matrix.cache }}-
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: bazel-plan-${{ github.sha }}
+          name: bazel-plan-${{ needs.changes.outputs.tree }}
       - name: Prepare the isolated browser environment
         if: matrix.group == 'browser'
         run: |

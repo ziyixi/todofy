@@ -42,6 +42,37 @@ class BazelCI(unittest.TestCase):
         self.assertNotIn("ci_changes.py", scripts)
         self.assertFalse(any(name.endswith("-checks") for name in self.jobs))
 
+    def test_plan_artifact_is_named_by_the_checked_out_code_tree(self):
+        changes = self.jobs["changes"]
+        self.assertEqual(changes["name"], "Changes")
+        self.assertEqual(
+            changes["outputs"]["tree"], "${{ steps.tree.outputs.tree }}"
+        )
+        steps = changes["steps"]
+        self.assertIn("actions/checkout@", steps[0]["uses"])
+        # Read straight after the checkout, before any step could touch the workspace.
+        self.assertEqual(steps[1]["id"], "tree")
+        self.assertEqual(
+            steps[1]["run"],
+            "printf 'tree=%s\\n' \"$(git rev-parse 'HEAD^{tree}')\" >> \"$GITHUB_OUTPUT\"",
+        )
+        upload = [step for step in steps if "upload-artifact" in step.get("uses", "")]
+        self.assertEqual(
+            [step["with"]["name"] for step in upload],
+            ["bazel-plan-${{ steps.tree.outputs.tree }}"],
+        )
+        checks = self.jobs["checks"]
+        self.assertEqual(checks["name"], "Bazel (${{ matrix.group }})")
+        download = [
+            step
+            for step in checks["steps"]
+            if "download-artifact" in step.get("uses", "")
+        ]
+        self.assertEqual(
+            [step["with"] for step in download],
+            [{"name": "bazel-plan-${{ needs.changes.outputs.tree }}"}],
+        )
+
     def test_gate_requires_selected_checks_and_artifacts(self):
         gate = self.jobs["gate"]
         self.assertEqual(
