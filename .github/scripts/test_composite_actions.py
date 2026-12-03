@@ -338,8 +338,7 @@ class CompositeActions(unittest.TestCase):
         or a local action it calls runs (node, python3 or bash) is in the closure of that app's tagged release target.
         Personal MCP's Access probe (deploy/check-access.mjs) was run but not declared, so a change to it selected no
         release. Bundles under .compiled/ come from the artifact and are checked with it."""
-        # A known gap, kept visible: declaring it selects the relay's release, so it waits for a change that may.
-        undeclared = {("website-relay", "website/relay/deploy/retire-secrets.py")}
+        undeclared = set()  # Scripts a release runs but deliberately leaves out of its closure; none today.
         script = re.compile(r'\b(?:node|python3|bash) +"?([^\s"]+\.(?:mjs|js|py|sh))\b')
         for path in sorted((ROOT / ".github/actions").glob("release-*/action.yml")):
             app = path.parent.name.removeprefix("release-")
