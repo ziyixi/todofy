@@ -469,7 +469,7 @@ SAFETY_BUDGET = "10"
     def test_each_worker_that_runs_a_script_has_its_own_secret_manifest(self):
         root = self.manifest_fixture()
         specs = cloud_profile.worker_secret_specs(root)
-        manifests = cloud_profile.worker_secret_manifests(root)
+        manifests = generate.worker_secret_manifests(root)
         # The assets-only Worker runs no code: no manifest. Owner-machine secrets stay out, as in the spec.
         self.assertEqual(set(manifests), {'demo', 'reader'})
         self.assertEqual(manifests['demo'], specs['demo'])
@@ -484,7 +484,7 @@ SAFETY_BUDGET = "10"
             text = (root / 'site/app.toml').read_text().replace('manual_secrets = []\n', '')
             (root / 'site/app.toml').write_text(text + field + '\n')
             with self.subTest(field=field), self.assertRaises(cloud_profile.ProfileError):
-                cloud_profile.worker_secret_manifests(root)
+                generate.worker_secret_manifests(root)
             (root / 'site/app.toml').write_text(text + 'manual_secrets = []\n')
 
     def test_generation_writes_one_manifest_per_worker_and_check_catches_stale_or_extra_ones(self):
@@ -493,7 +493,7 @@ SAFETY_BUDGET = "10"
         manifests = {relative: text for relative, text in outputs.items() if relative.startswith(generate.SECRET_MANIFESTS + '/')}
         self.assertEqual(set(manifests), {'tools/cloud-config/secrets/demo.json', 'tools/cloud-config/secrets/reader.json'})
         for relative, text in manifests.items():
-            self.assertEqual(json.loads(text), cloud_profile.worker_secret_manifests(root)[Path(relative).stem])
+            self.assertEqual(json.loads(text), generate.worker_secret_manifests(root)[Path(relative).stem])
             self.assertTrue(text.endswith('}\n'))
         generate.write(root, outputs)
         self.assertEqual(generate.check(root, generate.generated_files(root)), [])
@@ -521,7 +521,7 @@ SAFETY_BUDGET = "10"
     def test_the_repository_has_one_manifest_per_deploy_wrapper_with_the_specs_names(self):
         source = TOOL.parents[1]
         specs = cloud_profile.worker_secret_specs(source)
-        manifests = cloud_profile.worker_secret_manifests(source)
+        manifests = generate.worker_secret_manifests(source)
         # Every Worker with a deploy-vars wrapper (.github/scripts/drift_desired.py WRAPPERS); the assets-only website
         # has none.
         self.assertEqual(set(manifests), {

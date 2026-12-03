@@ -17,16 +17,17 @@ from cloud_profile import (
     image_repositories,
     load_profile,
     load_resources,
+    owner_machine_secrets,
     read_public,
     require,
-    worker_secret_manifests,
+    worker_secret_specs,
 )
 
 REPO = Path(__file__).resolve().parents[2]
 IDENTITY_MODULE = "dashboard/worker/src/resource-identities.ts"
 PLATFORM_IDENTITY = "infra/platform-identity.tf"
-# One public secret manifest per Worker that runs a script (cloud_profile.worker_secret_manifests); generation owns every
-# *.json here, so a manifest whose Worker is gone is stale too.
+# One public secret manifest per Worker that runs a script (worker_secret_manifests); generation owns every *.json here,
+# so a manifest whose Worker is gone is stale too.
 SECRET_MANIFESTS = "tools/cloud-config/secrets"
 
 
@@ -82,6 +83,36 @@ def production_workers(root: Path) -> dict[str, list[str]]:
             result[relative] = labels
     require(bool(result), "production config coverage")
     return result
+
+
+def worker_secret_manifests(root: Path) -> dict[str, dict]:
+    """Per Worker that runs a script, the public secret manifest its deploy reads (written to
+    tools/cloud-config/secrets/<worker>.json, a Bazel target of its own, so one Worker's declarations are a release
+    input of that Worker only): its cloud_profile.worker_secret_specs entry. A Worker that borrows the owner identity
+    (identity_from) also carries the source's declared names as `source`, so its deploy validates the source's map
+    strictly without reading the source's manifest. An assets-only Worker (no `main` script, the static website) runs
+    no code, has no deploy wrapper and may declare no secret: it gets no manifest.
+
+    This lives here rather than in cloud_profile.py on purpose: cloud_profile is also an input of the VPS release
+    identity (tools/vps-release), so a change there would republish the gateway image, not only Workers."""
+    specs, owner_machine = worker_secret_specs(root), owner_machine_secrets(root)
+    scripts = {}
+    for relative in production_workers(root):
+        config = read_public(root / relative)
+        scripts[config.get("name")] = "main" in config
+    require(set(scripts) == set(specs), "worker secret manifest")
+    manifests = {}
+    for name, spec in specs.items():
+        if not scripts[name]:
+            require(not spec["required"] and not spec["optional"] and name not in owner_machine,
+                    "worker secret manifest")
+            continue
+        manifest = dict(spec)
+        source = spec.get("identity_from")
+        if source is not None:
+            manifest["source"] = {"required": specs[source]["required"], "optional": specs[source]["optional"]}
+        manifests[name] = manifest
+    return manifests
 
 
 def access_connections(root: Path) -> dict[str, list[tuple[str, str]]]:

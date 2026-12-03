@@ -62,8 +62,9 @@ up or create a Cloudflare workers.dev subdomain. Bootstrap must first provision 
 Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing binding
 names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
 `github_secret`, `required` and `optional` lists. The generator writes each Worker's entry to its own public
-manifest, `tools/cloud-config/secrets/<worker>.json` (`cloud_profile.worker_secret_manifests`), one Bazel target per
-file (`//tools/cloud-config/secrets:<worker>`) that the Worker's deploy library depends on, so one Worker's
+manifest, `tools/cloud-config/secrets/<worker>.json` (`worker_secret_manifests` in `generate.py`, kept out of
+`cloud_profile.py` because the VPS release identity also reads that module), one Bazel target per file
+(`//tools/cloud-config/secrets:<worker>`) that the Worker's deploy library depends on, so one Worker's
 declarations are a release input of that Worker only (and of Home, whose bundled `drift-desired.json` names every
 Worker's secrets; a Home change also reaches the Workers that borrow its identity). Only a Worker that runs a script
 has a manifest: the assets-only website has no deploy wrapper and may declare no secret. `--check` also refuses a

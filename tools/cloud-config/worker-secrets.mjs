@@ -12,7 +12,7 @@ const RETIRED_CORE_SECRETS = ['GEMINI_API_KEY', 'TODOIST_API_KEY', 'TODOIST_DEFA
 // The keyless owner apps whose older maps may still hold the retired CSRF key.
 const KEYLESS = ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router']
 
-/** The Worker's generated manifest, ./secrets/<worker>.json (cloud_profile.worker_secret_manifests): only its own. */
+/** The Worker's generated manifest, ./secrets/<worker>.json (generate.py worker_secret_manifests): only its own. */
 export function workerSecretSpec(worker) {
   if (typeof worker !== 'string' || !WORKER_NAME.test(worker)) throw new Error('Unknown Worker secret declaration')
   if (!specs.has(worker)) {
