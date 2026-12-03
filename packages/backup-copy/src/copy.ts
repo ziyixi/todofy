@@ -13,7 +13,12 @@
  * which ends the job and never overwrites. A step that failed (R2, Storage or the network) is tried again RETRY_MS
  * later from the object it stopped at, whose metadata it reads first, so a create that landed is not sent again;
  * MAX_ERRORS in a row end the job with `storage_error`. An object marked `shared` (one more backups name, copied once)
- * that the last complete copy's manifest also named is already there and is skipped without a call.
+ * that the last complete copy's manifest also named is already there and is skipped without a call. An object may have
+ * a `target`, its key in the namespace when that is not its key in the bucket (Mail Hero's object files, which each
+ * snapshot holds under its own prefix and the namespace holds once). A source with a `listed` prefix lists that prefix
+ * of the namespace once a job, before it copies, when no last complete copy's manifest says what is there (the first
+ * copy, a copy after the object lost its state, one whose last copy's backup is gone): a `shared` object the listing
+ * holds with its size is skipped, one it holds with another size is `copy_conflict`.
  *
  * A job that ended failed is tried again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times
  * for that backup; after that the copy waits for a newer one. A backup whose manifest or object went away while a
@@ -27,6 +32,8 @@ export const COPY_KEY = 'second_copy';
 export const MANIFEST = 'manifest.json';
 /** Objects a step creates or looks up at most, and the bytes it reads of them (at least one object). */
 export const OBJECTS_PER_STEP = 10;
+/** A listing page's size (storage.objects.v1 ListObjectsResponse holds at most 100); a step lists OBJECTS_PER_STEP pages. */
+export const LIST_PAGE = 100;
 export const STEP_BYTES = 32 << 20;
 /** BackupObjects' limit on an object. */
 export const MAX_OBJECT_BYTES = 32 << 20;
@@ -44,6 +51,8 @@ export const MAX_FAILED_JOBS = 3;
 export interface BackupObjects {
   create(key: string, sizeBytes: number, contentHash: string, body: ReadableStream<Uint8Array>): Promise<unknown>;
   stat(key: string): Promise<unknown>;
+  /** One page under `prefix`: `{objects: [ObjectMetadata], next_cursor}`, the cursor empty on the last page. */
+  list(prefix: string, cursor: string, pageSize: number): Promise<unknown>;
 }
 /** The object's synchronous key-value storage (`ctx.storage.kv`), as much of it as the copy uses. */
 export interface CopyKv {
@@ -52,11 +61,16 @@ export interface CopyKv {
 }
 /** One object of a backup before its manifest. */
 export interface SourceObject {
-  /** Its key in the app's bucket, which is also its key in the namespace. */
+  /** Its key in the app's bucket, and in the namespace unless `target` names another. */
   readonly key: string;
+  /** Its key in the namespace when that is not `key`. */
+  readonly target?: string;
   /** Its size by the manifest. */
   readonly bytes: number;
-  /** Named by more backups than one and copied once: skipped when the last complete copy's manifest named it too. */
+  /**
+   * Named by more backups than one and copied once: skipped when the last complete copy's manifest named its target
+   * too, or, after a listing (`CopySource.listed`), when the namespace holds it.
+   */
   readonly shared?: boolean;
 }
 /** What the app's backups are. */
@@ -68,13 +82,30 @@ export interface CopySource {
    * wrong with it (manifest_invalid).
    */
   objects(manifest: string, prefix: string): readonly SourceObject[] | string;
-  /** The keys of the `shared` objects a manifest's text names. */
+  /** The namespace keys (targets) of the `shared` objects a manifest's text names. */
   shared?(manifest: string): ReadonlySet<string>;
+  /**
+   * A prefix of the namespace that holds every `shared` object's target: listed once a job when no last complete
+   * copy's manifest is there to say which of them are copied already.
+   */
+  readonly listed?: string;
 }
 /** The app's newest complete backup: its prefix (`backups/<job start>/`) and when it completed (ms). */
 export interface Newest {
   readonly prefix: string;
   readonly backup_at: number;
+}
+/** A job's listing of the source's `listed` prefix: its next page's cursor, and which `shared` objects it found. */
+export interface CopyListing {
+  /**
+   * The next page's continuation; '' for the first page. A failed call keeps it (Storage's lasts 24 hours); a
+   * continuation Storage no longer takes (CURSOR_INVALID), a refusal or a failed job's unfinished listing go back to ''.
+   */
+  cursor: string;
+  done: boolean;
+  /** One bit per object of the manifest's list, in hex: the namespace holds that `shared` object with its size. */
+  present: string;
+  pages: number;
 }
 export interface CopyJob {
   prefix: string;
@@ -92,14 +123,19 @@ export interface CopyJob {
   existing: number;
   skipped: number;
   bytes: number;
+  /** The listing, once the job needed one. */
+  listing?: CopyListing;
 }
 export interface CopyState {
   /** When the copy first found its binding (ms): a first copy's stale time runs from it. */
   since: number;
   /** The newest complete copy: its backup, when that completed, and when the copy did; its objects (manifest included). */
   copied: { prefix: string; backup_at: number; copied_at: number; objects: number } | null;
-  /** The last job that ended failed, while no copy completed after it; `jobs` failed for that backup, `offset` its stop. */
-  failed: { prefix: string; code: string; at: number; jobs: number; offset: number } | null;
+  /**
+   * The last job that ended failed, while no copy completed after it; `jobs` failed for that backup, `offset` its stop
+   * and `listing` its listing, which the next job for that backup goes on from.
+   */
+  failed: { prefix: string; code: string; at: number; jobs: number; offset: number; listing?: CopyListing } | null;
   job: CopyJob | null;
 }
 export interface CopyDeps {
@@ -148,10 +184,14 @@ function startAt(state: CopyState, newest: Newest | null): number | null {
 }
 
 function newJob(state: CopyState, newest: Newest, now: number): CopyJob {
-  const resumed = state.failed?.prefix === newest.prefix ? state.failed.offset : 0;
+  const failed = state.failed?.prefix === newest.prefix ? state.failed : null;
+  const resumed = failed?.offset ?? 0;
+  // A failed job's unfinished listing starts again from the first page: the calls that ended it may all have been its
+  // continuation's (a page Storage cannot answer fails again when it is asked again).
   return {
     prefix: newest.prefix, backup_at: newest.backup_at, started_at: now, next_at: now + CONTINUE_MS, errors: 0,
     offset: resumed, stat_first: resumed > 0, steps: 0, created: 0, existing: 0, skipped: 0, bytes: 0,
+    ...(failed?.listing === undefined ? {} : { listing: { ...failed.listing, cursor: failed.listing.done ? failed.listing.cursor : '' } }),
   };
 }
 
@@ -179,7 +219,8 @@ function streamOf(data: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
 
 /** Copies one object (or finds it copied); answers the outcome or a refusal's code. A failed read or call rejects. */
 async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: SourceObject, statFirst: boolean): Promise<Outcome> {
-  if (!validKey(entry.key)) return 'key_invalid';
+  const target = entry.target ?? entry.key;
+  if (!validKey(entry.key) || !validKey(target)) return 'key_invalid';
   if (entry.bytes > MAX_OBJECT_BYTES) return 'object_too_large';
   const object = await bucket.get(entry.key);
   if (object === null) return 'part_missing';
@@ -202,7 +243,7 @@ async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: Source
     };
   }
   const found = async (): Promise<Outcome | null> => {
-    const answer = await copies.stat(entry.key);
+    const answer = await copies.stat(target);
     if (answer === null) return null;
     return holds(answer, object.size, hash) ? 'existing' : 'copy_conflict';
   };
@@ -211,7 +252,7 @@ async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: Source
     if (outcome !== null) return outcome;
   }
   try {
-    const created = await copies.create(entry.key, object.size, hash, await body());
+    const created = await copies.create(target, object.size, hash, await body());
     if (!holds(created, object.size, hash)) throw new Error('create_unconfirmed');
     return 'created';
   } catch (error) {
@@ -226,16 +267,83 @@ async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: Source
   }
 }
 
-/** The `shared` keys the manifest of the last complete copy named; none when it is gone from the bucket. */
-async function sharedBefore(source: CopySource, bucket: R2Bucket, prefix: string): Promise<ReadonlySet<string>> {
-  if (!source.shared) return new Set();
+/** The `shared` targets the manifest of the last complete copy named; null when it is gone from the bucket. */
+async function sharedBefore(source: CopySource, bucket: R2Bucket, prefix: string): Promise<ReadonlySet<string> | null> {
+  if (!source.shared) return null;
   const object = await bucket.get(prefix + MANIFEST);
-  if (object === null) return new Set();
+  if (object === null) return null;
   if (object.size > MAX_MANIFEST_BYTES) {
     await object.body.cancel();
-    return new Set();
+    return null;
   }
   return source.shared(await object.text());
+}
+
+/** The bits of a listing's `present`, for `count` objects. */
+function bitsOf(present: string, count: number): Uint8Array {
+  const bits = new Uint8Array(Math.ceil(count / 8));
+  for (let at = 0; at < bits.length && 2 * at + 2 <= present.length; at++) bits[at] = parseInt(present.slice(2 * at, 2 * at + 2), 16) || 0;
+  return bits;
+}
+const hasBit = (bits: Uint8Array, index: number): boolean => ((bits[index >> 3] ?? 0) & (1 << (index & 7))) !== 0;
+const hexOf = (bits: Uint8Array): string => Array.from(bits, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** A page an answer of `list` is: its objects' keys and sizes, and the next cursor; null when it is not one. */
+function pageOf(answer: unknown): { objects: { key: string; size: number }[]; next: string } | null {
+  if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string') return null;
+  const objects: { key: string; size: number }[] = [];
+  for (const object of answer.objects as unknown[]) {
+    if (!isRecord(object) || typeof object.key !== 'string' || !Number.isSafeInteger(object.size_bytes)) return null;
+    objects.push({ key: object.key, size: object.size_bytes as number });
+  }
+  return { objects, next: answer.next_cursor };
+}
+
+/** A listing step failed (Storage, the network, or an answer that is no page): it created nothing. */
+class ListingFailed extends Error {
+  override readonly name = 'ListingFailed';
+}
+
+/**
+ * Lists the source's `listed` prefix on from the job's cursor, at most OBJECTS_PER_STEP pages: answers 'more' while
+ * pages remain, 'listed' once the last page is read, `copy_conflict` for a `shared` object the namespace holds with
+ * another size, or the code of a refusal. Any other failed call rejects with ListingFailed and keeps the cursor of the
+ * last page read: Storage's continuation lasts 24 hours, so the step tried again RETRY_MS later goes on from that page.
+ * Only a continuation Storage no longer takes (CURSOR_INVALID: expired, or one Dropbox reset) lists again from the
+ * first page.
+ */
+async function listStep(job: CopyJob, listed: readonly SourceObject[], copies: BackupObjects, prefix: string): Promise<string> {
+  const listing: CopyListing = job.listing ?? { cursor: '', done: false, present: '', pages: 0 };
+  job.listing = listing;
+  const index = new Map<string, number>();
+  listed.forEach((entry, at) => { if (entry.shared === true) index.set(entry.target ?? entry.key, at); });
+  const bits = bitsOf(listing.present, listed.length);
+  for (let calls = 0; calls < OBJECTS_PER_STEP && !listing.done; calls++) {
+    let page: ReturnType<typeof pageOf>;
+    try { page = pageOf(await copies.list(prefix, listing.cursor, LIST_PAGE)); }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      const refusal = REFUSALS[reason];
+      if (refusal !== undefined) {
+        listing.cursor = '';
+        return refusal;
+      }
+      if (reason === 'CURSOR_INVALID') listing.cursor = '';
+      throw new ListingFailed('list_failed');
+    }
+    if (page === null) throw new ListingFailed('list_invalid');
+    for (const object of page.objects) {
+      const at = index.get(object.key);
+      if (at === undefined) continue;
+      if (object.size !== listed[at]?.bytes) return 'copy_conflict';
+      bits[at >> 3] = (bits[at >> 3] ?? 0) | (1 << (at & 7));
+    }
+    listing.present = hexOf(bits);
+    listing.pages += 1;
+    listing.cursor = page.next;
+    listing.done = page.next === '';
+  }
+  return listing.done ? 'listed' : 'more';
 }
 
 /** One step's copies: 'more' to come, 'done', or the code the job ends with. */
@@ -251,12 +359,21 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
   if (typeof listed === 'string') return listed;
   if (listed.length > MAX_OBJECTS) return 'too_many_objects';
   const plan: readonly SourceObject[] = [...listed, { key: manifestKey, bytes: manifest.size }];
-  const shared = state.copied && listed.some((entry) => entry.shared === true)
-    ? await sharedBefore(deps.source, bucket, state.copied.prefix) : new Set<string>();
+  const sharedAhead = listed.some((entry, at) => at >= job.offset && entry.shared === true);
+  // What the namespace holds already: the job's listing once it made one, else the last complete copy's manifest.
+  const listing = job.listing?.done === true ? bitsOf(job.listing.present, listed.length) : null;
+  const before = listing === null && state.copied !== null && sharedAhead ? await sharedBefore(deps.source, bucket, state.copied.prefix) : null;
+  if (listing === null && before === null && sharedAhead && deps.source.listed !== undefined) {
+    // This step lists; the copies start in the next.
+    const outcome = await listStep(job, listed, deps.copies, deps.source.listed);
+    return outcome === 'listed' ? 'more' : outcome;
+  }
+  const copiedBefore = (entry: SourceObject, at: number): boolean =>
+    listing !== null ? hasBit(listing, at) : before?.has(entry.target ?? entry.key) === true;
   let calls = 0;
   let bytes = 0;
   for (let entry = plan[job.offset]; entry !== undefined; entry = plan[job.offset]) {
-    if (entry.shared === true && shared.has(entry.key)) {
+    if (entry.shared === true && copiedBefore(entry, job.offset)) {
       job.skipped += 1;
       job.offset += 1;
       continue;
@@ -278,7 +395,8 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
 /** Ends the job: copied when `code` is 'done', dropped for a newer backup, or failed with `code`. */
 function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null, now: number): void {
   state.job = null;
-  const counts = { steps: job.steps, created: job.created, existing: job.existing, skipped: job.skipped, bytes: job.bytes };
+  const counts = { steps: job.steps, created: job.created, existing: job.existing, skipped: job.skipped, bytes: job.bytes,
+    ...(job.listing === undefined ? {} : { listed_pages: job.listing.pages }) };
   if (code === 'done') {
     state.copied = { prefix: job.prefix, backup_at: job.backup_at, copied_at: now, objects: job.offset };
     state.failed = null;
@@ -291,7 +409,7 @@ function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null
     return;
   }
   const jobs = state.failed?.prefix === job.prefix ? state.failed.jobs + 1 : 1;
-  state.failed = { prefix: job.prefix, code, at: now, jobs, offset: job.offset };
+  state.failed = { prefix: job.prefix, code, at: now, jobs, offset: job.offset, ...(job.listing === undefined ? {} : { listing: job.listing }) };
   log({ failed: code, prefix: job.prefix, jobs, ...counts });
 }
 
@@ -324,9 +442,11 @@ export async function runCopy(deps: CopyDeps, now: number, held = false): Promis
     if (outcome === 'more') job.next_at = now + CONTINUE_MS;
     else end(state, job, outcome, newest, now);
   } catch (error) {
-    // R2, Storage or the network failed (or a bug): the step runs again from this object, its metadata read first.
+    // R2, Storage or the network failed (or a bug): the step runs again from this object, its metadata read first
+    // (a listing step: from the page it stopped at).
     job.errors += 1;
-    job.stat_first = true;
+    // A failed listing created nothing; any other failed step may have created the object it stopped at.
+    if (!(error instanceof ListingFailed)) job.stat_first = true;
     job.next_at = now + RETRY_MS;
     log({ error: error instanceof Error ? error.name : 'unknown', prefix: job.prefix, errors: job.errors });
     if (job.errors >= MAX_ERRORS) end(state, job, 'storage_error', newest, now);

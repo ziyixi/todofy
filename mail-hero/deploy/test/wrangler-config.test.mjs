@@ -63,6 +63,10 @@ test('account, database, buckets and the Durable Object', () => {
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailCoordinator'] }])
 })
 
+test("no service binding: the newest snapshot's second copy waits for a rolling retention", () => {
+  assert.equal(config.services, undefined)
+})
+
 test('Access, the owner host and the webhook hosts', () => {
   const { vars } = config
   assert.match(vars.ACCESS_ISSUER, /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/)

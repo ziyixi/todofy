@@ -25,7 +25,8 @@ reads and changes no task and makes no Tasks call: Tasks converts a mail itself
 through the Mail entry and backs itself up.
 
 Each alarm runs at most one ledger step (a summary), then any due report and
-retention ticks (v2 plan §5.3).
+retention ticks (v2 plan §5.3). An invocation with neither a summary nor a run's step takes a step of the newest
+backup's second copy when one is due (runtime/second_copy.py): never while a backup job holds the ledger.
 A canary event (contracts/ops-v1) takes the same summary step and then ends:
 it never reaches the reports or the attention list.
 An ops guard (``shed``) defers only the daily backup, retention and the
@@ -80,6 +81,7 @@ from todofy.runtime import (
     ops,
     reports,
     retention,
+    second_copy,
 )
 from todofy.runtime.config import flag, integer, source_id
 from todofy.runtime.http import NO_CONTENT, Result, failed, not_found, ok
@@ -172,6 +174,7 @@ class TodofyCore(DurableObject):
             *metrics.DO_SCHEMA,
             *ops.DO_SCHEMA,
             *op_catalog.DO_SCHEMA,
+            *second_copy.DO_SCHEMA,
         ):
             self.sql.exec(statement)
         self.running = False
@@ -666,6 +669,15 @@ class TodofyCore(DurableObject):
         else:
             # Due mail first: a run's attempts take only invocations that mail did not need.
             worked = await self._step(now) or await op_catalog.step(self, now_ms())
+        if not worked and second_copy.due_ms(env, self.sql) <= now_ms():
+            # A step of the newest backup's second copy: R2 reads and BackupObjects calls, no D1. It sets its own next
+            # time, which _next_alarm_ms reads.
+            await self._arm_watchdog()
+            try:
+                await second_copy.run(env, self.sql, now_ms())
+            except Exception as exc:
+                # Its state stays as it was; the step is due again.
+                _log(second_copy="error", error=type(exc).__name__)
         await self._ticks()
         await storage.setAlarm(await self._next_alarm_ms(worked))
 
@@ -901,4 +913,6 @@ class TodofyCore(DurableObject):
         waits = flag(self.env, "PROCESSING_PAUSED") or held is not None
         if not waits and (due := await ledger.next_wake_at(self.env.DB)) is not None:
             times.append(due)
+        if math.isfinite(copy_at := second_copy.due_ms(self.env, self.sql)):
+            times.append(math.ceil(copy_at / 1000))
         return max(min(times) * 1000, soon)

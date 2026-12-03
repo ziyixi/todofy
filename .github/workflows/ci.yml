@@ -601,12 +601,13 @@ jobs:
 
   todofy-deploy:
     name: Todofy deploy
-    needs: [changes, gate, model-router-deploy]
+    needs: [changes, gate, model-router-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && needs.gate.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.todofy_deploy == 'true' }}
     permissions:

@@ -55,6 +55,40 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 缺文件/坏配置/超容量等结构错误暂停自动整批重跑，显示安全错误码，等待明确重试。
 只有完整复制成功才更新 `last_backup_at`；Home 的过旧告警据此恢复，不能用部署成功替代。
 
+## 第二副本
+
+生产暂不绑定 `BACKUP_COPIES`：副本只增不删，会一直留住 Mail Hero 自己的保留或 owner 删除清理掉的原件、正文和附件，
+所以等按清单的滚动保留做好、owner 确认后再绑（同时在存储应用的 `BACKUP_OBJECT_CALLERS` 加回这一对，并让
+`mail-hero-deploy` 等待 `storage-deploy`）。没有绑定就不复制、不报告。下面是绑定后的行为。
+
+绑定后，最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
+`mail-hero-copies`；`cloudflare/src/native/second-copy.ts`，共用 `@ziyixi/backup-copy`），账户的 R2 丢失时仍有一份在别处
+（[第二副本](../../docs/backup-second-copies.md)）。
+
+- 只建新对象。快照里的对象文件按邮件存储的 key 命名（`objects/<key 的 sha256>.bin`），同一 key 的字节不会变，
+  所以命名空间只在根目录 `objects/` 下各存一次；复制跳过上一次完整复制的 manifest 已列出的对象文件，那份 manifest
+  已不在 `BACKUP_STORE`（被轮转删掉）或还没有复制时，对命名空间的 `objects/` 列一次。之后是快照自己的控制文件和
+  数据库页（在 `snapshots-v2/<日期>/<ID>/` 下），manifest 最后写；有 manifest 才算完整。每天大约是新邮件的原件、
+  正文、冻结 payload 和附件，受每 UTC 日收件上限约束。
+- 只在 Alarm 没有别的事时走一步：快照运行或持有租约、维护模式、有到期的任务或维护轮时都不走，所以复制不占用到期
+  任务的 Alarm；一步进行中才到期的解析、投递、维护轮或快照最多等这一步结束（收件的 fetch 照常交错）。每步最多
+  10 个对象或 32 MiB，相隔约 1 秒；只读 `BACKUP_STORE`、只调 `BackupObjects`，不查 D1、不读 `MAIL_STORE`，日志只有
+  前缀、计数和错误码。Storage 只能新建：新建时 key 已在，大小和内容哈希都相同算已复制，否则以 `copy_conflict`
+  结束、从不覆盖；列出命名空间时只比大小，上一份完整复制的 manifest 列出的对象文件直接跳过（同一 key 的字节不变）。
+  失败的步骤 1 分钟后从停下的对象重试（先读元数据；列表从停下的那页续列，Storage 答 `CURSOR_INVALID` 才从第一页
+  重列），连续 3 次以 `storage_error` 结束；失败的复制 1 小时后从停下处再试（没列完的列表从第一页重列），每份快照
+  3 次。
+- Home 的 Mail Hero 卡片在有完整复制后报 `second_copy_at_ms`、`second_copy_backup_at_ms`，并有两个告警：
+  `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
+  没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
+- 现在没有任何东西删除副本：Mail Hero 自己的保留或 owner 删除清理掉的原件和正文，仍留在命名空间的 `objects/` 里，
+  直到以后为它做滚动保留（按保留的 manifest 做可达性清理）。从副本恢复时，把快照目录和它的 manifest 列出的
+  `objects/…` 放回同一快照目录的 `objects/` 下，就是 `BACKUP_STORE` 里的那份快照；完成记录可由 manifest 重建
+  （哈希、大小、文件数）后按下面的离线恢复流程恢复，并照常应用最新删除清单。但这只核对文件与复制来的 manifest
+  一致：它不是恢复要求独立保存的 `receipt_sha256`，`verified-v2/` 完成标记也不复制，所以仅凭 Dropbox 副本恢复
+  没有独立校验值。除非以前本机下载过同一 backup ID、留着那份 receipt 并独立保存了它的 `receipt_sha256`：那份
+  receipt 的 `marker.sha256` 须等于复制来的 manifest 的 SHA-256。
+
 ## 查看与恢复
 
 机器接口沿用既有 Backup Bearer + Access身份，前缀为 `/api/internal/backup`：

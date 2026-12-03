@@ -51,6 +51,22 @@ A day's failed job is tried again 6 hours later, twice, then at the next day's 1
 raised after 3 days without a complete backup, and an ops guard (`shed`) holds a new backup back for at most
 36 hours since the last complete one.
 
+The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
+`todofy`, `todofy-copies`), which the core's Python calls over JS RPC (`worker/todofy/runtime/second_copy.py`, the
+rules of the shared `@ziyixi/backup-copy` in `core/second_copy.py`), so a loss of the account's R2 leaves a copy
+elsewhere ([second copies](../../docs/backup-second-copies.md)). After a backup completes, the alarm copies it a second
+apart in invocations that run no summary or run step, never while a backup job holds the ledger: each step at most 10
+parts or 32 MiB, table by table and the manifest last, each under its key in `todofy-backups` (a part that fits one
+4 MiB block is read once, a larger one twice, the second read pinned to the first's ETag). Storage is create-only: a
+key already there with the same content is taken as copied, one with other content ends the copy `copy_conflict` and
+is never overwritten. A failed step is tried again a minute later from the part it stopped at, reading its metadata
+first; three in a row end the copy `storage_error`, and a copy that ended failed is tried again from there an hour
+later, three times for a backup. With a complete copy, the ops status reports `second_copy_at_ms` and
+`second_copy_backup_at_ms`, and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy
+of a backup from the last three days). Without the binding nothing is copied or reported. Its state is the object's
+SQLite row `second_copy_state`, which no backup holds; nothing deletes a copy yet. To restore from it, download the
+namespace's `backups/<job start>/` into a bucket and restore as below.
+
 Before Tasks backed itself up, each backup also held the Tasks app's D1 (`backups/<job start>/tasks/` and the
 manifest's `tasks` section). Tasks now keeps its own daily backups in its own bucket
 ([tasks/docs/backup.md](../../tasks/docs/backup.md)), and its restore tool also reads those older backups until they

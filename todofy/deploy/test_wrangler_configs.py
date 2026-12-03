@@ -104,7 +104,14 @@ def test_core_shape() -> None:
 def test_core_vars() -> None:
     variables = CORE["vars"]
     assert CORE["services"] == [
-        {"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}}
+        {"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}},
+        # Storage's create-only BackupObjects for the backup's second copy (runtime/second_copy.py).
+        {
+            "binding": "BACKUP_COPIES",
+            "service": "storage",
+            "entrypoint": "BackupObjects",
+            "props": {"app": "todofy", "namespace": "todofy-copies"},
+        },
     ]
     assert "GEMINI_API_BASE" not in variables
     assert DOMAIN.fullmatch(variables["TODOFY_PUBLIC_HOST"])

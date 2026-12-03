@@ -108,3 +108,51 @@ export function source(bucket: MemoryBucket | undefined): CopySource {
     shared: (manifest) => new Set((readJson(manifest)?.shared ?? []).map((object) => object.key)),
   };
 }
+
+/** A synthetic snapshot: object files the namespace keeps once (each under `objects/<name>`), then control files. */
+export interface Snapshot {
+  objects: { path: string; bytes: number }[];
+  controls: { path: string; bytes: number }[];
+}
+
+/**
+ * Puts a snapshot under `prefix`, Mail Hero's layout: its object files under `<prefix>objects/<name>` (the same bytes
+ * for a name in every snapshot), `controls` control files, and its manifest.
+ */
+export function putSnapshot(bucket: MemoryBucket, prefix: string, names: string[], controls: number[] = [10], seed = 1): Snapshot {
+  const objects = names.map((name) => {
+    const path = `objects/${name}`;
+    bucket.put(prefix + path, synthetic(32 + name.length, name.charCodeAt(0)));
+    return { path, bytes: 32 + name.length };
+  });
+  const files = controls.map((size, index) => {
+    const path = `control-${String(index + 1)}.json`;
+    bucket.put(prefix + path, synthetic(size, seed * 1000 + index));
+    return { path, bytes: size };
+  });
+  const snapshot: Snapshot = { objects, controls: files };
+  bucket.put(`${prefix}manifest.json`, JSON.stringify(snapshot));
+  return snapshot;
+}
+
+function readSnapshot(text: string): Partial<Snapshot> | null {
+  try { return JSON.parse(text) as Partial<Snapshot>; }
+  catch { return null; }
+}
+
+/** The source of putSnapshot's snapshots: object files to their target under `objects/`, listed there. */
+export function snapshotSource(bucket: MemoryBucket): CopySource {
+  return {
+    bucket: bucket.bucket,
+    objects: (manifest, prefix) => {
+      const value = readSnapshot(manifest);
+      if (value === null || !Array.isArray(value.objects) || !Array.isArray(value.controls)) return 'manifest_invalid';
+      return [
+        ...value.objects.map((file): SourceObject => ({ key: prefix + file.path, target: file.path, bytes: file.bytes, shared: true })),
+        ...value.controls.map((file): SourceObject => ({ key: prefix + file.path, bytes: file.bytes })),
+      ];
+    },
+    shared: (manifest) => new Set((readSnapshot(manifest)?.objects ?? []).map((file) => file.path)),
+    listed: 'objects/',
+  };
+}

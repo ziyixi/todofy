@@ -176,6 +176,13 @@ def last_backup_at(store: Any) -> int | None:
     return _load(store).last_backup_at or None
 
 
+def last_complete(store: Any) -> tuple[str, int] | None:
+    """The last complete backup's prefix and when it finished (Unix seconds), or None: what the second copy
+    (runtime/second_copy.py) copies. A failed job keeps both."""
+    state = _load(store)
+    return (state.last_key, state.last_backup_at) if state.last_key and state.last_backup_at else None
+
+
 def status_facts(env: Any, store: Any, now: int) -> dict[str, Any]:
     """What ops status() reports: binding present, a job holding the ledger, the overview
     status and the last complete backup."""

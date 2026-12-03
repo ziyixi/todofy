@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@noble/hashes": "catalog:",
+    "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "parse5": "catalog:",

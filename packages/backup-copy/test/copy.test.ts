@@ -1,16 +1,17 @@
 /**
  * The copy engine (src/copy.ts) over an in-memory bucket and BackupObjects namespace: parts then the manifest, bounded
  * steps, a create that landed found by its metadata, an existing key, a different one refused, refusals, retries,
- * shared objects copied once, a newer backup taking the place of a deleted one, and nothing while held. Synthetic only.
+ * shared objects copied once (by the last copy's manifest, or by a listing of the namespace), objects under a target
+ * key, a newer backup taking the place of a deleted one, and nothing while held. Synthetic only.
  */
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, MAX_FAILED_JOBS, MAX_OBJECTS, OBJECTS_PER_STEP, RETRY_MS,
-  runCopy,
+  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, LIST_PAGE, MAX_ERRORS, MAX_FAILED_JOBS, MAX_OBJECTS, OBJECTS_PER_STEP,
+  RETRY_MS, runCopy,
   type CopyDeps, type CopyState, type Newest,
 } from '../src/index.ts';
 import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
-import { dropboxHash, MemoryBucket, putBackup, source, synthetic } from './helpers.ts';
+import { dropboxHash, MemoryBucket, putBackup, putSnapshot, snapshotSource, source, synthetic } from './helpers.ts';
 
 const T0 = Date.parse('2026-11-28T10:00:00Z');
 const FIRST = 'backups/2026-11-28T100000Z/';
@@ -280,4 +281,144 @@ it('nothing is read while idle: no backup, or the newest one copied', async () =
   const reads = bucket.reads.length;
   expect(await runCopy(deps(newest(FIRST)), T0 + 1)).toBe(Infinity);
   expect(bucket.reads).toHaveLength(reads);
+});
+
+describe('a snapshot whose object files the namespace keeps once (a source with targets and a listed prefix)', () => {
+  const SNAP1 = 'snapshots/2026-11-28/one/';
+  const SNAP2 = 'snapshots/2026-11-29/two/';
+  const SNAP3 = 'snapshots/2026-11-30/three/';
+  const DAY = 86_400_000;
+  const snapDeps = (latest: Newest | null): CopyDeps => ({ kv, copies, source: snapshotSource(bucket), newest: latest });
+  async function driveSnap(latest: Newest, now: number, limit = 400): Promise<number> {
+    let at = now;
+    for (let calls = 0; calls < limit; calls++) {
+      const due = await runCopy(snapDeps(latest), at);
+      if (!state()?.job) return at;
+      at = Math.max(due, at);
+    }
+    throw new Error('the copy did not end');
+  }
+  const lists = () => copies.calls.filter((call) => call.method === 'list');
+
+  it('creates each object file once under its target: the first copy lists, a later one reads the last copy\'s manifest', async () => {
+    putSnapshot(bucket, SNAP1, ['a.bin', 'b.bin']);
+    await driveSnap(newest(SNAP1), T0);
+    // An empty namespace: one listing page, then the object files under objects/, the control file and the manifest.
+    expect(lists().map((call) => call.key)).toEqual(['objects/']);
+    expect(creates()).toEqual(['objects/a.bin', 'objects/b.bin', `${SNAP1}control-1.json`, `${SNAP1}manifest.json`]);
+    expect(copies.objects.get('objects/a.bin')?.bytes).toEqual(bucket.objects.get(`${SNAP1}objects/a.bin`)?.bytes);
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1, objects: 4 } });
+
+    // The next day: the last complete copy's manifest says a and b are there; nothing is listed, only c is created.
+    putSnapshot(bucket, SNAP2, ['a.bin', 'b.bin', 'c.bin'], [10], 2);
+    await driveSnap(newest(SNAP2, T0 + DAY), T0 + DAY);
+    expect(lists()).toHaveLength(1);
+    expect(creates().slice(4)).toEqual(['objects/c.bin', `${SNAP2}control-1.json`, `${SNAP2}manifest.json`]);
+    expect(state()?.copied).toMatchObject({ prefix: SNAP2, objects: 5 });
+
+    // That manifest gone from the bucket (its retention): the namespace is listed once, and only d is created.
+    bucket.objects.delete(`${SNAP2}manifest.json`);
+    putSnapshot(bucket, SNAP3, ['a.bin', 'c.bin', 'd.bin'], [10], 3);
+    await driveSnap(newest(SNAP3, T0 + 2 * DAY), T0 + 2 * DAY);
+    expect(lists()).toHaveLength(2);
+    expect(creates().slice(7)).toEqual(['objects/d.bin', `${SNAP3}control-1.json`, `${SNAP3}manifest.json`]);
+    expect(copies.calls.filter((call) => call.method === 'stat')).toEqual([]);
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP3 } });
+  });
+
+  /** 30 object files, the namespace holding the first 20 (an earlier copy whose state the object lost) and 1,480 others. */
+  async function crowded(): Promise<string[]> {
+    const names = Array.from({ length: 30 }, (_, index) => `n${String(index).padStart(3, '0')}.bin`);
+    putSnapshot(bucket, SNAP1, names);
+    for (const name of names.slice(0, 20)) await copies.preload(`objects/${name}`, bucket.objects.get(`${SNAP1}objects/${name}`)?.bytes ?? new Uint8Array());
+    for (let index = 0; index < 1480; index++) await copies.preload(`objects/old-${String(index).padStart(4, '0')}.bin`, synthetic(8, index));
+    return names;
+  }
+  const lacked = (names: string[]) => [...names.slice(20).map((name) => `objects/${name}`), `${SNAP1}control-1.json`, `${SNAP1}manifest.json`];
+
+  it('lists OBJECTS_PER_STEP pages a step, and a failed call is tried again from the page it stopped at', async () => {
+    const names = await crowded();
+    await runCopy(snapDeps(newest(SNAP1)), T0);
+    copies.fault = { list: 1 };
+    // The first listing step fails at its first page and is tried a minute later.
+    expect(await runCopy(snapDeps(newest(SNAP1)), T0 + CONTINUE_MS)).toBe(T0 + CONTINUE_MS + RETRY_MS);
+    expect(state()?.job?.listing).toMatchObject({ cursor: '', done: false, pages: 0 });
+    let at = await runCopy(snapDeps(newest(SNAP1)), T0 + CONTINUE_MS + RETRY_MS);
+    expect(lists()).toHaveLength(1 + OBJECTS_PER_STEP);
+    expect(state()?.job?.listing).toMatchObject({ cursor: 'page:1000', done: false, pages: OBJECTS_PER_STEP });
+    // The next step's first call fails: the cursor stays, and the step a minute later lists only the five pages left.
+    copies.fault = { list: 1 };
+    expect(await runCopy(snapDeps(newest(SNAP1)), at)).toBe(at + RETRY_MS);
+    expect(state()?.job).toMatchObject({ errors: 1, stat_first: false, listing: { cursor: 'page:1000', pages: OBJECTS_PER_STEP } });
+    at = await runCopy(snapDeps(newest(SNAP1)), at + RETRY_MS);
+    expect(state()?.job?.listing).toMatchObject({ cursor: '', done: true, pages: 15 });
+    expect(creates()).toEqual([]);
+    await driveSnap(newest(SNAP1), at);
+    // 1,500 objects: 15 pages of LIST_PAGE, each read once, plus the two calls that failed; then only the ten the
+    // namespace lacked are created.
+    expect(1500 / LIST_PAGE).toBe(15);
+    expect(lists()).toHaveLength(2 + 15);
+    expect(creates()).toEqual(lacked(names));
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1, objects: 32 } });
+  });
+
+  it('a continuation Storage no longer takes (CURSOR_INVALID) lists again from the first page', async () => {
+    const names = await crowded();
+    await runCopy(snapDeps(newest(SNAP1)), T0);
+    const at = await runCopy(snapDeps(newest(SNAP1)), T0 + CONTINUE_MS);
+    expect(state()?.job?.listing).toMatchObject({ cursor: 'page:1000', done: false });
+    // An expired continuation, or one Dropbox reset: Storage answers CURSOR_INVALID (the fake, for a foreign one).
+    const stored = state();
+    if (stored?.job?.listing) stored.job.listing.cursor = 'expired';
+    kv.put(COPY_KEY, stored);
+    expect(await runCopy(snapDeps(newest(SNAP1)), at)).toBe(at + RETRY_MS);
+    expect(state()?.job).toMatchObject({ errors: 1, listing: { cursor: '', done: false } });
+    await driveSnap(newest(SNAP1), at + RETRY_MS);
+    // Ten pages, the refused call, then all fifteen again.
+    expect(lists()).toHaveLength(OBJECTS_PER_STEP + 1 + 15);
+    expect(creates()).toEqual(lacked(names));
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1, objects: 32 } });
+  });
+
+  it('a failed job\'s unfinished listing starts again from the first page when the job is tried again', async () => {
+    const names = await crowded();
+    await runCopy(snapDeps(newest(SNAP1)), T0);
+    let at = await runCopy(snapDeps(newest(SNAP1)), T0 + CONTINUE_MS);
+    copies.fault = { list: MAX_ERRORS };
+    for (let errors = 0; errors < MAX_ERRORS; errors++) at = await runCopy(snapDeps(newest(SNAP1)), at);
+    expect(state()).toMatchObject({ job: null, failed: { code: 'storage_error', jobs: 1, listing: { cursor: 'page:1000', done: false } } });
+    expect(lists()).toHaveLength(OBJECTS_PER_STEP + MAX_ERRORS);
+    await driveSnap(newest(SNAP1), at);
+    expect(lists()).toHaveLength(OBJECTS_PER_STEP + MAX_ERRORS + 15);
+    expect(creates()).toEqual(lacked(names));
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1 } });
+  });
+
+  it('an object file the namespace holds with another size is copy_conflict, never overwritten; a retry keeps the listing', async () => {
+    putSnapshot(bucket, SNAP1, ['a.bin', 'b.bin']);
+    await copies.preload('objects/b.bin', synthetic(5, 9));
+    const now = await driveSnap(newest(SNAP1), T0);
+    expect(state()).toMatchObject({ job: null, copied: null, failed: { prefix: SNAP1, code: 'copy_conflict', jobs: 1, offset: 0 } });
+    expect(creates()).toEqual([]);
+    expect(copies.objects.get('objects/b.bin')?.bytes).toEqual(synthetic(5, 9));
+    // A create refused after a complete listing: the next job for that backup goes on without listing again.
+    bucket = new MemoryBucket();
+    copies = new FakeBackupObjects();
+    kv = new MemoryKv();
+    putSnapshot(bucket, SNAP1, ['a.bin', 'b.bin']);
+    copies.fault = { create: 1, reason: 'QUOTA_EXCEEDED' };
+    const failed = await driveSnap(newest(SNAP1), now);
+    expect(state()?.failed).toMatchObject({ code: 'quota_exceeded', offset: 0, listing: { done: true, pages: 1 } });
+    await driveSnap(newest(SNAP1), failed + FAILED_RETRY_MS);
+    expect(lists()).toHaveLength(1);
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1 } });
+    expect(creates().filter((key) => key === 'objects/a.bin')).toHaveLength(2);
+  });
+
+  it('a key or target outside Storage\'s keys is key_invalid', async () => {
+    bucket.put(`${SNAP1}manifest.json`, JSON.stringify({ objects: [{ path: '../escape', bytes: 1 }], controls: [] }));
+    bucket.put(`${SNAP1}../escape`, synthetic(1));
+    await driveSnap(newest(SNAP1), T0);
+    expect(state()?.failed?.code).toBe('key_invalid');
+  });
 });
