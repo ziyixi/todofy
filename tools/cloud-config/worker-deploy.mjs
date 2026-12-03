@@ -83,7 +83,8 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
 /**
  * The wrapper of the app whose deploy/deploy-vars.mjs is `url` (its import.meta.url; the committed config is the
  * wrangler.toml beside deploy/):
- * - worker: its entry in worker-secrets.json (the <APP>_WORKER_SECRETS map and the bindings it may hold);
+ * - worker: its manifest, secrets/<worker>.json (the <APP>_WORKER_SECRETS map and the bindings it may hold), which
+ *   the app's deploy library depends on (//tools/cloud-config/secrets:<worker>);
  * - injected: the --var rows {name, from, kind, pattern} in flag order, BUILD_SHA among them;
  * - owner: the input holding the owner's address, whose aliases are `<owner>_ALIASES`; or null when the owner and the
  *   optional aliases come from the app's own map, which is then required;

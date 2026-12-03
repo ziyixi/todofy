@@ -67,7 +67,11 @@ test('the owner inputs overlay the map: the aliases are checked first, then the 
     assert.throws(() => deploy.generateSecrets({ ...env, WATCH_ACCESS_OWNER: 'x', WATCH_ACCESS_OWNER_ALIASES: 'x' }), { setting: 'WATCH_ACCESS_OWNER_ALIASES' })
     assert.throws(() => deploy.generateSecrets({ ...env, WATCH_ACCESS_OWNER: 'x' }), { setting: 'WATCH_ACCESS_OWNER' })
     assert.throws(() => deploy.generateSecrets({ ...env, WATCH_WORKER_SECRETS: JSON.stringify({ UNDECLARED: 'x' }) }), { setting: 'WATCH_WORKER_SECRETS' })
-    assert.throws(() => standard(url, { worker: 'no-such-worker' }), /Unknown Worker secret declaration/)
+    // A Worker reads only its own manifest (../secrets/<worker>.json): an unknown name, or one that is not a plain
+    // Worker name, reads nothing.
+    for (const worker of ['no-such-worker', 'ziyixi-website', '../worker-secrets', 'secrets/watch', 'watch.json', 'WATCH']) {
+      assert.throws(() => standard(url, { worker }), /Unknown Worker secret declaration/, worker)
+    }
   })
 })
 
@@ -107,7 +111,7 @@ test('a null owner takes the owner and optional aliases from the complete map, w
 
 test('a map that names an owner-only secret is refused by the map name', () => {
   scratch((_, url) => {
-    // An owner-only secret is never a declared binding (worker-secrets.json), so a map naming one is refused as
+    // An owner-only secret is never a declared binding (its secrets/<worker>.json), so a map naming one is refused as
     // undeclared first; this check is the second line. A declared name stands in for one here.
     const deploy = standard(url, { worker: 'recall', owner: 'RECALL_ACCESS_OWNER', ownerOnly: ['ACCESS_OWNER_ALIASES'] })
     assert.deepEqual(deploy.OWNER_ONLY_SECRETS, ['ACCESS_OWNER_ALIASES'])

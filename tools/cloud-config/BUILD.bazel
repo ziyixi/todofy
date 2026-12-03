@@ -4,12 +4,10 @@ load("//tools/bazel/audit:sources.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
+# The loader only: each deploy library depends on its own Worker's manifest, //tools/cloud-config/secrets:<worker>.
 js_library(
     name = "worker-secrets",
-    srcs = [
-        "worker-secrets.json",
-        "worker-secrets.mjs",
-    ],
+    srcs = ["worker-secrets.mjs"],
 )
 
 js_library(
@@ -59,4 +57,7 @@ test_suite(
     tests = ["//tools/cloud-config/tests:check"],
 )
 
-source_audit_files(deps = ["//tools/cloud-config/tests:source_audit_files"])
+source_audit_files(deps = [
+    "//tools/cloud-config/secrets:source_audit_files",
+    "//tools/cloud-config/tests:source_audit_files",
+])

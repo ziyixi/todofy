@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -55,6 +56,23 @@ def read_toml(path):
     return tomllib.loads(path.read_text())
 
 
+def secret_manifest(source, worker):
+    """The Worker's declared secret names in the release source: its own manifest,
+    tools/cloud-config/secrets/<worker>.json. A source older than the per-Worker manifests (an app's last_good
+    tree, which the daily reconcile still checks or repairs with this code) has only the shared
+    tools/cloud-config/worker-secrets.json, read for that Worker's entry."""
+    if not isinstance(worker, str) or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", worker) is None:
+        raise ReleaseError("WORKER_SECRETS_UNDECLARED")
+    manifest = source / "tools/cloud-config/secrets" / (worker + ".json")
+    if manifest.is_file():
+        return json.loads(manifest.read_text())
+    legacy = source / "tools/cloud-config/worker-secrets.json"
+    specs = json.loads(legacy.read_text()) if legacy.is_file() else {}
+    if worker not in specs:
+        raise ReleaseError("WORKER_SECRETS_UNDECLARED")
+    return specs[worker]
+
+
 def release_inputs(source, app):
     profile = read_toml(source / "config/cloud.toml")
     resources = read_toml(source / "config/resources.toml")
@@ -72,15 +90,12 @@ def release_inputs(source, app):
     desired = json.loads(
         (source / "dashboard/worker/src/drift-desired.json").read_text()
     )["workers"]
-    secrets = json.loads(
-        (source / "tools/cloud-config/worker-secrets.json").read_text()
-    )
     for config in configs:
         if config["account_id"] != resources["account_id"]:
             raise ReleaseError("RELEASE_ENVIRONMENT_CHANGED")
         wanted = desired[config["name"]]
         bindings = {binding["name"]: binding for binding in wanted["bindings"]}
-        spec = secrets[config["name"]]
+        spec = secret_manifest(source, config["name"])
         for name in spec["required"] + spec["optional"]:
             bindings[name] = {
                 "name": name,

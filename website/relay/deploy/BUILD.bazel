@@ -15,7 +15,10 @@ js_library(
     name = "vars",
     srcs = [":deploy-vars.mjs"],
     visibility = ["//visibility:public"],
-    deps = ["//tools/cloud-config:worker-secrets"],
+    deps = [
+        "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:ziyixi-notion-publish",
+    ],
 )
 
 exports_files(

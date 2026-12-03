@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -188,4 +188,56 @@ test('a borrowed owner identity takes only the identity from its source map, whi
       (error) => error.setting === spec.github_secret && !error.message.includes(privateValue))
   }
   assert.equal(validWorkerSecrets('newsletter-console', { CF_ANALYTICS_TOKEN: privateValue }, false), false)
+})
+
+test('each Worker reads its own generated manifest, and a name that is not a plain Worker name reads nothing', () => {
+  for (const worker of ['fleet', 'home', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter-console', 'personal-mcp',
+    'recall', 'storage', 'tasks', 'todofy', 'todofy-core', 'watch', 'ziyixi-notion-publish']) {
+    const manifest = JSON.parse(readFileSync(new URL(`../secrets/${worker}.json`, import.meta.url), 'utf8'))
+    assert.deepEqual(workerSecretSpec(worker), manifest, worker)
+  }
+  // The assets-only website runs no script and has no manifest.
+  for (const worker of ['ziyixi-website', 'no-such-worker', '../worker-secrets', '..', '.', 'home/../links', 'secrets/home',
+    'home.json', 'HOME', 'Home', '-home', 'home\0', ' home', '', 'a'.repeat(65), '__proto__', 'constructor', 'toString',
+    '/etc/passwd', '%2e%2e', 'home\\..\\links', undefined, null, 7, ['home']]) {
+    assert.throws(() => workerSecretSpec(worker), /^Error: Unknown Worker secret declaration$/, String(worker))
+    assert.throws(() => validWorkerSecrets(worker, {}, false), /Unknown Worker secret declaration/, String(worker))
+    assert.throws(() => mergeWorkerSecrets(worker, { DASHBOARD_WORKER_SECRETS: '{}' }, {}, SettingError),
+      /Unknown Worker secret declaration/, String(worker))
+  }
+})
+
+test('a borrowed identity validates the source map with the source names its own manifest carries', () => {
+  const home = workerSecretSpec('home')
+  for (const worker of ['newsletter-console', 'storage']) {
+    const spec = workerSecretSpec(worker)
+    assert.equal(spec.identity_from, 'home', worker)
+    assert.deepEqual(spec.source, { required: home.required, optional: home.optional }, worker)
+  }
+  // Only the Worker's own manifest is read: a copy of this loader beside storage's manifest alone deploys storage.
+  const directory = mkdtempSync(join(tmpdir(), 'worker-secrets-own-'))
+  try {
+    mkdirSync(join(directory, 'secrets'))
+    copyFileSync(fileURLToPath(new URL('../worker-secrets.mjs', import.meta.url)), join(directory, 'worker-secrets.mjs'))
+    copyFileSync(fileURLToPath(new URL('../secrets/storage.json', import.meta.url)), join(directory, 'secrets', 'storage.json'))
+    const cli = join(directory, 'worker-secrets.mjs')
+    const path = join(directory, 'storage-secrets.json')
+    const map = { ACCESS_OWNER: 'owner@example.test', CF_ANALYTICS_TOKEN: privateValue, PRIVATE_CATALOG: privateValue }
+    const invoke = (worker, value) => spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', worker, path], {
+      env: { DASHBOARD_WORKER_SECRETS: JSON.stringify(value) }, encoding: 'utf8',
+    })
+    const written = invoke('storage', map)
+    assert.equal(written.status, 0, written.stderr)
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { ACCESS_OWNER: 'owner@example.test' })
+    rmSync(path)
+    // The strict check of the borrowed map survives: a key Home does not declare is refused.
+    const undeclared = invoke('storage', { ...map, UNDECLARED: privateValue })
+    assert.equal(undeclared.status, 1)
+    assert.match(undeclared.stderr, /Invalid or missing deploy setting: DASHBOARD_WORKER_SECRETS/)
+    // Home's own manifest is not there, so Home's deploy cannot run from this copy.
+    const other = invoke('home', map)
+    assert.equal(other.status, 1)
+    assert.match(other.stderr, /Unable to prepare the Worker secrets file/)
+    for (const result of [written, undeclared, other]) assert.ok(!(result.stdout + result.stderr).includes(privateValue))
+  } finally { rmSync(directory, { recursive: true, force: true }) }
 })
