@@ -28,8 +28,10 @@ attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, 
 at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
-workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are dealt round-robin over three
-shards that run on separate runners and share one cache key: only the first shard to finish saves it, and the other
+workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
+duration over three shards that run on separate runners and share one cache key: heaviest first, each leaf goes to the
+least loaded shard, weighed by its median seconds in `test_durations.json` (a leaf without an entry weighs the median of
+all entries; ties go to the label, then the lower shard). Only the first shard to finish saves the cache, and the other
 two shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
 step; owner browser profiles are never used.
 
@@ -100,8 +102,15 @@ It refuses private repositories and cache or snapshot paths inside the repositor
 also requires every `ci.yml` job to map to a category, so a change that renames a job or a step the metrics read
 updates `metrics.py` in the same change.
 
+`metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
+job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
+is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the file untouched when it
+finds no times. Refresh the committed file when shard times drift apart or after adding several workerd tests; a stale
+file only costs balance, never coverage, and planning stays offline and deterministic.
+
 ```sh
 git fetch origin main
+python3 tools/bazel/ci/metrics.py durations --output tools/bazel/ci/test_durations.json
 python3 tools/bazel/ci/metrics.py --cache-dir   # no --since/--until: the last 8 days
 python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"

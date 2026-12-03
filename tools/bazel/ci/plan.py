@@ -7,9 +7,11 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 ROOTS_QUERY = 'visible(//:package.json, filter(":check$", //...))'
@@ -17,6 +19,8 @@ RELEASES_QUERY = 'visible(//:package.json, attr("tags", "release:", //...))'
 RELEASE_KINDS = {"worker", "image", "extension", "website"}
 # The serial workerd leaves dominate a full run, so three runners split them and share one cache.
 WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3")
+# Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it).
+DURATIONS = Path(__file__).with_name("test_durations.json")
 GROUPS = ("node", "python", "browser", *WORKERD_SHARDS, "cpu", "container", "check")
 TD_VERSION = "target-determinator v0.34.0"
 
@@ -48,7 +52,53 @@ def baseline() -> tuple[str, str]:
     )
 
 
-def target_groups(xml: str, selected: set[str]) -> dict[str, list[str]]:
+def recorded_durations(path: Path = DURATIONS) -> dict[str, int]:
+    """The committed seconds per label. A missing file or a stale entry costs only balance, never a test."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    seconds = document.get("seconds") if isinstance(document, dict) else None
+    if not isinstance(seconds, dict) or not all(
+        isinstance(label, str)
+        and label.startswith("//")
+        and type(value) is int
+        and value > 0
+        for label, value in seconds.items()
+    ):
+        raise ValueError(
+            f"{path.name}: seconds must map public labels to positive integers"
+        )
+    return seconds
+
+
+def weights(labels: Iterable[str], seconds: Mapping[str, int]) -> dict[str, int]:
+    """Recorded seconds; an unrecorded label weighs the (lower) median recorded time, or 1 without any."""
+    default = statistics.median_low(seconds.values()) if seconds else 1
+    return {label: seconds.get(label, default) for label in labels}
+
+
+def pack(
+    labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int]
+) -> dict[str, list[str]]:
+    """Heaviest first onto the least loaded shard, the lower index on a tie; empty shards are omitted.
+
+    Weights are integers and ties fall to the label and then the shard index, so the result depends only on
+    the label set and the recorded times, and equal weights deal the sorted labels round-robin.
+    """
+    weight = weights(labels, seconds)
+    loads = [0] * len(shards)
+    members: list[list[str]] = [[] for _ in shards]
+    for label in sorted(weight, key=lambda label: (-weight[label], label)):
+        index = min(range(len(shards)), key=lambda index: (loads[index], index))
+        loads[index] += weight[label]
+        members[index].append(label)
+    return {shard: sorted(group) for shard, group in zip(shards, members) if group}
+
+
+def target_groups(
+    xml: str, selected: set[str], durations: Mapping[str, int] | None = None
+) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {}
     for rule in ET.fromstring(xml).findall("rule"):
         label = rule.attrib["name"]
@@ -68,10 +118,9 @@ def target_groups(xml: str, selected: set[str]) -> dict[str, list[str]]:
                 rule.attrib["class"], "check"
             )
         groups.setdefault(group, []).append(label)
-    workerd = sorted(groups.pop("workerd", []))
-    for index, shard in enumerate(WORKERD_SHARDS):
-        if targets := workerd[index :: len(WORKERD_SHARDS)]:
-            groups[shard] = targets
+    if workerd := groups.pop("workerd", []):
+        seconds = recorded_durations() if durations is None else durations
+        groups.update(pack(workerd, WORKERD_SHARDS, seconds))
     return {group: sorted(targets) for group, targets in sorted(groups.items())}
 
 

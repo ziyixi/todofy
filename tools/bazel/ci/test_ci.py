@@ -87,6 +87,130 @@ class GroupsTest(unittest.TestCase):
             },
         )
 
+    def test_equal_or_unrecorded_times_deal_sorted_labels_round_robin(self):
+        labels = [f"//a:w{index}" for index in range(7)]
+        expected = {
+            "workerd-1": ["//a:w0", "//a:w3", "//a:w6"],
+            "workerd-2": ["//a:w1", "//a:w4"],
+            "workerd-3": ["//a:w2", "//a:w5"],
+        }
+        for seconds in ({}, {"//b:other": 40}, {label: 9 for label in labels}):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(
+                    plan.pack(reversed(labels), plan.WORKERD_SHARDS, seconds), expected
+                )
+        self.assertEqual(
+            plan.pack(["//a:w0"], plan.WORKERD_SHARDS, {}), {"workerd-1": ["//a:w0"]}
+        )
+
+    def test_recorded_times_are_packed_longest_first(self):
+        seconds = {
+            "//a:backup": 160,
+            "//a:gate": 77,
+            "//a:restore": 70,
+            "//a:runner": 42,
+            "//a:jobs": 40,
+            "//a:ops": 40,
+            "//a:sync": 30,
+        }
+        groups = plan.pack(seconds, plan.WORKERD_SHARDS, seconds)
+        self.assertEqual(
+            groups,
+            {
+                "workerd-1": ["//a:backup"],
+                "workerd-2": ["//a:gate", "//a:jobs", "//a:sync"],
+                "workerd-3": ["//a:ops", "//a:restore", "//a:runner"],
+            },
+        )
+        loads = [sum(seconds[label] for label in group) for group in groups.values()]
+        self.assertLessEqual(max(loads) - min(loads), max(seconds.values()))
+        # Round-robin over the sorted labels put backup, ops and sync together: 230 / 147 / 82.
+        self.assertLess(max(loads), 230)
+
+    def test_unrecorded_labels_weigh_the_median_recorded_time(self):
+        seconds = {"//a:x": 10, "//a:y": 20, "//a:z": 30, "//a:w": 40}
+        self.assertEqual(
+            plan.weights(["//a:new", "//a:x"], seconds), {"//a:new": 20, "//a:x": 10}
+        )
+        self.assertEqual(plan.weights(["//a:new"], {}), {"//a:new": 1})
+        # Weighing 20, the new test ties y and sorts first; at 1 it would follow x onto the second shard.
+        self.assertEqual(
+            plan.pack(["//a:new", "//a:x", "//a:y"], ("one", "two"), seconds),
+            {"one": ["//a:new", "//a:x"], "two": ["//a:y"]},
+        )
+
+    def test_packing_ignores_query_order_and_keeps_shard_names_and_cache(self):
+        seconds = {f"//a:t{index}": 5 + (index * 37) % 101 for index in range(20)}
+        rules = [
+            f'<rule name="{label}" class="js_test"><list name="tags"><string value="workerd"/></list></rule>'
+            for label in sorted(seconds)
+        ] + ['<rule name="//a:unit" class="js_test"/>']
+        selected = {*seconds, "//a:unit", "//a:new"}
+        rules.append(
+            '<rule name="//a:new" class="js_test"><list name="tags"><string value="workerd"/></list></rule>'
+        )
+        expected = plan.target_groups(
+            "<query>" + "".join(rules) + "</query>", selected, seconds
+        )
+        for order in (rules[::-1], rules[1::2] + rules[::2], rules[7:] + rules[:7]):
+            with self.subTest(order=order[0]):
+                self.assertEqual(
+                    plan.target_groups(
+                        "<query>" + "".join(order) + "</query>", selected, seconds
+                    ),
+                    expected,
+                )
+        self.assertEqual(set(expected), {"node", *plan.WORKERD_SHARDS})
+        self.assertEqual(
+            sorted(label for shard in plan.WORKERD_SHARDS for label in expected[shard]),
+            sorted([*seconds, "//a:new"]),
+        )
+        self.assertEqual(
+            [item["cache"] for item in plan.ci_matrix(expected)["include"]],
+            ["node", "workerd", "workerd", "workerd"],
+        )
+
+    def test_committed_durations_are_well_formed_and_public(self):
+        text = plan.DURATIONS.read_text(encoding="utf-8")
+        document = json.loads(text)
+        seconds = document["seconds"]
+        self.assertTrue(seconds)
+        self.assertEqual(list(seconds), sorted(seconds))
+        for label, value in seconds.items():
+            self.assertTrue(label.startswith("//"), label)
+            self.assertFalse(label.startswith(("@private", "@@private")), label)
+            self.assertNotIn("@", label)
+            self.assertNotRegex(label, r"^//private(/|:|$)")
+            self.assertIs(type(value), int)
+            self.assertGreater(value, 0)
+        # The tool's own output format, so a refresh shows only real changes.
+        self.assertEqual(text, json.dumps(document, indent=2) + "\n")
+        self.assertEqual(plan.recorded_durations(), seconds)
+        groups = plan.pack(seconds, plan.WORKERD_SHARDS, seconds)
+        loads = [sum(seconds[label] for label in group) for group in groups.values()]
+        self.assertEqual(len(groups), len(plan.WORKERD_SHARDS))
+        self.assertLessEqual(max(loads) - min(loads), max(seconds.values()))
+
+    def test_recorded_durations_reject_anything_but_public_integer_seconds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test_durations.json"
+            self.assertEqual(plan.recorded_durations(path), {})
+            for seconds in (
+                {"//a:x": 1.5},
+                {"//a:x": 0},
+                {"//a:x": True},
+                {"//a:x": "3"},
+                {"@private//a:x": 3},
+                {"@@private//a:x": 3},
+                [],
+            ):
+                with self.subTest(seconds=seconds):
+                    path.write_text(json.dumps({"seconds": seconds}))
+                    with self.assertRaises(ValueError):
+                        plan.recorded_durations(path)
+            path.write_text(json.dumps({"seconds": {"//a:x": 4}}))
+            self.assertEqual(plan.recorded_durations(path), {"//a:x": 4})
+
     def test_targets_not_selected_by_determinator_are_omitted(self):
         xml = '<query><rule name="//a:one" class="py_test"/><rule name="//a:two" class="py_test"/></query>'
         self.assertEqual(plan.target_groups(xml, {"//a:two"}), {"python": ["//a:two"]})
