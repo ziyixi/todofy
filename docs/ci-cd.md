@@ -60,8 +60,10 @@ changed.
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users. Independent units,
 including Recall's ZIP and Website's relay, remain separate. There is no second path-to-application dependency map.
-A documentation change selects only the tests whose inputs include it (today the repository audits, plus
-`//handoff:check` for HANDOFF.md, `handoff/` and the handoff archives) and never a release.
+Editing HANDOFF.md, `handoff/` or the handoff archives selects only `//handoff:check` and the tests that read the
+whole repository's source manifest (`//:repository_audit_files`), never a release. Other Markdown is not release-safe
+by default: some app docs and prompt files are inputs to app tests or to a release, so run
+`bazel query "rdeps(//..., <file label>)"` before treating a documentation change as one that selects nothing.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
