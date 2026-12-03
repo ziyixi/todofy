@@ -7,7 +7,7 @@
 //
 // Diagnostics are the fixed PRIVATE_CATALOG_INVALID; no supplied value or secret is ever printed.
 import { readFileSync, writeFileSync } from 'node:fs'
-import specs from '../../tools/cloud-config/worker-secrets.json' with { type: 'json' }
+import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' }
 import { parsePrivateCatalog, PRIVATE_CATALOG_ERROR } from '../worker/src/private-catalog.ts'
 import { fitsWorkerSecret } from './worker-secret-size.mjs'
 
@@ -20,7 +20,7 @@ function attach(secrets, raw) {
   parsePrivateCatalog(raw)
   // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds; the
   // registration too (the parser's own bound is larger than Cloudflare's).
-  const { required, optional } = specs.home
+  const { required, optional } = home
   const valid = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
     && required.every((name) => Object.hasOwn(secrets, name))
     && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value))

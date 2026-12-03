@@ -29,8 +29,8 @@ URL policy must refuse. Runtime apps do not import this tool or one another. Sta
 domain separation strings, historical fixtures and frozen event bytes keep their existing identity.
 
 Generation also writes Home's private `resource-identities.ts`, `infra/platform-identity.tf` public DNS locals,
-the existing `infra/ids.tf` inventory locals, Fleet's public repair links, and the public `worker-secrets.json`
-binding declarations used during deployment. Other configuration bytes
+the existing `infra/ids.tf` inventory locals, Fleet's public repair links, and the public Worker secret manifests
+(binding declarations used during deployment). Other configuration bytes
 and comments remain unchanged. There is no second production Wrangler config, environment or keep-vars mode.
 `--check` refuses stale files without writing. Validation names fields, never rejected values.
 
@@ -59,11 +59,23 @@ up or create a Cloudflare workers.dev subdomain. Bootstrap must first provision 
 
 ## Worker secrets
 
-Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing
-binding names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
-`github_secret`, `required` and `optional` lists. The generator writes the same public map to
-`tools/cloud-config/worker-secrets.json`. Bootstrap validates private values separately; no secret values are
-written by this generator.
+Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing binding
+names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
+`github_secret`, `required` and `optional` lists. The generator writes each Worker's entry to its own public
+manifest, `tools/cloud-config/secrets/<worker>.json` (`worker_secret_manifests` in `generate.py`, kept out of
+`cloud_profile.py` because the VPS release identity also reads that module), one Bazel target per file
+(`//tools/cloud-config/secrets:<worker>`) that the Worker's deploy library depends on, so one Worker's
+declarations are a release input of that Worker only (and of Home, whose bundled `drift-desired.json` names every
+Worker's secrets; a Home change also reaches the Workers that borrow its identity). Only a Worker that runs a script
+has a manifest: the assets-only website has no deploy wrapper and may declare no secret. `--check` also refuses a
+manifest whose Worker is gone, and generation removes it. Bootstrap validates private values separately; no secret
+values are written by this generator.
+
+Every deploy wrapper reads only its own Worker's manifest: `worker-secrets.mjs` loads `secrets/<worker>.json` for a
+plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name, and Todofy's `deploy_vars.py` reads its two.
+`tools/cloud-release/control.py` reads the manifest from the release source, falling back to the shared
+`worker-secrets.json` of a source older than the manifests (an app's last_good tree that reconcile still checks or
+repairs); remove that fallback once every app has released after the change.
 
 The existing app deploy wrappers accept `<APP>_WORKER_SECRETS` JSON, reject undeclared bindings, merge the
 map with their validated personal inputs, and write an exclusive file with mode 0600. Personal inputs take
@@ -86,7 +98,8 @@ those consumers' checks/publications; compiled artifacts and real provider readb
 
 A Worker whose owner is another Worker's declares `identity_from = "<worker>"` and only `ACCESS_OWNER` (and optional
 `ACCESS_OWNER_ALIASES`). It has no map of its own: its spec names the source's map and `identity_from`, the deploy
-validates that map as the source's and takes only those two keys from it (`worker-secrets.mjs`), under the source's
+validates that map against the source's declared names, which its own manifest carries as `source`, and takes only
+those two keys from it (`worker-secrets.mjs`), under the source's
 identity secrets as the source's own deploy merges them, so none of the source's other bindings can reach it; and
 bootstrap never writes a map for it. The Newsletter console borrows Home's.
 

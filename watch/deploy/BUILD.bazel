@@ -81,7 +81,10 @@ js_library(
         "//tools/cloud-config/tests:__pkg__",
         "//watch:__subpackages__",
     ],
-    deps = ["//tools/cloud-config:worker-deploy"],
+    deps = [
+        "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/secrets:watch",
+    ],
 )
 
 js_library(

@@ -6,7 +6,10 @@ package(default_visibility = ["//tasks:__subpackages__"])
 js_library(
     name = "deploy_vars",
     srcs = ["deploy-vars.mjs"],
-    deps = ["//tools/cloud-config:worker-deploy"],
+    deps = [
+        "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/secrets:tasks",
+    ],
 )
 
 js_test(

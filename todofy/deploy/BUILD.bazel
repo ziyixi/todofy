@@ -5,9 +5,14 @@ load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_aud
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
+# The wrapper and its two Workers' secret manifests, which it reads.
 filegroup(
     name = "release_wrapper",
-    srcs = ["deploy_vars.py"],
+    srcs = [
+        "deploy_vars.py",
+        "//tools/cloud-config/secrets:todofy",
+        "//tools/cloud-config/secrets:todofy-core",
+    ],
 )
 
 tsx.tsx_test(
@@ -60,6 +65,10 @@ source_audit_files(patterns = [
 py_library(
     name = "deploy_vars",
     srcs = ["deploy_vars.py"],
+    data = [
+        "//tools/cloud-config/secrets:todofy",
+        "//tools/cloud-config/secrets:todofy-core",
+    ],
     imports = [".."],
 )
 
@@ -94,7 +103,8 @@ filegroup(
         "//todofy:wrangler.test.toml",
         "//todofy/gateway:application_sources",
         "//todofy/gateway:runtime_test_inputs",
-        "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:todofy",
+        "//tools/cloud-config/secrets:todofy-core",
     ],
     env = {
         "BAZEL_COPY_WORKSPACE": "1",

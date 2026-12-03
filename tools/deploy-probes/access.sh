@@ -7,9 +7,13 @@ test $# -gt 0
 for path in "$@"; do
   [[ "$path" == /* && "$path" != //* && "$path" != *$'\n'* ]]
   for attempt in $(seq 1 10); do
-    answer=$(curl -sS -o /dev/null --max-time 15 --proto '=https' -w '%{http_code} %{redirect_url}' "https://$host$path" 2>/dev/null) || true
+    status=0
+    answer=$(curl -sS -o /dev/null --max-time 15 --proto '=https' -w '%{http_code} %{redirect_url}' "https://$host$path" 2>/dev/null) || status=$?
     code=${answer%% *}
     location=${answer#* }
+    # curl gave up before the answer was complete, for example when a 302's headers arrived but its body stalled
+    # until --max-time: curl then reports the 302 with an empty location. Ask again, as for a lost connection.
+    if [ "$status" -ne 0 ]; then code=000; fi
     case "$code" in
       302)
         login="$issuer/cdn-cgi/access/login/$host"

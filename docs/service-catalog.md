@@ -262,7 +262,9 @@ gateway-only rollout rules. A metadata edit is published only where actual build
 1. Add an application-owned manifest and, for Cloudflare, the committed production config and its
    normal deploy wrapper, declared on the shared core `tools/cloud-config/worker-deploy.mjs` (as Watch's
    is) rather than copied from another app. Add actual service bindings only when the receiving
-   application's contract requires them.
+   application's contract requires them. The deploy library must depend on the Worker's generated secret manifest,
+   `//tools/cloud-config/secrets:<worker>` (regenerate to create it): that dependency is what makes a change to the
+   Worker's declared secrets select its release, and only its release.
 2. Choose unused entry and Worker positions. Declare existing UI metadata and same-origin probe
    paths. A Worker with `ACCESS_AUDIENCE` must have its exact Access application key in the manifest, and each further
    `<NAME>_ACCESS_AUDIENCE` its connection.

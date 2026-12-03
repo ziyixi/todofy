@@ -52,7 +52,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIGS = {"core": ROOT / "wrangler.toml", "gateway": ROOT / "gateway" / "wrangler.toml"}
 WORKER_NAMES = {"core": "todofy-core", "gateway": "todofy"}
-SECRET_SPECS = json.loads((ROOT.parent / "tools/cloud-config/worker-secrets.json").read_text())
+# Each Worker's own generated secret manifest (tools/cloud-config/secrets/<worker>.json), not the other apps'.
+SECRET_SPECS = {
+    name: json.loads((ROOT.parent / "tools/cloud-config/secrets" / (name + ".json")).read_text())
+    for name in WORKER_NAMES.values()
+}
 # The core's retired secrets, which nothing reads: the provider key (now Model Router's), and Todoist's key and the
 # Tasks projects that went with the task writes (2026-10-21).
 RETIRED_CORE_SECRETS = {

@@ -65,7 +65,9 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply.
 - After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
-  anonymous `/mcp` request on every connection's host.
+  anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
+  a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer
+  fails the release at once.
 
 ## Subscription behavior
 

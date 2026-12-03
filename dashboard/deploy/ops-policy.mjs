@@ -11,7 +11,7 @@
 // The second form only checks (the pull request gate): nothing is written. Diagnostics are the fixed
 // OPS_POLICY_INVALID; no supplied value or secret is ever printed.
 import { readFileSync, writeFileSync } from 'node:fs'
-import specs from '../../tools/cloud-config/worker-secrets.json' with { type: 'json' }
+import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' }
 import { joinOpsPolicy, OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, parseOpsPolicy, splitOpsPolicy } from '../worker/src/ops-policy.ts'
 import { homeCatalog } from '../worker/src/private-catalog.ts'
 import { fitsWorkerSecret } from './worker-secret-size.mjs'
@@ -26,7 +26,7 @@ async function attach(secrets, raw) {
   }
   await parseOpsPolicy(raw, registry)
   // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds.
-  const { required, optional } = specs.home
+  const { required, optional } = home
   const valid = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
     && required.every((name) => Object.hasOwn(secrets, name))
     && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value))

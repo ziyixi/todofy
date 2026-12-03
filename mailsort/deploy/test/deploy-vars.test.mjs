@@ -161,8 +161,7 @@ test('retired model connections cannot enter the caller secret map', () => {
 })
 
 test('the public GitHub secrets spec leaves the Gmail grant out; app.toml declares it owner-machine only', () => {
-  const specs = JSON.parse(readFileSync(new URL('../../../tools/cloud-config/worker-secrets.json', import.meta.url), 'utf8'))
-  const spec = specs.mailsort
+  const spec = JSON.parse(readFileSync(new URL('../../../tools/cloud-config/secrets/mailsort.json', import.meta.url), 'utf8'))
   for (const name of OWNER_ONLY_SECRETS) assert.ok(![...spec.required, ...spec.optional].includes(name), name)
   const manifest = readFileSync(new URL('../../app.toml', import.meta.url), 'utf8')
   const line = manifest.split('\n').find((item) => item.startsWith('owner_machine_secrets = '))

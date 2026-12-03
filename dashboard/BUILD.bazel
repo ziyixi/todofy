@@ -79,7 +79,7 @@ js_run_binary(
         "//dashboard/deploy:source_private_catalog_mjs",
         "//dashboard/worker:proto_types_link",
         "//dashboard/worker/src:lib",
-        "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:home",
     ],
     outs = ["tools/private-catalog.mjs"],
     args = [
@@ -98,7 +98,7 @@ js_run_binary(
         "//dashboard/deploy:source_ops_policy_mjs",
         "//dashboard/worker:proto_types_link",
         "//dashboard/worker/src:lib",
-        "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:home",
     ],
     outs = ["tools/ops-policy.mjs"],
     args = [

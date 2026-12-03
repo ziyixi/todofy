@@ -584,6 +584,140 @@ class Collection(unittest.TestCase):
             self.assertEqual(collect(FakeGit())["runs"], after["runs"])
 
 
+class Durations(unittest.TestCase):
+    """`metrics.py durations` rebuilds the planner's workerd weights from public shard logs only."""
+
+    RUNS = "repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=2&page=1"
+
+    @staticmethod
+    def jobs(run_id):
+        return f"repos/o/r/actions/runs/{run_id}/jobs?filter=latest&per_page=50&page=1"
+
+    @staticmethod
+    def log(job_id):
+        return f"repos/o/r/actions/jobs/{job_id}/logs"
+
+    @staticmethod
+    def lines(*rows):
+        """A job log as Actions serves it: a byte-order mark, then each line behind its UTC time."""
+        return "\ufeff" + "".join(f"2026-12-03T03:10:00.1234567Z {row}\n" for row in rows)
+
+    def github(self, logs=None):
+        jobs = {
+            1: [
+                {"id": 11, "name": "Bazel (workerd-1)", "conclusion": "success"},
+                {"id": 12, "name": "Bazel (workerd-2)", "conclusion": "success"},
+                {"id": 13, "name": "Bazel (workerd-3)", "conclusion": "failure"},
+                {"id": 14, "name": "Bazel (node)", "conclusion": "success"},
+                {"id": 15, "name": "Private Bazel / Test private targets shard 0", "conclusion": "success"},
+            ],
+            2: [{"id": 21, "name": "Bazel (workerd-1)", "conclusion": "success"}],
+        }
+        if logs is None:
+            logs = {
+                self.log(11): self.lines(
+                    "//a/test:backup_test      PASSED in 160.4s",
+                    "//a/test:jobs_test        (cached) PASSED in 3.0s",
+                    "Executed 1 out of 2 tests: 2 tests pass.",
+                ),
+                self.log(12): self.lines(
+                    "//b:gate_test   PASSED in 0.2s", "//b:flaky_test   FLAKY, failed in 1 out of 2 in 9.0s"
+                ),
+                self.log(13): self.lines("//c:broken_test   FAILED in 4.0s"),
+                self.log(21): self.lines(
+                    "//a/test:backup_test      PASSED in 150.0s", "//a/test:jobs_test        PASSED in 6.0s"
+                ),
+            }
+        return FakeGitHub(
+            {
+                "repos/o/r": {"private": False},
+                self.RUNS: {"workflow_runs": [{"id": 1}, {"id": 2}, {"id": 3}]},
+                **{self.jobs(run): {"total_count": len(items), "jobs": items} for run, items in jobs.items()},
+            },
+            logs,
+        )
+
+    def run_main(self, arguments, github):
+        stdout = io.StringIO()
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            code = metrics.main(["durations", "--repo", "o/r", "--runs", "2", *arguments], github=github, stdout=stdout)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_summary_lines_of_passed_public_tests_only(self):
+        stamp = "2026-12-03T03:10:00Z "
+        log = "\n".join(
+            [
+                "\ufeff" + stamp + "//a:one_test        PASSED in 12.5s",
+                stamp + "  //a:two_test (cached) PASSED in 3.0s",
+                "//a:three_test PASSED in 1s",
+                stamp + "//a:four_test   FAILED in 2.0s",
+                stamp + "//a:five_test   FLAKY, failed in 1 out of 2 in 9.0s",
+                stamp + "@private//x:y_test   PASSED in 5.0s",
+                stamp + "@@private//x:y_test   PASSED in 5.0s",
+                stamp + "//a:six_test   PASSED in 5.0s (with a suffix)",
+                stamp + "INFO: //a:seven_test PASSED in 5.0s",
+            ]
+        )
+        self.assertEqual(
+            metrics.passed_seconds(log), {"//a:one_test": 12.5, "//a:two_test": 3.0, "//a:three_test": 1.0}
+        )
+
+    def test_medians_are_whole_positive_seconds_sorted_by_label(self):
+        self.assertEqual(
+            list(metrics.median_seconds({"//b:t": [0.2], "//a:t": [10.0, 30.0, 20.0, 41.0]}).items()),
+            [("//a:t", 25), ("//b:t", 1)],
+        )
+        for label in ("//private/x:y_test", "//private:y_test", "//a:b@c"):
+            with self.subTest(label=label), self.assertRaises(metrics.DataError) as raised:
+                metrics.median_seconds({label: [1.0]})
+            self.assertNotIn(label, str(raised.exception))
+
+    def test_the_file_holds_medians_of_successful_workerd_shards_of_green_main_pushes(self):
+        github = self.github()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "test_durations.json"
+            code, stdout, stderr = self.run_main(["--output", str(output)], github)
+            self.assertEqual(code, 0, stderr)
+            self.assertEqual(stdout, "")
+            text = output.read_text()
+            self.assertEqual(os.listdir(directory), ["test_durations.json"])
+            self.assertEqual(output.stat().st_mode & 0o777, 0o644)
+        document = json.loads(text)
+        self.assertEqual(text, json.dumps(document, indent=2) + "\n")
+        self.assertEqual(
+            document["seconds"], {"//a/test:backup_test": 155, "//a/test:jobs_test": 4, "//b:gate_test": 1}
+        )
+        self.assertIn("last 2 successful main push runs", document["source"])
+        self.assertIn("3 tests from 3 workerd logs in 2 main runs", stderr)
+        # Run 3 is beyond --runs; only the successful workerd shards' logs are read, never a private job's.
+        self.assertNotIn(self.jobs(3), github.paths)
+        self.assertEqual(
+            [path for path in github.paths if path.endswith("/logs")], [self.log(11), self.log(12), self.log(21)]
+        )
+
+        code, stdout, _ = self.run_main([], self.github())
+        self.assertEqual((code, stdout), (0, text))
+
+    def test_refusals_and_empty_logs_write_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "test_durations.json"
+            private = FakeGitHub({"repos/x/y": {"private": True}})
+            code, _, _ = self.run_main(["--repo", "x/y", "--output", str(output)], private)
+            self.assertEqual((code, private.paths), (2, ["repos/x/y"]))
+            code, _, stderr = self.run_main(["--output", str(output)], self.github(logs={}))
+            self.assertEqual(code, 1)
+            self.assertIn("No workerd test times", stderr)
+            leaked = self.github(logs={self.log(11): "//private/x:y_test PASSED in 3.0s\n"})
+            code, _, stderr = self.run_main(["--output", str(output)], leaked)
+            self.assertEqual(code, 1)
+            self.assertNotIn("//private/x", stderr)
+            self.assertEqual(self.run_main(["--runs", "0"], self.github())[0], 2)
+            code, _, stderr = self.run_main(["--output", str(Path(directory) / "missing" / "file.json")], self.github())
+            self.assertEqual(code, 1)
+            self.assertIn("No such file or directory", stderr)
+            self.assertEqual(os.listdir(directory), [])
+
+
 class Refusals(unittest.TestCase):
     def run_main(self, arguments, root, **kwargs):
         with contextlib.redirect_stderr(io.StringIO()):

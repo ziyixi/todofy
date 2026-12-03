@@ -13,7 +13,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    the app's latest verified GitHub Deployment; a supplied SHA must equal that record's SHA.
    `--expected-main-sha` additionally checks that the reviewed main revision has not changed.
 2. Check out `source_sha` under `.release-source`. Build code, dependencies, Wrangler configs,
-   generated resource inventory, and secret declarations come from that checkout.
+   generated resource inventory, and secret declarations come from that checkout (each Worker's
+   `tools/cloud-config/secrets/<worker>.json`, or the shared `worker-secrets.json` of a source from before the
+   per-Worker manifests, which a repair or reconcile check of an older last_good source still reads).
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.

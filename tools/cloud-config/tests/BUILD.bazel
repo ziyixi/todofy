@@ -10,6 +10,7 @@ unittest_test(
     data = [
         "//tools:repository_test_data",
         "//tools/cloud-config:python_sources",
+        "//tools/cloud-config/secrets:all_workers",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
@@ -37,6 +38,7 @@ tsx.tsx_test(
         "//mail-hero/deploy:source_deploy_vars_mjs",
         "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:all_workers",
         "//watch/deploy:source_deploy_vars_mjs",
         "//website/relay:config",
         "//website/relay/deploy:vars",
@@ -53,6 +55,7 @@ tsx.tsx_test(
         "worker-deploy.test.mjs",
         "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:all_workers",
         "//website/relay:config",
         "//website/relay/deploy:vars",
     ],

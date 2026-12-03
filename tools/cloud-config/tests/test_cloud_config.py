@@ -1,6 +1,7 @@
 """Public profile schema and bounded deployment generation on synthetic files."""
 
 import importlib.util
+import json
 import shutil
 import sys
 import tempfile
@@ -445,6 +446,101 @@ SAFETY_BUDGET = "10"
         for worker, names in expected.items():
             spec = cloud_profile.worker_secret_specs(source)[worker]
             self.assertFalse(set(names) & set(spec['required'] + spec['optional']), worker)
+
+    def manifest_fixture(self):
+        """The demo fixture with the secret manifests' directory, a Worker borrowing demo's owner identity and an
+        assets-only Worker (no `main`)."""
+        root = self.fixture()
+        (root / 'tools/cloud-config/secrets').mkdir(parents=True)
+        (root / 'demo/app.toml').write_text(MANIFEST + 'personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]\n'
+                                            'manual_secrets = ["API_TOKEN"]\noptional_secrets = ["ACCESS_OWNER_ALIASES"]\n'
+                                            'owner_machine_secrets = ["GRANT_TOKEN"]\n')
+        for name, extra, config in (
+                ('reader', 'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
+                           'optional_secrets = []\n', 'main = "src/index.ts"\n'),
+                ('site', 'personal_secrets = []\nmanual_secrets = []\noptional_secrets = []\n',
+                 '[assets]\ndirectory = "./out"\n')):
+            (root / name).mkdir()
+            (root / name / 'app.toml').write_text(f'version = 1\nid = "{name}"\ntarget = "cloudflare"\n[[workers]]\n'
+                                                  f'config = "{name}/wrangler.toml"\nhosts = []\n' + extra)
+            (root / name / 'wrangler.toml').write_text(f'name = "{name}"\naccount_id = "{"d" * 32}"\n' + config)
+        return root
+
+    def test_each_worker_that_runs_a_script_has_its_own_secret_manifest(self):
+        root = self.manifest_fixture()
+        specs = cloud_profile.worker_secret_specs(root)
+        manifests = generate.worker_secret_manifests(root)
+        # The assets-only Worker runs no code: no manifest. Owner-machine secrets stay out, as in the spec.
+        self.assertEqual(set(manifests), {'demo', 'reader'})
+        self.assertEqual(manifests['demo'], specs['demo'])
+        self.assertEqual(manifests['demo'], {'github_secret': 'DEMO_WORKER_SECRETS', 'required': ['ACCESS_OWNER', 'API_TOKEN'],
+                                             'optional': ['ACCESS_OWNER_ALIASES']})
+        # A borrowed identity carries the source's declared names, so its deploy needs no other manifest.
+        self.assertEqual(manifests['reader'], {**specs['reader'], 'source': {'required': ['ACCESS_OWNER', 'API_TOKEN'],
+                                                                             'optional': ['ACCESS_OWNER_ALIASES']}})
+        self.assertEqual(manifests['reader']['github_secret'], 'DEMO_WORKER_SECRETS')
+        # An assets-only Worker that declares a secret would lose it: refused.
+        for field in ('manual_secrets = ["API_TOKEN"]', 'owner_machine_secrets = ["GRANT_TOKEN"]'):
+            text = (root / 'site/app.toml').read_text().replace('manual_secrets = []\n', '')
+            (root / 'site/app.toml').write_text(text + field + '\n')
+            with self.subTest(field=field), self.assertRaises(cloud_profile.ProfileError):
+                generate.worker_secret_manifests(root)
+            (root / 'site/app.toml').write_text(text + 'manual_secrets = []\n')
+
+    def test_generation_writes_one_manifest_per_worker_and_check_catches_stale_or_extra_ones(self):
+        root = self.manifest_fixture()
+        outputs = generate.generated_files(root)
+        manifests = {relative: text for relative, text in outputs.items() if relative.startswith(generate.SECRET_MANIFESTS + '/')}
+        self.assertEqual(set(manifests), {'tools/cloud-config/secrets/demo.json', 'tools/cloud-config/secrets/reader.json'})
+        for relative, text in manifests.items():
+            self.assertEqual(json.loads(text), generate.worker_secret_manifests(root)[Path(relative).stem])
+            self.assertTrue(text.endswith('}\n'))
+        generate.write(root, outputs)
+        self.assertEqual(generate.check(root, generate.generated_files(root)), [])
+        # A hand-edited manifest is stale; a manifest of a Worker that is gone (or never ran a script) is extra. Both
+        # fail the check, and generation rewrites the one and removes the other, leaving unrelated files alone.
+        stale, gone = root / 'tools/cloud-config/secrets/demo.json', root / 'tools/cloud-config/secrets/retired.json'
+        stale.write_text(stale.read_text().replace('API_TOKEN', 'OTHER_TOKEN'))
+        gone.write_text('{}\n')
+        (root / 'tools/cloud-config/secrets/BUILD.bazel').write_text('# synthetic\n')
+        self.assertEqual(generate.check(root, generate.generated_files(root)),
+                         ['tools/cloud-config/secrets/demo.json', 'tools/cloud-config/secrets/retired.json'])
+        self.assertEqual(sorted(generate.write(root, generate.generated_files(root))),
+                         ['tools/cloud-config/secrets/demo.json', 'tools/cloud-config/secrets/retired.json'])
+        self.assertFalse(gone.exists())
+        self.assertTrue((root / 'tools/cloud-config/secrets/BUILD.bazel').is_file())
+        self.assertEqual(generate.check(root, generate.generated_files(root)), [])
+        # A missing manifest directory is stale too, never silently skipped.
+        for path in (root / 'tools/cloud-config/secrets').iterdir():
+            path.unlink()
+        (root / 'tools/cloud-config/secrets').rmdir()
+        self.assertIn('tools/cloud-config/secrets/demo.json', generate.check(root, generate.generated_files(root)))
+        with self.assertRaises(cloud_profile.ProfileError):
+            generate.write(root, generate.generated_files(root))
+
+    def test_the_repository_has_one_manifest_per_deploy_wrapper_with_the_specs_names(self):
+        source = TOOL.parents[1]
+        specs = cloud_profile.worker_secret_specs(source)
+        manifests = generate.worker_secret_manifests(source)
+        # Every Worker with a deploy-vars wrapper (.github/scripts/drift_desired.py WRAPPERS); the assets-only website
+        # has none.
+        self.assertEqual(set(manifests), {
+            'fleet', 'home', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter-console', 'personal-mcp',
+            'recall', 'storage', 'tasks', 'todofy', 'todofy-core', 'watch', 'ziyixi-notion-publish'})
+        self.assertEqual(set(specs) - set(manifests), {'ziyixi-website'})
+        owner_machine = cloud_profile.owner_machine_secrets(source)
+        for worker, manifest in manifests.items():
+            with self.subTest(worker=worker):
+                self.assertEqual({key: value for key, value in manifest.items() if key != 'source'}, specs[worker])
+                self.assertFalse(set(owner_machine.get(worker, [])) & set(manifest['required'] + manifest['optional']))
+                committed = source / generate.SECRET_MANIFESTS / (worker + '.json')
+                self.assertEqual(json.loads(committed.read_text()), manifest)
+        for worker in ('storage', 'newsletter-console'):
+            with self.subTest(worker=worker):
+                self.assertEqual(manifests[worker]['identity_from'], 'home')
+                self.assertEqual(manifests[worker]['source'], {'required': specs['home']['required'],
+                                                               'optional': specs['home']['optional']})
+        self.assertEqual({path.stem for path in (source / generate.SECRET_MANIFESTS).glob('*.json')}, set(manifests))
 
     def test_infrastructure_inventory_updates_ids_preserving_current_bytes_and_optional_frozen_reference(self):
         source = TOOL.parents[1]

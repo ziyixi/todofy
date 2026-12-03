@@ -1,14 +1,52 @@
 """Guard native workflow/composite boundaries independently of the flattened safety view."""
 
 import copy
+import functools
+import posixpath
 import re
 import tempfile
 import tomllib
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 from workflow_sources import ROOT, expand_actions, jobs, release_jobs, workflow_data
+
+
+@functools.cache
+def build_targets(package):
+    """The named top-level rules of a package's BUILD.bazel: {name: (quoted strings, glob patterns as regexes)}."""
+    path = ROOT / package / "BUILD.bazel"
+    targets = {}
+    for rule in re.split(r"(?m)^(?=[A-Za-z_\[])", path.read_text() if path.is_file() else ""):
+        if name := re.search(r'\bname = "([^"]+)"', rule):
+            patterns = [
+                re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+                for files in re.findall(r"glob\(\s*\[(.*?)\]", rule, re.DOTALL)
+                for pattern in re.findall(r'"([^"]+)"', files)
+            ]
+            targets[name.group(1)] = (set(re.findall(r'"([^"]+)"', rule)), patterns)
+    return targets
+
+
+def label_closure(label):
+    """The labels a target reaches through the named rules of the BUILD files on the way, and those rules' globs as
+    (package, regex): enough of Bazel's closure for release targets written as plain label lists."""
+    seen, globs, pending = set(), set(), [label]
+    while pending:
+        label = pending.pop()
+        if label in seen:
+            continue
+        seen.add(label)
+        package, _, name = label.removeprefix("//").partition(":")
+        strings, patterns = build_targets(package).get(name, ((), ()))
+        globs.update((package, pattern) for pattern in patterns)
+        for string in strings:
+            if string.startswith("//"):
+                pending.append(string if ":" in string else f"{string}:{string.rsplit('/', 1)[-1]}")
+            elif not string.startswith("@"):
+                pending.append(f"//{package}:{string.removeprefix(':')}")
+    return seen, globs
 
 
 class CompositeActions(unittest.TestCase):
@@ -294,6 +332,46 @@ class CompositeActions(unittest.TestCase):
                 with self.subTest(app=app, action=name):
                     label = f'"//.github/actions:{name}/action.yml"'
                     self.assertTrue(label in build or label in shared)
+
+    def test_each_worker_release_declares_every_script_its_actions_run(self):
+        """A change to a script a release runs selects that release: every checkout script that a release-<app> action
+        or a local action it calls runs (node, python3 or bash) is in the closure of that app's tagged release target.
+        Personal MCP's Access probe (deploy/check-access.mjs) was run but not declared, so a change to it selected no
+        release. Bundles under .compiled/ come from the artifact and are checked with it."""
+        undeclared = set()  # Scripts a release runs but deliberately leaves out of its closure; none today.
+        script = re.compile(r'\b(?:node|python3|bash) +"?([^\s"]+\.(?:mjs|js|py|sh))\b')
+        for path in sorted((ROOT / ".github/actions").glob("release-*/action.yml")):
+            app = path.parent.name.removeprefix("release-")
+            owner = next(build.parent.name for build in ROOT.glob("*/BUILD.bazel")
+                         if f'"release:worker:{app}"' in build.read_text())
+            release = next(name for name, (strings, _) in build_targets(owner).items()
+                           if f"release:worker:{app}" in strings)
+            closure, globs = label_closure(f"//{owner}:{release}")
+            pending, used = [path.parent.name], set()
+            while pending:
+                name = pending.pop()
+                used.add(name)
+                for step in workflow_data(ROOT / ".github/actions" / name / "action.yml")["runs"]["steps"]:
+                    if step.get("uses", "").startswith("./.github/actions/"):
+                        pending.append(step["uses"].removeprefix("./.github/actions/"))
+                    for match in script.finditer(step.get("run", "")):
+                        run = match.group(1)
+                        if not run.startswith("$GITHUB_WORKSPACE/"):
+                            run = f"{step.get('working-directory', '.')}/{run}"
+                        run = posixpath.normpath(run.removeprefix("$GITHUB_WORKSPACE/"))
+                        run = run.removeprefix(".release-source/")
+                        if ".compiled" in run.split("/"):
+                            continue
+                        with self.subTest(app=app, action=name, script=run):
+                            self.assertNotIn("$", run)
+                            self.assertTrue((ROOT / run).is_file())
+                            package = next(str(parent) for parent in PurePosixPath(run).parents
+                                           if (ROOT / parent / "BUILD.bazel").is_file())
+                            package = "" if package == "." else package
+                            relative = run.removeprefix(f"{package}/") if package else run
+                            declared = f"//{package}:{relative}" in closure or any(
+                                re.fullmatch(pattern, relative) for home, pattern in globs if home == package)
+                            self.assertEqual(declared, (app, run) not in undeclared)
 
     def test_home_declares_every_action_its_private_registration_runs(self):
         """Home's release runs the private catalogue action from worker-release.yml, outside release-dashboard, so

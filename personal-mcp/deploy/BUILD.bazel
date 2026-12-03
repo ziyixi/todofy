@@ -51,7 +51,10 @@ js_library(
 js_library(
     name = "source_deploy_vars_mjs",
     srcs = ["deploy-vars.mjs"],
-    deps = ["//tools/cloud-config:worker-deploy"],
+    deps = [
+        "//tools/cloud-config:worker-deploy",
+        "//tools/cloud-config/secrets:personal-mcp",
+    ],
 )
 
 source_audit_files(patterns = [
