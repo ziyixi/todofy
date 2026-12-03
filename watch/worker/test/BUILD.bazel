@@ -390,6 +390,7 @@ workerd_vitest_test(
     tags = [
         "cpu",
         "exclusive",
+        "external",
         "workerd",
     ],
     tests = [":runtime/cpu.test.ts"],

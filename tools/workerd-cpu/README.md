@@ -7,8 +7,8 @@ Bazel selects the CPU checks that declare it. Its fake-inspector unit checks run
 bazel test //tools/workerd-cpu:check
 ```
 
-App CPU tests use their own declared `cpu` targets, run exclusively without cached test results. Their bounds remain
-in the original test files. The meter estimates workerd isolate CPU through DevTools sampling; it is not Cloudflare's
+App CPU tests use their own declared `cpu` targets, tagged `exclusive` and `external`: they run alone and Bazel never
+serves a cached result for them. Their bounds remain in the original test files. The meter estimates workerd isolate CPU through DevTools sampling; it is not Cloudflare's
 production CPU meter. Storage and outbound I/O outside the isolate do not count as isolate CPU.
 
 ## Measurement
