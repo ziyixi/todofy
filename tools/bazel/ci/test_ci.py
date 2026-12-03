@@ -170,6 +170,47 @@ class GroupsTest(unittest.TestCase):
             ["node", "workerd", "workerd", "workerd"],
         )
 
+    def test_committed_durations_are_well_formed_and_public(self):
+        text = plan.DURATIONS.read_text(encoding="utf-8")
+        document = json.loads(text)
+        seconds = document["seconds"]
+        self.assertTrue(seconds)
+        self.assertEqual(list(seconds), sorted(seconds))
+        for label, value in seconds.items():
+            self.assertTrue(label.startswith("//"), label)
+            self.assertFalse(label.startswith(("@private", "@@private")), label)
+            self.assertNotIn("@", label)
+            self.assertNotRegex(label, r"^//private(/|:|$)")
+            self.assertIs(type(value), int)
+            self.assertGreater(value, 0)
+        # The tool's own output format, so a refresh shows only real changes.
+        self.assertEqual(text, json.dumps(document, indent=2) + "\n")
+        self.assertEqual(plan.recorded_durations(), seconds)
+        groups = plan.pack(seconds, plan.WORKERD_SHARDS, seconds)
+        loads = [sum(seconds[label] for label in group) for group in groups.values()]
+        self.assertEqual(len(groups), len(plan.WORKERD_SHARDS))
+        self.assertLessEqual(max(loads) - min(loads), max(seconds.values()))
+
+    def test_recorded_durations_reject_anything_but_public_integer_seconds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test_durations.json"
+            self.assertEqual(plan.recorded_durations(path), {})
+            for seconds in (
+                {"//a:x": 1.5},
+                {"//a:x": 0},
+                {"//a:x": True},
+                {"//a:x": "3"},
+                {"@private//a:x": 3},
+                {"@@private//a:x": 3},
+                [],
+            ):
+                with self.subTest(seconds=seconds):
+                    path.write_text(json.dumps({"seconds": seconds}))
+                    with self.assertRaises(ValueError):
+                        plan.recorded_durations(path)
+            path.write_text(json.dumps({"seconds": {"//a:x": 4}}))
+            self.assertEqual(plan.recorded_durations(path), {"//a:x": 4})
+
     def test_targets_not_selected_by_determinator_are_omitted(self):
         xml = '<query><rule name="//a:one" class="py_test"/><rule name="//a:two" class="py_test"/></query>'
         self.assertEqual(plan.target_groups(xml, {"//a:two"}), {"python": ["//a:two"]})

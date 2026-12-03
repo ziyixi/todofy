@@ -1,6 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
+# test_durations.json weighs the workerd leaves the planner packs into shards.
 py_library(
     name = "planner",
     srcs = [
@@ -8,12 +9,14 @@ py_library(
         "releases.py",
         "run.py",
     ],
+    data = ["test_durations.json"],
     imports = ["."],
 )
 
 py_test(
     name = "tests",
     srcs = ["test_ci.py"],
+    data = ["test_durations.json"],
     legacy_create_init = False,
     main = "test_ci.py",
     deps = [":planner"],
@@ -30,7 +33,8 @@ test_suite(
     visibility = ["//visibility:public"],
 )
 
-# Read-only operator tool (`python3 tools/bazel/ci/metrics.py`); no workflow runs it.
+# Operator tool (`python3 tools/bazel/ci/metrics.py`); no workflow runs it. It reads only, except that its
+# `durations` subcommand rewrites test_durations.json when asked to.
 py_library(
     name = "metrics",
     srcs = ["metrics.py"],

@@ -4,6 +4,9 @@ Fetch main first (`git fetch origin main`), then run for example:
 
     python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json
 
+`python3 tools/bazel/ci/metrics.py durations --output tools/bazel/ci/test_durations.json` rewrites the recorded
+workerd test times the planner packs shards by; that file is the only thing the script writes into the repository.
+
 Runs, jobs, the Changes job log, compare and tree reads come from `gh api`; file lists and gitlinks come from
 read-only Git commands. Reports carry category labels, counts and public commit prefixes only: never job names,
 commit titles, branch names or private revisions. A private gitlink is kept only as a truncated hash (unsalted, so
@@ -21,8 +24,10 @@ import io
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import zipfile
@@ -100,6 +105,13 @@ LOG_OUTPUT = re.compile(
 )
 REUSE_KEYS = ("reuse_basis", "reuse_scope")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
+# Workerd test durations: Bazel's summary line per passed test in the public shard logs.
+DURATION_RUNS = 40
+DURATION_JOB = re.compile(r"^Bazel \(workerd-\d+\)$")
+PASSED_LINE = re.compile(r"^\s*(//\S+)\s+(?:\(cached\) )?PASSED in ([0-9.]+)s$")
+LOG_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+# The private sources are ignored by the public graph (.bazelignore), so no public label lives under //private.
+PUBLIC_LABEL = re.compile(r"^//(?!private(?:[/:]|$))[A-Za-z0-9_.+/-]*:[A-Za-z0-9_.+=,~/-]+$")
 READ_ONLY_GIT = frozenset({"cat-file", "diff", "ls-tree", "merge-base", "rev-list", "rev-parse"})
 
 
@@ -901,12 +913,13 @@ def list_runs(github: GitHub, repo: str, workflow: str, since: str, until: str) 
         page += 1
 
 
-def run_jobs(github: GitHub, repo: str, run_id: int) -> list[dict]:
-    """Every attempt's jobs, paged at 50 until total_count: heavy runs time out at larger pages."""
+def run_jobs(github: GitHub, repo: str, run_id: int, scope: str = "all") -> list[dict]:
+    """Every attempt's jobs (`latest`: the last run of each), paged at 50 until total_count: heavy runs time out at
+    larger pages."""
     jobs: list[dict] = []
     for page in range(1, MAX_JOB_PAGES + 1):
         data = github.json(
-            f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page={JOB_PAGE_SIZE}&page={page}"
+            f"repos/{repo}/actions/runs/{run_id}/jobs?filter={scope}&per_page={JOB_PAGE_SIZE}&page={page}"
         )
         batch = data.get("jobs", [])
         jobs += batch
@@ -1114,6 +1127,125 @@ def collect(
     }
 
 
+# Workerd test durations (writes only the --output file) ------------------------------------------------
+
+
+def passed_seconds(text: str) -> dict[str, float]:
+    """Seconds of each passed test in one job log; failed, flaky and external (`@repo//`) labels never match."""
+    found = {}
+    for line in text.splitlines():
+        match = PASSED_LINE.match(LOG_TIME.sub("", line.lstrip("\ufeff"), count=1))
+        if match:
+            found[match.group(1)] = float(match.group(2))
+    return found
+
+
+def median_seconds(samples: dict[str, list[float]]) -> dict[str, int]:
+    """The median of each label's samples in whole seconds (at least 1), sorted by label."""
+    if any(not PUBLIC_LABEL.match(label) for label in samples):
+        # Count only: a label that is not public must not reach a log either.
+        raise DataError("A workerd log named a test outside the public graph")
+    return {label: max(1, round(statistics.median(values))) for label, values in sorted(samples.items())}
+
+
+def main_push_runs(github: GitHub, repo: str, workflow: str, count: int) -> list[dict]:
+    """The newest successful push runs on main, newest first."""
+    runs: list[dict] = []
+    size = min(count, RUN_PAGE_SIZE)
+    page = 1
+    while len(runs) < count:
+        query = urllib.parse.urlencode(
+            {"branch": "main", "event": "push", "status": "success", "per_page": size, "page": page}
+        )
+        batch = github.json(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}").get("workflow_runs", [])
+        if not batch:
+            break
+        runs += batch
+        page += 1
+    return runs[:count]
+
+
+def collect_durations(github: GitHub, repo: str, workflow: str, count: int) -> tuple[dict, dict[str, int]]:
+    """The committed durations document from the workerd shard logs of the last `count` green main pushes."""
+    samples: dict[str, list[float]] = defaultdict(list)
+    runs = main_push_runs(github, repo, workflow, count)
+    logs = 0
+    for run in runs:
+        for job in run_jobs(github, repo, run["id"], scope="latest"):
+            if not DURATION_JOB.match(job.get("name") or "") or job.get("conclusion") != "success":
+                continue
+            text = github.text(f"repos/{repo}/actions/jobs/{job['id']}/logs")
+            if text is None:
+                continue
+            logs += 1
+            for label, seconds in passed_seconds(text).items():
+                samples[label].append(seconds)
+    if not samples:
+        raise DataError("No workerd test times in the selected main runs")
+    seconds = median_seconds(samples)
+    document = {
+        "source": (
+            "median of Bazel's 'PASSED in Ns' lines in the Bazel (workerd-N) job logs of the last "
+            f"{count} successful main push runs (python3 tools/bazel/ci/metrics.py durations)"
+        ),
+        "seconds": seconds,
+    }
+    return document, {"runs": len(runs), "logs": logs, "labels": len(seconds)}
+
+
+def write_atomically(path: Path, text: str) -> None:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name, suffix=".tmp", delete=False) as handle:
+        handle.write(text)
+    os.replace(handle.name, path)
+
+
+def positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
+def durations_parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        prog="metrics.py durations",
+        description="Rebuild the recorded workerd test times that the planner packs its shards by.",
+    )
+    result.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    result.add_argument("--workflow", default="ci.yml")
+    result.add_argument("--runs", type=positive, default=DURATION_RUNS, help="successful main push runs to read")
+    result.add_argument("--output", metavar="FILE", help="write here (default: stdout)")
+    return result
+
+
+def durations_main(argv: list[str], *, github: GitHub | None = None, stdout=None) -> int:
+    stdout = stdout or sys.stdout
+    try:
+        args = durations_parser().parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    try:
+        github = github or GitHub()
+        assert_public(github, args.repo)
+        document, counts = collect_durations(github, args.repo, args.workflow, args.runs)
+    except Refused as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 2
+    except (DataError, OSError, ValueError, KeyError) as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 1
+    text = json.dumps(document, indent=2) + "\n"
+    if args.output:
+        write_atomically(Path(args.output), text)
+    else:
+        stdout.write(text)
+    print(
+        f"metrics.py: {counts['labels']} tests from {counts['logs']} workerd logs in {counts['runs']} main runs",
+        file=sys.stderr,
+    )
+    return 0
+
+
 # Command line -----------------------------------------------------------------------------------------
 
 
@@ -1191,6 +1323,9 @@ def main(
     stdout=None,
 ) -> int:
     stdout = stdout or sys.stdout
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["durations"]:
+        return durations_main(argv[1:], github=github, stdout=stdout)
     try:
         args = parser().parse_args(argv)
     except SystemExit as exit_:
