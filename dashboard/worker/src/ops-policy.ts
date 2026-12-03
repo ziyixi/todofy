@@ -25,6 +25,7 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
 import { isCode, isId, isSource, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
+import { REGISTRY } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
 
@@ -504,6 +505,12 @@ function rule(value: unknown): PolicyRule {
 /** Home's own item sources: its own (`dashboard`), the account's (`cloudflare`) and its rules for any app (`*`). */
 const HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare', '*'];
 const SIGNAL_HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
+/**
+ * The apps the `*` rules cover: the public registry's entries. A private catalog's entries (its public probes) and a
+ * reserved app's reports keep only rules of their own source, so their items reach the owner unless the private policy
+ * names them: an any-app refresh would otherwise spend Home's operation cap on a private outage.
+ */
+const ANY_APP_SOURCES: ReadonlySet<string> = new Set(REGISTRY.entries.map((entry) => entry.id));
 
 /**
  * Refuses a policy that disagrees with the registry or with itself. The apps declare the facts of their operations in
@@ -695,10 +702,13 @@ export function effectiveCommandSwitch(state: PolicyState, stored?: CommandSwitc
   return stored ?? state.policy.policy.defaults.mcp_command;
 }
 
-/** The rules an item of `source` and `code` may match, in their order: its source's own, then (an app's) the `*` rules. */
+/**
+ * The rules an item of `source` and `code` may match, in their order: its source's own, then (a public registry app's,
+ * ANY_APP_SOURCES) the `*` rules.
+ */
 export function rulesFor(policy: OpsPolicy, source: string, code: string): PolicyRule[] {
   const own = policy.rules.filter((entry) => entry.source === source && entry.signals.includes(code));
-  if (SIGNAL_HOME_SOURCES.includes(source)) return own;
+  if (SIGNAL_HOME_SOURCES.includes(source) || !ANY_APP_SOURCES.has(source)) return own;
   return [...own, ...policy.rules.filter((entry) => entry.source === '*' && entry.signals.includes(code))];
 }
 
