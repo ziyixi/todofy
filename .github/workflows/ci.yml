@@ -108,6 +108,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/bazel/ci/releases.py baseline
+      # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
+      - name: Check that handoff files describe unmerged branches
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          BRANCH: ${{ github.ref_name }}
+        run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
       - name: Select affected checks and release targets
         id: plan
         env:
