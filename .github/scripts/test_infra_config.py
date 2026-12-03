@@ -518,6 +518,23 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(found, set(connections))
         self.assertEqual(found, {"personal-mcp-ops", "personal-mcp-ops-owner"})
 
+    def test_only_the_router_body_bucket_expires_objects(self):
+        """Router's request-body bucket expires its bodies; Router keeps its backups in code, so the backup bucket's
+        lifecycle only aborts unfinished uploads. That lifecycle stays declared: the pinned provider's delete never
+        changes Cloudflare, so dropping the block would leave the last applied expiry in force, unmanaged. The expiry
+        goes only while Model Router's own code keeps its backups."""
+        assert_router_keeps_its_backups_in_code(self)
+        storage = (INFRA / "storage.tf").read_text()
+        lifecycles = dict(re.findall(r'^resource "cloudflare_r2_bucket_lifecycle" "(\w+)" \{\n(.*?)^\}', storage, re.S | re.M))
+        self.assertEqual(set(lifecycles), {"model_router_request_bodies", "model_router_backups"})
+        body, backups = lifecycles["model_router_request_bodies"], lifecycles["model_router_backups"]
+        self.assertIn('cloudflare_r2_bucket.app["model-router-request-bodies"].name', body)
+        self.assertEqual(body.count("delete_objects_transition"), 1)
+        self.assertIn('cloudflare_r2_bucket.app["model-router-backups"].name', backups)
+        self.assertNotIn("delete_objects_transition", backups)
+        self.assertEqual(re.findall(r'id\s*= "([^"]+)"', backups), ["Default Multipart Abort Rule"])
+        self.assertIn("abort_multipart_uploads_transition", backups)
+
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
     # Storage bind their backup buckets. Until bound, each is registered in config/account-resources.toml.

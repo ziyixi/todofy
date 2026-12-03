@@ -658,6 +658,20 @@ releases Storage, Mail Hero, Todofy, the five first-part apps (the library) and 
 `docs(rules): …`, needs the owner's approval. After the release, Todofy copies its newest existing backup at its next
 cron wake (within ten minutes); Mail Hero copies nothing while unbound.
 
+`claude/ops-18-infra-c` (on `claude/ops-17b2-copies`) drops the seven-day expiry rule of Model Router's backup bucket
+by an in-place update that keeps only the multipart-upload abort: the pinned provider never deletes a lifecycle in
+Cloudflare, so removing the resource would leave the expiry in force. Model Router keeps its newest seven daily copies
+in code since `claude/ops-17a-backups`, whose release restated the retention in `model-router/wrangler.toml` and its
+docs, and `test_only_the_router_body_bucket_expires_objects` requires that code
+(`assert_router_keeps_its_backups_in_code`), so this branch cannot land without that code. Tests: `//infra:check`,
+`//.github/scripts:check`. It releases no Worker; after it lands, the reconcile's Infrastructure summary shows one
+in-place update (`cloudflare_r2_bucket_lifecycle.model_router_backups`), which needs an owner-confirmed Infra apply
+with the `expect` it prints (no destructive confirmation). The test sees only the code in the tree, so run that apply
+only once Model Router's release with the code is live: once a push run of "CI and deploy" on main that contains this
+branch has succeeded (a failed Model Router publication stays in the next push run's release diff and keeps main red
+until it succeeds). Take the `expect` from the reconcile that follows that run, not from a daily or dispatched one
+while main is red.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).
