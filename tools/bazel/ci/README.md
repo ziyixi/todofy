@@ -97,8 +97,10 @@ bazel run //tools/bazel/ci:graph_test -- --bazel "$(command -v bazel)" --determi
 
 `releases.py baseline` (in Changes and in Prepare private verification) reads the repository variable
 `CI_REUSE_MODE`: unset or empty means `sha`, today's exact-SHA rule, and `tree` is the only other value. Anything else
-fails the step, and so the gate. On every `main` push the step also decides, read-only, which green branch run of the
-same code tree main could reuse:
+fails the step, and so the gate. On every `main` push the Changes step (`baseline --shadow`) also decides, read-only,
+which green branch run of the same code tree main could reuse. Prepare private verification runs without `--shadow`:
+it makes the same lookup only in `tree` mode, where its `private_verified` can use it, and in `sha` mode logs
+`NOT_COMPUTED` instead of repeating a lookup nobody reads in front of the private build.
 
 - The `bazel-plan-<tree>` artifact listing only nominates runs, the newest five unexpired ones from a branch. Their
   names prove nothing, since a branch runs its own `ci.yml`. GitHub's run record must show this workflow, a push, a
@@ -106,7 +108,8 @@ same code tree main could reuse:
   used this same `ci.yml`); and the run's latest `CI gate` must have passed.
 - The run's plan must carry the same tree and a `main_always` list. `full` means its base equals this main run's
   cumulative base, so it checked the same diff; `partial` means the base differs (typically the push after a failed
-  main run); `none` means no run qualifies (`NO_GREEN_TREE_RUN`, `NO_USABLE_PLAN`).
+  main run); `none` means no run qualifies (`NO_GREEN_TREE_RUN`, `NO_USABLE_PLAN`). Plans are read newest first until
+  one is `full`, so an older `full` run wins over a newer `partial` one (stacked branches after a failed main run).
 - Every read shares one 25-second budget, with the usual retry. Any lookup or download error, or a spent budget, is
   `none` with `REUSE_LOOKUP_FAILED`: the lookup never fails or holds up the step.
 
@@ -155,9 +158,13 @@ that run's public check groups other than `cpu` and `container` (whose leaves ar
 builds and its private test shards. A `main_always` leaf in another group would keep that group, so this is an upper
 bound. For each `full` or `partial` decision it downloads the `worker-<app>-<tree>` artifacts that both the main run
 and the named branch run built and compares their manifests' `archive_sha256`, after checking that each manifest
-names that app and tree and matches its own archive: `match`, `mismatch`, `invalid`, `unreadable`, or `unpaired` for
-an app only one run built. Differences name the app and both run IDs. `--no-archives` skips the downloads and
-`--json` prints JSON; it writes nothing.
+names that app and tree and matches its own archive: `match`, `mismatch`, `invalid`, `unreadable`, `expired` when
+either run's artifact is listed as expired, or `unpaired` for an app only one run built. Differences name the app and
+both run IDs. Only `match` and `mismatch` are evidence: the report also counts the `full` or `partial` decisions where
+no digest was compared (archives expired, never built or unreadable). Plan and Worker artifacts are kept for 7 days,
+so run it within a week of the pushes it should check. A step that could not read its own tree logs it empty with
+`REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the downloads and `--json` prints JSON; it
+writes nothing.
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
