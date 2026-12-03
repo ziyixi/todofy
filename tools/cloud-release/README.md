@@ -5,6 +5,26 @@ and records a successful release after the deployed version and routes pass veri
 CI and drift repair use the same [Worker release workflow](../../.github/workflows/worker-release.yml).
 The static website keeps its own content registry and release workflow.
 
+## The shared recipe facade
+
+`//tools/cloud-release:worker_recipe` (tag `recipe:worker`) holds the recipe every Worker release runs: the workflow,
+the setup-bazel, setup-workspace, worker-prepare and worker-deploy actions, `assets-session-retry.sh`, this package's
+release code, the release probes, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets` helpers. No Worker
+release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
+`recipe-canary:worker`. An app's own `release-<app>` action, deploy wrapper and probes stay in its own facade, and a
+test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
+
+When a `main` push changes the recipe, CI really releases only the canary and calls this workflow with `check_only`
+for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and `preflight`
+run, so this commit's `control.py` compares each user's committed configuration with Cloudflare, and nothing is
+downloaded, deployed or recorded. The other Worker deploys wait for those checks. Apart from errors, it fails only on a
+manual reason or, for Model Router, on a missing owner connection (the read-only check every Model Router release
+runs): it passes when the configuration differs in a way a release would update, and it runs none of the shared deploy
+and secret helpers, the prepare and deploy actions' steps, cf-guard, the probes or `assets-session-retry.sh`.
+A commit trailer `Release-All: true` releases every Worker instead; a recipe change that alters what other Workers
+deploy, or touches a path the canary does not run, needs it in the commit that lands on `main`.
+[CI/CD](../../docs/ci-cd.md#what-runs) has the full rule and examples of those paths.
+
 ## Release sequence
 
 The workflow holds the app's `*-production` concurrency group throughout these steps:

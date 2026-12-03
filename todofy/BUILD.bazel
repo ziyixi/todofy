@@ -15,11 +15,10 @@ filegroup(
         ":todofy",
         "//.github/actions:release-todofy/action.yml",
         "//todofy/deploy:release_wrapper",
-        "//tools:release_probes",
-        "//tools/cloud-release:release_inputs",
     ],
     tags = [
         "artifact://todofy:todofy",
+        "recipe-user:worker",
         "release:worker:todofy",
     ],
     visibility = ["//visibility:public"],

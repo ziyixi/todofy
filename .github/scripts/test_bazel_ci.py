@@ -801,6 +801,56 @@ class BazelCI(unittest.TestCase):
                 for predecessor in predecessors:
                     self.assertIn(f"needs.{predecessor}.result == 'success'", self.jobs[app]["if"])
 
+    def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
+        """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
+        preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, the
+        other 13 Worker deploys (Home included) do, and neither the gate nor the private publisher waits for it."""
+        canaries = sorted(
+            path.parent.name
+            for path in ROOT.glob("*/BUILD.bazel")
+            if '"recipe-canary:worker"' in path.read_text()
+        )
+        self.assertEqual(canaries, ["newsletter-console"])
+        check = self.jobs["worker-recipe-check"]
+        self.assertEqual(check["needs"], ["changes", "gate"])
+        for clause in (
+            "!cancelled()",
+            "needs.changes.result == 'success'",
+            "needs.gate.result == 'success'",
+            "github.ref == 'refs/heads/main'",
+            "needs.changes.outputs.recipe_check == 'true'",
+        ):
+            self.assertIn(clause, check["if"])
+        self.assertNotIn("id-token", check["permissions"])
+        self.assertNotIn("worker-recipe-check", self.jobs["gate"]["needs"])
+        self.assertNotIn("worker-recipe-check", self.jobs["private-deploy"]["needs"])
+        self.assertNotIn("worker-recipe-check", self.jobs["private-deploy"]["if"])
+        wait = (
+            "&& (needs.worker-recipe-check.result == 'success'"
+            " || needs.changes.outputs.recipe_check != 'true')"
+        )
+        deploys = {
+            name
+            for name, job in self.jobs.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml"
+            and name != "worker-recipe-check"
+        }
+        self.assertEqual(len(deploys), 14)
+        waiting = {
+            name
+            for name, job in self.jobs.items()
+            if "worker-recipe-check" in job.get("needs", [])
+        }
+        self.assertEqual(waiting, deploys - {canaries[0] + "-deploy"})
+        for name in sorted(deploys):
+            with self.subTest(job=name):
+                self.assertEqual(
+                    self.jobs[name]["if"].count(wait), int(name in waiting)
+                )
+                self.assertEqual(
+                    "worker-recipe-check" in self.jobs[name]["if"], name in waiting
+                )
+
     def test_resume_never_publishes_new_images(self):
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
             self.assertIn(

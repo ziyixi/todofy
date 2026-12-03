@@ -9,14 +9,12 @@ filegroup(
     srcs = [
         ":newsletter-console",
         "//.github/actions:release-newsletter-console/action.yml",
-        "//.github/actions:worker-deploy/action.yml",
-        "//.github/actions:worker-prepare/action.yml",
         "//newsletter-console/deploy:source_deploy_vars_mjs",
-        "//tools:release_probes",
-        "//tools/cloud-release:release_inputs",
     ],
     tags = [
         "artifact://newsletter-console:newsletter-console",
+        "recipe-canary:worker",
+        "recipe-user:worker",
         "release:worker:newsletter-console",
     ],
     visibility = ["//visibility:public"],

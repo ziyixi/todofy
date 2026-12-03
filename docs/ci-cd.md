@@ -21,6 +21,7 @@ locks, deployment ordering and live verification.
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
+| Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
 | Resume a held VPS release that CI started | CI and deploy, `app=platform` (`codex-gateway` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
@@ -58,8 +59,9 @@ browser, workerd (three shards balanced by recorded duration), CPU, container an
 entire app because one test file changed.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
-A test-only change does not publish the app. A deployment-script change selects its actual users. Independent units,
-including Recall's ZIP and Website's relay, remain separate. There is no second path-to-application dependency map.
+A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
+Worker release recipe below. Independent units, including Recall's ZIP and Website's relay, remain separate. There is
+no second path-to-application dependency map.
 Markdown is not an input of the whole-repository audit (`//:repository_audit_files`). Every package's `.md` files go
 to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
 keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
@@ -69,6 +71,43 @@ never a release. Other documentation selects `docs_test` plus the app tests that
 Home's design and limits docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a
 release input, such as Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"`
 before treating a documentation change as release-free.
+
+The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
+`worker-release.yml`, the setup, prepare and deploy actions, the release probes, cf-guard and the shared deploy and
+secret helpers. No Worker release depends on it; each of the 14 names it with a `recipe-user:worker` tag. When a `main`
+push changes it, only its canary, Newsletter console (`recipe-canary:worker`), really releases for it. Every other
+user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
+`Recipe check (<app>)` after the gate, and every other Worker deploy of that run, Home included, waits for all of
+those checks. A commit in the cumulative range whose trailer block holds exactly `Release-All: true` releases all 14
+Workers instead and runs no check. A dispatch releases what it names and ignores both.
+
+A failed or cancelled check holds those 13 deploys, and with them the VPS rollout when a selected Fleet or Model Router
+deploy is held and the Codex gateway rollout when a selected Fleet deploy is held, and it fails the run, so the next
+`main` push still has the recipe change in its cumulative diff and repeats the canary and the checks. The canary, the
+gate and the private release do not need the check to pass (the canary and the private release still start only after it
+finishes, through the VPS rollout and the Worker deploys they follow): after a recipe-only change the private release
+can still follow the canary while Home waits for the check, and a Worker that was releasing for its own change and is
+held by a failed check holds the private release as well.
+
+The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
+no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
+would update. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
+missing connection fails it. It runs none of the shared deploy and secret helpers, the prepare and deploy actions'
+steps, cf-guard, the release probes or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
+changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
+code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
+guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
+migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
+Storage), `production: 'false'` and the private catalog step (Home), no bundle budget or no Access paths (Personal MCP),
+the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
+Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
+(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy and Website relay release actions, which use
+neither shared action. When unsure, add the trailer. Without it those Workers keep their previous deployment until they
+next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it
+combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, actions, `control.py`
+and `assets-session-retry.sh`, so it would apply a changed action step or deploy flag to old source. Put the trailer in
+the trailer block of the commit that lands on `main`: for a squash merge that is the squash commit's message, and a
+trailer that only a branch commit carried is not certain to survive the squash.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
@@ -171,8 +210,9 @@ release independently. Website keeps its own content/publication lock.
 
 The shared [Worker release recipe](../.github/workflows/worker-release.yml) selects source under the lock, compares
 actual configuration, preserves owner pauses, runs hostname guards, applies the existing migrations, publishes and
-verifies provider identities. Drift repair uses the last verified source and the same recipe; it can rebuild that
-fixed source with Bazel without relying on an old Actions artifact still being retained.
+verifies provider identities. With `check_only` it stops after that comparison (Model Router still runs its read-only
+owner-connection check), which is what a recipe check runs. Drift repair uses the last verified source and the same
+recipe; it can rebuild that fixed source with Bazel without relying on an old Actions artifact still being retained.
 
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
 The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle budget, hostname

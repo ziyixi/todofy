@@ -67,13 +67,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_private_release_waits_for_public_services_and_keeps_the_extension_independent(self):
         release = self.jobs["private-deploy"]
+        # The shared Worker recipe check publishes nothing, so the private release does not wait for it; it waits for
+        # the Worker deploys, which wait for the check.
         publications = {
             name for name, job in self.jobs.items()
-            if name not in {"private-deploy", "recall-extension-release"}
+            if name not in {"private-deploy", "recall-extension-release", "worker-recipe-check"}
             and ("gate" in job.get("needs", []) or name == "vps-bootstrap-bundle")
         }
         self.assertEqual(set(release["needs"]),
                          {"changes", "gate", "private"} | (publications - {"dashboard-deploy"}))
+        self.assertNotIn("worker-recipe-check", release["needs"])
+        self.assertNotIn("worker-recipe-check", release["if"])
         self.assertEqual(release["with"], {"revision": "${{ needs.changes.outputs.private_sha }}"})
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(release["permissions"], publisher["permissions"])
@@ -90,6 +94,114 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         home = self.jobs["dashboard-deploy"]
         self.assertTrue({"private", "private-deploy"} <= set(home["needs"]))
+
+    def worker_deploys(self):
+        return {
+            name: job["with"]["app"]
+            for name, job in self.jobs.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml"
+            and job["with"].get("check_only", "false") == "false"
+        }
+
+    def test_a_changed_recipe_releases_its_canary_without_the_check_and_holds_the_rest_on_it(self):
+        """With a recipe check in the run, the canary (newsletter-console) releases as soon as its own predecessors
+        allow, and every other Worker deploy, Home included, releases only after every check passed; a failed,
+        cancelled or skipped check holds it. Without a recipe check (no recipe change, Release-All, a dispatch) no
+        deploy waits for it."""
+        deploys = self.worker_deploys()
+        self.assertEqual(len(deploys), 14)
+        for job in {need for name in deploys for need in self.jobs[name]["needs"]}:
+            self.context[f"needs.{job}.result"] = "success"
+        for app in deploys.values():
+            self.context[f"needs.changes.outputs.{app.replace('-', '_')}_deploy"] = "true"
+        for recipe_check, check, released in (
+            ("true", "success", set(deploys)),
+            ("true", "failure", {"newsletter-console-deploy"}),
+            ("true", "cancelled", {"newsletter-console-deploy"}),
+            ("true", "skipped", {"newsletter-console-deploy"}),
+            ("false", "skipped", set(deploys)),
+            ("", "skipped", set(deploys)),
+        ):
+            self.context["needs.changes.outputs.recipe_check"] = recipe_check
+            self.context["needs.worker-recipe-check.result"] = check
+            with self.subTest(recipe_check=recipe_check, check=check):
+                self.assertEqual({name for name in deploys if self.condition(name)}, released)
+
+    def test_a_failed_recipe_check_fails_closed_for_the_private_release_only_through_held_deploys(self):
+        """The private release never waits for the recipe check itself. A recipe-only change releases only the
+        canary, so after a failed check the private release still follows the canary while Home stays held; when a
+        Worker that really releases is held by the failed check, its skipped deploy holds the private release too."""
+        deploys = self.worker_deploys()
+        for name in deploys:
+            self.context[f"needs.{name}.result"] = "skipped"
+        self.context["needs.changes.outputs.recipe_check"] = "true"
+        self.context["needs.worker-recipe-check.result"] = "failure"
+        self.context["needs.changes.outputs.newsletter_console_deploy"] = "true"
+        self.context["needs.newsletter-console-deploy.result"] = "success"
+        self.context["needs.private-deploy.result"] = "success"
+        self.assertTrue(self.condition("private-deploy"))
+        self.assertFalse(self.condition("dashboard-deploy"))
+        self.context["needs.worker-recipe-check.result"] = "success"
+        self.assertTrue(self.condition("dashboard-deploy"))
+        # Recipe plus Links: Links waits for the failed check and is skipped, which holds the private release.
+        self.context["needs.worker-recipe-check.result"] = "failure"
+        self.context["needs.changes.outputs.links_deploy"] = "true"
+        self.assertFalse(self.condition("links-deploy"))
+        self.assertFalse(self.condition("private-deploy"))
+
+    def test_only_a_job_that_waits_for_the_recipe_check_reads_a_held_deploy_as_skipped(self):
+        """A failed recipe check skips a selected Worker deploy, and through it every job that needs that deploy's
+        success when it is selected, so `result == 'skipped'` no longer means "not selected" for any of them. Only a
+        job that waits for the check itself may accept such a skip; every other job asks the selection
+        (`needs.changes.outputs.<app>_deploy != 'true'`) instead. The canary is the one deliberate exception: it
+        waits for no check result, so it also follows a VPS rollout that a held Fleet or Model Router holds."""
+        waits = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
+        selected_success = re.compile(
+            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.changes\.outputs\.[a-z_]+ != 'true'"
+        )
+        held = set(waits)
+        while more := {
+            name for name, job in self.jobs.items()
+            if name not in held and held & set(selected_success.findall(job.get("if", "")))
+        }:
+            held |= more
+        readers = {
+            (name, need)
+            for name, job in self.jobs.items()
+            if name not in waits
+            for need in re.findall(r"needs\.([a-z-]+)\.result == 'skipped'", job.get("if", ""))
+            if need in held
+        }
+        self.assertEqual(readers, {("newsletter-console-deploy", "vps-deploy")})
+        self.assertTrue({"fleet-deploy", "model-router-deploy", "vps-deploy", "codex-gateway-deploy"} <= held)
+
+    def test_a_vps_rollout_does_not_pass_a_fleet_deploy_held_by_the_recipe_check(self):
+        """The VPS rollouts wait for the Fleet consumer when Fleet is selected. A Fleet deploy held by a failed recipe
+        check holds them as well, so a new observer never arrives before its receiver."""
+        self.context.update({
+            "needs.changes.outputs.platform_deploy": "true",
+            "needs.changes.outputs.codex_gateway_deploy": "true",
+            "needs.changes.outputs.fleet_deploy": "true",
+            "needs.changes.outputs.recipe_check": "true",
+            "needs.worker-recipe-check.result": "failure",
+            "needs.newsletter-deploy.result": "success",
+            "needs.platform-image.result": "success",
+            "needs.vps-bootstrap-bundle.result": "success",
+            "needs.codex-gateway-image.result": "success",
+            "needs.observer-access.result": "success",
+        })
+        self.assertFalse(self.condition("fleet-deploy"))
+        self.context["needs.fleet-deploy.result"] = "skipped"
+        self.assertFalse(self.condition("vps-deploy"))
+        self.assertFalse(self.condition("codex-gateway-deploy"))
+        self.context["needs.fleet-deploy.result"] = "success"
+        self.assertTrue(self.condition("vps-deploy"))
+        self.assertTrue(self.condition("codex-gateway-deploy"))
+        # Fleet not selected: its skip lets both rollouts go ahead, as before the recipe check existed.
+        self.context["needs.changes.outputs.fleet_deploy"] = "false"
+        self.context["needs.fleet-deploy.result"] = "skipped"
+        self.assertTrue(self.condition("vps-deploy"))
+        self.assertTrue(self.condition("codex-gateway-deploy"))
 
     def test_private_only_selection_builds_home_and_releases_it_once_after_private(self):
         self.assertTrue(self.condition("private-home-artifact"))

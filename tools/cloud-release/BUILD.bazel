@@ -3,18 +3,28 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
+# The shared Worker release recipe: what every Worker release runs besides its own release-<app> action, deploy
+# wrapper and archive. No release facade depends on it. Each one names it with the tag recipe-user:worker instead,
+# and tools/bazel/ci/plan.py selects this facade (tag recipe:worker) as a target of its own. A change here really
+# releases only the canary, //newsletter-console:release (recipe-canary:worker), and runs the check-only preflight
+# for every other recipe user; a commit trailer `Release-All: true` releases all of them (docs/ci-cd.md).
+# No tag here may contain "release:", which the release query matches anywhere in a tag list.
 filegroup(
-    name = "release_inputs",
+    name = "worker_recipe",
     srcs = [
         "assets-session-retry.sh",
         ":artifact",
         "//.github/actions:setup-bazel/action.yml",
         "//.github/actions:setup-workspace/action.yml",
+        "//.github/actions:worker-deploy/action.yml",
+        "//.github/actions:worker-prepare/action.yml",
         "//.github/workflows:worker-release.yml",
+        "//tools:release_probes",
         "//tools/cf-guard:cli",
         "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config:worker-secrets",
     ],
+    tags = ["recipe:worker"],
 )
 
 py_library(

@@ -27,6 +27,7 @@ from releases import (
     green_branch_runs,
     job_name,
     outputs,
+    recipe_checks,
     report_shadow,
     reusable_artifacts,
     reusable_private_check,
@@ -377,6 +378,186 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(
             reusable_private_check("owner/repo", "99", sha, missing_private_job)
         )
+
+
+WORKERS = (
+    "dashboard",
+    "fleet",
+    "links",
+    "mail-hero",
+    "mailsort",
+    "model-router",
+    "newsletter-console",
+    "personal-mcp",
+    "recall",
+    "storage",
+    "tasks",
+    "todofy",
+    "watch",
+    "website-relay",
+)
+RECIPE = {
+    "kind": "worker",
+    "target": "//tools/cloud-release:worker_recipe",
+    "users": sorted(WORKERS),
+    "canary": "newsletter-console",
+}
+
+
+class RecipeSelectionTests(unittest.TestCase):
+    """A changed shared recipe really releases its canary and checks its other users; Release-All releases them all."""
+
+    def setUp(self):
+        self.catalog = [
+            *(release(app) for app in WORKERS),
+            release("recall", "extension"),
+            release("website", "website"),
+            release("newsletter", "image"),
+            release("platform", "image"),
+            release("codex-gateway", "image"),
+        ]
+
+    def plan(self, affected, *, recipes=(), release_all=False):
+        selected = select(
+            self.catalog, affected, recipes=list(recipes), release_all=release_all
+        )
+        checks = recipe_checks(
+            self.catalog, selected, list(recipes), release_all=release_all
+        )
+        return outputs(
+            self.catalog, selected, {}, checks=checks, release_all=release_all
+        )
+
+    @staticmethod
+    def deploying(values):
+        return sorted(
+            key.removesuffix("_deploy")
+            for key, value in values.items()
+            if key.endswith("_deploy") and value == "true"
+        )
+
+    @staticmethod
+    def checked(values):
+        return [item["app"] for item in json.loads(values["recipe_check_matrix"])["include"]]
+
+    def test_recipe_only_change_releases_the_canary_and_checks_the_other_thirteen(self):
+        values = self.plan([], recipes=[RECIPE])
+        self.assertEqual(self.deploying(values), ["newsletter_console"])
+        self.assertEqual(values["recipe_check"], "true")
+        self.assertEqual(
+            self.checked(values), sorted(set(WORKERS) - {"newsletter-console"})
+        )
+        self.assertEqual(len(self.checked(values)), 13)
+        self.assertEqual(values["release_all"], "false")
+        self.assertEqual(values["has_artifacts"], "true")
+        self.assertEqual(
+            json.loads(values["artifact_matrix"])["include"],
+            [release("newsletter-console")],
+        )
+
+    def test_recipe_and_app_change_release_both_and_check_the_other_twelve(self):
+        values = self.plan([release("links")], recipes=[RECIPE])
+        self.assertEqual(self.deploying(values), ["links", "newsletter_console"])
+        self.assertEqual(
+            self.checked(values),
+            sorted(set(WORKERS) - {"links", "newsletter-console"}),
+        )
+        self.assertEqual(len(self.checked(values)), 12)
+
+    def test_a_changed_canary_alone_checks_nothing(self):
+        values = self.plan([release("newsletter-console")])
+        self.assertEqual(self.deploying(values), ["newsletter_console"])
+        self.assertEqual(values["recipe_check"], "false")
+        self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
+
+    def test_release_all_releases_every_worker_and_checks_none(self):
+        for recipes in ([], [RECIPE]):
+            with self.subTest(recipes=bool(recipes)):
+                values = self.plan([], recipes=recipes, release_all=True)
+                self.assertEqual(
+                    self.deploying(values),
+                    sorted(app.replace("-", "_") for app in WORKERS),
+                )
+                self.assertEqual(values["recall_extension_publish"], "false")
+                self.assertEqual(values["platform_publish"], "false")
+                self.assertEqual(values["recipe_check"], "false")
+                self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
+                self.assertEqual(values["release_all"], "true")
+                self.assertEqual(
+                    len(json.loads(values["artifact_matrix"])["include"]), 14
+                )
+
+    def test_dispatch_ignores_recipes_and_release_all(self):
+        for requested, expected in (
+            ("all", {item["app"] for item in self.catalog}),
+            ("both", {"todofy", "mail-hero"}),
+            ("links", {"links"}),
+        ):
+            with self.subTest(requested=requested):
+                plain = select(self.catalog, [], requested)
+                self.assertEqual(
+                    select(
+                        self.catalog,
+                        [],
+                        requested,
+                        recipes=[RECIPE],
+                        release_all=True,
+                    ),
+                    plain,
+                )
+                self.assertEqual({item["app"] for item in plain}, expected)
+
+    def test_resume_publishes_no_check_and_no_release_all(self):
+        values = outputs(
+            self.catalog,
+            self.catalog,
+            {},
+            resume="newsletter",
+            checks=[release("links")],
+            release_all=True,
+        )
+        self.assertEqual(self.deploying(values), ["platform"])
+        self.assertEqual(values["recipe_check"], "false")
+        self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
+        self.assertEqual(values["release_all"], "false")
+
+    def select_command(self, plan, *args):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = os.path.join(temporary, "plan.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(plan, handle)
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if key not in {"GITHUB_OUTPUT", "GITHUB_EVENT_NAME", "GITHUB_REF"}
+            }
+            result = subprocess.run(
+                [sys.executable, releases.__file__, "select", "--plan", path, *args],
+                env={**env, "GITHUB_EVENT_NAME": "pull_request"},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+    def test_select_command_applies_the_plan_recipes_only_on_a_push(self):
+        plan = {
+            "tree": TREE,
+            "release_catalog": self.catalog,
+            "releases": [release("links")],
+            "recipes": [RECIPE],
+            "release_all": False,
+        }
+        pushed = self.select_command(plan)
+        self.assertEqual(self.deploying(pushed), ["links", "newsletter_console"])
+        self.assertEqual(len(self.checked(pushed)), 12)
+        dispatched = self.select_command(plan, "--app", "links")
+        self.assertEqual(self.deploying(dispatched), ["links"])
+        self.assertEqual(dispatched["recipe_check"], "false")
+        everything = self.select_command({**plan, "release_all": True})
+        self.assertEqual(len(self.deploying(everything)), 14)
+        self.assertEqual(everything["release_all"], "true")
+        self.assertEqual(everything["recipe_check"], "false")
 
 
 @mock.patch.dict(os.environ, {"GH_TOKEN": "synthetic-token", "GITHUB_API_URL": "https://api.example.com"})

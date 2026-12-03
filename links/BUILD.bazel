@@ -9,14 +9,11 @@ filegroup(
     srcs = [
         ":links",
         "//.github/actions:release-links/action.yml",
-        "//.github/actions:worker-deploy/action.yml",
-        "//.github/actions:worker-prepare/action.yml",
         "//links/deploy:source_deploy_vars_mjs",
-        "//tools:release_probes",
-        "//tools/cloud-release:release_inputs",
     ],
     tags = [
         "artifact://links:links",
+        "recipe-user:worker",
         "release:worker:links",
     ],
     visibility = ["//visibility:public"],

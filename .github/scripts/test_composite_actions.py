@@ -49,6 +49,29 @@ def label_closure(label):
     return seen, globs
 
 
+# The shared recipe facade that a release's recipe-user:<kind> tag names; tools/bazel/ci/plan.py finds it by its own
+# recipe:<kind> tag and checks that every Worker release names exactly one recipe.
+RECIPES = {"worker": "//tools/cloud-release:worker_recipe"}
+
+
+def worker_release(app):
+    """The package, target name and tags of an app's tagged Worker release target."""
+    owner = next(build.parent.name for build in ROOT.glob("*/BUILD.bazel")
+                 if f'"release:worker:{app}"' in build.read_text())
+    name, strings = next((name, strings) for name, (strings, _) in build_targets(owner).items()
+                         if f"release:worker:{app}" in strings)
+    return owner, name, strings
+
+
+def release_closures(app):
+    """(the app's own release closure, the closure of the recipe it names): each as label_closure returns it. A
+    release runs both, but a change selects the app only through the first; the recipe is a target of its own."""
+    owner, name, strings = worker_release(app)
+    kinds = [string.removeprefix("recipe-user:") for string in strings if string.startswith("recipe-user:")]
+    recipe = label_closure(RECIPES[kinds[0]]) if len(kinds) == 1 and kinds[0] in RECIPES else (set(), set())
+    return label_closure(f"//{owner}:{name}"), recipe
+
+
 class CompositeActions(unittest.TestCase):
     def assert_release_boundaries(self, release):
         self.assertEqual(set(release["jobs"]), {"release", "record"})
@@ -313,14 +336,12 @@ class CompositeActions(unittest.TestCase):
         self.assertIn('outs = ["tools/ops-policy.mjs"]', build)
 
     def test_each_worker_release_declares_every_action_it_runs(self):
-        """A change to a shared action selects every release that runs it: each release-<app> action and the local
-        actions it calls are inputs of that app's tagged release target."""
-        shared = (ROOT / "tools/cloud-release/BUILD.bazel").read_text().split('name = "release_inputs"', 1)[1]
-        shared = shared.split("\n)\n", 1)[0]
-        builds = [path.read_text() for path in ROOT.glob("*/BUILD.bazel")]
+        """A change to an action a release runs selects that release, or the shared recipe it names: each release-<app>
+        action and the local actions it calls are in the closure of that app's tagged release target or of
+        //tools/cloud-release:worker_recipe, which the target names with its recipe-user:worker tag."""
         for path in (ROOT / ".github/actions").glob("release-*/action.yml"):
             app = path.parent.name.removeprefix("release-")
-            build = next(text for text in builds if f'"release:worker:{app}"' in text)
+            (own, _), (recipe, _) = release_closures(app)
             pending, used = [path.parent.name], set()
             while pending:
                 name = pending.pop()
@@ -330,23 +351,23 @@ class CompositeActions(unittest.TestCase):
                         pending.append(step["uses"].removeprefix("./.github/actions/"))
             for name in used:
                 with self.subTest(app=app, action=name):
-                    label = f'"//.github/actions:{name}/action.yml"'
-                    self.assertTrue(label in build or label in shared)
+                    label = f"//.github/actions:{name}/action.yml"
+                    self.assertTrue(label in own or label in recipe)
+            # The app's own action is the app's input, never only the recipe's.
+            self.assertIn(f"//.github/actions:{path.parent.name}/action.yml", own)
 
     def test_each_worker_release_declares_every_script_its_actions_run(self):
         """A change to a script a release runs selects that release: every checkout script that a release-<app> action
         or a local action it calls runs (node, python3 or bash) is in the closure of that app's tagged release target.
         Personal MCP's Access probe (deploy/check-access.mjs) was run but not declared, so a change to it selected no
-        release. Bundles under .compiled/ come from the artifact and are checked with it."""
+        release. A script of the shared recipe (the probes, cf-guard, assets-session-retry.sh) is declared once, in
+        //tools/cloud-release:worker_recipe, which each release names by its recipe-user:worker tag. Bundles under
+        .compiled/ come from the artifact and are checked with it."""
         undeclared = set()  # Scripts a release runs but deliberately leaves out of its closure; none today.
         script = re.compile(r'\b(?:node|python3|bash) +"?([^\s"]+\.(?:mjs|js|py|sh))\b')
         for path in sorted((ROOT / ".github/actions").glob("release-*/action.yml")):
             app = path.parent.name.removeprefix("release-")
-            owner = next(build.parent.name for build in ROOT.glob("*/BUILD.bazel")
-                         if f'"release:worker:{app}"' in build.read_text())
-            release = next(name for name, (strings, _) in build_targets(owner).items()
-                           if f"release:worker:{app}" in strings)
-            closure, globs = label_closure(f"//{owner}:{release}")
+            closures = release_closures(app)
             pending, used = [path.parent.name], set()
             while pending:
                 name = pending.pop()
@@ -369,9 +390,45 @@ class CompositeActions(unittest.TestCase):
                                            if (ROOT / parent / "BUILD.bazel").is_file())
                             package = "" if package == "." else package
                             relative = run.removeprefix(f"{package}/") if package else run
-                            declared = f"//{package}:{relative}" in closure or any(
-                                re.fullmatch(pattern, relative) for home, pattern in globs if home == package)
+                            # In the app's own closure or in the shared recipe's that it names; never in neither.
+                            declared = any(
+                                f"//{package}:{relative}" in closure
+                                or any(re.fullmatch(pattern, relative) for home, pattern in globs if home == package)
+                                for closure, globs in closures)
                             self.assertEqual(declared, (app, run) not in undeclared)
+
+    def test_worker_releases_name_the_shared_recipe_by_tag_and_never_depend_on_it(self):
+        """The shared recipe is a tagged facade of its own (recipe:worker). Every Worker release names it with exactly
+        one recipe-user:worker tag, newsletter-console alone is its canary, and no release's own closure reaches the
+        recipe facade or its files, so a recipe change selects no release by itself (docs/ci-cd.md)."""
+        recipe = build_targets("tools/cloud-release")["worker_recipe"][0]
+        self.assertIn("recipe:worker", recipe)
+        self.assertNotIn("release_inputs", build_targets("tools/cloud-release"))
+        # The release query matches "release:" anywhere in a tag list.
+        for package in {"tools/cloud-release"} | {worker_release(app)[0] for app in self.worker_apps()}:
+            for name, (strings, _) in build_targets(package).items():
+                for tag in strings:
+                    if tag.startswith(("recipe:", "recipe-user:", "recipe-canary:")):
+                        with self.subTest(target=f"//{package}:{name}", tag=tag):
+                            self.assertNotIn("release:", tag)
+        recipe_files = {label for label in recipe if label.startswith("//")} | {
+            RECIPES["worker"], "//tools/cloud-release:release_inputs",
+            "//tools/cloud-release:assets-session-retry.sh", "//tools/cloud-release:artifact"}
+        self.assertTrue({"//.github/workflows:worker-release.yml", "//.github/actions:worker-deploy/action.yml",
+                         "//.github/actions:worker-prepare/action.yml", "//tools:release_probes"} <= recipe_files)
+        canaries = []
+        for app in self.worker_apps():
+            _, _, strings = worker_release(app)
+            with self.subTest(app=app):
+                self.assertEqual([tag for tag in strings if tag.startswith("recipe-user:")], ["recipe-user:worker"])
+                canaries += [app for tag in strings if tag == "recipe-canary:worker"]
+                (own, _), _ = release_closures(app)
+                self.assertEqual(own & recipe_files, set())
+        self.assertEqual(canaries, ["newsletter-console"])
+
+    def worker_apps(self):
+        return sorted(path.parent.name.removeprefix("release-")
+                      for path in (ROOT / ".github/actions").glob("release-*/action.yml"))
 
     def test_home_declares_every_action_its_private_registration_runs(self):
         """Home's release runs the private catalogue action from worker-release.yml, outside release-dashboard, so

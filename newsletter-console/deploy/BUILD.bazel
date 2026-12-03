@@ -26,6 +26,7 @@ tsx.tsx_test(
         ":source_deploy_vars_mjs",
         "//newsletter-console:config",
         "//newsletter-console/worker:package_metadata",
+        "//tools/cloud-config:worker-deploy",
     ],
 )
 
@@ -48,6 +49,7 @@ tsx.tsx_test(
         "//newsletter-console/worker/src:env_metadata",
         "//newsletter-console/worker/test:runtime_metadata",
         "//tools/cf-guard:toml",
+        "//tools/cloud-config:worker-deploy",
     ],
 )
 
@@ -71,11 +73,13 @@ js_test(
     preserve_symlinks_main = False,
 )
 
+# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
+# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
+# this wrapper list it as data.
 js_library(
     name = "source_deploy_vars_mjs",
     srcs = ["deploy-vars.mjs"],
     deps = [
-        "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config/secrets:newsletter-console",
     ],
 )

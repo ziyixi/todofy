@@ -106,6 +106,12 @@ class PureRules(unittest.TestCase):
                 "2026-01-05T10:00:01.0Z secret=x",
                 "2026-01-05T10:00:01.1Z proto_breaking=not-a-flag",
                 "2026-01-05T10:00:01.2Z reuse_basis=tree",
+                "2026-01-05T10:00:01.3Z recipe_check=true",
+                '2026-01-05T10:00:01.4Z recipe_check_matrix={"include":[{"app":"links"},{"app":"website-relay"}]}',
+                "2026-01-05T10:00:01.5Z release_all=false",
+                # The matrix is read only as Worker app names, and only under its own key.
+                '2026-01-05T10:00:01.6Z recipe_check_matrix={"include":[{"app":"links","x":"y"}]}',
+                '2026-01-05T10:00:01.7Z recipe_check={"include":[]}',
                 "  tasks_deploy=true",
                 "2026-01-05T10:00:01.3Z echo base=" + "d" * 40,
                 "2026-01-05T10:00:01.4Z tree=" + "e" * 40,
@@ -131,6 +137,9 @@ class PureRules(unittest.TestCase):
                 "reuse_scope": "none",
                 "reuse_run_id": "",
                 "reuse_run_url": "https://github.com/o/r/actions/runs/42",
+                "recipe_check": "true",
+                "recipe_check_matrix": '{"include":[{"app":"links"},{"app":"website-relay"}]}',
+                "release_all": "false",
             },
         )
         self.assertEqual(metrics.parse_outputs("2026-01-05T10:00:00Z base=not-hex\n"), {})
@@ -233,6 +242,19 @@ class WorkflowContract(unittest.TestCase):
         self.assertTrue(any(name.startswith(metrics.PRIVATE_SHARD) for name in names))
         releases = {name for name in names if metrics.WORKER_RELEASE_JOB.match(name)}
         self.assertEqual(len(releases - {metrics.HOME_RELEASE}), metrics.FULL_FLEET)
+        # A shared recipe's check_only preflight is its own category and never a Worker release, by template or by
+        # the name a run gives each matrix leg.
+        checks = {name for name in names if name.startswith("Recipe check (")}
+        self.assertEqual(
+            checks,
+            {"Recipe check (${{ matrix.app }})", "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} production release",
+             "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} receipt only"},
+        )
+        for name in (*checks, "Recipe check (links) / links production release",
+                     "Recipe check (website-relay) / website-relay receipt only"):
+            with self.subTest(name=name):
+                self.assertEqual(metrics.classify_job(name), "recipe-check")
+                self.assertIsNone(metrics.WORKER_RELEASE_JOB.match(name))
         self.assertEqual(metrics.classify_job("Bazel (${{ matrix.group }})"), "public-check")
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
 
@@ -280,30 +302,34 @@ class SnapshotMetrics(unittest.TestCase):
         self.assertEqual(
             report["runner_minutes"],
             {
-                "total": 208.0,
-                "by_pin_class": {"pin-only": 98.0, "pin+md": 45.0, "pin+code": 3.0, "no-pin": 62.0},
+                "total": 211.0,
+                "by_pin_class": {"pin-only": 98.0, "pin+md": 45.0, "pin+code": 3.0, "no-pin": 65.0},
                 "runs_by_pin_class": {"pin-only": 5, "pin+md": 1, "pin+code": 1, "no-pin": 4},
-                "pin_share": 0.7019,
-                "pure_pin": {"runs": 6, "runner_share": 0.6875, "wall_share": 0.5829},
+                "pin_share": 0.6919,
+                "pure_pin": {"runs": 6, "runner_share": 0.6777, "wall_share": 0.5829},
                 "by_category": {"artifact": 13.0, "gate": 10.0, "plan": 21.0, "private-check": 70.0,
-                                "private-release": 28.0, "public-check": 34.0, "worker-release": 32.0},
-                "private_share": 0.4712,
+                                "private-release": 28.0, "public-check": 34.0, "recipe-check": 1.0,
+                                "worker-release": 34.0},
+                "private_share": 0.4645,
             },
         )
         self.assertEqual(
             report["releases_without_app_change"],
             {
-                "app_releases": 5,
-                "without_app_change": 1,
-                "share": 0.2,
+                # Run 104 changed the shared Worker recipe: its canary released without an app change and one
+                # recipe check ran, which is neither a Worker release job nor an upload.
+                "app_releases": 6,
+                "without_app_change": 2,
+                "share": 0.3333,
                 "by_app": {
                     "dashboard": {"releases": 1, "without_app_change": 0},
                     "model-router": {"releases": 1, "without_app_change": 1},
+                    "newsletter-console": {"releases": 1, "without_app_change": 1},
                     "tasks": {"releases": 2, "without_app_change": 0},
                     "website-relay": {"releases": 1, "without_app_change": 0},
                 },
-                "worker_release_jobs": 8,
-                "worker_uploads": 7,
+                "worker_release_jobs": 9,
+                "worker_uploads": 8,
                 "image_jobs": 0,
                 "extension_jobs": 0,
             },
@@ -493,6 +519,32 @@ class Collection(unittest.TestCase):
         )
         self.assertEqual(github.paths[:2], [listing.format(sha), listing.format(tree)])
 
+    def test_plan_fallback_adds_recipe_canaries_and_release_all_like_releases_select(self):
+        catalog = [
+            {"app": "links", "kind": "worker", "target": "//links:release"},
+            {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
+            {"app": "newsletter-console", "kind": "worker", "target": "//newsletter-console:release"},
+            {"app": "recall", "kind": "extension", "target": "//recall:extension"},
+            {"app": "website-relay", "kind": "worker", "target": "//website:relay_release"},
+        ]
+        recipe = {"kind": "worker", "target": "//tools/cloud-release:worker_recipe",
+                  "users": ["links", "newsletter-console", "website-relay"], "canary": "newsletter-console"}
+        plan = {"base": "c" * 40, "release_catalog": catalog, "releases": [], "recipes": [recipe], "release_all": False}
+        self.assertEqual(metrics.plan_selection(plan), {"base": "c" * 40, "newsletter_console_deploy": "true"})
+        self.assertEqual(
+            metrics.plan_selection({**plan, "releases": [catalog[0]]}),
+            {"base": "c" * 40, "links_deploy": "true", "newsletter_console_deploy": "true"},
+        )
+        self.assertEqual(
+            metrics.plan_selection({**plan, "recipes": [], "release_all": True}),
+            {"base": "c" * 40, "links_deploy": "true", "newsletter_console_deploy": "true",
+             "website_relay_deploy": "true"},
+        )
+        # A plan from before recipes, and a dispatch's plan, select only their releases.
+        self.assertEqual(metrics.plan_selection({"base": "c" * 40, "releases": [catalog[0]]}),
+                         {"base": "c" * 40, "links_deploy": "true"})
+        self.assertEqual(metrics.plan_selection({**plan, "recipes": [], "release_all": False}), {"base": "c" * 40})
+
     def test_collection_keeps_no_titles_branch_names_or_raw_gitlinks(self):
         raw = fixture()["raw"]
         run = raw["run"]
@@ -514,7 +566,11 @@ class Collection(unittest.TestCase):
         )
         snapshot = metrics.collect(github, FakeGit(), "o/r", "ci.yml", "A", "B", workers=1)
         stored = snapshot["runs"][0]
-        self.assertEqual(stored["outputs"], {"base": "c2" * 20, "private_verified": "false", "tasks_deploy": "true"})
+        self.assertEqual(
+            stored["outputs"],
+            {"base": "c2" * 20, "private_verified": "false", "tasks_deploy": "true", "recipe_check": "true",
+             "recipe_check_matrix": '{"include":[{"app":"links"}]}', "release_all": "false"},
+        )
         self.assertEqual(stored["files"], ["private"])
         self.assertEqual(stored["gitlink"], metrics.gitlink_token(raw["gitlink"]))
         self.assertEqual(
