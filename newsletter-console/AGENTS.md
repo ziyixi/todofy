@@ -12,6 +12,9 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
   sends only the assertion it has just verified (`cf-access-token`, read by edge-auth's own token rule), never follows
   a redirect, never parses or echoes Newsletter's answer, and never logs the assertion. Keep answers within
   `MAX_ANSWER_BYTES`: each MiB costs up to about 1.5 ms of Free's 10 ms (`worker/test/runtime/cpu.test.ts`).
+- Its `Ops` entrypoint (contracts/ops-v1) answers Home's service binding only, never a public route: `status()`
+  reports the console's own availability from its configuration and static assets, reads nothing from Newsletter
+  (the engine's status is Fleet's), writes nothing and refuses `setGuard`.
 - Model, feed and mail text is untrusted: render it as text, link only http and https URLs outside any frame, and
   show mail HTML only in a sandboxed frame with no scripts and no network. `dangerouslySetInnerHTML` is lint-banned.
 - Logs carry request IDs, method names, status classes and durations only: never a path value, query, body or token.

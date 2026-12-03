@@ -121,6 +121,8 @@ export function statusSnapshot(
     guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
     signals,
     counters,
+    // The signed report carries no backup observation, so the time stays null rather than a guess
+    // (contracts/ops-v1/IMPLEMENTATION.md, "Fleet, Newsletter and Codex gateway").
     last_backup_at: null,
     ui_url: `https://${publicHost}/`,
     capabilities: [],

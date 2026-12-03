@@ -23,6 +23,7 @@ copied_source_files(
     srcs = [
         "http.test.ts",
         "jwt.ts",
+        "ops-status.test.ts",
         "upstream.test.ts",
         "wire-conformance.test.ts",
     ],
@@ -80,6 +81,33 @@ proto_vitest_test(
         "//newsletter-console/worker/src:env",
         "//newsletter-console/worker/src:http",
     ],
+)
+
+proto_vitest_test(
+    name = "ops-status_test",
+    config = "//newsletter-console/worker:test_config",
+    data = [
+        ":ops-status_test_edge_auth_link",
+        "//newsletter-console/worker:node_modules/vitest",
+        "//newsletter-console/worker:package_json",
+    ],
+    project = "newsletter-console/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-status.test.ts"],
+    deps = [
+        "//newsletter-console/worker/src:env",
+        "//newsletter-console/worker/src:http",
+        "//newsletter-console/worker/src:ops_status",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+workspace_link(
+    name = "ops-status_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "newsletter-console/worker",
 )
 
 proto_vitest_test(
@@ -206,6 +234,17 @@ workerd_vitest_test(
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/http.test.ts"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ops_test",
+    data = [
+        ":jwt.ts",
+        ":test_support",
+    ],
+    project = "newsletter-console/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ops.test.ts"],
 )
 
 js_library(

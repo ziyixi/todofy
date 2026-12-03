@@ -11,5 +11,6 @@
   "tasks": ["maintenance"],
   "personal-mcp": ["maintenance"],
   "links": ["maintenance"],
-  "storage": ["maintenance"]
+  "storage": ["maintenance"],
+  "newsletter-console": ["maintenance"]
 }

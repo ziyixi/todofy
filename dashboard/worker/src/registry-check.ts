@@ -4,7 +4,7 @@
  * contract's own `Code` format (the IDL through ops-client.ts), and the UI has no business importing that.
  */
 import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK } from './api-types.ts';
-import type { EntryDef, OperationDef, PublicProbe, RegistryDef } from './registry-types.ts';
+import type { EntryDef, OperationDef, PublicProbe, RegistryDef, UnmonitoredReason } from './registry-types.ts';
 import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
 import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -28,6 +28,9 @@ export const OPERATION_BOUNDS = {
 } as const;
 /** Home's own item source, the one other source a run's expected signals may name. */
 const HOME_SOURCE = 'dashboard';
+/** A `none` status's reasons (registry-types.ts) and its note's bound, as tools/service-catalog/catalog.py checks them. */
+const UNMONITORED_REASONS: ReadonlySet<string> = new Set<UnmonitoredReason>(['binding_pending', 'via_fleet', 'resource_only']);
+const UNMONITORED_NOTE_MAX = 40;
 
 const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const RESOURCE_ID = /^[a-z][a-z0-9-]{0,47}$/;
@@ -153,7 +156,8 @@ function operationProblems(operation: OperationDef, entry: EntryDef | undefined,
     // Home's own code (op-queue.ts HOME_OPERATIONS), on Home's own entry only.
     add(status?.type === 'self', `${where}: home needs Home's own entry`);
   } else {
-    add(status?.type === 'none' || (status?.type === 'ops_v1' && status.provider === undefined), `${where}: run_op needs the entry's own Ops binding (or none yet)`);
+    add((status?.type === 'none' && status.reason === 'binding_pending') || (status?.type === 'ops_v1' && status.provider === undefined),
+      `${where}: run_op needs the entry's own Ops binding (or none yet)`);
   }
   return problems;
 }
@@ -235,6 +239,10 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
         add(entry.group === 'hidden', `${where}: self belongs to the hidden group`);
         break;
       case 'none':
+        // Not monitored is declared: one of the reasons and a short Chinese note, never a silent default.
+        add(UNMONITORED_REASONS.has(status.reason), `${where}: unknown reason ${status.reason} for none`);
+        add(status.note.length >= 1 && status.note.length <= UNMONITORED_NOTE_MAX && /\p{Script=Han}/u.test(status.note)
+          && !/[\p{Cc}\p{Cf}]/u.test(status.note), `${where}: none needs a short Chinese note`);
         break;
     }
     if (status.type !== 'ops_v1') add(entry.app_only_signals.length === 0, `${where}: signals need an ops_v1 status`);

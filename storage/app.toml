@@ -30,6 +30,8 @@ worker = "storage"
 position = 35
 [entries.status]
 type = "none"
+reason = "binding_pending"
+note = "Ops 入口已就绪，Home 绑定后接入监控"
 
 [[access]]
 key = "storage"

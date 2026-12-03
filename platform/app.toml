@@ -15,5 +15,8 @@ access = false
 app_only_signals = []
 order = 3
 position = 13
+# The runtime's release records and workloads are part of Fleet's own status (release and runtime signals).
 [entries.status]
 type = "none"
+reason = "via_fleet"
+note = "发布记录与运行状态由服务器监控上报"

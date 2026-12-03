@@ -34,7 +34,11 @@ order = 1
 position = 1
 [entries.status]
 type = "none"
+reason = "binding_pending"
+note = "合成的入口，Home 绑定后接入"
 '''
+# The fixture's status, whole: tests that give the entry another status replace all of it.
+NONE = 'type = "none"\nreason = "binding_pending"\nnote = "合成的入口，Home 绑定后接入"'
 CONFIG = '''name = "demo"
 [[routes]]
 pattern = "demo.ziyixi.science"
@@ -119,7 +123,8 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("Notion 为异步备份", engine["description"])
         self.assertEqual((console["name"], console["group"], console["url"], console["access"]),
                          ("Newsletter", "apps", "https://news.ziyixi.science/", True))
-        self.assertEqual(console["status"], {"type": "none"})
+        # Its own Ops entrypoint answers; Home binds it in a later release.
+        self.assertEqual(console["status"], {"type": "none", "reason": "binding_pending", "note": "Ops 入口已就绪，Home 绑定后接入监控"})
 
     def test_public_production_scan_is_independent_of_private_submodule_initialization(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -167,7 +172,7 @@ class CatalogTests(unittest.TestCase):
         mutations = [DEMO.replace('version = 1', 'version = 1\nsecret = "synthetic"'),
                      DEMO.replace('role = "Synthetic Worker"', 'role = "Synthetic Worker"\nextra = 1'),
                      DEMO.replace('name = "Demo"', 'name = "Demo"\nextra = 1'),
-                     DEMO.replace('type = "none"', 'type = "none"\nextra = 1'),
+                     DEMO.replace(NONE, NONE + '\nextra = 1'),
                      DEMO + '\n[entries.tile_metric]\nkind = "latency"\nextra = 1\n',
                      DEMO + '\n[[access]]\nkey = "demo"\nkind = "owner"\nworker = "demo"\nname = "Demo"\npaths = [""]\nsession = "24h"\nextra = 1\n']
         for manifest in mutations:
@@ -270,7 +275,7 @@ class CatalogTests(unittest.TestCase):
                 catalog.load_catalog(self.fixture(DEMO.replace('url_path = "/"', 'url_path = ' + json.dumps(path))))
 
     def test_probe_fields_are_typed_and_same_origin(self):
-        manifest = DEMO.replace('type = "none"', 'type = "public_http"\npath = "/health"\nexpect = [200]\nenabled = true')
+        manifest = DEMO.replace(NONE, 'type = "public_http"\npath = "/health"\nexpect = [200]\nenabled = true')
         root = self.fixture(manifest)
         self.assertEqual(catalog.load_catalog(root).entries[0]['status']['url'], 'https://demo.ziyixi.science/health')
         for mutation in [manifest.replace('expect = [200]', 'expect = [302]'),
@@ -280,7 +285,7 @@ class CatalogTests(unittest.TestCase):
                 catalog.load_catalog(self.fixture(mutation))
 
     def test_a_probe_beside_ops_is_typed_and_same_origin(self):
-        manifest = DEMO.replace('type = "none"', 'type = "ops_v1"\nbinding = "DEMO"\nguard = false\n'
+        manifest = DEMO.replace(NONE, 'type = "ops_v1"\nbinding = "DEMO"\nguard = false\n'
                                 '[entries.status.probe]\npath = "/robots.txt"\nexpect = [200]\ncontent_type = "text/plain"')
         bindings = '[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n'
         original = catalog.read_toml
@@ -438,6 +443,57 @@ guard = false
             with self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(root)
 
+    def test_a_status_none_declares_why_it_is_not_monitored(self):
+        """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""
+        self.assertEqual(catalog.load_catalog(self.fixture()).entries[0]["status"],
+                         {"type": "none", "reason": "binding_pending", "note": "合成的入口，Home 绑定后接入"})
+        for status in ['type = "none"', 'type = "none"\nreason = "binding_pending"', 'type = "none"\nnote = "合成的说明"',
+                       'type = "none"\nreason = "later"\nnote = "合成的说明"',
+                       # Home's hand-kept entry that only names a resource; no application declares it.
+                       'type = "none"\nreason = "resource_only"\nnote = "合成的说明"',
+                       # Fleet's view is a VPS application's.
+                       'type = "none"\nreason = "via_fleet"\nnote = "合成的说明"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "pending"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "' + "长" * 41 + '"',
+                       # Home's registry check counts UTF-16 units and refuses control and format characters.
+                       'type = "none"\nreason = "binding_pending"\nnote = "合' + "\U00020000" * 20 + '"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "合成\\u200b说明"',
+                       'type = "none"\nreason = "binding_pending"\nnote = "合成\\u0085说明"',
+                       'type = "none"\nreason = "binding_pending"\nnote = 1', 'type = "none"\nreason = 1\nnote = "合成的说明"']:
+            with self.subTest(status=status), self.assertRaises(catalog.CatalogError):
+                catalog.load_catalog(self.fixture(DEMO.replace(NONE, status)))
+
+    def test_a_vps_app_shown_by_fleet_offers_no_operation(self):
+        """Only an entry whose own Ops entrypoint Home will bind carries operations; Fleet's view of one does not."""
+        root = self.fixture()
+        (root / "platform").mkdir()
+        manifest = '''version = 1
+id = "platform"
+target = "vps"
+image = "ghcr.io/ziyixi/todofy-platform"
+[[entries]]
+id = "platform-runtime"
+name = "Platform"
+description = "Synthetic VPS runtime"
+group = "hidden"
+icon = "server"
+accent = "slate"
+access = false
+app_only_signals = []
+order = 2
+position = 2
+[entries.status]
+type = "none"
+reason = "via_fleet"
+note = "合成：由服务器监控上报"
+'''
+        (root / "platform/app.toml").write_text(manifest)
+        self.assertEqual(catalog.load_catalog(root).entries[-1]["status"]["reason"], "via_fleet")
+        (root / "platform/app.toml").write_text(manifest + self.OPERATION)
+        # The entry rule itself, not the missing operations_test checked after it.
+        with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
+            catalog.load_catalog(root)
+
     def test_duplicate_configs_entry_positions_and_names_are_refused(self):
         root = self.fixture()
         content = (root / 'demo/app.toml').read_text()
@@ -464,10 +520,10 @@ guard = false
                  'method = "run_op"\ntier = "T1"\nundo = "idempotent"\ncost = { model_microusd = 0 }\n')
     TEST = 'operations_test = "demo/test/ops-catalog-manifest.test.ts"\n'
 
-    def operations_fixture(self, operations, test=TEST, status='type = "none"'):
+    def operations_fixture(self, operations, test=TEST, status=NONE):
         """DEMO with these `[[operations]]` (and its pin test) after its tables, its status replaced."""
         head, tail = DEMO.split("[[workers]]", 1)
-        return self.fixture(head + test + "[[workers]]" + tail.replace('type = "none"', status) + operations)
+        return self.fixture(head + test + "[[workers]]" + tail.replace(NONE, status) + operations)
 
     def guarded(self, operations, guard="true", test=""):
         """The fixture with an ops_v1 status on Home's (synthetic) binding of the Ops entrypoint."""
@@ -577,7 +633,7 @@ guard = false
         with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
             catalog.load_catalog(self.operations_fixture(home, "", status='type = "self"'))
         # Only on the entry whose status is Home's own; an app's run never on it.
-        for operations, status in ((home, 'type = "none"'), (self.OPERATION, 'type = "self"')):
+        for operations, status in ((home, NONE), (self.OPERATION, 'type = "self"')):
             with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "entry"):
                 catalog.load_catalog(self.operations_fixture(operations, status=status))
 
