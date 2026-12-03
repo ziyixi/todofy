@@ -36,9 +36,9 @@ Shared Worker receipt recovery (`7ef001fe`) adds fixed failure stages, exact com
   round runs in Duet).
 - Tasks and Todofy moved from weekly to daily backups with a three-day `backup_stale`: both show `backup_stale` and
   `second_copy_stale` until their first daily job at 10:00 UTC on 2026-12-03.
-- `Newsletter Content Config` fails on main pushes that change no content: its engine search walks back over many CI
-  runs to the last Newsletter image publish, and GitHub's jobs listing for one heavy run times out (HTTP 502). Nothing
-  is published either way; a bounded retry on 5xx in `newsletter/scripts/publish_content_config.py` would fix it.
+- `Newsletter Content Config` failed on main pushes that change no content when GitHub's jobs listing for a heavy run
+  answered HTTP 502. Branch `claude/project-thread-gvj3gz` retries its GitHub reads (GET only, 3 attempts) with 50-job
+  pages; after it lands, the next Content Config runs on main should succeed or skip without a 5xx failure.
 - Not done with the stack: the live connector, service-token and Duet read tests, fix runs (`not_yet_available`) and
   Mail Hero's second copy (held until a rolling retention). With the policy approved, Home asks for `backup_verify`
   (`backup_verify_due`) and the private T1 rules run it once Agent mode allows T1.
