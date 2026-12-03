@@ -527,18 +527,18 @@
       },
       {
         "id": "newsletter-console",
-        "level": "unmonitored",
+        "level": "ok",
         "reason": null,
-        "checked_at": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [],
         "metric": null
       },
       {
         "id": "storage",
-        "level": "unmonitored",
+        "level": "ok",
         "reason": null,
-        "checked_at": null,
+        "checked_at": "2026-10-01T14:30:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [],
         "metric": null
@@ -1476,18 +1476,18 @@
       },
       {
         "id": "newsletter-console",
-        "level": "unmonitored",
+        "level": "ok",
         "reason": null,
-        "checked_at": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [],
         "metric": null
       },
       {
         "id": "storage",
-        "level": "unmonitored",
+        "level": "ok",
         "reason": null,
-        "checked_at": null,
+        "checked_at": "2026-10-01T15:00:00.000Z",
         "consecutive_failures": 0,
         "top_signals": [],
         "metric": null

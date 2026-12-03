@@ -44,6 +44,17 @@ describe('labels', () => {
       expect(alertGuidance(code, 'mail-hero').next, code).toContain('请求一次备份')
     }
   })
+  it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
+    for (const code of ['provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error',
+      'quota_warning', 'quota_exceeded', 'scan_stale', 'access_not_configured', 'ui_unavailable', 'upstream_not_configured',
+      'actions_ci_failed', 'actions_reconcile_failed', 'actions_content_config_failed', 'actions_unavailable']) {
+      expect(signalLabel(code), code).not.toBe(code)
+    }
+    expect(alertGuidance('actions_ci_failed', 'dashboard').next).toContain('GitHub Actions')
+    expect(alertGuidance('actions_unavailable', 'dashboard').next).toContain('401')
+    expect(alertGuidance('actions_unavailable', 'dashboard').next).toContain('rate_limited 为 0 的 403')
+    expect(alertGuidance('actions_ci_failed', 'dashboard').explanation).toContain('手动触发的运行不计入')
+  })
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()
     expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高')

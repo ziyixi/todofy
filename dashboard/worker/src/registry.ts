@@ -24,7 +24,7 @@
  * to an `apps` or `sites` entry whose url is on one of its hosts (only `home` is exempt), so a newly deployed app
  * cannot stay off the dashboard.
  */
-import { DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
+import { ACTIONS_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
@@ -288,9 +288,9 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'amber',
     url: 'https://news.ziyixi.science/',
     access: true,
-    status: { type: 'none', reason: 'binding_pending', note: 'Ops 入口已就绪，Home 绑定后接入监控' },
+    status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
     tile_metric: null,
-    app_only_signals: [],
+    app_only_signals: ['access_not_configured', 'ui_unavailable', 'upstream_not_configured'],
     order: 11,
   },
   {
@@ -302,9 +302,9 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: 'https://storage.ziyixi.science/',
     access: true,
-    status: { type: 'none', reason: 'binding_pending', note: 'Ops 入口已就绪，Home 绑定后接入监控' },
+    status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
     tile_metric: null,
-    app_only_signals: [],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale'],
     order: 35,
   },
   // END service-catalog entries
@@ -1036,14 +1036,14 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
 /**
  * Outbound calls of one tick computed from the registry (design-v2.md §5): status() per ops_v1 entry (and the
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
- * setGuard per guarded entry, two canary calls per canary and the drift check's read-only calls (at most
- * DRIFT_CALLS_PER_TICK).
+ * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
+ * DRIFT_CALLS_PER_TICK) and the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK;
+  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK + ACTIONS_CALLS_PER_TICK;
 }
 
 /** Outbound calls of one owner refresh: status() and probes of /home, or GraphQL and a drift batch of /cloudflare. */

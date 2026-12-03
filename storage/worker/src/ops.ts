@@ -1,10 +1,9 @@
 /** contracts/ops-v1 (proto/ops/v1/ops.proto): the named entrypoint `Ops` that Home reaches through a service binding
  * (`service = "storage"`, `entrypoint = "Ops"`). No public route leads here: only a Worker deployed in the same Cloudflare
- * account can bind it, and no binding names it yet (Home's registration is a later release). Its methods are the
- * generated OpsService of ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts
- * (proto/ops/catalog/v1; wire JSON in and out). StorageState answers each (state.ts): the status from its own facts
- * (ops-status.ts) and the runs from its ledger (op-runs.ts). Storage has no deferrable background work: setGuard is
- * refused. */
+ * account can bind it, and only Home does (its `STORAGE` binding). Its methods are the generated OpsService of
+ * ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts (proto/ops/catalog/v1; wire JSON
+ * in and out). StorageState answers each (state.ts): the status from its own facts (ops-status.ts) and the runs from its
+ * ledger (op-runs.ts). Storage has no deferrable background work: setGuard is refused. */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';

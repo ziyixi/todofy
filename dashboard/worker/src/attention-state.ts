@@ -1,6 +1,7 @@
 /** Home-owned reminder dispositions. These never change a source's health or business ledger. */
 import type { Attention, AttentionItem, Badges, Target } from './api-types.ts';
 import { rollupAttention } from './attention-rollup.ts';
+import { ACTIONS_WORKFLOWS } from './github-actions.ts';
 import { iso } from './time.ts';
 import type { AttentionOccurrence } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 
@@ -48,12 +49,15 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
+/** A workflow's failures on main: a new start (failures after a success the reads missed) is a new occurrence. */
+const ACTIONS_FAILED_CODES: readonly string[] = ACTIONS_WORKFLOWS.map((workflow) => workflow.code);
 /** A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it. */
 export function signature(item: Pick<AttentionItem, 'source' | 'code' | 'severity' | 'since' | 'metrics' | 'observed'>): string {
   const fields = Object.hasOwn(CONDITION_METRICS, item.code) ? CONDITION_METRICS[item.code] ?? [] : [];
   const counts = NEWSLETTER_BATCH_CODES.includes(item.code) && item.metrics.unknown_revision !== undefined
     ? [item.metrics.unknown_revision] : fields.map((key) => item.metrics[key] ?? null);
-  const completedRun = (item.code.startsWith('canary_') || item.code === 'newsletter_delivery_rejected' || item.source === 'notion-publish') ? item.since : null;
+  const completedRun = (item.code.startsWith('canary_') || item.code === 'newsletter_delivery_rejected' || item.source === 'notion-publish'
+    || (item.source === 'dashboard' && ACTIONS_FAILED_CODES.includes(item.code))) ? item.since : null;
   return JSON.stringify([item.severity, item.observed ?? null, counts, completedRun]);
 }
 

@@ -15,6 +15,8 @@ import tasksOk from '../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json'
 import linksOk from '../../../contracts/ops-v1/fixtures/OpsStatus/links-ok.json';
 import personalMcpOk from './fixtures/personal-mcp-ok.json';
 import modelRouterOk from './fixtures/model-router-ok.json';
+import storageOk from './fixtures/storage-ok.json';
+import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import type { OpsApp, OpsSignal, OpsStatus } from '../src/api-types.ts';
 import type { Usage } from '../src/api-types.ts';
 import type { EntryDef, RegistryDef } from '../src/registry-types.ts';
@@ -57,7 +59,7 @@ export function withLinkOnly(registry: RegistryDef = REGISTRY): RegistryDef {
 }
 
 export function status(app: OpsApp, patch: Partial<OpsStatus> = {}, at = NOW - 2 * MIN): StatusDoc {
-  const base = { 'mail-hero': mailHeroOk, todofy: todofyOk, watch: watchOk, fleet: fleetOk, newsletter: newsletterOk, 'codex-gateway': codexGatewayOk, 'notion-publish': notionPublishOk, mailsort: mailsortOk, recall: recallOk, tasks: tasksOk, 'personal-mcp': personalMcpOk, 'model-router': modelRouterOk, links: linksOk }[app] as OpsStatus;
+  const base = { 'mail-hero': mailHeroOk, todofy: todofyOk, watch: watchOk, fleet: fleetOk, newsletter: newsletterOk, 'codex-gateway': codexGatewayOk, 'notion-publish': notionPublishOk, mailsort: mailsortOk, recall: recallOk, tasks: tasksOk, 'personal-mcp': personalMcpOk, 'model-router': modelRouterOk, links: linksOk, storage: storageOk, 'newsletter-console': newsletterConsoleOk }[app] as OpsStatus;
   // notion-publish's sync evidence: read from the relay's WebsiteSync with its status (website-sync.ts).
   const checked = new Date(at).toISOString();
   const evidence = app !== 'notion-publish' ? {} : { website_sync: { observed_at: checked, next_check_at: new Date(at + DAY).toISOString(), last_check: { checked_at: checked, decision: 'unchanged' as const, run_id: '12001', run_url: 'https://github.com/example/cloud/actions/runs/12001' } } };
@@ -115,7 +117,7 @@ export function input(patch: Partial<EvalInput> = {}): EvalInput {
     now: NOW,
     lastTickAt: NOW,
     analyticsConfigured: true,
-    statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch'), fleet: status('fleet'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links') },
+    statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch'), fleet: status('fleet'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links'), storage: status('storage'), 'newsletter-console': status('newsletter-console') },
     probes: { website: probe(), links: probe({ latency_ms: 40 }) },
     scripts: scripts(),
     canaryRecent: fortnight(),

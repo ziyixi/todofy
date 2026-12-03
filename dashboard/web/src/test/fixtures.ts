@@ -344,9 +344,9 @@ function entries(patch: Record<string, Partial<EntryState>> = {}): EntryState[] 
     entry('website', { metric: { kind: 'latency', ms: 180 }, ...patch.website }),
     entry('notion-publish', patch['notion-publish']),
     unmonitoredEntry('newsletter', patch.newsletter),
-    // The Newsletter console has no status of its own (status none).
-    unmonitoredEntry('newsletter-console', patch['newsletter-console']),
-    unmonitoredEntry('storage', patch.storage),
+    // The Newsletter console's own availability and Storage, through their Ops entrypoints.
+    entry('newsletter-console', patch['newsletter-console']),
+    entry('storage', patch.storage),
   ]
 }
 

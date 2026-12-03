@@ -231,7 +231,7 @@ export type CanaryState = Omit<CanaryView, 'id'>;
  * holds them equal). OpsStatus.app is open on the wire (any app may answer ops-v1), so its generated type is a string;
  * this dashboard knows exactly the apps it binds.
  */
-export type OpsApp = 'mail-hero' | 'todofy' | 'watch' | 'fleet' | 'newsletter' | 'codex-gateway' | 'notion-publish' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'model-router' | 'links';
+export type OpsApp = 'mail-hero' | 'todofy' | 'watch' | 'fleet' | 'newsletter' | 'codex-gateway' | 'notion-publish' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'model-router' | 'links' | 'storage' | 'newsletter-console';
 
 // ---- transport outside the service --------------------------------------------------------------------------
 
@@ -338,8 +338,11 @@ export const VIEW_ROWS_READ_MAX = 320;
  * registry (outboundPerTick() in registry.ts, tested against this bound), so a new app does not change it.
  */
 export const MAX_OUTBOUND_PER_TICK = 45;
-/** Outbound calls one owner refresh may make (tested). */
-export const MAX_OUTBOUND_PER_REFRESH = 20;
+/**
+ * Outbound calls one owner refresh may make (tested), under Free's 50 subrequests. The public registry's own refresh is
+ * pinned in its test; the rest is room for a private catalog's probes, which join every refresh.
+ */
+export const MAX_OUTBOUND_PER_REFRESH = 24;
 
 /** A Worker's error rate is judged only with at least this many requests today (UTC). */
 export const ERROR_RATE_MIN_REQUESTS = 20;
@@ -372,6 +375,11 @@ export const CLOUDFLARE_REFRESH_MIN_SECONDS = 60;
  */
 export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
+/**
+ * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick, one workflow's runs. Counted in
+ * outboundPerTick() within MAX_OUTBOUND_PER_TICK, so it fits Workers Free's 50 subrequests and needs nothing of Paid.
+ */
+export const ACTIONS_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */

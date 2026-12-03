@@ -118,6 +118,16 @@ binding = "LINKS"
 service = "links"
 entrypoint = "Ops"
 
+[[services]]
+binding = "STORAGE"
+service = "storage"
+entrypoint = "Ops"
+
+[[services]]
+binding = "NEWSLETTER_CONSOLE"
+service = "newsletter-console"
+entrypoint = "Ops"
+
 # One trigger (the account's Free plan allows 5 in total): status, usage, guard, canary, digest.
 [triggers]
 crons = ["*/30 * * * *"]
@@ -130,3 +140,6 @@ ACCESS_AUDIENCE = "7e0d033509e69a7f59c947ed4219b3898b79dffd24bfd4c1ea78e4d69269d
 ACCOUNT_ID = "f57937bd1d93bf59e737b6d8445fb7a3"
 # The daily end-to-end canary's UTC hour (0-23).
 CANARY_UTC_HOUR = "16"
+# This repository (config/cloud.toml): Home reads its workflows' latest runs on main (worker/src/github-actions.ts), with
+# the optional read-only Worker secret GITHUB_ACTIONS_TOKEN.
+GITHUB_REPOSITORY = "ziyixi/todofy"

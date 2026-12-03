@@ -496,7 +496,7 @@ is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to 
 answer the page. Each missing one is a critical signal: `access_not_configured`, `upstream_not_configured`,
 `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
 nothing; the engine is Fleet's `NewsletterOps`. No counters, capabilities or backup (the console holds no data);
-`maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint in a later release.
+`maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
 ## Fleet, Newsletter and Codex gateway

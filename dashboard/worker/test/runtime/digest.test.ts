@@ -167,3 +167,39 @@ describe('app health', () => {
     expect(await items(h)).toContain('mail-hero:maintenance_mode:critical');
   });
 });
+
+describe('GitHub Actions on main', () => {
+  const REPOSITORY = 'example-owner/example-repo';
+  const url = (file: string): string =>
+    `https://api.github.com/repos/${REPOSITORY}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10`;
+  /** One completed run a push started on main, as GitHub lists it (synthetic ids and times). */
+  const listing = (conclusion: string, id: number, at: string) => () =>
+    Response.json({ total_count: 1, workflow_runs: [{ id, workflow_id: 7001, event: 'push', head_branch: 'main', status: 'completed', conclusion, updated_at: at, display_title: 'synthetic' }] });
+  const github = (harness: FlowHarness): string[] => harness.outboundLog.filter((sent) => sent.startsWith('https://api.github.com/'));
+
+  it('reads nothing without the token', async () => {
+    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY } });
+    await h.tick('2026-09-29T10:00:00Z');
+    expect(github(h)).toEqual([]);
+    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
+  });
+
+  it('reads one workflow a tick, keeps a failed run as an item and resolves it with a later success', async () => {
+    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY, GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' } });
+    h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
+    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml']) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
+    await h.tick('2026-09-29T10:00:00Z');
+    expect(github(h)).toEqual([url('ci.yml')]);
+    expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
+      source: 'dashboard', code: 'actions_ci_failed', severity: 'warning', since: '2026-09-29T09:40:00.000Z', metrics: { failure: 1, run_id: 101, workflow_id: 7001 },
+    });
+    await h.tick('2026-09-29T10:30:00Z');
+    await h.tick('2026-09-29T11:00:00Z');
+    expect(github(h)).toEqual([url('ci.yml'), url('personal-cloud-reconcile.yml'), url('content-config.yml')]);
+    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual(['dashboard:actions_ci_failed:warning']);
+    h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
+    await h.tick('2026-09-29T11:30:00Z');
+    expect(github(h)).toHaveLength(4);
+    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
+  });
+});

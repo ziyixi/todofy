@@ -414,6 +414,32 @@ commit; after it lands, the owner adds the operations settings to the VPS Secret
 bootstrap input (which `tools/vps-bootstrap` now carries and checks) and restarts the pods (deployment README,
 "Operations channel").
 
+`claude/ops-10-home-bindings` (on `claude/ops-13-vps`) binds in Home Storage's `Ops` entrypoint
+(`claude/ops-16-storage-backup`) and the Newsletter console's (`claude/ops-09-onboarding`): `STORAGE` (Storage's status
+and its ops.catalog.v1 runs, which Home runs only as its guardrails accept them) and `NEWSLETTER_CONSOLE` (the console's
+own availability). Both entries turn from `none`/`binding_pending` into `ops_v1` without a guard, every code their
+status reports placed as an app-only signal, and Dashboard deploy needs Storage deploy and Newsletter console deploy
+(`ci.yml`; a test derives the needs from every service binding of Home's config). Home also reads GitHub Actions on
+`main` ([dashboard design §4.1](dashboard/docs/design.md#41-github-actions-on-main)): with the optional read-only Worker
+secret `GITHUB_ACTIONS_TOKEN` and `GITHUB_REPOSITORY`, at most one GET a tick of one allowlisted workflow's latest
+completed runs (CI and deploy, the personal cloud reconcile, the Newsletter content config), keeping only ids,
+conclusion codes and times; only runs GitHub starts by itself (push, schedule, workflow_run) count, never a dispatched
+one. A failed latest decisive run is the workflow's own warning (`actions_ci_failed`, `actions_reconcile_failed`,
+`actions_content_config_failed`) until a later run succeeds, and reads that keep failing are one `actions_unavailable`
+warning, with a backoff up to 12 hours that also honours rate limits; without the token nothing is read or reported. A
+tick now makes at most 37 of its 45 outbound calls and a refresh 18 of 24 (the bound rises from 20, so a private
+catalog's probes still fit beside the two new status reads); the Worker bundle is 225.4 KiB gzip and its
+budget rises from 225 to 230 KiB, for the owner to confirm. Tests: `//dashboard:check`, `//.github/scripts:check`,
+`//contracts:check`, `//tools/service-catalog:check`, `//tools/cloud-config:check`, `//proto:check` and the generator
+checks. Release scope: the regenerated `tools/cloud-config/worker-secrets.json` is a release input of every Worker, so
+landing it republishes every Worker (only Home's, Storage's and the console's bundles change; no VPS image). Release
+order: Storage's entrypoint is live since `claude/ops-16-storage-backup`'s release and the console's since
+`claude/ops-09-onboarding`'s, and within one push the `ci.yml` needs keep them first. After it lands the owner creates a
+fine-grained GitHub token (repository access: this repository only; permission: Actions read, with the metadata read it
+brings; an expiry of their choice), adds it as `GITHUB_ACTIONS_TOKEN` to Home's `DASHBOARD_WORKER_SECRETS` map and
+releases Home; the value goes nowhere else. Its last commit, `docs(rules): …` (the architecture's Home section names the
+GitHub read and its budget), needs the owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

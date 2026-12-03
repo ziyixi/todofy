@@ -23,6 +23,8 @@ import recallOk from '../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.jso
 import tasksOk from '../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
 import linksOk from '../../../contracts/ops-v1/fixtures/OpsStatus/links-ok.json';
 import personalMcpOk from './fixtures/personal-mcp-ok.json';
+import storageOk from './fixtures/storage-ok.json';
+import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import watchDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
 import statusUnavailable from '../../../contracts/ops-v1/fixtures/OpsStatus/status-unavailable.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
@@ -74,7 +76,7 @@ const EVENT_ID = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31';
 type Calls = { app: OpsApp; method: string; args: unknown[] }[];
 
 /** A binding that records every property called on it and answers from `answers`. */
-function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>; calls: Calls } {
+function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>; calls: Calls } {
   const calls: Calls = [];
   const binding = (app: OpsApp): unknown =>
     new Proxy(
@@ -90,7 +92,7 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
         },
       },
     );
-  return { env: { MAIL_HERO: binding('mail-hero'), TODOFY: binding('todofy'), WATCH: binding('watch'), FLEET: binding('fleet'), NEWSLETTER: binding('newsletter'), CODEX_GATEWAY: binding('codex-gateway'), NOTION_PUBLISH: binding('notion-publish'), MAILSORT: binding('mailsort'), RECALL: binding('recall'), TASKS: binding('tasks'), PERSONAL_MCP: binding('personal-mcp'), MODEL_ROUTER: binding('model-router'), LINKS: binding('links') } as Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>, calls };
+  return { env: { MAIL_HERO: binding('mail-hero'), TODOFY: binding('todofy'), WATCH: binding('watch'), FLEET: binding('fleet'), NEWSLETTER: binding('newsletter'), CODEX_GATEWAY: binding('codex-gateway'), NOTION_PUBLISH: binding('notion-publish'), MAILSORT: binding('mailsort'), RECALL: binding('recall'), TASKS: binding('tasks'), PERSONAL_MCP: binding('personal-mcp'), MODEL_ROUTER: binding('model-router'), LINKS: binding('links'), STORAGE: binding('storage'), NEWSLETTER_CONSOLE: binding('newsletter-console') } as Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>, calls };
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
@@ -104,8 +106,10 @@ const syncInput = { ...runInput, op: 'archive_sync_now', reason: 'archive_behind
 const syncQueued = { ...runQueued, op: 'archive_sync_now' };
 const todofyRunInput = { ...runInput, op: 'retry_stuck_events', reason: 'attention' } as const;
 const todofyRunQueued = { ...runQueued, op: 'retry_stuck_events', counters: { events: 2 } };
+const scanInput = { ...runInput, op: 'scan_sizes', reason: 'scan_stale' } as const;
+const scanQueued = { ...runQueued, op: 'scan_sizes' };
 
-type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>) => Promise<OpsCall<unknown, string>>;
+type Wrapper = (env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>) => Promise<OpsCall<unknown, string>>;
 const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: unknown }[] = [
   { app: 'fleet', method: 'status', call: (env) => opsStatus(env, 'fleet'), valid: fleetOk },
   { app: 'notion-publish', method: 'status', call: (env) => opsStatus(env, 'notion-publish'), valid: notionPublishOk },
@@ -123,6 +127,10 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
   { app: 'links', method: 'runOp', call: (env) => runOp(env, 'links', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
   { app: 'links', method: 'getOpRun', call: (env) => getOpRun(env, 'links', RUN_ID, catalogStatus), valid: runQueued },
+  { app: 'storage', method: 'status', call: (env) => opsStatus(env, 'storage'), valid: storageOk },
+  { app: 'storage', method: 'runOp', call: (env) => runOp(env, 'storage', scanInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: scanQueued },
+  { app: 'storage', method: 'getOpRun', call: (env) => getOpRun(env, 'storage', RUN_ID, catalogStatus), valid: scanQueued },
+  { app: 'newsletter-console', method: 'status', call: (env) => opsStatus(env, 'newsletter-console'), valid: newsletterConsoleOk },
   { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },
   { app: 'personal-mcp', method: 'runOp', call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')), valid: runQueued },
   { app: 'personal-mcp', method: 'getOpRun', call: (env) => getOpRun(env, 'personal-mcp', RUN_ID, catalogStatus), valid: runQueued },
@@ -149,7 +157,7 @@ describe('only the methods of the services each app implements', () => {
   it('calls exactly the registry\'s ops_v1 entries (OpsStatus.app is open on the wire, OpsApp is this list)', () => {
     const entries = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1').map((entry) => entry.id);
     expect(OPS_APPS).toEqual(entries);
-    expect([...OPS_APPS].sort()).toEqual(['codex-gateway', 'fleet', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter', 'notion-publish', 'personal-mcp', 'recall', 'tasks', 'todofy', 'watch'] satisfies readonly OpsApp[]);
+    expect([...OPS_APPS].sort()).toEqual(['codex-gateway', 'fleet', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter', 'newsletter-console', 'notion-publish', 'personal-mcp', 'recall', 'storage', 'tasks', 'todofy', 'watch'] satisfies readonly OpsApp[]);
     expect(Object.keys(CALLED_METHODS).sort()).toEqual([...OPS_APPS].sort());
   });
 
@@ -164,7 +172,7 @@ describe('only the methods of the services each app implements', () => {
   it('never forwards a guard mutation to an entry the registry does not guard', async () => {
     const { env, calls } = recordingEnv({});
     const unguarded = REGISTRY.entries.flatMap((entry) => (entry.status.type === 'ops_v1' && !entry.status.guard ? [entry.id as OpsApp] : []));
-    expect(unguarded).toEqual(expect.arrayContaining(['fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'model-router']));
+    expect(unguarded).toEqual(expect.arrayContaining(['fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'model-router', 'storage', 'newsletter-console']));
     for (const app of unguarded) {
       expect(await opsSetGuard(env, app, guardInput)).toEqual({ ok: false, code: 'invalid_input' });
     }
@@ -187,6 +195,8 @@ describe('only the methods of the services each app implements', () => {
     expect([...CALLED_METHODS.mailsort].sort()).toEqual(declaredMethods('mailsort'));
     expect([...CALLED_METHODS['personal-mcp']].sort()).toEqual(declaredMethods('personal-mcp'));
     expect([...CALLED_METHODS.links].sort()).toEqual(declaredMethods('links'));
+    expect([...CALLED_METHODS.storage].sort()).toEqual(declaredMethods('storage'));
+    expect([...CALLED_METHODS['newsletter-console']].sort()).toEqual(declaredMethods('newsletter-console'));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {
@@ -207,6 +217,9 @@ describe('only the methods of the services each app implements', () => {
     expect(WRAPPERS.filter((w) => w.app === 'mail-hero').map((w) => w.method).sort()).toEqual(declaredMethods('mail-hero'));
     expect(WRAPPERS.filter((w) => w.app === 'todofy').map((w) => w.method).sort()).toEqual(declaredMethods('todofy'));
     expect(WRAPPERS.filter((w) => w.app === 'watch').map((w) => w.method).sort()).toEqual(declaredMethods('watch'));
+    // Storage's and the console's, but setGuard, which Home never sends an unguarded entry.
+    expect(WRAPPERS.filter((w) => w.app === 'storage').map((w) => w.method).sort()).toEqual(declaredMethods('storage').filter((m) => m !== 'setGuard'));
+    expect(WRAPPERS.filter((w) => w.app === 'newsletter-console').map((w) => w.method)).toEqual(['status']);
   });
 
   it('never sends an input the contract refuses: the call answers invalid_input, as the app would', async () => {
@@ -238,7 +251,7 @@ describe('error handling for every method', () => {
       expect(await wrapper.call(notAnError.env)).toEqual({ ok: false, code: 'unavailable' });
       // An older release without the method: the RPC receiver rejects.
       expect(await wrapper.call(recordingEnv({}).env)).toEqual({ ok: false, code: 'unavailable' });
-      expect(await wrapper.call({} as Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS'>)).toEqual({ ok: false, code: 'not_configured' });
+      expect(await wrapper.call({} as Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>)).toEqual({ ok: false, code: 'not_configured' });
       const bad = recordingEnv({ [wrapper.method]: () => ({ unexpected: true }) });
       expect(await wrapper.call(bad.env)).toEqual({ ok: false, code: 'invalid_output' });
       const huge = recordingEnv({ [wrapper.method]: () => ({ ...(wrapper.valid as object), padding: 'x'.repeat(40_000) }) });

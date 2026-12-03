@@ -24,14 +24,19 @@ icon = "database"
 accent = "slate"
 access = true
 url_path = "/"
-app_only_signals = []
+# Every code its Ops status reports (worker/src/ops-status.ts, backup.ts): no flow stage claims Storage's.
+app_only_signals = [
+  "maintenance_mode", "backup_stale", "backup_failed", "provider_not_connected", "provider_connection_invalid",
+  "provider_insufficient_space", "provider_unavailable", "provider_error", "quota_warning", "quota_exceeded", "scan_stale",
+]
 order = 35
 worker = "storage"
 position = 35
 [entries.status]
-type = "none"
-reason = "binding_pending"
-note = "Ops 入口已就绪，Home 绑定后接入监控"
+# The Ops entrypoint (worker/src/ops.ts): StorageState's own facts and its operation runs; no guard.
+type = "ops_v1"
+binding = "STORAGE"
+guard = false
 
 [[access]]
 key = "storage"
@@ -42,8 +47,7 @@ paths = [""]
 session = "24h"
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
-# op-runs.ts and state.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3j). Home binds the entrypoint in a later
-# release; until then its status is none and Home reaches none of them.
+# op-runs.ts and state.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3j), through Home's STORAGE binding.
 [[operations]]
 id = "scan_sizes"
 title = "扫描空间占用"

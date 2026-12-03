@@ -12,6 +12,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import watchDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
+import storageOk from './fixtures/storage-ok.json';
+import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -45,6 +47,8 @@ function homeOn(store: SqliteStore, statuses: { mail: unknown; watch: unknown })
   const env = {
     ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'golden', CANARY_ENABLED: 'false', CANARY_UTC_HOUR: '23',
     MAIL_HERO: app(() => statuses.mail), WATCH: app(() => statuses.watch),
+    // Bound since Home reads them, and healthy, so the attention sequence is the one before.
+    STORAGE: app(() => storageOk), NEWSLETTER_CONSOLE: app(() => newsletterConsoleOk),
   } as unknown as Env;
   return new HomeState(ctx, env);
 }

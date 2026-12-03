@@ -185,6 +185,8 @@ export const CALLED_METHODS = {
   'personal-mcp': ['status', 'setGuard', 'runOp', 'getOpRun'],
   'model-router': ['status', 'setGuard', 'runOp', 'getOpRun'],
   links: ['status', 'setGuard', 'runOp', 'getOpRun'],
+  storage: ['status', 'setGuard', 'runOp', 'getOpRun'],
+  'newsletter-console': ['status', 'setGuard'],
 } as const;
 
 export type Bindings = Pick<Env, OpsSource['binding']>;

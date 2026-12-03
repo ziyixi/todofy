@@ -6,6 +6,7 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import { backupConditions, type BackupFacts } from './backup.ts';
+import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
 import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
@@ -58,6 +59,8 @@ export interface DigestInput {
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
   /** HomeState's own backup (backup.ts): null without its bucket; absent in tests that predate it. */
   readonly backup?: BackupFacts | null;
+  /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
+  readonly actions?: ActionsDoc;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -188,6 +191,9 @@ export function candidates(input: DigestInput): Candidate[] {
 
   // Home's own backup, like an app's: stale (critical) or the last job failed (warning).
   for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
+
+  // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
+  if (input.actions !== undefined) out.push(...actionsConditions(input.actions));
 
   if (input.desired.level === 'shed') {
     out.push({

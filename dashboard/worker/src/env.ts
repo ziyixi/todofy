@@ -28,6 +28,8 @@ export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.
 export interface PersonalMcpOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** The links app's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+/** Storage's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
+export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
@@ -67,6 +69,13 @@ export interface Env extends OpsPolicySecrets {
    * content and no guard.
    */
   readonly LINKS: Service<LinksOpsEntrypoint>;
+  /**
+   * Storage's Ops entrypoint: StorageState's quota, provider, scan and backup facts and its operation runs (scan_sizes,
+   * and the manifest cleanup only from Home); no object content and no guard.
+   */
+  readonly STORAGE: Service<StorageOpsEntrypoint>;
+  /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER); no guard. */
+  readonly NEWSLETTER_CONSOLE: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and
@@ -82,6 +91,8 @@ export interface Env extends OpsPolicySecrets {
   readonly ACCESS_AUDIENCE: string;
   /** Cloudflare account tag for the GraphQL Analytics query. */
   readonly ACCOUNT_ID: string;
+  /** `owner/name` of this repository, whose workflows' runs on main Home reads (github-actions.ts). */
+  readonly GITHUB_REPOSITORY?: string;
   /** UTC hour (0-23) of the daily canary; default 16. */
   readonly CANARY_UTC_HOUR?: string;
   /**
@@ -101,6 +112,11 @@ export interface Env extends OpsPolicySecrets {
   readonly CF_ANALYTICS_TOKEN?: string;
   /** Optional private registration and desired configuration; never exposed anonymously. */
   readonly PRIVATE_CATALOG?: string;
+  /**
+   * Optional read-only GitHub token (Actions read on GITHUB_REPOSITORY only), sent only with github-actions.ts's GETs of
+   * the allowlisted workflows' runs at api.github.com; never logged, served or sent elsewhere. Without it nothing is read.
+   */
+  readonly GITHUB_ACTIONS_TOKEN?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

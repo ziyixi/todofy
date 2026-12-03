@@ -695,7 +695,7 @@ jobs:
 
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [changes, gate, private, private-deploy, todofy-deploy, mail-hero-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, website-relay-deploy, personal-mcp-deploy, model-router-deploy]
+    needs: [changes, gate, private, private-deploy, todofy-deploy, mail-hero-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, website-relay-deploy, personal-mcp-deploy, model-router-deploy, storage-deploy, newsletter-console-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -711,6 +711,8 @@ jobs:
       && (needs.tasks-deploy.result == 'success' || needs.tasks-deploy.result == 'skipped')
       && (needs.personal-mcp-deploy.result == 'success' || needs.personal-mcp-deploy.result == 'skipped')
       && (needs.website-relay-deploy.result == 'success' || needs.website-relay-deploy.result == 'skipped')
+      && (needs.storage-deploy.result == 'success' || needs.storage-deploy.result == 'skipped')
+      && (needs.newsletter-console-deploy.result == 'success' || needs.newsletter-console-deploy.result == 'skipped')
       && (needs.private-deploy.result == 'success'
         || !(needs.private.outputs.release_required == 'true'
           && (github.event_name == 'push'

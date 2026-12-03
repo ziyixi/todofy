@@ -1,0 +1,30 @@
+{
+  "version": "ops-v1",
+  "app": "storage",
+  "generated_at": "2026-10-28T06:00:00.000Z",
+  "health": "ok",
+  "modes": {
+    "maintenance": false
+  },
+  "guard": {
+    "level": "normal",
+    "reason": null,
+    "until": null,
+    "set_at": null,
+    "deferred": []
+  },
+  "signals": [],
+  "counters": {
+    "total_bytes": 7340032,
+    "tier_a_bytes": 5242880,
+    "tier_b_bytes": 2097152,
+    "namespace_count": 3,
+    "quota_limit_bytes": 1073741824,
+    "backup_age_seconds": 3600
+  },
+  "last_backup_at": "2026-10-28T05:00:00.000Z",
+  "ui_url": "https://storage.example.org/",
+  "capabilities": [
+    "op_catalog"
+  ]
+}
