@@ -11,6 +11,8 @@ only test*.py, so it never loads this module. The cases moved here from the audi
 - PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown.
 
 A privacy finding names its file, line and rule only, never the text that matched, because CI logs are public.
+Every failure message passes its paths (and any document text it shows) through shown(), so a file named after the
+private application does not spell it in a log either.
 Without Bazel, from the repository root:
 
     python3 -m unittest discover -s .github/scripts -p docs_audit.py
@@ -45,6 +47,11 @@ def shown(path: str) -> str:
     return PRIVATE_SUBSTRING.sub("***", path)
 
 
+def missing(required: Iterable[str], documents: Iterable[str]) -> list[str]:
+    """The required documents the scan did not see, as printable paths (never the whole document list)."""
+    return sorted(shown(path) for path in set(required) - set(documents))
+
+
 def findings(
     paths: Iterable[str], rules: dict[str, re.Pattern], read: Callable[[str], str] = read_file
 ) -> list[str]:
@@ -73,15 +80,15 @@ class DocMigrationReferences(unittest.TestCase):
         migrations = [path for path in files if MIGRATION.fullmatch(path)]
         self.assertTrue(migrations)
         stale = stale_references(documents + migrations)
-        self.assertEqual([found for found in stale if found.split(":", 1)[0].endswith(".md")], [])
+        self.assertEqual([shown(found) for found in stale if found.split(":", 1)[0].endswith(".md")], [])
 
 
 class DocDevCommands(unittest.TestCase):
     def test_every_documented_dev_command_pins_its_origin(self):
         commands = dev_commands(markdown_files())
         # The documented entry point is found (the scan still sees it).
-        self.assertIn("todofy/docs/dev-notes.md", {path for path, _ in commands})
-        assert_dev_commands_pin_their_origin(self, commands)
+        self.assertEqual(missing(["todofy/docs/dev-notes.md"], [path for path, _ in commands]), [])
+        assert_dev_commands_pin_their_origin(self, [(shown(path), shown(command)) for path, command in commands])
 
 
 class RollbackNote(unittest.TestCase):
@@ -96,7 +103,7 @@ class RollbackNote(unittest.TestCase):
 class InfraDocPrivacy(unittest.TestCase):
     def test_no_account_ids_or_emails_in_infra_docs(self):
         documents = [path for path in markdown_files() if path.startswith("infra/")]
-        self.assertIn("infra/README.md", documents)
+        self.assertEqual(missing(["infra/README.md"], documents), [])
         self.assertEqual(findings(documents, INFRA_PRIVACY_RULES), [])
 
     def test_the_infra_scan_never_prints_what_it_found(self):
@@ -116,10 +123,8 @@ class PrivateName(unittest.TestCase):
     def test_no_markdown_names_the_private_application(self):
         documents = markdown_files()
         # Every kind of document is in scope: the root, handoff notes, docs/, app docs, .github and tools.
-        self.assertLessEqual(
-            {"AGENTS.md", "HANDOFF.md", "README.md", "docs/ci-cd.md", "tools/bazel/ci/README.md", "todofy/docs/dev-notes.md"},
-            set(documents),
-        )
+        required = ["AGENTS.md", "HANDOFF.md", "README.md", "docs/ci-cd.md", "tools/bazel/ci/README.md"]
+        self.assertEqual(missing(required + ["todofy/docs/dev-notes.md"], documents), [])
         self.assertEqual(findings(documents, PRIVATE_NAME_RULES), [])
 
     def test_the_scan_finds_the_word_and_a_substring_and_never_prints_them(self):
@@ -141,6 +146,12 @@ class PrivateName(unittest.TestCase):
         )
         for message in found:
             self.assertNotRegex(message, PRIVATE_SUBSTRING)
+
+    def test_a_missing_document_is_reported_alone_and_masked(self):
+        documents = ["AGENTS.md", f"docs/{PRIVATE_TERM}.md", "README.md"]
+        reported = missing(["AGENTS.md", f"tools/{PRIVATE_TERM.upper()}/README.md", "docs/gone.md"], documents)
+        # Only the missing paths, never the documents that were found, and none spells the private name.
+        self.assertEqual(reported, ["docs/gone.md", "tools/***/README.md"])
 
 
 if __name__ == "__main__":
