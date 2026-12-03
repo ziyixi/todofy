@@ -8,6 +8,8 @@
 PUBLIC_HOST=home.localhost
 BUILD_SHA=dev
 CANARY_ENABLED=true
+# Passkeys check Home's https origin (https://PUBLIC_HOST), so local dev registers none: keep the window closed.
+PASSKEY_REGISTRATION_UNTIL=closed
 # Loopback-only login bypass (http://localhost, 127.0.0.1 or [::1] without cf-ray; 503 anywhere else):
 DEV_AUTH_BYPASS=true
 # Optional: the instant the bypassed requests take as now (views, refreshes, manual canary, guard override),

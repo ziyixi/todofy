@@ -14,7 +14,9 @@ import type { OpsApp } from './api-types.ts';
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
-  BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, type DashboardUiService,
+  BackupStatusSchema, FinishPasskeyRegistrationResponseSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
+  RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, StartPasskeyAssertionResponseSchema,
+  StartPasskeyRegistrationResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
@@ -23,17 +25,19 @@ import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/ht
 import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
-import { fromWire, wireEnum } from '@ziyixi/proto/wire-json';
+import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import type { ViewId } from './api-types.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
 import { registryBody } from './registry.ts';
 import { homeCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
+import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
 import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
 import {
-  HOME_OBJECT, type AttentionMutationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView, type RestoreBackupOutcome, type StartCanaryOutcome,
-  type SwitchQuotaPlanOutcome, type WebsiteSyncOutcome,
+  HOME_OBJECT, type AttentionMutationOutcome, type FinishRegistrationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView,
+  type RemovePasskeyOutcome, type RestoreBackupOutcome, type StartAssertionOutcome, type StartCanaryOutcome, type StartRegistrationOutcome,
+  type SwitchQuotaPlanOutcome, type VerifyAssertionOutcome, type WebsiteSyncOutcome,
 } from './state.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
@@ -75,6 +79,11 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   STORE_NOT_EMPTY: { code: Code.FAILED_PRECONDITION, message: 'a restore only fills an empty HomeState', zh: '只能恢复到没有数据的 Home 存储' },
   BACKUP_NOT_FOUND: { code: Code.NOT_FOUND, message: 'no complete backup by that name, or no backup bucket', zh: '找不到这份完整备份' },
   BACKUP_UNSUPPORTED: { code: Code.FAILED_PRECONDITION, message: 'this release cannot restore that backup', zh: '当前版本无法恢复这份备份' },
+  PASSKEY_REGISTRATION_CLOSED: { code: Code.FAILED_PRECONDITION, message: 'no passkey registration window is open', zh: '通行密钥登记窗口未开启' },
+  PASSKEY_LIMIT: { code: Code.FAILED_PRECONDITION, message: 'the most passkeys Home keeps are registered', zh: '通行密钥已达上限，请先移除一个' },
+  PASSKEY_EXISTS: { code: Code.ALREADY_EXISTS, message: "this authenticator's passkey is already registered", zh: '这个设备的通行密钥已登记' },
+  NO_PASSKEYS: { code: Code.FAILED_PRECONDITION, message: 'no passkey is registered', zh: '还没有登记通行密钥' },
+  PASSKEY_REFUSED: { code: Code.PERMISSION_DENIED, message: "the authenticator's answer was refused", zh: '通行密钥验证未通过，请重新验证' },
   PASSKEY_REQUIRED: { code: Code.PERMISSION_DENIED, message: 'this action needs a passkey proof for exactly it', zh: '这个操作需要先用通行密钥验证' },
 };
 
@@ -87,11 +96,54 @@ const RESTORE_REASONS: Readonly<Record<RestoreRefusal, Reason>> = {
   restore_running: 'RESTORE_RUNNING',
 };
 
-export function dashboardError(reason: Reason, headers: Readonly<Record<string, string>> = {}): RpcError {
+export function dashboardError(reason: Reason, headers: Readonly<Record<string, string>> = {}, metadata: Readonly<Record<string, string>> = {}): RpcError {
   const { code, message } = REASONS[reason];
   // UNIMPLEMENTED is 501 in AIP-193's table; a known path with another method is 405 (as the transcoder answers it).
-  return new RpcError(code, reason, message, { headers, ...(reason === 'METHOD_NOT_ALLOWED' ? { httpStatus: 405 } : {}) });
+  return new RpcError(code, reason, message, { headers, metadata, ...(reason === 'METHOD_NOT_ALLOWED' ? { httpStatus: 405 } : {}) });
 }
+
+/**
+ * The passkeys' refusals (passkeys.ts) as reasons. PASSKEY_REFUSED (a ceremony's answer) and PASSKEY_REQUIRED (a missing
+ * or unusable proof) also carry the closed code as ErrorInfo metadata `code`.
+ */
+const PASSKEY_REASONS: Readonly<Record<PasskeyRefusal | ProofRefusal, Reason>> = {
+  input_too_large: 'PASSKEY_REFUSED',
+  malformed: 'PASSKEY_REFUSED',
+  client_data_type: 'PASSKEY_REFUSED',
+  origin_mismatch: 'PASSKEY_REFUSED',
+  cross_origin: 'PASSKEY_REFUSED',
+  rp_id_mismatch: 'PASSKEY_REFUSED',
+  user_not_present: 'PASSKEY_REFUSED',
+  user_not_verified: 'PASSKEY_REFUSED',
+  attestation_unsupported: 'PASSKEY_REFUSED',
+  key_unsupported: 'PASSKEY_REFUSED',
+  credential_mismatch: 'PASSKEY_REFUSED',
+  signature_invalid: 'PASSKEY_REFUSED',
+  counter_regression: 'PASSKEY_REFUSED',
+  passkey_unknown: 'PASSKEY_REFUSED',
+  challenge_unknown: 'PASSKEY_REFUSED',
+  challenge_expired: 'PASSKEY_REFUSED',
+  challenge_used: 'PASSKEY_REFUSED',
+  not_configured: 'NOT_CONFIGURED',
+  registration_closed: 'PASSKEY_REGISTRATION_CLOSED',
+  passkey_limit: 'PASSKEY_LIMIT',
+  passkey_exists: 'PASSKEY_EXISTS',
+  no_passkeys: 'NO_PASSKEYS',
+  purpose_invalid: 'BAD_REQUEST',
+  label_invalid: 'BAD_REQUEST',
+  passkey_required: 'PASSKEY_REQUIRED',
+  proof_unknown: 'PASSKEY_REQUIRED',
+  proof_expired: 'PASSKEY_REQUIRED',
+  proof_used: 'PASSKEY_REQUIRED',
+  purpose_mismatch: 'PASSKEY_REQUIRED',
+};
+
+export function passkeyError(code: PasskeyRefusal | ProofRefusal): RpcError {
+  const reason = PASSKEY_REASONS[code];
+  return dashboardError(reason, {}, reason === 'PASSKEY_REFUSED' || reason === 'PASSKEY_REQUIRED' ? { code } : {});
+}
+
+const PASSKEY_STATUS = 'passkeyStatus';
 
 export function isReason(value: string): value is Reason {
   return Object.hasOwn(REASONS, value);
@@ -224,6 +276,54 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
     await callHome(() => home(ctx.env).rotatePlatformOpsKey() as unknown as Promise<unknown>);
     throw dashboardError('PASSKEY_REQUIRED');
+  },
+
+  async getPasskeyStatus(request, ctx) {
+    if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
+    const status = await callHome(() => home(ctx.env).passkeyStatus(ctx.at) as unknown as Promise<PasskeyStatusView>);
+    return ownAnswer(PasskeyStatusSchema, status);
+  },
+
+  async startPasskeyRegistration(request, ctx) {
+    if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
+    const result = await callHome(() => home(ctx.env).startPasskeyRegistration(ctx.at) as unknown as Promise<StartRegistrationOutcome>);
+    if (!result.ok) throw passkeyError(result.code);
+    return ownAnswer(StartPasskeyRegistrationResponseSchema, { options: result.options });
+  },
+
+  async finishPasskeyRegistration(request, ctx) {
+    if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
+    const input = { credential_id: request.credentialId, client_data_json: request.clientDataJson, attestation_object: request.attestationObject, label: request.label };
+    const result = await callHome(() => home(ctx.env).finishPasskeyRegistration(input, ctx.at) as unknown as Promise<FinishRegistrationOutcome>);
+    if (!result.ok) throw passkeyError(result.code);
+    return ownAnswer(FinishPasskeyRegistrationResponseSchema, { passkey: result.passkey });
+  },
+
+  async startPasskeyAssertion(request, ctx) {
+    if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
+    // The strict read held the purpose to its kind's fields; HomeState checks their formats (passkeys.ts purposeKey).
+    if (request.purpose === undefined) throw dashboardError('BAD_REQUEST');
+    const purpose = toWire(PasskeyPurposeSchema, request.purpose);
+    const result = await callHome(() => home(ctx.env).startPasskeyAssertion(purpose, ctx.at) as unknown as Promise<StartAssertionOutcome>);
+    if (!result.ok) throw passkeyError(result.code);
+    return ownAnswer(StartPasskeyAssertionResponseSchema, { options: result.options });
+  },
+
+  async verifyPasskeyAssertion(request, ctx) {
+    if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
+    const input = {
+      credential_id: request.credentialId, client_data_json: request.clientDataJson, authenticator_data: request.authenticatorData,
+      signature: request.signature, user_handle: request.userHandle,
+    };
+    const result = await callHome(() => home(ctx.env).verifyPasskeyAssertion(input, ctx.at) as unknown as Promise<VerifyAssertionOutcome>);
+    if (!result.ok) throw passkeyError(result.code);
+    return ownAnswer(VerifyPasskeyAssertionResponseSchema, { proof: result.proof });
+  },
+
+  async removePasskey(request, ctx) {
+    const result = await callHome(() => home(ctx.env).removePasskey(request.name, request.proof, ctx.at) as unknown as Promise<RemovePasskeyOutcome>);
+    if (!result.ok) throw result.code === 'passkey_unknown' ? dashboardError('NOT_FOUND') : passkeyError(result.code);
+    return ownAnswer(RemovePasskeyResponseSchema, { passkey_status: result.status });
   },
 
   async runCanary(request, ctx) {

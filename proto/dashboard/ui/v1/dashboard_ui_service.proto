@@ -1,7 +1,7 @@
 // The dashboard's owner API: the HTTP/JSON interface between its UI (dashboard/web) and the Worker "home"
 // (dashboard/worker), whose Durable Object HomeState holds every status, probe, usage read, canary run and the
-// guard (dashboard/docs/design-v2.md §5), and the public key of the key Home signs the VPS operations method with
-// (dashboard/docs/design.md "VPS operations").
+// guard (dashboard/docs/design-v2.md §5), the public key of the key Home signs the VPS operations method with
+// (dashboard/docs/design.md "VPS operations") and the owner's passkeys (dashboard/docs/design.md "Passkeys").
 //
 // Callers. Only the dashboard's own UI calls it (same origin, home.ziyixi.science). The dashboard reads the other
 // apps through ops-v1 service bindings (proto/ops/v1), never through this API.
@@ -10,7 +10,7 @@
 // (proto/ts/http-transcoder.ts) and called through the shared client (proto/ts/http-client.ts). Bodies, query
 // parameters and responses are JSON in the wire JSON profile (proto/README.md): proto field names (snake_case),
 // enum values in lower case without their prefix (`LEVEL_CRITICAL` is "critical"). Inputs are read strictly (an
-// unknown field or enum name is INVALID_ARGUMENT), outputs leniently. Request bodies are at most 1 KiB. Errors:
+// unknown field or enum name is INVALID_ARGUMENT), outputs leniently. Request bodies are at most 2 KiB. Errors:
 // errors.proto (the dashboard's reasons) and common/errors/v1/errors.proto (the reasons every API shares).
 //
 // Authentication, in front of the transcoder (packages/edge-auth, the dashboard's parameters in its SPEC §5.4):
@@ -102,6 +102,27 @@ option (common.wire.v1.formats) = {
   description: "A raw 32-byte Ed25519 public key in unpadded base64url (RFC 4648 section 5)."
 };
 option (common.wire.v1.formats) = {
+  name: "PasskeyName"
+  pattern: "passkeys/[A-Za-z0-9_-]{2,340}"
+  description: "A registered passkey: passkeys/ and its WebAuthn credential ID in unpadded base64url."
+};
+option (common.wire.v1.formats) = {
+  name: "CredentialId"
+  pattern: "[A-Za-z0-9_-]{2,340}"
+  description: "A WebAuthn credential ID (at most 255 bytes) in unpadded base64url."
+};
+option (common.wire.v1.formats) = {
+  name: "Base64Url"
+  pattern: "[A-Za-z0-9_-]*"
+  max_length: 683
+  description: "At most 512 bytes in unpadded base64url (RFC 4648 section 5), as a WebAuthn ceremony gives them."
+};
+option (common.wire.v1.formats) = {
+  name: "PasskeySecret"
+  pattern: "[A-Za-z0-9_-]{43}"
+  description: "32 random bytes in unpadded base64url: a passkey challenge or proof."
+};
+option (common.wire.v1.formats) = {
   name: "AttentionEtag"
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
@@ -124,10 +145,11 @@ option (google.api.resource_definition) = {
 };
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary, HomeState's own backup and the public key of its VPS operations signing key.
+// manual canary, HomeState's own backup, the public key of its VPS operations signing key and the owner's
+// passkeys.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
-//     CanaryView); a Get of either alone would have no caller. --)
+//     CanaryView), and the passkeys inside PasskeyStatus; a Get of one alone would have no caller. --)
 service DashboardUiService {
   option (google.api.default_host) = "home.ziyixi.science";
 
@@ -305,6 +327,70 @@ service DashboardUiService {
   rpc RotatePlatformOpsKey(RotatePlatformOpsKeyRequest) returns (PlatformOpsKey) {
     option (google.api.http) = {
       post: "/api/v1/{name=platformOpsKey}:rotate"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // The owner's passkeys (AIP-131, a singleton; dashboard/docs/design.md "Passkeys"): the registered ones and the
+  // registration window. A passkey is what Home-only actions take instead of a plain Access login. The ceremonies
+  // below take no `request_id`: each answers a single-use challenge, so a repeated answer is refused
+  // (PASSKEY_REFUSED, `challenge_used`) and changes nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetPasskeyStatus(GetPasskeyStatusRequest) returns (PasskeyStatus) {
+    option (google.api.http) = {get: "/api/v1/{name=passkeyStatus}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Starts registering a passkey (AIP-136): a challenge for navigator.credentials.create(), only while the
+  // registration window is open (PASSKEY_REGISTRATION_CLOSED) and fewer than `max_passkeys` are registered
+  // (PASSKEY_LIMIT).
+  rpc StartPasskeyRegistration(StartPasskeyRegistrationRequest) returns (StartPasskeyRegistrationResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=passkeyStatus}:startPasskeyRegistration"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // Registers the passkey the authenticator made for that challenge (AIP-136): attestation `none`, an ES256 key,
+  // the user present and verified, for Home's origin and RP ID (otherwise PASSKEY_REFUSED). The window and the cap
+  // are checked again.
+  rpc FinishPasskeyRegistration(FinishPasskeyRegistrationRequest) returns (FinishPasskeyRegistrationResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=passkeyStatus}:finishPasskeyRegistration"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,credential_id,client_data_json,attestation_object,label";
+  }
+
+  // Starts an assertion for a purpose (AIP-136): a challenge for navigator.credentials.get() that any registered
+  // passkey may answer (NO_PASSKEYS without one).
+  rpc StartPasskeyAssertion(StartPasskeyAssertionRequest) returns (StartPasskeyAssertionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=passkeyStatus}:startPasskeyAssertion"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,purpose";
+  }
+
+  // Verifies the authenticator's answer to that challenge (AIP-136): a registered passkey's signature, the user
+  // present and verified, a sign count that never goes back. Answers a proof for the challenge's purpose, which the
+  // action it names takes once.
+  rpc VerifyPasskeyAssertion(VerifyPasskeyAssertionRequest) returns (VerifyPasskeyAssertionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=passkeyStatus}:verifyPasskeyAssertion"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,credential_id,client_data_json,authenticator_data,signature";
+  }
+
+  // Removes a registered passkey (AIP-136) with a proof for its removal (PASSKEY_REQUIRED without one), or while the
+  // registration window is open without one. Its unused proofs go with it.
+  rpc RemovePasskey(RemovePasskeyRequest) returns (RemovePasskeyResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=passkeys/*}:remove"
       body: "*"
     };
     option (google.api.method_signature) = "name";
@@ -684,4 +770,356 @@ message RunCanaryResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+}
+
+// The owner's passkeys (dashboard/docs/design.md "Passkeys"), a singleton (AIP-156). Names, labels and times only:
+// the credentials' public keys and sign counts stay in HomeState.
+message PasskeyStatus {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/PasskeyStatus"
+    pattern: "passkeyStatus"
+    singular: "passkeyStatus"
+    plural: "passkeyStatuses"
+  };
+
+  // Always `passkeyStatus`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When the registration window closes, while it is open (the deployment variable
+  // DASHBOARD_PASSKEY_REGISTRATION_UNTIL); null while it is closed.
+  optional string registration_open_until = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The most passkeys Home keeps.
+  int32 max_passkeys = 3 [(google.api.field_behavior) = REQUIRED];
+  // The registered passkeys, oldest first.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: the passkeys are shown only here; a Get of one alone would have no caller. --)
+  repeated Passkey passkeys = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 4
+  ];
+}
+
+// A registered passkey of the owner.
+message Passkey {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/Passkey"
+    pattern: "passkeys/{passkey}"
+    singular: "passkey"
+    plural: "passkeys"
+  };
+
+  // `passkeys/<credential ID>`.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (common.wire.v1.field).format = "PasskeyName"
+  ];
+  // The owner's label for the device, a code the page names.
+  string label = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "phone",
+        "tablet",
+        "laptop",
+        "desktop",
+        "security_key",
+        "other"
+      ]
+    }
+  ];
+  // When it was registered.
+  string created_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it last verified an assertion; null before the first.
+  optional string last_used_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// What a passkey's assertion is for: what the action that takes its proof acts on. The fields of its kind are set and
+// no other: HomeState refuses anything else as BAD_REQUEST (dashboard/worker/src/passkeys.ts purposeKey). Not a wire
+// union (a common.wire.v1 discriminator): //proto:check's type check relates every package's wire types to JSON, and
+// a union here multiplied its cost.
+message PasskeyPurpose {
+  // Which action.
+  PasskeyPurposeKind kind = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // `approve`, `home_op`: the incident inbox's item (`M-17`).
+  optional string item = 2 [(google.api.field_behavior) = OPTIONAL];
+  // `approve`, `home_op`: the plan option's ID.
+  optional string plan_id = 3 [(google.api.field_behavior) = OPTIONAL];
+  // `approve`, `home_op`: the plan option's fingerprint.
+  optional string fingerprint = 4 [(google.api.field_behavior) = OPTIONAL];
+  // `switch`: the switch (`agent_mode`, `mcp_command`).
+  optional string setting = 5 [(google.api.field_behavior) = OPTIONAL];
+  // `switch`: its new value.
+  optional string value = 6 [(google.api.field_behavior) = OPTIONAL];
+  // `remove_passkey`: the passkey to remove.
+  optional string passkey = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "home.ziyixi.science/Passkey",
+    (common.wire.v1.field).format = "PasskeyName"
+  ];
+}
+
+// A registration's challenge and the options navigator.credentials.create() takes with it
+// (dashboard/web/src/lib/passkey.ts): an ES256 key, user verification required, attestation `none`.
+message PasskeyCreationOptions {
+  // 32 random bytes; HomeState keeps only their SHA-256, and the first answer spends them.
+  string challenge = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // The relying party's ID: Home's host.
+  string rp_id = 2 [(google.api.field_behavior) = REQUIRED];
+  // The owner's user handle, fixed and not personal (the page names the user `home`).
+  string user_handle = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // How long the browser's ceremony may take, in milliseconds.
+  int32 timeout_ms = 4 [(google.api.field_behavior) = REQUIRED];
+  // The registered passkeys' credential IDs, which the authenticator does not register again.
+  repeated string exclude_credentials = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "CredentialId"
+      max_items: 4
+    }
+  ];
+  // When the challenge expires.
+  string expires_at = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// An assertion's challenge and the options navigator.credentials.get() takes with it: any registered passkey, user
+// verification required.
+message PasskeyRequestOptions {
+  // 32 random bytes; HomeState keeps only their SHA-256, and the first answer spends them.
+  string challenge = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // The relying party's ID: Home's host.
+  string rp_id = 2 [(google.api.field_behavior) = REQUIRED];
+  // The registered passkeys' credential IDs.
+  repeated string allow_credentials = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "CredentialId"
+      max_items: 4
+    }
+  ];
+  // How long the browser's ceremony may take, in milliseconds.
+  int32 timeout_ms = 4 [(google.api.field_behavior) = REQUIRED];
+  // When the challenge expires.
+  string expires_at = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// A proof that the owner's passkey verified an assertion for a purpose. The action the purpose names takes it once,
+// before it expires.
+message PasskeyProof {
+  // 32 random bytes; HomeState keeps only their SHA-256.
+  string proof = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
+  // What it is for: the purpose of the challenge it answered.
+  PasskeyPurpose purpose = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // When it expires.
+  string expires_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// Input of GetPasskeyStatus.
+message GetPasskeyStatusRequest {
+  // `passkeyStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+}
+
+// Input of StartPasskeyRegistration.
+message StartPasskeyRegistrationRequest {
+  // `passkeyStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+}
+
+// Output of StartPasskeyRegistration.
+message StartPasskeyRegistrationResponse {
+  // The challenge and the options of navigator.credentials.create().
+  PasskeyCreationOptions options = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of FinishPasskeyRegistration: navigator.credentials.create()'s answer, its bytes in base64url.
+message FinishPasskeyRegistrationRequest {
+  // `passkeyStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+  // The new credential's ID (rawId).
+  string credential_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CredentialId"
+  ];
+  // The response's clientDataJSON.
+  string client_data_json = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // The response's attestationObject.
+  string attestation_object = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // The owner's label for the device.
+  string label = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "phone",
+        "tablet",
+        "laptop",
+        "desktop",
+        "security_key",
+        "other"
+      ]
+    }
+  ];
+}
+
+// Output of FinishPasskeyRegistration.
+message FinishPasskeyRegistrationResponse {
+  // The passkey registered.
+  Passkey passkey = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of StartPasskeyAssertion.
+message StartPasskeyAssertionRequest {
+  // `passkeyStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+  // What the proof will be for.
+  PasskeyPurpose purpose = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Output of StartPasskeyAssertion.
+message StartPasskeyAssertionResponse {
+  // The challenge and the options of navigator.credentials.get().
+  PasskeyRequestOptions options = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of VerifyPasskeyAssertion: navigator.credentials.get()'s answer, its bytes in base64url.
+message VerifyPasskeyAssertionRequest {
+  // `passkeyStatus`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+  // The credential's ID (rawId).
+  string credential_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CredentialId"
+  ];
+  // The response's clientDataJSON.
+  string client_data_json = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // The response's authenticatorData.
+  string authenticator_data = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // The response's signature (ASN.1 DER).
+  string signature = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+  // The response's userHandle; empty when the authenticator gave none.
+  string user_handle = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Base64Url"
+  ];
+}
+
+// Output of VerifyPasskeyAssertion.
+message VerifyPasskeyAssertionResponse {
+  // The proof for the challenge's purpose.
+  PasskeyProof proof = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Input of RemovePasskey.
+message RemovePasskeyRequest {
+  // The passkey, `passkeys/<credential ID>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/Passkey",
+    (common.wire.v1.field).format = "PasskeyName"
+  ];
+  // A proof for this removal (VerifyPasskeyAssertion, purpose `remove_passkey`); empty only while the registration
+  // window is open.
+  string proof = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of RemovePasskey.
+message RemovePasskeyResponse {
+  // The passkeys after the removal.
+  PasskeyStatus passkey_status = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// The action a passkey's proof is for (PasskeyPurpose.kind).
+enum PasskeyPurposeKind {
+  // Never sent.
+  PASSKEY_PURPOSE_KIND_UNSPECIFIED = 0;
+  // Approving an item's plan option on Home.
+  PASSKEY_PURPOSE_KIND_APPROVE = 1;
+  // Running a Home-only operation of an item's plan option.
+  PASSKEY_PURPOSE_KIND_HOME_OP = 2;
+  // Setting a switch to a value.
+  PASSKEY_PURPOSE_KIND_SWITCH = 3;
+  // Removing a passkey.
+  PASSKEY_PURPOSE_KIND_REMOVE_PASSKEY = 4;
 }

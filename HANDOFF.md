@@ -465,6 +465,29 @@ key from 操作与记录 into the VPS's `PLATFORM_OPS_PUBLIC_KEYS` and the priva
 `platform-runtime`; after a restore of Home the new key goes there again. Its last commit, `docs(rules): …`, needs the
 owner's approval.
 
+`claude/ops-07a-passkeys` (on `claude/ops-14-home-signed-client`) keeps the owner's passkeys in HomeState
+([design §18](dashboard/docs/design.md#18-passkeys)): WebAuthn checked with WebCrypto only (ES256, attestation `none`,
+the flags UP and UV, Home's exact origin and RP ID, a sign count that never goes back, every input bounded and a small
+CBOR reader), at most four credentials, and single-use hashed challenges and proofs bound to one purpose (an approval
+or a Home-only operation by item, plan ID and fingerprint, a switch to a value, a passkey's removal). The owner API
+adds GetPasskeyStatus, the registration and assertion ceremonies and RemovePasskey (reasons `PASSKEY_*` and
+`NO_PASSKEYS`, ErrorInfo metadata `code`); its body limit goes from 1 to 2 KiB for the ceremonies' answers.
+Registration needs the new deploy variable `DASHBOARD_PASSKEY_REGISTRATION_UNTIL`
+([setup](dashboard/docs/setup.md#2-authentication-and-publication-inputs)): `closed` when unset, empty or past, else an
+instant at most 24 hours after the release; the drift check lists it. A backup leaves `passkeys` and
+`passkey_challenges` out beside the guardrails' `ops_tokens` and the VPS signing key's `platform_ops_key` (schema
+version 5), so a restored store has none and the owner registers again ([backup](dashboard/docs/backup.md)). Nothing
+consumes a proof yet: `Passkeys.consumeProof` is the guardrails' check, and the Home pages that ask for a passkey come
+in `claude/ops-07b-home-pages`, which also lets the VPS signing key's rotation take one;
+`dashboard/web/src/lib/passkey.ts` wraps `navigator.credentials` for them. Tests: `//dashboard:check` (bundle
+242.4 of 245 KiB gzip, raised from 235; the WebAuthn checks also run against a known-answer registration and
+assertion made outside the repository), `//proto:check`, `//.github/scripts:check`, `//contracts:check` and the
+generator checks. Landing it re-releases every Worker: `.github/workflows/worker-release.yml`, which passes the new variable, is part of
+`//tools/cloud-release:release_inputs`, which every `release:worker:*` filegroup includes; only Home's behaviour
+changes (the release planner was not run). After the release, to register: set the variable to an instant about an
+hour ahead, release Home, register on Home, set it back to `closed`, release again, and check that the status lists
+only the passkeys registered.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

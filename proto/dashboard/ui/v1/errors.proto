@@ -47,7 +47,19 @@ enum ErrorReason {
   // FAILED_PRECONDITION (400): the backup's format, schema version or tables are not ones this release can
   // restore.
   ERROR_REASON_BACKUP_UNSUPPORTED = 9;
-  // PERMISSION_DENIED (403): the action needs a proof of the owner's passkey for exactly it (RotatePlatformOpsKey), and
-  // this release cannot take one yet.
+  // FAILED_PRECONDITION (400): a passkey registration while no registration window is open (the deployment
+  // variable DASHBOARD_PASSKEY_REGISTRATION_UNTIL; dashboard/docs/design.md "Passkeys"), or after it closed.
+  ERROR_REASON_PASSKEY_REGISTRATION_CLOSED = 10;
+  // FAILED_PRECONDITION (400): a passkey registration while the most passkeys Home keeps are registered.
+  ERROR_REASON_PASSKEY_LIMIT = 11;
+  // ALREADY_EXISTS (409): the authenticator's passkey is already registered.
+  ERROR_REASON_PASSKEY_EXISTS = 12;
+  // FAILED_PRECONDITION (400): a passkey assertion while no passkey is registered.
+  ERROR_REASON_NO_PASSKEYS = 13;
+  // PERMISSION_DENIED (403): the authenticator's answer was refused. ErrorInfo's metadata `code` says why, as a
+  // closed code (for example `origin_mismatch`, `user_not_verified`, `challenge_used`, `counter_regression`).
+  ERROR_REASON_PASSKEY_REFUSED = 14;
+  // PERMISSION_DENIED (403): the action needs a proof of the owner's passkey for exactly it, and has none or one that
+  // is unknown, expired, used or for another purpose (ErrorInfo's metadata `code`).
   ERROR_REASON_PASSKEY_REQUIRED = 15;
 }

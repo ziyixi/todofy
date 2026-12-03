@@ -132,6 +132,8 @@ TOGGLES = {
     "TODOFY_PROCESSING_PAUSED",
     "MODEL_ROUTER_MAINTENANCE_MODE",
     "DASHBOARD_CANARY_ENABLED",
+    # Home's passkey registration window: closed unless the owner sets the instant it closes (dashboard/docs/setup.md).
+    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL",
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }

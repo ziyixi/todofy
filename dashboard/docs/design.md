@@ -207,6 +207,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Attention dismiss/restore | Occurrence etag plus UUID; stale conditions return `ATTENTION_CHANGED` |
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
 | Backup status and restore | GetBackupStatus reads HomeState's own state; RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
+| Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -756,3 +757,55 @@ matches the policy's next rule or none, and so reaches the owner; an owner's que
 and `op-queue.test.ts` against a fake daemon (`test/platform-daemon.ts`, the daemon's checks), `guardrails.test.ts`
 (both operations through the guardrails, the queue and the fake daemon) and the workerd suite (a run signed by
 workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon, Access application or Notion.
+
+## 18. Passkeys
+
+A Home-only action takes the owner's passkey, which Home verifies itself, with user verification; an Access login
+alone never suffices. `webauthn.ts` checks the ceremonies with WebCrypto only and accepts a deliberately narrow set:
+ES256 keys (a COSE EC2 P-256 key with exactly its five labels), attestation `none` (Home trusts the window it registers
+in, not a vendor's certificate chain), the exact origin `https://<PUBLIC_HOST>` and that host as the RP ID, a top-level
+page (no `crossOrigin`, no `topOrigin`), the flags UP and UV, and a sign count that grows (synced passkeys always
+report 0, which is accepted while both counts are 0). WebAuthn signatures are ASN.1 DER and are converted to r‖s for
+WebCrypto. Every input is bounded before it is decoded (credential ID 255 bytes, clientDataJSON 512, attestationObject
+512, authenticator data 256, signature 72), and the CBOR decoder reads only definite-length integers, byte and text
+strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code; nothing is logged.
+
+`passkeys.ts` keeps two HomeState tables:
+
+| Table | Holds |
+| --- | --- |
+| `passkeys` | At most 4: credential ID, public key (an uncompressed P-256 point), sign count, label code (`phone`, `tablet`, `laptop`, `desktop`, `security_key`, `other`), registration and last use times |
+| `passkey_challenges` | At most 8 (issuing another drops the oldest): the SHA-256 of each challenge and of its proof, the ceremony, the purpose, and when each expires and was used |
+
+- **Registration** happens only while the registration window is open: the deployment variable
+  `PASSKEY_REGISTRATION_UNTIL` names the instant it closes, `closed` by default, at most 24 hours after the release
+  ([setup](setup.md#2-authentication-and-publication-inputs)). StartPasskeyRegistration issues a challenge (3 minutes,
+  with the registered credentials to exclude); FinishPasskeyRegistration checks the window and the cap again.
+- **An assertion** is for one purpose, which its challenge stores and its proof carries back:
+
+  | Purpose (`kind`) | Fields |
+  | --- | --- |
+  | `approve`: approving an item's plan option on Home | `item`, `plan_id`, `fingerprint` |
+  | `home_op`: running a Home-only operation of an item's plan option | `item`, `plan_id`, `fingerprint` |
+  | `switch`: setting a switch to a value | `setting`, `value` |
+  | `remove_passkey`: removing a passkey | `passkey` |
+
+  VerifyPasskeyAssertion spends the challenge on the first answer that names it, a refused one included, checks the
+  signature with the registered key and records the sign count, then answers a proof: 32 random bytes, valid once for
+  2 minutes. HomeState keeps challenges and proofs only as hashes.
+- **The proof's consumer** is the action the purpose names (the guardrails on Home, whose pages come in a later
+  release; nothing consumes a proof yet). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
+  `consumeProof(hash, purpose, now)` with the purpose built from what the action acts on, never from the proof; the
+  answer is `ok` or `proof_unknown`, `proof_expired`, `proof_used` or `purpose_mismatch`, and the first check spends the
+  proof, a mismatched one too. A proof of a passkey removed since is unknown.
+- **Removal** (RemovePasskey) takes a proof for that removal by any registered passkey, or an open window, and voids
+  the removed passkey's unused proofs.
+
+The owner API answers a refusal with a reason: `PASSKEY_REGISTRATION_CLOSED`, `PASSKEY_LIMIT`, `PASSKEY_EXISTS`,
+`NO_PASSKEYS`, or `PASSKEY_REFUSED` and `PASSKEY_REQUIRED` with the closed code in ErrorInfo's metadata `code`. The
+ceremonies take no `request_id`: a repeated answer meets a spent challenge. Their bodies are why the API's body limit is
+2 KiB. The authenticator's own prompt does not show the purpose, so a page that asks for an assertion shows it before
+the ceremony and the proof's purpose after it. A backup leaves both tables out ([backup](backup.md)): a restored store
+has no passkeys, and the owner registers again in a window. `web/src/lib/passkey.ts` wraps
+`navigator.credentials.create()` and `get()` for these options and answers; `test/runtime/passkey.test.ts` runs the
+ceremonies through the real Worker with a synthetic P-256 authenticator made in the test.

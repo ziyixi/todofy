@@ -149,6 +149,8 @@ copied_source_files(
         "ops-policy.test.ts",
         "ops-policy-fixture.ts",
         "fixtures/ops-policy.json",
+        "passkey-authenticator.ts",
+        "passkeys.test.ts",
         "probe.test.ts",
         "private-catalog.test.ts",
         "fixtures/private-catalog.json",
@@ -904,6 +906,28 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "passkeys_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":passkey-authenticator.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":passkeys.test.ts"],
+    deps = [
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:passkeys",
+        "//dashboard/worker/src:webauthn",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "probe_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -1183,6 +1207,15 @@ workerd_vitest_test(
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
     ],
+)
+
+workerd_vitest_test(
+    name = "runtime_passkey_test",
+    data = COMMON_TEST_DATA_4,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/passkey.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/ts:rpc-status"],
 )
 
 workerd_vitest_test(

@@ -6,7 +6,8 @@
  * (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails accepted, Home's own operations
  * among them (homeOperations). The incident inbox (items/) is projected from the digest's conditions in the same steps.
  * The ops agent's and the owner's calls through OpsAgentApi, and a reserved private app's report through OpsReportApi,
- * reach the guardrails (guardrails/gate.ts) through opsCall and opsReport (ops-calls.ts).
+ * reach the guardrails (guardrails/gate.ts) through opsCall and opsReport (ops-calls.ts). It keeps the owner's passkeys
+ * (passkeys.ts), which a backup leaves out.
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
@@ -36,7 +37,7 @@ import {
   waitForStatus,
   type CanaryRecord,
 } from './canary.ts';
-import { analyticsConfigured, buildSha, canaryEnabled, canaryHour } from './config.ts';
+import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
 import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
@@ -80,6 +81,7 @@ import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
+import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView, type PasskeyView, type ProofView, type RegistrationInput, type RequestOptions } from './passkeys.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import { Guardrails } from './guardrails/gate.ts';
@@ -236,6 +238,7 @@ export const SCHEMA = [
   ...ITEM_SCHEMA,
   ...GUARD_SCHEMA,
   PLATFORM_OPS_KEY_SCHEMA,
+  ...PASSKEY_SCHEMA,
 ];
 
 /**
@@ -258,6 +261,13 @@ export interface PlatformOpsKeyView {
   readonly public_key: string;
   readonly created_at: string;
 }
+
+/** The passkey RPCs' answers (passkeys.ts): the wire JSON of the method's output, or a closed refusal code. */
+export type StartRegistrationOutcome = PasskeyOutcome<{ readonly options: CreationOptions }>;
+export type FinishRegistrationOutcome = PasskeyOutcome<{ readonly passkey: PasskeyView }>;
+export type StartAssertionOutcome = PasskeyOutcome<{ readonly options: RequestOptions }>;
+export type VerifyAssertionOutcome = PasskeyOutcome<{ readonly proof: ProofView }>;
+export type RemovePasskeyOutcome = PasskeyOutcome<{ readonly status: PasskeyStatusView }>;
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -337,6 +347,8 @@ export class HomeState extends DurableObject<Env> {
   private policyState: PolicyState | null = null;
   private policyBounds: InboxPolicy | null = null;
   private policyLoad: Promise<void> | null = null;
+  /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
+  private readonly passkeys: Passkeys;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
   private readonly desiredHash: string;
@@ -385,6 +397,7 @@ export class HomeState extends DurableObject<Env> {
       putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
       fixRunsOpen: FIX_RUNS_OPEN,
     });
+    this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env));
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
@@ -725,6 +738,50 @@ export class HomeState extends DurableObject<Env> {
       this.bumpRev(now);
       this.remember(requestId, method, item, now, inputKey);
       return { ok: true, item };
+    });
+  }
+
+  // ---- passkeys (passkeys.ts; docs/design.md "Passkeys") ------------------------------------------
+
+  /**
+   * GetPasskeyStatus and the passkey ceremonies, each serialized like every owner write (a ceremony's steps read and
+   * write the passkey tables in turn) and refused while a restore is unfinished. Every answer is the wire JSON of the
+   * method's output or a closed refusal code; nothing is logged.
+   */
+  passkeyStatus(at: number | null = null): Promise<PasskeyStatusView> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.status(at ?? Date.now());
+    });
+  }
+  startPasskeyRegistration(at: number | null = null): Promise<StartRegistrationOutcome> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.startRegistration(at ?? Date.now());
+    });
+  }
+  finishPasskeyRegistration(input: RegistrationInput, at: number | null = null): Promise<FinishRegistrationOutcome> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.finishRegistration(input, at ?? Date.now());
+    });
+  }
+  startPasskeyAssertion(purpose: unknown, at: number | null = null): Promise<StartAssertionOutcome> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.startAssertion(purpose, at ?? Date.now());
+    });
+  }
+  verifyPasskeyAssertion(input: AssertionInput, at: number | null = null): Promise<VerifyAssertionOutcome> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.verifyAssertion(input, at ?? Date.now());
+    });
+  }
+  removePasskey(name: string, proof: string, at: number | null = null): Promise<RemovePasskeyOutcome> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.passkeys.remove(name, proof, at ?? Date.now());
     });
   }
 

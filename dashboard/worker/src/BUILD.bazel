@@ -65,6 +65,7 @@ copied_source_files(
         "ops-client.ts",
         "ops-policy.ts",
         "ops-report.ts",
+        "passkeys.ts",
         "platform-ops-client.ts",
         "platform-ops-key.ts",
         "probe.ts",
@@ -79,6 +80,7 @@ copied_source_files(
         "usage.ts",
         "view-body.ts",
         "views.ts",
+        "webauthn.ts",
         "website-sync.ts",
     ],
 )
@@ -288,7 +290,23 @@ ts_source_library(
     deps = [
         ":api-types",
         ":guardrails/schema",
+        ":passkeys",
         ":platform-ops-key",
+    ],
+)
+
+ts_source_library(
+    name = "webauthn",
+    srcs = [":webauthn.ts"],
+)
+
+ts_source_library(
+    name = "passkeys",
+    srcs = [":passkeys.ts"],
+    deps = [
+        ":items/schema",
+        ":time",
+        ":webauthn",
     ],
 )
 
@@ -634,6 +652,7 @@ ts_source_library(
         ":items/store",
         ":ops-calls",
         ":ops-policy",
+        ":passkeys",
         ":platform-ops-client",
         ":platform-ops-key",
         ":probe",
@@ -715,6 +734,7 @@ ts_source_library(
     deps = [
         ":api-types",
         ":module_group_18",
+        ":passkeys",
         ":private-catalog",
         ":registry",
         ":restore",
@@ -852,6 +872,7 @@ js_library(
         ":ops-calls",
         ":ops-policy",
         ":ops-report",
+        ":passkeys",
         ":platform-ops-client",
         ":platform-ops-key",
         ":probe",
@@ -864,6 +885,7 @@ js_library(
         ":time",
         ":usage",
         ":view-body",
+        ":webauthn",
     ],
 )
 
