@@ -1,7 +1,7 @@
 # Bootstrap 与漂移恢复验收
 
 这是 2026-10-03 至后续配置修复的分阶段证据，不是当前资源数量或运行状态快照。当前实现命令见
-[重建手册](rebuild.md)，最新发布见 [HANDOFF](../HANDOFF.md)。
+[重建手册](rebuild.md)，最新发布以 main 的 `CI gate` 与同 SHA reconcile 为准（见 [CI/CD](ci-cd.md)），进行中的验收见 [HANDOFF](../HANDOFF.md)。
 
 本轮实现配置生成、Cloudflare 创建/采用、凭据初始化、固定 VPS bundle、GitHub 发布证据、typed daemon 修复和操作手册。
 现环境上线先检查，再开放常规自动修复。下面区分本地测试、实际发布和仍需演练的部分。
@@ -21,7 +21,7 @@
 | 真实空账户、干净 VPS | 独立环境端到端演练 | 留待后续 |
 | 全部历史数据跨账户恢复 | 数据、密钥、冻结副作用对账 | 留待后续 |
 
-结果同步到本页与 [HANDOFF](../HANDOFF.md)。模拟测试、实际发布、个人业务和历史恢复分别记录。
+结果同步到本页与相应的 `handoff/` 文件（见 [HANDOFF](../HANDOFF.md)）。模拟测试、实际发布、个人业务和历史恢复分别记录。
 
 发布守卫：407 项 Python 测试通过（1 项本机条件跳过），Cloudflare 发布工具 22 项、完整 secrets-map 19 项通过。
 新工作流通过 actionlint。Watch 的 props 省略误报已修复，Relay 的新增 BUILD_SHA 已实际发布。

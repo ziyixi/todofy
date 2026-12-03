@@ -1,8 +1,8 @@
 # Home verification record
 
 These records describe the source and environment at their dates. They do not establish the current deployment,
-current credentials or external business success. Current release work and acceptance belong to root
-[HANDOFF](../../HANDOFF.md); current runtime behavior is [design.md](design.md).
+current credentials or external business success. Current release work and acceptance belong to the
+[handoff files](../../HANDOFF.md); current runtime behavior is [design.md](design.md).
 
 ## Current acceptance
 

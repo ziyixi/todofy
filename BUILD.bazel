@@ -6,6 +6,7 @@ exports_files([
     ".bazelrc",
     ".bazelversion",
     ".python-version",
+    "HANDOFF.md",
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "go.mod",
@@ -48,6 +49,20 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# Archived handoff files, read by //handoff:check_test with the root HANDOFF.md and handoff/. Every file under
+# docs/history/handoff/ is taken, so a misnamed or nested one fails R7 and is still scanned for privacy.
+filegroup(
+    name = "handoff_archive",
+    srcs = glob(
+        [
+            "docs/history/handoff/**",
+            "docs/history/handoff-*.md",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
 alias(
     name = "cloud_profile_inputs",
     actual = "//config:profile_inputs",
@@ -76,6 +91,7 @@ filegroup(
         "//contracts:source_audit_files",
         "//dashboard:source_audit_files",
         "//fleet:source_audit_files",
+        "//handoff:source_audit_files",
         "//infra:source_audit_files",
         "//links:source_audit_files",
         "//mail-hero:source_audit_files",

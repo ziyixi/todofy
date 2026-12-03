@@ -106,7 +106,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 [下载/恢复工具](../deploy/backup/README.md)把快照保存到新的私有目录，校验后恢复到隔离目录。
 新版不需要GPG。旧 v1 加密包仍使用原来的GPG恢复命令。
 恢复保留 event ID/payload、应用及目标停发；取得最新删除清单并对账后，才另行导入新Cloudflare资源。
-当前实际部署、成功快照及恢复测试分别记录在 [HANDOFF](../../HANDOFF.md)。
+当前实际部署、成功快照及恢复测试分别记录在 [HANDOFF](../../HANDOFF.md) 所指的 `handoff/` 文件。
 
 私有桶副本可以恢复应用误删/损坏；整个账户迁移需另行下载副本及保存秘密。
 轮转与容量检查用于控制成本，免费额度按账户共享；不自动升级Workers Paid。

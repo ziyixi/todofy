@@ -1,14 +1,35 @@
 # History and dated compatibility
 
 This page records earlier layouts and the evidence that must survive cleanup. It is not a declaration of
-current production state; [HANDOFF](../HANDOFF.md) names the current rollout and remaining verification.
+current production state; [HANDOFF](../HANDOFF.md) says where the current work and remaining verification are.
 
 ## Archived handoffs
 
+Since 2026-12-03 each branch or follow-up archives its own handoff file as
+`history/handoff/<YYYY-MM-DD>-<slug>.md` in [history/handoff/](history/handoff/), which is not indexed here. The daily
+archives below were written by hand before that:
+
+- [December 3](history/handoff-2026-12-03.md): owner setup and approval, the operations automation series (#186 to
+  #216) and its landing notes.
+- [December 2](history/handoff-2026-12-02.md): pinned private application releases and the research datasets SDK 2.8.4.
+- [December 1](history/handoff-2026-12-01.md): the research datasets SDK 2.8.1 to 2.8.3 and private application pins.
+- [November 29](history/handoff-2026-11-29.md): the research datasets SDK 2.8.0 and private application pins.
+- [November 27](history/handoff-2026-11-27.md): the research datasets SDK 2.5.0 to 2.7.0 and CI updates.
+- [November 25](history/handoff-2026-11-25.md): dashboard accuracy, Mail Hero alarm self-heal, SDK quality, CI speedup
+  and private application pins.
+- [November 24](history/handoff-2026-11-24.md): Workers Paid quota billing cycle, CPU ms and non-shedding alerts.
 - [November 15](history/handoff-2026-11-15.md): Home Durable Object per-namespace duration warning and private pin.
 - [November 8](history/handoff-2026-11-08.md): Fleet K3s workload discovery, dataset reader pin and runtime recovery.
+- [November 7](history/handoff-2026-11-07.md): a private application publication and its later correction.
+- [November 3](history/handoff-2026-11-03.md): Home usage limits, Mailsort cleanup, the generic-naming rule and the
+  reviewed publication workflow.
+- [November 2](history/handoff-2026-11-02.md): private cache recovery, build admission, bounded batch publication and
+  the verified receipt recovery.
+- [November 1](history/handoff-2026-11-01.md): native Kubernetes management through CI, private application
+  integration and shared Storage.
 - [October 31](history/handoff-2026-10-31.md): Bazel package ownership, shared build recipes and equivalence checks.
 - [October 30](history/handoff-2026-10-30.md): build migration context and historical acceptance boundaries.
+- [October 29](history/handoff-2026-10-29.md): releases and limits recorded on October 29 and 30.
 
 [Handoff of October 28, 2026](history/handoff-2026-10-28.md) keeps the released notes of October 28: the review
 cleanup wave, the fixed K3s node address and DNS, the backups wave and its links follow-up, Fleet node telemetry

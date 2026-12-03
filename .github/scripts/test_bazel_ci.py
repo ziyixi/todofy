@@ -330,6 +330,50 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(step["env"]["GIT_CONFIG_VALUE_0"], "none")
         self.assertIn("private", (ROOT / ".bazelignore").read_text().splitlines())
 
+    def test_handoff_branches_are_checked_on_branch_pushes_only(self):
+        """The git half of the handoff rule fails Changes (and so the gate) on a branch push, never on main or
+        a dispatch, so another branch's deletion can never block a production deploy."""
+        changes = self.jobs["changes"]
+        names = [step.get("name") for step in changes["steps"]]
+        step = changes["steps"][names.index("Check that handoff files describe unmerged branches")]
+        self.assertEqual(
+            names.index(step["name"]), names.index("Select the cumulative comparison base") + 1
+        )
+        self.assertEqual(
+            step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'"
+        )
+        self.assertEqual(
+            step["env"],
+            {
+                "BASE": "${{ steps.baseline.outputs.base }}",
+                "BRANCH": "${{ github.ref_name }}",
+            },
+        )
+        # Branch names and the base reach the script through env, never as inline expressions.
+        self.assertEqual(
+            step["run"].strip(),
+            'python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"',
+        )
+        self.assertNotIn("${{", step["run"])
+        self.assertNotIn("secrets", str(step))
+        self.assertNotIn("GH_TOKEN", str(step))
+        self.assertNotIn("uses", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertTrue((ROOT / "tools/handoff/merged.py").is_file())
+        self.assertEqual(changes["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(changes["steps"][0]["with"]["fetch-depth"], "0")
+        self.assertEqual(
+            set(self.jobs["gate"]["needs"]),
+            {
+                "changes",
+                "private-prep",
+                "checks",
+                "artifacts",
+                "private",
+                "private-home-artifact",
+            },
+        )
+
     def cache_steps(self):
         private = workflow_data(ROOT / ".github/workflows/private-check.yml")
         jobs = {

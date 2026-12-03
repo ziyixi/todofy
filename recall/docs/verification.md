@@ -64,4 +64,4 @@ iOS background and suspension behaviour is not established; mobile recording is 
 The Bazel extension units, real typecheck, ESLint and pinned WebKit options/capture check passed locally with
 synthetic input. The Worker smoke chain also passed against local workerd and fake Dropbox. This confirms the
 local build/test path, without installing an extension or reading real browsing data. Final Linux CI and main
-publication remain [current handoff](../../HANDOFF.md) acceptance. Phone acceptance remains paused by the owner.
+publication remain [current handoff](../../HANDOFF.md) acceptance (its `handoff/` files). Phone acceptance remains paused by the owner.
