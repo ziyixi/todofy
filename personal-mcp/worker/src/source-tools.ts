@@ -18,19 +18,34 @@ const REASON_MESSAGES: Readonly<Record<string, string>> = {
   UNAVAILABLE: 'The source is temporarily unavailable. Repeat the request later; keep the same request_id for a collection.',
 };
 
-export async function answer(source: 'MAIL' | 'RECALL' | 'HOME' | 'WATCH', action: () => Promise<Record<string, unknown>>, collect = false): Promise<CallToolResult> {
+/**
+ * The codes Home's ops entrypoint throws instead of answering a call at all (dashboard/worker/src/ops-agent.ts, state.ts),
+ * each with its own fixed message: none of Home's text reaches the model.
+ */
+const HOME_REFUSALS: Readonly<Record<string, string>> = {
+  invalid_input: 'Home refused an input this connection accepted, so the two read this request differently, as during a release. Repeating it unchanged fails the same way.',
+  connection_not_allowed: 'Home does not take this call from this connection. Repeating it fails the same way.',
+  restore_running: 'Home is restoring a backup and answers no operations call until it ends. Read again later; repeat an owner write with the same request_id then.',
+};
+/** Any other failure of an operations call: Home may or may not have carried out a write. */
+const OPS_UNANSWERED = 'Home did not answer this call. Read the current state before repeating a write; repeat an owner write with the same request_id.';
+
+export async function answer(source: 'MAIL' | 'RECALL' | 'HOME' | 'WATCH' | 'OPS', action: () => Promise<Record<string, unknown>>, collect = false): Promise<CallToolResult> {
   try {
     const result = await action();
     return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
   } catch (error) {
     if (error instanceof ProtocolError) throw error;
+    // Home's ops entrypoint refuses a whole call by throwing one of its codes; any other message stays out of the answer.
+    const homeCode = source === 'OPS' && error instanceof Error && Object.hasOwn(HOME_REFUSALS, error.message) ? error.message : undefined;
     const code = error instanceof RpcStatusError ? error.status.reason ?? error.status.status ?? `${source}_REQUEST_FAILED`
-      : collect ? 'MAIL_COLLECTION_UNCONFIRMED' : `${source}_UNAVAILABLE`;
+      : collect ? 'MAIL_COLLECTION_UNCONFIRMED' : homeCode ?? `${source}_UNAVAILABLE`;
     const sourceMessage = code === 'ETAG_MISMATCH' && source === 'MAIL'
       ? 'The Mail entry changed. Read mail_list again and review the requested collection before retrying.' : REASON_MESSAGES[code];
     const message = error instanceof RpcStatusError ? sourceMessage ?? error.status.message
       : collect ? 'Could not confirm the Mail collection. Retry with the same request_id, etag and input.'
-        : 'Could not read the source. Try the same read again later.';
+        : source === 'OPS' ? (homeCode === undefined ? undefined : HOME_REFUSALS[homeCode]) ?? OPS_UNANSWERED
+          : 'Could not read the source. Try the same read again later.';
     const result = { error: { code, message } };
     return { isError: true, structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
   }

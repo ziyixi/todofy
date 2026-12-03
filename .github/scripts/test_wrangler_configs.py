@@ -447,12 +447,13 @@ class Files(unittest.TestCase):
         """Home's OpsAgentApi takes its role only from a binding's props (dashboard/docs/design.md section 16): only
         Personal MCP binds it, at most once per role, with props `role` agent or owner and nothing else. OpsReportApi
         takes the reporting app's name the same way and is bound only in a private app's own configuration: no config
-        here binds it. Personal MCP's own bindings arrive with its ops tools; none is needed before."""
+        here binds it. Personal MCP binds it once for each of its two operations connections."""
         configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
         self.assertEqual(ops_entrypoint_findings(configs, PRODUCTION["personal-mcp"]), [])
         mcp = PRODUCTION["personal-mcp"]
         agent = {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}}
         owner = {**agent, "binding": "HOME_OPS_OWNER", "props": {"role": "owner"}}
+        self.assertEqual([service for service in configs[mcp]["services"] if service.get("entrypoint") == "OpsAgentApi"], [agent, owner])
         self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, owner]}}, mcp), [])
         self.assertEqual(ops_entrypoint_findings({"watch/wrangler.toml": {"services": [agent]}}, mcp), ["watch/wrangler.toml HOME_OPS_AGENT: not Personal MCP"])
         self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, {**owner, "props": {"role": "agent"}}]}}, mcp), [f"{mcp}: role agent bound twice"])

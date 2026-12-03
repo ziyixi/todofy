@@ -72,3 +72,17 @@ binding = "WATCH"
 service = "watch"
 entrypoint = "WatchApi"
 props = { access = "read-write" }
+
+# Home's ops entrypoint once per operations connection (worker/src/ops-agent-tools.ts, ops-owner-tools.ts): Home takes
+# the role only from these props, and only these two values, once each (dashboard/docs/design.md "Ops entrypoints").
+[[services]]
+binding = "HOME_OPS_AGENT"
+service = "home"
+entrypoint = "OpsAgentApi"
+props = { role = "agent" }
+
+[[services]]
+binding = "HOME_OPS_OWNER"
+service = "home"
+entrypoint = "OpsAgentApi"
+props = { role = "owner" }

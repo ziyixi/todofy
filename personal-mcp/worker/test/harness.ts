@@ -88,3 +88,44 @@ export function createToolCaller(name: string, register: (server: McpServer) => 
     return response.json<ToolCallResponse>();
   };
 }
+
+export type ListedTool = {
+  name: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+};
+
+/** The tools `register` lists, as tools/list answers them. */
+export async function listTools(name: string, register: (server: McpServer) => void): Promise<ListedTool[]> {
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
+    register(server);
+    return server;
+  }, { legacy: 'reject' });
+  handlers.push(handler);
+  const response = await handler.fetch(new Request('https://mcp.example.org/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2026-07-28',
+      'Mcp-Method': 'tools/list',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/list',
+      params: {
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
+        },
+      },
+    }),
+  }));
+  const reply = await response.json<{ result?: { tools: ListedTool[] } }>();
+  if (reply.result === undefined) throw new Error('tools/list failed');
+  return reply.result.tools;
+}

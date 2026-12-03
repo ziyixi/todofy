@@ -146,6 +146,24 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "ops-tools_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA + [":ops-answers.ts"],
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-tools.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:ops-agent-tools",
+        "//personal-mcp/worker/src:ops-owner-tools",
+        "//proto/common/wire/v1:ts",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "tasks_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -230,6 +248,7 @@ js_library(
     name = "runtime_helpers",
     srcs = [
         ":harness.ts",
+        ":ops-answers.ts",
         ":runtime/test-store.ts",
     ],
 )

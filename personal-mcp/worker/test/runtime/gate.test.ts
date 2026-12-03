@@ -38,8 +38,9 @@ function emptyHome(): ReadHomeResponse {
 }
 
 async function start(persist: string, received: unknown[], options: RuntimeOptions = {}) {
+  // Under Bazel the bundle takes this test's own proto package; resolved from the sources' real paths it could be an older one.
   const bundle = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}), entryPoints: ['src/index.ts'], bundle: true, format: 'esm', platform: 'browser',
+    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], alias: { '@ziyixi/proto': `${process.cwd()}/node_modules/@ziyixi/proto` } } : {}), entryPoints: ['src/index.ts'], bundle: true, format: 'esm', platform: 'browser',
     conditions: ['workerd', 'worker', 'browser'], target: 'es2024', external: ['cloudflare:workers', 'node:*'], write: false, logLevel: 'silent' });
   const output = bundle.outputFiles[0];
   if (!output) throw new Error('No bundled Worker');

@@ -1,5 +1,7 @@
 import type { SubscriptionStore } from './store.ts';
 import type { ContentToolEnv } from './content.ts';
+import type { OpsAgentToolEnv } from './ops-agent-tools.ts';
+import type { OpsOwnerToolEnv } from './ops-owner-tools.ts';
 import type { WatchToolEnv } from './watch.ts';
 
 /**
@@ -8,7 +10,7 @@ import type { WatchToolEnv } from './watch.ts';
  */
 export const STORE_OBJECT = 'owner';
 
-export interface Env extends ContentToolEnv, WatchToolEnv {
+export interface Env extends ContentToolEnv, WatchToolEnv, OpsAgentToolEnv, OpsOwnerToolEnv {
   SUBSCRIPTIONS: DurableObjectNamespace<SubscriptionStore>;
   /** The daily backup's private bucket (backup.ts), which a restore also reads; without it there is no backup. */
   BACKUPS?: R2Bucket;
