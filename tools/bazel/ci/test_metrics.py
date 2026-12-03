@@ -242,7 +242,8 @@ class SnapshotMetrics(unittest.TestCase):
         self.assertEqual(
             report["coverage"],
             {"runs": 12, "completed": 11, "main": 6, "branch": 4, "other_events": 1, "jobs": 11, "logs": 10,
-             "main_logs": 5, "main_plans": 0, "files": 11, "truncated": 1, "release_bases": 5},
+             "main_logs": 5, "main_plans": 0, "files": 11, "truncated": 1, "release_bases": 5,
+             "main_gitlinks": 6},
         )
         self.assertEqual(
             report["main_wall"], {"n": 6, "p50": 17.5, "p90": 22.5, "success": {"n": 4, "p50": 13.5, "p90": 18.5}}
@@ -308,6 +309,21 @@ class SnapshotMetrics(unittest.TestCase):
         )
         self.assertEqual(
             report["post_gate"], {"full_fleet": {"n": 0, "p50": None}, "narrow": {"n": 6, "p50": 4.5}}
+        )
+
+    def test_a_main_run_without_its_first_parent_is_a_gap_not_a_gitlink_move(self):
+        snapshot = fixture()
+        report = metrics.compute(snapshot)
+        run = next(run for run in snapshot["runs"] if run["id"] == 102)
+        self.assertNotEqual(run["gitlink"], run["parent_gitlink"])
+        run["parent_gitlink"], run["gitlinks_read"] = None, False
+        gap = metrics.compute(snapshot)
+        self.assertEqual(gap["coverage"]["main_gitlinks"], report["coverage"]["main_gitlinks"] - 1)
+        self.assertEqual(gap["private_retests"]["main_moved"], report["private_retests"]["main_moved"] - 1)
+        _, main, branches, _ = metrics.lanes(snapshot)
+        self.assertEqual(
+            gap["private_retests"],
+            metrics.compute_private_retests([item for item in main if item["id"] != 102], branches),
         )
 
     def test_dispatch_cancelled_and_in_progress_runs_are_excluded_from_main_and_green_sets(self):
@@ -495,6 +511,62 @@ class Collection(unittest.TestCase):
         self.assertNotIn(SENTINEL, dumped)
         self.assertNotIn(raw["gitlink"], dumped)
         self.assertNotIn("example.org", dumped)
+
+
+    def test_gitlinks_of_a_main_run_need_its_first_parent_in_the_clone(self):
+        sha, tree, link, parent_link = "a" * 40, "7" * 40, "e" * 40, "d" * 40
+        github = FakeGitHub(
+            {f"repos/o/r/git/trees/{tree}": {"tree": [{"path": "private", "type": "commit", "sha": link}]}}
+        )
+        token, parent = metrics.gitlink_token(link), metrics.gitlink_token(parent_link)
+        main = {"head_sha": sha, "lane": "main", "tree_id": tree}
+        branch = {**main, "lane": "branch"}
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(), "o/r", main), (token, None, False))
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(), "o/r", branch), (token, None, True))
+        local = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": parent_link})
+        self.assertEqual(metrics.run_gitlinks(github, local, "o/r", main), (token, parent, True))
+        self.assertEqual(metrics.run_gitlinks(github, FakeGit(commits={sha}, gitlinks={sha: link}), "o/r", main),
+                         (token, None, False))
+        unchanged = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": link})
+        self.assertEqual(metrics.run_gitlinks(github, unchanged, "o/r", main), (token, token, True))
+
+    def test_a_main_run_collected_before_main_was_fetched_is_not_cached(self):
+        raw = fixture()["raw"]
+        run = {**raw["run"], "head_branch": "main"}
+        sha, base, tree = run["head_sha"], "c2" * 20, run["head_commit"]["tree_id"]
+        routes = {
+            "repos/o/r/actions/workflows/ci.yml/runs?created=A..B&per_page=100&page=1": {
+                "total_count": 1,
+                "workflow_runs": [run],
+            },
+            "repos/o/r/actions/runs/900/jobs?filter=all&per_page=50&page=1": {"total_count": 2, "jobs": raw["jobs"]},
+            f"repos/o/r/git/trees/{tree}": raw["tree"],
+        }
+        texts = {"repos/o/r/actions/jobs/9001/logs": raw["log"]}
+        fetched = FakeGit(
+            commits={sha, sha + "^1", base},
+            changes={(sha + "^1", sha): ["private"], (base, sha): ["private"]},
+            gitlinks={sha: raw["gitlink"], sha + "^1": "d" * 40},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cache = metrics.Cache(Path(directory), "o/r")
+
+            def collect(git):
+                github = FakeGitHub(routes, texts)
+                return metrics.collect(github, git, "o/r", "ci.yml", "A", "B", cache=cache, workers=1)
+
+            before = collect(FakeGit())
+            self.assertFalse(before["runs"][0]["gitlinks_read"])
+            self.assertEqual(metrics.compute(before)["private_retests"]["main_moved"], 0)
+            self.assertEqual(metrics.compute(before)["coverage"]["main_gitlinks"], 0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+            after = collect(fetched)
+            self.assertTrue(after["runs"][0]["gitlinks_read"])
+            self.assertEqual(after["runs"][0]["files"], ["private"])
+            self.assertEqual(metrics.compute(after)["private_retests"]["main_moved"], 1)
+            self.assertEqual(len(list(Path(directory).iterdir())), 1)
+            self.assertEqual(collect(FakeGit())["runs"], after["runs"])
 
 
 class Refusals(unittest.TestCase):

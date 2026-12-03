@@ -78,7 +78,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000002",
-   "parent_gitlink": null
+   "parent_gitlink": null,
+   "gitlinks_read": true
   },
   {
    "id": 102,
@@ -211,7 +212,8 @@
     "private"
    ],
    "gitlink": "0000000000000002",
-   "parent_gitlink": "0000000000000001"
+   "parent_gitlink": "0000000000000001",
+   "gitlinks_read": true
   },
   {
    "id": 103,
@@ -275,7 +277,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000002",
-   "parent_gitlink": null
+   "parent_gitlink": null,
+   "gitlinks_read": true
   },
   {
    "id": 104,
@@ -379,7 +382,8 @@
     "tasks"
    ],
    "gitlink": "0000000000000002",
-   "parent_gitlink": "0000000000000002"
+   "parent_gitlink": "0000000000000002",
+   "gitlinks_read": true
   },
   {
    "id": 105,
@@ -593,7 +597,8 @@
     "private"
    ],
    "gitlink": "0000000000000003",
-   "parent_gitlink": "0000000000000002"
+   "parent_gitlink": "0000000000000002",
+   "gitlinks_read": true
   },
   {
    "id": 106,
@@ -637,7 +642,8 @@
    "files_truncated": true,
    "release_tops": null,
    "gitlink": "0000000000000004",
-   "parent_gitlink": null
+   "parent_gitlink": null,
+   "gitlinks_read": true
   },
   {
    "id": 107,
@@ -751,7 +757,8 @@
     "private"
    ],
    "gitlink": "0000000000000004",
-   "parent_gitlink": "0000000000000003"
+   "parent_gitlink": "0000000000000003",
+   "gitlinks_read": true
   },
   {
    "id": 108,
@@ -902,7 +909,8 @@
     "website"
    ],
    "gitlink": "0000000000000004",
-   "parent_gitlink": "0000000000000004"
+   "parent_gitlink": "0000000000000004",
+   "gitlinks_read": true
   },
   {
    "id": 109,
@@ -947,7 +955,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000005",
-   "parent_gitlink": null
+   "parent_gitlink": null,
+   "gitlinks_read": true
   },
   {
    "id": 110,
@@ -1048,7 +1057,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000005",
-   "parent_gitlink": "0000000000000004"
+   "parent_gitlink": "0000000000000004",
+   "gitlinks_read": true
   },
   {
    "id": 111,
@@ -1104,7 +1114,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000004",
-   "parent_gitlink": "0000000000000004"
+   "parent_gitlink": "0000000000000004",
+   "gitlinks_read": true
   },
   {
    "id": 112,
@@ -1137,7 +1148,8 @@
    "files_truncated": false,
    "release_tops": null,
    "gitlink": "0000000000000005",
-   "parent_gitlink": "0000000000000005"
+   "parent_gitlink": "0000000000000005",
+   "gitlinks_read": true
   }
  ],
  "dashboard_commits": 2,

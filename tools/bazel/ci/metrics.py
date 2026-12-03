@@ -6,8 +6,9 @@ Fetch main first (`git fetch origin main`), then run for example:
 
 Runs, jobs, the Changes job log, compare and tree reads come from `gh api`; file lists and gitlinks come from
 read-only Git commands. Reports carry category labels, counts and public commit prefixes only: never job names,
-commit titles, branch names or private revisions. A private gitlink is kept only as a salted hash so runs can be
-compared. The script refuses private repositories and any cache or snapshot path inside the repository.
+commit titles, branch names or private revisions. A private gitlink is kept only as a truncated hash (unsalted, so
+it hides nothing the public tree does not already show) so runs can be compared. The script refuses private
+repositories and any cache or snapshot path inside the repository.
 """
 
 from __future__ import annotations
@@ -517,7 +518,8 @@ def compute_private_retests(main: list[dict], branches: list[dict]) -> dict:
     moved = tested = sharded = retested = 0
     spent = 0.0
     for run in main:
-        if not run.get("gitlink") or run.get("gitlink") == run.get("parent_gitlink"):
+        # A first parent the clone did not have is a coverage gap (`main_gitlinks`), not a move.
+        if not run.get("gitlinks_read") or not run.get("gitlink") or run["gitlink"] == run.get("parent_gitlink"):
             continue
         moved += 1
         tests = private_tests(run)
@@ -589,6 +591,7 @@ def compute(snapshot: dict) -> dict:
             "files": sum(run.get("files") is not None for run in runs),
             "truncated": sum(bool(run.get("files_truncated")) for run in runs),
             "release_bases": sum(run.get("release_tops") is not None for run in main),
+            "main_gitlinks": sum(bool(run.get("gitlinks_read")) for run in main),
         },
         "main_wall": {**summary([wall(run) for run in main]), "success": summary(successful)},
         "reuse": compute_reuse(reuse_rows(main, green)),
@@ -693,7 +696,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             f" completed of {coverage['runs']} (main push {coverage['main']}, branch push {coverage['branch']},"
             f" other {coverage['other_events']}); coverage: jobs {coverage['jobs']}, plan logs {coverage['logs']}"
             f" (main {coverage['main_logs']}, plan artifacts {coverage['main_plans']}), files {coverage['files']},"
-            f" truncated {coverage['truncated']}, release bases {coverage['release_bases']}"
+            f" truncated {coverage['truncated']}, release bases {coverage['release_bases']},"
+            f" main gitlinks {coverage['main_gitlinks']}"
         ),
         (
             f"main wall: n {wall_['n']}, p50 {number(wall_['p50'])} min, p90 {number(wall_['p90'])} min"
@@ -976,21 +980,36 @@ def release_tops(git: Git, run: dict) -> list[str] | None:
     return None if files is None else sorted({name.split("/", 1)[0] for name in files})
 
 
-def run_gitlinks(github: GitHub, git: Git, repo: str, run: dict) -> tuple[str | None, str | None]:
+def run_gitlinks(github: GitHub, git: Git, repo: str, run: dict) -> tuple[str | None, str | None, bool]:
+    """Gitlink tokens of the run's commit and, for main, of its first parent, and whether both were read.
+
+    Only the local clone has a main commit's first parent, so a main run read from the REST tree is a gap.
+    """
     sha = run["head_sha"]
+    main = run["lane"] == "main"
     if git.has(sha):
-        parent = None
-        if run["lane"] == "main" and git.has(sha + "^1"):
-            parent = gitlink_token(git.gitlink(sha + "^1"))
-        return gitlink_token(git.gitlink(sha)), parent
+        if not main:
+            return gitlink_token(git.gitlink(sha)), None, True
+        if git.has(sha + "^1"):
+            return gitlink_token(git.gitlink(sha)), gitlink_token(git.gitlink(sha + "^1")), True
+        return gitlink_token(git.gitlink(sha)), None, False
     if run.get("tree_id"):
         tree = github.json(f"repos/{repo}/git/trees/{run['tree_id']}")
         entry = next(
             (item for item in tree.get("tree", []) if item.get("path") == "private" and item.get("type") == "commit"),
             None,
         )
-        return gitlink_token(entry["sha"]) if entry else None, None
-    return None, None
+        return gitlink_token(entry["sha"]) if entry else None, None, not main
+    return None, None, False
+
+
+def local_history(git: Git, run: dict) -> bool:
+    """Whether the clone had every commit a main run's Git-derived fields read; a run without them is not cached."""
+    if run["lane"] != "main":
+        return True
+    sha = run["head_sha"]
+    base = outputs_of(run).get("base", "")
+    return git.has(sha) and git.has(sha + "^1") and (not HEX40.match(base) or git.has(base))
 
 
 def collect_run(github: GitHub, git: Git, repo: str, raw: dict, *, logs: bool, ref: str) -> dict:
@@ -1005,7 +1024,9 @@ def collect_run(github: GitHub, git: Git, repo: str, raw: dict, *, logs: bool, r
     run["outputs"] = outputs
     run["files"], run["files_truncated"] = gap_or(lambda: run_files(github, git, repo, run, ref), (None, False))
     run["release_tops"] = release_tops(git, run)
-    run["gitlink"], run["parent_gitlink"] = gap_or(lambda: run_gitlinks(github, git, repo, run), (None, None))
+    run["gitlink"], run["parent_gitlink"], run["gitlinks_read"] = gap_or(
+        lambda: run_gitlinks(github, git, repo, run), (None, None, False)
+    )
     return run
 
 
@@ -1020,7 +1041,10 @@ def gap_or(read: Callable, missing):
 
 
 class Cache:
-    """Completed runs by id and attempt, outside the repository."""
+    """Completed runs by id and attempt, outside the repository.
+
+    `collect` skips a main run whose commits the clone lacked, so a later run after a fetch reads its Git fields.
+    """
 
     def __init__(self, directory: Path, repo: str):
         self.directory = Path(directory)
@@ -1070,7 +1094,7 @@ def collect(
         if cached is not None:
             return cached
         run = collect_run(github, git, repo, raw, logs=logs, ref=ref)
-        if cache:
+        if cache and local_history(git, run):
             cache.store(raw, run, logs)
         return run
 

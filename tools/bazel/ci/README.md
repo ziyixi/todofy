@@ -91,16 +91,18 @@ private release triggered them; main failures by the categories of the final att
 when nothing else failed); reruns; private re-tests of a revision a branch already passed; and time after the gate.
 
 Job logs are kept 90 days and plan artifacts (`bazel-plan-<sha>`, read as a fallback, as is a future tree-named
-plan) 7 days; missing data is listed under coverage, never guessed. Output carries category labels, counts and public
-commit prefixes only: no job names, commit titles, branch names or private revisions (a gitlink is kept only as a
-salted hash). It refuses private repositories and cache or snapshot paths inside the repository. `:metrics_test` is
-hermetic and also requires every `ci.yml` job to map to a category, so a change that renames a job or a step the
-metrics read updates `metrics.py` in the same change.
+plan) 7 days; missing data is listed under coverage, never guessed. A main run whose commit or first parent is not in
+the local clone counts under coverage (`main gitlinks`) rather than as a gitlink move, and is not cached, so a run
+after `git fetch origin main` reads it in full. Output carries category labels, counts and public commit prefixes
+only: no job names, commit titles, branch names or private revisions (a gitlink is kept only as a truncated hash,
+unsalted, so it hides nothing the public tree does not show). It refuses private repositories and cache or snapshot
+paths inside the repository. `:metrics_test` is hermetic and also requires every `ci.yml` job to map to a category,
+so a change that renames a job or a step the metrics read updates `metrics.py` in the same change.
 
 ```sh
 git fetch origin main
-python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --cache-dir   # default: the last 8 days
-python3 tools/bazel/ci/metrics.py --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
+python3 tools/bazel/ci/metrics.py --cache-dir   # no --since/--until: the last 8 days
+python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"
 ```
 
