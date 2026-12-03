@@ -1,11 +1,11 @@
 # Backup and restore
 
 HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
-the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's
-items and audit. It backs itself up every
-day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), and a restore loads a backup into a new,
-empty HomeState from inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)),
-copied into Home's code because apps never import each other.
+the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's items
+and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), copies
+the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
+inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)), copied into
+Home's code because apps never import each other.
 
 ## What the daily backup holds
 
@@ -14,8 +14,8 @@ state yet: after the release that bound the bucket, and after a restore. The Ala
 next day; a cron tick arms a lost one, so the first backup follows the first tick after that release. The Alarm runs
 through the same serialized chain as ticks and owner writes, so a step never interleaves with them. Only the Alarm and
 the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the manifest); a tick never does, so its
-outbound calls are unchanged. There is no cron of its own, no secret and no binding to another app; "Infra apply"
-creates the bucket (`infra/storage.tf`).
+outbound calls are unchanged. There is no cron of its own and no secret; the backup's one binding to another app is
+Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
@@ -28,8 +28,8 @@ creates the bucket (`infra/storage.tf`).
   (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`
   ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a passkey the owner
   removed after it; none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
-  `_cf_*` tables, among them the KV, which holds only this job's and a restore's own state. The Alarm is not data: a
-  restored store sets its own.
+  `_cf_*` tables, among them the KV, which holds only this job's, a verification's, the second copy's and a restore's
+  own state. The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
@@ -47,8 +47,8 @@ creates the bucket (`infra/storage.tf`).
   3 days, counted from the first job while there is none) and `backup_failed` (warning: from a failed job until a job
   completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
   attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
-  (GetBackupStatus) answers the job, the last complete backup and the last restore. There is no request-a-backup call:
-  the Alarm retries by itself.
+  (GetBackupStatus) answers the job, the last complete backup, its second copy, the newest verification and the last
+  restore. There is no request-a-backup call: the Alarm retries by itself.
 
 The bucket holds Home's observations and receipts: codes, counts and times, no business content. Keep it private and
 keep downloads outside the repository.
@@ -78,6 +78,56 @@ operations ([design](design.md) §15).
 
 A passed verification shows that the backup's parts are intact and complete, not that a restore succeeds: rehearse
 that as below.
+
+## Second copy
+
+The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
+`home`, `home-copies`; Storage's `BACKUP_OBJECT_CALLERS` names the pair, and the namespace starts at tier A), so the
+loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
+`worker/src/second-copy.ts`, with the shared [`@ziyixi/backup-copy`](../../packages/backup-copy/README.md).
+
+- **What.** The backup as it is: the parts its manifest names, in its order, then the manifest, each under its key in
+  the bucket (`backups/<job start>/...`). The tables a backup leaves out (`EXCLUDED_TABLES`: the guardrails' one-time
+  tokens `ops_tokens`, the VPS operations signing key `platform_ops_key`, and the owner's `passkeys` and
+  `passkey_challenges`) are in no copy, so none of them reaches Dropbox, and `latest.json` is not copied. A copy is
+  complete only once its manifest is there.
+- **When.** After a backup completes, the next Alarm invocation starts a copy job; its steps follow a second apart,
+  each in an invocation of its own, after a due backup or verification step and before the queue's. It waits while a
+  backup job runs, and while a restore is unfinished the Alarm takes only the restore's step. The first tick after the
+  release that bound it arms the Alarm for the copy of the newest backup there is.
+- **Bounds.** A step creates at most 10 objects or 32 MiB of them, and makes at most 42 calls (R2 reads and
+  `BackupObjects` calls), within an Alarm's bound; the tick calls neither. A copy of Home's tables is one or two steps.
+- **Failures.** A key that holds the same bytes is taken as copied; one that holds other bytes ends the job
+  `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
+  its metadata read first; three in a row end the job `storage_error`. A job that ended failed is tried again an hour
+  later from where it stopped, three times at most for a backup; then the copy waits for the next backup.
+- **Conditions.** Source `dashboard`: `second_copy_failed` (warning, the job's code counted, until a copy completes)
+  and `second_copy_stale` (warning: the backup the newest complete copy holds completed more than 3 days ago, or no
+  copy 3 days after the binding came). Without the binding nothing is copied and neither is raised. GetBackupStatus
+  answers `second_copy` (its status `not_configured`, `waiting`, `copying`, `ok` or `failed`, when the newest copy
+  completed and which backup it holds) and the newest `verification`.
+
+The copy's state is the KV key `second_copy`, which no backup holds and no restore writes. Nothing deletes a copy yet,
+and `BackupObjects` has no delete.
+
+To restore from the copy after R2 is lost: download a `backups/<job start>/` prefix from the namespace (Storage's
+console or its API), put its parts and then its manifest into the new bucket under the same keys, and name that
+prefix in RestoreBackup (`{"backup": "backups/<job start>/"}`; there is no `latest.json` to restore the newest by).
+The restore checks every part against the copied manifest's SHA-256 and rows, as below; nothing outside the copy
+checks the manifest itself.
+
+## The backup overview
+
+`GET /api/v1/backupOverview` (GetBackupOverview) answers every backup Home can see, for the 备份 tab: one entry for
+Home (`home`) and one for each ops-v1 app, in the registry's order, each with its last complete backup, its second
+copy and its newest verification. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the
+counters `second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`, `backup_verify_ok` and
+`backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`),
+with the time Home read it; what an app does not report is null, never guessed. Home's come from HomeState's own
+state. It reads one stored status per app and the KV and calls no app; it is refused while a restore is unfinished.
+备份 and each app's page show the copy (its time, or why there is none: 未配置, 等待复制, 正在复制, a failure's code in
+words, 过旧) and the verification (已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing
+for a null.
 
 ## A recent mistake
 
@@ -193,5 +243,7 @@ backs every table up to the local bucket; a restore into a store with rows is re
 an empty Home in another environment, which refuses other calls until it is done, verifies every table, moves its
 attention sequence and its item numbers and backs itself up row for row; and an object the Worker does not route to keeps its Alarm off.
 `worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, failed steps, a failed job,
-retention, a failed and resumed restore, a failed verification and the refusals. `bazel test //dashboard:check` runs
-them all; the remote commands above are separate, authorized operator work.
+retention, a failed and resumed restore, a failed verification, the refusals and the tick that arms the copy's next
+step. `worker/test/second-copy.test.ts` and `worker/test/runtime/second-copy.test.ts` copy a backup (in Node, and from
+the Alarm in workerd into a fake `BackupObjects`), and `worker/test/backup-overview.test.ts` covers the overview's
+facts. `bazel test //dashboard:check` runs them all; the remote commands above are separate, authorized operator work.

@@ -14,9 +14,9 @@ import type { OpsApp } from './api-types.ts';
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
-  AppRecordSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema, ListOpsItemsResponseSchema,
-  OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
-  RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionResponseSchema,
+  AppRecordSchema, BackupOverviewSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema,
+  ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
+  RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
@@ -43,7 +43,7 @@ import {
 } from './state.ts';
 import { ALL_LINES, FIRST_LINE, isQuotaLine, type QuotaLine, type WindowQuota } from './usage-history.ts';
 import { parseTimestamp } from './time.ts';
-import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
 /** What every handler gets: src/http.ts authenticated the owner before routing. */
@@ -308,8 +308,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 
   async getBackupStatus(request, ctx) {
     if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
-    const status = await callHome(() => home(ctx.env).backupStatus() as unknown as Promise<BackupStatus>);
+    const status = await callHome(() => home(ctx.env).backupStatus(ctx.at) as unknown as Promise<BackupStatus>);
     return ownAnswer(BackupStatusSchema, status);
+  },
+
+  async getBackupOverview(request, ctx) {
+    if (request.name !== 'backupOverview') throw dashboardError('NOT_FOUND');
+    const overview = await callHome(() => home(ctx.env).backupOverview(ctx.at) as unknown as Promise<BackupOverview>);
+    return ownAnswer(BackupOverviewSchema, overview);
   },
 
   async restoreBackup(request, ctx) {

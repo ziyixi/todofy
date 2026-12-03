@@ -1,7 +1,7 @@
 # `@ziyixi/backup-copy`
 
 The second copy of an app's newest complete backup, compiled into each TypeScript app that keeps one (Tasks, Personal
-MCP, the links app, Mailsort, Watch and Mail Hero; Todofy's Python Worker keeps the same rules in its own
+MCP, the links app, Mailsort, Watch, Mail Hero and Home; Todofy's Python Worker keeps the same rules in its own
 `todofy/worker/todofy/core/second_copy.py`): from the app's own R2 bucket into its own Dropbox namespace through Storage's
 [`BackupObjects`](../../storage/README.md#backupobjects) binding, whose props `{ app, namespace }` and Storage's
 `BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is TypeScript source with no runtime dependency (Web Crypto

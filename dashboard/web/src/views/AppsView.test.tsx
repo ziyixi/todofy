@@ -2,7 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts'
-import { appRecord, backupStatus, degradedApps, healthy, itemSummary, PLATFORM_OPS_KEY, status, todofyUnreachable, withCodex, type Scenario } from '../test/fixtures'
+import {
+  appRecord, backupOverview, backupStatus, degradedApps, healthy, itemSummary, NOW, PLATFORM_OPS_KEY, status, todofyUnreachable, withCodex, type Scenario,
+} from '../test/fixtures'
 import { freezeClock, installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, PATHS, type Call } from '../test/harness'
 
 /** A reminder with its control (a name and an etag; `n` tells their synthetic ids apart), as the Worker's strip gives it. */
@@ -189,6 +191,33 @@ describe('应用', () => {
     await user.click(within(dialog).getByRole('button', { name: '确认' }))
     await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1))
     expect(JSON.parse(calls.find((call) => call.method === 'POST')?.body ?? '{}')).toMatchObject({ app: 'todofy', level: 'shed' })
+  })
+
+  it("shows an app's second copy and newest verification under 备份, never their counters as numbers", async () => {
+    freezeClock()
+    const base = healthy()
+    const mail = status.mailHeroOk.last_backup_at as string
+    const copied = Date.parse(mail) + 60_000
+    const apps = base.ops.apps.map((card) => card.entry !== 'mail-hero' || card.status === null ? card : {
+      ...card, status: { ...card.status, counters: { ...card.status.counters, second_copy_at_ms: copied, second_copy_backup_at_ms: Date.parse(mail) } },
+    })
+    const calls = serve({
+      ...base,
+      ops: { ...base.ops, apps },
+      overview: backupOverview([{
+        entry: 'mail-hero', status_at: NOW.toISOString(), last_backup_at: mail,
+        second_copy: { status: null, copied_at: new Date(copied).toISOString(), backup_at: mail, failure: '', stale: false }, verification: null,
+      }]),
+    })
+    renderApp('#/apps/mail-hero')
+    const backups = within(await screen.findByRole('region', { name: '备份' }))
+    const copy = (await backups.findByText('第二副本')).closest('.fact') as HTMLElement
+    expect(copy.querySelector('time')).toHaveAttribute('dateTime', new Date(copied).toISOString())
+    expect(copy).not.toHaveTextContent(/失败|过旧/)
+    expect(backups.queryByText('备份校验')).toBeNull()
+    // Its counters are that fact, not numbers among 全部计数 (named or raw).
+    expect(screen.queryByText(/second_copy|第二副本完成时间/)).toBeNull()
+    expect(calls.filter((call) => call.path === PATHS.backupOverview)).toHaveLength(1)
   })
 
   it("shows Home's own page: the canary run, where its other operations are done, its backup and the passkeys", async () => {

@@ -33,7 +33,7 @@ test('entry and assets resolve from the dashboard root', () => {
   assert.deepEqual(config.assets, { directory: 'web/dist', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' })
 })
 
-test('the Durable Object, its backup bucket, the Ops service bindings and the one cron (no TaskInbox: Home creates no task)', () => {
+test('the Durable Object, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'HOME', class_name: 'HomeState' }] })
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['HomeState'] }])
   // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
@@ -55,6 +55,8 @@ test('the Durable Object, its backup bucket, the Ops service bindings and the on
     { binding: 'LINKS', service: 'links', entrypoint: 'Ops' },
     { binding: 'STORAGE', service: 'storage', entrypoint: 'Ops' },
     { binding: 'NEWSLETTER_CONSOLE', service: 'newsletter-console', entrypoint: 'Ops' },
+    // Storage's create-only BackupObjects: HomeState's backup's second copy (docs/backup.md "Second copy").
+    { binding: 'BACKUP_COPIES', service: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'home-copies' } },
   ])
   assert.deepEqual(config.triggers, { crons: ['*/30 * * * *'] })
 })

@@ -26,7 +26,8 @@
  * failed jobs in a row. A job never touches another backup; after its manifest, all but the newest KEEP complete
  * backups are deleted with every incomplete prefix older than it.
  *
- * Only the Alarm and the owner's RestoreBackup (latest.json and the manifest: restore.ts) call R2; the tick never does.
+ * Only the Alarm (this job, its verification and its second copy) and the owner's RestoreBackup (latest.json and the
+ * manifest: restore.ts) call R2; the tick never does.
  * Logs carry keys, counts and codes only, never row content.
  */
 import type { OpsSeverity } from './api-types.ts';
@@ -66,11 +67,16 @@ export const BACKUP_STALE_MS = 72 * HOUR_MS;
 /** 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 47;
 const MAX_LIST_PAGES = 10;
-/** The KV keys of the job's, a restore's and a verification's own state (HomeState's KV holds nothing else). */
+/**
+ * The KV keys of the job's, a restore's, a verification's and the second copy's own state (HomeState's KV holds nothing
+ * else, and no backup holds the KV).
+ */
 export const BACKUP_KEY = 'backup';
 export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (backup-verify.ts). */
 export const VERIFY_KEY = 'verify';
+/** The second copy's state (second-copy.ts; @ziyixi/backup-copy's COPY_KEY). */
+export const SECOND_COPY_KEY = 'second_copy';
 /**
  * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
  * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store

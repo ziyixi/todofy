@@ -74,11 +74,12 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 
 HomeState's Alarm prunes the inbox, the guardrails and the usage history (§20), backs every table up daily into
-`home-backups`, checks the newest backup while a `backup_verify` runs, runs a restore and runs the operation queue
-(§15), one bounded step per invocation through the same serialized chain; it arms itself for whichever is due first,
-and a tick arms a lost one. The KV holds only the backup's, a verification's and a restore's own state. While a
-restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`) and ticks do
-nothing. Details and hazards are in [backup](backup.md).
+`home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
+through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), one bounded step per invocation
+through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
+armed later than a copy due). The KV holds only the backup's, a verification's, the second copy's and a restore's own
+state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
+and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
@@ -186,8 +187,9 @@ The digest is Home's list of current warning and critical conditions; it is neve
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
-`backup_failed` (warning) report its own backup, and `backup_verify_failed` (warning) its last failed verification
-([backup](backup.md)); the `actions_*` warnings report GitHub Actions on `main` (§4.1).
+`backup_failed` (warning) report its own backup, `backup_verify_failed` (warning) its last failed verification, and
+`second_copy_failed` and `second_copy_stale` (warnings) its second copy ([backup](backup.md)); the `actions_*` warnings
+report GitHub Actions on `main` (§4.1).
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
@@ -209,11 +211,12 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Guard override and canary run | Serialized, UUID-identified actions with explicit receipts |
 | Attention dismiss/restore | Occurrence etag plus UUID; stale conditions return `ATTENTION_CHANGED` |
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
-| Backup status and restore | GetBackupStatus reads HomeState's own state; RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
+| Backup status and restore | GetBackupStatus reads HomeState's own state (its second copy and last verification too); RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 | Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
+| Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -875,9 +878,10 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
   and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
-  read (未接入监控, or probed or linked only), are named once with why. An app's newest verification is a fact of
-  its card once one ended (已校验，未演练 when it passed: the backup was read back, no restore was drilled); the second
-  copies are added when Home learns them; nothing stands in for them before.
+  read (未接入监控, or probed or linked only), are named once with why. Each card adds its second copy and newest
+  verification as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); 已校验，未演练 when a
+  verification passed: the backup was read back, no restore was drilled), and nothing for what is not reported; an
+  app's page shows the same under 备份.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).

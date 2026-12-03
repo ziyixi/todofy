@@ -4,7 +4,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status'
 import { vi } from 'vitest'
 import { App } from '../App'
 import { resetViewCacheForTests } from '../api/client'
-import { appRecord, backupStatus, NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, usageHistory, type Scenario } from './fixtures'
+import { appRecord, backupOverview, backupStatus, NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, usageHistory, type Scenario } from './fixtures'
 
 export interface Call {
   method: string
@@ -61,6 +61,7 @@ export const PATHS = {
   usageHistory: '/api/v1/usageHistory',
   appRecords: '/api/v1/appRecords/',
   backupStatus: '/api/v1/backupStatus',
+  backupOverview: '/api/v1/backupOverview',
 } as const
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -126,6 +127,7 @@ export function serve(
         return record === null ? apiError(409, 'aborted', '读取失败') : json(record ?? appRecord(entry))
       }
       if (path === PATHS.backupStatus) return json(current.backup ?? backupStatus())
+      if (path === PATHS.backupOverview) return current.overview === null ? apiError(409, 'aborted', '读取失败') : json(current.overview ?? backupOverview())
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
     if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home)

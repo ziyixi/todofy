@@ -188,6 +188,21 @@ describe('digest items', () => {
     ]);
   });
 
+  it("reports Home's own second copy: failed and stale (warnings), nothing without its binding", () => {
+    const day = 86_400_000;
+    const copy = { status: 'ok' as const, copied_at: NOW - day, backup_at: NOW - day - 60_000, code: null, since: NOW - 9 * day };
+    expect(items({ secondCopy: null })).toEqual([]);
+    expect(items({ secondCopy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null } })).toEqual([]);
+    expect(items({ secondCopy: copy })).toEqual([]);
+    expect(items({ secondCopy: { ...copy, status: 'failed', code: 'caller_not_allowed', backup_at: NOW - 4 * day } })).toEqual([
+      { source: 'dashboard', code: 'second_copy_failed', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { caller_not_allowed: 1 } },
+      { source: 'dashboard', code: 'second_copy_stale', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { age_seconds: 4 * 86_400, has_copy: 1 } },
+    ]);
+    // No copy three days after the copy found its binding.
+    expect(items({ secondCopy: { status: 'waiting', copied_at: null, backup_at: null, code: null, since: NOW - 4 * day } }).map(itemKey))
+      .toEqual(['dashboard:second_copy_stale']);
+  });
+
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },

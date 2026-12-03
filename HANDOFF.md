@@ -672,6 +672,31 @@ branch has succeeded (a failed Model Router publication stays in the next push r
 until it succeeds). Take the `expect` from the reconcile that follows that run, not from a daily or dispatched one
 while main is red.
 
+`claude/ops-17c-home-copy` (on `claude/ops-18-infra-c`) gives Home's own backup its second copy and the owner API the
+facts the 备份 tab needs. HomeState's Alarm copies the newest complete backup into `home-copies` through Storage's
+`BackupObjects` (binding `BACKUP_COPIES`, props `home`, `home-copies`; `dashboard/worker/src/second-copy.ts` with
+`@ziyixi/backup-copy`): the parts its manifest names, in order, then the manifest, so `latest.json` and the tables a
+backup leaves out (the guardrails' one-time tokens, the VPS operations signing key `platform_ops_key`, and the passkeys)
+are in no copy and never reach Dropbox. Each step is an Alarm invocation of its own, after a due backup or
+verification step and before the queue's, at most ten objects and 42 calls; none while a backup job runs or a restore
+is unfinished; the tick only arms the Alarm when a copy is due before it. The state is the KV key `second_copy`. Home
+raises its own `second_copy_failed` and `second_copy_stale` (warnings, source `dashboard`), which its pages name;
+GetBackupStatus also answers `second_copy` and the newest `verification`. `GetBackupOverview`
+(`GET /api/v1/backupOverview`) answers Home's own and each ops-v1 app's last complete backup, second copy and newest
+verification, from the stored statuses and HomeState's state, with no app call, at most 32 entries; 备份 and each
+app's page show the copy and the verification beside the last complete backup, in words (a failure's code, 过旧,
+已校验，未演练), and nothing for what an app does not report, and 全部计数 no longer lists their counters as numbers.
+Storage's `BACKUP_OBJECT_CALLERS` names the new pair, and CI already releases Storage before Home
+(`claude/ops-10-home-bindings` made Dashboard deploy need Storage deploy). The Worker bundle is
+273.5 KiB gzip (Bazel's node), its budget raised from 270 to 275 KiB; the UI's JavaScript 206.9 of 210 KiB gzip. Tests: `//dashboard:check` (unit and workerd
+second-copy and overview tests, the API CPU test with the overview), `//storage:check`, `//packages/backup-copy:check`,
+`//.github/scripts:check`, `//tools/cloud-config:check`, `//tools/service-catalog:check`, `//proto:check` and the
+generator checks. It releases Storage, Home and Personal MCP (`dashboard.ui.v1` changed); there is no `docs(rules)`
+commit. After the release, the first tick arms Home's Alarm and it copies the newest existing backup within seconds;
+GetBackupStatus then shows `second_copy.status` `ok`. Home released alone before Storage gets `CALLER_NOT_ALLOWED`,
+raised as `second_copy_failed`, until Storage is released and a retry (an hour later, three times for a backup) or
+the next daily backup is copied.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

@@ -64,6 +64,8 @@ export const PATHS = {
   refreshCloudflare: '/api/v1/cloudflareView:refresh',
   guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
+  backupStatus: '/api/v1/backupStatus',
+  backupOverview: '/api/v1/backupOverview',
   csrf: '/api/csrf',
 } as const;
 
@@ -157,7 +159,7 @@ async function answerOf<T>(name: ViewId | 'registry', response: Response): Promi
 export async function startFlows(
   options: {
     bindings?: Record<string, string>; usage?: SyntheticUsage; persist?: string; inspectorPort?: number; desired?: DesiredState; backups?: boolean;
-    queueProbe?: boolean; opsAgent?: boolean;
+    copies?: boolean; queueProbe?: boolean; opsAgent?: boolean;
   } = {},
 ): Promise<FlowHarness> {
   const analytics: Analytics = { answer: options.usage ?? {}, requests: [] };
@@ -169,6 +171,7 @@ export async function startFlows(
     ...(options.persist === undefined ? {} : { persist: options.persist }),
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
     ...(options.backups === undefined ? {} : { backups: options.backups }),
+    ...(options.copies === undefined ? {} : { copies: options.copies }),
     ...(options.queueProbe === undefined ? {} : { queueProbe: options.queueProbe }),
     ...(options.opsAgent === undefined ? {} : { opsAgent: options.opsAgent }),
     async outbound(request) {

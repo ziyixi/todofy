@@ -1,7 +1,7 @@
 import { ChevronLeft, ExternalLink } from 'lucide-react'
 import type { CloudflareView, HomeView, OpsView, RegistryEntry } from '../../../worker/src/api-types.ts'
 import type { AppRecord } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import { useAppRecord, useBackupStatus } from '../api/queries'
+import { useAppRecord, useBackupOverview, useBackupStatus } from '../api/queries'
 import { AppGrid } from '../components/AppCard'
 import {
   AboutSection, BackupSection, EntryLevel, healthOf, ItemsSection, OperationsSection, SignalsSection, StatusNotices, UsageSection, WebsiteSyncSection,
@@ -10,7 +10,7 @@ import { PasskeysPanel } from '../components/PasskeysPanel'
 import { PlatformKeyPanel } from '../components/PlatformKeyPanel'
 import { EntryIcon } from '../components/status'
 import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } from '../components/ui'
-import { appBackup, appVerification, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
+import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
 import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status'
 import { formatNumber, formatRelative } from '../lib/format'
 import { appGroups, entryOf, readIn, type Reg } from '../lib/registry'
@@ -109,6 +109,8 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
   const record = useAppRecord(entry.id)
   const self = entry.status_type === 'self'
   const ownBackup = useBackupStatus(self)
+  // Its second copy and newest verification: Home's own and an ops-v1 app's (GetBackupOverview, shared with 备份).
+  const overview = useBackupOverview(self || entry.status_type === 'ops_v1')
   const card = ops?.apps.find((candidate) => candidate.entry === entry.id)
   // Home's own entry is not in the home view: its level is judged from the view's tick, its signals are the strip's own.
   const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id)
@@ -168,7 +170,7 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
           {self ? <PlatformKeyPanel now={now} /> : null}
         </Column>
         <Column>
-          <BackupSection backup={backup} verification={self ? null : appVerification(card)} now={now} />
+          <BackupSection backup={backup} extra={overview.data?.apps.find((app) => app.entry === entry.id)} now={now} />
           <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} />
           <ItemsSection reg={reg} record={record} now={now} />
           <AboutSection reg={reg} entry={entry} />

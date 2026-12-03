@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import type { OpsStatus, RegistryEntry } from '../../../worker/src/api-types.ts'
+import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.json'
 import watchDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json'
-import { appBackup, appVerification } from '../lib/backup'
+import { appBackup } from '../lib/backup'
 import { signalLabel } from '../lib/labels'
 import { registry } from '../test/fixtures'
 import { BackupSection, healthOf, SignalsSection, StatusNotices } from './AppSections'
@@ -47,44 +48,69 @@ describe("the app page's status", () => {
   })
 })
 
-describe('备份 of an app that verifies its backups', () => {
-  /** A synthetic Tasks status (the watch app's fixture under Tasks' name) with the verification's counters. */
-  const verifying = (counters: Record<string, number> = {}) =>
+describe('备份 of an app that verifies and copies its backups', () => {
+  const VERIFIED = Date.parse('2026-10-01T13:00:00Z')
+  const BACKED_UP = Date.parse(watchOk.last_backup_at)
+  /** A synthetic Tasks status (the watch app's fixture under Tasks' name) with the verification's and copy's counters. */
+  const reporting = (counters: Record<string, number> = {}) =>
     ({ ...watchOk, app: 'tasks', counters: { ...watchOk.counters, ...counters } }) as unknown as OpsStatus
-  const showBoth = (status: OpsStatus) => {
+  /** GetBackupOverview's entry for it: what the Worker reads from those counters (worker backup-overview.ts). */
+  const extra = (patch: Partial<AppBackup> = {}): AppBackup => ({
+    entry: 'tasks', status_at: '2026-10-01T14:00:00.000Z', last_backup_at: watchOk.last_backup_at, second_copy: null, verification: null, ...patch,
+  })
+  const showBoth = (status: OpsStatus, overview: AppBackup | undefined) => {
     const detail = card(status)
     render(
       <>
         <SignalsSection entry={WATCH} card={detail} state={undefined} now={NOW} />
-        <BackupSection backup={appBackup(detail)} verification={appVerification(detail)} now={NOW} />
+        <BackupSection backup={appBackup(detail)} extra={overview} now={NOW} />
       </>,
     )
   }
 
-  it('shows the last verification as one fact beside the last backup, not as raw counters', () => {
-    const verified = Date.parse('2026-10-01T13:00:00Z')
-    const backedUp = Date.parse(watchOk.last_backup_at)
-    showBoth(verifying({ backup_verify_at_ms: verified, backup_verify_ok: 1, backup_verify_backup_at_ms: backedUp }))
-    for (const code of ['backup_verify_at_ms', 'backup_verify_ok', 'backup_verify_backup_at_ms']) expect(screen.queryByText(new RegExp(code))).toBeNull()
-    // No epoch milliseconds as a grouped number either, and no counter of it under 全部计数.
+  it('shows the copy and the last verification as facts beside the last backup, not as raw counters', () => {
+    const copied = BACKED_UP + 30_000
+    showBoth(
+      reporting({ backup_verify_at_ms: VERIFIED, backup_verify_ok: 1, backup_verify_backup_at_ms: BACKED_UP, second_copy_at_ms: copied, second_copy_backup_at_ms: BACKED_UP }),
+      extra({
+        second_copy: { status: null, copied_at: new Date(copied).toISOString(), backup_at: new Date(BACKED_UP).toISOString(), failure: '', stale: false },
+        verification: { result: 'passed', finished_at: new Date(VERIFIED).toISOString(), backup_at: new Date(BACKED_UP).toISOString() },
+      }),
+    )
+    for (const code of ['backup_verify_at_ms', 'backup_verify_ok', 'backup_verify_backup_at_ms', 'second_copy_at_ms', 'second_copy_backup_at_ms']) {
+      expect(screen.queryByText(new RegExp(code))).toBeNull()
+    }
+    // No epoch milliseconds as a grouped number either, and none of them under 全部计数.
     expect(screen.queryByText(/\d{1,3}(,\d{3}){4}/)).toBeNull()
-    expect(within(screen.getByLabelText('计数')).queryByText(/校验/)).toBeNull()
-    const fact = screen.getByText('备份校验').closest('.fact') as HTMLElement
-    expect(within(fact).getByText(/已校验，未演练/)).toBeInTheDocument()
-    expect(fact.querySelector('time')).toHaveAttribute('datetime', new Date(verified).toISOString())
-    expect(fact).not.toHaveTextContent('不是最新')
+    expect(within(screen.getByLabelText('计数')).queryByText(/校验|副本/)).toBeNull()
+    const verified = screen.getByText('备份校验').closest('.fact') as HTMLElement
+    expect(verified).toHaveTextContent('已校验，未演练')
+    expect(verified.querySelector('time')).toHaveAttribute('datetime', new Date(VERIFIED).toISOString())
+    expect(verified).not.toHaveTextContent('不是最新')
+    const copy = screen.getByText('第二副本').closest('.fact') as HTMLElement
+    expect(copy.querySelector('time')).toHaveAttribute('datetime', new Date(copied).toISOString())
+    expect(copy).not.toHaveTextContent(/失败|过旧/)
   })
 
-  it('says when the last verification failed, and when it checked an older backup', () => {
-    showBoth(verifying({ backup_verify_at_ms: Date.parse('2026-10-01T13:00:00Z'), backup_verify_ok: 0, backup_verify_backup_at_ms: 1 }))
-    const fact = screen.getByText('备份校验').closest('.fact') as HTMLElement
-    expect(fact).toHaveTextContent('校验未通过')
-    expect(fact).toHaveTextContent('校验的不是最新一份')
+  it('says when the last verification failed or checked an older backup, and when the copy failed or is stale', () => {
+    showBoth(reporting(), extra({
+      second_copy: { status: null, copied_at: '2026-09-20T12:00:00.000Z', backup_at: '2026-09-20T11:59:00.000Z', failure: 'copy_conflict', stale: true },
+      verification: { result: 'failed', finished_at: new Date(VERIFIED).toISOString(), backup_at: '1970-01-01T00:00:00.001Z' },
+    }))
+    const verified = screen.getByText('备份校验').closest('.fact') as HTMLElement
+    expect(verified).toHaveTextContent('校验未通过')
+    expect(verified).toHaveTextContent('校验的不是最新一份')
+    const copy = screen.getByText('第二副本').closest('.fact') as HTMLElement
+    expect(copy).toHaveTextContent(/^第二副本复制失败：Dropbox 里同名对象内容不同 · 上一份 .* · 过旧$/)
   })
 
-  it('has no verification fact before the first one ends', () => {
-    showBoth(verifying())
-    expect(screen.queryByText('备份校验')).toBeNull()
-    expect(screen.queryByText(/校验|演练/)).toBeNull()
+  it('has no copy or verification fact before the app reports one, or before the overview answers', () => {
+    showBoth(reporting(), extra())
+    expect(screen.queryByText(/副本|校验|演练/)).toBeNull()
+  })
+
+  it('has no such fact while the overview is not read', () => {
+    showBoth(reporting(), undefined)
+    expect(screen.queryByText(/副本|校验|演练/)).toBeNull()
   })
 })

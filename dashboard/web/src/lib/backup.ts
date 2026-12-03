@@ -1,8 +1,9 @@
 /**
  * An app's backup as 备份 and its page show it (docs/design.md "Home's pages"), from what the app itself reports:
  * ops-v1's `last_backup_at` and its backup signals (`backup_active`, `backup_failed`, `backup_stale`,
- * `backup_disabled`) and its verification's counters, and for Home its own GetBackupStatus. Nothing is inferred: an
- * app that reports no backup is 没有报告, not 正常.
+ * `backup_disabled`), and for Home its own GetBackupStatus; its second copy and newest verification as GetBackupOverview
+ * answers them (components/AppSections.tsx BackupExtraFacts). Nothing is inferred: an app that reports no backup is
+ * 没有报告, not 正常.
  */
 import type { AppDetail } from '../../../worker/src/api-types.ts'
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
@@ -36,35 +37,12 @@ export function appBackup(card: AppDetail | undefined): BackupState {
 }
 
 /**
- * A backup verification's counters (Tasks, Personal MCP; contracts/ops-v1): the pages show them as one fact beside the
- * last backup, never as numbers among 全部计数.
+ * The counters of a backup's verification and second copy (contracts/ops-v1): times as epoch milliseconds, which the
+ * pages show as facts under 备份 (GetBackupOverview reads them), never as numbers among 全部计数.
  */
-export const VERIFY_COUNTERS: ReadonlySet<string> = new Set(['backup_verify_at_ms', 'backup_verify_ok', 'backup_verify_backup_at_ms'])
-
-/** The newest backup verification that ended, as an app reports it. */
-export interface Verification {
-  readonly passed: boolean
-  /** When it ended. */
-  readonly at: string
-  /** When the backup it checked completed. */
-  readonly backupAt: string
-}
-
-/** A counter's epoch milliseconds as a time; null when it is absent or no instant. */
-function timeOf(value: number | undefined): string | null {
-  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15 ? new Date(value).toISOString() : null
-}
-
-/** An ops-v1 app's newest verification from its last status; null when it reports none. */
-export function appVerification(card: AppDetail | undefined): Verification | null {
-  const status = card?.status ?? null
-  if (status === null) return null
-  const at = timeOf(status.counters.backup_verify_at_ms)
-  const backupAt = timeOf(status.counters.backup_verify_backup_at_ms)
-  if (at === null || backupAt === null) return null
-  const failed = status.counters.backup_verify_ok !== 1 || status.signals.some((signal) => signal.code === 'backup_verify_failed')
-  return { passed: !failed, at, backupAt }
-}
+export const BACKUP_FACT_COUNTERS: ReadonlySet<string> = new Set([
+  'backup_verify_at_ms', 'backup_verify_ok', 'backup_verify_backup_at_ms', 'second_copy_at_ms', 'second_copy_backup_at_ms',
+])
 
 /** An app whose status Home does not read (a site, an unmonitored entry): no backup Home could see. */
 export const NO_STATUS: BackupState = { label: NOT_REPORTED, tone: 'neutral', at: null, note: 'Home 不读这个应用的状态，看不到它的备份。' }
