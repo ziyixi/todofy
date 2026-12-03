@@ -20,7 +20,6 @@ from cloud_profile import (
     read_public,
     require,
     worker_secret_manifests,
-    worker_secret_specs,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -308,7 +307,6 @@ def generated_files(root: Path) -> dict[str, str]:
     outputs[IDENTITY_MODULE] = identity_module(profile, resources)
     outputs[PLATFORM_IDENTITY] = platform_identity(profile, resources)
     if (root / "tools/cloud-config").is_dir():
-        outputs["tools/cloud-config/worker-secrets.json"] = json.dumps(worker_secret_specs(root), indent=2, sort_keys=True) + "\n"
         for worker, manifest in worker_secret_manifests(root).items():
             outputs[SECRET_MANIFESTS + "/" + worker + ".json"] = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     outputs.update(application_files(root, profile))

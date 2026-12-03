@@ -116,6 +116,7 @@ js_library(
     deps = [
         ":source_worker_secret_size_mjs",
         "//tools/cloud-config:worker-secrets",
+        "//tools/cloud-config/secrets:home",
     ],
 )
 

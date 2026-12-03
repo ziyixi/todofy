@@ -5,8 +5,9 @@
 // - with `wrangler deploy --var NAME:value`: BUILD_SHA (the commit). The console has no GitHub-variable switches;
 // - with `--secrets-file`: the owner's addresses, which are Home's (one person, the same Access identities): the deploy
 //   job fills NEWSLETTER_CONSOLE_ACCESS_OWNER(_ALIASES) from Home's identity secrets, and of Home's map
-//   (DASHBOARD_WORKER_SECRETS) only ACCESS_OWNER and ACCESS_OWNER_ALIASES are taken (worker-secrets.json
-//   identity_from): nothing else of Home's reaches this Worker. The console holds no credential of its own.
+//   (DASHBOARD_WORKER_SECRETS) only ACCESS_OWNER and ACCESS_OWNER_ALIASES are taken (identity_from in
+//   tools/cloud-config/secrets/newsletter-console.json): nothing else of Home's reaches this Worker. The console holds
+//   no credential of its own.
 //
 // The Access application's AUD is absent from ../wrangler.toml until "Infra apply" creates it (README.md 上线顺序): a
 // real deploy needs it committed and well formed, and a dry run (CI's bundle check) is allowed only while it is absent.

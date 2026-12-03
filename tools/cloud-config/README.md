@@ -59,15 +59,16 @@ up or create a Cloudflare workers.dev subdomain. Bootstrap must first provision 
 
 ## Worker secrets
 
-Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing
-binding names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
-`github_secret`, `required` and `optional` lists. The generator writes the same public map to
-`tools/cloud-config/worker-secrets.json`, and each Worker's entry to its own manifest,
-`tools/cloud-config/secrets/<worker>.json` (`cloud_profile.worker_secret_manifests`), one Bazel target per file so
-that one Worker's declarations are a release input of that Worker only. Only a Worker that runs a script has a
-manifest: the assets-only website has no deploy wrapper and may declare no secret. `--check` also refuses a manifest
-whose Worker is gone, and generation removes it. Bootstrap validates private values separately; no secret values are
-written by this generator.
+Each app manifest lists its Worker's `personal_secrets`, `manual_secrets` and `optional_secrets`, containing binding
+names only. `cloud_profile.worker_secret_specs(root)` returns the validated Worker-to-GitHub map with
+`github_secret`, `required` and `optional` lists. The generator writes each Worker's entry to its own public
+manifest, `tools/cloud-config/secrets/<worker>.json` (`cloud_profile.worker_secret_manifests`), one Bazel target per
+file (`//tools/cloud-config/secrets:<worker>`) that the Worker's deploy library depends on, so one Worker's
+declarations are a release input of that Worker only (and of Home, whose bundled `drift-desired.json` names every
+Worker's secrets; a Home change also reaches the Workers that borrow its identity). Only a Worker that runs a script
+has a manifest: the assets-only website has no deploy wrapper and may declare no secret. `--check` also refuses a
+manifest whose Worker is gone, and generation removes it. Bootstrap validates private values separately; no secret
+values are written by this generator.
 
 Every deploy wrapper reads only its own Worker's manifest: `worker-secrets.mjs` loads `secrets/<worker>.json` for a
 plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name, and Todofy's `deploy_vars.py` reads its two.
