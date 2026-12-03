@@ -1,8 +1,8 @@
 # Pin the private application's data-quality fixes, part 2
 
 Branch: claude/project-thread-6dpc9w
-Status: in-progress
-Updated: 2026-12-03
+Status: merged
+Archived: 2026-12-03
 
 ## Done
 
@@ -13,16 +13,15 @@ Updated: 2026-12-03
 
 ## Remaining
 
-1. `CI gate` green on this branch, then squash-merge.
-2. The private deploy and the same-SHA `Personal cloud reconcile` pass on `main`.
+None on this branch: it merges once `CI gate` is green. The private deploy and the same-SHA reconcile run on `main`.
 
 ## Evidence
 
 The private collector suite (outside Bazel) gives the same environment-only failures as the private `main`; web
 `tsc` and `vitest` pass; the proto descriptors without source info are unchanged. Details and the post-deploy checks
-are in [private/HANDOFF.md](../private/HANDOFF.md).
+are in `private/HANDOFF.md`.
 
 ## After release
 
 The post-deploy checks run on the next daily quality reports and the next weekly cycle; they are recorded only in
-[private/HANDOFF.md](../private/HANDOFF.md).
+`private/HANDOFF.md`.
