@@ -742,14 +742,103 @@ def test_api_credentials_have_fixed_origin_no_redirect_or_environment_proxy(
         ),
         urllib_error.URLError(SECRET),
         TimeoutError(SECRET),
+        ConnectionResetError(SECRET),
     ],
 )
 def test_api_failures_never_echo_credentials_or_remote_text(release, error):
     api = release.GitHub("ziyixi/newsletter", SECRET)
     api.opener = mock.Mock()
     api.opener.open.side_effect = error
+    api.sleep = mock.Mock()
     with pytest.raises(release.ReleaseError) as caught:
         api.request("GET", "/git/ref/heads/main")
+    assert SECRET not in str(caught.value)
+
+
+def http_error(code: int) -> urllib_error.HTTPError:
+    return urllib_error.HTTPError("https://example.org", code, SECRET, {}, None)
+
+
+def flaky_api(release, *outcomes):
+    """A client whose opener answers each outcome in turn and never sleeps."""
+    api = release.GitHub("ziyixi/newsletter", SECRET)
+    api.opener = mock.Mock()
+    api.opener.open.side_effect = list(outcomes)
+    sleeps = []
+    api.sleep = sleeps.append
+    return api, sleeps
+
+
+def test_api_reads_retry_transient_gateway_and_connection_failures(release):
+    # A heavy CI run's job listing answers 502 or 504 now and then; a read is
+    # safe to repeat after a short, bounded wait.
+    api, sleeps = flaky_api(
+        release,
+        http_error(502),
+        http_error(504),
+        io.BytesIO(b'{"synthetic":true}'),
+    )
+    assert api.request("GET", "/actions/runs/1/jobs") == {"synthetic": True}
+    assert api.opener.open.call_count == 3
+    assert sleeps == [2, 5]
+
+    api, sleeps = flaky_api(
+        release,
+        ConnectionResetError(SECRET),
+        urllib_error.URLError(SECRET),
+        io.BytesIO(b'{"synthetic":true}'),
+    )
+    assert api.request("GET", "/git/ref/heads/main") == {"synthetic": True}
+    assert api.opener.open.call_count == 3
+    assert sleeps == [2, 5]
+
+
+def test_api_read_retries_are_bounded_and_never_echo_remote_text(release):
+    api, sleeps = flaky_api(release, *(http_error(502) for _ in range(4)))
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request("GET", "/actions/runs/1/jobs")
+    assert api.opener.open.call_count == 3
+    assert sleeps == [2, 5]
+    assert str(caught.value) == "GitHub release request failed (HTTP 502)"
+    assert SECRET not in str(caught.value)
+
+
+@pytest.mark.parametrize("code", [401, 403, 404, 422])
+def test_api_reads_do_not_retry_definite_refusals(release, code):
+    api, sleeps = flaky_api(release, http_error(code), io.BytesIO(b"{}"))
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request("GET", "/git/ref/heads/main")
+    assert api.opener.open.call_count == 1
+    assert sleeps == []
+    assert str(caught.value) == f"GitHub release request failed (HTTP {code})"
+
+
+def test_api_allowed_missing_ref_is_an_answer_not_a_retry(release):
+    api, sleeps = flaky_api(release, http_error(404), io.BytesIO(b"{}"))
+    assert api.request("GET", "/git/ref/heads/published", missing=True) is None
+    assert api.opener.open.call_count == 1
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        lambda: http_error(502),
+        lambda: urllib_error.URLError(SECRET),
+        lambda: TimeoutError(SECRET),
+        lambda: ConnectionResetError(SECRET),
+    ],
+    ids=["http-502", "url-error", "timeout", "connection-reset"],
+)
+def test_api_writes_are_single_attempts(release, method, failure):
+    # The write may have landed before the failure, so repeating it is the
+    # caller's decision (see the ambiguous ref update test above).
+    api, sleeps = flaky_api(release, failure(), io.BytesIO(b"{}"))
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request(method, "/git/refs/heads/published", {"sha": COMMIT})
+    assert api.opener.open.call_count == 1
+    assert sleeps == []
     assert SECRET not in str(caught.value)
 
 
@@ -838,7 +927,7 @@ def test_image_job_listing_is_paginated_and_requires_exact_job(release):
             if path.endswith("&page=1"):
                 return {
                     "jobs": [{"name": "unrelated", "conclusion": "success"}]
-                    * 100
+                    * 50
                 }
             return {
                 "jobs": [
@@ -852,6 +941,38 @@ def test_image_job_listing_is_paginated_and_requires_exact_job(release):
 
     api.request.side_effect = request
     assert release.compatible_engine(api, NEW) == NEW
+    identity = run_record(NEW)["id"]
+    assert job_listings(api) == [
+        f"/actions/runs/{identity}/jobs?filter=latest&per_page=50&page={page}"
+        for page in (1, 2)
+    ]
+
+
+def job_listings(api) -> list[str]:
+    return [
+        call.args[1]
+        for call in api.request.call_args_list
+        if "/jobs?" in call.args[1]
+    ]
+
+
+@pytest.mark.parametrize("count,pages", [(49, 1), (50, 6)])
+def test_image_job_listing_ends_at_a_short_page_or_the_job_bound(
+    release, count, pages
+):
+    # Six pages of 50 keep the 300-job bound of three pages of 100.
+    api = api_fixture(runs=[run_record(NEW)])
+    original = api.request.side_effect
+
+    def request(method, path, value=None, **kwargs):
+        if path.startswith("/actions/runs/"):
+            return {"jobs": [{"name": "unrelated"}] * count}
+        return original(method, path, value, **kwargs)
+
+    api.request.side_effect = request
+    assert release.compatible_engine(api, NEW) is None
+    assert len(job_listings(api)) == pages
+    assert job_listings(api)[-1].endswith(f"&per_page=50&page={pages}")
 
 
 def test_direct_config_only_difference_and_already_published_helpers(release):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 import hashlib
 import http.client as http_client
 import json
@@ -17,6 +18,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 from typing import Any, IO
 import urllib.error as error
 import urllib.request as urllib_request
@@ -30,6 +32,15 @@ PUBLISHED_BRANCH = "published"
 CONTENT_PREFIX = "newsletter/content-config/"
 SERVICE_IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
 PUBLISH_JOB = "Newsletter image publish"
+# GitHub answers a slow read, such as a heavy CI run's job listing, with a
+# transient 5xx. A read is safe to repeat; a write (an ambiguous ref update)
+# is not. Three attempts in all, sleeping these seconds between them.
+RETRY_DELAYS = (2, 5)
+RETRY_STATUSES = frozenset({500, 502, 503, 504})
+# Job listings at 100 per page took over 8 s for a heavy run and sometimes
+# answered 502; six pages of 50 keep the same 300-job bound.
+JOB_PAGE_SIZE = 50
+JOB_PAGES = 6
 
 
 class ReleaseError(RuntimeError):
@@ -82,6 +93,7 @@ class GitHub:
         self.opener = urllib_request.build_opener(
             urllib_request.ProxyHandler({}), NoRedirect()
         )
+        self.sleep: Callable[[float], object] = time.sleep
 
     def request(
         self,
@@ -95,6 +107,8 @@ class GitHub:
 
         JSON shapes vary by endpoint and remain untrusted until callers check
         the required fields. HTTP errors never include response text or tokens.
+        Only a GET is retried, on a 5xx gateway or server error or a lost
+        connection; POST and PATCH are single attempts.
         """
         if (
             method not in {"GET", "POST", "PATCH"}
@@ -118,22 +132,31 @@ class GitHub:
                 "User-Agent": "newsletter-content-config-ci",
             },
         )
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                raw = response.read(MAX_RESPONSE + 1)
-            if len(raw) > MAX_RESPONSE:
-                raise ResponseTooLargeError(
-                    "GitHub response exceeds the release limit"
-                )
-            return json.loads(raw)
-        except error.HTTPError as exc:
-            if missing and exc.code == 404:
-                return None
-            raise ReleaseError(
-                f"GitHub release request failed (HTTP {exc.code})"
-            ) from None
-        except (error.URLError, TimeoutError, ValueError, RecursionError):
-            raise ReleaseError("GitHub release request failed") from None
+        waits = list(RETRY_DELAYS) if method == "GET" else []
+        while True:
+            try:
+                with self.opener.open(request, timeout=30) as response:
+                    raw = response.read(MAX_RESPONSE + 1)
+                if len(raw) > MAX_RESPONSE:
+                    raise ResponseTooLargeError(
+                        "GitHub response exceeds the release limit"
+                    )
+                return json.loads(raw)
+            except error.HTTPError as exc:
+                if missing and exc.code == 404:
+                    return None
+                if not waits or exc.code not in RETRY_STATUSES:
+                    raise ReleaseError(
+                        f"GitHub release request failed (HTTP {exc.code})"
+                    ) from None
+            except (error.URLError, TimeoutError, ConnectionError):
+                if not waits:
+                    raise ReleaseError(
+                        "GitHub release request failed"
+                    ) from None
+            except (ValueError, RecursionError):
+                raise ReleaseError("GitHub release request failed") from None
+            self.sleep(waits.pop(0))
 
     def main(self) -> str:
         """Return the current full main-branch commit identity."""
@@ -184,10 +207,11 @@ def released_image(api: GitHub, run: dict[str, Any]) -> bool:
         or identity < 1
     ):
         return False
-    for page in range(1, 4):
+    for page in range(1, JOB_PAGES + 1):
         result = api.request(
             "GET",
-            f"/actions/runs/{identity}/jobs?filter=latest&per_page=100&page={page}",
+            f"/actions/runs/{identity}/jobs?filter=latest"
+            f"&per_page={JOB_PAGE_SIZE}&page={page}",
         )
         jobs = result.get("jobs", [])
         if not isinstance(jobs, list):
@@ -195,7 +219,7 @@ def released_image(api: GitHub, run: dict[str, Any]) -> bool:
         for job in jobs:
             if isinstance(job, dict) and job.get("name") == PUBLISH_JOB:
                 return job.get("conclusion") == "success"
-        if len(jobs) < 100:
+        if len(jobs) < JOB_PAGE_SIZE:
             break
     return False
 
