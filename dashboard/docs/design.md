@@ -512,7 +512,9 @@ is `policy_draft`.
 
 **What it sets.** The inbox's retention of closed items and of audit rows, the attempt window, the shelving bound and,
 per harmless rule, how long its verdict holds. A harmless verdict must cite the rule that applies to the item, which
-Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones,
+Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones
+(which cover the public registry's apps only: a private catalog's entry or a reserved app keeps its own rules, so its
+items reach the owner unless the private policy names them),
 whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining codes (only a
 harmless rule may: Home refuses a policy where another does), one of them is an open item of the same source; that rule
 must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the

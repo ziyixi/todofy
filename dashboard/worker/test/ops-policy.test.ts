@@ -394,6 +394,10 @@ describe('what Home takes from it', () => {
     expect(securityOf(approved.policy as OpsPolicy, 'dashboard', 'synthetic_unreachable')).toBeNull();
     expect(rulesFor(approved.policy as OpsPolicy, 'mail-hero', 'synthetic_capacity').map((entry) => entry.id)).toEqual(['R-mail-hero-42', 'R-mail-hero-43']);
     expect(rulesFor(approved.policy as OpsPolicy, 'watch', 'synthetic_unreachable').map((entry) => entry.id)).toEqual(['R-home-41']);
+    // A private catalog's entry (or a reserved app) is no public registry entry: the any-app rules leave its items to the owner.
+    expect(REGISTRY.entries.some((entry) => entry.id === 'demo-one')).toBe(false);
+    expect(rulesFor(approved.policy as OpsPolicy, 'demo-one', 'synthetic_unreachable')).toEqual([]);
+    expect(securityOf(approved.policy as OpsPolicy, 'demo-one', 'synthetic_unreachable')).toBeNull();
     const fallback = briefPolicy(missing, 33 * 60_000);
     expect(fallback).toMatchObject({ home_tick_stale_ms: 33 * 60_000, brief_unread_ms: null, speak: null });
     // Without the rules every item is of the security class: none shows more than the policy let it.
