@@ -141,7 +141,7 @@ it('reports the backup age, a stale backup and a failed job, and nothing without
   ]);
 });
 
-it('builds Ops status for status_unavailable, subscription_rejected, source_unavailable, and rejects setGuard', async () => {
+it('builds Ops status for status_unavailable, subscription_rejected, source_unavailable, and refuses an unreadable setGuard', async () => {
   expect(buildOpsStatus(undefined, SLOT)).toMatchObject({
     health: 'down',
     signals: [{ code: 'status_unavailable', severity: 'critical' }],
@@ -177,6 +177,7 @@ it('builds Ops status for status_unavailable, subscription_rejected, source_unav
     restore: null,
     verify: null,
     second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
+    guard: null,
     meaning: 'synthetic',
   }, SLOT);
 
@@ -209,7 +210,7 @@ it('builds Ops status for status_unavailable, subscription_rejected, source_unav
     health: 'down',
     signals: [{ code: 'status_unavailable', severity: 'critical' }],
   });
-  await expect(ops.setGuard()).rejects.toThrow('invalid_input');
+  await expect(ops.setGuard(undefined as never)).rejects.toThrow('invalid_input');
 });
 
 it('surfaces backups_not_bound, part_hash_mismatch, part_rows_mismatch, and verification_failed during restore', async () => {

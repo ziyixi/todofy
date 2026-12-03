@@ -115,7 +115,7 @@ class CatalogTests(unittest.TestCase):
         entry = next(entry for entry in catalog.load_catalog().entries if entry["id"] == "personal-mcp")
         self.assertEqual(entry["group"], "services")
         self.assertIsNone(entry["url"])
-        self.assertEqual(entry["status"], {"type": "ops_v1", "binding": "PERSONAL_MCP", "guard": False})
+        self.assertEqual(entry["status"], {"type": "ops_v1", "binding": "PERSONAL_MCP", "guard": True})
         self.assertEqual(entry["tile_metric"], {"kind": "counter", "name": "active_subscriptions"})
 
     def test_newsletter_engine_row_and_console_tile_are_named_apart(self):
@@ -722,7 +722,7 @@ guard = false
     def test_the_real_operations_are_declared_once_on_their_entries(self):
         loaded = catalog.load_catalog()
         self.assertEqual([(op["entry"], op["id"]) for op in loaded.operations if op["method"] == "set_guard"],
-                         [("mail-hero", "shed"), ("todofy", "shed"), ("watch", "shed")])
+                         [("mail-hero", "shed"), ("todofy", "shed"), ("watch", "shed"), ("personal-mcp", "shed")])
         for op in loaded.operations:
             with self.subTest(op=op["entry"] + ":" + op["id"]):
                 if op["method"] == "set_guard":

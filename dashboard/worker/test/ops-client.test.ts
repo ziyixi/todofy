@@ -172,7 +172,7 @@ describe('only the methods of the services each app implements', () => {
   it('never forwards a guard mutation to an entry the registry does not guard', async () => {
     const { env, calls } = recordingEnv({});
     const unguarded = REGISTRY.entries.flatMap((entry) => (entry.status.type === 'ops_v1' && !entry.status.guard ? [entry.id as OpsApp] : []));
-    expect(unguarded).toEqual(expect.arrayContaining(['fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'model-router', 'storage', 'newsletter-console']));
+    expect(unguarded).toEqual(expect.arrayContaining(['fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'model-router', 'storage', 'newsletter-console']));
     for (const app of unguarded) {
       expect(await opsSetGuard(env, app, guardInput)).toEqual({ ok: false, code: 'invalid_input' });
     }

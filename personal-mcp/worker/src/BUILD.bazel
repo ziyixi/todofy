@@ -187,6 +187,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guard",
+    srcs = [":guard.ts"],
+    deps = [
+        ":backup",
+        "//contracts:ops-v1/runtime",
+        "//proto/ops/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "backup-verify",
     srcs = [":backup-verify.ts"],
     deps = [
@@ -252,6 +264,7 @@ ts_source_library(
         ":connections",
         ":content",
         ":events",
+        ":guard",
         ":op-runs",
         ":ops-agent-tools",
         ":ops-owner-tools",
@@ -363,6 +376,7 @@ js_library(
         ":connections",
         ":content",
         ":events",
+        ":guard",
         ":index",
         ":module_group_15",
         ":op-runs",

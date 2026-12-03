@@ -9,10 +9,12 @@ import { baselineSource, pollSource, rebaselineSource, RESTORED, SOURCE_NAMES, t
 import { STORE_OBJECT, type Env } from './env.ts';
 import { postSigned, validateCallback, verifyCallback } from './webhook.ts';
 import { buildOpsStatus } from './ops.ts';
+import { activeShed, applyGuard, checkSpacing, type GuardRequest } from './guard.ts';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { WorkStore, type WorkAttention } from './work-store.ts';
-import { WorkWatchSource } from './watch-events.ts';
+import { WATCH_POLL_INTERVAL_MS, WorkWatchSource } from './watch-events.ts';
 import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, startManual } from './backup.ts';
 import { lastVerify, runVerify, startVerify, verifyDue, verifyFacts, verifying, verifyProgress } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -325,6 +327,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       ...this.backupView(),
       verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
       second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
+      guard: activeShed(this.ctx.storage.kv, now),
       meaning: 'accepted means ChatGPT received the webhook; it does not prove the Dot finished its work.' };
   }
 
@@ -341,6 +344,18 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       else if (backupAt < alarm) await this.ctx.storage.setAlarm(Math.max(backupAt, Date.now()));
     }
     return buildOpsStatus(status);
+  }
+
+  /**
+   * ops-v1 setGuard (guard.ts), from Ops, which read the input: Home's shed of the Alarm's source and Watch feed checks,
+   * or its end. The Alarm is armed again from the guard now in force, so an end, or a sooner until, takes up the minute's
+   * spacing at once. While a restore is unfinished it rejects with `unavailable` and writes nothing, as runOp does.
+   */
+  async setGuard(request: GuardRequest): Promise<opsWire.GuardState> {
+    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    const state = applyGuard(this.ctx.storage.kv, request, Date.now());
+    await this.schedulePending();
+    return state;
   }
 
   /**
@@ -431,8 +446,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       else await this.schedulePending();
       return;
     }
+    // Home's shed (guard.ts) spaces these background checks out; deliveries and backups below keep their times.
     await this.pollSources();
-    if (this.hasWorkSubscription()) await this.workWatches.refresh();
+    if (this.hasWorkSubscription())
+      await this.workWatches.refresh(checkSpacing(this.ctx.storage.kv, Date.now(), WATCH_POLL_INTERVAL_MS));
     const pending = this.ctx.storage.sql.exec<Delivery>(
       "SELECT subscription_id, event_id, body, attempts FROM deliveries WHERE state = 'pending' AND next_at <= ? ORDER BY next_at LIMIT 5", Date.now(),
     ).toArray();
@@ -477,15 +494,21 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return this.ctx.storage.sql.exec<SourceRow>('SELECT * FROM event_sources WHERE name = ?', name).toArray()[0];
   }
 
-  /** Source progress and its frozen deliveries commit together; no business content is copied into this store. */
+  /**
+   * Source progress and its frozen deliveries commit together; no business content is copied into this store. A source
+   * is checked once its last check is a minute old, or the shed's spacing while Home sheds (guard.ts). A check that may
+   * have left more to read keeps the minute until one finds the source caught up (ops-v1 setGuard: a job that works in
+   * pages keeps its normal cadence once due): its time is stored that much earlier, as the Watch feed does for a full page.
+   */
   private async pollSources(): Promise<void> {
+    const spacing = checkSpacing(this.ctx.storage.kv, Date.now(), SOURCE_INTERVAL_MS);
     for (const name of this.activeSources()) {
       const row = this.source(name);
-      if (!row || Date.now() - row.checked_at < SOURCE_INTERVAL_MS) continue;
+      if (!row || Date.now() - row.checked_at < spacing) continue;
       try {
         const state = JSON.parse(row.state) as SourceState;
         const result = row.error_code === RESTORED
-          ? { state: await rebaselineSource(name, state, this.env, Date.now()), events: [] }
+          ? { state: await rebaselineSource(name, state, this.env, Date.now()), events: [], more: false }
           : await pollSource(name, state, this.env,
             () => new Map(this.ctx.storage.sql.exec<{ task_id: string; etag: string }>(
               'SELECT task_id, etag FROM own_changes ORDER BY rowid DESC LIMIT 2000',
@@ -496,7 +519,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
           if (current?.state !== row.state || current.checked_at !== row.checked_at) return;
           for (const event of result.events) this.queueSourceEvent(event, now);
           this.ctx.storage.sql.exec('UPDATE event_sources SET state=?, checked_at=?, error_code=NULL WHERE name=?',
-            JSON.stringify(result.state), now, name);
+            JSON.stringify(result.state), result.more ? now - (spacing - SOURCE_INTERVAL_MS) : now, name);
         });
       } catch (error) {
         const code = error instanceof RpcStatusError && error.status.reason === 'CURSOR_RESET_REQUIRED'
@@ -557,7 +580,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const row = this.ctx.storage.sql.exec<{ next_at: number | null }>("SELECT min(next_at) AS next_at FROM deliveries WHERE state = 'pending'").one();
     const checks = this.activeSources().map(name => this.source(name)?.checked_at ?? Date.now());
     if (this.hasWorkSubscription() && this.workWatches.hasLinks()) checks.push(this.workWatches.status().checked_at ?? Date.now());
-    const sourceAt = checks.length ? Math.min(...checks) + SOURCE_INTERVAL_MS : null;
+    // While Home sheds the checks wait longer, and the Alarm wakes at the shed's end to take up the minute's spacing.
+    const shedEnd = activeShed(this.ctx.storage.kv, Date.now())?.until ?? Infinity;
+    const spacing = checkSpacing(this.ctx.storage.kv, Date.now(), SOURCE_INTERVAL_MS);
+    const sourceAt = checks.length ? Math.min(Math.min(...checks) + spacing, shedEnd) : null;
     const backupAt = this.backupDue();
     const next = [row.next_at, sourceAt, Number.isFinite(backupAt) ? backupAt : null].filter((value): value is number => value !== null);
     if (!next.length) await this.ctx.storage.deleteAlarm();

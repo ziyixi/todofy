@@ -81,7 +81,10 @@ through the existing signed delivery attempts; a successful callback records `ac
 accepted it, not that a Dot performed the intended work.
 
 `connection_status` exposes current source-check times and safe delivery/source errors. Home monitors the same
-app through Ops. For `cursor_reset_required`, inspect the source recovery state, then stop and recreate only the
+app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
+Ops entrypoint), only every 15 minutes, until the shed's end; a source that may have more to read is still checked
+again a minute later until it has caught up. Its changes then arrive later and none is lost; queued
+deliveries and their retries keep their times. For `cursor_reset_required`, inspect the source recovery state, then stop and recreate only the
 needed source subscription to establish a fresh baseline. Missing history is not replayed. A callback failure
 remains visible until that subscription is stopped; a new subscription verifies its own callback.
 
@@ -89,7 +92,8 @@ remains visible until that subscription is stopped; a new subscription verifies 
 
 Watch evidence and health enter linked open Works as reports. MCP initializes the source cursor before creating
 or attaching a Watch, and reads at most one page of 100 events per minute while a work subscription needs it or a
-Work read requests it. An expired cursor creates a new baseline plus one blocked gap report per affected open Work.
+Work read requests it; while Home sheds, the subscription's reads come every 15 minutes, and a Work read still reads
+at the minute's. An expired cursor creates a new baseline plus one blocked gap report per affected open Work.
 When no open Work has a Watch link, the next attachment starts fresh.
 
 `review_at` is a hint, not a scheduler. Authorized Dots schedules and local Codex delegation use their native

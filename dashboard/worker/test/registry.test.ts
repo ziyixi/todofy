@@ -165,7 +165,7 @@ describe('the registry', () => {
     expect(entryOfScript('personal-mcp')).toBe('personal-mcp');
     expect(flowsOfScript('personal-mcp')).toEqual([]);
     expect(REGISTRY.entries.find((e) => e.id === 'personal-mcp')).toMatchObject({
-      group: 'services', access: true, status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: false },
+      group: 'services', access: true, status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
     });
     expect(resourceByMatch('r2', 'someone-elses-bucket')).toBeUndefined();
     // Not an app of the monorepo: the self-hosted servers' backups, named under a hidden entry.
@@ -194,7 +194,7 @@ describe('the registry', () => {
 
   it('declares the guard as the operation shed of exactly the guarded entries, within ops-v1\'s bound', () => {
     const guarded = REGISTRY.entries.filter((e) => e.status.type === 'ops_v1' && e.status.guard).map((e) => e.id);
-    expect(guarded).toEqual(['mail-hero', 'todofy', 'watch']);
+    expect(guarded).toEqual(['mail-hero', 'todofy', 'watch', 'personal-mcp']);
     const shed = REGISTRY.operations.filter((op) => op.method === 'set_guard');
     expect(shed.map((op) => op.entry)).toEqual(guarded);
     for (const op of shed) {
@@ -217,8 +217,8 @@ describe('the registry', () => {
     // A private catalog's probes join every refresh: keep room for six of them.
     expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
     expect(MAX_OUTBOUND_PER_REFRESH).toBeLessThan(50);
-    // Those, GraphQL, 3 guarded entries' setGuard, one canary's 2 calls, 12 drift calls and 1 GitHub Actions read.
-    expect(outboundPerTick()).toBe(37);
+    // Those, GraphQL, 4 guarded entries' setGuard, one canary's 2 calls, 12 drift calls and 1 GitHub Actions read.
+    expect(outboundPerTick()).toBe(38);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {

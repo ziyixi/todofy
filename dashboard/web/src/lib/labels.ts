@@ -716,6 +716,9 @@ export function deferredJobLabel(job: string): string {
       metrics_rollup: '指标汇总',
       scheduled_checks: '定时检查',
       daily_sweep: '每日整理',
+      // Personal MCP's (personal-mcp/worker/src/guard.ts DEFERRED_JOBS)
+      source_checks: '事件来源检查',
+      work_watch_checks: 'Watch 动态检查',
     },
     job,
   )
