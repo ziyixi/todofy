@@ -1876,6 +1876,7 @@ name = "todofy-personal-cloud"
 version = "0.1.0"
 source = { editable = "platform" }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jeepney" },
@@ -1894,6 +1895,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jeepney" },

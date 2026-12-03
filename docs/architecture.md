@@ -62,6 +62,8 @@ outside JSON transcoding under the same authentication and private response rule
 Fleet's owner API is read-only. Machine interfaces have their own narrow authentication; they never inherit owner
 permissions implicitly. Personal MCP uses the official managed-OAuth MCP handler and native private app clients.
 Platform accepts frozen typed workload/image/release identities, not commands, YAML, arbitrary paths or URLs.
+Beside releases it accepts only Home-signed, single-use requests for a closed list of operation ids with bounded
+parameters (`platform.ops.v1`), under its own credential; each one calls the application's own internal route.
 
 Golden bytes and legacy fixtures prove compatibility with persisted events and restored data; they are not obsolete
 because routes moved to proto. Keep the [dated old-client windows](history.md#owner-api-compatibility). Historical
@@ -120,7 +122,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not Dot completion. |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; Notion is async backup. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
-| Platform | Typed k3s release/status daemon with persistent release checkpoints, namespace/image allowlists and explicit held-release resume. |
+| Platform | Typed k3s release/status daemon with persistent release checkpoints, namespace/image allowlists and explicit held-release resume; a separate signed, whitelisted operations method for the VPS applications. |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
 Application READMEs link the actual contracts, security rules, backup/restore and verification records.

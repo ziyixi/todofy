@@ -593,6 +593,138 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 with self.assertRaisesRegex(config.BootstrapError, code):
                     config.credentials(path, prepare.allowed_keys(ROOT))
 
+    def operations(self):
+        """A private input carrying the optional operations channel's settings."""
+        path, value = self.private()
+        value["newsletter_env"]["NEWSLETTER_OPS_TOKEN"] = "n" * 40
+        value["platform_env"]["PLATFORM_OPS_TOKEN"] = "o" * 40
+        # Synthetic: the unpadded base64url form of 32 zero bytes, not a real key.
+        value["platform_env"]["PLATFORM_OPS_PUBLIC_KEYS"] = json.dumps(
+            {"home_1": "A" * 43}
+        )
+        path.write_text(json.dumps(value))
+        return path, value
+
+    def test_operations_settings_are_carried_to_their_application_secrets(self):
+        path, value = self.operations()
+        allowed = prepare.allowed_keys(ROOT)
+        self.assertIn("NEWSLETTER_OPS_TOKEN", allowed["newsletter"])
+        self.assertLessEqual(
+            {"PLATFORM_OPS_TOKEN", "PLATFORM_OPS_PUBLIC_KEYS"}, set(allowed["platform"])
+        )
+        accepted = config.credentials(path, allowed)
+        self.assertEqual(accepted, value)
+        with patch.object(cluster, "apply") as apply:
+            cluster.secrets(
+                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
+                accepted,
+            )
+        secrets = {
+            item["metadata"]["name"]: set(item["data"])
+            for item in apply.call_args.args[0]["items"]
+        }
+        self.assertIn("NEWSLETTER_OPS_TOKEN", secrets["newsletter-settings"])
+        self.assertLessEqual(
+            {"PLATFORM_OPS_TOKEN", "PLATFORM_OPS_PUBLIC_KEYS"},
+            secrets["platform-settings"],
+        )
+        self.assertFalse(
+            {"NEWSLETTER_OPS_TOKEN", "PLATFORM_OPS_TOKEN"}
+            & (secrets["newsletter-trigger"] | secrets["fleet-observer-settings"])
+        )
+        # The channel stays optional: an input without it is accepted as before.
+        path, plain = self.private()
+        self.assertEqual(config.credentials(path, allowed), plain)
+
+    def test_runtime_rejected_operations_settings_fail_bootstrap_preflight(self):
+        keys = "PLATFORM_OPS_PUBLIC_KEYS"
+        cases = (
+            (
+                "platform_without_newsletter",
+                "NEWSLETTER_OPS_TOKEN",
+                None,
+                "PLATFORM_OPERATIONS_CREDENTIAL_INVALID",
+            ),
+            (
+                "short_platform",
+                "PLATFORM_OPS_TOKEN",
+                "o" * 23,
+                "PLATFORM_OPERATIONS_CREDENTIAL_INVALID",
+            ),
+            (
+                "newsletter_whitespace",
+                "NEWSLETTER_OPS_TOKEN",
+                "n" * 24 + " ",
+                "NEWSLETTER_OPERATIONS_CREDENTIAL_INVALID",
+            ),
+            (
+                "newsletter_equals_monitor",
+                "NEWSLETTER_OPS_TOKEN",
+                "m" * 40,
+                "OPERATIONS_IDENTITY_NOT_DISTINCT",
+            ),
+            (
+                "platform_equals_deploy",
+                "PLATFORM_OPS_TOKEN",
+                "p" * 40,
+                "OPERATIONS_IDENTITY_NOT_DISTINCT",
+            ),
+            (
+                "platform_equals_newsletter",
+                "PLATFORM_OPS_TOKEN",
+                "n" * 40,
+                "OPERATIONS_IDENTITY_NOT_DISTINCT",
+            ),
+            ("missing_keys", keys, None, "PLATFORM_OPERATIONS_KEYS_INVALID"),
+            ("keys_not_json", keys, "home_1", "PLATFORM_OPERATIONS_KEYS_INVALID"),
+            ("no_keys", keys, "{}", "PLATFORM_OPERATIONS_KEYS_INVALID"),
+            (
+                "five_keys",
+                keys,
+                json.dumps({f"home_{i}": "A" * 43 for i in range(5)}),
+                "PLATFORM_OPERATIONS_KEYS_INVALID",
+            ),
+            (
+                "key_id",
+                keys,
+                json.dumps({"Home": "A" * 43}),
+                "PLATFORM_OPERATIONS_KEYS_INVALID",
+            ),
+            (
+                "padded_key",
+                keys,
+                json.dumps({"home_1": "A" * 43 + "="}),
+                "PLATFORM_OPERATIONS_KEYS_INVALID",
+            ),
+            (
+                "non_canonical_key",
+                keys,
+                json.dumps({"home_1": "A" * 42 + "B"}),
+                "PLATFORM_OPERATIONS_KEYS_INVALID",
+            ),
+        )
+        for case, name, invalid, code in cases:
+            with self.subTest(case=case):
+                path, value = self.operations()
+                field = (
+                    "newsletter_env"
+                    if name.startswith("NEWSLETTER")
+                    else "platform_env"
+                )
+                if invalid is None:
+                    value[field].pop(name)
+                else:
+                    value[field][name] = invalid
+                path.write_text(json.dumps(value))
+                with self.assertRaisesRegex(config.BootstrapError, code):
+                    config.credentials(path, prepare.allowed_keys(ROOT))
+        # Newsletter's operations routes may be configured before the daemon's channel.
+        path, value = self.operations()
+        for name in ("PLATFORM_OPS_TOKEN", keys):
+            value["platform_env"].pop(name)
+        path.write_text(json.dumps(value))
+        self.assertEqual(config.credentials(path, prepare.allowed_keys(ROOT)), value)
+
     def test_migration_copies_opaque_state_without_deleting_source(self):
         source = self.base / "original"
         source.mkdir()

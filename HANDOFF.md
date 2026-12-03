@@ -401,6 +401,19 @@ tokens) and a Tunnel rule that requires that application's audience; the managed
 Linux CI only under Bazel; it passed locally outside Bazel). After it lands it needs an owner-confirmed Infra apply
 before the daemon serves the path.
 
+`claude/ops-13-vps` (on `claude/ops-12-infra-b`) adds the deployment daemon's signed operations method
+(`platform.ops.v1` under `/api/ops/v1/`: its own bearer, Ed25519 public keys only on the VPS, single-use nonces and
+receipts in the release ledger, off until its settings exist) and Newsletter's two Notion operations routes with their
+own token; release logic is unchanged. Nothing calls the method until Home's signed client (a later branch). Release
+scope: it adds platform.ops.v1 to `proto/tools/gen_py.py` and `proto/tools/gen_wire_ts.py`, which every proto_codegen
+target declares as tools, so landing it republishes every release target that uses generated proto code, as
+`claude/ops-09b-app-ops` does. Tests: `//proto:check`, `//platform:tests`, `//newsletter:tests` and
+`//tools/vps-bootstrap:check` (container-tagged tests left to CI). Before it lands: the `/api/ops/v1/` Access
+application and tunnel route (`claude/ops-12-infra-b` and its Infra apply) and the owner's approval of its `docs(rules)`
+commit; after it lands, the owner adds the operations settings to the VPS Secrets by hand, keeps them in the private
+bootstrap input (which `tools/vps-bootstrap` now carries and checks) and restarts the pods (deployment README,
+"Operations channel").
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

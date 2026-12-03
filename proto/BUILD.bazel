@@ -287,6 +287,7 @@ source_audit_files(deps = [
     "//proto/newsletter/ui/v1:source_audit_files",
     "//proto/ops/catalog/v1:source_audit_files",
     "//proto/ops/v1:source_audit_files",
+    "//proto/platform/ops/v1:source_audit_files",
     "//proto/platform/runtime/v1:source_audit_files",
     "//proto/prototest/v1:source_audit_files",
     "//proto/python:source_audit_files",

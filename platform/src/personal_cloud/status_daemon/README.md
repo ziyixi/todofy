@@ -27,7 +27,8 @@ the host's loopback port 18765. Actions uses the release API through Cloudflare 
 without a kubeconfig, SSH key or Kubernetes token. The deployment router authorizes POST requests
 before FastAPI consumes their body stream. Bodies are bounded to 16 KiB and five seconds; the shared
 JSON decoder runs only after authentication. Uvicorn shutdown closes the controller and SDK clients
-through the application lifespan. Status and release authorization remain separate.
+through the application lifespan. Status and release authorization remain separate; the operations prefix
+`/api/ops/` has its own credential and handler ([deployment README](../deployment/README.md#operations-channel)).
 
 `PLATFORM_RUNTIME_CONFIG` selects `/etc/personal-cloud/runtime.json` by default:
 

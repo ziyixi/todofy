@@ -25,6 +25,7 @@ import newsletter.drain as drain
 import newsletter.editor as newsletter_editor
 import newsletter.lifecycle as lifecycle
 import newsletter.monitoring_api as monitoring_api
+import newsletter.ops_api as ops_api
 import newsletter.rendering as rendering
 import newsletter.settings as newsletter_settings
 import newsletter.store as store
@@ -211,6 +212,7 @@ def create_app(
         lambda: not start_worker or task_healthy(app),
         content_config_dir=settings.content_config_dir,
     )
+    ops_api.register(app, settings.ops_token)
     app.exception_handler(drain.DrainError)(deployment_api.known_error)
     app.middleware("http")(_private_responses)
     app.exception_handler(contracts.ContractError)(_known_error)

@@ -27,6 +27,8 @@ python_namespace(
         "ops/catalog/v1",
         "ops/v1",
         "platform",
+        "platform/ops",
+        "platform/ops/v1",
         "platform/runtime",
         "platform/runtime/v1",
         "storage",
@@ -151,6 +153,21 @@ python_proto_library(
 )
 
 python_proto_library(
+    name = "platform_ops_v1_py",
+    outs = [
+        "platform/ops/v1/errors_pb.py",
+        "platform/ops/v1/ops_command_service_pb.py",
+    ],
+    proto_package = "platform.ops.v1",
+    protos = ["//proto/platform/ops/v1:proto"],
+    sources = [
+        "platform/ops/v1/errors.proto",
+        "platform/ops/v1/ops_command_service.proto",
+    ],
+    deps = [":runtime"],
+)
+
+python_proto_library(
     name = "platform_runtime_v1_py",
     outs = [
         "platform/runtime/v1/errors_pb.py",
@@ -240,6 +257,7 @@ py_library(
         ":newsletter_ui_v1_py",
         ":ops_catalog_v1_py",
         ":ops_v1_py",
+        ":platform_ops_v1_py",
         ":platform_runtime_v1_py",
         ":storage_objects_v1_py",
         ":todofy_mail_v1_py",

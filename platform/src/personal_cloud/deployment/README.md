@@ -70,11 +70,54 @@ resume retries the original durable control identity. Business health can be deg
 unknown operations while the independently verified release remains ready; process health and
 business outcome are separate observations.
 
+## Operations channel
+
+Beside releases, the daemon answers `platform.ops.v1` (`proto/platform/ops/v1`) under `/api/ops/v1/`: Home starts
+one operation from a closed list and reads its outcome. `ops_commands.py` is separate from the release state
+machine; it never reads or changes a release, admission or Kubernetes object.
+
+- Authority: the prefix's own Access application at the edge, then the operations bearer `PLATFORM_OPS_TOKEN`
+  before any request byte is read, then an Ed25519 signature of the request's other fields (sorted, compact wire
+  JSON) by a key from `PLATFORM_OPS_PUBLIC_KEYS` (`{"<key_id>": "<unpadded base64url raw public key>"}`, at most
+  four). The daemon decodes the body and encodes it again: a body whose field values the codec would rewrite (for
+  example `expires_at` with a `.000` fraction) is `INVALID_ARGUMENT`, not a bad signature. Key order and whitespace
+  in the body do not matter; the signature covers the canonical bytes. The release bearer is refused on this prefix
+  and the operations bearer on release paths. The VPS holds public keys only.
+- Freshness: `expires_at` is in the future and at most ten minutes ahead. A nonce is spent once (`ops_nonces`);
+  the same nonce with the same signed fields answers the operation it started, and the operation's id is its nonce.
+- Execution: one worker runs accepted operations in order, and a request while one is open is refused `busy`. A
+  restart never starts an interrupted operation again (`interrupted`). `newsletter_notion_reconcile` and
+  `newsletter_notion_retry` call Newsletter's `/internal/ops/notion/reconcile` and `/internal/ops/notion/retry` with
+  `NEWSLETTER_OPS_TOKEN`; Newsletter decides what to change ([Notion](../../../../newsletter/docs/notion.md)).
+  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. Newsletter answers at the latest
+  150 s after a call arrives and the daemon waits 180 s, so a slow Notion gives a receipt with counts, not
+  `newsletter_unavailable`. A receipt the ledger could not write is written again before the next operation is
+  claimed, without calling Newsletter again.
+- Retention: spent nonces one day after they expire and finished receipts for 90 days, pruned on the next request,
+  in the release ledger's SQLite file.
+- The channel is off until `PLATFORM_OPS_TOKEN` is set. Then every operations setting must be valid, and both
+  operations tokens distinct from each other and from the release, send and monitor credentials, or startup fails.
+  The daemon's manifest references the three settings as optional Secret keys.
+- Enabling: the owner adds `PLATFORM_OPS_TOKEN` and `PLATFORM_OPS_PUBLIC_KEYS` to the existing `platform-settings`
+  Secret and `NEWSLETTER_OPS_TOKEN` to `newsletter-settings` by hand, and keeps them in the private bootstrap input
+  (`platform_env`, `newsletter_env`): `tools/vps-bootstrap` carries them into the same Secrets on a rebuild and
+  refuses values the daemon or Newsletter would refuse. Pods read the keys when they start: restart Newsletter, then
+  `platform-runtime`. Check the values first (each token 24 to 512 characters without whitespace, the keys as
+  above): with `PLATFORM_OPS_TOKEN` set, an invalid or missing setting stops the whole daemon, release and status
+  APIs included. To recover, remove `PLATFORM_OPS_TOKEN` from `platform-settings` and restart `platform-runtime`; it
+  starts with the channel off.
+- Shutdown: the worker stops claiming, the release controller closes first, then the worker is joined. An operation
+  still running is recorded `interrupted` on the next start.
+
+`tests/deployment/test_ops_commands.py` covers signatures, expiry, replay, the whitelist, receipts, restart and the
+separation of the two bearers with generated keys and a fake Newsletter. It does not prove the Access application,
+Home's signer or a live Newsletter call.
+
 `PLATFORM_STATE_DIR` defaults to `/var/lib/personal-cloud`. The ledger and SQLite WAL/SHM are mode
 0600. It stores durable release metadata only; it never installs binaries or replaces host programs.
 The daemon and observer run as Kubernetes workloads using the Platform container image.
-`PLATFORM_DEPLOY_TOKEN` and `NEWSLETTER_SEND_TOKEN` must be distinct machine secrets; neither is
-stored in the ledger, response or image. Token/schema/configuration
+`PLATFORM_DEPLOY_TOKEN` and `NEWSLETTER_SEND_TOKEN` must be distinct machine secrets, like the optional
+operations tokens above; none is stored in the ledger, response or image. Token/schema/configuration
 errors fail startup. Dependency availability does not serve as a process liveness probe.
 
 Tests under `platform/tests/deployment` use synthetic ledgers, ASGI transport and SDK calls with fake

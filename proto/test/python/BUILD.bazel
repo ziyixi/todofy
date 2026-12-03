@@ -211,6 +211,18 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_platform_ops",
+    srcs = ["test_platform_ops.py"],
+    imports = ["."],
+    modules = ["test_platform_ops"],
+    deps = [
+        ":support",
+        "//proto:python_runtime",
+        "//proto/platform/ops/v1:python",
+    ],
+)
+
+unittest_test(
     name = "test_platform_runtime",
     srcs = ["test_platform_runtime.py"],
     data = [
@@ -350,6 +362,7 @@ test_suite(
         ":test_mail_received",
         ":test_op_catalog",
         ":test_ops",
+        ":test_platform_ops",
         ":test_platform_runtime",
         ":test_profile_breaking",
         ":test_retired",

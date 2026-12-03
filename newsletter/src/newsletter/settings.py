@@ -44,6 +44,8 @@ class Settings:
     editor_token: str = dataclasses.field(default="", repr=False)
     send_token: str = dataclasses.field(default="", repr=False)
     monitor_token: str = dataclasses.field(default="", repr=False)
+    # The deployment daemon's operations identity (ops_api.py); "" is off.
+    ops_token: str = dataclasses.field(default="", repr=False)
     bootstrap_drain_key: str = ""
     time_zone: str = "America/Los_Angeles"
     job_timeout_seconds: float = 900
@@ -97,6 +99,7 @@ class Settings:
             editor_token=os.getenv("NEWSLETTER_EDITOR_TOKEN", ""),
             send_token=os.getenv("NEWSLETTER_SEND_TOKEN", ""),
             monitor_token=os.getenv("NEWSLETTER_MONITOR_TOKEN", ""),
+            ops_token=os.getenv("NEWSLETTER_OPS_TOKEN", ""),
             bootstrap_drain_key=os.getenv("NEWSLETTER_BOOTSTRAP_DRAIN_KEY", ""),
             time_zone=os.getenv("NEWSLETTER_TIME_ZONE", "America/Los_Angeles"),
             job_timeout_seconds=_number_env(
@@ -262,6 +265,8 @@ class Settings:
             raise ValueError("Invalid bootstrap drain identity")
         if self.monitor_token:
             tokens.append(self.monitor_token)
+        if self.ops_token:
+            tokens.append(self.ops_token)
         if any(
             len(t) < 24 or len(t) > 512 or any(c.isspace() for c in t)
             for t in tokens
