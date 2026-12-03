@@ -1,5 +1,6 @@
 load("@npm//website:@playwright/test/package_json.bzl", playwright = "bin")
-load("//website:bazel.bzl", "website_browser_test", "website_deployment_verifier", "website_sources")
+load("//website:bazel.bzl", "website_browser_test", "website_deployment_verifier")
+load("//website:sources.bzl", "website_sources")
 
 package(default_visibility = ["//website:__subpackages__"])
 

@@ -3,7 +3,7 @@ load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "stri
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_python//python:packaging.bzl", "py_package")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/images:images.bzl", "platform_image_identity", "platform_image_resources", "python_runtime_tree")
 load("//tools/bazel/python:bootstrap_bundle.bzl", "bootstrap_bundle")
 load("//tools/bazel/python:container_test.bzl", "container_image_test")

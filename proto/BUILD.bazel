@@ -5,7 +5,7 @@ load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//proto/bazel:codegen.bzl", "proto_codegen", "proto_image", "proto_source_files")
 load("//proto/bazel:materialize.bzl", "materialized_proto")
 load("//proto/bazel:packages.bzl", "PROTO_LIBRARIES", "PROTO_SOURCES")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 

@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_library")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "pytest_test")
 
 package(default_visibility = ["//todofy:__subpackages__"])
@@ -98,14 +98,9 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ) + ["//todofy/tools/legacy_migration:source_audit_files"],
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
+    deps = ["//todofy/tools/legacy_migration:source_audit_files"],
 )
 
 exports_files(

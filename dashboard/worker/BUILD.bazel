@@ -5,7 +5,7 @@ load("@npm//dashboard/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//dashboard/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
-load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//dashboard:__subpackages__"])

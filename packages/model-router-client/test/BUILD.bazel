@@ -1,6 +1,6 @@
 load("@npm//packages/model-router-client:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test", "workspace_link")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/model-router-client:__subpackages__"])
 
@@ -54,14 +54,8 @@ test_suite(
     ],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
 )
 
 copied_source_files(

@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_library")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
 package(default_visibility = ["//platform:__subpackages__"])
 
@@ -46,18 +46,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ) + [
+source_audit_files(
+    patterns = ["**"],
+    deps = [
         "//platform/src/personal_cloud/deployment:source_audit_files",
         "//platform/src/personal_cloud/observer:source_audit_files",
         "//platform/src/personal_cloud/status_daemon:source_audit_files",
     ],
-    visibility = ["//visibility:public"],
 )
 
 exports_files(

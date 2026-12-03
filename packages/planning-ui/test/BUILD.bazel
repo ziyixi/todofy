@@ -1,6 +1,6 @@
 load("@npm//packages/planning-ui:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_AUDIT_EXCLUDES")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/planning-ui:__subpackages__"])
 
@@ -716,14 +716,8 @@ test_suite(
     ],
 )
 
-filegroup(
-    name = "source_audit_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//visibility:public"],
+source_audit_files(
+    patterns = ["**"],
 )
 
 copied_source_files(
