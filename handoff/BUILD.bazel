@@ -1,0 +1,40 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel/audit:sources.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:public"])
+
+# One <slug>.md per in-progress branch or open follow-up; see the root HANDOFF.md.
+filegroup(
+    name = "files",
+    srcs = glob(
+        ["*.md"],
+        allow_empty = True,
+    ),
+)
+
+py_test(
+    name = "check_test",
+    srcs = ["//tools/handoff:handoff_check.py"],
+    args = [
+        "--root-file",
+        "$(rootpath //:HANDOFF.md)",
+        "--handoff",
+        "$(rootpaths :files)",
+        "--archive",
+        "$(rootpaths //:handoff_archive)",
+    ],
+    data = [
+        ":files",
+        "//:HANDOFF.md",
+        "//:handoff_archive",
+    ],
+    legacy_create_init = False,
+    main = "//tools/handoff:handoff_check.py",
+)
+
+test_suite(
+    name = "check",
+    tests = [":check_test"],
+)
+
+source_audit_files()
