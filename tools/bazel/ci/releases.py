@@ -166,9 +166,17 @@ def run_jobs(repository: str, run_id: str, get: Callable[[str], dict]) -> list[d
 
 
 def select(
-    catalog: list[Release], affected: list[Release], requested: str = ""
+    catalog: list[Release],
+    affected: list[Release],
+    requested: str = "",
+    *,
+    recipes: list[dict] = (),
+    release_all: bool = False,
 ) -> list[Release]:
-    """Keep independent releases; Newsletter and Platform still roll out together."""
+    """Keep independent releases; Newsletter and Platform still roll out together.
+
+    On a push, a changed shared recipe really releases only its canary (recipe_checks() checks its other users), and
+    the Release-All trailer releases every Worker. A dispatch names its releases and ignores both."""
     if requested:
         names = {item["app"] for item in catalog}
         if requested == "both":
@@ -180,6 +188,17 @@ def select(
             if requested == "website":
                 names.add("website-relay")
         affected = [item for item in catalog if item["app"] in names]
+    else:
+        canaries = {(recipe["kind"], recipe["canary"]) for recipe in recipes}
+        affected = [
+            *affected,
+            *(
+                item
+                for item in catalog
+                if (release_all and item["kind"] == "worker")
+                or (item["kind"], item["app"]) in canaries
+            ),
+        ]
     selected = {(item["kind"], item["app"]): item for item in affected}
     if any(key in selected for key in (("image", "newsletter"), ("image", "platform"))):
         for app in ("newsletter", "platform"):
@@ -189,6 +208,26 @@ def select(
                 if item["kind"] == "image" and item["app"] == app
             )
     return [selected[key] for key in sorted(selected)]
+
+
+def recipe_checks(
+    catalog: list[Release],
+    selected: list[Release],
+    recipes: list[dict],
+    *,
+    release_all: bool = False,
+) -> list[Release]:
+    """The changed recipes' users that are not really releasing: each runs the recipe's check_only preflight.
+    Release-All releases every Worker instead, so nothing is left to check."""
+    if release_all:
+        return []
+    releasing = {(item["kind"], item["app"]) for item in selected}
+    users = {(recipe["kind"], app) for recipe in recipes for app in recipe["users"]}
+    return [
+        item
+        for item in sorted(catalog, key=lambda item: (item["kind"], item["app"]))
+        if (item["kind"], item["app"]) in users - releasing
+    ]
 
 
 def job_name(release: Release) -> str:
@@ -608,7 +647,13 @@ def report_shadow(shadow: dict, summary_path: str = "", stream=None) -> None:
 
 
 def outputs(
-    catalog: list[Release], selected: list[Release], reused: dict, *, resume: str = ""
+    catalog: list[Release],
+    selected: list[Release],
+    reused: dict,
+    *,
+    resume: str = "",
+    checks: list[Release] = (),
+    release_all: bool = False,
 ) -> dict[str, str]:
     values = {
         item["app"].replace("-", "_") + "_deploy": "false"
@@ -633,6 +678,7 @@ def outputs(
             "codex_gateway_deploy" if resume == "codex-gateway" else "platform_deploy"
         ] = "true"
         artifacts = []
+        checks, release_all = [], False
     values.update(
         {
             "artifact_run_id": reused.get("id", ""),
@@ -642,6 +688,13 @@ def outputs(
             "artifact_matrix": json.dumps(
                 {"include": artifacts}, separators=(",", ":")
             ),
+            # Check-only jobs need no archive; ci.yml runs them only when the matrix is not empty.
+            "recipe_check": str(bool(checks)).lower(),
+            "recipe_check_matrix": json.dumps(
+                {"include": [{"app": item["app"]} for item in checks]},
+                separators=(",", ":"),
+            ),
+            "release_all": str(release_all).lower(),
         }
     )
     return values
@@ -686,7 +739,19 @@ def main(argv: list[str] | None = None) -> None:
         if args.resume_sha and not args.resume:
             parser.error("--resume-sha only applies to an explicit resume")
         plan = json.loads(args.plan.read_text())
-        selected = select(plan["release_catalog"], plan["releases"], args.app)
+        # A dispatch keeps its named releases: no canary, no recipe check, no Release-All.
+        recipes = [] if args.app else plan["recipes"]
+        release_all = not args.app and plan["release_all"]
+        selected = select(
+            plan["release_catalog"],
+            plan["releases"],
+            args.app,
+            recipes=recipes,
+            release_all=release_all,
+        )
+        checks = recipe_checks(
+            plan["release_catalog"], selected, recipes, release_all=release_all
+        )
         reused = {}
         if (
             os.environ.get("GITHUB_EVENT_NAME") == "push"
@@ -706,6 +771,8 @@ def main(argv: list[str] | None = None) -> None:
                 selected,
                 reused,
                 resume=args.app if args.resume else "",
+                checks=checks,
+                release_all=release_all,
             )
         )
 
