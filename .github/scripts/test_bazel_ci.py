@@ -179,7 +179,12 @@ class BazelCI(unittest.TestCase):
 
     def test_reuse_mode_reaches_only_the_two_baseline_steps(self):
         """CI_REUSE_MODE (unset means sha) reaches `releases.py baseline` in Changes and private-prep and nothing
-        else. The decision's reuse_* outputs are emitted but not read yet, so the gate and every job are unchanged."""
+        else. Only Changes records the shadow decision in sha mode (--shadow); private-prep looks it up only in tree
+        mode. The decision's reuse_* outputs are emitted but not read yet, so the gate and every job are unchanged."""
+        commands = {
+            "changes": "python3 tools/bazel/ci/releases.py baseline --shadow",
+            "private-prep": "python3 tools/bazel/ci/releases.py baseline",
+        }
         baselines = {}
         for job_name, job in self.jobs.items():
             for step in job.get("steps", []):
@@ -190,9 +195,7 @@ class BazelCI(unittest.TestCase):
                         environment["CI_REUSE_MODE"], "${{ vars.CI_REUSE_MODE }}"
                     )
                     self.assertEqual(step["id"], "baseline")
-                    self.assertEqual(
-                        step["run"].strip(), "python3 tools/bazel/ci/releases.py baseline"
-                    )
+                    self.assertEqual(step["run"].strip(), commands.get(job_name))
                     self.assertEqual(
                         environment,
                         {
@@ -211,6 +214,7 @@ class BazelCI(unittest.TestCase):
             )
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertEqual(text.count("vars.CI_REUSE_MODE"), 2)
+        self.assertEqual(text.count("releases.py baseline --shadow"), 1)
         self.assertNotIn("reuse_scope", text)
         self.assertNotIn("reuse_run_", text)
         self.assertNotIn("REUSE", str(self.jobs["gate"]))

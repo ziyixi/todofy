@@ -41,6 +41,8 @@ PLAN_ZIP_MAX_BYTES = 4 * 1024 * 1024
 SAME_BASE = "SAME_TREE_SAME_BASE"
 OTHER_BASE = "SAME_TREE_OTHER_BASE"
 NOT_MAIN_PUSH = "NOT_MAIN_PUSH"
+# sha mode outside the Changes step (no --shadow): nothing would read the decision, so the lookup is not repeated.
+NOT_COMPUTED = "NOT_COMPUTED"
 NO_GREEN_TREE_RUN = "NO_GREEN_TREE_RUN"
 NO_USABLE_PLAN = "NO_USABLE_PLAN"
 REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
@@ -404,13 +406,27 @@ def reuse_decision(
     """Which green branch run of this code tree a main push could reuse, read-only.
 
     full: the branch plan has this tree, a `main_always` list and the same base as this main run, so it covered the
-    same cumulative diff. partial: same tree and plan, another base. none: no such run. Any error reading GitHub or
-    the plan is none with REUSE_LOOKUP_FAILED, so an optimization never fails or blocks a run.
+    same cumulative diff. partial: same tree and plan, another base. none: no such run. The newest full run wins even
+    when a newer partial one exists (stacked branches after a failed main run), so the plans of all proven runs are
+    read until one is full. Any error reading GitHub or a plan is none with REUSE_LOOKUP_FAILED, so an optimization
+    never fails or blocks a run.
     """
+
+    def reused(run: dict, full: bool) -> dict:
+        return {
+            "scope": "full" if full else "partial",
+            "reason": SAME_BASE if full else OTHER_BASE,
+            "run_id": run["id"],
+            "run_url": run["url"],
+            "branch_head_sha": run["head_sha"],
+            "private_check": run["private_check"],
+        }
+
     try:
         if not OBJECT_ID.fullmatch(tree):
             return not_reused(REUSE_LOOKUP_FAILED)
         runs = green_branch_runs(repository, run_id, tree, get)
+        other_base = None
         for run in runs:
             plan = branch_plan(repository, run["plan_artifact"], download)
             if (
@@ -419,15 +435,11 @@ def reuse_decision(
                 or not isinstance(plan.get("main_always"), list)
             ):
                 continue
-            full = plan.get("base") == base
-            return {
-                "scope": "full" if full else "partial",
-                "reason": SAME_BASE if full else OTHER_BASE,
-                "run_id": run["id"],
-                "run_url": run["url"],
-                "branch_head_sha": run["head_sha"],
-                "private_check": run["private_check"],
-            }
+            if plan.get("base") == base:
+                return reused(run, True)
+            other_base = other_base or run
+        if other_base:
+            return reused(other_base, False)
         return not_reused(NO_USABLE_PLAN if runs else NO_GREEN_TREE_RUN)
     except Exception:  # noqa: BLE001 - a failed lookup only means "rebuild everything", never a failed run.
         return not_reused(REUSE_LOOKUP_FAILED)
@@ -505,13 +517,17 @@ def source_tree(head: str) -> str:
     return tree if result.returncode == 0 and OBJECT_ID.fullmatch(tree) else ""
 
 
-def baseline_outputs(env: dict[str, str]) -> tuple[dict[str, str], dict]:
+def baseline_outputs(
+    env: dict[str, str], *, shadow: bool = False
+) -> tuple[dict[str, str], dict]:
     """The baseline step's outputs, and the tree reuse decision (reported in both modes) behind its reuse_* values.
 
     `base`, `proto_breaking` and `private_verified` come first and exactly as before. The tree decision is computed
-    on main pushes in addition and read-only. In sha mode the reuse_* outputs stay none and empty; in tree mode they
-    carry the decision, and a full-scope branch run whose private check passed also verifies the private sources.
-    reuse_scope is never empty, so a later consumer can fail closed on any other value.
+    on main pushes in addition and read-only: in tree mode, which acts on it, and in sha mode only with `shadow`
+    (the Changes step, whose log `metrics.py reuse` reads), so the private preparation does not repeat a lookup
+    nobody reads. In sha mode the reuse_* outputs stay none and empty; in tree mode they carry the decision, and a
+    full-scope branch run whose private check passed also verifies the private sources. reuse_scope is never empty,
+    so a later consumer can fail closed on any other value.
     """
     mode = reuse_mode(env)
     base = baseline(env)
@@ -527,13 +543,14 @@ def baseline_outputs(env: dict[str, str]) -> tuple[dict[str, str], dict]:
         env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], env["GITHUB_SHA"]
     )
     tree = source_tree(env["GITHUB_SHA"])
-    decision = (
-        reuse_decision(
+    if not main_push(env):
+        decision = not_reused(NOT_MAIN_PUSH)
+    elif mode == "tree" or shadow:
+        decision = reuse_decision(
             env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads()
         )
-        if main_push(env)
-        else not_reused(NOT_MAIN_PUSH)
-    )
+    else:
+        decision = not_reused(NOT_COMPUTED)
     applied = decision if mode == "tree" else not_reused(decision["reason"])
     if mode == "tree" and decision["scope"] == "full" and decision["private_check"]:
         private_verified = True
@@ -578,9 +595,10 @@ def shadow_summary(shadow: Mapping[str, str]) -> str:
 
 
 def report_shadow(shadow: dict, summary_path: str = "", stream=None) -> None:
-    """One `REUSE_SHADOW {json}` log line always; on main pushes also a step summary. Neither can fail the step."""
+    """One `REUSE_SHADOW {json}` log line always; a step summary when a main push made the lookup. Neither can fail
+    the step."""
     print(shadow_line(shadow), file=stream or sys.stdout, flush=True)
-    if not summary_path or shadow["reason"] == NOT_MAIN_PUSH:
+    if not summary_path or shadow["reason"] in (NOT_MAIN_PUSH, NOT_COMPUTED):
         return
     try:
         with open(summary_path, "a", encoding="utf-8") as handle:
@@ -637,16 +655,21 @@ def write_outputs(values: dict[str, str]) -> None:
     print(lines, end="")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("baseline", "select"))
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--app", default="")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--resume-sha", default="")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--shadow",
+        action="store_true",
+        help="baseline: decide tree reuse on main pushes even when CI_REUSE_MODE does not act on it, to record it",
+    )
+    args = parser.parse_args(argv)
     if args.command == "baseline":
-        values, shadow = baseline_outputs(dict(os.environ))
+        values, shadow = baseline_outputs(dict(os.environ), shadow=args.shadow)
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
         write_outputs(values)
     else:
@@ -685,3 +708,7 @@ if __name__ == "__main__":
                 resume=args.app if args.resume else "",
             )
         )
+
+
+if __name__ == "__main__":
+    main()

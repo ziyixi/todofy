@@ -1,9 +1,11 @@
 """Release selection follows declared Bazel targets and preserves publication boundaries."""
 
+import contextlib
 import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -686,6 +688,32 @@ class ReuseDecisionTests(unittest.TestCase):
         partial_scope = world.decide(base=OTHER_BASE)
         self.assertEqual((partial_scope["scope"], partial_scope["reason"]), ("partial", "SAME_TREE_OTHER_BASE"))
 
+    def test_the_newest_full_run_wins_over_a_newer_partial_one(self):
+        """Stacked branches after a failed main run: the newest same-tree run has another base, an older one main's."""
+        world = World()
+        world.add(60, document=plan(base=OTHER_BASE), created_at="2026-12-01T00:10:00Z")
+        world.add(50, document=plan(base=MAIN_BASE), created_at="2026-12-01T00:05:00Z")
+        world.add(40, document=plan(base=MAIN_BASE), created_at="2026-12-01T00:01:00Z")
+        decision = world.decide()
+        self.assertEqual(
+            (decision["scope"], decision["reason"], decision["run_id"]), ("full", "SAME_TREE_SAME_BASE", "50")
+        )
+        # Plans are read newest first and only until the first full one.
+        zips = [f"/repos/{REPOSITORY}/actions/artifacts/{artifact}/zip" for artifact in (1060, 1050, 1040)]
+        self.assertEqual(world.downloads, zips[:2])
+
+        # Without a full plan the newest partial run is named, after every plan was read.
+        world.downloads.clear()
+        decision = world.decide(base="9" * 40)
+        self.assertEqual(
+            (decision["scope"], decision["reason"], decision["run_id"]), ("partial", "SAME_TREE_OTHER_BASE", "60")
+        )
+        self.assertEqual(world.downloads, zips)
+
+        # A decision is never made on part of the candidates: a plan that cannot be read fails the lookup.
+        world.archives["1040"] = b"not a zip"
+        self.assertEqual(world.decide(base="9" * 40), releases.not_reused(REUSE_LOOKUP_FAILED))
+
     def test_plans_without_this_tree_or_main_always_are_skipped(self):
         legacy = plan()
         del legacy["main_always"]
@@ -838,7 +866,7 @@ PARTIAL = {**FULL, "scope": "partial", "reason": "SAME_TREE_OTHER_BASE"}
 
 
 class BaselineOutputTests(unittest.TestCase):
-    def outputs(self, env, *, decision=None, sha_private=False, base=MAIN_BASE, base_diff=0):
+    def outputs(self, env, *, decision=None, sha_private=False, base=MAIN_BASE, base_diff=0, shadow=True):
         with (
             mock.patch.object(releases, "baseline", return_value=base) as resolve,
             mock.patch.object(releases.subprocess, "run", side_effect=git_answers(base_diff)),
@@ -846,8 +874,8 @@ class BaselineOutputTests(unittest.TestCase):
             mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
             mock.patch.object(releases, "reuse_decision", return_value=decision) as decide,
         ):
-            values, shadow = baseline_outputs(env)
-        return values, shadow, resolve, private, decide
+            values, report = baseline_outputs(env, shadow=shadow)
+        return values, report, resolve, private, decide
 
     def test_sha_mode_keeps_the_released_outputs_whatever_the_tree_decision(self):
         for decision in (FULL, PARTIAL, releases.not_reused("NO_GREEN_TREE_RUN"),
@@ -872,6 +900,27 @@ class BaselineOutputTests(unittest.TestCase):
                         private.assert_called_once_with(REPOSITORY, CURRENT, "d" * 40)
                         decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
                         self.assertEqual(shadow, {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **decision})
+
+    def test_without_shadow_only_tree_mode_looks_the_decision_up(self):
+        """private-prep runs without --shadow: in sha mode it skips the lookup and keeps its outputs; tree mode,
+        whose private_verified can use the decision, still looks it up."""
+        for sha_private in (False, True):
+            for mode in ({}, {"CI_REUSE_MODE": "sha"}):
+                with self.subTest(sha_private=sha_private, mode=mode):
+                    with_shadow, _, _, _, _ = self.outputs({**MAIN_PUSH, **mode}, decision=FULL, sha_private=sha_private)
+                    values, shadow, _, private, decide = self.outputs(
+                        {**MAIN_PUSH, **mode}, decision=FULL, sha_private=sha_private, shadow=False
+                    )
+                    self.assertEqual(values, with_shadow)
+                    decide.assert_not_called()
+                    private.assert_called_once_with(REPOSITORY, CURRENT, "d" * 40)
+                    self.assertEqual(
+                        shadow, {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **releases.not_reused("NOT_COMPUTED")}
+                    )
+        values, shadow, _, _, decide = self.outputs({**MAIN_PUSH, "CI_REUSE_MODE": "tree"}, decision=FULL, shadow=False)
+        decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+        self.assertEqual((values["private_verified"], values["reuse_scope"]), ("true", "full"))
+        self.assertEqual(shadow["reason"], "SAME_TREE_SAME_BASE")
 
     def test_the_existing_outputs_keep_their_values_and_order(self):
         values, _, _, _, _ = self.outputs(MAIN_PUSH, decision=FULL, base="", base_diff=1)
@@ -940,7 +989,7 @@ class BaselineOutputTests(unittest.TestCase):
                 mock.patch.object(releases, "reusable_private_check", return_value=False),
                 mock.patch.object(releases, "bounded_reads", reads),
             ):
-                values, shadow = baseline_outputs({**MAIN_PUSH, "CI_REUSE_MODE": mode})
+                values, shadow = baseline_outputs({**MAIN_PUSH, "CI_REUSE_MODE": mode}, shadow=True)
                 self.assertEqual(values["reuse_scope"], "none")
                 self.assertEqual(shadow["reason"], REUSE_LOOKUP_FAILED)
 
@@ -973,16 +1022,125 @@ class ShadowReportTests(unittest.TestCase):
             self.assertIn("| full | `SAME_TREE_SAME_BASE` |", text)
             self.assertIn("Shadow only", text)
 
-            branch = {**self.SHADOW, **releases.not_reused("NOT_MAIN_PUSH")}
-            stream = io.StringIO()
-            report_shadow(branch, os.path.join(directory, "branch.md"), stream)
-            self.assertEqual(stream.getvalue().count("REUSE_SHADOW "), 1)
-            self.assertFalse(os.path.exists(os.path.join(directory, "branch.md")))
+            for reason in ("NOT_MAIN_PUSH", "NOT_COMPUTED"):
+                skipped = {**self.SHADOW, **releases.not_reused(reason)}
+                stream = io.StringIO()
+                report_shadow(skipped, os.path.join(directory, reason + ".md"), stream)
+                self.assertEqual(stream.getvalue().count("REUSE_SHADOW "), 1)
+                self.assertFalse(os.path.exists(os.path.join(directory, reason + ".md")))
 
             # An unwritable summary is skipped; the log line still went out.
             stream = io.StringIO()
             report_shadow(self.SHADOW, directory, stream)
             self.assertEqual(stream.getvalue().count("REUSE_SHADOW "), 1)
+
+
+class BaselineCommandTests(unittest.TestCase):
+    """`releases.py baseline` as the workflow runs it: GITHUB_OUTPUT, one REUSE_SHADOW line and the step summary."""
+
+    EXPECTED_KEYS = ["base", "proto_breaking", "private_verified", "reuse_scope", "reuse_run_id", "reuse_run_url"]
+
+    def run_main(self, argv, env, decision):
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            summary = os.path.join(directory, "summary.md")
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": summary}),
+                mock.patch.object(releases, "baseline", return_value=MAIN_BASE),
+                mock.patch.object(releases.subprocess, "run", side_effect=git_answers()),
+                mock.patch.object(releases, "reusable_private_check", return_value=False),
+                mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
+                mock.patch.object(releases, "reuse_decision", return_value=decision) as decide,
+                contextlib.redirect_stdout(stdout),
+            ):
+                releases.main(argv)
+            with open(output, encoding="utf-8") as handle:
+                written = handle.read()
+            text = ""
+            if os.path.exists(summary):
+                with open(summary, encoding="utf-8") as handle:
+                    text = handle.read()
+        return written, stdout.getvalue(), text, decide
+
+    def test_the_changes_step_writes_outputs_one_shadow_line_and_the_summary(self):
+        for mode, scope in (("sha", "none"), ("tree", "full")):
+            with self.subTest(mode=mode):
+                written, stdout, summary, decide = self.run_main(
+                    ["baseline", "--shadow"], {**MAIN_PUSH, "CI_REUSE_MODE": mode}, FULL
+                )
+                decide.assert_called_once()
+                lines = written.splitlines()
+                self.assertEqual([line.split("=", 1)[0] for line in lines], self.EXPECTED_KEYS)
+                self.assertIn("reuse_scope=" + scope, lines)
+                self.assertIn("private_verified=" + ("true" if mode == "tree" else "false"), lines)
+                shadow_lines = [line for line in stdout.splitlines() if line.startswith("REUSE_SHADOW ")]
+                self.assertEqual(len(shadow_lines), 1)
+                self.assertEqual(
+                    json.loads(shadow_lines[0].removeprefix("REUSE_SHADOW "))["scope"], "full"
+                )
+                self.assertIn("### Tree reuse decision", summary)
+                self.assertIn("| full | `SAME_TREE_SAME_BASE` |", summary)
+
+    def test_the_private_preparation_in_sha_mode_skips_the_lookup_and_the_summary(self):
+        written, stdout, summary, decide = self.run_main(["baseline"], MAIN_PUSH, FULL)
+        decide.assert_not_called()
+        self.assertEqual(
+            written.splitlines(),
+            [
+                "base=" + MAIN_BASE,
+                "proto_breaking=false",
+                "private_verified=false",
+                "reuse_scope=none",
+                "reuse_run_id=",
+                "reuse_run_url=",
+            ],
+        )
+        self.assertEqual(stdout.count("REUSE_SHADOW "), 1)
+        self.assertIn('"reason":"NOT_COMPUTED"', stdout)
+        self.assertEqual(summary, "")
+
+    def test_the_script_itself_runs_the_baseline_on_a_branch_push_without_reads(self):
+        """No mocks: the real entry point, outside any repository, on a branch push (no GitHub read)."""
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            summary = os.path.join(directory, "summary.md")
+            env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "GIT_CEILING_DIRECTORIES": os.path.dirname(directory),
+                **BRANCH_PUSH,
+                "GITHUB_OUTPUT": output,
+                "GITHUB_STEP_SUMMARY": summary,
+            }
+            result = subprocess.run(
+                [sys.executable, releases.__file__, "baseline", "--shadow"],
+                cwd=directory,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with open(output, encoding="utf-8") as handle:
+                written = handle.read().splitlines()
+            self.assertEqual([line.split("=", 1)[0] for line in written], self.EXPECTED_KEYS)
+            self.assertIn("reuse_scope=none", written)
+            shadow_lines = [line for line in result.stdout.splitlines() if line.startswith("REUSE_SHADOW ")]
+            self.assertEqual(len(shadow_lines), 1)
+            self.assertEqual(json.loads(shadow_lines[0].removeprefix("REUSE_SHADOW "))["reason"], "NOT_MAIN_PUSH")
+            self.assertFalse(os.path.exists(summary))
+
+            env["CI_REUSE_MODE"] = "bogus"
+            result = subprocess.run(
+                [sys.executable, releases.__file__, "baseline", "--shadow"],
+                cwd=directory,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("CI_REUSE_MODE must be", result.stderr)
 
 
 if __name__ == "__main__":
