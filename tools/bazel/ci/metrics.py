@@ -1004,9 +1004,12 @@ def run_gitlinks(github: GitHub, git: Git, repo: str, run: dict) -> tuple[str | 
 
 
 def local_history(git: Git, run: dict) -> bool:
-    """Whether the clone had every commit a main run's Git-derived fields read; a run without them is not cached."""
+    """Whether the clone had every commit the run's Git-derived fields read; a run without them is not cached.
+
+    A branch run's files can need the local main commit that merged it, so a branch run without files is re-read too.
+    """
     if run["lane"] != "main":
-        return True
+        return run.get("files") is not None
     sha = run["head_sha"]
     base = outputs_of(run).get("base", "")
     return git.has(sha) and git.has(sha + "^1") and (not HEX40.match(base) or git.has(base))

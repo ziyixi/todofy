@@ -533,6 +533,18 @@ class Collection(unittest.TestCase):
         unchanged = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": link})
         self.assertEqual(metrics.run_gitlinks(github, unchanged, "o/r", main), (token, token, True))
 
+    def test_runs_whose_commits_the_clone_lacked_are_not_cached(self):
+        sha, base = "a" * 40, "b" * 40
+        commits = {sha, sha + "^1", base}
+        main = {"head_sha": sha, "lane": "main", "outputs": {"base": base}, "files": []}
+        self.assertTrue(metrics.local_history(FakeGit(commits=commits), main))
+        for missing in sorted(commits):
+            self.assertFalse(metrics.local_history(FakeGit(commits=commits - {missing}), main), missing)
+        self.assertTrue(metrics.local_history(FakeGit(commits={sha, sha + "^1"}), {**main, "outputs": None}))
+        branch = {"head_sha": sha, "lane": "branch", "outputs": None, "files": ["tasks/a.py"]}
+        self.assertTrue(metrics.local_history(FakeGit(), branch))
+        self.assertFalse(metrics.local_history(FakeGit(commits=commits), {**branch, "files": None}))
+
     def test_a_main_run_collected_before_main_was_fetched_is_not_cached(self):
         raw = fixture()["raw"]
         run = {**raw["run"], "head_branch": "main"}
