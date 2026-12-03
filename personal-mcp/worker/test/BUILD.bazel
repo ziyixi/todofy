@@ -332,6 +332,7 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_ops_gate_test",
+    data = [":backup_copy_link"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/ops-gate.test.ts"],
