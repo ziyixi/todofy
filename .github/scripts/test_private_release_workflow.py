@@ -103,7 +103,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         artifact = self.jobs["dashboard-deploy"]["with"]["artifact_run_id"]
         self.assertEqual(self.condition("dashboard-deploy", artifact), "current-run")
         upload = self.jobs["private-home-artifact"]["steps"][-1]["with"]
-        self.assertEqual(upload["name"], "worker-dashboard-${{ github.sha }}")
+        self.assertEqual(upload["name"], "worker-dashboard-${{ needs.changes.outputs.tree }}")
 
     def test_observer_access_precedes_every_selected_vps_publication(self):
         access = self.jobs["observer-access"]

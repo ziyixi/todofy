@@ -31,7 +31,9 @@ private verification reuse (`private_verified`). Artifact reuse requires all pro
 private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
 verification when selected, and never skips the cumulative public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
-at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed.
+at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
+archives are named `worker-<app>-<tree>` (an exact-SHA run has the same tree); images (`<app>-image-<sha>`) and the
+Recall extension (`recall-extensions-<sha>`) embed the commit and keep their SHA names.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded

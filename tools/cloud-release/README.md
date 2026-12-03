@@ -19,8 +19,13 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.
-4. When `required=true`, download and verify the same-SHA compiled archive from its successful producer; a repair
-   rebuilds its recorded source with Bazel. Stage the compiled Worker/UI without a publisher build, run the hostname guard,
+4. When `required=true`, download and verify the compiled archive from its successful producer; a repair
+   rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
+   (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
+   the archive's checksum and that tree, so an archive built from another commit with the same tree is the same
+   release; the building commit stays in the manifest as `source_sha` provenance. A repair of a source that predates
+   tree identities rebuilds with that source's own `artifact.py`, whose manifest names the exact release SHA instead.
+   Stage the compiled Worker/UI without a publisher build, run the hostname guard,
    apply the existing app migrations, deploy, and run its production probes. The deploy wrappers
    use `BUILD_SOURCE_SHA` for build identity; a repair can therefore build an older app revision
    while the workflow runs from a newer main revision. A Worker this workflow releases with static

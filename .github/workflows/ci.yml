@@ -246,7 +246,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.kind == 'worker'
         with:
-          name: worker-${{ matrix.app }}-${{ github.sha }}
+          name: worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}
           path: ${{ runner.temp }}/worker-artifact
           if-no-files-found: error
           retention-days: 7
@@ -349,7 +349,7 @@ jobs:
             --target //dashboard --directory "$RUNNER_TEMP/worker-artifact"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: worker-dashboard-${{ github.sha }}
+          name: worker-dashboard-${{ needs.changes.outputs.tree }}
           path: ${{ runner.temp }}/worker-artifact
           if-no-files-found: error
           retention-days: 7

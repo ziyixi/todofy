@@ -13,6 +13,7 @@ from pathlib import Path
 from control import WORKERS
 
 ROOT = Path(__file__).resolve().parents[2]
+OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 
 
 def digest(path: Path) -> str:
@@ -20,15 +21,26 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def source_tree(root: Path) -> str:
+    """The code tree of the checkout at `root`: commits with one tree build one archive."""
+    tree = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"], text=True
+    ).strip()
+    if not OBJECT_ID.fullmatch(tree):
+        raise ValueError("The source checkout has no readable code tree")
+    return tree
+
+
 def build(app: str, sha: str, directory: Path, target: str) -> None:
     """Save the canonical Bazel target and its source identity for the release job."""
-    if app not in WORKERS or not re.fullmatch(r"[0-9a-f]{40}", sha):
+    if app not in WORKERS or not OBJECT_ID.fullmatch(sha):
         raise ValueError("A Worker application and full source SHA are required")
     head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
     if head != sha:
         raise ValueError("The release SHA must match the checked-out source")
+    tree = source_tree(ROOT)
     cache = Path.home() / ".cache/personal-cloud-bazel"
     options = [
         "--stamp",
@@ -45,23 +57,47 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
     directory.mkdir(parents=True, exist_ok=False)
     archive = directory / "worker.tar.gz"
     shutil.copyfile(ROOT / outputs[0], archive)
+    # The tree is the archive's identity; source_sha only records which commit built it.
     (directory / "manifest.json").write_text(
         json.dumps(
-            {"app": app, "sha": sha, "archive_sha256": digest(archive)}, sort_keys=True
+            {
+                "app": app,
+                "tree": tree,
+                "source_sha": sha,
+                "archive_sha256": digest(archive),
+            },
+            sort_keys=True,
         )
         + "\n"
     )
 
 
 def stage(app: str, sha: str, directory: Path, source: Path) -> None:
-    """Verify the checked archive and expose compiled files beside the original configuration."""
+    """Verify the checked archive and expose compiled files beside the original configuration.
+
+    An archive built from another commit with the same code tree is the same release: the manifest must name this
+    app, the selected source's tree and the archive's checksum. A repair that rebuilds a source older than tree
+    identities runs that source's own artifact.py, whose manifest names the exact release SHA instead.
+    """
     manifest = json.loads((directory / "manifest.json").read_text())
     archive = directory / "worker.tar.gz"
-    if app not in WORKERS or manifest != {
+    checksum = digest(archive)
+    built_from = manifest.get("source_sha") if isinstance(manifest, dict) else None
+    current = {
         "app": app,
-        "sha": sha,
-        "archive_sha256": digest(archive),
-    }:
+        "tree": source_tree(source),
+        "source_sha": built_from,
+        "archive_sha256": checksum,
+    }
+    legacy = {"app": app, "sha": sha, "archive_sha256": checksum}
+    if app not in WORKERS or not (
+        (
+            manifest == current
+            and isinstance(built_from, str)
+            and OBJECT_ID.fullmatch(built_from)
+        )
+        or manifest == legacy
+    ):
         raise ValueError("Worker artifact identity or checksum mismatch")
     root = source / ("website" if app == "website-relay" else app)
     destination = root / ".compiled"

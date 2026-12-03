@@ -101,6 +101,42 @@ class WorkerReleaseWorkflow(unittest.TestCase):
                 self.assertEqual(caller["with"]["source_sha"], "${{ github.sha }}")
                 self.assertEqual(caller["secrets"], "inherit")
 
+    def test_worker_archives_travel_under_their_source_tree_and_others_under_the_sha(self):
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        checkout = next(step for step in recipe if step.get("with", {}).get("path") == ".release-source")
+        tree = next(step for step in recipe if step.get("id") == "tree")
+        preflight = next(step for step in recipe if step.get("id") == "preflight")
+        # Read for every operation (check-only and repair too), from the checkout the release selected.
+        self.assertEqual(recipe.index(tree), recipe.index(checkout) + 1)
+        self.assertLess(recipe.index(tree), recipe.index(preflight))
+        self.assertNotIn("if", tree)
+        self.assertIn("\"$(git -C .release-source rev-parse 'HEAD^{tree}')\"", tree["run"])
+        self.assertIn('printf \'tree=%s\\n\'', tree["run"])
+        download = next(step for step in recipe if step.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["name"], "worker-${{ inputs.app }}-${{ steps.tree.outputs.tree }}")
+        self.assertEqual(download["with"]["run-id"], "${{ inputs.artifact_run_id || github.run_id }}")
+        # A repair rebuilds with the selected source's own artifact.py, which writes that source's manifest;
+        # staging then checks the manifest against the same checkout.
+        rebuild = next(step for step in recipe if step.get("name") == "Rebuild the recorded source for a repair")
+        self.assertEqual(rebuild["working-directory"], ".release-source")
+        self.assertIn("python3 tools/cloud-release/artifact.py build", rebuild["run"])
+        stage = next(step for step in recipe if step.get("name") == "Verify and stage the exact compiled release")
+        self.assertIn("--source-root .release-source", stage["run"])
+        uploads = {
+            step["with"]["name"]: step.get("if")
+            for job in ("artifacts", "private-home-artifact")
+            for step in self.caller_data[job]["steps"]
+            if step.get("uses", "").startswith("actions/upload-artifact@")
+        }
+        self.assertEqual(uploads, {
+            "worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}": "matrix.kind == 'worker'",
+            "worker-dashboard-${{ needs.changes.outputs.tree }}": None,
+            # The extension embeds the commit (its version name is the short SHA), so it keeps the SHA name.
+            "recall-extensions-${{ github.sha }}": "matrix.kind == 'extension'",
+        })
+        image = (ROOT / ".github/actions/publish-image/action.yml").read_text()
+        self.assertIn("-image-${{ github.sha }}", image)
+
     def test_the_environment_url_names_every_release_that_reports_one(self):
         # A release whose composite reports a url but is missing here records no environment URL (Tasks' did not).
         recipe = self.release_data["jobs"]["release"]

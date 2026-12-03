@@ -99,22 +99,24 @@ def job_name(release: Release) -> str:
     return f"Build artifact ({release['kind']}, {release['app']})"
 
 
-def artifact_name(release: Release, sha: str) -> str:
+def artifact_name(release: Release, sha: str, tree: str) -> str:
+    """Images and the Recall extension embed the commit; a Worker archive depends only on its code tree."""
     if release["kind"] == "image":
         return f"{release['app']}-image-{sha}"
     if release["kind"] == "extension":
         return f"recall-extensions-{sha}"
-    return f"worker-{release['app']}-{sha}"
+    return f"worker-{release['app']}-{tree}"
 
 
 def reusable_artifacts(
     repository: str,
     run_id: str,
     sha: str,
+    tree: str,
     artifacts: list[Release],
     get: Callable[[str], dict],
 ) -> dict:
-    """Reuse only a green branch run of this workflow and this exact source revision."""
+    """Reuse only a green branch run of this workflow and this exact source revision (and so its tree)."""
     if not artifacts:
         return {}
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
@@ -145,7 +147,7 @@ def reusable_artifacts(
                 f"/repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100"
             )["artifacts"]
             available = {item["name"] for item in listing if not item["expired"]}
-            if {artifact_name(item, sha) for item in artifacts} <= available:
+            if {artifact_name(item, sha, tree) for item in artifacts} <= available:
                 return {"id": str(run["id"]), "url": run["html_url"]}
     return {}
 
@@ -355,6 +357,7 @@ if __name__ == "__main__":
                 os.environ["GITHUB_REPOSITORY"],
                 os.environ["GITHUB_RUN_ID"],
                 os.environ["GITHUB_SHA"],
+                plan["tree"],
                 [item for item in selected if item["kind"] != "website"],
                 github_get,
             )
