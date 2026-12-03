@@ -97,6 +97,7 @@ Push a private commit before updating the parent's gitlink to it, so every recor
 | `<app>:check` | Application check closure |
 | `<app>:config` | Static configuration; no provider writes |
 | `<app>:release` | Actual artifact plus its publication inputs, for CI selection |
+| `//tools/cloud-release:worker_recipe` | The shared Worker release recipe; Worker releases name it by tag, never as a dependency |
 
 Build images for the VPS with `--platforms=//tools/bazel/images:linux_amd64`. Actions stamps Worker archives with the
 checked source's code tree (`git rev-parse 'HEAD^{tree}'`), so commits with one tree build one archive, and images and
@@ -112,6 +113,12 @@ raw developer materialization and Python wheels consume those providers rather t
 
 [CI/CD](ci-cd.md) describes publication. Changes discovers public check facades and compares native Bazel graphs with
 fixed Target Determinator. Work is grouped into a small execution matrix. There is no handwritten file-to-app map.
+
+Release facades are tagged `release:<kind>:<app>`. A shared release recipe is a filegroup tagged `recipe:<kind>` that
+no release facade depends on; each Worker release names the Worker recipe with `recipe-user:worker`, and exactly one,
+Newsletter console, also carries `recipe-canary:worker`. None of those tags contains `release:`, so
+`attr(tags, "release:", //...)` still lists only release facades. A recipe change selects the recipe instead of all 14
+Workers; [CI/CD](ci-cd.md#what-runs) says what then releases.
 
 Bazel caches reusable test/build actions; CPU and live integration checks execute as required. Source identities are
 terminal inputs. Actions keeps repository/action caches by platform and execution group. Native browser tests use

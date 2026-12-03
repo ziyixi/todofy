@@ -21,6 +21,7 @@ locks, deployment ordering and live verification.
 | --- | --- |
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
+| Release every Worker with a shared release recipe change | Push to `main` with a commit whose trailer block holds `Release-All: true` (exactly; lowercase `true`) |
 | Resume a held VPS release that CI started | CI and deploy, `app=platform` (`codex-gateway` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
@@ -58,8 +59,9 @@ browser, workerd (three shards balanced by recorded duration), CPU, container an
 entire app because one test file changed.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
-A test-only change does not publish the app. A deployment-script change selects its actual users. Independent units,
-including Recall's ZIP and Website's relay, remain separate. There is no second path-to-application dependency map.
+A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
+Worker release recipe below. Independent units, including Recall's ZIP and Website's relay, remain separate. There is
+no second path-to-application dependency map.
 Markdown is not an input of the whole-repository audit (`//:repository_audit_files`). Every package's `.md` files go
 to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
 keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
@@ -69,6 +71,21 @@ never a release. Other documentation selects `docs_test` plus the app tests that
 Home's design and limits docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a
 release input, such as Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"`
 before treating a documentation change as release-free.
+
+The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
+`worker-release.yml`, the setup, prepare and deploy actions, the release probes, cf-guard and the shared deploy and
+secret helpers. No Worker release depends on it; each of the 14 names it with a `recipe-user:worker` tag. When a `main`
+push changes it, only its canary, Newsletter console (`recipe-canary:worker`), really releases for it. Every other
+user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
+`Recipe check (<app>)` after the gate, and every other Worker deploy of that run, Home included, waits for all of
+those checks. A commit in the cumulative range whose trailer block holds exactly `Release-All: true` releases all 14
+Workers instead and runs no check. A dispatch releases what it names and ignores both.
+
+A failed or cancelled check holds those 13 deploys and fails the run, so the next `main` push still has the recipe
+change in its cumulative diff and repeats the canary and the checks. The canary, the gate and the private release do
+not wait for the check: after a recipe-only change the private release can still follow the canary while Home waits
+for the check, and a Worker that was releasing for its own change and is held by a failed check holds the private
+release as well.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
@@ -171,7 +188,7 @@ release independently. Website keeps its own content/publication lock.
 
 The shared [Worker release recipe](../.github/workflows/worker-release.yml) selects source under the lock, compares
 actual configuration, preserves owner pauses, runs hostname guards, applies the existing migrations, publishes and
-verifies provider identities. Drift repair uses the last verified source and the same recipe; it can rebuild that
+verifies provider identities. With `check_only` it stops after that comparison, which is what a recipe check runs. Drift repair uses the last verified source and the same recipe; it can rebuild that
 fixed source with Bazel without relying on an old Actions artifact still being retained.
 
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.

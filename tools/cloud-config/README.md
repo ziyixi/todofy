@@ -95,8 +95,11 @@ and requires the same 40-hex form; the release's preflight and record check that
 (the options listed in `worker-deploy.mjs`: its Worker secret entry, the vars it injects, its owner and other personal
 inputs, owner-only secrets, and how each committed AUD or D1 id gates a deploy). It re-exports the core's functions
 under its usual names, so CI, the app's tests and `drift_desired.py` still use the app's own `deploy/deploy-vars.mjs`.
-The Bazel graph connects this shared core to the wrappers and release inputs that consume it. A change selects
-those consumers' checks/publications; compiled artifacts and real provider readback remain separate release gates.
+This core and `worker-secrets.mjs` belong to the shared Worker release recipe (`//tools/cloud-release:worker_recipe`),
+not to the wrappers' Bazel libraries: no wrapper library depends on them, and the tests that load a wrapper list them
+as data. A change to either selects those tests and the recipe, so CI really releases only the recipe's canary and
+runs every other Worker's check-only preflight before its deploys ([CI/CD](../../docs/ci-cd.md#what-runs)). Compiled
+artifacts and real provider readback remain separate release gates.
 
 A Worker whose owner is another Worker's declares `identity_from = "<worker>"` and only `ACCESS_OWNER` (and optional
 `ACCESS_OWNER_ALIASES`). It has no map of its own: its spec names the source's map and `identity_from`, the deploy

@@ -5,6 +5,21 @@ and records a successful release after the deployed version and routes pass veri
 CI and drift repair use the same [Worker release workflow](../../.github/workflows/worker-release.yml).
 The static website keeps its own content registry and release workflow.
 
+## The shared recipe facade
+
+`//tools/cloud-release:worker_recipe` (tag `recipe:worker`) holds the recipe every Worker release runs: the workflow,
+the setup-bazel, setup-workspace, worker-prepare and worker-deploy actions, `assets-session-retry.sh`, this package's
+release code, the release probes, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets` helpers. No Worker
+release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
+`recipe-canary:worker`. An app's own `release-<app>` action, deploy wrapper and probes stay in its own facade, and a
+test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
+
+When a `main` push changes the recipe, CI really releases only the canary and calls this workflow with `check_only`
+for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and `preflight`
+run, so the new recipe code reads every user's live configuration, and nothing is downloaded, deployed or recorded.
+The other Worker deploys wait for those checks. A commit trailer `Release-All: true` releases every Worker instead.
+[CI/CD](../../docs/ci-cd.md#what-runs) has the full rule.
+
 ## Release sequence
 
 The workflow holds the app's `*-production` concurrency group throughout these steps:

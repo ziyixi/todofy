@@ -10,13 +10,14 @@ results depend on the runner as well as the source. Every such leaf in scope mus
 so Bazel never answers it from a cache; planning fails otherwise. Main still reuses only exact-SHA branch runs; the
 tree and the list prepare reuse across a squash merge, whose new SHA keeps the branch's tree.
 
-Each public release filegroup includes its real archive, own publication wrapper/action and shared release tooling:
+Each public release filegroup includes its real archive and its own publication wrapper and action. A Worker release
+names the shared Worker release recipe by tag instead of depending on it:
 
 ```starlark
 filegroup(
     name = "release",
-    srcs = [":tasks", "//tasks/deploy:deploy_vars", "//tools/cloud-release:release_inputs"],
-    tags = ["release:worker:tasks", "artifact://tasks:tasks"],
+    srcs = [":tasks", "//.github/actions:release-tasks/action.yml", "//tasks/deploy:deploy_vars"],
+    tags = ["artifact://tasks:tasks", "recipe-user:worker", "release:worker:tasks"],
     visibility = ["//visibility:public"],
 )
 ```
@@ -31,9 +32,23 @@ no longer selects `audit_test`, `generated_config_test` or the `cf-guard` tests.
 selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases that really
 read it (`bazel query 'kind(".*_test", rdeps(//..., <file label>))'` lists them).
 
+A shared release recipe is a filegroup of its own tagged `recipe:<kind>`; today only
+`//tools/cloud-release:worker_recipe` (`recipe:worker`). On a push, `plan.py` reads it with `RECIPES_QUERY`, whose
+pattern is anchored so the users' tags never match, and validates it strictly against the release facades: one
+`recipe:<kind>` tag of a recipe kind and no `release:`, `artifact:` or `recipe-` tag on the recipe; exactly one
+`recipe-user:worker` on every Worker release and no recipe tag on another kind; exactly one `recipe-canary:worker`
+(Newsletter console). The recipe is a Target Determinator candidate like a release facade, and the plan records the
+affected ones as `recipes` (`{kind, target, users, canary}`). `release_all` is true when a commit in `base..HEAD`
+carries the git trailer `Release-All: true` exactly (key case and lowercase `true`, in the trailer block as
+`git log --format=%(trailers:only,unfold)` reads it; a body line does not count). A dispatch records neither.
+
 `releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, existing
 Newsletter/Platform pairing, held VPS resume, exact-SHA green branch artifact reuse, and exact-SHA green branch
-private verification reuse (`private_verified`). Artifact reuse requires all producers and their unexpired artifacts;
+private verification reuse (`private_verified`). On a push it also adds each affected recipe's canary to the releases,
+or every Worker when `release_all` is true, and publishes `recipe_check` and `recipe_check_matrix`
+(`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
+runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
+recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
 private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
 verification when selected, and never skips the cumulative public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
@@ -86,8 +101,10 @@ retry, paired images, resume and artifact reuse. `graph_test.py` is a separate m
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,
 unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation, resume source checks
 and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). Its image
-actions deliberately fail if built, so the resume case also proves that no image action ran. Run it after changing
-the planner's queries or upgrading Bazel or Target Determinator:
+actions deliberately fail if built, so the resume case also proves that no image action ran. It also covers a
+recipe-only change (no release, the affected recipe with its users and canary), a change to one recipe user's own
+manifest and a `Release-All: true` trailer. Run it after changing the planner's queries or upgrading Bazel or Target
+Determinator:
 
 ```sh
 bazel run //tools/bazel/ci:graph_test -- --bazel "$(command -v bazel)" --determinator "$(command -v target-determinator)"
@@ -132,7 +149,8 @@ lets main act on the decision follows that evidence.
 `metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched
 `origin/main` (it never fetches). Through `gh api` it reads the window's runs, every attempt's jobs (50 per page,
 with the same bounded retry), the allowlisted `key=value` outputs in the Changes job log (`base`, `tree`, reuse flags
-and `reuse_*`, `<app>_deploy`) and compare or tree reads for branch commits; file lists and gitlinks come from read-only Git. It
+and `reuse_*`, `<app>_deploy`, `recipe_check`, `recipe_check_matrix` as a list of app names only, `release_all`) and
+compare or tree reads for branch commits; file lists and gitlinks come from read-only Git. It
 reports main wall time (p50/p90 of the latest attempt); reuse eligibility of main runs against earlier green branch
 runs (same SHA, same tree, same tree and base) next to the reuse the Changes job actually did; runner minutes by job
 category and by pin class (`pin-only`, `pin+md`, `pin+code`, `no-pin`: main compares with its first parent, a branch
@@ -149,7 +167,8 @@ category labels, counts and public commit prefixes only: no job names, commit ti
 revisions (a gitlink is kept only as a truncated hash, unsalted, so it hides nothing the public tree does not show).
 It refuses private repositories and cache or snapshot paths inside the repository. `:metrics_test` is hermetic and
 also requires every `ci.yml` job to map to a category, so a change that renames a job or a step the metrics read
-updates `metrics.py` in the same change.
+updates `metrics.py` in the same change. A `Recipe check (<app>)` job is its own `recipe-check` category and never
+counts as a Worker release.
 
 `metrics.py reuse` (`--runs 20` by default) reads the last completed `main` push runs. From each Changes job log it
 takes the `REUSE_SHADOW` line (a run from before the shadow or with an expired log counts as without a decision) and
@@ -180,5 +199,11 @@ python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json -
 python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py reuse --runs 20
 ```
+
+## Note for plan reuse
+
+A later change that copies `base`, `release_catalog` and `releases` from a reused branch plan instead of planning
+again must also copy `recipes` and `release_all`: without them the canary rule and the Release-All trailer would be
+lost, and `releases.py select` reads both keys and fails when they are missing.
 
 See [CI/CD](../../../docs/ci-cd.md) for publication gates and runtime verification.
