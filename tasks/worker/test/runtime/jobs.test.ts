@@ -6,7 +6,7 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { GetWeeklyReviewRequestSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { WeeklyReview_State } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Env } from '../../src/env.ts';
 import { collectDay } from '../../src/gtd.ts';
 import { getWeeklyReview } from '../../src/review.ts';
@@ -30,6 +30,9 @@ function env(db: D1Database = harness.db): Env {
 }
 beforeAll(async () => {
   harness = await startHarness();
+  // Node's Date stands at NOW for the fixed-clock jobs below, so the fake Todofy ages its mail on their clock. Only
+  // Date: Miniflare's timers stay real, and workerd keeps its own clock (the Ops test).
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   todofy = fakeMail([
     { id: 'mail-2d', title: 'Two days old', receivedAt: Date.now() - 2 * DAY },
     { id: 'mail-5d', title: 'Five days old', receivedAt: Date.now() - 5 * DAY },
@@ -72,6 +75,7 @@ beforeAll(async () => {
   ]);
 });
 afterAll(async () => {
+  vi.useRealTimers();
   await harness.dispose();
 });
 
@@ -205,11 +209,12 @@ test("a review reads with its completion, and a week without its own task links 
 });
 
 test("Home's status arms the jobs object's Alarm and reports the newest day and the review's age", async () => {
+  // Ops runs in workerd on the real clock, after the fixed-clock review checks above.
+  vi.useRealTimers();
   const jobs = await harness.mf.getWorker('tasks-jobs');
   const first = (await (await jobs.fetch('https://jobs.internal/')).json()) as { since: number };
   const again = (await (await jobs.fetch('https://jobs.internal/')).json()) as { since: number };
   expect(again.since).toBe(first.since);
-  // Ops runs in workerd on the real clock, after the fixed-clock review checks above.
   const now = Date.now();
   await harness.db
     .prepare("UPDATE tasks SET completed_at=? WHERE id=(SELECT task_id FROM weekly_reviews WHERE week='2026-W43')")
@@ -231,10 +236,15 @@ test("Home's status arms the jobs object's Alarm and reports the newest day and 
   );
   const ops = await harness.mf.getWorker('tasks-ops');
   const status = (await (await ops.fetch('https://tasks-ops.internal/')).json()) as {
+    generated_at: string;
     health: string;
     counters: Record<string, number>;
     signals: { code: string; severity: string; metrics: Record<string, number> }[];
   };
+  // The exact ages below hold while workerd's clock reads within the hour after Node's `now`.
+  const skew = Date.parse(status.generated_at) - now;
+  expect(skew).toBeGreaterThanOrEqual(0);
+  expect(skew).toBeLessThan(HOUR);
   expect(status.counters).toMatchObject({ inbox_open: 5, inbox_oldest_days: 12, overdue: 3, completed_7d: 4 });
   expect(status.counters.review_age_days).toBe(2);
   expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'warning', metrics: { age_hours: 72 } }]);
