@@ -3,33 +3,66 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+import zipfile
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 Release = dict[str, str]
 
 # Sleeps between the three attempts of one read.
 GET_RETRY_DELAYS = (2, 5)
+REQUEST_TIMEOUT = 20
 # Heavy runs' job listings have returned 502 at 100 per page.
 JOB_PAGE_SIZE = 50
 MAX_JOB_PAGES = 10
+OBJECT_ID = re.compile(r"[0-9a-f]{40}")
+GATE = "CI gate"
+PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
+
+# Reuse rule on main pushes. `sha` is the released rule: only an exact-SHA green branch run. `tree` is the candidate
+# rule: a green branch run of the same code tree. The repository variable CI_REUSE_MODE overrides the default.
+REUSE_MODES = ("sha", "tree")
+DEFAULT_REUSE_MODE = "sha"
+# The tree lookup reads at most this many candidate runs, newest first, within this many seconds overall.
+REUSE_CANDIDATES = 5
+REUSE_BUDGET_SECONDS = 25
+PLAN_ZIP_MAX_BYTES = 4 * 1024 * 1024
+# Decision reasons. Every lookup error, and a spent time budget, is REUSE_LOOKUP_FAILED: scope none, never a failure.
+SAME_BASE = "SAME_TREE_SAME_BASE"
+OTHER_BASE = "SAME_TREE_OTHER_BASE"
+NOT_MAIN_PUSH = "NOT_MAIN_PUSH"
+NO_GREEN_TREE_RUN = "NO_GREEN_TREE_RUN"
+NO_USABLE_PLAN = "NO_USABLE_PLAN"
+REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
+# The one machine-readable log line per baseline step (`metrics.py reuse` aggregates it from public logs): public
+# commit and tree IDs, a run ID, the scope and a reason code; never a branch name, URL or token.
+SHADOW_PREFIX = "REUSE_SHADOW "
+SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 
 
-def github_get(
+def github_request(
     path: str,
     *,
     opener: Callable = urllib.request.urlopen,
     sleep: Callable[[float], None] = time.sleep,
-) -> dict:
-    """Read only. Server errors and lost connections get three attempts; 4xx and exhaustion raise as before."""
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    limit: int | None = None,
+) -> bytes:
+    """Read only. Server errors and lost connections get three attempts; 4xx and exhaustion raise as before.
+
+    With a deadline (a `clock` reading), no attempt starts or waits past it and each attempt's timeout ends at it.
+    """
     request = urllib.request.Request(
         os.environ.get("GITHUB_API_URL", "https://api.github.com") + path,
         headers={
@@ -40,9 +73,17 @@ def github_get(
         method="GET",
     )
     for delay in (*GET_RETRY_DELAYS, None):
+        timeout = REQUEST_TIMEOUT
+        if deadline is not None:
+            timeout = min(timeout, deadline - clock())
+            if timeout <= 0:
+                raise TimeoutError("The GitHub read deadline passed")
         try:
-            with opener(request, timeout=20) as response:
-                return json.load(response)
+            with opener(request, timeout=timeout) as response:
+                body = response.read() if limit is None else response.read(limit + 1)
+                if limit is not None and len(body) > limit:
+                    raise ValueError("The GitHub response exceeds its size bound")
+                return body
         except urllib.error.HTTPError as error:
             if error.code < 500 or delay is None:
                 raise
@@ -50,8 +91,61 @@ def github_get(
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if delay is None:
                 raise
+        if deadline is not None and clock() + delay >= deadline:
+            raise TimeoutError("The GitHub read deadline passed")
         sleep(delay)
     raise AssertionError("unreachable")
+
+
+def github_get(
+    path: str,
+    *,
+    opener: Callable = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
+    return json.loads(
+        github_request(path, opener=opener, sleep=sleep, deadline=deadline, clock=clock)
+    )
+
+
+class AnonymousRedirect(urllib.request.HTTPRedirectHandler):
+    """An artifact download redirects to a signed storage URL, which must never receive the GitHub token."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+def bounded_reads(
+    seconds: float = REUSE_BUDGET_SECONDS,
+    *,
+    opener: Callable = urllib.request.urlopen,
+    download_opener: Callable | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[Callable[[str], dict], Callable[[str], bytes]]:
+    """A JSON reader and an artifact downloader that share one wall-clock budget, for the reuse lookup only."""
+    deadline = clock() + seconds
+    download_opener = download_opener or urllib.request.build_opener(AnonymousRedirect).open
+
+    def get(path: str) -> dict:
+        return github_get(path, opener=opener, sleep=sleep, deadline=deadline, clock=clock)
+
+    def download(path: str) -> bytes:
+        return github_request(
+            path,
+            opener=download_opener,
+            sleep=sleep,
+            deadline=deadline,
+            clock=clock,
+            limit=PLAN_ZIP_MAX_BYTES,
+        )
+
+    return get, download
 
 
 def run_jobs(repository: str, run_id: str, get: Callable[[str], dict]) -> list[dict]:
@@ -190,6 +284,155 @@ def reusable_private_check(
     return False
 
 
+def reuse_mode(env: Mapping[str, str]) -> str:
+    """CI_REUSE_MODE, unset or empty meaning the default. Any other value stops the run instead of guessing."""
+    mode = env.get("CI_REUSE_MODE") or DEFAULT_REUSE_MODE
+    if mode not in REUSE_MODES:
+        raise ValueError(
+            f"CI_REUSE_MODE must be 'sha' or 'tree' (unset means '{DEFAULT_REUSE_MODE}')"
+        )
+    return mode
+
+
+def tree_of(repository: str, sha: str, get: Callable[[str], dict]) -> str:
+    """The code tree GitHub records for a commit; artifact names never stand in for it."""
+    if not OBJECT_ID.fullmatch(sha):
+        return ""
+    return get(f"/repos/{repository}/git/commits/{sha}")["tree"]["sha"]
+
+
+def passed_jobs(jobs: list[dict]) -> set[str]:
+    return {
+        job["name"]
+        for job in jobs
+        if job["status"] == "completed" and job["conclusion"] == "success"
+    }
+
+
+def green_branch_runs(
+    repository: str,
+    run_id: str,
+    tree: str,
+    get: Callable[[str], dict],
+    *,
+    limit: int = REUSE_CANDIDATES,
+) -> list[dict]:
+    """Green branch push runs of this workflow whose head commit has this code tree, newest first.
+
+    A `bazel-plan-<tree>` artifact only nominates a run: a branch runs its own ci.yml, so its artifact and job names
+    prove nothing. GitHub's run record must show this workflow, a push, success and a branch other than main, its
+    head commit must really have this tree (so it ran this same ci.yml), and its latest `CI gate` must have passed.
+    Only the newest `limit` nominated runs are read.
+    """
+    workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
+    name = f"bazel-plan-{tree}"
+    query = urllib.parse.urlencode({"name": name, "per_page": 100})
+    listing = get(f"/repos/{repository}/actions/artifacts?{query}")["artifacts"]
+    nominated: dict[str, str] = {}
+    for artifact in sorted(
+        listing, key=lambda item: item.get("created_at") or "", reverse=True
+    ):
+        origin = artifact.get("workflow_run") or {}
+        candidate = str(origin.get("id") or "")
+        if (
+            artifact.get("name") != name
+            or artifact.get("expired") is not False
+            or origin.get("head_branch") in (None, "main")
+            or not candidate.isdigit()
+            or candidate == str(run_id)
+            or candidate in nominated
+        ):
+            continue
+        nominated[candidate] = str(artifact["id"])
+        if len(nominated) == limit:
+            break
+    runs = []
+    for candidate, plan_artifact in nominated.items():
+        run = get(f"/repos/{repository}/actions/runs/{candidate}")
+        if not (
+            str(run["id"]) == candidate
+            and run["workflow_id"] == workflow
+            and run["event"] == "push"
+            and run["conclusion"] == "success"
+            and run["head_branch"] not in (None, "main")
+        ):
+            continue
+        if tree_of(repository, run["head_sha"], get) != tree:
+            continue
+        passed = passed_jobs(run_jobs(repository, candidate, get))
+        if GATE not in passed:
+            continue
+        runs.append(
+            {
+                "id": candidate,
+                "url": run["html_url"],
+                "head_sha": run["head_sha"],
+                "plan_artifact": plan_artifact,
+                "private_check": PRIVATE_CHECK in passed,
+            }
+        )
+    return runs
+
+
+def branch_plan(
+    repository: str, artifact_id: str, download: Callable[[str], bytes]
+) -> dict:
+    archive = download(f"/repos/{repository}/actions/artifacts/{artifact_id}/zip")
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        return json.loads(bundle.read("bazel-plan.json"))
+
+
+def not_reused(reason: str) -> dict:
+    return {
+        "scope": "none",
+        "reason": reason,
+        "run_id": "",
+        "run_url": "",
+        "branch_head_sha": "",
+        "private_check": False,
+    }
+
+
+def reuse_decision(
+    repository: str,
+    run_id: str,
+    tree: str,
+    base: str,
+    get: Callable[[str], dict],
+    download: Callable[[str], bytes],
+) -> dict:
+    """Which green branch run of this code tree a main push could reuse, read-only.
+
+    full: the branch plan has this tree, a `main_always` list and the same base as this main run, so it covered the
+    same cumulative diff. partial: same tree and plan, another base. none: no such run. Any error reading GitHub or
+    the plan is none with REUSE_LOOKUP_FAILED, so an optimization never fails or blocks a run.
+    """
+    try:
+        if not OBJECT_ID.fullmatch(tree):
+            return not_reused(REUSE_LOOKUP_FAILED)
+        runs = green_branch_runs(repository, run_id, tree, get)
+        for run in runs:
+            plan = branch_plan(repository, run["plan_artifact"], download)
+            if (
+                not isinstance(plan, dict)
+                or plan.get("tree") != tree
+                or not isinstance(plan.get("main_always"), list)
+            ):
+                continue
+            full = plan.get("base") == base
+            return {
+                "scope": "full" if full else "partial",
+                "reason": SAME_BASE if full else OTHER_BASE,
+                "run_id": run["id"],
+                "run_url": run["url"],
+                "branch_head_sha": run["head_sha"],
+                "private_check": run["private_check"],
+            }
+        return not_reused(NO_USABLE_PLAN if runs else NO_GREEN_TREE_RUN)
+    except Exception:  # noqa: BLE001 - a failed lookup only means "rebuild everything", never a failed run.
+        return not_reused(REUSE_LOOKUP_FAILED)
+
+
 def successful_main_base(
     commits: list[str], repository: str, run_id: str, get: Callable[[str], dict]
 ) -> str:
@@ -241,6 +484,109 @@ def baseline(env: dict[str, str], get: Callable[[str], dict] = github_get) -> st
     return successful_main_base(
         commits, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], get
     )
+
+
+def main_push(env: Mapping[str, str]) -> bool:
+    return env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_REF") == "refs/heads/main"
+
+
+def source_tree(head: str) -> str:
+    """The checked-out commit's code tree, or empty: a missing tree only leaves the reuse lookup unanswered."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", head + "^{tree}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    tree = result.stdout.strip()
+    return tree if result.returncode == 0 and OBJECT_ID.fullmatch(tree) else ""
+
+
+def baseline_outputs(env: dict[str, str]) -> tuple[dict[str, str], dict]:
+    """The baseline step's outputs, and the tree reuse decision (reported in both modes) behind its reuse_* values.
+
+    `base`, `proto_breaking` and `private_verified` come first and exactly as before. The tree decision is computed
+    on main pushes in addition and read-only. In sha mode the reuse_* outputs stay none and empty; in tree mode they
+    carry the decision, and a full-scope branch run whose private check passed also verifies the private sources.
+    reuse_scope is never empty, so a later consumer can fail closed on any other value.
+    """
+    mode = reuse_mode(env)
+    base = baseline(env)
+    changed = (
+        not base
+        or subprocess.run(
+            ["git", "diff", "--quiet", base, env["GITHUB_SHA"], "--", "proto"],
+            check=False,
+        ).returncode
+        != 0
+    )
+    private_verified = main_push(env) and reusable_private_check(
+        env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], env["GITHUB_SHA"]
+    )
+    tree = source_tree(env["GITHUB_SHA"])
+    decision = (
+        reuse_decision(
+            env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads()
+        )
+        if main_push(env)
+        else not_reused(NOT_MAIN_PUSH)
+    )
+    applied = decision if mode == "tree" else not_reused(decision["reason"])
+    if mode == "tree" and decision["scope"] == "full" and decision["private_check"]:
+        private_verified = True
+    values = {
+        "base": base,
+        "proto_breaking": str(changed).lower(),
+        "private_verified": str(private_verified).lower(),
+        "reuse_scope": applied["scope"],
+        "reuse_run_id": applied["run_id"],
+        "reuse_run_url": applied["run_url"],
+    }
+    return values, {"mode": mode, "tree": tree, "base": base, **decision}
+
+
+def shadow_line(shadow: Mapping[str, str]) -> str:
+    return SHADOW_PREFIX + json.dumps(
+        {key: shadow[key] for key in SHADOW_KEYS}, sort_keys=True, separators=(",", ":")
+    )
+
+
+def shadow_summary(shadow: Mapping[str, str]) -> str:
+    run = (
+        f"[{shadow['run_id']}]({shadow['run_url']}) at `{shadow['branch_head_sha'][:12]}`"
+        if shadow["run_id"]
+        else "none"
+    )
+    if shadow["mode"] == "sha":
+        effect = (
+            "Shadow only: `CI_REUSE_MODE` is `sha`, so reuse still needs an exact-SHA branch run and nothing"
+            " acts on this decision."
+        )
+    else:
+        effect = "`CI_REUSE_MODE` is `tree`: the baseline's `reuse_*` outputs carry this decision."
+    return (
+        "### Tree reuse decision\n\n"
+        f"{effect}\n\n"
+        "| Scope | Reason | Branch run | Tree | Base |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {shadow['scope']} | `{shadow['reason']}` | {run} | `{shadow['tree'][:12] or 'unknown'}` "
+        f"| `{shadow['base'][:12] or 'none'}` |\n"
+    )
+
+
+def report_shadow(shadow: dict, summary_path: str = "", stream=None) -> None:
+    """One `REUSE_SHADOW {json}` log line always; on main pushes also a step summary. Neither can fail the step."""
+    print(shadow_line(shadow), file=stream or sys.stdout, flush=True)
+    if not summary_path or shadow["reason"] == NOT_MAIN_PUSH:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as handle:
+            handle.write(shadow_summary(shadow))
+    except OSError:
+        pass
 
 
 def outputs(
@@ -300,39 +646,9 @@ if __name__ == "__main__":
     parser.add_argument("--resume-sha", default="")
     args = parser.parse_args()
     if args.command == "baseline":
-        base = baseline(dict(os.environ))
-        changed = (
-            not base
-            or subprocess.run(
-                [
-                    "git",
-                    "diff",
-                    "--quiet",
-                    base,
-                    os.environ["GITHUB_SHA"],
-                    "--",
-                    "proto",
-                ],
-                check=False,
-            ).returncode
-            != 0
-        )
-        private_verified = (
-            os.environ.get("GITHUB_EVENT_NAME") == "push"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
-            and reusable_private_check(
-                os.environ["GITHUB_REPOSITORY"],
-                os.environ["GITHUB_RUN_ID"],
-                os.environ["GITHUB_SHA"],
-            )
-        )
-        write_outputs(
-            {
-                "base": base,
-                "proto_breaking": str(changed).lower(),
-                "private_verified": str(private_verified).lower(),
-            }
-        )
+        values, shadow = baseline_outputs(dict(os.environ))
+        report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
+        write_outputs(values)
     else:
         if args.plan is None:
             parser.error("--plan is required for release selection")

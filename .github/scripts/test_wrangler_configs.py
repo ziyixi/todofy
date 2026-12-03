@@ -138,6 +138,8 @@ TOGGLES = {
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }
+# The single non-toggle CI variable: main's reuse rule (unset means sha), read only by `releases.py baseline`.
+CI_VARIABLE = "CI_REUSE_MODE"
 # Every Worker deploy job: the ci.yml jobs that call the release recipe.
 DEPLOY_JOBS = tuple(name for name, block in source_jobs(WORKFLOW.read_text()).items()
                     if "uses: ./.github/workflows/worker-release.yml" in block)
@@ -1033,7 +1035,11 @@ class Workflow(unittest.TestCase):
 
     def test_github_variables_are_only_the_switches(self):
         used = set(re.findall(r"\bvars\.([A-Z0-9_]+)", effective_ci()))
-        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED"})
+        # CI_REUSE_MODE is CI's own rule for reusing a green branch run, never a Worker var: no deploy reads it.
+        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED", CI_VARIABLE})
+        self.assertNotIn(CI_VARIABLE, TOGGLES)
+        for job_name in DEPLOY_JOBS:
+            self.assertNotIn(CI_VARIABLE, self.jobs[job_name])
         # A repository gate cannot inject private runtime values into a Worker.
         self.assertIn("&& vars.VPS_DEPLOY_ENABLED == 'true'", effective_ci())
 

@@ -108,10 +108,13 @@ jobs:
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.3.1-${{ runner.os }}-repository-
+      # CI_REUSE_MODE picks main's reuse rule: unset means sha, and a value other than sha or tree fails the step.
+      # Either way the step logs one REUSE_SHADOW line with the tree reuse decision; a failed lookup is scope none.
       - name: Select the cumulative comparison base
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
         run: python3 tools/bazel/ci/releases.py baseline
       # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
       - name: Check that handoff files describe unmerged branches
@@ -303,6 +306,7 @@ jobs:
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
         run: python3 tools/bazel/ci/releases.py baseline
 
   private:

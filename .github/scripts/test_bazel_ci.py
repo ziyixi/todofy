@@ -177,6 +177,50 @@ class BazelCI(unittest.TestCase):
             0,
         )
 
+    def test_reuse_mode_reaches_only_the_two_baseline_steps(self):
+        """CI_REUSE_MODE (unset means sha) reaches `releases.py baseline` in Changes and private-prep and nothing
+        else. The decision's reuse_* outputs are emitted but not read yet, so the gate and every job are unchanged."""
+        baselines = {}
+        for job_name, job in self.jobs.items():
+            for step in job.get("steps", []):
+                environment = step.get("env", {})
+                if "CI_REUSE_MODE" in environment:
+                    baselines[job_name] = step
+                    self.assertEqual(
+                        environment["CI_REUSE_MODE"], "${{ vars.CI_REUSE_MODE }}"
+                    )
+                    self.assertEqual(step["id"], "baseline")
+                    self.assertEqual(
+                        step["run"].strip(), "python3 tools/bazel/ci/releases.py baseline"
+                    )
+                    self.assertEqual(
+                        environment,
+                        {
+                            "GH_TOKEN": "${{ github.token }}",
+                            "CI_REUSE_MODE": "${{ vars.CI_REUSE_MODE }}",
+                        },
+                    )
+                    self.assertNotIn("if", step)
+                    self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("CI_REUSE_MODE", job.get("env", {}), job_name)
+        self.assertEqual(set(baselines), {"changes", "private-prep"})
+        self.assertNotIn("CI_REUSE_MODE", self.workflow.get("env", {}))
+        for job_name in ("changes", "private-prep"):
+            self.assertEqual(
+                self.jobs[job_name]["permissions"], {"contents": "read", "actions": "read"}
+            )
+        text = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertEqual(text.count("vars.CI_REUSE_MODE"), 2)
+        self.assertNotIn("reuse_scope", text)
+        self.assertNotIn("reuse_run_", text)
+        self.assertNotIn("REUSE", str(self.jobs["gate"]))
+        self.assertEqual(
+            set(self.jobs["gate"]["needs"]),
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact"},
+        )
+        self.assertEqual(self.jobs["gate"]["name"], "CI gate")
+        self.assertEqual(self.jobs["gate"]["if"], "always()")
+
     def test_private_sources_are_pinned_and_share_main_bazel_caches(self):
         caller = self.jobs["private"]
         self.assertIn("github.repository == 'ziyixi/todofy'", caller["if"])
