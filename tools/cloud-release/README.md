@@ -23,7 +23,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
    (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
    the archive's checksum and that tree, so an archive built from another commit with the same tree is the same
-   release; the building commit stays in the manifest as `source_sha` provenance. A repair of a source that predates
+   release; the building commit stays in the manifest as `source_sha` provenance. The archives leave out the README.md
+   that Wrangler dates in its outdir (`wrangler_release_outdir` in `tools/bazel/cloudflare.bzl`), so commits with one
+   tree build byte-identical archives. A repair of a source that predates
    tree identities rebuilds with that source's own `artifact.py`, whose manifest names the exact release SHA instead.
    Stage the compiled Worker/UI without a publisher build, run the hostname guard,
    apply the existing app migrations, deploy, and run its production probes. The deploy wrappers

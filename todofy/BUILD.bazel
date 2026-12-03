@@ -4,6 +4,7 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:packaging.bzl", "py_package")
+load("//tools/bazel:cloudflare.bzl", "wrangler_release_outdir")
 load("//tools/bazel/audit:sources.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
@@ -96,18 +97,31 @@ js_run_binary(
     tool = "//tools/bazel:wrangler",
 )
 
+# The release archive leaves out the README.md, dated at build time, that Wrangler writes into each outdir.
+wrangler_release_outdir(
+    name = "core_release_bundle",
+    bundle = ":core_bundle",
+    outdir = "todofy/core_bundle",
+)
+
+wrangler_release_outdir(
+    name = "gateway_release_bundle",
+    bundle = "//todofy/gateway:bundle",
+    outdir = "todofy/gateway/gateway_bundle",
+)
+
 pkg_files(
     name = "core_release_files",
-    srcs = [":core_bundle"],
+    srcs = [":core_release_bundle"],
     prefix = "core",
-    renames = {":core_bundle": REMOVE_BASE_DIRECTORY},
+    renames = {":core_release_bundle": REMOVE_BASE_DIRECTORY},
 )
 
 pkg_files(
     name = "gateway_release_files",
-    srcs = ["//todofy/gateway:bundle"],
+    srcs = [":gateway_release_bundle"],
     prefix = "gateway",
-    renames = {"//todofy/gateway:bundle": REMOVE_BASE_DIRECTORY},
+    renames = {":gateway_release_bundle": REMOVE_BASE_DIRECTORY},
 )
 
 pkg_files(
