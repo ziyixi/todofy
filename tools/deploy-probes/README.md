@@ -15,8 +15,9 @@ bash tools/deploy-probes/access.sh / /api/v1/homeView
 matching BUILD_SHA, and no pending D1 migration when a binding is supplied.
 
 `access.sh` needs Bash, curl, `ACCESS_ISSUER` and `PUBLIC_HOST`. Only the Access
-login redirect for that exact host passes. Network failures and 5xx retry up to
-ten times; anonymous 2xx, wrong redirects and other responses fail immediately.
+login redirect for that exact host passes. Network failures, answers curl could not
+finish (such as a 302 whose body stalls until the timeout) and 5xx retry up to ten
+times; anonymous 2xx, wrong redirects and other responses fail immediately.
 
 The workflow integration and adverse-response tests run through the repository Bazel check facade:
 

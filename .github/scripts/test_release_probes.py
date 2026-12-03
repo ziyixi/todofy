@@ -590,7 +590,8 @@ class AccessProbe(unittest.TestCase):
 
     def probe(self, *answers, job="dashboard-deploy"):
         """Runs the step with the issuer and host the config step reads from dashboard/wrangler.toml; curl
-        answers each request with the next of `answers` ("<code> <location>"), the last one repeating."""
+        answers each request with the next of `answers` ("<code> <location>", optionally "|<curl exit status>"), the
+        last one repeating."""
         with tempfile.TemporaryDirectory() as root:
             # GitHub's workspace may contain spaces; the helper must be independent of app defaults.
             workspace = Path(root, "workspace with spaces")
@@ -605,7 +606,9 @@ class AccessProbe(unittest.TestCase):
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
                 'if [ "$(wc -l < "$answers")" -gt 1 ]; then tail -n +2 "$answers" > "$answers.next"; mv "$answers.next" "$answers"; fi\n'
-                'printf "%s" "$line"\n'
+                # "<answer>|<status>": curl prints what it has, then exits with that status, as on a timeout.
+                'printf "%s" "${line%%|*}"\n'
+                'case "$line" in *"|"*) exit "${line##*|}" ;; esac\n'
             )
             (bin_dir / "sleep").write_text("#!/usr/bin/env bash\nexit 0\n")
             for tool in (curl, bin_dir / "sleep"):
@@ -783,6 +786,22 @@ class AccessProbe(unittest.TestCase):
         code, output = self.probe("000 ")
         self.assertEqual(code, 1, output)
         self.assertIn("/ never reached Access", output)
+
+    def test_an_answer_curl_could_not_finish_is_retried(self):
+        """Access's 302 headers arrived but its body stalled until --max-time: curl exits 28 and reports "302 " with
+        no location. That is no answer yet, not a redirect elsewhere, so the probe asks again."""
+        login = f"{self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
+        code, output = self.probe("302 |28", f"302 {login}")
+        self.assertEqual(code, 0, output)
+        self.assertIn("(attempt 2)", output)
+        self.assertNotIn("somewhere other", output)
+        code, output = self.probe("302 |28")
+        self.assertEqual(code, 1, output)
+        self.assertIn("/ never reached Access (last status 000)", output)
+        # A complete answer that redirects elsewhere still fails at once, even after an unfinished one.
+        code, output = self.probe("302 |28", f"302 {self.ISSUER}/")
+        self.assertEqual(code, 1, output)
+        self.assertIn("302 to somewhere other than the Access login page", output)
 
 
 class LinksWorkerProbe(unittest.TestCase):
