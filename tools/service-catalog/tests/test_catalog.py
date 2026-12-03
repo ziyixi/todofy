@@ -465,7 +465,7 @@ guard = false
                 catalog.load_catalog(self.fixture(DEMO.replace(NONE, status)))
 
     def test_a_vps_app_shown_by_fleet_offers_no_operation(self):
-        """Only an entry whose own Ops entrypoint Home will bind carries operations; Fleet's view of one does not."""
+        """Only an entry whose own Ops entrypoint Home will bind carries operation runs; Fleet's view of one does not."""
         root = self.fixture()
         (root / "platform").mkdir()
         manifest = '''version = 1
@@ -494,6 +494,61 @@ note = "合成：由服务器监控上报"
         # The entry rule itself, not the missing operations_test checked after it.
         with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
             catalog.load_catalog(root)
+
+    NEWSLETTER = """version = 1
+id = "newsletter"
+target = "vps"
+image = "ghcr.io/ziyixi/todofy-newsletter"
+{test}[[entries]]
+id = "newsletter"
+name = "Newsletter"
+description = "Synthetic VPS engine"
+group = "services"
+icon = "newspaper"
+accent = "amber"
+access = false
+app_only_signals = []
+order = 2
+position = 2
+[entries.status]
+type = "ops_v1"
+provider = "fleet"
+binding = "NEWSLETTER"
+guard = false
+"""
+
+    def vps(self, operations, test='operations_test = "newsletter/tests/test_op_catalog_declared.py"\n'):
+        """The fixture with a VPS app whose status Fleet provides (Home's binding of Fleet's NewsletterOps)."""
+        root = self.fixture()
+        (root / "newsletter").mkdir()
+        (root / "newsletter/app.toml").write_text(self.NEWSLETTER.format(test=test) + operations)
+        (root / "bindings.toml").write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"\n')
+        original = catalog.read_toml
+        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+        with mock.patch.object(catalog, "read_toml", read):
+            return catalog.load_catalog(root)
+
+    def test_a_vps_apps_operations_go_through_the_deployment_daemon(self):
+        """A VPS app whose status Fleet provides declares the daemon's operations (`platform_op`), with nothing the daemon
+        takes no part in, and names its own test as an operation run does; any other entry never declares one."""
+        daemon = self.OPERATION.replace('method = "run_op"', 'method = "platform_op"')
+        loaded = self.vps(daemon)
+        self.assertEqual([(op["entry"], op["id"], op["method"]) for op in loaded.operations], [("newsletter", "sync_now", "platform_op")])
+        self.assertEqual(self.vps(daemon.replace('tier = "T1"', 'tier = "T2"').replace('"idempotent"', '"manual"')).operations[0]["tier"], "T2")
+        with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
+            self.vps(daemon, test="")
+        for change in ('target = "folder"\n', 'per_utc_day = 1\n', 'via = ["agent", "owner_home"]\n'):
+            with self.subTest(change=change), self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
+                self.vps(daemon + change)
+        with self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
+            self.vps(daemon.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 4'))
+        # An entry without Fleet's status: one Home will bind, or Home's own.
+        for status in (NONE, 'type = "self"'):
+            with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "VPS entry"):
+                catalog.load_catalog(self.operations_fixture(daemon, status=status))
+        # And a run over an Ops binding never on Fleet's view of a VPS app.
+        with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
+            self.vps(self.OPERATION)
 
     def test_duplicate_configs_entry_positions_and_names_are_refused(self):
         root = self.fixture()
@@ -674,6 +729,12 @@ note = "合成：由服务器监控上报"
                     source = (catalog.REPO / loaded.apps["dashboard"]["operations_test"]).read_text(encoding="utf-8")
                     self.assertIn("app.toml", source)
                     self.assertIn("HOME_OPERATIONS", source)
+                elif op["method"] == "platform_op":
+                    # The deployment daemon's: the engine's test compares the manifest with the routes the daemon calls.
+                    self.assertEqual(op["entry"], "newsletter")
+                    source = (catalog.REPO / loaded.apps["newsletter"]["operations_test"]).read_text(encoding="utf-8")
+                    self.assertIn("app.toml", source)
+                    self.assertIn("ops_api.OPERATIONS", source)
                 else:
                     # An entry's id need not be its app's directory (website's notion-publish).
                     app = next(data for data in loaded.apps.values() if any(entry["id"] == op["entry"] for entry in data["entries"]))

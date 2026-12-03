@@ -1,6 +1,7 @@
 // The dashboard's owner API: the HTTP/JSON interface between its UI (dashboard/web) and the Worker "home"
 // (dashboard/worker), whose Durable Object HomeState holds every status, probe, usage read, canary run and the
-// guard (dashboard/docs/design-v2.md §5).
+// guard (dashboard/docs/design-v2.md §5), and the public key of the key Home signs the VPS operations method with
+// (dashboard/docs/design.md "VPS operations").
 //
 // Callers. Only the dashboard's own UI calls it (same origin, home.ziyixi.science). The dashboard reads the other
 // apps through ops-v1 service bindings (proto/ops/v1), never through this API.
@@ -91,6 +92,16 @@ option (common.wire.v1.formats) = {
   description: "RFC 3339 UTC with Z, optional milliseconds."
 };
 option (common.wire.v1.formats) = {
+  name: "PlatformOpsKeyId"
+  pattern: "home_[0-9a-f]{12}"
+  description: "The id of Home's operations signing key: home_ and the first 12 hex digits of its public key's SHA-256."
+};
+option (common.wire.v1.formats) = {
+  name: "Ed25519PublicKey"
+  pattern: "[A-Za-z0-9_-]{43}"
+  description: "A raw 32-byte Ed25519 public key in unpadded base64url (RFC 4648 section 5)."
+};
+option (common.wire.v1.formats) = {
   name: "AttentionEtag"
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
@@ -113,7 +124,7 @@ option (google.api.resource_definition) = {
 };
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary and HomeState's own backup.
+// manual canary, HomeState's own backup and the public key of its VPS operations signing key.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
 //     CanaryView); a Get of either alone would have no caller. --)
@@ -274,6 +285,30 @@ service DashboardUiService {
     };
     option (google.api.method_signature) = "name,backup";
   }
+
+  // The key Home signs the deployment daemon's operations method with (AIP-131, a singleton; platform.ops.v1,
+  // dashboard/docs/design.md "VPS operations"): its id and raw public key, for the owner to install on the VPS.
+  // The first read makes the key; its private part never leaves HomeState, and no backup holds it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetPlatformOpsKey(GetPlatformOpsKeyRequest) returns (PlatformOpsKey) {
+    option (google.api.http) = {get: "/api/v1/{name=platformOpsKey}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Makes a new key in place of the current one (AIP-136): an action only Home takes, with a proof of the owner's
+  // passkey, which this release cannot take yet, so it is always PASSKEY_REQUIRED and changes nothing.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RotatePlatformOpsKey(RotatePlatformOpsKeyRequest) returns (PlatformOpsKey) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=platformOpsKey}:rotate"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // HomeState's own backup (dashboard/docs/backup.md), a singleton (AIP-156): the daily job into its bucket and the
@@ -310,6 +345,35 @@ message BackupStatus {
   string last_backup = 4 [(google.api.field_behavior) = REQUIRED];
   // The last restore into this store (RestoreBackup); null when there was none.
   BackupRestore restore = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
+// (AIP-156): its public part only. The owner installs `public_key` under `key_id` among the daemon's keys.
+message PlatformOpsKey {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/PlatformOpsKey"
+    pattern: "platformOpsKey"
+    singular: "platformOpsKey"
+    plural: "platformOpsKeys"
+  };
+
+  // Always `platformOpsKey`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The key's id, which every signed request names.
+  string key_id = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "PlatformOpsKeyId"
+  ];
+  // The raw Ed25519 public key.
+  string public_key = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Ed25519PublicKey"
+  ];
+  // When HomeState made the key.
+  string created_at = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
 }
 
 // A restore of a backup into this store (RestoreBackup) and, once it ended, its verification.
@@ -374,6 +438,24 @@ message GetBackupStatusRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/BackupStatus"
+  ];
+}
+
+// Input of GetPlatformOpsKey.
+message GetPlatformOpsKeyRequest {
+  // `platformOpsKey`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PlatformOpsKey"
+  ];
+}
+
+// Input of RotatePlatformOpsKey.
+message RotatePlatformOpsKeyRequest {
+  // `platformOpsKey`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/PlatformOpsKey"
   ];
 }
 

@@ -24,6 +24,7 @@ import type {
   GuardView,
   HomeView,
   OpsView,
+  PlatformOpsKey,
   Registry,
   ShellFields,
   StageState,
@@ -35,6 +36,10 @@ import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
 export const NOW = new Date('2026-09-29T17:00:00.000Z')
 export const BUILD = '0123456789abcdef0123456789abcdef01234567'
+/** A synthetic public key of Home's VPS operations signing key (GetPlatformOpsKey): no deployment's. */
+export const PLATFORM_OPS_KEY = {
+  name: 'platformOpsKey', key_id: 'home_0a1b2c3d4e5f', public_key: 'c3ludGhldGljLXB1YmxpYy1rZXktZm9yLXRoZS11aQA', created_at: '2026-09-28T08:00:00.000Z',
+} as const satisfies PlatformOpsKey
 /** The last tick: 00:30 on 9-30 in Asia/Shanghai ("今天 00:30"). */
 const TICK = '2026-09-29T16:30:04.000Z'
 const SNAPSHOT_AT = '2026-09-29T16:30:01.000Z'

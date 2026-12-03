@@ -1,6 +1,7 @@
 import type { OpsView as OpsViewData } from '../../../worker/src/api-types.ts'
 import { ActionsSection } from '../components/ActionsSection'
 import { AppDetails } from '../components/AppDetails'
+import { PlatformKeyCard } from '../components/PlatformKeyCard'
 import { Card, Fact, Facts } from '../components/ui'
 import { browserTimeZone } from '../lib/format'
 import { STATUS_SOURCE } from '../lib/labels'
@@ -8,7 +9,8 @@ import { entryOf, sortedByOrder, type Reg } from '../lib/registry'
 
 /**
  * 操作与记录 `#/ops`: the guard and canary actions (confirmation texts and the CSRF flow unchanged),
- * the full ops-v1 status of every app, and what this build knows (build, zone, registry).
+ * the full ops-v1 status of every app, the public key Home signs VPS operations with, and what this build knows (build,
+ * zone, registry).
  */
 export function OpsView({ registry, ops, now }: { registry: Reg; ops: OpsViewData; now: Date }) {
   const groups = sortedByOrder(registry.entry_groups)
@@ -33,6 +35,8 @@ export function OpsView({ registry, ops, now }: { registry: Reg; ops: OpsViewDat
           </div>
         )}
       </section>
+
+      <PlatformKeyCard now={now} />
 
       <Card id="about" title="构建与注册表" level={2}>
         <Facts>

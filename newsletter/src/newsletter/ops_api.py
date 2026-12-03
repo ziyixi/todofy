@@ -7,6 +7,7 @@ They never send, never retry a delivery and never touch packets or workflow
 attempts; a closed deployment gate refuses them like other new work.
 """
 
+from collections.abc import Awaitable, Callable
 import secrets
 from typing import cast
 
@@ -14,6 +15,15 @@ import fastapi
 import fastapi.responses as responses
 
 import newsletter.notion_sync as notion_sync
+
+# The operations the deployment daemon calls by the same ids (platform.ops.v1;
+# app.toml [[operations]], which tests/test_op_catalog_declared.py holds
+# equal): each one's route, and whether a write the read shows absent goes back
+# to the consumer at once (the forced retry) or stays unknown (the read-back).
+OPERATIONS = {
+    "newsletter_notion_reconcile": ("/internal/ops/notion/reconcile", False),
+    "newsletter_notion_retry": ("/internal/ops/notion/retry", True),
+}
 
 
 def register(app: fastapi.FastAPI, token: str) -> None:
@@ -47,16 +57,19 @@ def register(app: fastapi.FastAPI, token: str) -> None:
             await sync.settle_unknown(retry_absent=retry_absent)
         )
 
-    @app.post(
-        "/internal/ops/notion/reconcile",
-        dependencies=[fastapi.Depends(authenticate)],
-    )
-    async def reconcile(request: fastapi.Request) -> responses.JSONResponse:
-        return await settle(request, retry_absent=False)
+    def operation(
+        retry_absent: bool,
+    ) -> Callable[[fastapi.Request], Awaitable[responses.JSONResponse]]:
+        async def run(request: fastapi.Request) -> responses.JSONResponse:
+            return await settle(request, retry_absent=retry_absent)
 
-    @app.post(
-        "/internal/ops/notion/retry",
-        dependencies=[fastapi.Depends(authenticate)],
-    )
-    async def retry(request: fastapi.Request) -> responses.JSONResponse:
-        return await settle(request, retry_absent=True)
+        return run
+
+    for op_id, (path, retry_absent) in OPERATIONS.items():
+        app.add_api_route(
+            path,
+            operation(retry_absent),
+            methods=["POST"],
+            name=op_id,
+            dependencies=[fastapi.Depends(authenticate)],
+        )

@@ -87,6 +87,8 @@ import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
+import { PLATFORM_OPS_KEY_SCHEMA, PlatformOpsKey } from './platform-ops-key.ts';
+import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
@@ -233,6 +235,7 @@ export const SCHEMA = [
   ATTENTION_SCHEMA,
   ...ITEM_SCHEMA,
   ...GUARD_SCHEMA,
+  PLATFORM_OPS_KEY_SCHEMA,
 ];
 
 /**
@@ -248,6 +251,13 @@ export type WebsiteSyncOutcome = { readonly ok: true; readonly request: WebsiteS
 export type AttentionMutationOutcome = { readonly ok: true; readonly item: AttentionItem }
   | { readonly ok: false; readonly code: 'request_id_reused' | 'attention_changed' };
 export type RestoreBackupOutcome = { readonly ok: true; readonly status: BackupStatus } | { readonly ok: false; readonly code: RestoreRefusal };
+/** GetPlatformOpsKey's answer (dashboard.ui.v1 PlatformOpsKey): the public part only. */
+export interface PlatformOpsKeyView {
+  readonly name: 'platformOpsKey';
+  readonly key_id: string;
+  readonly public_key: string;
+  readonly created_at: string;
+}
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -319,6 +329,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly guardSwitches: Switches;
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
   private readonly queue: OpQueue;
+  /** The key Home signs the VPS operations method with (platform-ops-key.ts); never in a backup. */
+  private readonly platformKey: PlatformOpsKey;
   /** OpsAgentApi's and OpsReportApi's calls (ops-calls.ts) on the guardrails, the only writer of the inbox through them. */
   private readonly calls: OpsCalls;
   /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
@@ -343,6 +355,7 @@ export class HomeState extends DurableObject<Env> {
     this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
       () => this.policyBounds);
     this.guardSwitches = new Switches({ doc: (key) => this.doc<unknown>(key), putDoc: (key, value, now) => { this.putDoc(key, value, now); } });
+    this.platformKey = new PlatformOpsKey(ctx.storage);
     this.queue = new OpQueue({
       storage: ctx.storage,
       readRows: <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
@@ -351,6 +364,8 @@ export class HomeState extends DurableObject<Env> {
       inbox: this.inbox,
       status: (app) => this.statusDoc(app).status,
       home: this.homeOperations(),
+      // The deployment daemon's signed method, with this object's key and Home's service token (platform-ops-client.ts).
+      platform: platformOps({ config: env, signer: this.platformKey, registry: this.registry }),
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });
@@ -730,6 +745,28 @@ export class HomeState extends DurableObject<Env> {
       if (!started.ok) return started;
       await this.ctx.storage.setAlarm(Date.now());
       return { ok: true, status: this.backupStatus() };
+    });
+  }
+
+  // ---- the key of the VPS operations method (platform-ops-key.ts) ---------------------------------------------
+
+  /**
+   * GetPlatformOpsKey: the key's id and public key, for the owner to install on the VPS; the first read makes the key
+   * (WebCrypto). Its private part never leaves this object.
+   */
+  platformOpsKey(at: number | null = null): Promise<PlatformOpsKeyView> {
+    return this.serialize(async (): Promise<PlatformOpsKeyView> => {
+      this.refuseWhileRestoring();
+      const key = await this.platformKey.current(at ?? Date.now());
+      return { name: 'platformOpsKey', key_id: key.key_id, public_key: key.public_key, created_at: iso(key.created_at) };
+    });
+  }
+
+  /** RotatePlatformOpsKey: a new key only on Home with the owner's passkey, which a later release adds; refused until then. */
+  rotatePlatformOpsKey(): Promise<{ readonly ok: false; readonly code: 'passkey_required' }> {
+    return this.serialize(() => {
+      this.refuseWhileRestoring();
+      return this.platformKey.rotate();
     });
   }
 

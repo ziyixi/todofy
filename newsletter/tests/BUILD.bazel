@@ -922,6 +922,28 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_op_catalog_declared",
+    srcs = ["test_op_catalog_declared.py"],
+    config = _TEST_CONFIG,
+    data = _TEST_DATA + ["//newsletter:app.toml"],
+    env = _TEST_ENV,
+    imports = _TEST_IMPORTS,
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:drain",
+        "//newsletter/src/newsletter:notion_api",
+        "//newsletter/src/newsletter:notion_sync",
+        "//newsletter/src/newsletter:ops_api",
+        "//newsletter/src/newsletter:package",
+        "//newsletter/src/newsletter:settings",
+        "//newsletter/tests/support:editor",
+        "//newsletter/tests/support:story_editor",
+        "//newsletter/tests/support:story_pipeline",
+        "@python_deps//fastapi",
+    ],
+)
+
+pytest_test(
     name = "test_preflight",
     srcs = ["test_preflight.py"],
     config = _TEST_CONFIG,
@@ -1865,6 +1887,7 @@ test_suite(
         ":test_notion_content",
         ":test_notion_intake",
         ":test_notion_sync",
+        ":test_op_catalog_declared",
         ":test_ops_api",
         ":test_preflight",
         ":test_prompt_evaluation",

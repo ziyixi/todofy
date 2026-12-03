@@ -13,7 +13,9 @@ import type { OpsApp } from './api-types.ts';
  * INTERNAL by the transcoder.
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import { BackupStatusSchema, OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, type DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import {
+  BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, type DashboardUiService,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
@@ -29,7 +31,10 @@ import { registryBody } from './registry.ts';
 import { homeCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
 import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
-import { HOME_OBJECT, type AttentionMutationOutcome, type GuardOverrideOutcome, type HomeState, type RestoreBackupOutcome, type StartCanaryOutcome, type SwitchQuotaPlanOutcome, type WebsiteSyncOutcome } from './state.ts';
+import {
+  HOME_OBJECT, type AttentionMutationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView, type RestoreBackupOutcome, type StartCanaryOutcome,
+  type SwitchQuotaPlanOutcome, type WebsiteSyncOutcome,
+} from './state.ts';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
@@ -70,6 +75,7 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   STORE_NOT_EMPTY: { code: Code.FAILED_PRECONDITION, message: 'a restore only fills an empty HomeState', zh: '只能恢复到没有数据的 Home 存储' },
   BACKUP_NOT_FOUND: { code: Code.NOT_FOUND, message: 'no complete backup by that name, or no backup bucket', zh: '找不到这份完整备份' },
   BACKUP_UNSUPPORTED: { code: Code.FAILED_PRECONDITION, message: 'this release cannot restore that backup', zh: '当前版本无法恢复这份备份' },
+  PASSKEY_REQUIRED: { code: Code.PERMISSION_DENIED, message: 'this action needs a passkey proof for exactly it', zh: '这个操作需要先用通行密钥验证' },
 };
 
 /** RestoreBackup's refusals (restore.ts) as reasons. */
@@ -205,6 +211,19 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const result = await callHome(() => home(ctx.env).restoreBackup(request.backup) as unknown as Promise<RestoreBackupOutcome>);
     if (!result.ok) throw dashboardError(RESTORE_REASONS[result.code]);
     return ownAnswer(BackupStatusSchema, result.status);
+  },
+
+  async getPlatformOpsKey(request, ctx) {
+    if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
+    const key = await callHome(() => home(ctx.env).platformOpsKey(ctx.at) as unknown as Promise<PlatformOpsKeyView>);
+    return ownAnswer(PlatformOpsKeySchema, key);
+  },
+
+  /** Only Home takes it, with the owner's passkey, which this release cannot take yet: never a new key. */
+  async rotatePlatformOpsKey(request, ctx) {
+    if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
+    await callHome(() => home(ctx.env).rotatePlatformOpsKey() as unknown as Promise<unknown>);
+    throw dashboardError('PASSKEY_REQUIRED');
   },
 
   async runCanary(request, ctx) {

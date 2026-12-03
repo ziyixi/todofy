@@ -47,4 +47,7 @@ enum ErrorReason {
   // FAILED_PRECONDITION (400): the backup's format, schema version or tables are not ones this release can
   // restore.
   ERROR_REASON_BACKUP_UNSUPPORTED = 9;
+  // PERMISSION_DENIED (403): the action needs a proof of the owner's passkey for exactly it (RotatePlatformOpsKey), and
+  // this release cannot take one yet.
+  ERROR_REASON_PASSKEY_REQUIRED = 15;
 }

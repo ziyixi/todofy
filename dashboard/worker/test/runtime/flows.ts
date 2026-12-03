@@ -111,8 +111,8 @@ export interface CloudflareApi {
 export interface FlowHarness extends Harness {
   readonly analytics: Analytics;
   readonly cloudflare: CloudflareApi;
-  /** Extra outbound answers (e.g. the Access certs) by exact URL. */
-  readonly routes: Map<string, () => Response>;
+  /** Extra outbound answers (e.g. the Access certs) by exact URL; each gets the request. */
+  readonly routes: Map<string, (request: Request) => Response | Promise<Response>>;
   /** The ops and cloudflare views through the loopback dev bypass (DEV_AUTH_BYPASS=true in these harnesses). */
   snapshot(): Promise<Snapshot>;
   /**
@@ -162,7 +162,7 @@ export async function startFlows(
 ): Promise<FlowHarness> {
   const analytics: Analytics = { answer: options.usage ?? {}, requests: [] };
   const cloudflare: CloudflareApi = { tweaks: {}, requests: [] };
-  const routes = new Map<string, () => Response>();
+  const routes = new Map<string, (request: Request) => Response | Promise<Response>>();
   const outboundLog: string[] = [];
   const harness = await startHarness({
     bindings: { DEV_AUTH_BYPASS: 'true', DEV_NOW: new Date(NOW).toISOString(), ...options.bindings },
@@ -179,7 +179,7 @@ export async function startFlows(
         return typeof answer === 'function' ? answer() : Response.json(graphqlBody(answer));
       }
       const route = routes.get(request.url);
-      if (route) return route();
+      if (route) return route(request);
       const fake = fakeCloudflare(request.url, cloudflare.tweaks, options.desired ?? DESIRED);
       if (fake !== null) cloudflare.requests.push({ url: request.url, method: request.method, authorization: request.headers.get('authorization') });
       return fake ?? new Response('no outbound fetch expected', { status: 599 });

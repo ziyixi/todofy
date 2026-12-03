@@ -89,9 +89,10 @@ Ops/service bindings, fixed public probes, bounded platform metadata and, with a
 conclusions of an allowlist of this repository's workflows on `main` (ids, codes and times only). HomeState performs
 scheduled observation, canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing
 caching rules.
-Home may forward an operation of the catalog to its app through that app's Ops entrypoint, as its guardrails accept it
-(the ops agent's T1 run, the owner's approval or command); the app performs the operation itself, and Home keeps only
-the run's codes, numbers and ids, never business content.
+Home may forward an operation of the catalog to its app, as its guardrails accept it (the ops agent's T1 run, the
+owner's approval or command): a Cloudflare app's through that app's Ops entrypoint, a VPS app's (Newsletter's) through
+the deployment daemon's signed `platform.ops.v1` method, whose key HomeState holds and no backup does. The app performs
+the operation itself, and Home keeps only the run's codes, numbers and ids, never business content.
 
 It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status,
 the platform runtime's releases included; Home does not SSH to the VPS. An entry with no status of its own declares

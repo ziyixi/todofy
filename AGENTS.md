@@ -70,7 +70,9 @@
   `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
-  `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 经各应用的 Ops 入口执行目录里的操作。
+  `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 执行目录里的操作：Cloudflare
+  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经部署守护进程的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
+  不进备份。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
   到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。

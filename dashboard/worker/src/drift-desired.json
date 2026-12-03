@@ -308,6 +308,29 @@
           "source": "config"
         },
         {
+          "name": "PLATFORM_OPS_ACCESS_CLIENT_ID",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "PLATFORM_OPS_ORIGIN",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "PLATFORM_OPS_TOKEN",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
           "name": "PRIVATE_CATALOG",
           "type": "secret_text",
           "source": "manual",

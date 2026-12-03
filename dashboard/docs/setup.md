@@ -35,6 +35,16 @@ fine-grained token whose only repository is this one and whose only permission i
 it); it is sent only with those GETs to `api.github.com`. Without it Home reads nothing and reports nothing. Its expiry
 is the owner's: once it expires the reads fail with 401 and `actions_unavailable` says so.
 
+The optional `PLATFORM_OPS_TOKEN`, `PLATFORM_OPS_ACCESS_CLIENT_ID` and `PLATFORM_OPS_ACCESS_CLIENT_SECRET` (manual Worker
+secrets in the same map) let Home start the VPS applications' operations through the deployment daemon
+([design §17](design.md#17-vps-operations)): the first is the daemon's operations bearer (the value in
+`platform-settings`), the other two Home's service token for the operations path's Access application, from the
+encrypted Infra handoff (`platform-ops-bootstrap`). They are sent only with those requests to the runtime host. Then
+install Home's public key on the VPS: copy it from 操作与记录 (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` in
+`platform-settings` and the private bootstrap input, and restart `platform-runtime`
+([the daemon's side](../../platform/src/personal_cloud/deployment/README.md#operations-channel)). Without the secrets
+Home sends nothing; without the key installed the daemon refuses every request (`signature_invalid`).
+
 `DASHBOARD_CANARY_ENABLED` must be explicitly valid for publication. Changing deployment inputs takes effect only
 with that application's authorized release; already-running isolates do not read GitHub settings dynamically.
 Shared owner-identity changes require checking the actual consumers through their release dependencies.

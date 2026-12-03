@@ -13,8 +13,12 @@ const HOUR_MS = 3_600_000;
 export const DELIVERY_OVERDUE_MS = 28 * HOUR_MS;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
 export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
-/** Kinds whose unknown outcome may hide a real email, packet or Notion write; the rest are bookkeeping. */
-const SIDE_EFFECT_KINDS = ['delivery', 'packets', 'notion_entities', 'notion_versions'] as const;
+/**
+ * Kinds whose unknown outcome may hide a real email or packet, or a Notion write; the rest are bookkeeping. Home offers
+ * Newsletter's Notion operations only on a batch without the first two (dashboard/worker/src/ops-policy.ts).
+ */
+const DELIVERY_KINDS = ['delivery', 'packets'] as const;
+const NOTION_KINDS = ['notion_entities', 'notion_versions'] as const;
 
 /**
  * Business outcomes: only what the owner must act on warns. Every unknown record stays visible as info
@@ -33,9 +37,13 @@ function newsletterOutcomes(newsletter: Report['newsletter'], now: number): ops.
   const revision = newsletter.unknown_revision == null ? {} : { unknown_revision: newsletter.unknown_revision };
   if (unknownCount > 0) signals.push({ code: 'newsletter_unknown', severity: 'info', metrics: { unknown_count: unknownCount, ...revision } });
   const byKind = newsletter.unknown_by_kind;
-  // A legacy observer does not classify, so every unknown record may be a side effect.
-  const sideEffects = byKind ? SIDE_EFFECT_KINDS.reduce((sum, kind) => sum + (byKind[kind] ?? 0), 0) : unknownCount;
-  if (sideEffects > 0) signals.push({ code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: sideEffects, ...revision } });
+  const sum = (kinds: readonly string[]): number => kinds.reduce((total, kind) => total + (byKind?.[kind] ?? 0), 0);
+  // A legacy observer does not classify, so every unknown record may be a side effect, a delivery's as well.
+  const delivery = byKind ? sum(DELIVERY_KINDS) : unknownCount;
+  const notion = byKind ? sum(NOTION_KINDS) : 0;
+  if (delivery + notion > 0) {
+    signals.push({ code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: delivery + notion, delivery, notion, ...revision } });
+  }
   return signals;
 }
 

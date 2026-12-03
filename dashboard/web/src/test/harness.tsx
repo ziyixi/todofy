@@ -4,7 +4,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status'
 import { vi } from 'vitest'
 import { App } from '../App'
 import { resetViewCacheForTests } from '../api/client'
-import { NOW, type Scenario } from './fixtures'
+import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures'
 
 export interface Call {
   method: string
@@ -54,6 +54,7 @@ export const PATHS = {
   switchQuotaPlan: '/api/v1/cloudflareView:switchQuotaPlan',
   guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
+  platformOpsKey: '/api/v1/platformOpsKey',
 } as const
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -90,7 +91,7 @@ export function freezeClock(at: Date = NOW): void {
 }
 
 /**
- * Serves a scenario's GETs (registry and the four views); anything else goes to `other` (mutations, the
+ * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
  */
 export function serve(
@@ -106,6 +107,7 @@ export function serve(
       if (path === PATHS.flows) return json(current.flows)
       if (path === PATHS.cloudflare) return json(current.cloudflare)
       if (path === PATHS.ops) return json(current.ops)
+      if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY)
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
     if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home)

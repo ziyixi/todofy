@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
-import { degradedApps, guardShed, healthy, oneWarning, status, todofyUnreachable, withLinkOnly, type Scenario } from '../test/fixtures'
+import { degradedApps, guardShed, healthy, oneWarning, PLATFORM_OPS_KEY, status, todofyUnreachable, withLinkOnly, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve } from '../test/harness'
 
 async function showOps(scenario: Scenario) {
@@ -114,6 +115,19 @@ describe('操作与记录', () => {
     expect(within(servers as HTMLElement).getAllByRole('cell').at(-1)).toHaveTextContent('—')
     expect(rows[14]).toHaveTextContent('ops-v1 状态接口')
     expect(within(rows[14] as HTMLElement).getAllByRole('cell').at(-1)).toHaveTextContent('personal-mcp')
+  })
+
+  it('shows the public key Home signs VPS operations with, and copies it as one entry of the daemon’s keys', async () => {
+    // user-event's own clipboard stands in for the browser's.
+    const user = userEvent.setup()
+    await showOps(healthy())
+    const card = await screen.findByRole('region', { name: 'VPS 运维签名' })
+    expect(await within(card).findByText(PLATFORM_OPS_KEY.key_id)).toBeInTheDocument()
+    expect(within(card).getByText(PLATFORM_OPS_KEY.public_key)).toBeInTheDocument()
+    expect(within(card).getByText(/私钥只留在 Home，不进备份/)).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: '复制公钥' }))
+    expect(await within(card).findByText('已复制')).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toBe(`{"${PLATFORM_OPS_KEY.key_id}":"${PLATFORM_OPS_KEY.public_key}"}`)
   })
 
   it('names a link-only entry of the registry as such', async () => {

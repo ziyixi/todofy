@@ -9,14 +9,16 @@
  * shed never applied again once the owner's override replaced it, each of Home's
  * own operations through its existing code path (a refresh of an app that stays unreachable: the reads its verification
  * takes), the Alarm shared with the backup (one Alarm, the earliest due), no
- * queue work while a restore is unfinished, a tick that never runs the queue, and the outbound bounds of a tick and of
- * an Alarm with a full queue. All values are synthetic.
+ * queue work while a restore is unfinished, a tick that never runs the queue, the outbound bounds of a tick and of
+ * an Alarm with a full queue, and a VPS app's run signed by HomeState's own key in workerd and checked by a fake
+ * deployment daemon (test/platform-daemon.ts) behind the harness's outbound. All values are synthetic.
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
 import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
 import { agentPolicyBindings, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
+import { CONFIG, FakeDaemon, ORIGIN } from '../platform-daemon.ts';
 
 /**
  * src/op-queue.ts's bounds, pinned here (that module reaches src/state.ts, which imports cloudflare:workers, so this Node
@@ -125,6 +127,32 @@ describe("an app's run over ops.catalog.v1", () => {
     expect(await flows.callsOf('mail-hero', 'getOpRun')).toEqual([[lostId]]);
     expect((await runs(home))[0]).toMatchObject({ state: 'running', sends: 2, code: null });
     expect((await home.probeSelect<{ result: string }>("SELECT result FROM ops_audit WHERE op = 'run_result'")).map((entry) => entry.result)).toEqual(['daily_cap']);
+  });
+});
+
+describe("a VPS app's run through the deployment daemon's signed method", () => {
+  it('is signed in workerd with the key the owner installed, read back by its nonce, and its receipt kept', async () => {
+    const { h: flows, home } = await start({ bindings: { ...CONFIG } });
+    const daemon = new FakeDaemon(() => T);
+    // The owner reads the public key on Home and installs it on the VPS.
+    const key = (await (await flows.fetch('/api/v1/platformOpsKey')).json()) as { key_id: string; public_key: string };
+    await daemon.install(key.key_id, key.public_key);
+    const run = row({ app: 'newsletter', op: 'newsletter_notion_reconcile', via: 'ops_owner', lease_id: null, request_id: 'r-notion', rule_id: null });
+    const nonce = (run.run_id as string).slice(3);
+    const forward = async (request: Request) => daemon.fetch(request.url, { method: request.method, headers: request.headers,
+      ...(request.method === 'POST' ? { body: await request.text() } : {}) });
+    flows.routes.set(`${ORIGIN}/api/ops/v1/operations:run`, forward);
+    flows.routes.set(`${ORIGIN}/api/ops/v1/operations/${nonce}`, forward);
+    await home.probeRecord([run]);
+    await home.probeAlarm(T);
+    expect(daemon.runs()).toMatchObject([{ op_id: 'newsletter_notion_reconcile', params: {}, nonce, key_id: key.key_id, expires_at: '2030-01-01T12:05:00Z' }]);
+    expect(await runs(home)).toMatchObject([{ state: 'running', calls: 1, sends: 1, next_at: T + MIN }]);
+    daemon.finish(nonce, 'succeeded', null, { checked: 2, confirmed: 2, absent: 0, retried: 0, conflict: 0, unavailable: 0, remaining: 0 });
+    await home.probeAlarm(T + MIN);
+    const [ended] = await runs(home);
+    expect(ended).toMatchObject({ state: 'succeeded', code: null, next_at: null });
+    expect(JSON.parse(ended?.counters ?? '{}')).toEqual({ checked: 2, confirmed: 2, absent: 0, retried: 0, conflict: 0, unavailable: 0, remaining: 0 });
+    expect(flows.outboundLog.filter((url) => url.startsWith(ORIGIN))).toEqual([`${ORIGIN}/api/ops/v1/operations:run`, `${ORIGIN}/api/ops/v1/operations/${nonce}`]);
   });
 });
 

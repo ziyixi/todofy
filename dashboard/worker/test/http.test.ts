@@ -5,7 +5,9 @@
  * against the real HomeState.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BackupStatusSchema, OverrideGuardResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import {
+  BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
@@ -43,6 +45,8 @@ const PATHS = {
   restoreAttention: '/api/v1/attentionItems/item-1:restore',
   backupStatus: '/api/v1/backupStatus',
   restoreBackup: '/api/v1/backupStatus:restoreBackup',
+  platformOpsKey: '/api/v1/platformOpsKey',
+  rotatePlatformOpsKey: '/api/v1/platformOpsKey:rotate',
   csrf: '/api/csrf',
 } as const;
 
@@ -55,6 +59,9 @@ const BACKUP_STATUS: BackupStatus = {
   restore: { backup: 'backups/2026-11-28T054700Z/', phase: 'running', started_at: '2026-11-28T06:00:00.000Z', finished_at: null,
     backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] },
 };
+
+/** The public part of a synthetic signing key (a valid dashboard.ui.v1 PlatformOpsKey). */
+const PLATFORM_OPS_KEY = { name: 'platformOpsKey', key_id: 'home_0123456789ab', public_key: 'A'.repeat(43), created_at: '2026-11-28T06:00:00.000Z' };
 
 const ATTENTION_ITEM: AttentionItem = {
   name: 'attentionItems/item-1',
@@ -156,6 +163,8 @@ function makeEnv(
     }),
     backupStatus: vi.fn(() => BACKUP_STATUS),
     restoreBackup: vi.fn(() => Promise.resolve(answers.restoreBackup ?? { ok: true, status: BACKUP_STATUS })),
+    platformOpsKey: vi.fn(() => Promise.resolve(PLATFORM_OPS_KEY)),
+    rotatePlatformOpsKey: vi.fn(() => Promise.resolve({ ok: false, code: 'passkey_required' })),
     tick: vi.fn(() => Promise.resolve({ ran: true })),
     view: vi.fn((view: string, refresh: boolean, ifNoneMatch: string | null, at: number | null) => {
       calls.views.push(`${view}:${String(refresh)}`);
@@ -832,6 +841,24 @@ describe('HomeState backup', () => {
     const view = await call(restoring.env, PATHS.home);
     expect(view.status).toBe(400);
     expect(await reasonOf(view)).toBe('RESTORE_RUNNING');
+  });
+});
+
+describe('the VPS operations signing key', () => {
+  it('serves its public part, and refuses a rotation as a write that needs the passkey', async () => {
+    const { env, stub } = makeEnv();
+    const key = await call(env, PATHS.platformOpsKey);
+    expect(key.status).toBe(200);
+    expectPrivate(key);
+    expect(JSON.parse(expectWire(PlatformOpsKeySchema, await key.text()))).toEqual(PLATFORM_OPS_KEY);
+    // A write like every other: Origin and the custom header first, then HomeState's refusal.
+    const forged = await mutate(env, PATHS.rotatePlatformOpsKey, {}, { origin: 'https://elsewhere.example.com' });
+    expect(await reasonOf(forged)).toBe('CSRF_FAILED');
+    expect(stub.rotatePlatformOpsKey).not.toHaveBeenCalled();
+    const rotated = await mutate(env, PATHS.rotatePlatformOpsKey, {});
+    expect(rotated.status).toBe(403);
+    expect(await reasonOf(rotated)).toBe('PASSKEY_REQUIRED');
+    expect(stub.rotatePlatformOpsKey).toHaveBeenCalledTimes(1);
   });
 });
 

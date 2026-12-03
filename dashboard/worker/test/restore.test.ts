@@ -77,6 +77,31 @@ describe('refusals', () => {
 });
 
 describe('a restore', () => {
+  it('leaves the VPS signing key out: the target keeps its own, and no backup brings one in', async () => {
+    const key = (keyId: string) => `INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, '${keyId}', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`;
+    const source = homeStore();
+    seed(source.database, 50);
+    source.database.exec(key('home_00000000000a'));
+    const bucket = new MemoryBucket();
+    const steps = await backupJob(source, bucket, SLOT);
+    const prefix = steps.at(-1)?.state?.last_key ?? '';
+    const manifest = json<Manifest>(bucket, `${prefix}${MANIFEST}`);
+    expect(manifest.tables.map((table) => table.name)).not.toContain('platform_ops_key');
+    // Made on the new store before its restore (the owner read its public key): the store is still empty.
+    const target = homeStore();
+    target.database.exec(key('home_00000000000b'));
+    // A manifest that names the table anyway is refused, its part inside the backup's own prefix.
+    const crafted = 'backups/2020-01-09T000000Z/';
+    const part = { key: `${crafted}tables/platform_ops_key/00000.ndjson.gz`, rows: 1, bytes: 1, sha256: '0'.repeat(64) };
+    await bucket.put(`${crafted}${MANIFEST}`, JSON.stringify({ ...manifest, tables: [...manifest.tables.map((table) => ({ ...table, parts: [] })),
+      { name: 'platform_ops_key', columns: ['rowid', 'slot', 'key_id', 'public_key', 'private_key', 'created_at'], rows: 1, sequence: null, parts: [part] }] }));
+    expect(await startRestore(target.storage, bucket.bucket, crafted, SLOT)).toEqual({ ok: false, code: 'backup_unsupported' });
+    expect(await startRestore(target.storage, bucket.bucket, prefix, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)?.phase).toBe('done');
+    expect(target.database.prepare('SELECT key_id FROM platform_ops_key').all()).toEqual([{ key_id: 'home_00000000000b' }]);
+  });
+
   it('fills an empty store row for row from the newest backup, and moves the attention sequence past the backup', async () => {
     const { source, bucket } = await backedUp(1200, [AUDIT]);
     // Not part of the seed: an AUTOINCREMENT table whose sequence is past its last row.
@@ -277,7 +302,8 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.view('home', true, null, SLOT), () => home.view('cloudflare', true, null, SLOT),
         () => home.startCanary(SLOT), () => home.setGuardOverride('mail-hero', 'shed', SLOT), () => home.switchQuotaPlan('free', SLOT),
         () => home.requestWebsiteSync(request, SLOT), () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
-        () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
+        () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT), () => home.platformOpsKey(SLOT),
+        () => home.rotatePlatformOpsKey()]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.
       alarm.at = null;
       expect(await home.tick(SLOT)).toEqual({ ran: false });

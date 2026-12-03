@@ -121,9 +121,10 @@ CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 # Who asks Home for a run: RunOpInput.via of ops.catalog.v1.
 VIA = ("home", "agent", "owner_mcp", "owner_home")
-# How Home reaches the operation: ops.catalog.v1 runOp, ops-v1 setGuard (the guard's `shed`), or Home's own code (`home`,
-# only on Home's own entry, whose status is `self`).
-METHODS = {"run_op", "set_guard", "home"}
+# How Home reaches the operation: ops.catalog.v1 runOp, ops-v1 setGuard (the guard's `shed`), Home's own code (`home`,
+# only on Home's own entry, whose status is `self`), or the deployment daemon's signed platform.ops.v1 method
+# (`platform_op`, only on a VPS app's entry, whose status Fleet provides; Home's registry check holds its id to the IDL).
+METHODS = {"run_op", "set_guard", "home", "platform_op"}
 # T3 (security settings, permanent deletion, spending beyond a cap, outside messages, credentials) never enters the
 # catalog: it stays in the owner's own session.
 TIERS = {"T1", "T2"}
@@ -236,6 +237,10 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     elif op["method"] == "home":
         # Home's own operations: its own code on its own state, reached through no binding.
         require(status["type"] == "self", f"{field} Home entry")
+    elif op["method"] == "platform_op":
+        # A VPS app's: the deployment daemon calls the app's own route, and takes no target, until, daily limit or caller.
+        require(status["type"] == "ops_v1" and status.get("provider") == "fleet", f"{field} VPS entry")
+        require(target is None and until is None and per_day is None and via is None, f"{field} daemon parameters")
     else:
         # ops.catalog.v1 over the entry's Ops binding: an ops_v1 entry, or one Home does not bind yet.
         require((status["type"] == "ops_v1" or status.get("reason") == "binding_pending") and status.get("provider") is None,
@@ -257,8 +262,9 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
     rows = [operation(op, app, owners[0], f"{app}.operation") for op in raw]
     require(len({row["id"] for row in rows}) == len(rows), f"{app}.operation ids")
     # Only the app's own test can see its implementation (capabilities are runtime facts of status()): an app that
-    # offers an operation run, or Home's own operations, names the test that compares this declaration with its code.
-    runs = any(row["method"] in {"run_op", "home"} for row in rows)
+    # offers an operation run, the daemon's or Home's own operations, names the test that compares this declaration with
+    # its code.
+    runs = any(row["method"] in {"run_op", "home", "platform_op"} for row in rows)
     test = data.get("operations_test")
     require((test is not None) == runs, f"{app}.operations_test")
     if test is not None:

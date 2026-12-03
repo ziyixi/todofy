@@ -717,13 +717,44 @@ function holds(condition: PolicyCondition, metrics: Readonly<Record<string, numb
 }
 
 /**
+ * Newsletter's Notion operations (newsletter/app.toml; newsletter/docs/notion.md) read back, or hand back to the
+ * consumer, writes of its Notion replica only. Home offers them, under whatever rule, only on an item that proves it
+ * holds such writes alone: Fleet's `newsletter_side_effect_unknown` whose `notion` is above 0 and `delivery` 0
+ * (fleet/worker/src/health.ts). An unknown delivery or packet outcome is never handled automatically
+ * (newsletter/AGENTS.md): an item that reports one, or does not say, gets neither operation from any rule, and so
+ * reaches the owner.
+ */
+export const NOTION_REPLICA_OPS = { app: 'newsletter', code: 'newsletter_side_effect_unknown', ops: ['newsletter_notion_reconcile', 'newsletter_notion_retry'] } as const;
+
+/** Whether `op` of `app` is one of NOTION_REPLICA_OPS. */
+export function isNotionReplicaOp(app: string, op: string): boolean {
+  return app === NOTION_REPLICA_OPS.app && (NOTION_REPLICA_OPS.ops as readonly string[]).includes(op);
+}
+
+/** Whether `item` proves it holds unknown Notion replica writes alone, the only items NOTION_REPLICA_OPS act on. */
+export function notionReplicaOnly(item: Pick<Item, 'app' | 'code' | 'evidence'>): boolean {
+  const { delivery, notion } = item.evidence.metrics;
+  return item.app === NOTION_REPLICA_OPS.app && item.code === NOTION_REPLICA_OPS.code && delivery === 0 && notion !== undefined && notion > 0;
+}
+
+/** Whether `entry` names one of NOTION_REPLICA_OPS: to run, to propose, or among its plan's operations. */
+function namesNotionReplicaOp(entry: PolicyRule): boolean {
+  const what = entry.disposition;
+  if ((what.kind === 't1_op' || what.kind === 't2_proposal') && isNotionReplicaOp(what.op_app ?? entry.app, what.op)) return true;
+  const plan = what.kind === 'needs_owner' ? what : what.kind === 't1_op' ? what.then : null;
+  return plan !== null && plan.ops.some((op) => isNotionReplicaOp(entry.app, op));
+}
+
+/**
  * The rule that applies to an item (the private policy's rule semantics): the first of rulesFor whose conditions all
  * hold on the item's metrics and, when it has `explained_by`, one of those codes is in `open` (the codes of the open
- * items of the item's own source); null when none does.
+ * items of the item's own source); null when none does. A rule naming one of Newsletter's Notion operations never
+ * applies to an item that does not prove it holds Notion replica writes alone (NOTION_REPLICA_OPS).
  */
 export function applicableRule(policy: OpsPolicy, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): PolicyRule | null {
   return rulesFor(policy, item.app, item.code).find((entry) => entry.conditions.every((condition) => holds(condition, item.evidence.metrics))
-    && (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code)))) ?? null;
+    && (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code)))
+    && (!namesNotionReplicaOp(entry) || notionReplicaOnly(item))) ?? null;
 }
 
 /** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */

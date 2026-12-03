@@ -93,6 +93,8 @@ export interface Env extends OpsPolicySecrets {
   readonly ACCOUNT_ID: string;
   /** `owner/name` of this repository, whose workflows' runs on main Home reads (github-actions.ts). */
   readonly GITHUB_REPOSITORY?: string;
+  /** `https://` and the VPS runtime host: the deployment daemon's operations method (platform-ops-client.ts). */
+  readonly PLATFORM_OPS_ORIGIN?: string;
   /** UTC hour (0-23) of the daily canary; default 16. */
   readonly CANARY_UTC_HOUR?: string;
   /**
@@ -117,6 +119,15 @@ export interface Env extends OpsPolicySecrets {
    * the allowlisted workflows' runs at api.github.com; never logged, served or sent elsewhere. Without it nothing is read.
    */
   readonly GITHUB_ACTIONS_TOKEN?: string;
+  /**
+   * Optional: the deployment daemon's operations bearer and Home's service token for the operations path's Access
+   * application (infra/platform.tf), sent only with platform-ops-client.ts's requests to PLATFORM_OPS_ORIGIN under
+   * /api/ops/v1/; never logged, stored or sent elsewhere. Without all three the client is not configured and sends
+   * nothing.
+   */
+  readonly PLATFORM_OPS_TOKEN?: string;
+  readonly PLATFORM_OPS_ACCESS_CLIENT_ID?: string;
+  readonly PLATFORM_OPS_ACCESS_CLIENT_SECRET?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

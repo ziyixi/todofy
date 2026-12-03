@@ -23,12 +23,15 @@
 // caller (OpsAgentApi, OpsReportApi and worker/src/ops-calls.ts) and the embedded descriptor of dashboard.ops.v1 that
 // checks every call and answer brought it from 180.3 KiB to 215.8 KiB gzip. Raised on 2026-11-29 from 225.0 KiB to
 // 230.0 KiB: Home's reads of Storage's and the Newsletter console's Ops entrypoints and the GitHub Actions reader
-// (worker/src/github-actions.ts) brought it to 225.4 KiB gzip. Raise it only in the commit that needs it, saying why
-// there.
+// (worker/src/github-actions.ts) brought it to 225.4 KiB gzip. Raised on 2026-11-29 from 230.0 KiB to 235.0 KiB:
+// HomeState's signing key of the VPS operations method and its owner API (worker/src/platform-ops-key.ts), and the
+// signed client of the deployment daemon's platform.ops.v1 with its embedded descriptor that checks every request and
+// answer (worker/src/platform-ops-client.ts) brought it to 232.2 KiB gzip. Raise it only in the commit that needs it,
+// saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 230 * 1024
+export const BUDGET_GZIP_BYTES = 235 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)

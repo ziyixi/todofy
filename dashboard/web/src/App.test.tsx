@@ -47,7 +47,8 @@ describe('page shell', () => {
     expect(await screen.findByRole('region', { name: '降载与操作' })).toBeInTheDocument()
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1)
-    expect(views(calls.map((call) => call.path))).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops])
+    // 操作与记录 also reads the public key Home signs VPS operations with, once per page load.
+    expect(views(calls.map((call) => call.path))).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.ops, PATHS.platformOpsKey])
   })
 
   it('maps the v1 section anchors to their views', async () => {

@@ -4,7 +4,9 @@
  * fix runs' locks, the rule that applies to an item, the attempts and the caps, the opposite-operation block, plan ids
  * and fingerprints, the owner's one-time tokens, the switches, the owner's commands and request ids (a replayed request's
  * run recorded once and sent once by src/op-queue.ts), Home's own items of the guardrails and the audit of every write.
- * One test per refusal code at the end, then property-style checks of the local windows across daylight-saving changes,
+ * Newsletter's Notion operations through the guardrails, the queue and a fake deployment daemon (only a batch of Notion
+ * writes alone, the retry only once the owner approved it). One test per refusal code at the end, then property-style
+ * checks of the local windows across daylight-saving changes,
  * the attempts across a close and a reopen, the fingerprints and the switches' monotonicity through a connection.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -20,12 +22,15 @@ import { projectItems } from '../src/items/project.ts';
 import type { FixPlan, Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
 import { effectiveAgentMode, POLICY_INVALID, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
+import { platformOps } from '../src/platform-ops-client.ts';
+import { PlatformOpsKey } from '../src/platform-ops-key.ts';
 import { closeStores } from './backup-fixture.ts';
 import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
   TEST_REGISTRY, text, type Harness,
 } from './guardrails-fixture.ts';
 import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
+import { CONFIG, FakeDaemon } from './platform-daemon.ts';
 
 afterEach(() => {
   closeStores();
@@ -81,7 +86,7 @@ async function queueStep(h: Harness, now: number): Promise<string[]> {
   const queue = new OpQueue({
     storage: h.store.storage, readRows: h.readRows, registry: TEST_REGISTRY, env: { MAIL_HERO: { runOp, getOpRun: none } } as never, inbox: h.items,
     status: () => ({ capabilities: ['op_catalog'] }) as never, home: { start: none, resume: none, shed: none, unshed: none }, policy: () => h.state,
-    switches: h.guard.switches,
+    switches: h.guard.switches, platform: { run: none, get: none },
   });
   await queue.step(now);
   return sent;
@@ -1153,6 +1158,91 @@ describe("the owner's approval", () => {
 });
 
 // ---- 4.2 #8: the owner's commands -------------------------------------------------------------------------------
+
+// ---- DESIGN 4.1: Newsletter's two Notion operations ----------------------------------------------------------
+
+describe("Newsletter's Notion operations", () => {
+  const SIGNAL = 'newsletter_side_effect_unknown';
+  /** Unknown Notion writes alone, as Fleet reports them; one that has a delivery among them; one an older Fleet sent. */
+  const NOTION_ONLY = { count: 3, delivery: 0, notion: 3 };
+  const WITH_DELIVERY = { count: 3, delivery: 1, notion: 2 };
+  const UNCLASSIFIED = { count: 3 };
+  /** The synthetic policy with both operations and, for the item, the read-back (or the retry's proposal) before the owner's rule. */
+  const notionPolicy = (proposal: boolean) => (value: JsonObject): void => {
+    listAt(value, 'ops').push(
+      { agent_per_day: 5, app: 'newsletter', effects: [], op: 'newsletter_notion_reconcile', tier: 'T1', undo: 'idempotent' },
+      { agent_per_day: 4, app: 'newsletter', effects: [], op: 'newsletter_notion_retry', tier: 'T2', undo: 'manual' },
+    );
+    const disposition = proposal
+      ? { hint: 'Synthetic: retry the replica writes.', kind: 't2_proposal', max_attempts: 3, op: 'newsletter_notion_retry' }
+      : { kind: 't1_op', max_attempts: 3, op: 'newsletter_notion_reconcile', then: { hint: 'Synthetic: read the replica.', plan: 'code_change' }, verify: { expect: 'cleared' } };
+    listAt(value, 'rules').push(
+      { app: 'newsletter', disposition, id: 'R-newsletter-41', security: false, signals: [SIGNAL], source: 'newsletter' },
+      { app: 'newsletter', disposition: { hint: 'Synthetic: the owner checks the records.', kind: 'needs_owner', plan: 'owner_only' }, id: 'R-newsletter-42',
+        security: false, signals: [SIGNAL], source: 'newsletter' },
+    );
+  };
+
+  /** One step of the operation queue on `h`'s ledger through Home's real signed client to a fake daemon holding the key. */
+  async function daemonOf(h: Harness): Promise<{ daemon: FakeDaemon; step: (now: number) => Promise<void> }> {
+    let clock = ROUND;
+    const daemon = new FakeDaemon(() => clock);
+    const key = new PlatformOpsKey(h.store.storage);
+    const made = await key.current(ROUND);
+    await daemon.install(made.key_id, made.public_key);
+    const none = () => Promise.reject(new Error('not in this test'));
+    const queue = new OpQueue({
+      storage: h.store.storage, readRows: h.readRows, registry: TEST_REGISTRY, env: {} as never, inbox: h.items, status: () => null,
+      home: { start: none, resume: none, shed: none, unshed: none }, policy: () => h.state, switches: h.guard.switches,
+      platform: platformOps({ config: CONFIG, signer: key, registry: TEST_REGISTRY, fetcher: daemon.fetch }),
+    });
+    return { daemon, step: async (now) => { clock = now; await queue.step(now); } };
+  }
+
+  it('runs the read-back only on a batch of Notion writes alone, with no parameter, signed to the daemon', async () => {
+    const h = await ready(notionPolicy(false));
+    const lease = await checkIn(h);
+    const notion = newItem(h, SIGNAL, { app: 'newsletter', metrics: NOTION_ONLY });
+    const outcome = await run(h, lease, notion, 'R-newsletter-41', 'newsletter_notion_reconcile');
+    expect(outcome).toMatchObject({ ok: true, kind: 'run' });
+    // No verdict, target or until: the engine settles each write by its sync key.
+    expect(h.readRows("SELECT app, op, tier, target, until, params, state FROM ops_runs")).toEqual([
+      { app: 'newsletter', op: 'newsletter_notion_reconcile', tier: 'T1', target: null, until: null, params: '{}', state: 'queued' }]);
+    const { daemon, step } = await daemonOf(h);
+    await step(ROUND + 2 * MINUTE);
+    expect(daemon.runs()).toMatchObject([{ op_id: 'newsletter_notion_reconcile', params: {} }]);
+    expect(daemon.operations.size).toBe(1);
+    // A batch with a delivery among it, or one that does not say, matches the owner's rule instead: no operation runs.
+    for (const [object, metrics] of [['with-delivery', WITH_DELIVERY], ['unclassified', UNCLASSIFIED]] as const) {
+      const other = newItem(h, SIGNAL, { app: 'newsletter', object, metrics });
+      expect(code(await run(h, lease, other, 'R-newsletter-41', 'newsletter_notion_reconcile')), object).toBe('rule_mismatch');
+      expect(code(await run(h, lease, other, 'R-newsletter-42', 'newsletter_notion_reconcile')), object).toBe('rule_mismatch');
+    }
+    expect(h.readRows<{ n: number }>('SELECT COUNT(*) AS n FROM ops_runs')[0]?.n).toBe(1);
+  });
+
+  it('runs the forced retry only once the owner approved its proposal, and never on a batch with a delivery', async () => {
+    const h = await ready(notionPolicy(true));
+    const lease = await checkIn(h);
+    const notion = newItem(h, SIGNAL, { app: 'newsletter', metrics: NOTION_ONLY });
+    const plan = draft({ type: 'runtime_op', op: 'newsletter_notion_retry', target: 'newsletter', params: {} }, [{}]);
+    expect(await run(h, lease, notion, 'R-newsletter-41', 'newsletter_notion_retry', ROUND + MINUTE, plan)).toMatchObject({ ok: true, kind: 'proposal' });
+    const { daemon, step } = await daemonOf(h);
+    await step(ROUND + 2 * MINUTE);
+    expect(daemon.received).toEqual([]);
+    const other = newItem(h, SIGNAL, { app: 'newsletter', object: 'with-delivery', metrics: WITH_DELIVERY });
+    expect(code(await run(h, lease, other, 'R-newsletter-41', 'newsletter_notion_retry', ROUND + MINUTE, plan))).toBe('rule_mismatch');
+    await end(h, lease, ROUND + 3 * MINUTE);
+    const proposed = fresh(h, notion.number);
+    const { plan_id, fingerprint } = planOf(proposed).recommendation;
+    expect(planOf(proposed).recommendation).toMatchObject({ type: 'runtime_op', op: 'newsletter_notion_retry', target: 'newsletter', params: {} });
+    expect(code(await approve(h, proposed, plan_id, fingerprint, 1))).toBe('ok');
+    expect(h.readRows("SELECT via, op, tier, params, state FROM ops_runs WHERE kind = 'run'")).toEqual([
+      { via: 'ops_owner', op: 'newsletter_notion_retry', tier: 'T2', params: '{}', state: 'queued' }]);
+    await step(ROUND + HOUR + MINUTE);
+    expect(daemon.runs()).toMatchObject([{ op_id: 'newsletter_notion_retry', params: {} }]);
+  });
+});
 
 describe("the owner's commands", () => {
   const command = (h: Harness, n: number, value: JsonObject, now = ROUND) => h.guard.command('ops_owner', { request_id: request(n), command: value }, now);

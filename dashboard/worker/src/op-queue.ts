@@ -11,6 +11,11 @@
  *   a lost answer (a timeout, an unreachable app, an unreadable answer) is read on the next Alarm and sent again, with
  *   the same run id and input, only when the app answers that it has no such run, at most SENDS_MAX sends (an app's runs
  *   are idempotent per run id). A run the app held and no longer knows is `lost` (`not_found`).
+ * - A VPS app's operation (method `platform_op`) is the deployment daemon's, through Home's signed client
+ *   (platform-ops-client.ts): RunOperation with the run's id as its nonce, then GetOperation, on the same schedule and
+ *   with the same rules for a lost answer. The daemon's operation is its receipt: its state, code and counts end the
+ *   run in the ledger. A send again is signed afresh with the same nonce: the daemon refuses it (`nonce_reused`, read
+ *   again later) if the first one landed after all, so it never runs twice.
  * - ops-v1's guard (method `set_guard`, the operation `shed`) and Home's own operations (method `home`) are HomeState's
  *   (HomeOperations): a shed is the app's override through the guard's own setGuard path, its undo removes it again;
  *   Home's operations are its existing code paths. A start found `sent` on a later Alarm was interrupted: it is resumed
@@ -44,6 +49,7 @@ import { isCode, type Via } from './items/schema.ts';
 import type { ItemStorage, ItemStore } from './items/store.ts';
 import { getOpRun, runOp } from './op-catalog-client.ts';
 import type { Bindings } from './ops-client.ts';
+import type { PlatformOps } from './platform-ops-client.ts';
 import type { PolicyState } from './ops-policy.ts';
 import { outboundPerRefresh, REGISTRY } from './registry.ts';
 import type { OperationDef, OpVia, RegistryDef } from './registry-types.ts';
@@ -166,6 +172,8 @@ export interface QueueDeps {
   /** The app's last successful status (the capabilities runOp needs), null before one. */
   readonly status: (app: OpsApp) => OpsStatus | null;
   readonly home: HomeOperations;
+  /** The deployment daemon's operations method, through Home's signed client (platform-ops-client.ts). */
+  readonly platform: PlatformOps;
   /** HomeState's loaded policy state, and the guardrails' switches: whether the agent's runs may still be sent. */
   readonly policy: () => PolicyState;
   readonly switches: Switches;
@@ -184,8 +192,25 @@ export interface QueueStep {
 const VIA_OF: Readonly<Record<Via, OpVia>> = { ops: 'agent', ops_owner: 'owner_mcp', home: 'owner_home' };
 /** Answers of a call that say nothing about the run: it is read (or sent) again later. */
 const TRANSIENT: ReadonlySet<string> = new Set(['timeout', 'unavailable', 'invalid_output']);
+/** The daemon's too: a send again that found the first one landed after all (the nonce is spent) reads it next. */
+const PLATFORM_TRANSIENT: ReadonlySet<string> = new Set([...TRANSIENT, 'nonce_reused']);
 /** A row's code while it waits to be sent again: the app answered that it has no such run. */
 const SEND_AGAIN = 'not_found';
+
+/** A run as the app (or the daemon) answers it: its state, code, times and counts; ops.catalog.v1's OpRun has all of them. */
+type RunAnswer = Pick<catalog.OpRun, 'state' | 'code' | 'started_at' | 'finished_at' | 'effect_until' | 'counters'>;
+type Answer = { readonly ok: true; readonly value: Partial<RunAnswer> } | { readonly ok: false; readonly code: string };
+
+/**
+ * How the queue reaches a run: ops.catalog.v1 over the app's Ops binding, or the deployment daemon's signed method. Both
+ * keep a run per id, so a lost answer is read, and sent again only once the far side says it has no such run.
+ */
+interface Channel {
+  send(row: LedgerRow, now: number): Promise<Answer>;
+  read(row: LedgerRow): Promise<Answer>;
+  /** A send's answers that say nothing about the run. */
+  readonly transient: ReadonlySet<string>;
+}
 
 type Budget = { calls: number; home: number };
 type Did = 'ended' | 'waiting' | 'deferred';
@@ -250,7 +275,9 @@ export class OpQueue {
     if (row.kind === 'undo') return this.undoStep(row, def, now, budget);
     switch (def.method) {
       case 'run_op':
-        return this.catalogStep(row, now, budget);
+        return this.callStep(row, now, budget, this.catalog);
+      case 'platform_op':
+        return this.callStep(row, now, budget, this.platform);
       case 'set_guard':
         return this.guardStep(row, now, budget);
       case 'home':
@@ -258,26 +285,39 @@ export class OpQueue {
     }
   }
 
-  // ---- an app's run over ops.catalog.v1 ----------------------------------------------------------------------
+  // ---- an app's run over ops.catalog.v1, or the daemon's over its signed method -----------------------------
 
   private input(row: LedgerRow): catalog.RunOpInput {
     return { run_id: row.run_id, op: row.op, target: row.target, until: row.until === null ? null : iso(row.until), reason: reasonOf(row), via: VIA_OF[row.via] };
   }
 
-  private async catalogStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
-    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN)) return this.send(row, now, budget, 'deferred');
+  /** ops.catalog.v1 over the app's Ops binding (op-catalog-client.ts). */
+  private readonly catalog: Channel = {
+    send: (row, now) => runOp(this.deps.env, row.app as OpsApp, this.input(row), this.deps.status(row.app as OpsApp), now, this.deps.registry),
+    read: (row) => getOpRun(this.deps.env, row.app as OpsApp, row.run_id, this.deps.status(row.app as OpsApp), this.deps.registry),
+    transient: TRANSIENT,
+  };
+
+  /** The deployment daemon's operations method (platform-ops-client.ts): its operation is the run's receipt. */
+  private readonly platform: Channel = {
+    send: (row, now) => this.deps.platform.run(row.app, row.op, row.run_id, now),
+    read: (row) => this.deps.platform.get(row.app, row.op, row.run_id),
+    transient: PLATFORM_TRANSIENT,
+  };
+
+  private async callStep(row: LedgerRow, now: number, budget: Budget, channel: Channel): Promise<Did> {
+    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN)) return this.send(row, now, budget, 'deferred', channel);
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
-    const app = row.app as OpsApp;
     const read = this.write(row, { calls: row.calls + 1, next_at: now + pollDelay(row.calls + 1) });
-    const answer = await getOpRun(this.deps.env, app, row.run_id, this.deps.status(app), this.deps.registry);
+    const answer = await channel.read(read);
     if (answer.ok) return this.fromRun(read, answer.value, now);
     if (answer.code !== 'not_found') return this.waitOrLose(read, now);
     // The app holds no such run: one it held is lost; a lost answer is sent again, now when a call is left.
     if (read.state === 'running') return this.end(read, { state: 'lost', code: 'not_found' }, now);
     if (read.sends >= SENDS_MAX) return this.end(read, { state: 'lost', code: 'no_answer' }, now);
     const again = this.write(read, { code: SEND_AGAIN, next_at: now });
-    return this.send(again, now, budget, 'waiting');
+    return this.send(again, now, budget, 'waiting', channel);
   }
 
   /**
@@ -294,10 +334,11 @@ export class OpQueue {
   }
 
   /**
-   * runOp, written `sent` before the call leaves. A send that ends before it calls takes none of the step's calls; with
-   * none left the row is `full` (`deferred`, or `waiting` when this step already read it) and sent on the next Alarm.
+   * The channel's send (runOp, RunOperation), written `sent` before the call leaves. A send that ends before it calls
+   * takes none of the step's calls; with none left the row is `full` (`deferred`, or `waiting` when this step already
+   * read it) and sent on the next Alarm.
    */
-  private async send(row: LedgerRow, now: number, budget: Budget, full: Did): Promise<Did> {
+  private async send(row: LedgerRow, now: number, budget: Budget, full: Did, channel: Channel): Promise<Did> {
     if (row.sends >= SENDS_MAX) return this.end(row, { state: 'lost', code: 'no_answer' }, now);
     // A send again starts the run at the app for the first time (it answered that it has no such run): it is held to a
     // first send's age and the agent's checks (advance() makes them before a first send).
@@ -308,18 +349,18 @@ export class OpQueue {
     }
     if (budget.calls === 0) return full;
     budget.calls--;
-    const app = row.app as OpsApp;
     const sent = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, code: null, next_at: now + pollDelay(row.calls + 1) });
-    const answer = await runOp(this.deps.env, app, this.input(sent), this.deps.status(app), now, this.deps.registry);
+    const answer = await channel.send(sent, now);
     if (answer.ok) return this.fromRun(sent, answer.value, now);
-    if (TRANSIENT.has(answer.code)) return this.waitOrLose(sent, now);
-    // Home's own refusal before a call (not_offered, no_capability, invalid_input, not_configured) or the app's rejection.
+    if (channel.transient.has(answer.code)) return this.waitOrLose(sent, now);
+    // Home's own refusal before a call (not_offered, no_capability, invalid_input, not_configured), the app's rejection,
+    // or the daemon's (signature_invalid, request_expired, unauthorized) and the edge's (access_denied).
     return this.end(sent, { state: 'refused', code: answer.code }, now);
   }
 
-  /** The app's run as it answered it. */
-  private fromRun(row: LedgerRow, run: catalog.OpRun, now: number): Did {
-    const times = { started_at: parseTimestamp(run.started_at), effect_until: parseTimestamp(run.effect_until), counters: numbers(run.counters) };
+  /** The app's run, or the daemon's operation, as it answered it. */
+  private fromRun(row: LedgerRow, run: Partial<RunAnswer>, now: number): Did {
+    const times = { started_at: parseTimestamp(run.started_at), effect_until: parseTimestamp(run.effect_until), counters: numbers(run.counters ?? {}) };
     const finished = parseTimestamp(run.finished_at) ?? now;
     switch (run.state) {
       case 'succeeded':

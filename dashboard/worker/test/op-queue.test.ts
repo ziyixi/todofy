@@ -3,9 +3,11 @@
  * queued runs sent from the Alarm's step, read again with a growing interval until they end, a lost answer read and
  * sent again only when the app has no such run and within the hour, the app's refusals and Home's own before any call,
  * the bounds of one step, the agent's runs refused before they are sent once it may not act, Home's own operations and
- * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), the results in the
- * audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the
- * methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
+ * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), a VPS app's runs
+ * through the deployment daemon's signed method (Home's real client, a fake daemon: test/platform-daemon.ts), the
+ * results in the audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain
+ * objects with the methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's
+ * (test/fixtures/ops-policy.json).
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -20,12 +22,15 @@ import {
   QUEUE_ROWS_PER_ALARM, queueOutboundPerAlarm, SENDS_MAX, type HomeOperation, type HomeOperations, type RunOutcome,
 } from '../src/op-queue.ts';
 import { parseOpsPolicy, POLICY_MISSING, type PolicyState } from '../src/ops-policy.ts';
+import { platformOps, REQUEST_TTL_MS, type PlatformOps } from '../src/platform-ops-client.ts';
+import { PlatformOpsKey } from '../src/platform-ops-key.ts';
 import { outboundPerRefresh, REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 import { contractErrors } from './contract.ts';
 import { bounds, NOW } from './items-fixture.ts';
 import { edited, listAt, type JsonObject } from './ops-policy-fixture.ts';
+import { CONFIG, FakeDaemon } from './platform-daemon.ts';
 
 afterEach(() => {
   closeStores();
@@ -35,14 +40,26 @@ const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const STATUS = { capabilities: ['canary_producer', 'guard', 'op_catalog'] };
 
-/** Synthetic declarations beside the real registry's: a timed pause of Mail Hero's. */
+/** A synthetic operation of Newsletter's that the deployment daemon runs (method `platform_op`). */
+const platformOp = (id: string, tier: 'T1' | 'T2'): OperationDef => ({
+  entry: 'newsletter', id, title: '合成操作', description: '测试用的合成操作。', method: 'platform_op', tier, undo: tier === 'T1' ? 'idempotent' : 'manual',
+  until_max_hours: null, target: null, per_utc_day: null, via: null, cost: { source_requests: 10, storage_requests: null, model_microusd: 0 }, expected_signals: [],
+});
+
+/** Synthetic declarations beside the real registry's: a timed pause of Mail Hero's, and the daemon's two operations. */
 const REG: RegistryDef = {
   ...REGISTRY,
-  operations: [...REGISTRY.operations, {
+  operations: [...REGISTRY.operations.filter((op) => op.entry !== 'newsletter'), {
     entry: 'mail-hero', id: 'synthetic_pause', title: '合成暂停', description: '测试用的合成暂停。', method: 'run_op', tier: 'T2', undo: 'expires',
     until_max_hours: 20, target: null, per_utc_day: null, via: null, cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
     expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
-  } satisfies OperationDef],
+  } satisfies OperationDef, platformOp('newsletter_notion_reconcile', 'T1'), platformOp('newsletter_notion_retry', 'T2')],
+};
+
+/** A signed client that is never reached: a test without the daemon. */
+const NO_PLATFORM: PlatformOps = {
+  run: () => Promise.reject(new Error('unexpected platform call')),
+  get: () => Promise.reject(new Error('unexpected platform call')),
 };
 
 /**
@@ -54,6 +71,8 @@ async function policyState(edit: (value: JsonObject) => void = () => undefined):
   const policy = await parseOpsPolicy(await edited((value) => {
     value.status = 'approved';
     for (const op of ['refresh', 'canary_run', 'website_sync']) listAt(value, 'ops').push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+    listAt(value, 'ops').push({ agent_per_day: 5, app: 'newsletter', effects: [], op: 'newsletter_notion_reconcile', tier: 'T1', undo: 'idempotent' },
+      { agent_per_day: 4, app: 'newsletter', effects: [], op: 'newsletter_notion_retry', tier: 'T2', undo: 'manual' });
     edit(value);
   }), REG);
   return { status: policy.status, policy };
@@ -92,7 +111,7 @@ function home(answers: Partial<Record<'start' | 'resume' | 'shed' | 'unshed', Ru
   return { asked, ops };
 }
 
-function setup(mailHero = app(), homeOps = home(), status: unknown = STATUS, policy: PolicyState = POLICY) {
+function setup(mailHero = app(), homeOps = home(), status: unknown = STATUS, policy: PolicyState = POLICY, platform: PlatformOps = NO_PLATFORM) {
   const store = homeStore();
   const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
     store.storage.sql.exec<T>(query, ...values).toArray();
@@ -102,7 +121,7 @@ function setup(mailHero = app(), homeOps = home(), status: unknown = STATUS, pol
   const switches = new Switches({ doc: (key) => docs.get(key) ?? null, putDoc: (key, value) => { docs.set(key, value); } });
   const queue = new OpQueue({
     storage: store.storage, readRows, registry: REG, env: { MAIL_HERO: mailHero.binding } as never, inbox,
-    status: (name) => (name === 'mail-hero' ? status as never : null), home: homeOps.ops, policy: () => policy, switches,
+    status: (name) => (name === 'mail-hero' ? status as never : null), home: homeOps.ops, platform, policy: () => policy, switches,
   });
   const ledger = new Ledger(store.storage.sql, readRows);
   /** The agent mode as the owner's command or Home's trigger leaves it. */
@@ -317,6 +336,110 @@ describe("an app's run over ops.catalog.v1", () => {
       ['refused', 'no_capability'], ['refused', 'not_offered'], ['refused', 'via_refused'], ['refused', 'dispatch_expired'], ['refused', 'undone'],
     ]);
     expect(t.mailHero.calls).toEqual([]);
+  });
+});
+
+describe("a VPS app's run through the deployment daemon's signed method", () => {
+  /** The queue with Home's real signed client, a fresh key of its own and a fake daemon that holds the key's public part. */
+  async function daemonSetup(config: typeof CONFIG | Record<string, never> = CONFIG) {
+    let clock = NOW;
+    const daemon = new FakeDaemon(() => clock);
+    const store = homeStore();
+    const key = new PlatformOpsKey(store.storage);
+    const made = await key.current(NOW);
+    await daemon.install(made.key_id, made.public_key);
+    const t = setup(app(), home(), STATUS, POLICY, platformOps({ config, signer: key, registry: REG, fetcher: daemon.fetch }));
+    const at = (when: number) => {
+      clock = when;
+      return t.queue.step(when);
+    };
+    return { t, daemon, at };
+  }
+  const notion = { app: 'newsletter', op: 'newsletter_notion_reconcile' } as const;
+
+  it("signs it with the run's id as its nonce, reads the receipt back with a growing interval, and keeps its counts", async () => {
+    const { t, daemon, at } = await daemonSetup();
+    const run = queued(t, { ...notion, rule_id: 'R-synthetic-notion' });
+    expect(await at(NOW)).toEqual({ due: 1, ended: 0, waiting: 1, deferred: 0, calls: 1 });
+    const [sent] = daemon.runs();
+    expect(sent).toMatchObject({ op_id: 'newsletter_notion_reconcile', params: {}, nonce: run.run_id.slice(3), expires_at: '2026-11-28T12:05:00Z' });
+    expect(Date.parse(sent?.expires_at ?? '') - NOW).toBe(REQUEST_TTL_MS);
+    expect(row(t, run.run_id)).toMatchObject({ state: 'running', calls: 1, sends: 1, next_at: NOW + MINUTE, started_at: NOW });
+    expect(await at(NOW + MINUTE)).toMatchObject({ calls: 1, waiting: 1 });
+    daemon.finish(run.run_id.slice(3), 'succeeded', null, { checked: 4, confirmed: 3, absent: 1, retried: 0, conflict: 0, unavailable: 0, remaining: 1 });
+    expect(await at(NOW + 3 * MINUTE)).toMatchObject({ calls: 1, ended: 1 });
+    expect(daemon.received.map((request) => request.method)).toEqual(['POST', 'GET', 'GET']);
+    expect(row(t, run.run_id)).toMatchObject({ state: 'succeeded', code: null, next_at: null, finished_at: NOW + MINUTE,
+      counters: { checked: 4, confirmed: 3, absent: 1, retried: 0, conflict: 0, unavailable: 0, remaining: 1 } });
+    expect(results(t)).toEqual([{ via: 'ops', lease_id: 'l-1', request_id: null, item: null, rule_id: 'R-synthetic-notion', op: 'run_result',
+      params: JSON.stringify({ run_id: run.run_id, op: 'newsletter_notion_reconcile' }), result: 'ok' }]);
+  });
+
+  it('reads a lost answer and never runs it twice: sent again, signed afresh, only while the daemon holds none', async () => {
+    // The first request reached the daemon, its answer did not: the next Alarm finds the operation and only reads it.
+    const landed = await daemonSetup();
+    const first = queued(landed.t, notion);
+    landed.daemon.lose = 1;
+    await landed.at(NOW);
+    expect(row(landed.t, first.run_id)).toMatchObject({ state: 'sent', sends: 1 });
+    await landed.at(NOW + MINUTE);
+    expect(landed.daemon.received.map((request) => request.method)).toEqual(['POST', 'GET']);
+    expect(row(landed.t, first.run_id)).toMatchObject({ state: 'running', sends: 1 });
+    expect(landed.daemon.operations.size).toBe(1);
+    // The first request never reached it: sent again with the same nonce and a new expiry, then held.
+    const lost = await daemonSetup();
+    const second = queued(lost.t, notion);
+    lost.daemon.overrides.push(() => new Response('', { status: 502 }));
+    await lost.at(NOW);
+    await lost.at(NOW + MINUTE);
+    expect(lost.daemon.received.map((request) => request.method)).toEqual(['POST', 'GET', 'POST']);
+    const [again, accepted] = lost.daemon.runs();
+    expect(accepted?.nonce).toBe(again?.nonce);
+    expect(accepted?.expires_at).toBe('2026-11-28T12:06:00Z');
+    expect(row(lost.t, second.run_id)).toMatchObject({ state: 'running', sends: 2 });
+    // Both sent, the first one landing late: the daemon refuses the second (`nonce_reused`), and the run is read again.
+    const late = await daemonSetup();
+    const third = queued(late.t, notion);
+    late.daemon.lose = 1;
+    await late.at(NOW);
+    late.daemon.overrides.push(() => Response.json({ error: { code: 404, status: 'NOT_FOUND', message: 'synthetic', details: [
+      { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'OPERATION_NOT_FOUND', domain: 'platform.ziyixi.science' }] } }, { status: 404 }));
+    await late.at(NOW + MINUTE);
+    expect(row(late.t, third.run_id)).toMatchObject({ state: 'sent', sends: 2, code: null, next_at: NOW + 5 * MINUTE });
+    await late.at(NOW + 5 * MINUTE);
+    expect(row(late.t, third.run_id)).toMatchObject({ state: 'running', sends: 2 });
+    expect(late.daemon.operations.size).toBe(1);
+  });
+
+  it("ends a run with the daemon's refusal or failure, and one Home cannot send with its own code and no request", async () => {
+    const { t, daemon, at } = await daemonSetup();
+    daemon.keys.clear();
+    const unsigned = queued(t, notion);
+    await at(NOW);
+    expect(row(t, unsigned.run_id)).toMatchObject({ state: 'refused', code: 'signature_invalid', next_at: null });
+    const busy = await daemonSetup();
+    const open = queued(busy.t, notion);
+    const second = queued(busy.t, { ...notion, op: 'newsletter_notion_retry', tier: 'T2', undo: 'manual', via: 'ops_owner', lease_id: null, request_id: 'r-9', rule_id: null });
+    await busy.at(NOW);
+    expect(row(busy.t, open.run_id)).toMatchObject({ state: 'running' });
+    expect(row(busy.t, second.run_id)).toMatchObject({ state: 'refused', code: 'busy' });
+    busy.daemon.finish(open.run_id.slice(3), 'failed', 'notion_unavailable', { checked: 1, unavailable: 1, remaining: 5 });
+    await busy.at(NOW + MINUTE);
+    expect(row(busy.t, open.run_id)).toMatchObject({ state: 'failed', code: 'notion_unavailable', counters: { checked: 1, unavailable: 1, remaining: 5 } });
+    expect(results(busy.t).map((entry) => entry.result)).toEqual(['busy', 'notion_unavailable']);
+    const bare = await daemonSetup({});
+    const unconfigured = queued(bare.t, notion);
+    await bare.at(NOW);
+    expect(row(bare.t, unconfigured.run_id)).toMatchObject({ state: 'refused', code: 'not_configured' });
+    expect(bare.daemon.received).toEqual([]);
+  });
+
+  it(`makes at most ${String(QUEUE_CALLS_PER_ALARM)} requests an Alarm; the rest wait`, async () => {
+    const { t, daemon, at } = await daemonSetup();
+    const runs = Array.from({ length: QUEUE_CALLS_PER_ALARM + 2 }, (_, index) => queued(t, { ...notion, via: 'ops_owner', lease_id: null, request_id: `r-${String(index)}`, rule_id: null }));
+    const step = await at(NOW);
+    expect(step).toMatchObject({ due: runs.length, calls: QUEUE_CALLS_PER_ALARM, deferred: 2 });
+    expect(daemon.received).toHaveLength(QUEUE_CALLS_PER_ALARM);
   });
 });
 

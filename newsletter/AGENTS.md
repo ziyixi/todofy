@@ -16,7 +16,8 @@
 取消的本机活动在旧进程存活期间不能伪装为已经结束；restart recovery 只在独占锁下。
 内部部署 JSON 接口只用既有 send 机器身份，不扩展跨应用 RPC；只多两条 Notion 运维路由
 （[Notion](docs/notion.md#运维通道的两个操作)）：部署守护进程以独立的 ops 机器身份调用，只回读核对和
-强制重试 Notion 副本写入，不发送、不重放投递、不碰 packet 与 workflow attempt，投递相关的未知状态永不自动处理。
+强制重试 Notion 副本写入，不发送、不重放投递、不碰 packet 与 workflow attempt，投递相关的未知状态永不自动处理；
+Home 只在待核对记录全是 Notion 写入时提供这两个操作，强制重试另需 owner 批准。
 唯一的 owner 例外是[控制台](docs/console.md)的只读监听：
 独立端口、只读 SQLite 快照、只认控制台 Access 应用的 owner 断言，不写、不运行、不发送、不重试，也不取锁或登记部署活动。
 

@@ -440,6 +440,31 @@ brings; an expiry of their choice), adds it as `GITHUB_ACTIONS_TOKEN` to Home's 
 releases Home; the value goes nowhere else. Its last commit, `docs(rules): …` (the architecture's Home section names the
 GitHub read and its budget), needs the owner's approval.
 
+`claude/ops-14-home-signed-client` (on `claude/ops-10-home-bindings`) gives Home the signed client of the deployment
+daemon's operations method and declares Newsletter's two Notion operations in the catalog with the new method
+`platform_op` ([dashboard design §17](dashboard/docs/design.md#17-vps-operations)): `newsletter_notion_reconcile` (T1:
+read back the writes whose outcome is unknown) and `newsletter_notion_retry` (T2: also hand proven-absent writes back
+to the consumer), neither with a parameter. Home runs them only as runs its guardrails accept, and they accept one only
+when Home's operations policy offers it; the retry runs only after the owner's approval, and either only on a batch of
+unknown Notion writes alone: Fleet's `newsletter_side_effect_unknown` now says how many of its records are delivery and
+packet records (`delivery`) and how many Notion writes (`notion`), and an item with a delivery among them, or one an
+older Fleet does not classify, reaches the owner. HomeState makes the Ed25519 key with WebCrypto on first use and no
+backup holds it (schema version 4); `GetPlatformOpsKey` and a card on 操作与记录 show its public key, and
+`RotatePlatformOpsKey` answers `PASSKEY_REQUIRED` until Home can take a passkey. Requests carry Home's service token
+for the operations path's Access application and the operations bearer (three optional manual Worker secrets), are
+signed over the daemon's canonical bytes with the run's id as their nonce and expire after five minutes; each is one of
+the Alarm's bounded calls, never a tick's. The Worker bundle is 232.2 KiB gzip and its budget rises from 230 to
+235 KiB, for the owner to confirm. Tests: `//dashboard:check`, `//newsletter:tests`, `//fleet:check`,
+`//tools/service-catalog:check`, `//.github/scripts:check`, `//contracts:check`, `//tools/cloud-config:check`,
+`//proto:check` and the generator checks. Release scope: the regenerated `tools/cloud-config/worker-secrets.json`
+republishes every Worker, and Newsletter's route table its image. Release order: `claude/ops-12-infra-b` and its Infra
+apply, then `claude/ops-13-vps`'s method, first. After it lands the owner adds `PLATFORM_OPS_TOKEN` (the daemon's
+operations bearer) and Home's service token from the encrypted Infra handoff (`PLATFORM_OPS_ACCESS_CLIENT_ID`,
+`PLATFORM_OPS_ACCESS_CLIENT_SECRET`) to Home's `DASHBOARD_WORKER_SECRETS` map, releases Home, then copies Home's public
+key from 操作与记录 into the VPS's `PLATFORM_OPS_PUBLIC_KEYS` and the private bootstrap input and restarts
+`platform-runtime`; after a restore of Home the new key goes there again. Its last commit, `docs(rules): …`, needs the
+owner's approval.
+
 ## Latest verified release
 
 Main `23887083` (research SDK `packages/research-datasets` `2.8.4`, which reports reads served from the private application's cold tier, alongside a series of pinned private application releases on 2026-12-02 that reduced its background Durable Object requests, added release admission and a weekly health probe, and shipped its planned console and data-path improvements) passed `CI gate`, production deployment, and same-SHA `Personal cloud reconcile` (`Require resolved infrastructure drift` green); private application details are tracked in `private/HANDOFF.md`. Earlier releases are recorded in the [December 2 archive](docs/history/handoff-2026-12-02.md), [December 1 archive](docs/history/handoff-2026-12-01.md), [November 29 archive](docs/history/handoff-2026-11-29.md), [November 27 archive](docs/history/handoff-2026-11-27.md), [November 25 archive](docs/history/handoff-2026-11-25.md), [November 24 archive](docs/history/handoff-2026-11-24.md), and [November 15 archive](docs/history/handoff-2026-11-15.md).

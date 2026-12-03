@@ -143,3 +143,6 @@ CANARY_UTC_HOUR = "16"
 # This repository (config/cloud.toml): Home reads its workflows' latest runs on main (worker/src/github-actions.ts), with
 # the optional read-only Worker secret GITHUB_ACTIONS_TOKEN.
 GITHUB_REPOSITORY = "ziyixi/todofy"
+# The VPS runtime host (config/cloud.toml): the deployment daemon's signed operations method under /api/ops/v1/
+# (worker/src/platform-ops-client.ts), with the optional Worker secrets PLATFORM_OPS_TOKEN and Home's service token.
+PLATFORM_OPS_ORIGIN = "https://platform-runtime.ziyixi.science"

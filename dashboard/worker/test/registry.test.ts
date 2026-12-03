@@ -478,10 +478,19 @@ describe('validateRegistry', () => {
       // Home's own operations are its own entry's, and an app's run never is.
       [{ method: 'home', expected_signals: [] }, 'operation mail-hero:synthetic_run: home needs Home\'s own entry'],
       [{ entry: 'home', expected_signals: [] }, 'operation home:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      // The deployment daemon's operations: its own closed list, for a VPS app, with nothing it takes no part in.
+      [{ method: 'platform_op', id: 'newsletter_notion_retry', expected_signals: [] }, 'operation mail-hero:newsletter_notion_retry: platform_op needs a VPS app\'s entry'],
+      [{ method: 'platform_op', entry: 'newsletter', expected_signals: [] }, 'operation newsletter:synthetic_run: platform_op is one of platform.ops.v1\'s operations'],
+      [{ method: 'platform_op', entry: 'newsletter', id: 'newsletter_notion_retry', per_utc_day: 1, expected_signals: [] },
+        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction'],
+      [{ method: 'platform_op', entry: 'newsletter', id: 'newsletter_notion_retry', target: 'issue', expected_signals: [] },
+        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction'],
     ];
     for (const [change, problem] of cases) expect(problems({ ...r, operations: [...r.operations, { ...base, ...change }] }), problem).toContain(problem);
     expect(problems({ ...r, operations: [...r.operations, base, base] })).toContain('operation mail-hero:synthetic_run: duplicate');
     expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'home', method: 'home', expected_signals: [] }] })).toEqual([]);
+    expect(problems({ ...r, operations: [...r.operations.filter((op) => op.entry !== 'newsletter'),
+      { ...base, entry: 'newsletter', id: 'newsletter_notion_reconcile', method: 'platform_op', expected_signals: [] }] })).toEqual([]);
     // Only a T2 operation, which waits for the owner's approval, may leave its model spend uncapped.
     const uncapped = { source_requests: null, storage_requests: null, model_microusd: null };
     expect(problems({ ...r, operations: [...r.operations, { ...base, tier: 'T2', cost: uncapped }] })).toEqual([]);

@@ -19,10 +19,11 @@ creates the bucket (`infra/storage.tf`).
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit` and the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
-  `ops_fix_locks`, with each row's rowid (schema version 3; a version-1 backup restores with the inbox empty, a
+  `ops_fix_locks`, with each row's rowid (schema version 4; a version-1 backup restores with the inbox empty, a
   version-2 one with the guardrails' tables empty). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out: the guardrails' one-time decision tokens
-  (`ops_tokens`), which a restore must not bring back and which never make a store non-empty. Left out as well:
+  (`ops_tokens`) and the private key Home signs the VPS operations method with (`platform_ops_key`), which a restore
+  must not bring back and which never make a store non-empty. Left out as well:
   SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which holds only this job's and a restore's
   own state. The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
@@ -104,7 +105,7 @@ format, schema version, table or column this release does not have).
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On the Cloudflare page, check the quota plan and every guard override: they are as they were at the backup (below).
 
-### After a restore: four hazards
+### After a restore: five hazards
 
 - **Website sync receipts.** `website_sync_requests` holds a permanent receipt per request ID, so a repeated request
   never dispatches the website sync twice. The restore keeps the backup's receipts, but the receipts of requests made
@@ -124,6 +125,10 @@ format, schema version, table or column this release does not have).
   running); the lost store may have sent or ended them after the backup. The restore ends each of them `lost`
   (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
   page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
+- **The VPS signing key.** No backup holds it, so the restored store makes a new one on its first use, and the daemon
+  refuses its requests (`signature_invalid`) until the owner installs the new public key: copy it from 操作与记录
+  (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` (and the private bootstrap input), remove the lost store's key, and
+  restart `platform-runtime` ([setup](setup.md)).
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
@@ -145,6 +150,7 @@ their states and its audit (a decision after the backup is gone; the next tick p
   are gone.
 - The apps' own data, which stays in each app and its own backups.
 - Access, the Worker secrets and the private catalogue, which the normal release supplies.
+- The VPS signing key: a new one, whose public key goes onto the VPS again (above).
 
 ## Rehearse locally
 
