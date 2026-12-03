@@ -15,7 +15,10 @@ export const api = new HttpTranscoder(TasksUiService, handlers, {
     if (!route.safe && !context.internal) await checkCsrf(request, context.env, context.bypassed);
   },
 });
-/** `build` is the Worker's BUILD_SHA once the owner is authenticated, else empty: nothing anonymous shows it. */
+/**
+ * `build` is the Worker's BUILD_TREE (the code tree its web bundle is stamped with), or BUILD_SHA from a release
+ * that predates it, once the owner is authenticated; else empty: nothing anonymous shows it.
+ */
 function secure(response: Response, build: string, cacheControl = 'private, no-store'): Response {
   const result = withPrivateHeaders(response, {
     csp: STRICT_CSP,
@@ -36,7 +39,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
         'UNAUTHORIZED',
         'A valid owner session is required',
       );
-    build = env.BUILD_SHA ?? '';
+    build = env.BUILD_TREE ?? env.BUILD_SHA ?? '';
     const context: ApiContext = {
       env,
       now: Date.now(),

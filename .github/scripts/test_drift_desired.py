@@ -195,12 +195,20 @@ class DesiredState(unittest.TestCase):
     def test_tasks_enrolls_its_complete_owner_secret_map_and_verified_build(self):
         bindings = {binding["name"]: binding for binding in self.state["workers"]["tasks"]["bindings"]}
         secrets = {"ACCESS_OWNER", "ACCESS_OWNER_ALIASES"}
+        # BUILD_TREE: the code tree its web bundle is stamped with, which x-tasks-build answers (tasks/worker/src/http.ts).
         self.assertEqual({name for name, binding in bindings.items() if binding["source"] == "deploy"},
-                         secrets | {"BUILD_SHA"})
+                         secrets | {"BUILD_SHA", "BUILD_TREE"})
         for name in secrets:
             self.assertEqual(bindings[name], {"name": name, "type": "secret_text", "source": "deploy",
                                                        **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {})})
-        self.assertEqual(bindings["BUILD_SHA"], {"name": "BUILD_SHA", "type": "plain_text", "source": "deploy"})
+        for name in ("BUILD_SHA", "BUILD_TREE"):
+            self.assertEqual(bindings[name], {"name": name, "type": "plain_text", "source": "deploy"})
+        # Only Tasks compares a stamped UI with its Worker's build; every other Worker answers its commit alone.
+        self.assertEqual(
+            [worker for worker, state in self.state["workers"].items()
+             if any(binding["name"] == "BUILD_TREE" for binding in state["bindings"])],
+            ["tasks"],
+        )
         self.assertNotIn("CSRF_SIGNING_KEY", bindings)
         self.assertNotIn("TASKS_WORKER_SECRETS", bindings)
         self.assertNotIn("tasks", drift_desired.MANUAL_SECRETS)

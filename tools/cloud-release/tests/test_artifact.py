@@ -68,12 +68,15 @@ class WorkerArtifactTests(unittest.TestCase):
             built.parent.mkdir(parents=True)
             built.write_bytes(b"compiled archive")
 
+            queries = []
+
             def check_output(command, **kwargs):
                 if command == ["git", "rev-parse", "HEAD"]:
                     return "a" * 40 + "\n"
                 if command == ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"]:
                     return "e" * 40 + "\n"
                 self.assertEqual(command[:3], ["bazel", "cquery", "//tasks"])
+                queries.append(command)
                 return str(built) + "\n"
 
             with (
@@ -98,7 +101,11 @@ class WorkerArtifactTests(unittest.TestCase):
             command = bazel.call_args.args[0]
             self.assertEqual(command[:3], ["bazel", "build", "//tasks"])
             self.assertIn("--stamp", command)
-            self.assertIn("--embed_label=" + "a" * 40, command)
+            # The stamp is the code tree, so another commit of the same tree builds the same archive.
+            self.assertIn("--embed_label=" + "e" * 40, command)
+            self.assertNotIn("--embed_label=" + "a" * 40, command)
+            # The archive is looked up under the same stamp it was built with.
+            self.assertEqual(queries[0][3:-1], command[3:])
 
     def test_compiled_worker_and_text_modules_keep_exact_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

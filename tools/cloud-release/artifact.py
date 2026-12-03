@@ -42,9 +42,10 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
         raise ValueError("The release SHA must match the checked-out source")
     tree = source_tree(ROOT)
     cache = Path.home() / ".cache/personal-cloud-bazel"
+    # Stamp the tree, not the commit: a squash merge of the same tree then builds the same bytes (Tasks' UI build).
     options = [
         "--stamp",
-        "--embed_label=" + sha,
+        "--embed_label=" + tree,
         "--repository_cache=" + str(cache / "repository"),
         "--disk_cache=" + str(cache / "actions"),
     ]

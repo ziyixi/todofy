@@ -43,6 +43,11 @@ def namespaces(private: dict, profile: dict, resources: dict, source: Path = REP
     sha = result.stdout.decode().strip()
     if result.returncode or re.fullmatch(r"[0-9a-f]{40}", sha) is None:
         raise BootstrapError("BOOTSTRAP_SOURCE_SHA_INVALID")
+    # A Worker that answers its code tree (Tasks' BUILD_TREE) is checked against this checkout's tree.
+    result = subprocess.run(["git", "rev-parse", "HEAD^{tree}"], cwd=source, capture_output=True, check=False)
+    tree = result.stdout.decode().strip()
+    if result.returncode or re.fullmatch(r"[0-9a-f]{40}", tree) is None:
+        raise BootstrapError("BOOTSTRAP_SOURCE_TREE_INVALID")
     identifiers = {}
     try:
         for app in APPS:
@@ -55,7 +60,7 @@ def namespaces(private: dict, profile: dict, resources: dict, source: Path = REP
                 expected = workers.get(config["name"])
                 if expected is None:
                     raise BootstrapError("FIRST_RELEASE_WORKER_UNVERIFIED")
-                actual = observe(cloud, config, desired[config["name"]], resources, sha, expected)
+                actual = observe(cloud, config, desired[config["name"]], resources, sha, expected, tree=tree)
                 if actual["changes"]:
                     raise BootstrapError("FIRST_RELEASE_CHANGED_DO_NOT_CAPTURE")
                 for name, identifier in actual["namespaces"].items():

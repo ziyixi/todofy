@@ -33,8 +33,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    upload session (HTTP 500, code 10013) before anything is uploaded, and wrangler does not retry
    that request, so the helper repeats the identical deploy after 60 s and 180 s on exactly that
    error. Any other failure fails the step at once. The website's own release does not use it.
-5. `record` reads the provider again, verifies the exact build SHA, configuration, routes, and
-   persistent resource identities, then writes a GitHub Deployment and a `success` status.
+5. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
+   `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
+   identities, then writes a GitHub Deployment and a `success` status.
 
 `prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`.
 `preflight` appends `required=true|false` to `GITHUB_OUTPUT`. GitHub makes the environment output

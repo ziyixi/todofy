@@ -85,7 +85,7 @@ def expected_targets(config, resources):
     return result
 
 
-def binding_differences(config, desired, resources, bindings, sha):
+def binding_differences(config, desired, resources, bindings, sha, tree=None):
     if not isinstance(bindings, list) or len(bindings) > 100:
         raise ReleaseError("WORKER_BINDINGS_INVALID")
     live = {
@@ -127,6 +127,11 @@ def binding_differences(config, desired, resources, bindings, sha):
             changes.append({"field": name, "reason": "PUBLIC_VAR_CHANGED"})
     if "BUILD_SHA" in expected and live.get("BUILD_SHA", {}).get("text") != sha:
         changes.append({"field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"})
+    # A Worker that answers its code tree (Tasks) runs the selected source's tree; no tree given never matches.
+    if "BUILD_TREE" in expected and (
+        tree is None or live.get("BUILD_TREE", {}).get("text") != tree
+    ):
+        changes.append({"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"})
     for name, (kind, wanted) in expected_targets(config, resources).items():
         if name in expected and name not in live:
             # A new binding: BINDING_MISSING above reports it, and the release adds
@@ -151,7 +156,9 @@ def binding_differences(config, desired, resources, bindings, sha):
     return changes
 
 
-def observe(api, config, desired, resources, sha, baseline=None, operational=None):
+def observe(
+    api, config, desired, resources, sha, baseline=None, operational=None, tree=None
+):
     base = "/accounts/" + config["account_id"] + "/workers/scripts/" + config["name"]
     version = deployment_version(api.call(base + "/deployments"))
     details = api.call(base + "/versions/" + version)
@@ -160,7 +167,7 @@ def observe(api, config, desired, resources, sha, baseline=None, operational=Non
         if isinstance(details, dict)
         else None
     )
-    changes = binding_differences(config, desired, resources, bindings, sha)
+    changes = binding_differences(config, desired, resources, bindings, sha, tree)
     live = {item["name"]: item for item in bindings}
     for name, value in (operational or {}).items():
         if live.get(name, {}).get("text") != value:
@@ -207,8 +214,10 @@ def observe(api, config, desired, resources, sha, baseline=None, operational=Non
     }
 
 
-def verify(api, config, desired, resources, sha, operational=None):
-    result = observe(api, config, desired, resources, sha, operational=operational)
+def verify(api, config, desired, resources, sha, operational=None, tree=None):
+    result = observe(
+        api, config, desired, resources, sha, operational=operational, tree=tree
+    )
     if result["changes"]:
         raise ReleaseError("WORKER_CONFIGURATION_NOT_VERIFIED")
     return {

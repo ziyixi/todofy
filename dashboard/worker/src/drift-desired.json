@@ -1203,6 +1203,11 @@
           "source": "deploy"
         },
         {
+          "name": "BUILD_TREE",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
           "name": "DB",
           "type": "d1",
           "source": "config"

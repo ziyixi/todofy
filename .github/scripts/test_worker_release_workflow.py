@@ -110,8 +110,12 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         self.assertEqual(recipe.index(tree), recipe.index(checkout) + 1)
         self.assertLess(recipe.index(tree), recipe.index(preflight))
         self.assertNotIn("if", tree)
-        self.assertIn("\"$(git -C .release-source rev-parse 'HEAD^{tree}')\"", tree["run"])
-        self.assertIn('printf \'tree=%s\\n\'', tree["run"])
+        self.assertEqual(tree["run"].splitlines(), [
+            "tree=$(git -C .release-source rev-parse 'HEAD^{tree}')",
+            "printf 'tree=%s\\n' \"$tree\" >> \"$GITHUB_OUTPUT\"",
+            # Tasks' wrapper injects it as BUILD_TREE (tasks/deploy/deploy-vars.mjs).
+            "printf 'BUILD_SOURCE_TREE=%s\\n' \"$tree\" >> \"$GITHUB_ENV\"",
+        ])
         download = next(step for step in recipe if step.get("uses", "").startswith("actions/download-artifact@"))
         self.assertEqual(download["with"]["name"], "worker-${{ inputs.app }}-${{ steps.tree.outputs.tree }}")
         self.assertEqual(download["with"]["run-id"], "${{ inputs.artifact_run_id || github.run_id }}")

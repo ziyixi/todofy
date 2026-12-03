@@ -186,8 +186,9 @@ afterwards.
      ```sh
      pnpm install --frozen-lockfile --ignore-scripts
      source_sha=$(git rev-parse HEAD)
-     bazel build //links --stamp --embed_label="$source_sha"
-     archive=$(bazel cquery //links --stamp --embed_label="$source_sha" --output=files)
+     source_tree=$(git rev-parse 'HEAD^{tree}')
+     bazel build //links --stamp --embed_label="$source_tree"
+     archive=$(bazel cquery //links --stamp --embed_label="$source_tree" --output=files)
      mkdir "$PRIV/compiled-links"
      tar -xzf "$archive" -C "$PRIV/compiled-links"
      node tools/cf-guard/cf-guard.mjs --config links/wrangler.toml

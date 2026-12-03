@@ -83,10 +83,14 @@ jobs:
           ref: ${{ steps.source.outputs.source_sha }}
           path: .release-source
           persist-credentials: false
-      # A Worker archive is named by the code tree it was built from (artifact.py stage verifies it again).
+      # A Worker archive is named and stamped by the code tree it was built from (artifact.py stage verifies it again).
+      # Wrappers that answer the tree (Tasks' BUILD_TREE) read it as BUILD_SOURCE_TREE, beside prepare's BUILD_SOURCE_SHA.
       - name: Read the selected source's code tree
         id: tree
-        run: printf 'tree=%s\n' "$(git -C .release-source rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+        run: |
+          tree=$(git -C .release-source rev-parse 'HEAD^{tree}')
+          printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
+          printf 'BUILD_SOURCE_TREE=%s\n' "$tree" >> "$GITHUB_ENV"
       - name: Compare actual configuration and preserve owner pauses
         id: preflight
         working-directory: .

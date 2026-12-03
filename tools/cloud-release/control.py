@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -15,6 +16,8 @@ from deployments import identity, last_good, receipt, record_success, release_un
 ROOT = Path(__file__).resolve().parents[2]
 # The assets-only website has no Worker script: website-release.yml publishes it with its own recipe and receipt.
 WORKERS = {unit: paths for unit, paths in release_units(ROOT).items() if unit != "website"}
+# The release wrapper stamps these from the selected source; they are never an owner's operational switch.
+BUILD_IDENTITIES = {"BUILD_SHA", "BUILD_TREE"}
 # A receipt reads at most this many 100-job pages of one CI run.
 MAX_JOB_PAGES = 5
 MANUAL = {
@@ -123,13 +126,41 @@ def operational_values(app, desired):
         if (
             item.get("source") == "deploy"
             and item["type"] == "plain_text"
-            and name != "BUILD_SHA"
+            and name not in BUILD_IDENTITIES
         ):
             value = os.environ.get(prefix + "_" + name)
             if value is None or value == "":
                 raise ReleaseError("OPERATIONAL_INPUT_MISSING")
             result[name] = value
     return result
+
+
+def source_tree(source):
+    """The code tree of the selected source checkout: what a BUILD_TREE binding must answer."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "HEAD^{tree}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ReleaseError("RELEASE_SOURCE_TREE_UNAVAILABLE") from error
+    tree = result.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", tree):
+        raise ReleaseError("RELEASE_SOURCE_TREE_UNAVAILABLE")
+    return tree
+
+
+def declared_tree(source, configs, desired):
+    """The source tree when one of the release's Workers declares BUILD_TREE; otherwise None."""
+    if any(
+        binding["name"] == "BUILD_TREE"
+        for config in configs
+        for binding in desired[config["name"]]["bindings"]
+    ):
+        return source_tree(source)
+    return None
 
 
 def _latest_jobs(github, repository, run_id):
@@ -262,6 +293,7 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
     actual_resources = verify_resources(cloud, resources, configs)
     if baseline and actual_resources != baseline.get("persistent_resources"):
         raise ReleaseError("PERSISTENT_RESOURCE_IDENTITY_CHANGED")
+    tree = declared_tree(source, configs, desired)
     changes = []
     for config in configs:
         saved = next(
@@ -283,6 +315,7 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
                 sha,
                 saved,
                 operational_values(app, desired[config["name"]]),
+                tree,
             )
         except ReleaseError as error:
             if str(error) != "PROVIDER_HTTP_404" or repair:
@@ -330,6 +363,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None):
     profile, resources, configs, desired = release_inputs(source, app)
     evidence = []
     persistent = verify_resources(cloud, resources, configs)
+    tree = declared_tree(source, configs, desired)
     for config in configs:
         item = verify(
             cloud,
@@ -338,6 +372,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None):
             resources,
             sha,
             operational_values(app, desired[config["name"]]),
+            tree,
         )
         if routes_differences(
             cloud,
