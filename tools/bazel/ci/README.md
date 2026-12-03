@@ -23,7 +23,9 @@ libraries; release groups add the execution inputs publication consumes.
 Newsletter/Platform pairing, held VPS resume, exact-SHA green branch artifact reuse, and exact-SHA green branch
 private verification reuse (`private_verified`). Artifact reuse requires all producers and their unexpired artifacts;
 private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
-verification when selected, and never skips the cumulative public check plan.
+verification when selected, and never skips the cumulative public check plan. Its GitHub reads make up to three
+attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
+at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are dealt round-robin over three
@@ -72,6 +74,34 @@ the planner's queries or upgrading Bazel or Target Determinator:
 
 ```sh
 bazel run //tools/bazel/ci:graph_test -- --bazel "$(command -v bazel)" --determinator "$(command -v target-determinator)"
+```
+
+## Metrics
+
+`metrics.py` is a read-only operator tool; no workflow runs it. It needs a signed-in `gh` and a fetched
+`origin/main` (it never fetches). Through `gh api` it reads the window's runs, every attempt's jobs (50 per page,
+with the same bounded retry), the allowlisted `key=value` outputs in the Changes job log (`base`, reuse flags,
+`<app>_deploy`) and compare or tree reads for branch commits; file lists and gitlinks come from read-only Git. It
+reports main wall time (p50/p90 of the latest attempt); reuse eligibility of main runs against earlier green branch
+runs (same SHA, same tree, same tree and base) next to the reuse the Changes job actually did; runner minutes by job
+category and by pin class (`pin-only`, `pin+md`, `pin+code`, `no-pin`: main compares with its first parent, a branch
+with its merge base), counting each executed job once although a re-run repeats the passed ones; app releases whose
+directory did not change since the release base; Home release jobs, uploads and whether Home's own change or a
+private release triggered them; main failures by the categories of the final attempt's failed jobs (aggregators only
+when nothing else failed); reruns; private re-tests of a revision a branch already passed; and time after the gate.
+
+Job logs are kept 90 days and plan artifacts (`bazel-plan-<sha>`, read as a fallback, as is a future tree-named
+plan) 7 days; missing data is listed under coverage, never guessed. Output carries category labels, counts and public
+commit prefixes only: no job names, commit titles, branch names or private revisions (a gitlink is kept only as a
+salted hash). It refuses private repositories and cache or snapshot paths inside the repository. `:metrics_test` is
+hermetic and also requires every `ci.yml` job to map to a category, so a change that renames a job or a step the
+metrics read updates `metrics.py` in the same change.
+
+```sh
+git fetch origin main
+python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --cache-dir   # default: the last 8 days
+python3 tools/bazel/ci/metrics.py --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
+python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"
 ```
 
 See [CI/CD](../../../docs/ci-cd.md) for publication gates and runtime verification.

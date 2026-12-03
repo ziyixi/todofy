@@ -1,0 +1,1238 @@
+{
+ "schema": 1,
+ "repo": "example/synthetic",
+ "workflow": "ci.yml",
+ "window": {
+  "since": "2026-01-05T00:00:00Z",
+  "until": "2026-01-05T23:59:00Z"
+ },
+ "runs": [
+  {
+   "id": 101,
+   "head_sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+   "lane": "branch",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T09:00:00Z",
+   "run_started_at": "2026-01-05T09:00:00Z",
+   "updated_at": "2026-01-05T09:20:00Z",
+   "tree_id": "7171717171717171717171717171717171717171",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:00:00Z",
+     "completed_at": "2026-01-05T09:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Bazel (python)",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:02:00Z",
+     "completed_at": "2026-01-05T09:10:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Test private targets shard 1",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:02:00Z",
+     "completed_at": "2026-01-05T09:12:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:12:00Z",
+     "completed_at": "2026-01-05T09:13:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:13:00Z",
+     "completed_at": "2026-01-05T09:14:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": {
+    "base": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+    "proto_breaking": "false",
+    "private_verified": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000002",
+   "parent_gitlink": null
+  },
+  {
+   "id": 102,
+   "head_sha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T09:30:00Z",
+   "run_started_at": "2026-01-05T09:30:00Z",
+   "updated_at": "2026-01-05T09:45:00Z",
+   "tree_id": "7171717171717171717171717171717171717171",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:30:00Z",
+     "completed_at": "2026-01-05T09:32:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:32:00Z",
+     "completed_at": "2026-01-05T09:36:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "success"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "skipped"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Test private targets shard 1",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:36:00Z",
+     "completed_at": "2026-01-05T09:40:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:40:00Z",
+     "completed_at": "2026-01-05T09:41:00Z",
+     "steps": []
+    },
+    {
+     "name": "Build Home artifact for private publication",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:32:00Z",
+     "completed_at": "2026-01-05T09:35:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:41:00Z",
+     "completed_at": "2026-01-05T09:42:00Z",
+     "steps": []
+    },
+    {
+     "name": "Tasks deploy",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-01-05T09:42:00Z",
+     "completed_at": "2026-01-05T09:42:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private deploy / Release pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:42:00Z",
+     "completed_at": "2026-01-05T09:44:00Z",
+     "steps": []
+    },
+    {
+     "name": "Dashboard deploy / dashboard production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T09:43:00Z",
+     "completed_at": "2026-01-05T09:45:00Z",
+     "steps": [
+      {
+       "name": "Release dashboard",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ],
+   "outputs": {
+    "base": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+    "private_verified": "false",
+    "dashboard_deploy": "false",
+    "tasks_deploy": "false",
+    "model_router_deploy": "false",
+    "website_relay_deploy": "false",
+    "recall_extension_publish": "false",
+    "platform_publish": "false",
+    "artifact_run_id": "",
+    "artifacts_reused": "false",
+    "has_artifacts": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": [
+    "private"
+   ],
+   "gitlink": "0000000000000002",
+   "parent_gitlink": "0000000000000001"
+  },
+  {
+   "id": 103,
+   "head_sha": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+   "lane": "branch",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T10:00:00Z",
+   "run_started_at": "2026-01-05T10:00:00Z",
+   "updated_at": "2026-01-05T10:15:00Z",
+   "tree_id": "7272727272727272727272727272727272727272",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:00:00Z",
+     "completed_at": "2026-01-05T10:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Bazel (node)",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:02:00Z",
+     "completed_at": "2026-01-05T10:12:00Z",
+     "steps": []
+    },
+    {
+     "name": "Build artifact (worker, tasks)",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:02:00Z",
+     "completed_at": "2026-01-05T10:06:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:12:00Z",
+     "completed_at": "2026-01-05T10:13:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": {
+    "base": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "private_verified": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "dashboard/web/app.ts",
+    "tasks/worker/index.ts"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000002",
+   "parent_gitlink": null
+  },
+  {
+   "id": 104,
+   "head_sha": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T10:30:00Z",
+   "run_started_at": "2026-01-05T10:30:00Z",
+   "updated_at": "2026-01-05T10:35:00Z",
+   "tree_id": "7272727272727272727272727272727272727272",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:30:00Z",
+     "completed_at": "2026-01-05T10:31:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:30:00Z",
+     "completed_at": "2026-01-05T10:31:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "skipped"
+      }
+     ]
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:31:00Z",
+     "completed_at": "2026-01-05T10:32:00Z",
+     "steps": []
+    },
+    {
+     "name": "Tasks deploy / tasks production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:32:00Z",
+     "completed_at": "2026-01-05T10:34:00Z",
+     "steps": [
+      {
+       "name": "Release tasks",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Dashboard deploy / dashboard production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T10:33:00Z",
+     "completed_at": "2026-01-05T10:35:00Z",
+     "steps": [
+      {
+       "name": "Release dashboard",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ],
+   "outputs": {
+    "base": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "private_verified": "true",
+    "dashboard_deploy": "true",
+    "tasks_deploy": "true",
+    "model_router_deploy": "false",
+    "website_relay_deploy": "false",
+    "recall_extension_publish": "false",
+    "platform_publish": "false",
+    "artifact_run_id": "103",
+    "artifacts_reused": "true",
+    "has_artifacts": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "dashboard/web/app.ts",
+    "tasks/worker/index.ts"
+   ],
+   "files_truncated": false,
+   "release_tops": [
+    "dashboard",
+    "tasks"
+   ],
+   "gitlink": "0000000000000002",
+   "parent_gitlink": "0000000000000002"
+  },
+  {
+   "id": 105,
+   "head_sha": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 3,
+   "created_at": "2026-01-05T11:00:00Z",
+   "run_started_at": "2026-01-05T12:30:00Z",
+   "updated_at": "2026-01-05T12:50:00Z",
+   "tree_id": "7373737373737373737373737373737373737373",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:00:00Z",
+     "completed_at": "2026-01-05T11:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:02:00Z",
+     "completed_at": "2026-01-05T11:10:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "success"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:10:00Z",
+     "completed_at": "2026-01-05T11:11:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:11:00Z",
+     "completed_at": "2026-01-05T11:12:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private deploy / Release pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T11:12:00Z",
+     "completed_at": "2026-01-05T11:20:00Z",
+     "steps": []
+    },
+    {
+     "name": "Changes",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:00:00Z",
+     "completed_at": "2026-01-05T11:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:02:00Z",
+     "completed_at": "2026-01-05T11:10:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "success"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:10:00Z",
+     "completed_at": "2026-01-05T11:11:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:11:00Z",
+     "completed_at": "2026-01-05T11:12:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private deploy / Release pinned private sources",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T12:00:00Z",
+     "completed_at": "2026-01-05T12:05:00Z",
+     "steps": []
+    },
+    {
+     "name": "Changes",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:00:00Z",
+     "completed_at": "2026-01-05T11:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:02:00Z",
+     "completed_at": "2026-01-05T11:10:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "success"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:10:00Z",
+     "completed_at": "2026-01-05T11:11:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T11:11:00Z",
+     "completed_at": "2026-01-05T11:12:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private deploy / Release pinned private sources",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T12:30:00Z",
+     "completed_at": "2026-01-05T12:40:00Z",
+     "steps": []
+    },
+    {
+     "name": "Dashboard deploy / dashboard production release",
+     "run_attempt": 3,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T12:40:00Z",
+     "completed_at": "2026-01-05T12:50:00Z",
+     "steps": [
+      {
+       "name": "Release dashboard",
+       "conclusion": "failure"
+      }
+     ]
+    }
+   ],
+   "outputs": {
+    "base": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+    "private_verified": "false",
+    "dashboard_deploy": "false",
+    "tasks_deploy": "false",
+    "model_router_deploy": "false",
+    "website_relay_deploy": "false",
+    "recall_extension_publish": "false",
+    "platform_publish": "false",
+    "artifacts_reused": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "HANDOFF.md",
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": [
+    "HANDOFF.md",
+    "private"
+   ],
+   "gitlink": "0000000000000003",
+   "parent_gitlink": "0000000000000002"
+  },
+  {
+   "id": 106,
+   "head_sha": "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3",
+   "lane": "branch",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T12:55:00Z",
+   "run_started_at": "2026-01-05T12:55:00Z",
+   "updated_at": "2026-01-05T13:05:00Z",
+   "tree_id": "7474747474747474747474747474747474747474",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T12:55:00Z",
+     "completed_at": "2026-01-05T12:57:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Test private targets shard 1",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "cancelled",
+     "started_at": "2026-01-05T12:57:00Z",
+     "completed_at": "2026-01-05T13:05:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": {
+    "base": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+   },
+   "outputs_source": "log",
+   "files": [
+    "private"
+   ],
+   "files_truncated": true,
+   "release_tops": null,
+   "gitlink": "0000000000000004",
+   "parent_gitlink": null
+  },
+  {
+   "id": 107,
+   "head_sha": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T13:00:00Z",
+   "run_started_at": "2026-01-05T13:00:00Z",
+   "updated_at": "2026-01-05T13:25:00Z",
+   "tree_id": "7474747474747474747474747474747474747474",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T13:00:00Z",
+     "completed_at": "2026-01-05T13:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T13:02:00Z",
+     "completed_at": "2026-01-05T13:05:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "success"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "skipped"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Test private targets shard 1",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T13:05:00Z",
+     "completed_at": "2026-01-05T13:15:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Test private targets shard 2",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T13:05:00Z",
+     "completed_at": "2026-01-05T13:20:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T13:20:00Z",
+     "completed_at": "2026-01-05T13:21:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T13:21:00Z",
+     "completed_at": "2026-01-05T13:22:00Z",
+     "steps": [
+      {
+       "name": "Require all selected checks and compiled artifacts",
+       "conclusion": "failure"
+      }
+     ]
+    },
+    {
+     "name": "Dashboard deploy",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-01-05T13:22:00Z",
+     "completed_at": "2026-01-05T13:22:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": {
+    "base": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+    "private_verified": "false",
+    "dashboard_deploy": "false",
+    "tasks_deploy": "false",
+    "model_router_deploy": "false",
+    "website_relay_deploy": "false",
+    "recall_extension_publish": "false",
+    "platform_publish": "false",
+    "artifacts_reused": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": [
+    "HANDOFF.md",
+    "private"
+   ],
+   "gitlink": "0000000000000004",
+   "parent_gitlink": "0000000000000003"
+  },
+  {
+   "id": 108,
+   "head_sha": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 2,
+   "created_at": "2026-01-05T14:00:00Z",
+   "run_started_at": "2026-01-05T14:20:00Z",
+   "updated_at": "2026-01-05T14:40:00Z",
+   "tree_id": "7575757575757575757575757575757575757575",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:00:00Z",
+     "completed_at": "2026-01-05T14:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Bazel (node)",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T14:02:00Z",
+     "completed_at": "2026-01-05T14:10:00Z",
+     "steps": [
+      {
+       "name": "Run the affected node checks",
+       "conclusion": "failure"
+      }
+     ]
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-01-05T14:10:00Z",
+     "completed_at": "2026-01-05T14:11:00Z",
+     "steps": []
+    },
+    {
+     "name": "Changes",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:00:00Z",
+     "completed_at": "2026-01-05T14:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Bazel (node)",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:20:00Z",
+     "completed_at": "2026-01-05T14:28:00Z",
+     "steps": []
+    },
+    {
+     "name": "Build Home artifact for private publication",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:20:00Z",
+     "completed_at": "2026-01-05T14:23:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:28:00Z",
+     "completed_at": "2026-01-05T14:29:00Z",
+     "steps": []
+    },
+    {
+     "name": "Model Router deploy / model-router production release",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:29:00Z",
+     "completed_at": "2026-01-05T14:33:00Z",
+     "steps": [
+      {
+       "name": "Release model-router",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Website relay deploy / website-relay production release",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:29:00Z",
+     "completed_at": "2026-01-05T14:31:00Z",
+     "steps": [
+      {
+       "name": "Release website-relay",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "Tasks deploy / tasks production release",
+     "run_attempt": 2,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:33:00Z",
+     "completed_at": "2026-01-05T14:36:00Z",
+     "steps": [
+      {
+       "name": "Release tasks",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ],
+   "outputs": {
+    "base": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+    "private_verified": "false",
+    "dashboard_deploy": "false",
+    "tasks_deploy": "true",
+    "model_router_deploy": "true",
+    "website_relay_deploy": "true",
+    "recall_extension_publish": "false",
+    "platform_publish": "false",
+    "artifacts_reused": "false",
+    "has_artifacts": "true"
+   },
+   "outputs_source": "log",
+   "files": [
+    "tasks/worker/jobs.ts",
+    "website/relay/index.ts"
+   ],
+   "files_truncated": false,
+   "release_tops": [
+    "HANDOFF.md",
+    "private",
+    "tasks",
+    "website"
+   ],
+   "gitlink": "0000000000000004",
+   "parent_gitlink": "0000000000000004"
+  },
+  {
+   "id": 109,
+   "head_sha": "b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+   "lane": "branch",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T14:50:00Z",
+   "run_started_at": "2026-01-05T14:50:00Z",
+   "updated_at": "2026-01-05T14:53:00Z",
+   "tree_id": "7676767676767676767676767676767676767676",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:50:00Z",
+     "completed_at": "2026-01-05T14:52:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T14:52:00Z",
+     "completed_at": "2026-01-05T14:53:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": {
+    "base": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+   },
+   "outputs_source": "log",
+   "files": [
+    "private",
+    "tools/bazel/ci/example.py"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000005",
+   "parent_gitlink": null
+  },
+  {
+   "id": 110,
+   "head_sha": "a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6",
+   "lane": "main",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T15:00:00Z",
+   "run_started_at": "2026-01-05T15:00:00Z",
+   "updated_at": "2026-01-05T15:12:00Z",
+   "tree_id": "7676767676767676767676767676767676767676",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:00:00Z",
+     "completed_at": "2026-01-05T15:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private Bazel / Plan and check private targets",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:02:00Z",
+     "completed_at": "2026-01-05T15:04:00Z",
+     "steps": [
+      {
+       "name": "Check the compiled ops policy with Home's parser and registry",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Build and test private targets",
+       "conclusion": "skipped"
+      }
+     ]
+    },
+    {
+     "name": "Private Bazel / Build and test pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:04:00Z",
+     "completed_at": "2026-01-05T15:05:00Z",
+     "steps": []
+    },
+    {
+     "name": "Build Home artifact for private publication",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:02:00Z",
+     "completed_at": "2026-01-05T15:05:00Z",
+     "steps": []
+    },
+    {
+     "name": "CI gate",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:05:00Z",
+     "completed_at": "2026-01-05T15:06:00Z",
+     "steps": []
+    },
+    {
+     "name": "Private deploy / Release pinned private sources",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:06:00Z",
+     "completed_at": "2026-01-05T15:09:00Z",
+     "steps": []
+    },
+    {
+     "name": "Dashboard deploy / dashboard production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T15:09:00Z",
+     "completed_at": "2026-01-05T15:12:00Z",
+     "steps": [
+      {
+       "name": "Release dashboard",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ],
+   "outputs": null,
+   "outputs_source": null,
+   "files": [
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000005",
+   "parent_gitlink": "0000000000000004"
+  },
+  {
+   "id": 111,
+   "head_sha": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+   "lane": "main",
+   "event": "workflow_dispatch",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T16:00:00Z",
+   "run_started_at": "2026-01-05T16:00:00Z",
+   "updated_at": "2026-01-05T16:30:00Z",
+   "tree_id": "7575757575757575757575757575757575757575",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T16:00:00Z",
+     "completed_at": "2026-01-05T16:02:00Z",
+     "steps": []
+    },
+    {
+     "name": "Tasks deploy / tasks production release",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T16:02:00Z",
+     "completed_at": "2026-01-05T16:06:00Z",
+     "steps": [
+      {
+       "name": "Release tasks",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ],
+   "outputs": {
+    "base": "",
+    "dashboard_deploy": "false",
+    "tasks_deploy": "true",
+    "model_router_deploy": "false",
+    "website_relay_deploy": "false",
+    "recall_extension_publish": "false",
+    "platform_publish": "false"
+   },
+   "outputs_source": "log",
+   "files": [
+    "tasks/worker/jobs.ts",
+    "website/relay/index.ts"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000004",
+   "parent_gitlink": "0000000000000004"
+  },
+  {
+   "id": 112,
+   "head_sha": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+   "lane": "main",
+   "event": "push",
+   "status": "in_progress",
+   "conclusion": null,
+   "run_attempt": 1,
+   "created_at": "2026-01-05T17:00:00Z",
+   "run_started_at": "2026-01-05T17:00:00Z",
+   "updated_at": "2026-01-05T17:05:00Z",
+   "tree_id": "7777777777777777777777777777777777777777",
+   "jobs": [
+    {
+     "name": "Changes",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-01-05T17:00:00Z",
+     "completed_at": "2026-01-05T17:02:00Z",
+     "steps": []
+    }
+   ],
+   "outputs": null,
+   "outputs_source": null,
+   "files": [
+    "private"
+   ],
+   "files_truncated": false,
+   "release_tops": null,
+   "gitlink": "0000000000000005",
+   "parent_gitlink": "0000000000000005"
+  }
+ ],
+ "dashboard_commits": 2,
+ "raw": {
+  "run": {
+   "id": 900,
+   "name": "CI and deploy",
+   "head_sha": "abababababababababababababababababababab",
+   "head_branch": "SENTINEL-BRANCH",
+   "display_title": "SENTINEL-TITLE",
+   "event": "push",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "created_at": "2026-01-05T18:00:00Z",
+   "run_started_at": "2026-01-05T18:00:00Z",
+   "updated_at": "2026-01-05T18:10:00Z",
+   "actor": {
+    "login": "SENTINEL-ACTOR"
+   },
+   "head_commit": {
+    "id": "abababababababababababababababababababab",
+    "tree_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "message": "SENTINEL-TITLE\n\nSENTINEL-BODY",
+    "author": {
+     "name": "SENTINEL-AUTHOR",
+     "email": "author@example.org"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 9001,
+    "name": "Changes",
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-01-05T18:00:00Z",
+    "completed_at": "2026-01-05T18:02:00Z",
+    "runner_name": "SENTINEL-RUNNER",
+    "head_branch": "SENTINEL-BRANCH",
+    "steps": [
+     {
+      "name": "Select the cumulative comparison base",
+      "conclusion": "success"
+     },
+     {
+      "name": "Select affected checks and release targets",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 9002,
+    "name": "Private Bazel / Plan and check private targets",
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-01-05T18:02:00Z",
+    "completed_at": "2026-01-05T18:06:00Z",
+    "head_branch": "SENTINEL-BRANCH",
+    "steps": [
+     {
+      "name": "Verify the parent submodule revision",
+      "conclusion": "success"
+     },
+     {
+      "name": "Check the compiled ops policy with Home's parser and registry",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Build and test private targets",
+      "conclusion": "skipped"
+     }
+    ]
+   }
+  ],
+  "log": "\ufeff2026-01-05T18:00:01.0000000Z ##[group]Run python3 tools/bazel/ci/releases.py baseline\n2026-01-05T18:00:02.0000000Z base=c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\n2026-01-05T18:00:02.0000001Z private_verified=false\n2026-01-05T18:01:00.0000000Z tasks_deploy=true\n2026-01-05T18:01:00.0000001Z artifact_matrix={\"include\":[]}\n2026-01-05T18:01:00.0000002Z SENTINEL-TITLE=true\n2026-01-05T18:01:00.0000003Z secret=SENTINEL-SECRET",
+  "tree": {
+   "sha": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "tree": [
+    {
+     "path": "private",
+     "mode": "160000",
+     "type": "commit",
+     "sha": "efefefefefefefefefefefefefefefefefefefef"
+    },
+    {
+     "path": "tasks",
+     "mode": "040000",
+     "type": "tree",
+     "sha": "1212121212121212121212121212121212121212"
+    }
+   ]
+  },
+  "gitlink": "efefefefefefefefefefefefefefefefefefefef"
+ }
+}
