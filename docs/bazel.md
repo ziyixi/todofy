@@ -34,7 +34,10 @@ children's. The root's `AUDIT_ROOTS` builds both `//:repository_audit_files` (th
 `//:repository_doc_files` (`docs_test` only), so a documentation edit does not reselect the whole-repository audits.
 Target Determinator also reselects every target of a rule whose `.bzl` file, or a file it loads, changed. The Website
 release depends on rules in `website/bazel.bzl`, which loads `tools/bazel/audit/sources.bzl`, so an edit to either file
-publishes the Website; their older, unused audit macros stay until a Website change edits them anyway.
+publishes the Website; their older, unused audit macros stay until a Website change edits them anyway. A package
+that still loads `source_audit_files` from `sources.bzl` (one added on an older base, for example) emits no
+`doc_audit_files`, so its parent's group names a missing target and analysis fails; `test_audit_sources` names
+such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
 
 ## Setup and dependencies
 
