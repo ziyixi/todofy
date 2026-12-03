@@ -1266,7 +1266,7 @@ SHADOW_LINE = re.compile(r"REUSE_SHADOW (\{.*\})")
 OPTIONAL_HEX40 = re.compile(r"(?:[0-9a-f]{40})?")
 SHADOW_FIELDS = {
     "mode": re.compile(r"sha|tree"),
-    "tree": HEX40,
+    "tree": OPTIONAL_HEX40,
     "base": OPTIONAL_HEX40,
     "scope": re.compile(r"full|partial|none"),
     "reason": re.compile(r"[A-Z][A-Z_]{0,63}"),
@@ -1274,6 +1274,8 @@ SHADOW_FIELDS = {
     "branch_head_sha": OPTIONAL_HEX40,
 }
 SCOPES = ("full", "partial", "none")
+# The step logs an empty tree only when it could not read its own, and then the lookup failed.
+LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # With full scope main would still run these check groups (their leaves are main_always), its images, the extension
 # and Home's archive; the estimate counts the other public check groups, the Worker archives and the private test
 # shards of that main run. A main_always leaf in another group would keep that group too, so this is an upper bound.
@@ -1282,7 +1284,9 @@ PUBLIC_CHECK_JOB = re.compile(r"Bazel \((.+)\)")
 WORKER_ARTIFACT_JOB = re.compile(r"Build artifact \(worker, [a-z][a-z-]*\)")
 SAVED_PARTS = ("public_checks", "worker_artifacts", "private_tests")
 WORKER_ARTIFACT = re.compile(r"worker-([a-z][a-z-]*)-([0-9a-f]{40})")
-ARCHIVE_STATUSES = ("match", "mismatch", "invalid", "unreadable", "unpaired")
+ARCHIVE_STATUSES = ("match", "mismatch", "invalid", "unreadable", "expired", "unpaired")
+# Only these statuses compared two digests; a decision without one is no evidence either way.
+DIGEST_COMPARED = frozenset({"match", "mismatch"})
 
 
 def shadow_decision(text: str) -> dict[str, str] | None:
@@ -1301,6 +1305,8 @@ def shadow_decision(text: str) -> dict[str, str] | None:
         ):
             continue
         if data["scope"] != "none" and not (data["run_id"] and data["branch_head_sha"]):
+            continue
+        if not data["tree"] and (data["scope"], data["reason"]) != ("none", LOOKUP_FAILED):
             continue
         found = {key: data[key] for key in SHADOW_FIELDS}
     return found
@@ -1322,14 +1328,18 @@ def skipped_minutes(jobs: list[dict]) -> dict[str, float]:
     return parts
 
 
-def worker_artifacts(github: GitHub, repo: str, run_id: int | str, tree: str) -> dict[str, int]:
-    """The run's unexpired `worker-<app>-<tree>` artifacts by app."""
+def worker_artifacts(github: GitHub, repo: str, run_id: int | str, tree: str) -> dict[str, int | None]:
+    """The run's `worker-<app>-<tree>` artifacts by app: the ID, or None when GitHub lists it only as expired."""
     listing = github.json(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
-    found = {}
+    found: dict[str, int | None] = {}
     for artifact in listing.get("artifacts", []):
         match = WORKER_ARTIFACT.fullmatch(artifact.get("name") or "")
-        if match and match.group(2) == tree and artifact.get("expired") is False:
+        if not match or match.group(2) != tree:
+            continue
+        if artifact.get("expired") is False:
             found[match.group(1)] = int(artifact["id"])
+        else:
+            found.setdefault(match.group(1), None)
     return found
 
 
@@ -1359,7 +1369,8 @@ def archive_manifest(github: GitHub, repo: str, artifact_id: int) -> dict | None
 def compare_archives(github: GitHub, repo: str, main_run: int, branch_run: str, tree: str) -> list[dict]:
     """Per app built by both runs: whether main's and the branch's archives of this tree have one digest.
 
-    A run GitHub no longer serves lists no archives, so its apps count as unpaired.
+    An app whose artifact either run lists as expired (kept 7 days) is `expired`. A run GitHub no longer serves lists
+    no archives, so its apps count as unpaired.
     """
     built = gap_or(lambda: worker_artifacts(github, repo, main_run, tree), {})
     reusable = gap_or(lambda: worker_artifacts(github, repo, branch_run, tree), {})
@@ -1367,6 +1378,9 @@ def compare_archives(github: GitHub, repo: str, main_run: int, branch_run: str, 
     for app in sorted(built.keys() | reusable.keys()):
         if app not in built or app not in reusable:
             rows.append({"app": app, "status": "unpaired"})
+            continue
+        if built[app] is None or reusable[app] is None:
+            rows.append({"app": app, "status": "expired"})
             continue
         main_manifest = archive_manifest(github, repo, built[app])
         branch_manifest = archive_manifest(github, repo, reusable[app])
@@ -1418,6 +1432,8 @@ def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
     saved = {part: round(sum(row["saved"][part] for row in full), 2) for part in SAVED_PARTS}
     compared = [(row, item) for row in rows for item in row["archives"]]
     statuses = Counter(item["status"] for _, item in compared)
+    reusable = [row for row in decided if row["decision"]["scope"] in ("full", "partial")]
+    evidence = sum(1 for row in reusable if any(item["status"] in DIGEST_COMPARED for item in row["archives"]))
     return {
         "main_runs": len(rows),
         "decisions": len(decided),
@@ -1434,7 +1450,10 @@ def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
         },
         "archives": {
             "checked": archives,
-            "decisions_compared": sum(1 for row in rows if row["archives"]),
+            "decisions_to_compare": len(reusable),
+            "decisions_compared": evidence,
+            # Expired or never-built archives, unreadable downloads or unchecked (--no-archives): no evidence.
+            "decisions_unchecked": len(reusable) - evidence,
             **{status: statuses.get(status, 0) for status in ARCHIVE_STATUSES},
             "differences": [
                 {
@@ -1468,7 +1487,9 @@ def render_reuse(report: dict) -> str:
     ]
     if archives["checked"]:
         lines.append(
-            f"  Worker archives, main vs branch build of one tree ({archives['decisions_compared']} decisions): "
+            f"  Worker archives, main vs branch build of one tree: {archives['decisions_compared']} of "
+            f"{archives['decisions_to_compare']} full or partial decisions compared digests "
+            f"({archives['decisions_unchecked']} without: archives expired, never built or unreadable): "
             + ", ".join(f"{archives[status]} {status}" for status in ARCHIVE_STATUSES)
         )
         lines += [

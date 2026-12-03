@@ -832,7 +832,7 @@ class ReuseShadow(unittest.TestCase):
             301: [("worker-tasks-" + a, 5001), ("worker-storage-" + a, 5002), ("worker-dashboard-" + a, 5003),
                   ("bazel-plan-" + a, 5004), ("newsletter-image-" + "1" * 40, 5005)],
             201: [("worker-tasks-" + a, 6001), ("worker-storage-" + a, 6002), ("worker-links-" + a, 6003),
-                  ("worker-tasks-" + b, 6004), ("worker-recall-" + a, 6005, True)],
+                  ("worker-tasks-" + b, 6004), ("worker-recall-" + a, 6005, True), ("worker-dashboard-" + a, 6006, True)],
             302: [("worker-tasks-" + b, 5101), ("worker-mail-hero-" + b, 5102)],
             202: [("worker-tasks-" + b, 6101), ("worker-mail-hero-" + b, 6102)],
         }
@@ -893,11 +893,17 @@ class ReuseShadow(unittest.TestCase):
                 },
                 "archives": {
                     "checked": True,
-                    "decisions_compared": 2,
+                    "decisions_to_compare": 2,
+                    # Run 302's pairs are invalid or unreadable: no digest was compared.
+                    "decisions_compared": 1,
+                    "decisions_unchecked": 1,
                     "match": 1,
                     "mismatch": 1,
                     "invalid": 1,
                     "unreadable": 1,
+                    # dashboard: main's archive is listed, the branch's expired.
+                    "expired": 1,
+                    # links only in the branch run, recall only in the branch run (expired).
                     "unpaired": 2,
                     "differences": [
                         {"main_run": 301, "branch_run": 201, "app": "storage", "status": "mismatch"},
@@ -923,7 +929,8 @@ class ReuseShadow(unittest.TestCase):
         self.assertIn("4 main push runs, 3 with a decision", text)
         self.assertIn("scope: full 1 (33.3%), partial 1, none 1", text)
         self.assertIn("would-be saved on 1 full-scope runs: 17 runner min", text)
-        self.assertIn("1 match, 1 mismatch, 1 invalid, 1 unreadable, 2 unpaired", text)
+        self.assertIn("1 of 2 full or partial decisions compared digests (1 without:", text)
+        self.assertIn("1 match, 1 mismatch, 1 invalid, 1 unreadable, 1 expired, 2 unpaired", text)
         self.assertIn("mismatch: storage (main run 301, branch run 201)", text)
         self.assertNotIn("feature", text)
 
@@ -934,6 +941,7 @@ class ReuseShadow(unittest.TestCase):
         report = json.loads(stdout)
         self.assertEqual(report["archives"]["checked"], False)
         self.assertEqual(report["archives"]["decisions_compared"], 0)
+        self.assertEqual(report["archives"]["decisions_unchecked"], 2)
         self.assertFalse([path for path in github.paths if "/artifacts" in path])
         self.assertEqual(report["scopes"], {"full": 1, "partial": 1, "none": 1})
 
@@ -952,6 +960,47 @@ class ReuseShadow(unittest.TestCase):
         github = FakeGitHub({self.artifacts(301): listing, self.artifacts(201): answer(502)})
         with self.assertRaises(metrics.GitHubError):
             metrics.compare_archives(github, "o/r", 301, "201", self.TREE_A)
+
+    def test_expired_archives_and_failed_lookups_are_counted_not_hidden(self):
+        # A step that could not read its own tree logs it empty, with a failed lookup; nothing else may omit it.
+        failed = {**self.decision("none", metrics.LOOKUP_FAILED, ""), "private_check": False}
+        self.assertEqual(metrics.LOOKUP_FAILED, releases.REUSE_LOOKUP_FAILED)
+        self.assertEqual(
+            metrics.shadow_decision(self.log(failed)), {key: failed[key] for key in releases.SHADOW_KEYS}
+        )
+        for scope, reason, run_id, head in (
+            ("none", "NO_GREEN_TREE_RUN", "", ""),
+            ("full", "SAME_TREE_SAME_BASE", "201", "d" * 40),
+            ("full", metrics.LOOKUP_FAILED, "201", "d" * 40),
+        ):
+            with self.subTest(scope=scope, reason=reason):
+                self.assertIsNone(metrics.shadow_decision(self.log(self.decision(scope, reason, "", run_id, head))))
+
+        # Both runs' archives expired after 7 days: listed, but nothing to compare.
+        listing = {"artifacts": [{"id": 5001, "name": "worker-tasks-" + self.TREE_A, "expired": True}]}
+        github = FakeGitHub({self.artifacts(301): listing, self.artifacts(201): listing})
+        expired = metrics.compare_archives(github, "o/r", 301, "201", self.TREE_A)
+        self.assertEqual(expired, [{"app": "tasks", "status": "expired"}])
+        self.assertFalse([path for path in github.paths if path.endswith("/zip")])
+
+        full = self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40)
+        rows = [
+            {"run_id": 301, "decision": full, "saved": dict.fromkeys(metrics.SAVED_PARTS, 1.0), "archives": expired},
+            # No Worker archive in either run (never built, or GitHub stopped listing them).
+            {"run_id": 302, "decision": full, "saved": dict.fromkeys(metrics.SAVED_PARTS, 1.0), "archives": []},
+            {"run_id": 303, "decision": failed, "saved": None, "archives": []},
+        ]
+        report = metrics.compute_reuse_shadow(rows)
+        self.assertEqual(report["reasons"], {"REUSE_LOOKUP_FAILED": 1, "SAME_TREE_SAME_BASE": 2})
+        self.assertEqual(
+            {key: report["archives"][key] for key in
+             ("decisions_to_compare", "decisions_compared", "decisions_unchecked", "expired", "match", "mismatch")},
+            {"decisions_to_compare": 2, "decisions_compared": 0, "decisions_unchecked": 2, "expired": 1, "match": 0,
+             "mismatch": 0},
+        )
+        text = metrics.render_reuse(report)
+        self.assertIn("0 of 2 full or partial decisions compared digests (2 without:", text)
+        self.assertIn("reasons: REUSE_LOOKUP_FAILED 1", text)
 
     def test_the_parser_reads_exactly_what_the_baseline_step_prints(self):
         decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "private_check": True}
