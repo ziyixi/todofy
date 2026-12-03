@@ -22,6 +22,9 @@ Shared Worker receipt recovery (`7ef001fe`) adds fixed failure stages, exact com
 
 ## Separate acceptance and follow-ups
 
+- Private application data-quality noise, part 1 (pinned 2026-12-03): its quality ledger closes findings a later run
+  proves gone and its console separates what the weekly gate already admits. Verify on the next daily quality reports;
+  part 2 follows (private/HANDOFF.md).
 - Operations automation, owner steps (dashboard/docs/setup.md and the apps' READMEs say how). Done on 2026-12-03:
   Storage's 扫描对象; the VPS operations channel and Home's `PLATFORM_OPS_*` and Personal MCP's
   `OPS_ACCESS_SERVICE_TOKENS` secrets, released; one passkey registered (window closed again); the private policy
