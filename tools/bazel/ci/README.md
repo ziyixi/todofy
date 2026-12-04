@@ -100,6 +100,10 @@ baseline or a commit predating `MODULE.bazel` explicitly selects all current can
 `PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary; its `--map` mode maps hashes back to labels
 locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
+`private_target_index.py` hands the private test shards positions in the private test list instead of names: `encode`
+indexes the planner's selection against `bazel query 'tests(@private//:check)'`, `decode` checks the list's digest and
+writes one shard's labels, and either prints only a fixed code when it fails.
+
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,
