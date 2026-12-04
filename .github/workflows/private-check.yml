@@ -78,6 +78,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
+          branch: ${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}
       - uses: ./.github/actions/private-checkout
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         with:
@@ -85,6 +86,7 @@ jobs:
           path: .private-baseline
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
+          branch: any
       - name: Import the pinned baseline ancestry locally
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         env:
@@ -341,6 +343,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: commit
+          branch: ${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}
       - uses: ./.github/actions/setup-bazel
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -492,9 +495,28 @@ jobs:
           path: ~/.cache/personal-cloud-bazel/actions
           key: ${{ steps.action-cache.outputs.cache-primary-key }}
 
+  # Production jobs refuse a pinned private commit that is not yet on the private main, and so does the main run's
+  # own private check. A branch push fails here first, so its gate stays red until the private change has landed.
+  pin:
+    name: Require the pinned private commit on the private main
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/private-checkout
+        with:
+          revision: ${{ inputs.revision }}
+          path: .private-main
+          ssh-key: ${{ secrets.private_ssh_key }}
+          history: commit
+          branch: main
+
   check:
     name: Build and test pinned private sources
-    needs: [plan, shards]
+    needs: [plan, shards, pin]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -507,8 +529,11 @@ jobs:
           SHARDS_RESULT: ${{ needs.shards.result }}
           RUN_MODE: ${{ needs.plan.outputs.run_mode }}
           VERIFIED: ${{ inputs.verified }}
+          PIN_RESULT: ${{ needs.pin.result }}
+          PIN_REQUIRED: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         run: |
           test "$PLAN_RESULT" = success
           if [ "$VERIFIED" != true ] && [ "$RUN_MODE" = sharded ]; then
             test "$SHARDS_RESULT" = success
           fi
+          if [ "$PIN_REQUIRED" = true ]; then test "$PIN_RESULT" = success; fi

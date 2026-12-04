@@ -70,7 +70,7 @@ def git(cwd, *args):
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
-def run_checkout(workspace, temporary, repository, *, revision, path, history,
+def run_checkout(workspace, temporary, repository, *, revision, path, history, branch="any",
                  key="synthetic-read-only-key\n", failures=()):
     """Run the action's own step against a local repository behind recording stand-ins for ssh and sleep."""
     tools = Path(temporary) / "fake-ssh"
@@ -98,6 +98,7 @@ def run_checkout(workspace, temporary, repository, *, revision, path, history,
             "PRIVATE_CHECKOUT_PATH": path,
             "PRIVATE_CHECKOUT_KEY": key,
             "PRIVATE_CHECKOUT_HISTORY": history,
+            "PRIVATE_CHECKOUT_BRANCH": branch,
             "FAKE_SSH_PYTHON": sys.executable,
             "FAKE_SSH_PROGRAM": str(tools / "ssh.py"),
             "FAKE_SSH_RECORD": str(record),
@@ -163,13 +164,26 @@ class PrivateCheckout(unittest.TestCase):
                 "private-check.yml",
                 "private-check.yml",
                 "private-check.yml",
+                "private-check.yml",
                 "private-release.yml",
             ],
         )
         for name, values in callers:
             with self.subTest(caller=name, path=values["path"]):
-                self.assertEqual(set(values), {"revision", "path", "ssh-key", "history"})
+                self.assertEqual(set(values), {"revision", "path", "ssh-key", "history", "branch"})
                 self.assertIn(values["history"], {"commit", "ancestry"})
+                # Production callers (the private release and the Home registration it feeds), the main run's private
+                # check (which saves the caches production restores) and a branch push's pin job take only commits
+                # already on the private main branch. A branch push's private check takes the pinned commit wherever
+                # it is, and the baseline is a commit the parent's main has already pinned.
+                if name != "private-check.yml" or values["path"] == ".private-main":
+                    expected = "main"
+                elif values["path"] == "private":
+                    expected = "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}"
+                else:
+                    self.assertEqual(values["path"], ".private-baseline")
+                    expected = "any"
+                self.assertEqual(values["branch"], expected)
                 self.assertIn(values["ssh-key"], {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"})
         self.assertIn("git@github.com:" + REPOSITORY + ".git", ACTION.read_text())
 
@@ -274,9 +288,9 @@ class PrivateCheckout(unittest.TestCase):
             (workspace / "occupied").mkdir(parents=True)
             (workspace / "occupied/file").write_text("existing")
             (workspace / "file").write_text("existing")
-            valid = {"revision": commits[0], "path": "private", "history": "commit"}
+            valid = {"revision": commits[0], "path": "private", "history": "commit", "branch": "main"}
             for change in ({"revision": commits[0][:12]}, {"revision": "HEAD"}, {"revision": commits[0].upper()},
-                           {"history": "full"}, {"path": ""}, {"path": "/private"}, {"path": "../private"},
+                           {"history": "full"}, {"branch": ""}, {"branch": "release"}, {"path": ""}, {"path": "/private"}, {"path": "../private"},
                            {"path": "a/../../private"}, {"path": "occupied"}, {"path": "file"}):
                 with self.subTest(change=change):
                     result, calls, _ = run_checkout(workspace, directory, source, **{**valid, **change})
@@ -287,6 +301,50 @@ class PrivateCheckout(unittest.TestCase):
             self.assertEqual(result.stdout + result.stderr, "::error::PRIVATE_CHECKOUT_INPUT_INVALID\n")
             self.assertEqual(calls, [])
             self.assertFalse((workspace / "private").exists())
+
+    def test_production_checkouts_take_only_commits_on_the_private_main_branch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, commits = synthetic_repository(directory)
+            # main holds the first two commits; the third exists only on another branch.
+            git(source, "branch", "main", commits[1])
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            for revision, history in ((commits[1], "commit"), (commits[0], "ancestry")):
+                with self.subTest(revision=revision):
+                    path = "on-main-" + history
+                    result, calls, runner_temp = run_checkout(
+                        workspace, directory, source, revision=revision, path=path, history=history, branch="main")
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
+                    # One fetch of main's history into the step's scratch repository, one of the pinned commit.
+                    self.assertEqual(len(calls), 2)
+                    destination = workspace / path
+                    self.assertEqual(git(destination, "rev-parse", "HEAD"), revision)
+                    self.assertEqual(git(destination, "rev-parse", "--is-shallow-repository"),
+                                     "true" if history == "commit" else "false")
+                    self.assertEqual(git(destination, "for-each-ref"), "")
+                    self.assertFalse((destination / ".git/FETCH_HEAD").exists())
+                    self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
+                    self.assertEqual([path.name for path in runner_temp.iterdir()
+                                      if path.name.startswith("private-checkout")], [])
+            cases = (
+                # A commit on another branch, and one the repository does not have, are refused before any checkout.
+                (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1),
+                ("f" * 40, [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1),
+                # The main-branch fetch reports the same fixed causes as the commit fetch.
+                (commits[1], ["git@github.com: Permission denied (publickey)."], "PRIVATE_CHECKOUT_AUTH_FAILED", 1),
+            )
+            for index, (revision, failures, code, attempts) in enumerate(cases):
+                with self.subTest(code=code, revision=revision):
+                    path = f"refused-{index}"
+                    result, calls, runner_temp = run_checkout(
+                        workspace, directory, source, revision=revision, path=path, history="commit",
+                        branch="main", failures=failures)
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (1, f"::error::{code}\n"))
+                    self.assertEqual(len(calls), attempts)
+                    self.assertFalse((workspace / path).exists())
+                    self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
+                    self.assertEqual([path.name for path in runner_temp.iterdir()
+                                      if path.name.startswith("private-checkout")], [])
 
     def test_the_key_is_only_tested_and_written_to_its_file_without_tracing(self):
         script = checkout_script()

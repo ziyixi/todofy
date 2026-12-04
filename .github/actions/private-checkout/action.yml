@@ -13,6 +13,9 @@ inputs:
   history:
     description: "'commit' fetches only the pinned commit; 'ancestry' also fetches its complete ancestry"
     required: true
+  branch:
+    description: "'main' refuses a commit not yet on the private repository's main branch; 'any' takes any reachable commit"
+    required: true
 runs:
   using: composite
   steps:
@@ -25,6 +28,7 @@ runs:
         PRIVATE_CHECKOUT_PATH: ${{ inputs.path }}
         PRIVATE_CHECKOUT_KEY: ${{ inputs.ssh-key }}
         PRIVATE_CHECKOUT_HISTORY: ${{ inputs.history }}
+        PRIVATE_CHECKOUT_BRANCH: ${{ inputs.branch }}
       shell: bash -e {0}
       run: |
         set -uo pipefail
@@ -32,6 +36,10 @@ runs:
         case "$PRIVATE_CHECKOUT_HISTORY" in
           commit) depth=(--depth=1) ;;
           ancestry) depth=() ;;
+          *) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
+        esac
+        case "$PRIVATE_CHECKOUT_BRANCH" in
+          main|any) ;;
           *) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
         esac
         [[ "$PRIVATE_CHECKOUT_REVISION" =~ ^[0-9a-f]{40}$ ]] || refuse PRIVATE_CHECKOUT_INPUT_INVALID
@@ -68,16 +76,30 @@ runs:
           elif grep -qF 'not our ref' "$log"; then echo PRIVATE_CHECKOUT_REVISION_MISSING
           fi
         }
-        git -c init.defaultBranch=private init -q "$destination" > "$log" 2>&1 || refuse PRIVATE_CHECKOUT_FAILED
         # Like actions/checkout, retry only the network fetch: three attempts, 10-20 seconds apart, unless the
         # cause is one a retry cannot change.
-        for attempt in 1 2 3; do
-          git -C "$destination" fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head ${depth[@]+"${depth[@]}"} \
-            git@github.com:ziyixi/todofy-private.git "$PRIVATE_CHECKOUT_REVISION" > "$log" 2>&1 && break
-          code=$(cause)
-          if [ -n "$code" ] || [ "$attempt" = 3 ]; then refuse "${code:-PRIVATE_CHECKOUT_FAILED}"; fi
-          sleep $((10 + RANDOM % 11))
-        done
+        private_fetch() {
+          local repository=$1 attempt code
+          shift
+          for attempt in 1 2 3; do
+            git -C "$repository" fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head "$@" > "$log" 2>&1 &&
+              return 0
+            code=$(cause)
+            if [ -n "$code" ] || [ "$attempt" = 3 ]; then refuse "${code:-PRIVATE_CHECKOUT_FAILED}"; fi
+            sleep $((10 + RANDOM % 11))
+          done
+        }
+        if [ "$PRIVATE_CHECKOUT_BRANCH" = main ]; then
+          # Production jobs run only private commits already on the private main branch: main's history, fetched into
+          # a scratch repository this step removes, must contain the pinned commit before anything is checked out.
+          main_history="$credentials/main.git"
+          git -c init.defaultBranch=private init -q --bare "$main_history" > "$log" 2>&1 || refuse PRIVATE_CHECKOUT_FAILED
+          private_fetch "$main_history" git@github.com:ziyixi/todofy-private.git +refs/heads/main:refs/heads/main
+          git -C "$main_history" merge-base --is-ancestor "$PRIVATE_CHECKOUT_REVISION" refs/heads/main > "$log" 2>&1 ||
+            refuse PRIVATE_CHECKOUT_NOT_ON_MAIN
+        fi
+        git -c init.defaultBranch=private init -q "$destination" > "$log" 2>&1 || refuse PRIVATE_CHECKOUT_FAILED
+        private_fetch "$destination" ${depth[@]+"${depth[@]}"} git@github.com:ziyixi/todofy-private.git "$PRIVATE_CHECKOUT_REVISION"
         if ! {
           git -C "$destination" -c advice.detachedHead=false checkout -q --detach "$PRIVATE_CHECKOUT_REVISION" &&
             test "$(git -C "$destination" rev-parse HEAD)" = "$PRIVATE_CHECKOUT_REVISION"
