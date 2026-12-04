@@ -1,7 +1,7 @@
 /** SQLite-backed bounded control storage and HomeState migrations/edge cases, independent of workerd. */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence } from '../src/attention-state.ts';
+import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence, newsletterBatchCleared } from '../src/attention-state.ts';
 import type { Attention, AttentionItem, CloudflareView } from '../src/api-types.ts';
 import type { Env } from '../src/env.ts';
 import { GUARD_APPS, HomeState, dropRemovedApps, migrateGuardApplied } from '../src/state.ts';
@@ -128,6 +128,33 @@ describe('bounded reminder dispositions', () => {
       expect(ledger.poll(0)).toEqual({ attention: [], head_seq: ATTENTION_ROW_LIMIT });
       expect(database.prepare('SELECT count(*) n FROM attention_occurrences').get()?.n).toBe(ATTENTION_ROW_LIMIT);
     } finally { database.close(); }
+  });
+});
+
+describe('Newsletter batch items', () => {
+  const ZERO = {
+    unknown_delivery: 0, unknown_packets: 0, unknown_notion_entities: 0, unknown_notion_versions: 0, unknown_workflow_attempts: 0,
+    unknown_interrupted_activities: 0,
+  };
+
+  it('ends a side-effect batch once none of its own records are left, whatever interrupted activities remain', () => {
+    const counters = { ...ZERO, unknown_interrupted_activities: 5, unknown_count: 5, unknown_revision: 45 };
+    expect(newsletterBatchCleared('newsletter_side_effect_unknown', counters)).toBe(true);
+    for (const kind of ['unknown_delivery', 'unknown_packets', 'unknown_notion_entities', 'unknown_notion_versions']) {
+      expect(newsletterBatchCleared('newsletter_side_effect_unknown', { ...counters, [kind]: 1, unknown_count: 6 }), kind).toBe(false);
+    }
+    // The older batch counts every record.
+    expect(newsletterBatchCleared('newsletter_unknown', counters)).toBe(false);
+    expect(newsletterBatchCleared('newsletter_unknown', { ...ZERO, unknown_count: 0, unknown_revision: 45 })).toBe(true);
+  });
+
+  it('counts every record of a status that does not classify them, as Fleet does', () => {
+    expect(newsletterBatchCleared('newsletter_side_effect_unknown', { unknown_count: 5, unknown_revision: 45 })).toBe(false);
+    expect(newsletterBatchCleared('newsletter_side_effect_unknown', { unknown_count: 0, unknown_revision: 45 })).toBe(true);
+    // Some kinds classified but not all: still every record.
+    expect(newsletterBatchCleared('newsletter_side_effect_unknown', { unknown_delivery: 0, unknown_count: 5 })).toBe(false);
+    expect(newsletterBatchCleared('newsletter_side_effect_unknown', {})).toBe(false);
+    expect(newsletterBatchCleared('newsletter_unknown', {})).toBe(false);
   });
 });
 

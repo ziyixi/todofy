@@ -638,6 +638,7 @@ proto_vitest_test(
     deps = [
         "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/newsletter-ok.json_data",
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:backup",
         "//dashboard/worker/src:guardrails/conditions",
