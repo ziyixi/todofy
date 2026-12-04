@@ -49,8 +49,8 @@ jobs:
           && github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # actions: the CI runs; deployments: the private release records and Home's receipts; contents: the comparisons
-    # and gitlinks those records are checked against.
+    # actions: the CI and Private operations runs; deployments: the private release records and Home's receipts;
+    # contents: main's head, and the comparisons and gitlinks those records are checked against.
     permissions:
       contents: read
       actions: read
@@ -199,8 +199,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The read-only private check, only after a CI run on main, outside the weekly freeze and with no newer CI run in
-  # flight; its inputs are constants and the revision select read from main's gitlink, never a dispatch input.
+  # The read-only private check, only after a CI run on main and outside the weekly freeze. It takes the private
+  # release lock that CI's private jobs and Private operations share, where a new entry cancels a waiting one, so it
+  # runs only when select found main still at this commit and nothing else at that lock (reason ready), and only in the
+  # attempt select decided in: `Re-run failed jobs` reuses an earlier select's answer and skips it. Its inputs are
+  # constants and the revision select read from main's gitlink, never a dispatch input.
   identity:
     name: Run the read-only private check
     needs: select
@@ -212,6 +215,7 @@ jobs:
       && needs.select.outputs.proceed == 'true'
       && needs.select.outputs.reason == 'ready'
       && needs.select.outputs.freeze == 'false'
+      && needs.select.outputs.attempt == github.run_attempt
     uses: ./.github/workflows/private-release.yml
     with:
       revision: ${{ needs.select.outputs.revision }}

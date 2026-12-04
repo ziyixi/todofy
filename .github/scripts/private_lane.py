@@ -6,6 +6,11 @@ as before, and the lane runs in shadow: it plans the private release from the re
 run found it, compares Home's private inputs (catalogue and compiled ops policy) with the ones Home ran before that
 run, runs a read-only private check, and reports whether it agrees with what CI did. It releases and deploys nothing.
 
+The read-only check runs through Private release, whose `private-production` concurrency group CI's private jobs and
+Private operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one when
+another arrives, so select lets the check run only when main still points at the run's commit and no other CI run on
+main and no Private operations run is queued, waiting or in progress (`reason=ready`).
+
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home's
 private inputs changed, and `report` prints the shadow comparison. Every input arrives through the environment;
 dispatch inputs are validated here, and the GitHub API is read with private_source.GitHub (GET only, retried).
@@ -33,9 +38,12 @@ FREEZE_START = (5, datetime.time(16, 0))
 FREEZE_END = (6, datetime.time(6, 0))
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
+OPS_WORKFLOW = "private-ops.yml"
 MAIN = "refs/heads/main"
-# The newest CI push runs on main read for a newer run still queued or in progress.
-CI_RUNS = 20
+# The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
+# old run counts as much as a new one. RUNS is the page read per workflow and state.
+ACTIVE = ("queued", "in_progress", "waiting", "requested", "pending")
+RUNS = 100
 # Home's receipts: Worker release records of the dashboard app, newest first, one page.
 HOME_APP = "dashboard"
 RECEIPTS = 100
@@ -54,10 +62,14 @@ HOME_INVALID = "PRIVATE_LANE_HOME_INVALID"
 SHADOW_INCOMPLETE = "PRIVATE_LANE_SHADOW_INCOMPLETE"
 CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, SHADOW_INCOMPLETE}
 
-# Why a run proceeds or stops: `ready` (a main run), `rehearsal` (a dispatch on another ref), `ci_busy` (a newer CI
-# push run on main is queued or in progress, or the triggering run is running again) and `ci_not_green` (the
-# triggering run's latest attempt has not succeeded).
-REASONS = ("ready", "rehearsal", "ci_busy", "ci_not_green")
+# Why a run proceeds or stops. It proceeds on `ready` (a main run with nothing else at the private release lock),
+# `rehearsal` (a dispatch on another ref) and `private_busy` (another CI run on main, of any event, or a Private
+# operations run is queued, waiting or in progress: the shadow runs, the read-only check, which needs `ready`, does
+# not). It stops on `superseded` (main no longer points at the run's commit), `ci_busy` (a newer CI push run on main is
+# in flight, and its own success starts the lane again, or the triggering run is running again) and `ci_not_green`
+# (the triggering run's latest attempt has not succeeded).
+REASONS = ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green")
+PROCEEDS = ("ready", "rehearsal", "private_busy")
 # The SHA outputs of select; each is a full SHA or empty.
 SHA_OUTPUTS = ("revision", "released_parent", "released_private", "shadow_base", "home_before", "home_after",
                "home_revision")
@@ -215,17 +227,42 @@ def ci_run(api, repository, run_id, sha):
     return number, created, None
 
 
-def ci_busy(api, repository, after=0):
-    """Whether a CI push run on main numbered above `after` is queued, waiting or in progress."""
-    path = f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page={CI_RUNS}"
-    runs = _list(_get(api, path), "workflow_runs")
-    for run in runs[:CI_RUNS]:
-        number, status = run.get("run_number"), run.get("status")
-        if type(number) is not int or not isinstance(status, str):
-            raise Refused(UNAVAILABLE)
-        if number > after and status != "completed":
-            return True
-    return False
+def main_head(api, repository):
+    """The commit main points at now."""
+    ref = _get(api, f"/repos/{repository}/git/ref/heads/main")
+    target = ref.get("object") if isinstance(ref, dict) else None
+    if not isinstance(target, dict) or target.get("type") != "commit" or not _sha(target.get("sha")):
+        raise Refused(UNAVAILABLE)
+    return target["sha"]
+
+
+def active_runs(api, repository, workflow, branch=None):
+    """The runs of `workflow` (on `branch`) that are queued, waiting, pending, requested or in progress; a run listed
+    under one of those states that has completed since is left out."""
+    found = {}
+    for state in ACTIVE:
+        query = (f"branch={branch}&" if branch else "") + f"status={state}&per_page={RUNS}"
+        runs = _list(_get(api, f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}"), "workflow_runs")
+        for run in runs[:RUNS]:
+            identifier, number, event, status = (run.get(key) for key in ("id", "run_number", "event", "status"))
+            if (type(identifier) is not int or type(number) is not int or not isinstance(event, str)
+                    or not isinstance(status, str)):
+                raise Refused(UNAVAILABLE)
+            if status != "completed":
+                found[identifier] = run
+    return list(found.values())
+
+
+def busy(api, repository, after=0, triggering=None):
+    """`ci_busy` when a CI push run on main numbered above `after` is in flight; `private_busy` when anything else that
+    may hold or wait for the private release lock is: another CI run on main (any event and number; the triggering
+    run's own state is ci_run's) or any Private operations run; otherwise None."""
+    ci = [run for run in active_runs(api, repository, "ci.yml", "main") if run["id"] != triggering]
+    if any(run["event"] == "push" and run["run_number"] > after for run in ci):
+        return "ci_busy"
+    if ci or active_runs(api, repository, OPS_WORKFLOW):
+        return "private_busy"
+    return None
 
 
 def home_receipts(api, repository, cutoff=None):
@@ -302,13 +339,17 @@ def select(environment, api, git, now):
     if calibrate_base and not git.is_ancestor(calibrate_base, sha):
         raise Refused(INPUT_INVALID)
     api = _Cached(api)
-    cutoff, reason = None, "ready" if ref == MAIN else "rehearsal"
-    if event == "workflow_run":
-        number, cutoff, state = ci_run(api, repository, run_id, sha)
-        reason = state or ("ci_busy" if ci_busy(api, repository, number) else reason)
-    elif ref == MAIN and ci_busy(api, repository):
-        reason = "ci_busy"
-    values.update(reason=reason, proceed=_text(reason in ("ready", "rehearsal")))
+    cutoff, number, reason = None, 0, None
+    if ref != MAIN:
+        reason = "rehearsal"
+    else:
+        if event == "workflow_run":
+            number, cutoff, reason = ci_run(api, repository, run_id, sha)
+        # A run started for an older commit (a late runner, or `Re-run all jobs`) is stale.
+        if reason is None and main_head(api, repository) != sha:
+            reason = "superseded"
+        reason = reason or busy(api, repository, number, int(run_id) if run_id else None) or "ready"
+    values.update(reason=reason, proceed=_text(reason in PROCEEDS))
     if values["proceed"] == "false":
         return values
     released_private, released_parent = released(api, repository, sha)

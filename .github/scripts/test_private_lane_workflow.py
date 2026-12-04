@@ -42,6 +42,7 @@ def event_context(event="workflow_run", **changes):
         "github.event_name": event,
         "github.ref": "refs/heads/main",
         "github.sha": SHA,
+        "github.run_attempt": "1",
         "github.event.workflow_run.conclusion": "success" if run else None,
         "github.event.workflow_run.event": "push" if run else None,
         "github.event.workflow_run.head_branch": "main" if run else None,
@@ -64,6 +65,7 @@ def lane_context(event="workflow_run", **changes):
         "needs.select.outputs.proceed": "true",
         "needs.select.outputs.reason": "ready",
         "needs.select.outputs.freeze": "false",
+        "needs.select.outputs.attempt": "1",
         "needs.select.outputs.shadow_base": OTHER,
         "needs.plan.result": "success",
         "needs.home.result": "success",
@@ -194,12 +196,31 @@ class Workflow(unittest.TestCase):
             {"needs.select.outputs.reason": "ci_busy"},
             {"needs.select.outputs.reason": "ci_not_green"},
             {"needs.select.outputs.reason": "rehearsal"},
+            {"needs.select.outputs.reason": "private_busy"},
+            {"needs.select.outputs.reason": "superseded"},
             {"needs.select.outputs.freeze": "true"},
             {"needs.select.outputs.freeze": ""},
+            # `Re-run failed jobs` keeps the earlier attempt's select answer.
+            {"github.run_attempt": "2"},
+            {"needs.select.outputs.attempt": "2"},
+            {"needs.select.outputs.attempt": ""},
+            {"needs.select.outputs.attempt": None},
             {"github.ref": "refs/heads/feature"},
         ):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("identity", lane_context(**changes)))
+        # `Re-run all jobs` runs select again, which decides afresh in the new attempt.
+        self.assertTrue(self.runs("identity", lane_context(**{"github.run_attempt": "2",
+                                                               "needs.select.outputs.attempt": "2"})))
+        # Of select's reasons only `ready` reaches the check; the shadow jobs follow `proceed`.
+        for reason in private_lane.REASONS:
+            proceed = "true" if reason in private_lane.PROCEEDS else "false"
+            with self.subTest(reason=reason):
+                context = lane_context(**{"needs.select.outputs.reason": reason,
+                                          "needs.select.outputs.proceed": proceed})
+                self.assertIs(self.runs("identity", context), reason == "ready")
+                self.assertIs(self.runs("home", context), proceed == "true")
+                self.assertIs(self.runs("report", context), proceed == "true")
         # No dispatch reaches it, whatever select answered and whatever the inputs were.
         for inputs in ({}, {"inputs.force_home": True},
                        {"inputs.calibrate_base": OTHER, "inputs.compare_with": OTHER}):
