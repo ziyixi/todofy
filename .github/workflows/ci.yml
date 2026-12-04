@@ -59,6 +59,8 @@ jobs:
       # Tree reuse: none, full or partial, and the green branch run of this tree that full or partial relies on.
       reuse_scope: ${{ steps.baseline.outputs.reuse_scope }}
       reuse_run_id: ${{ steps.baseline.outputs.reuse_run_id }}
+      # true only on the fast lane: full scope with nothing to run or release on main, so Changes used no Bazel.
+      fast_lane: ${{ steps.baseline.outputs.fast_lane }}
       private_sha: ${{ steps.private.outputs.sha }}
       tree: ${{ steps.tree.outputs.tree }}
       # Per-application outputs keep the production dependency ordering explicit below.
@@ -96,10 +98,45 @@ jobs:
         run: |
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      # Whether main's repository cache holds this exact lockfile key, without downloading it. Only a hit allows the
+      # fast lane; a miss (a changed lockfile) keeps the normal path below, which restores and saves the entry.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: repository-probe
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository
+          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          lookup-only: true
+      # CI_REUSE_MODE picks main's reuse rule: unset means tree, sha (the rollback) restores the exact-SHA rule, and
+      # any other value fails the step with REUSE_MODE_INVALID. In either mode --shadow makes this step decide tree
+      # reuse on main and log one REUSE_SHADOW line, which `metrics.py reuse` reads; a failed lookup is scope none.
+      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step.
+      # It needs no Bazel, so it runs before the Bazel set-up and decides the fast lane, logging one REUSE_FAST_LANE
+      # line: a main push in tree mode with full scope, the probe's exact hit and a verified plan with nothing to run
+      # or release on main skip the Bazel set-up, Target Determinator and the repository cache download and save.
+      # Any doubt is fast_lane=false, the normal path.
+      - name: Select the cumulative comparison base
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
+          REPOSITORY_CACHE_PROBE: ${{ steps.repository-probe.outputs.cache-hit }}
+        run: |
+          python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan "$RUNNER_TEMP/verified-plan.json" \
+            --repository-cache-hit "$REPOSITORY_CACHE_PROBE"
+      # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
+      - name: Check that handoff files describe unmerged branches
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          BRANCH: ${{ github.ref_name }}
+        run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
       - uses: ./.github/actions/setup-bazel
+        if: steps.baseline.outputs.fast_lane != 'true'
       # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
       # never retries); only a verified download is installed, and exhaustion fails the job.
       - name: Install fixed Target Determinator
+        if: steps.baseline.outputs.fast_lane != 'true'
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/bazel-tools"
@@ -115,38 +152,25 @@ jobs:
       # push plans with Target Determinator even after a full reuse decision (the plan step), so the save is complete.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository-cache
+        if: steps.baseline.outputs.fast_lane != 'true'
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.3.1-${{ runner.os }}-repository-
-      # CI_REUSE_MODE picks main's reuse rule: unset means tree, sha (the rollback) restores the exact-SHA rule, and
-      # any other value fails the step with REUSE_MODE_INVALID. In either mode --shadow makes this step decide tree
-      # reuse on main and log one REUSE_SHADOW line, which `metrics.py reuse` reads; a failed lookup is scope none.
-      # In tree mode a full or partial decision also writes the branch plan it verified for the plan step.
-      - name: Select the cumulative comparison base
-        id: baseline
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_REUSE_MODE: ${{ vars.CI_REUSE_MODE }}
-        run: python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan "$RUNNER_TEMP/verified-plan.json"
-      # Branch pushes only, so a deleted or merged branch elsewhere can never block a main deploy.
-      - name: Check that handoff files describe unmerged branches
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        env:
-          BASE: ${{ steps.baseline.outputs.base }}
-          BRANCH: ${{ github.ref_name }}
-        run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
       # full: only the verified branch plan's main_always leaves run again (no Target Determinator); partial: the
       # usual plan without the leaves that branch run already checked green; none: the usual plan. Full analyzes
       # nothing, so a main push that missed the exact repository cache (a changed lockfile), whose Changes job saves
       # it below, plans full as partial: Target Determinator fetches every repository, and the same leaves drop out.
+      # That fallback reads the real restore, which the fast lane skips: the fast lane writes the same full-scope
+      # plan without any Bazel command (plan.py --fast-lane) and refuses one with anything to run or release.
       - name: Select affected checks and release targets
         id: plan
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
           REPOSITORY_CACHE_HIT: ${{ steps.repository-cache.outputs.cache-hit }}
+          FAST_LANE: ${{ steps.baseline.outputs.fast_lane }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
           RESUME: ${{ inputs.resume_vps_release && 'true' || 'false' }}
           # Target Determinator's baseline checkout must not initialize private sources.
@@ -158,7 +182,10 @@ jobs:
           if [ -n "$RELEASE_APP" ]; then args+=(--app "$RELEASE_APP"); fi
           if [ "$RESUME" = true ]; then args+=(--resume-vps-release); fi
           scope=$REUSE_SCOPE
-          if [ "$scope" = full ] && [ "$REPOSITORY_CACHE_HIT" != true ]; then
+          if [ "$FAST_LANE" = true ]; then
+            if [ "$scope" != full ]; then echo "::error::FAST_LANE_SCOPE_INVALID"; exit 1; fi
+            args+=(--fast-lane)
+          elif [ "$scope" = full ] && [ "$REPOSITORY_CACHE_HIT" != true ]; then
             echo "REUSE_FULL_PLANS_PARTIAL: the repository cache missed, so Target Determinator fills it"
             scope=partial
           fi
@@ -196,9 +223,10 @@ jobs:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
           retention-days: 7
-      # Only main pushes write caches; branches restore main's entries instead of filling the 10 GB quota.
+      # Only main pushes write caches; branches restore main's entries instead of filling the 10 GB quota. The fast
+      # lane restored nothing (its exact entry exists), so it saves nothing.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.repository-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.repository-cache.outputs.cache-hit != 'true' && steps.baseline.outputs.fast_lane != 'true'
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: ${{ steps.repository-cache.outputs.cache-primary-key }}

@@ -1178,6 +1178,143 @@ class VerifiedPlanTest(unittest.TestCase):
         self.assertEqual({key: fresh[key] for key in ("releases", "main_always", "release_catalog", "recipes")},
                          {key: result[key] for key in ("releases", "main_always", "release_catalog", "recipes")})
 
+    def empty_branch_plan(self, **changes):
+        """A verified plan with nothing to run or release on main: its checks passed on the branch, none is
+        main_always, no release, no recipe (its own trailer is never read on main)."""
+        return self.branch_plan(
+            **{
+                "groups": {"node": ["//tasks:unit_test"], "workerd-1": ["//tasks:runtime_test"]},
+                "main_always": [],
+                "releases": [],
+                "recipes": [],
+                **changes,
+            }
+        )
+
+    def test_the_fast_lane_writes_the_full_scope_plan_without_bazel(self):
+        branch = self.empty_branch_plan()
+        normal, normal_written, _, _ = self.run_plan(branch, "--verified-scope", "full")
+        result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "full", "--fast-lane")
+        # The very document and outputs the full path writes for this plan: no check, no release, main's own trailer.
+        self.assertEqual(result, normal)
+        self.assertEqual(list(result), list(normal))
+        self.assertEqual(written, normal_written)
+        self.assertEqual(result["groups"], {})
+        self.assertEqual((result["releases"], result["recipes"], result["release_all"]), ([], [], False))
+        self.assertEqual(result["selector"], plan.FULL_SCOPE_SELECTOR)
+        self.assertIn('matrix={"include":[]}', written)
+        self.assertIn("has_work=false", written)
+        # No Bazel query and no Target Determinator: only main's own trailer range is read (git).
+        for name in ("scope", "release_scope", "recipe_scope", "before", "affected"):
+            mocks[name].assert_not_called()
+        mocks["release_all"].assert_called_once_with(self.BASE)
+        self.assertIn("planned without Bazel", stdout)
+
+    def test_the_fast_lane_refuses_a_plan_with_anything_to_run_or_release_on_main(self):
+        website = {"app": "website", "kind": "website", "target": "//website:website"}
+        for name, branch, trailer, message in (
+            ("check", self.empty_branch_plan(groups={"cpu": ["//tasks:bound_test"]}, main_always=["//tasks:bound_test"]),
+             False, "PLAN_HAS_CHECKS"),
+            ("main_always leaf", self.empty_branch_plan(main_always=["//tasks:clock_test"]), False,
+             "PLAN_HAS_MAIN_ALWAYS"),
+            ("recipe check", self.empty_branch_plan(recipes=[self.RECIPES[self.RECIPE_LABEL]]), False,
+             "PLAN_HAS_RECIPES"),
+            ("release all", self.empty_branch_plan(), True, "PLAN_RELEASE_ALL"),
+            ("worker artifact", self.empty_branch_plan(releases=[self.CATALOG["//tasks:release"]]), False,
+             "PLAN_HAS_ARTIFACTS"),
+            ("image artifact", self.empty_branch_plan(releases=[self.CATALOG["//platform:release"]]), False,
+             "PLAN_HAS_ARTIFACTS"),
+            ("release without artifact", self.empty_branch_plan(releases=[website]), False, "PLAN_HAS_RELEASES"),
+            ("tree", self.empty_branch_plan(tree="e" * 40), False, "another code tree"),
+            ("base", self.empty_branch_plan(base="f" * 40), False, "another cumulative base"),
+        ):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_plan(branch, "--verified-scope", "full", "--fast-lane", trailer=trailer)
+                # Refused without any Bazel or Target Determinator work.
+                for call in ("scope", "release_scope", "recipe_scope", "before", "affected"):
+                    self.mocks[call].assert_not_called()
+        self.assertEqual(
+            set(plan.FAST_LANE_REFUSALS),
+            {"PLAN_HAS_CHECKS", "PLAN_HAS_MAIN_ALWAYS", "PLAN_HAS_RECIPES", "PLAN_RELEASE_ALL", "PLAN_HAS_ARTIFACTS",
+             "PLAN_HAS_RELEASES"},
+        )
+
+    def test_the_fast_lane_refusal_reads_only_what_main_would_run_or_release(self):
+        # The branch run's own checks and trailer are not main's work in full scope.
+        self.assertEqual(plan.fast_lane_refusal(self.empty_branch_plan(release_all=True), False), "")
+        self.assertEqual(plan.fast_lane_refusal(self.branch_plan(), False), "PLAN_HAS_CHECKS")
+        for code in plan.FAST_LANE_REFUSALS:
+            self.assertRegex(code, r"^[A-Z_]+$")
+
+    def test_the_fast_lane_needs_a_verified_full_scope(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "verified-plan.json"
+            path.write_text(json.dumps(self.empty_branch_plan()))
+            output = str(Path(temporary) / "plan.json")
+            for argv in (
+                ["--base", self.BASE, "--release-input-query", "--fast-lane"],
+                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path), "--verified-scope",
+                 "partial", "--fast-lane"],
+                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path), "--fast-lane"],
+                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-plan", str(path),
+                 "--verified-scope", "full", "--fast-lane"],
+            ):
+                with (
+                    self.subTest(argv=argv),
+                    patch.object(sys, "argv", ["plan.py", "--output", output, *argv]),
+                    patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    plan.main()
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_the_fast_lane_starts_no_bazel_server(self):
+        """The real entry point in a fixture repository, with Bazel and Target Determinator stubs that record every
+        call: the fast lane calls neither, while the same full scope without it starts with a Bazel query."""
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            repository = directory / "repository"
+            repository.mkdir()
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                     "-c", "commit.gpgsign=false", *args],
+                    cwd=repository, capture_output=True, text=True, check=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            base = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "docs only")
+            tree = git("rev-parse", "HEAD^{tree}")
+            calls = directory / "calls"
+            stub = directory / "stub"
+            stub.write_text(f'#!/bin/sh\necho "$0 $*" >> "{calls}"\nexit 3\n')
+            stub.chmod(0o755)
+            verified = directory / "verified-plan.json"
+            verified.write_text(json.dumps(self.empty_branch_plan(tree=tree, base=base)))
+            output = directory / "plan.json"
+            command = [sys.executable, plan.__file__, "--bazel", str(stub), "--determinator", str(stub),
+                       "--base", base, "--output", str(output), "--release-input-query", 'attr(tags, "release:", //...)',
+                       "--verified-plan", str(verified), "--verified-scope", "full"]
+            environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(directory),
+                           "GITHUB_OUTPUT": str(directory / "github-output")}
+            result = subprocess.run([*command, "--fast-lane"], cwd=repository, env=environment, capture_output=True,
+                                    text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(calls.exists(), "the fast lane called Bazel or Target Determinator")
+            written = json.loads(output.read_text())
+            self.assertEqual((written["tree"], written["base"], written["groups"]), (tree, base, {}))
+            self.assertIn("has_work=false", (directory / "github-output").read_text().splitlines())
+            # The stub is noticed: without the fast lane the full scope reads the catalog from Bazel first.
+            result = subprocess.run(command, cwd=repository, env=environment, capture_output=True, text=True,
+                                    check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(" query ", calls.read_text())
+
     def test_partial_scope_refuses_another_tree(self):
         with self.assertRaisesRegex(ValueError, "another code tree"):
             self.run_plan(self.branch_plan(tree="e" * 40), "--verified-scope", "partial",

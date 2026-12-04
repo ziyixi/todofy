@@ -18,6 +18,8 @@ import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+import plan
+
 Release = dict[str, str]
 
 # Sleeps between the three attempts of one read.
@@ -59,6 +61,16 @@ ARTIFACT_KINDS = ("worker", "image", "extension")
 # Tree reuse takes an artifact from the branch run only while it has at least this long left before GitHub expires it
 # (7 days after that run). "Re-run failed jobs" on a main deploy reuses the Changes outputs and downloads it again.
 REUSE_ARTIFACT_MARGIN = dt.timedelta(hours=24)
+# The fast lane: a main push in tree mode with full scope, whose verified plan reruns and releases nothing on main
+# (plan.fast_lane_refusal) and whose exact repository cache entry exists, skips the Bazel set-up, the Target
+# Determinator install and the repository cache download and save in Changes. The Changes baseline logs one line:
+# `REUSE_FAST_LANE=true`, or `REUSE_FAST_LANE=false reason=<code>` with one of these codes or plan.FAST_LANE_REFUSALS.
+FAST_LANE_LINE = "REUSE_FAST_LANE="
+SHA_MODE = "SHA_MODE"
+SCOPE_NOT_FULL = "SCOPE_NOT_FULL"
+REPOSITORY_CACHE_MISS = "REPOSITORY_CACHE_MISS"
+# Any error reading the verified plan or main's trailers: no fast lane, never a failed step.
+FAST_LANE_CHECK_FAILED = "FAST_LANE_CHECK_FAILED"
 
 
 def github_request(
@@ -702,6 +714,40 @@ def baseline_outputs(
     return values, {"mode": mode, "tree": tree, "base": base, **decision}
 
 
+def fast_lane(
+    env: Mapping[str, str],
+    values: Mapping[str, str],
+    report: Mapping[str, str],
+    documents: Mapping[str, dict],
+    cache_hit: str,
+) -> str:
+    """The fixed reason this push does not take the fast lane, or "" when it does. Any doubt keeps the normal path.
+
+    The fast lane needs a main push in tree mode with full scope, the lookup-only probe's exact hit on the repository
+    cache key (`cache_hit` is its `cache-hit` output; a miss takes the normal path, which saves the entry), and the
+    plan this decision verified (this tree and base) with nothing to run or release on main, Release-All read over
+    main's own range as plan.py reads it. The plan step re-checks the same document and refuses anything else.
+    """
+    if not main_push(env):
+        return NOT_MAIN_PUSH
+    if report["mode"] != "tree":
+        return SHA_MODE
+    if values["reuse_scope"] != "full":
+        return SCOPE_NOT_FULL
+    if cache_hit != "true":
+        return REPOSITORY_CACHE_MISS
+    try:
+        document = plan.verified_document(documents[values["reuse_run_id"]])
+        plan.same_tree_and_base(document, report["tree"], values["base"])
+        return plan.fast_lane_refusal(document, plan.release_all(values["base"]))
+    except Exception:  # noqa: BLE001 - a failed check only means "take the normal path".
+        return FAST_LANE_CHECK_FAILED
+
+
+def fast_lane_line(reason: str) -> str:
+    return FAST_LANE_LINE + ("false reason=" + reason if reason else "true")
+
+
 def shadow_line(shadow: Mapping[str, str]) -> str:
     return SHADOW_PREFIX + json.dumps(
         {key: shadow[key] for key in SHADOW_KEYS}, sort_keys=True, separators=(",", ":")
@@ -884,6 +930,11 @@ def main(argv: list[str] | None = None) -> None:
         help="baseline: write the branch plan a full or partial tree decision verified here, for plan.py",
     )
     parser.add_argument(
+        "--repository-cache-hit",
+        help="baseline with --verified-plan: the lookup-only probe's cache-hit for the exact repository cache key; only"
+        " 'true' allows the fast lane",
+    )
+    parser.add_argument(
         "--reuse-run",
         default="",
         help="select: the baseline's reuse_run_id; empty keeps the exact-SHA artifact rule",
@@ -893,6 +944,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--reuse-run takes the baseline's numeric reuse_run_id, for release selection")
     if args.verified_plan is not None and args.command != "baseline":
         parser.error("--verified-plan only applies to the baseline")
+    if args.repository_cache_hit is not None and args.verified_plan is None:
+        parser.error("--repository-cache-hit only applies to the Changes baseline, with --verified-plan")
     if args.command == "baseline":
         documents = {} if args.verified_plan is not None else None
         try:
@@ -904,6 +957,10 @@ def main(argv: list[str] | None = None) -> None:
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
         if args.verified_plan is not None:
             write_verified_plan(args.verified_plan, values, documents)
+            # Only the Changes baseline decides the fast lane; its other outputs keep their values and order.
+            reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
+            print(fast_lane_line(reason), flush=True)
+            values = {**values, "fast_lane": str(not reason).lower()}
         write_outputs(values)
     else:
         if args.plan is None:
