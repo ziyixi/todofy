@@ -1,8 +1,8 @@
 # Newsletter: say where a Notion body conflict differs
 
 Branch: claude/project-thread-mbre6k
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Why
 
@@ -31,12 +31,14 @@ the API returns some block, which the engine compared and never said.
   record. Fixtures updated by hand (the field follows `notion_url`).
 - `newsletter/docs/notion.md` documents the detail.
 
-## Remaining
+## After release
 
-- After release, wait for the next hourly read of the two pages and read the detail on the console's backup page.
+- Wait for the next hourly read of the two pages and read the detail on the console's backup page (or
+  `notion_cli status`).
 - Then fix by what it says: a Notion storage-format difference gets a narrow, tested equivalence in
   `notion_sync` (like the `%3A` rule); a real page difference gets the page aligned with the frozen snapshot.
-- Then confirm the item disappears from Home and close the Newsletter line in `handoff/ops-live-checks.md`.
+- Then confirm the item disappears from Home and close the Newsletter line in `handoff/ops-live-checks.md`, which
+  carries this follow-up.
 
 ## Merge order
 
@@ -49,4 +51,4 @@ Independent. Releases the Newsletter image (VPS) and the Newsletter console; no 
 - Independent review (sync correctness, privacy, contract and CI) found four issues, all fixed with tests that fail
   before the fix: tag characters named by code point, a link that does not parse losing the whole detail, recovery
   overwriting a non-body reason with the generic code, and `notion_cli status` not listing conflicts.
-- Pull request CI: first commit green (#251); review fixes pending.
+- Pull request CI (#251): green on the first commit and on the review fixes; this archive commit reruns it.
