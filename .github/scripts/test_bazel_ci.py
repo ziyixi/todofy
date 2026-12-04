@@ -1790,7 +1790,8 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_private_check_holds_the_guarded_public_paths(self):
         """The pinned private revision's guarded-path check runs right after the submodule revision is verified, with a
         pinned GUARD_SINCE and the run's base only: required from GUARD_SINCE on (missing -> a fixed error), skipped
-        for an older revision, and the check's verdict and output pass through with the shared cases file."""
+        for an older revision, refused when the revision carries the check without GUARD_SINCE in its history (a stale
+        GUARD_SINCE), and the check's verdict and output pass through with the shared cases file."""
         name = "Check the guarded public paths"
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
@@ -1818,7 +1819,7 @@ exec "$SYNTHETIC_GIT" "$@"
 
         # A python3 stub first on PATH stands in for the check (the step's job is the GUARD_SINCE rule, the arguments
         # and passing the verdict through). Git is real, on a synthetic private history: A, then B adds the check,
-        # then C drops it.
+        # then C drops it; B' adds the check on A again, as a rebase or a squash merge of B would.
         with tempfile.TemporaryDirectory() as directory:
             temporary = Path(directory)
             work = temporary / "work"
@@ -1868,16 +1869,26 @@ exec "$SYNTHETIC_GIT" "$@"
             git("rm", "-q", "ops/check_paths.py")
             git("commit", "-qm", "Synthetic C")
             dropped = git("rev-parse", "HEAD")
+            git("checkout", "-q", first)
+            (private / "ops").mkdir()
+            (private / "ops/check_paths.py").write_text("")
+            git("add", "--all")
+            git("commit", "-qm", "Synthetic B rewritten")
+            rewritten = git("rev-parse", "HEAD")
             command = (
                 "python3 private/ops/check_paths.py --parent . "
                 "--cases dashboard/worker/test/fixtures/guarded-path-cases.json"
             )
             with_base = f"{command} --base {'a' * 40}"
             skipped = (0, "GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN\n", "", [])
+            stale = (1, "::error::GUARDED_PATHS_GUARD_SINCE_STALE\n", "", [])
             cases = [
                 (first, "f" * 40, "a" * 40, 0, skipped),
                 (first, since, "a" * 40, 0, skipped),
                 (dropped, since, "a" * 40, 0, (1, "::error::GUARDED_PATHS_CHECK_MISSING\n", "", [])),
+                (since, "f" * 40, "a" * 40, 0, stale),
+                (rewritten, since, "a" * 40, 0, stale),
+                (since, dropped, "", 0, stale),
                 *(
                     (since, since, "a" * 40, code, (code, "synthetic check output\n", "", [with_base]))
                     for code in (0, 1, 2)

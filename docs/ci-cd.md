@@ -151,7 +151,9 @@ The log shows only `GUARDED_PATHS_OK` or a fixed code with a count (`GUARDED_PAT
 before the check is skipped (`GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN`); a later one without it fails
 (`GUARDED_PATHS_CHECK_MISSING`). So a pull request that renames, moves or removes a guarded file, or changes the path
 semantics, pins the matching private change in the same pull request: that is a full private release, merged on a
-weekday.
+weekday. The step names the private commit that added the check (`GUARD_SINCE`); a pinned revision that carries the
+check without that commit in its history fails (`GUARDED_PATHS_GUARD_SINCE_STALE`), since the commit was rewritten or
+squash-merged, so the pull request that pins such a revision updates `GUARD_SINCE` too.
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
