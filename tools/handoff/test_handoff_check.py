@@ -275,7 +275,7 @@ class HandoffCheck(unittest.TestCase):
         self.tree.write(f"handoff/{name}.md", handoff())
         findings = self.tree.findings()
         self.assertEqual([finding.rule for finding in findings], ["R8"])
-        self.assertNotIn(PRIVATE.lower(), str(findings[0]).lower())
+        self.assertFalse(PRIVATE.lower() in str(findings[0]).lower(), "private term printed")
         self.assertIn("handoff/***-fix.md", str(findings[0]))
 
     def test_messages_never_print_the_matched_text(self):
@@ -288,7 +288,7 @@ class HandoffCheck(unittest.TestCase):
         printed = output.getvalue()
         self.assertEqual(printed.count("handoff/hygiene.md:9: R8"), 4)
         for fragment in (PRIVATE.lower(), "private-mail", secret_hex, "secret-notes"):
-            self.assertNotIn(fragment, printed.lower())
+            self.assertFalse(fragment in printed.lower(), "matched text printed")
 
     def test_explicit_file_arguments_classify_like_the_tree(self):
         self.tree.write("handoff/synthetic-work.md", handoff())
@@ -345,6 +345,7 @@ class HandoffCheck(unittest.TestCase):
             )
         self.assertEqual(status, 1)
         printed = output.getvalue()
+        self.assertFalse(PRIVATE.lower() in printed.lower(), "private term printed")
         self.assertIn("error: handoff/notes.txt: R3", printed)
         self.assertIn("error: handoff/notes.txt:1: R8", printed)
         self.assertIn("error: handoff/Upper.MD: R3", printed)
@@ -352,7 +353,6 @@ class HandoffCheck(unittest.TestCase):
         self.assertIn("error: docs/history/handoff/notes.txt: R7", printed)
         self.assertIn("error: docs/history/handoff/nested/2026-12-02-x.md: R7", printed)
         self.assertNotIn("handoff/BUILD.bazel", printed)
-        self.assertNotIn(PRIVATE.lower(), printed.lower())
         self.assertEqual(explicit, self.tree.rules())
 
     def test_explicit_file_arguments_accept_no_handoff_files(self):

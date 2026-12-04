@@ -244,10 +244,11 @@ class Merged(unittest.TestCase):
         listing = io.StringIO()
         with contextlib.redirect_stdout(listing):
             self.assertEqual(merged.main(["--repo", str(self.clone.path), "--list"]), 0)
-        for output in (plain, actions, listing):
-            with self.subTest(output=output.getvalue()[:40]):
+        # A failing assertion prints its operands, so the term is checked first, with a fixed message.
+        for label, output in (("plain", plain), ("actions", actions), ("listing", listing)):
+            with self.subTest(output=label):
+                self.assertFalse(PRIVATE in output.getvalue().lower(), "private term printed")
                 self.assertIn("***-fix", output.getvalue())
-                self.assertNotIn(PRIVATE, output.getvalue().lower())
         self.assertIn("error: handoff/***-fix.md:3: names branch claude/***-fix, which is gone", plain.getvalue())
         self.assertIn("::error file=handoff/***-fix.md,line=3::names branch claude/***-fix", actions.getvalue())
         self.assertIn("::warning file=handoff/***-fix.md,line=5::was last updated", actions.getvalue())
