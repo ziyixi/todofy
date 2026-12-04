@@ -240,6 +240,15 @@ cache saves it, and `full` scope analyzes nothing, so that push plans a `full` d
 (`REUSE_FULL_PLANS_PARTIAL` in the log): Target Determinator fetches every repository before the save, and the same
 leaves still drop out.
 
+A `full` decision that leaves main nothing to run or release (no `main_always` leaf, release, recipe or
+`Release-All` trailer: a docs-only or pin-only push, or a change whose branch checks passed and that releases nothing)
+takes the fast lane when a lookup-only probe finds the exact repository cache entry. Changes then skips the Bazel
+set-up, the Target Determinator install and the repository cache download and save, and writes the same empty
+full-scope plan without Bazel. Its baseline step decides this before any Bazel step and logs one line,
+`REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>` (for example `REPOSITORY_CACHE_MISS` or
+`PLAN_HAS_CHECKS`); any doubt is the normal path. The plan artifact, the Changes outputs (plus `fast_lane`), the gate
+and the private path are unchanged, and `CI_REUSE_MODE=sha` turns the fast lane off with tree reuse.
+
 Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
 selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
 unexpired with at least 24 hours left; otherwise main builds them all. The margin keeps "Re-run failed jobs" on a
