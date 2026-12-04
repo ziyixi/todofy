@@ -1,8 +1,8 @@
 # Home reads the newest released private source
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -31,12 +31,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- Branch CI green.
-- Before merge: the newest `dashboard` deployment record is a success (no receipt completion pending).
-- After merge: the main run's Dashboard deploy is green and its record evidence has `private_sha` equal to the
-  newest released private source; the canary (Newsletter console) and the check-only legs are green; the same-SHA
-  Personal cloud reconcile inventory is green reading the released source.
-- The lander's last commit archives this file to `docs/history/handoff/<date>-private-source-released.md`.
+- None on this branch. The checks after the merge are in `handoff/private-source-released-acceptance.md`.
 
 ## Merge order
 
@@ -50,6 +45,11 @@ trailer: the recipe change does not alter what other Workers deploy, and Home re
   `tools/cloud-release/tests` pass.
 - Release selection by `bazel query`: Home (`//dashboard:release`) for its own inputs, and the shared Worker recipe
   (`control.py`, `worker-release.yml`), which releases only the canary and runs the others' check-only preflight.
+- Branch CI on the rebased head (base `f7f97344`): `CI gate` green; Changes built Home's and Newsletter console's
+  Worker archives (Home for its own inputs, the canary for the recipe); Private Bazel printed `GUARDED_PATHS_OK` and
+  `PRIVATE_PLAN_SUMMARY mode=skip count=0 total=229 release=false verified=false`; the pin job passed.
+- Before the merge: the newest `dashboard` deployment record (at `f7f97344`) reached success before it went inactive,
+  so no receipt completion was pending; the newest private release record at that parent names private `3a020080`.
 
 ## After release
 
