@@ -12,9 +12,10 @@ What settles a pin follows where the private release runs (the repository variab
 private_lane.mode). In old mode it is a successful main push run of CI that released the private application itself
 (not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
 history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
-current gitlink. Short of that, a recent deferral of this pin that no failed lane run at the pin followed, or a CI or
-lane run still in flight on main, is a warning, and the newest successful CI push run on main, last updated more than
-an hour ago with no lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
+current gitlink. Short of that, a deferral of this pin within 36 hours of its first deferral since the settled run
+(unless a lane run at the pin failed after its newest deferral), or a CI or lane run still in flight on main, is a
+warning, and the newest successful CI push run on main, last updated more than an hour ago with no lane run created
+since it started, is `PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
@@ -308,10 +309,12 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
     The newest lane run on this main's history whose `Private lane settled` job succeeded must be at a commit that
     pins the current gitlink and, when the live sources are an earlier release (`release_parent`), on that release's
     history. A run that neither settled nor deferred (superseded at admit, an old-mode run) is passed over. Short of a
-    settled pin, a deferral of this pin no older than DEFERRAL_WINDOW (counted from its first deferral since the
-    settled run) and then a CI or lane run in flight on main are warnings; anything else is pending. A deferral counts
-    only while no lane run at this pin has failed since it (private_lane.decision: failed, or cancelled after admit
-    answered): the release was then tried and did not settle.
+    settled pin, a deferral of this pin and then a CI or lane run in flight on main are warnings; anything else is
+    pending. The deferral warning lasts DEFERRAL_WINDOW from the pin's first deferral since the settled run, however
+    recent its newest deferral is. Only a failed lane run at this pin (private_lane.decision: failed, or cancelled after
+    admit answered) that is newer than every deferral counted ends it: the release was tried after its newest deferral
+    and did not settle. A failure between two deferrals ends neither; the older deferral still counts, and the window
+    still counts from the first deferral since the settled run.
 
     `PRIVATE_REVISION_LANE_MISSING` fails first: the newest successful CI push run on main was last updated
     (`updated_at`) more than LANE_GRACE ago and no lane run was created at or after that run started (`run_started_at`,

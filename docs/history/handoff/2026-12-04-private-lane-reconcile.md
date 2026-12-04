@@ -30,8 +30,10 @@ Archived: 2026-12-04
   lane is not added to its watch list.
 - `private_revision.py` reads the mode with `private_lane.mode`. New mode: the newest lane run on this `main`'s history
   whose `Private lane settled` succeeded must pin the current gitlink, even when the live sources match the pin; else
-  a deferral of this pin within 36 hours that no failed lane run at the pin followed, or a CI or lane run in flight on
-  `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`; the newest successful CI push run on `main`,
+  a deferral of this pin within 36 hours of its first deferral since the settled run, or a CI or lane run in flight on
+  `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`. Only a lane run at the pin that failed (or was
+  cancelled after `admit`) after the pin's newest deferral ends the deferral warning; a failure between two deferrals
+  ends neither, and the 36 hours still count from the first. The newest successful CI push run on `main`,
   last updated (`updated_at`) more than an hour ago with no lane run created since it started (`run_started_at`, less
   two minutes for the two clocks), is `LANE_MISSING`. GitHub moves `updated_at` after a run completed (deleting its
   logs, for one), so a later value only delays the check, and the lane run a CI completion creates always comes after
