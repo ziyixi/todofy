@@ -196,10 +196,12 @@ class BazelCI(unittest.TestCase):
         reuse_scope and reuse_run_id are read only where main acts on them (the plan, release and proto steps of
         Changes) and by the gate; the gate keeps its name, its needs and its always() condition."""
         commands = {
+            # The fast lane hands the Changes baseline the lookup-only probe's cache-hit as an argument.
             "changes": 'python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan '
-            '"$RUNNER_TEMP/verified-plan.json"',
+            '"$RUNNER_TEMP/verified-plan.json" \\\n  --repository-cache-hit "$REPOSITORY_CACHE_PROBE"',
             "private-prep": "python3 tools/bazel/ci/releases.py baseline",
         }
+        probe = {"REPOSITORY_CACHE_PROBE": "${{ steps.repository-probe.outputs.cache-hit }}"}
         baselines = {}
         for job_name, job in self.jobs.items():
             for step in job.get("steps", []):
@@ -216,6 +218,7 @@ class BazelCI(unittest.TestCase):
                         {
                             "GH_TOKEN": "${{ github.token }}",
                             "CI_REUSE_MODE": "${{ vars.CI_REUSE_MODE }}",
+                            **(probe if job_name == "changes" else {}),
                         },
                     )
                     self.assertNotIn("if", step)
@@ -414,7 +417,7 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(
             save["if"],
             "github.event_name == 'push' && github.ref == 'refs/heads/main' "
-            "&& steps.repository-cache.outputs.cache-hit != 'true'",
+            "&& steps.repository-cache.outputs.cache-hit != 'true' && steps.baseline.outputs.fast_lane != 'true'",
         )
         self.assertEqual(save["with"]["key"], "${{ steps.repository-cache.outputs.cache-primary-key }}")
         step, script = self.step_script("Select affected checks and release targets")
@@ -479,12 +482,186 @@ class BazelCI(unittest.TestCase):
         self.assertLess(names.index("Select affected checks and release targets"),
                         names.index("Select independent publications and checked artifact reuse"))
         baseline, script = self.step_script("Select the cumulative comparison base")
-        result, arguments, runner_temp = self.run_with_stub_python(script, {})
+        for probe in ("", "true", "false"):
+            with self.subTest(probe=probe):
+                result, arguments, runner_temp = self.run_with_stub_python(script, {"REPOSITORY_CACHE_PROBE": probe})
+                self.assertEqual(
+                    arguments,
+                    ["tools/bazel/ci/releases.py", "baseline", "--shadow", "--verified-plan",
+                     runner_temp + "/verified-plan.json", "--repository-cache-hit", probe],
+                )
+
+    FAST_LANE_SKIP = "steps.baseline.outputs.fast_lane != 'true'"
+    # The plan step's script as #246 (f26e4160) released it, before the fast lane: with fast_lane anything but true
+    # the current script must hand plan.py exactly these arguments.
+    PLAN_SCRIPT_BEFORE_FAST_LANE = """args=()
+if [ -n "$RELEASE_APP" ]; then args+=(--app "$RELEASE_APP"); fi
+if [ "$RESUME" = true ]; then args+=(--resume-vps-release); fi
+scope=$REUSE_SCOPE
+if [ "$scope" = full ] && [ "$REPOSITORY_CACHE_HIT" != true ]; then
+  echo "REUSE_FULL_PLANS_PARTIAL: the repository cache missed, so Target Determinator fills it"
+  scope=partial
+fi
+case "$scope" in
+  none) ;;
+  full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
+  *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
+esac
+python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
+  --release-input-query 'attr(tags, "release:", //...)' "${args[@]}"
+"""
+
+    @staticmethod
+    def condition(expression, context):
+        """An Actions `if:` that is a conjunction of string comparisons, compared as Actions does (ignoring case);
+        an unset context value is the empty string."""
+        for term in expression.split(" && "):
+            match = re.fullmatch(r"([a-z_]+(?:\.[a-z_-]+)+) (==|!=) '([^']*)'", term)
+            if match is None:
+                raise AssertionError("not a plain comparison: " + term)
+            equal = context.get(match[1], "").lower() == match[3].lower()
+            if equal != (match[2] == "=="):
+                return False
+        return True
+
+    def test_the_fast_lane_skips_only_the_bazel_set_up_and_the_repository_cache_download(self):
+        """The baseline, which needs no Bazel, decides the fast lane after a lookup-only probe of the exact repository
+        cache key. Exactly the Bazel set-up, the Target Determinator install and the repository cache restore carry
+        the fast-lane condition and nothing else, the save also skips it, and nothing outside Changes reads it, so the
+        gate and the private path cannot depend on it."""
+        changes = self.jobs["changes"]
+        steps = changes["steps"]
+
+        def by(key, value):
+            return next(step for step in steps if step.get(key) == value)
+
+        probe, restore, baseline = by("id", "repository-probe"), by("id", "repository-cache"), by("id", "baseline")
+        setup = by("uses", "./.github/actions/setup-bazel")
+        install = by("name", "Install fixed Target Determinator")
+        plan_step, release_step = by("id", "plan"), by("id", "releases")
+        upload = next(step for step in steps if "upload-artifact" in step.get("uses", ""))
+        save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
+        # The probe: the restore action at the same pin, path and exact key, lookup-only, on main pushes only.
+        self.assertEqual(probe["uses"], restore["uses"])
         self.assertEqual(
-            arguments,
-            ["tools/bazel/ci/releases.py", "baseline", "--shadow", "--verified-plan",
-             runner_temp + "/verified-plan.json"],
+            probe["with"], {"path": restore["with"]["path"], "key": restore["with"]["key"], "lookup-only": "true"}
         )
+        self.assertEqual(probe["if"], "github.event_name == 'push' && github.ref == 'refs/heads/main'")
+        # The probe runs on the fast lane too, so its name must tell it apart from the real (unnamed) restore.
+        self.assertEqual(probe["name"], "Probe the repository cache key (lookup only)")
+        self.assertNotEqual(probe["name"], restore.get("name"))
+        self.assertEqual(baseline["env"]["REPOSITORY_CACHE_PROBE"], "${{ steps.repository-probe.outputs.cache-hit }}")
+        order = [probe, baseline, setup, install, restore, plan_step, release_step, upload, save]
+        self.assertEqual([steps.index(step) for step in order], sorted(steps.index(step) for step in order))
+        # Nothing up to the decision needs Bazel.
+        for step in steps[: steps.index(baseline) + 1]:
+            self.assertNotIn("setup-bazel", step.get("uses", ""))
+            self.assertNotRegex(step.get("run", ""), r"(^|[\s;&|(])bazel\s")
+        # Exactly these steps carry the condition, and only it; the save adds it to its own.
+        conditioned = {steps.index(step) for step in steps if "fast_lane" in step.get("if", "")}
+        self.assertEqual(conditioned, {steps.index(step) for step in (setup, install, restore, save)})
+        for step in (setup, install, restore):
+            self.assertEqual(step["if"], self.FAST_LANE_SKIP)
+        self.assertEqual(
+            save["if"],
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' "
+            "&& steps.repository-cache.outputs.cache-hit != 'true' && " + self.FAST_LANE_SKIP,
+        )
+        main = {"github.event_name": "push", "github.ref": "refs/heads/main"}
+        branch = {"github.event_name": "push", "github.ref": "refs/heads/feature/x"}
+        for context, skipped, saved in (
+            # The fast lane: the exact entry exists, nothing is downloaded, installed or saved.
+            ({**main, "steps.baseline.outputs.fast_lane": "true"}, True, False),
+            # Any other value is the normal path, exactly as before: a main push that missed the exact key saves it.
+            ({**main, "steps.baseline.outputs.fast_lane": "false"}, False, True),
+            ({**main, "steps.baseline.outputs.fast_lane": ""}, False, True),
+            ({**main}, False, True),
+            ({**main, "steps.baseline.outputs.fast_lane": "false", "steps.repository-cache.outputs.cache-hit": "true"},
+             False, False),
+            ({**branch, "steps.baseline.outputs.fast_lane": "false"}, False, False),
+        ):
+            with self.subTest(context=context):
+                for step in (setup, install, restore):
+                    self.assertEqual(self.condition(step["if"], context), not skipped)
+                self.assertEqual(self.condition(save["if"], context), saved)
+                self.assertTrue(self.condition(probe["if"], context) == (context["github.ref"] == "refs/heads/main"))
+        # The output keeps the other names; it is read only inside Changes (the plan step and the conditions above).
+        self.assertEqual(changes["outputs"]["fast_lane"], "${{ steps.baseline.outputs.fast_lane }}")
+        self.assertEqual(plan_step["env"]["FAST_LANE"], "${{ steps.baseline.outputs.fast_lane }}")
+        readers = [
+            (steps.index(step), key)
+            for step in steps
+            for key, value in step.items()
+            if "fast_lane" in json.dumps(value)
+        ]
+        self.assertEqual(
+            sorted(readers),
+            sorted([*((steps.index(step), "if") for step in (setup, install, restore, save)),
+                    (steps.index(plan_step), "env")]),
+        )
+        for name, job in self.jobs.items():
+            if name != "changes":
+                self.assertNotIn("fast_lane", json.dumps(job), name)
+        for workflow in ("private-check.yml", "private-release.yml", "worker-release.yml"):
+            self.assertNotIn("fast_lane", (ROOT / ".github/workflows" / workflow).read_text(), workflow)
+        # The gate keeps its name, needs and always() condition.
+        self.assertEqual(self.jobs["gate"]["name"], "CI gate")
+        self.assertEqual(self.jobs["gate"]["if"], "always()")
+        self.assertEqual(
+            set(self.jobs["gate"]["needs"]),
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact"},
+        )
+
+    def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
+        step, script = self.step_script("Select affected checks and release targets")
+        base = "b" * 40
+        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
+                 'attr(tags, "release:", //...)']
+        # The fast lane: the restore was skipped (no cache-hit), and full scope is not planned as partial.
+        for hit in (None, "", "true"):
+            with self.subTest(hit=hit):
+                environment = {"BASE": base, "REUSE_SCOPE": "full", "FAST_LANE": "true", "RELEASE_APP": "",
+                               "RESUME": "false"}
+                if hit is not None:
+                    environment["REPOSITORY_CACHE_HIT"] = hit
+                result, arguments, runner_temp = self.run_with_stub_python(script, environment)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    arguments,
+                    plain + ["--fast-lane", "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope",
+                             "full"],
+                )
+                self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
+        # The fast lane is full scope only; anything else stops before plan.py.
+        for scope in ("none", "partial", "", "FULL"):
+            with self.subTest(scope=scope):
+                result, arguments, _ = self.run_with_stub_python(
+                    script, {"BASE": base, "REUSE_SCOPE": scope, "FAST_LANE": "true", "REPOSITORY_CACHE_HIT": "true",
+                             "RELEASE_APP": "", "RESUME": "false"}
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(arguments)
+                self.assertIn("::error::FAST_LANE_SCOPE_INVALID", result.stdout)
+        # Every other fast_lane value hands plan.py what the released step did, with the same log and exit status.
+        for fast in (None, "", "false", "TRUE", "true "):
+            for scope in ("none", "full", "partial", "bogus"):
+                for hit in (None, "", "false", "true"):
+                    for app in ("", "tasks"):
+                        environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": app, "RESUME": "false"}
+                        if hit is not None:
+                            environment["REPOSITORY_CACHE_HIT"] = hit
+                        before = self.run_with_stub_python(self.PLAN_SCRIPT_BEFORE_FAST_LANE, environment)
+                        if fast is not None:
+                            environment["FAST_LANE"] = fast
+                        after = self.run_with_stub_python(script, environment)
+                        with self.subTest(fast=fast, scope=scope, hit=hit, app=app):
+                            self.assertEqual(after[0].returncode, before[0].returncode)
+                            self.assertEqual(after[0].stdout, before[0].stdout)
+                            self.assertEqual(
+                                [argument.replace(after[2], "<runner>") for argument in after[1] or []],
+                                [argument.replace(before[2], "<runner>") for argument in before[1] or []],
+                            )
+                            self.assertNotIn("--fast-lane", after[1] or [])
 
     def test_proto_compatibility_is_skipped_only_in_full_scope(self):
         step = next(step for step in self.jobs["changes"]["steps"]
@@ -1803,6 +1980,8 @@ exec "$SYNTHETIC_GIT" "$@"
                                 else ""
                             )
                             + f"steps.{source}.outputs.cache-hit != 'true'"
+                            # The fast lane restores nothing and its exact entry exists.
+                            + (" && steps.baseline.outputs.fast_lane != 'true'" if job == "changes" else "")
                         )
                         self.assertEqual(step["if"], expected_if)
                         saves.setdefault(job, []).append(step["with"]["path"])
@@ -1878,6 +2057,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 step["with"]
                 for step in steps[job]
                 if "/restore@" in step["uses"] and step["with"]["path"] == path
+                and step["with"].get("lookup-only") != "true"
             )
 
         repository = "~/.cache/personal-cloud-bazel/repository"

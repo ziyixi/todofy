@@ -1746,5 +1746,205 @@ class VerifiedPlanTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(directory, "output")))
 
 
+EMPTY_FULL_PLAN = plan(
+    groups={"node": ["//a:node_test"], "python": ["//a:python_test"]},
+    check_roots=["//a:check"],
+    release_catalog=[release("tasks"), release("website", "website")],
+    recipes=[],
+    # The branch's own trailer; main reads its own range.
+    release_all=True,
+)
+FULL_VALUES = {
+    "base": MAIN_BASE,
+    "proto_breaking": "false",
+    "private_verified": "true",
+    "reuse_scope": "full",
+    "reuse_run_id": "50",
+    "reuse_run_url": f"https://github.com/{REPOSITORY}/actions/runs/50",
+}
+TREE_REPORT = {"mode": "tree", "tree": TREE, "base": MAIN_BASE, **FULL}
+
+
+class FastLaneTests(unittest.TestCase):
+    """The Changes baseline takes the fast lane only when every condition holds; any doubt is the normal path."""
+
+    def decide(self, env=MAIN_PUSH, values=FULL_VALUES, report=TREE_REPORT, document=EMPTY_FULL_PLAN, hit="true",
+               trailer=False):
+        documents = {} if document is None else {"50": document}
+        with mock.patch.object(releases.plan, "release_all", return_value=trailer) as release_all:
+            return releases.fast_lane(env, values, report, documents, hit), release_all
+
+    def test_an_empty_full_plan_with_the_exact_repository_cache_takes_the_fast_lane(self):
+        reason, release_all = self.decide()
+        self.assertEqual(reason, "")
+        self.assertEqual(releases.fast_lane_line(reason), "REUSE_FAST_LANE=true")
+        # Release-All is read over main's own range, from the same base the plan step uses.
+        release_all.assert_called_once_with(MAIN_BASE)
+
+    def test_sha_mode_branch_pushes_dispatches_other_scopes_and_cache_misses_keep_the_normal_path(self):
+        for name, kwargs, expected in (
+            ("branch push", {"env": BRANCH_PUSH}, "NOT_MAIN_PUSH"),
+            ("dispatch", {"env": DISPATCH}, "NOT_MAIN_PUSH"),
+            ("sha mode", {"report": {**TREE_REPORT, "mode": "sha"}}, "SHA_MODE"),
+            ("partial", {"values": {**FULL_VALUES, "reuse_scope": "partial"}}, "SCOPE_NOT_FULL"),
+            ("none", {"values": {**FULL_VALUES, "reuse_scope": "none", "reuse_run_id": ""}}, "SCOPE_NOT_FULL"),
+            ("restore-key match", {"hit": "false"}, "REPOSITORY_CACHE_MISS"),
+            ("probe skipped", {"hit": ""}, "REPOSITORY_CACHE_MISS"),
+            ("not exactly true", {"hit": "True"}, "REPOSITORY_CACHE_MISS"),
+            ("trailing space", {"hit": "true "}, "REPOSITORY_CACHE_MISS"),
+        ):
+            with self.subTest(case=name):
+                reason, release_all = self.decide(**kwargs)
+                self.assertEqual(reason, expected)
+                self.assertEqual(releases.fast_lane_line(reason), "REUSE_FAST_LANE=false reason=" + expected)
+                # Decided before any Git read.
+                release_all.assert_not_called()
+
+    def test_a_plan_with_anything_to_run_or_release_on_main_keeps_the_normal_path(self):
+        recipe = {"kind": "worker", "target": "//tools/cloud-release:worker_recipe", "users": ["tasks"],
+                  "canary": "tasks"}
+        for name, changes, trailer, expected in (
+            ("check", {"groups": {"cpu": ["//a:cpu_test"]}, "main_always": ["//a:cpu_test"]}, False,
+             "PLAN_HAS_CHECKS"),
+            ("main_always leaf", {"main_always": ["//a:clock_test"]}, False, "PLAN_HAS_MAIN_ALWAYS"),
+            ("recipe check", {"recipes": [recipe]}, False, "PLAN_HAS_RECIPES"),
+            ("release all", {}, True, "PLAN_RELEASE_ALL"),
+            ("worker artifact", {"releases": [release("tasks")]}, False, "PLAN_HAS_ARTIFACTS"),
+            ("image artifact", {"releases": [release("newsletter", "image")]}, False, "PLAN_HAS_ARTIFACTS"),
+            ("extension artifact", {"releases": [release("recall", "extension")]}, False, "PLAN_HAS_ARTIFACTS"),
+            ("release", {"releases": [release("website", "website")]}, False, "PLAN_HAS_RELEASES"),
+        ):
+            with self.subTest(case=name):
+                reason, _ = self.decide(document={**EMPTY_FULL_PLAN, **changes}, trailer=trailer)
+                self.assertEqual(reason, expected)
+
+    def test_any_doubt_about_the_verified_plan_keeps_the_normal_path(self):
+        for name, document in (
+            ("no plan", None),
+            ("no recipes", {key: value for key, value in EMPTY_FULL_PLAN.items() if key != "recipes"}),
+            ("no main_always", {key: value for key, value in EMPTY_FULL_PLAN.items() if key != "main_always"}),
+            ("another tree", {**EMPTY_FULL_PLAN, "tree": OTHER_TREE}),
+            ("another base", {**EMPTY_FULL_PLAN, "base": OTHER_BASE}),
+            ("not a plan", ["not", "a", "plan"]),
+        ):
+            with self.subTest(case=name):
+                reason, _ = self.decide(document=document)
+                self.assertEqual(reason, "FAST_LANE_CHECK_FAILED")
+        with mock.patch.object(releases.plan, "release_all", side_effect=subprocess.CalledProcessError(128, "git")):
+            self.assertEqual(
+                releases.fast_lane(MAIN_PUSH, FULL_VALUES, TREE_REPORT, {"50": EMPTY_FULL_PLAN}, "true"),
+                "FAST_LANE_CHECK_FAILED",
+            )
+
+    def run_main(self, env, decision, document, *extra):
+        def decide(*args, documents=None):
+            if documents is not None and document is not None:
+                documents[decision["run_id"]] = document
+            return decision
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            target = os.path.join(directory, "verified-plan.json")
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": ""}),
+                mock.patch.object(releases, "baseline", return_value=MAIN_BASE),
+                mock.patch.object(releases.subprocess, "run", side_effect=git_answers()),
+                mock.patch.object(releases, "reusable_private_check", return_value=False),
+                mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
+                mock.patch.object(releases, "reuse_decision", side_effect=decide),
+                mock.patch.object(releases.plan, "release_all", return_value=False),
+                contextlib.redirect_stdout(stdout),
+            ):
+                releases.main(["baseline", "--shadow", "--verified-plan", target, *extra])
+            with open(output, encoding="utf-8") as handle:
+                written = handle.read().splitlines()
+            verified = None
+            if os.path.exists(target):
+                with open(target, encoding="utf-8") as handle:
+                    verified = json.load(handle)
+        return written, stdout.getvalue(), verified
+
+    def test_the_changes_baseline_adds_fast_lane_after_the_unchanged_outputs_and_logs_one_line(self):
+        expected, _ = BaselineOutputTests().outputs({**MAIN_PUSH, "CI_REUSE_MODE": "tree"}, decision=FULL)[:2]
+        previous = [key + "=" + value for key, value in expected.items()]
+        for name, env, extra, fast in (
+            ("fast lane", MAIN_PUSH, ("--repository-cache-hit", "true"), "true"),
+            ("cache miss", MAIN_PUSH, ("--repository-cache-hit", "false"), "false"),
+            ("probe skipped", MAIN_PUSH, ("--repository-cache-hit", ""), "false"),
+            ("no probe value", MAIN_PUSH, (), "false"),
+            ("sha mode", {**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, ("--repository-cache-hit", "true"), "false"),
+        ):
+            with self.subTest(case=name):
+                written, stdout, verified = self.run_main(env, FULL, EMPTY_FULL_PLAN, *extra)
+                if env.get("CI_REUSE_MODE") == "sha":
+                    self.assertEqual(written[3:6], ["reuse_scope=none", "reuse_run_id=", "reuse_run_url="])
+                    self.assertIsNone(verified)
+                else:
+                    # The released outputs keep their values and order whatever the fast lane decides.
+                    self.assertEqual(written[:-1], previous)
+                    self.assertEqual(verified, EMPTY_FULL_PLAN)
+                self.assertEqual(written[-1], "fast_lane=" + fast)
+                self.assertEqual([line.split("=", 1)[0] for line in written],
+                                 BaselineCommandTests.EXPECTED_KEYS + ["fast_lane"])
+                lines = [line for line in stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")]
+                self.assertEqual(len(lines), 1)
+                self.assertRegex(lines[0], r"^REUSE_FAST_LANE=(true|false reason=[A-Z_]+)$")
+                self.assertEqual(lines[0] == "REUSE_FAST_LANE=true", fast == "true")
+                self.assertEqual(stdout.count("REUSE_SHADOW "), 1)
+
+    def test_only_the_changes_baseline_decides_the_fast_lane(self):
+        """private-prep runs the baseline without --verified-plan: no fast_lane output and no line, as before."""
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {**MAIN_PUSH, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": ""}),
+                mock.patch.object(releases, "baseline", return_value=MAIN_BASE),
+                mock.patch.object(releases.subprocess, "run", side_effect=git_answers()),
+                mock.patch.object(releases, "reusable_private_check", return_value=False),
+                mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
+                mock.patch.object(releases, "reuse_decision", return_value=FULL),
+                mock.patch.object(releases, "fast_lane") as decide,
+                contextlib.redirect_stdout(stdout),
+            ):
+                releases.main(["baseline"])
+            with open(output, encoding="utf-8") as handle:
+                written = handle.read().splitlines()
+        decide.assert_not_called()
+        self.assertEqual([line.split("=", 1)[0] for line in written], BaselineCommandTests.EXPECTED_KEYS)
+        self.assertNotIn("REUSE_FAST_LANE", stdout.getvalue())
+        for argv in (["baseline", "--repository-cache-hit", "true"],
+                     ["select", "--plan", "p.json", "--repository-cache-hit", "true"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    releases.main(argv)
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_the_script_itself_reports_no_fast_lane_on_a_branch_push(self):
+        """No mocks: the real entry point (which imports the planner) on a branch push, as the Changes step runs it."""
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            result = subprocess.run(
+                [sys.executable, releases.__file__, "baseline", "--shadow", "--verified-plan",
+                 os.path.join(directory, "verified-plan.json"), "--repository-cache-hit", ""],
+                cwd=directory,
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_CEILING_DIRECTORIES": os.path.dirname(directory),
+                     **BRANCH_PUSH, "GITHUB_OUTPUT": output},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with open(output, encoding="utf-8") as handle:
+                written = handle.read().splitlines()
+        self.assertEqual(written[-1], "fast_lane=false")
+        self.assertIn("reuse_scope=none", written)
+        self.assertEqual(
+            [line for line in result.stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")],
+            ["REUSE_FAST_LANE=false reason=NOT_MAIN_PUSH"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

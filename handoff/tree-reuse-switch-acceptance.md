@@ -21,12 +21,17 @@ when its head SHA is main's SHA. The repository variable `CI_REUSE_MODE=sha` res
      extension is rebuilt only when the branch head SHA differs from main's SHA (always after a squash merge);
    - only `main_always` leaves ran, Private Bazel ran verified, and `CI gate` passed;
    - the selected Worker, image and private deploys passed, and the `Personal cloud reconcile` of that SHA passed.
-2. `python3 tools/bazel/ci/metrics.py reuse --runs N`, with N no larger than the pushes since the switch: the
+2. On the first `main` push with an empty `full` plan after the fast lane landed
+   (`docs/history/handoff/2026-12-04-main-fast-lane.md`): the Changes log shows `REUSE_FAST_LANE=true`; the Bazel
+   set-up, the Target Determinator install and the repository cache restore and save were skipped, and of the
+   repository cache steps only `Probe the repository cache key (lookup only)` ran; the Changes time drops; `CI gate`
+   and the same SHA's `Personal cloud reconcile` pass. Other pushes log `REUSE_FAST_LANE=false reason=<code>`.
+3. `python3 tools/bazel/ci/metrics.py reuse --runs N`, with N no larger than the pushes since the switch: the
    `tree mode (acted on), still ran` line should be near zero.
-3. Rollback, if a decision looks wrong or a deploy fetches the wrong artifact: set the repository variable
+4. Rollback, if a decision looks wrong or a deploy fetches the wrong artifact: set the repository variable
    `CI_REUSE_MODE=sha` (Settings, Secrets and variables, Actions, Variables) and re-run or push; delete it to turn
    tree reuse back on. A `full` plan that does not match fails Changes on its own (fail closed), and the same
-   variable gets `main` going again.
+   variable gets `main` going again. The same variable turns off the fast lane, which needs `full` scope.
 
 ## After release
 

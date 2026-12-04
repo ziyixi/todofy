@@ -168,6 +168,18 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   `full` plan analyzes nothing, so on that push the plan step passes `--verified-scope partial` instead and logs
   `REUSE_FULL_PLANS_PARTIAL`: Target Determinator fetches every repository before the save, and the leaves the branch
   proved still drop out.
+- The fast lane. The Changes baseline also takes `--repository-cache-hit <value>`, the `cache-hit` of a lookup-only
+  probe of that exact key (main pushes only, nothing is downloaded), and outputs `fast_lane`. It is `true` only on a
+  `main` push in `tree` mode with scope `full`, an exact probe hit, and a verified plan of this tree and base that
+  leaves main nothing to run or release (`plan.fast_lane_refusal`: no `main_always` leaf and so no check, no recipe,
+  no release with or without an artifact, and no `Release-All` trailer over main's own range). The step logs one
+  line, `REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>` with `NOT_MAIN_PUSH`, `SHA_MODE`,
+  `SCOPE_NOT_FULL`, `REPOSITORY_CACHE_MISS`, a `PLAN_*` code or `FAST_LANE_CHECK_FAILED` (any error reading the plan
+  or the trailers). Prepare private verification decides nothing and keeps its outputs. On the fast lane Changes skips
+  the Bazel set-up, the Target Determinator install and the repository cache restore and save, and the plan step
+  passes `plan.py --fast-lane`: the same full-scope document, written without any Bazel command and refused unless
+  empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
+  an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and every selected Worker's `Build artifact (worker, <app>)` job succeeded and every
