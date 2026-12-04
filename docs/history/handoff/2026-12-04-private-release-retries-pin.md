@@ -1,8 +1,8 @@
 # Pin the private release retries
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -10,18 +10,9 @@ Updated: 2026-12-04
   registry login during the private release (server errors, timeouts and dropped connections; never a write, never
   a 429). Each retry prints one fixed-vocabulary event, which the parent already projects as
   `PRIVATE_DIAGNOSTIC=RELEASE,RETRY,<DEPENDENCY>_<OPERATION>_<REASON>` (#236). Nothing else changes in this tree.
-
-## Remaining
-
-1. Branch CI on the private change's head: Private Bazel plans `release=true` (the change is a private release
-   input), the selected private tests pass with 0 label lines in the private job logs, and `CI gate` is green.
-   Branch runs never deploy.
-2. On a weekday morning PT, Monday 2026-12-07 or Tuesday 2026-12-08 (never 2026-12-10 to 2026-12-13, never
-   Saturday 17:00 to Sunday 06:00 PT): merge the private change with a merge commit whose first parent is the
-   revision `main` pins, then in this branch's last commit move the gitlink to that merge commit and archive this
-   file. Before the squash-merge, check that the pinned commit is private `main`'s head or behind it
-   (`gh api repos/ziyixi/todofy-private/compare/<pin>...main` reports `identical` or `ahead`) and that the last
-   branch run is green.
+- The owner asked to land it at once rather than on Monday. The private change merged with a merge commit whose
+  first parent is the revision `main` pinned, a second private merge archived its handoff file, and the gitlink
+  moved to that second merge commit, private `main`'s head.
 
 ## Merge order
 
@@ -30,8 +21,10 @@ private application and then redeploys Home.
 
 ## Evidence
 
-To record from the last branch run before the squash-merge: the plan's `release=true`, the private test counts, 0
-label lines, and `CI gate`.
+- Branch run on the private change's head: Private Bazel planned `release=true` and ran the 19 selected private tests
+  (all passed, none retried) with 0 label lines in the private job logs; the deny-list over the public handoff files
+  printed only its summary with 0 findings; `CI gate` green.
+- The last commit moves the gitlink to the archive merge, which adds only private handoff files to the tested tree.
 
 ## After release
 
