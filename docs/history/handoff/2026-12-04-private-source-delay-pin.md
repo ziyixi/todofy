@@ -1,8 +1,8 @@
 # Pin the private weekly gate's handling of two routine source delays
 
 Branch: claude/project-thread-6dpc9w
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
