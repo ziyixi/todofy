@@ -1,0 +1,233 @@
+"""Find the newest released private source on a parent source's history; the public log gets codes and SHAs only.
+
+A private release records a GitHub deployment in the `private` environment with the workflow token. Its payload names
+the released private commit (`private_sha`) and the parent commit whose gitlink pinned it (`parent_sha`, also the
+record's ref). Home's release and the resource reconciliation read their private inputs from the newest such record
+that succeeded, whose parent is the selected parent source or one of its ancestors and pins that private commit. A
+record that claims to be one but is malformed, pins another commit or names an older parent than the verified record
+before it fails closed; a record of anyone else, an unfinished or failed release and a parent off the source's history
+are skipped.
+"""
+
+import argparse
+import http.client
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# The workflow token's identity: only a workflow's own release writes a private deployment record.
+CREATOR = "github-actions[bot]"
+RECORDS = 100
+STATUSES = 10
+ATTEMPTS = 3
+RETRY_SECONDS = (2, 5)
+TIMEOUT_SECONDS = 20
+MAX_BYTES = 4_000_000
+
+UNRELEASED = "PRIVATE_SOURCE_UNRELEASED"
+UNAVAILABLE = "PRIVATE_SOURCE_UNAVAILABLE"
+RECORD_INVALID = "PRIVATE_SOURCE_RECORD_INVALID"
+INPUT_INVALID = "PRIVATE_SOURCE_INPUT_INVALID"
+CODES = {UNRELEASED, UNAVAILABLE, RECORD_INVALID, INPUT_INVALID}
+TRANSPORT = (OSError, http.client.HTTPException)
+
+
+class Refused(Exception):
+    """A fixed public code; the only detail a failure carries."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        # A redirect would carry the token to another address.
+        return None
+
+
+class GitHub:
+    """GET-only GitHub API reads with the job token: three attempts, 2 s and 5 s apart, on 429, 5xx or a transport
+    failure; any other answer (a redirect or a 404, for example) fails at once. Bodies never reach the log."""
+
+    def __init__(self, token, *, base=None, opener=None, sleep=time.sleep):
+        if not token:
+            raise Refused(INPUT_INVALID)
+        self.token = token
+        self.base = (base or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+        self.opener = opener or urllib.request.build_opener(_NoRedirect)
+        self.sleep = sleep
+
+    def __call__(self, path):
+        if not path.startswith("/repos/") or any(character in path for character in "\r\n #"):
+            raise Refused(INPUT_INVALID)
+        request = urllib.request.Request(
+            self.base + path,
+            method="GET",
+            headers={
+                "Authorization": "Bearer " + self.token,
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "personal-cloud-private-source",
+            },
+        )
+        for attempt in range(ATTEMPTS):
+            last = attempt + 1 == ATTEMPTS
+            try:
+                with self.opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+                    if response.status != 200:
+                        raise Refused(UNAVAILABLE)
+                    body = response.read(MAX_BYTES + 1)
+                if len(body) > MAX_BYTES:
+                    raise Refused(UNAVAILABLE)
+                try:
+                    return json.loads(body)
+                except (ValueError, RecursionError):
+                    raise Refused(UNAVAILABLE) from None
+            except urllib.error.HTTPError as failure:
+                failure.close()
+                if last or not (failure.code == 429 or failure.code >= 500):
+                    raise Refused(UNAVAILABLE) from None
+            except TRANSPORT:
+                if last:
+                    raise Refused(UNAVAILABLE) from None
+            self.sleep(RETRY_SECONDS[attempt])
+        raise Refused(UNAVAILABLE)
+
+
+def _sha(value):
+    return isinstance(value, str) and SHA.fullmatch(value) is not None
+
+
+def _identity(record):
+    """(id, private_sha, parent_sha) of a workflow's private release record; None for anyone else's record."""
+    if not isinstance(record, dict):
+        raise Refused(RECORD_INVALID)
+    creator = record.get("creator")
+    if not isinstance(creator, dict) or creator.get("login") != CREATOR:
+        return None
+    payload = record.get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    identifier, private_sha, parent_sha = record.get("id"), payload.get("private_sha"), payload.get("parent_sha")
+    if (
+        type(identifier) is not int
+        or identifier <= 0
+        or not _sha(private_sha)
+        or not _sha(parent_sha)
+        or record.get("sha") != parent_sha
+    ):
+        raise Refused(RECORD_INVALID)
+    return identifier, private_sha, parent_sha
+
+
+def _succeeded(api, base, identifier):
+    """Whether the record's newest status is a success, or inactive (a later success) after its own success."""
+    statuses = api(f"{base}/deployments/{identifier}/statuses?per_page={STATUSES}")
+    if not isinstance(statuses, list) or not all(isinstance(status, dict) for status in statuses):
+        raise Refused(UNAVAILABLE)
+    states = [status.get("state") for status in statuses[:STATUSES]]
+    return bool(states) and (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:]))
+
+
+def _contains(api, base, older, newer):
+    """Whether `older` is `newer` or one of its ancestors."""
+    comparison = api(f"{base}/compare/{older}...{newer}?per_page=1")
+    status = comparison.get("status") if isinstance(comparison, dict) else None
+    if status not in ("ahead", "identical", "behind", "diverged"):
+        raise Refused(UNAVAILABLE)
+    return status in ("ahead", "identical")
+
+
+def _gitlink(api, base, ref):
+    pinned = api(f"{base}/contents/private?ref={ref}")
+    if not isinstance(pinned, dict) or pinned.get("type") != "submodule" or not _sha(pinned.get("sha")):
+        raise Refused(RECORD_INVALID)
+    return pinned["sha"]
+
+
+def _verified(api, base, record, source_sha):
+    """The record's (private_sha, parent_sha) when it is a successful release on the source's history, else None."""
+    identity = _identity(record)
+    if identity is None:
+        return None
+    identifier, private_sha, parent_sha = identity
+    if not _succeeded(api, base, identifier) or not _contains(api, base, parent_sha, source_sha):
+        return None
+    if _gitlink(api, base, parent_sha) != private_sha:
+        raise Refused(RECORD_INVALID)
+    return private_sha, parent_sha
+
+
+def released(api, repository, source_sha):
+    """(private_sha, parent_sha) of the newest verified private release record on `source_sha`'s history.
+
+    The newest 100 records are read newest first. The newest verified record must not name an older parent than the
+    next verified record does.
+    """
+    if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository) or not _sha(source_sha):
+        raise Refused(INPUT_INVALID)
+    base = "/repos/" + repository
+    try:
+        records = api(f"{base}/deployments?environment=private&per_page={RECORDS}")
+        if not isinstance(records, list):
+            raise Refused(UNAVAILABLE)
+        newest = None
+        for record in records[:RECORDS]:
+            found = _verified(api, base, record, source_sha)
+            if found is None:
+                continue
+            if newest is None:
+                newest = found
+                continue
+            if found[1] != newest[1] and _contains(api, base, newest[1], found[1]):
+                raise Refused(RECORD_INVALID)
+            return newest
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Refused(RECORD_INVALID) from None
+    if newest is None:
+        raise Refused(UNRELEASED)
+    return newest
+
+
+def pending(api, repository, source_sha, gitlink):
+    """Whether the pinned gitlink differs from the released private source; any failure to read it counts as pending."""
+    try:
+        private_sha, _ = released(api, repository, source_sha)
+    except Exception:  # noqa: BLE001 - Fail closed: an unknown released source is not the gitlink.
+        return True
+    # A released source is always a full SHA, so an invalid gitlink differs from it too.
+    return private_sha != gitlink
+
+
+def main(argv=None, api=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("released", "pending"))
+    parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--gitlink", default="")
+    args = parser.parse_args(argv)
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    try:
+        if args.operation == "released" and args.gitlink:
+            raise Refused(INPUT_INVALID)
+        api = api or GitHub(os.environ.get("GH_TOKEN", ""))
+        if args.operation == "pending":
+            waiting = pending(api, repository, args.source_sha, args.gitlink)
+            print("pending=" + str(waiting).lower())
+            return 0
+        private_sha, parent_sha = released(api, repository, args.source_sha)
+    except Refused as refused:
+        code = str(refused) if str(refused) in CODES else UNAVAILABLE
+        print("::error::" + code)
+        return 1
+    except Exception:  # noqa: BLE001 - Unexpected details may carry private response content.
+        print("::error::" + UNAVAILABLE)
+        return 1
+    print("private_sha=" + private_sha)
+    print("parent_sha=" + parent_sha)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
