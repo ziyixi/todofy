@@ -65,6 +65,11 @@ option (common.wire.v1.formats) = {
   description: "ops-v1's RunId: lease, lock, request, rule, plan, run and change ids, item etags, commits."
 };
 option (common.wire.v1.formats) = {
+  name: "Commit"
+  pattern: "[0-9a-f]{40}"
+  description: "A full commit SHA on main."
+};
+option (common.wire.v1.formats) = {
   name: "ItemId"
   pattern: "M-[1-9][0-9]{0,9}"
   description: "An inbox item's stable number, as the owner says it (M-17)."
@@ -1583,7 +1588,7 @@ message BriefWindow {
 
 // Whether Duet says anything, and why.
 message Speak {
-  // none, critical (a light read) or report (a full read).
+  // none, critical (a light read) or report (a full read with a reason, or with merges in infra_changes).
   string level = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -1887,6 +1892,66 @@ message Health {
   ];
 }
 
+// A merge to main that changed CI or infrastructure.
+message InfraChangeEntry {
+  // When it reached main (its commit time).
+  string at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The commit on main.
+  string commit = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Commit"
+  ];
+  // The pull request it merged; null when its message names none.
+  optional int32 pull_request = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+  // What it changed: workflows, actions (composite actions), infra (OpenTofu), cluster (cluster manifests).
+  repeated string areas = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "workflows",
+        "actions",
+        "infra",
+        "cluster"
+      ]
+      max_items: 4
+      unique: true
+    }
+  ];
+}
+
+// The window's merges to main that changed CI or infrastructure, newest first: information, never a warning.
+message InfraChanges {
+  // ok; unavailable (Home could not read them lately, so merges may be missing); not_configured (Home reads no GitHub).
+  string status = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "ok",
+        "unavailable",
+        "not_configured"
+      ]
+    }
+  ];
+  // The merges.
+  repeated InfraChangeEntry entries = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many more were left out.
+  int32 omitted = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // A watched path had more merges than one read lists, so older ones of the window may be missing.
+  bool truncated = 4 [(google.api.field_behavior) = REQUIRED];
+}
+
 // Home's synthetic self-test item, outside every other part of the brief.
 message SelftestRef {
   // The item.
@@ -1966,6 +2031,8 @@ message ReadBriefResponse {
   ];
   // Home's self-test item; null without one.
   optional SelftestRef selftest = 10 [(google.api.field_behavior) = REQUIRED];
+  // The window's merges to main that changed CI or infrastructure (absent from a Home that predates them).
+  InfraChanges infra_changes = 11;
 }
 
 // The owner's decision on one item.

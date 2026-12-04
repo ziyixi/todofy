@@ -21,7 +21,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
 | `worker/src/registry.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
-| `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts` | Bounded provider reads and normalized observations |
+| `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
@@ -91,7 +91,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow (§4.1), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow (§4.1) and the merges of one watched path (§4.2), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -139,6 +139,22 @@ answer) waits a tick, then twice as long each time up to 12 hours, and at least 
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
 until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
 is dropped, so a failure it saw is no longer reported but not taken as recovered either.
+
+### 4.2 CI and infrastructure merges
+
+With the same token and repository, a tick makes at most one more GET (`CHANGES_CALLS_PER_TICK`, in `outboundPerTick()`):
+the commits on `main` of the last eight days under one watched path of [`infra-changes.ts`](../worker/src/infra-changes.ts)
+(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`), the one read least recently and only once its last
+read is two hours old, at most 50 a read. The repository is public, so listing its commits needs no further permission.
+Of an answer, read as §4.1's are (256 KiB, no redirects), Home keeps per commit its SHA, its commit time, the pull
+request its first line names (` (#123)` at its end, a squash merge, or `Merge pull request #123` at its start) and the
+watched areas it changed (`workflows`, `actions`, `infra`, `cluster`); never a message, an author or a URL. Commits are
+kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
+failed read waits as §4.1's do.
+
+It is information, never a warning: the digest has no item for it. The brief lists the window's merges (§11,
+`infra_changes`), `unavailable` after two failed reads in a row or while a path is unread for 12 hours, `not_configured`
+without the token, and a full read whose window holds one reports even when no reason is listed.
 
 ## 5. Scheduled decisions
 
@@ -407,17 +423,18 @@ numbers, timestamps and ids only, by ops-v1's formats.
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the window's activity (at most 50 successful writes, their counts, and the refused ones
 counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
-refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, and
-`speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
+window's CI and infrastructure merges (§4.2, at most 20, newest first), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
-when the agent only did its routine work. The tick and unread thresholds are the policy's too. Without a valid policy a
+when the agent only did its routine work. CI and infrastructure merges are information, never a reason: a full read
+whose window holds one reports (with the reasons it has, possibly none), a light read never speaks for them. The tick and unread thresholds are the policy's too. Without a valid policy a
 full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
 threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
 where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item, so that
 none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief carries no rule ids
 or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
-activity, then the changes, then the least urgent items give way, counted.
+activity, then the changes, then the oldest merges, then the least urgent items give way, counted.
 
 ## 12. Operation catalog
 
