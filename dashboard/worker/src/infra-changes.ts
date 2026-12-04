@@ -5,8 +5,9 @@
  * permission). Information only: the brief lists them (items/brief.ts `infra_changes`; a full read reports when its window
  * holds one, never with a reason or in a light read); the digest never reports them, so a merge is never a warning.
  *
- * - Cost: at most CHANGES_CALLS_PER_TICK (one) request per tick, for the watched path read least recently, and only once
- *   that one is CHANGES_READ_INTERVAL_MS old. A failed read waits as github-actions.ts's do (backoffMs).
+ * - Cost: at most CHANGES_CALLS_PER_TICK (one) request per tick, for a watched path not read for CHANGES_READ_INTERVAL_MS,
+ *   the one tried least recently (so a path whose reads keep failing does not hold the others back). A failed read waits
+ *   as github-actions.ts's do (backoffMs). An answer is read up to CHANGES_MAX_RESPONSE_BYTES; a larger one is a failed read.
  * - What is kept: per commit its SHA, its commit time, the pull request number its first line ends with (`(#123)`, a
  *   squash merge) or starts with (`Merge pull request #123`), and the watched areas it changed; never a message, an
  *   author, a URL or any other text of the answer, and no URL from it is followed (redirects are not followed either).
@@ -15,7 +16,7 @@
  * Pure functions and one fetch: HomeState's tick runs pollChanges (state.ts) and the brief reads changesView.
  */
 import { CHANGES_CALLS_PER_TICK } from './api-types.ts';
-import { ACTIONS_MAX_RESPONSE_BYTES, ACTIONS_TIMEOUT_MS, actionsConfig, askedWaitMs, backoffMs, boundedText, type ActionsEnv, type ActionsFetch } from './github-actions.ts';
+import { ACTIONS_TIMEOUT_MS, actionsConfig, askedWaitMs, backoffMs, boundedText, type ActionsEnv, type ActionsFetch } from './github-actions.ts';
 import { DAY_MS, HOUR_MS, iso, parseTimestamp } from './time.ts';
 
 /** The watched paths, each with the area code a commit that changed it carries, in the order areas are listed. */
@@ -33,10 +34,15 @@ export { CHANGES_CALLS_PER_TICK };
 export const CHANGES_READ_INTERVAL_MS = 2 * HOUR_MS;
 /** Commits asked for per read; a full page marks the path truncated (older commits of the period may be missing). */
 export const CHANGES_PER_PAGE = 50;
+/**
+ * A larger answer is a failed read. A listed commit carries its whole message, and a squash merge's is its pull request's
+ * description: about 6 KiB each but up to about 100 KiB, so a full page of the workflows measured about 330 KiB.
+ */
+export const CHANGES_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 /** How far back a read asks and what is kept: a day longer than the brief's longest window (items/brief.ts WINDOW_MAX_MS). */
 export const CHANGES_RETENTION_MS = 8 * DAY_MS;
 export const CHANGES_MAX_COMMITS = 200;
-/** A path unread this long, or reads failing this many times in a row, make the list `unavailable`. */
+/** A path unread this long, or reads (of any path, or of one path) failing this many times in a row, make the list `unavailable`. */
 export const CHANGES_STALE_MS = 12 * HOUR_MS;
 export const CHANGES_UNAVAILABLE_AFTER_FAILURES = 2;
 /** The brief lists at most this many, newest first, and counts the rest. */
@@ -60,6 +66,10 @@ export interface ChangeCommit {
 export interface ChangesPathDoc {
   /** The last successful read of this path. */
   readonly checked_at: number | null;
+  /** The last read of this path, successful or not; a document stored before it was kept has none (then checked_at). */
+  readonly tried_at?: number | null;
+  /** This path's reads failed this many times in a row (another path's success does not reset it); none is 0. */
+  readonly failures?: number;
   /** That read's page was full: older commits of the period may be missing. */
   readonly truncated: boolean;
 }
@@ -84,18 +94,25 @@ export function storedChanges(doc: unknown): ChangesDoc {
   return { ...NO_CHANGES, ...(doc as Partial<ChangesDoc>) };
 }
 
-/** The path the next read is for: the one read least recently (never read first), or null while that one is fresh. */
+/**
+ * The path the next read is for: of those not read successfully for CHANGES_READ_INTERVAL_MS (or never), the one tried
+ * least recently (never tried first), so a path whose reads keep failing waits behind the others instead of holding
+ * them back; null while every path is fresh.
+ */
 export function nextPath(doc: ChangesDoc, now: number): (typeof CHANGES_PATHS)[number] | null {
-  let next: (typeof CHANGES_PATHS)[number] = CHANGES_PATHS[0];
+  let next: (typeof CHANGES_PATHS)[number] | null = null;
   let oldest = Infinity;
   for (const entry of CHANGES_PATHS) {
-    const checked = doc.paths[entry.path]?.checked_at ?? -Infinity;
-    if (checked < oldest) {
-      oldest = checked;
+    const path = doc.paths[entry.path];
+    const checked = path?.checked_at ?? null;
+    if (checked !== null && now - checked < CHANGES_READ_INTERVAL_MS) continue;
+    const tried = path?.tried_at ?? checked ?? -Infinity;
+    if (tried < oldest) {
+      oldest = tried;
       next = entry;
     }
   }
-  return now - oldest >= CHANGES_READ_INTERVAL_MS ? next : null;
+  return next;
 }
 
 /** The read's URL: `main`'s commits that changed `path` since `since`, newest first. */
@@ -198,7 +215,7 @@ async function readCommits(config: { repository: string; token: string }, path: 
   }
   let text: string | null;
   try {
-    text = await boundedText(response, ACTIONS_MAX_RESPONSE_BYTES);
+    text = await boundedText(response, CHANGES_MAX_RESPONSE_BYTES);
   } catch {
     return { ok: false, code: 'invalid_response', asked: null };
   }
@@ -214,7 +231,7 @@ async function readCommits(config: { repository: string; token: string }, path: 
 
 /**
  * The tick's read (at most one request): nothing without the token (the document is reset), nothing before
- * `next_read_at` or while every path is fresh, else the least recently read path's commits. Never throws.
+ * `next_read_at` or while every path is fresh, else the commits of the path nextPath picks. Never throws.
  */
 export async function pollChanges(env: ActionsEnv, previous: ChangesDoc, now: number, fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init)): Promise<ChangesPoll> {
   const config = actionsConfig(env);
@@ -226,13 +243,23 @@ export async function pollChanges(env: ActionsEnv, previous: ChangesDoc, now: nu
   const read = await readCommits(config, next.path, now, fetcher);
   if (!read.ok) {
     const failures = doc.consecutive_failures + 1;
-    return { doc: { ...doc, next_read_at: now + backoffMs(failures, read.asked), consecutive_failures: failures }, calls: 1, outcome: read.code };
+    const path = doc.paths[next.path];
+    return {
+      doc: {
+        ...doc,
+        paths: { ...doc.paths, [next.path]: { checked_at: path?.checked_at ?? null, tried_at: now, failures: (path?.failures ?? 0) + 1, truncated: path?.truncated ?? false } },
+        next_read_at: now + backoffMs(failures, read.asked),
+        consecutive_failures: failures,
+      },
+      calls: 1,
+      outcome: read.code,
+    };
   }
   const truncated = read.commits.length >= CHANGES_PER_PAGE;
   return {
     doc: {
       ...doc,
-      paths: { ...doc.paths, [next.path]: { checked_at: now, truncated } },
+      paths: { ...doc.paths, [next.path]: { checked_at: now, tried_at: now, failures: 0, truncated } },
       commits: readArea(doc.commits, next.area, read.commits, truncated, now),
       next_read_at: 0,
       consecutive_failures: 0,
@@ -251,7 +278,7 @@ export interface InfraChangeEntry {
 
 /** The brief's `infra_changes`. */
 export interface InfraChangesView {
-  /** ok; unavailable (reads failed lately or a path is stale, so the list may miss merges); not_configured (no token). */
+  /** ok; unavailable (reads, or one path's, failed lately, or a path is stale, so the list may miss merges); not_configured (no token). */
   readonly status: 'ok' | 'unavailable' | 'not_configured';
   readonly entries: readonly InfraChangeEntry[];
   readonly omitted: number;
@@ -268,9 +295,12 @@ export function changesView(doc: ChangesDoc, since: number, now: number): InfraC
     const checked = doc.paths[path]?.checked_at ?? null;
     return checked === null || now - checked > CHANGES_STALE_MS;
   });
+  // Reads of the other paths succeed between a failing path's tries, so that path's own count says it keeps failing.
+  const failing = doc.consecutive_failures >= CHANGES_UNAVAILABLE_AFTER_FAILURES
+    || CHANGES_PATHS.some(({ path }) => (doc.paths[path]?.failures ?? 0) >= CHANGES_UNAVAILABLE_AFTER_FAILURES);
   const listed = doc.commits.filter((commit) => commit.at >= since && commit.at <= now);
   return {
-    status: stale || doc.consecutive_failures >= CHANGES_UNAVAILABLE_AFTER_FAILURES ? 'unavailable' : 'ok',
+    status: stale || failing ? 'unavailable' : 'ok',
     entries: listed.slice(0, CHANGES_ENTRIES_MAX).map((commit) => ({ at: iso(commit.at), commit: commit.sha, pull_request: commit.pr, areas: commit.areas })),
     omitted: Math.max(listed.length - CHANGES_ENTRIES_MAX, 0),
     truncated: CHANGES_PATHS.some(({ path }) => doc.paths[path]?.truncated === true),
