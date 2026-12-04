@@ -1,8 +1,9 @@
 # Home serves the scheduled runs' instructions
 
 Branch: claude/ops-served-prompts
-Status: in-progress
+Status: merged
 Updated: 2026-12-04
+Archived: 2026-12-04
 
 ## Done
 
@@ -20,9 +21,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- Merge before the private generator emits `prompts` (private branch `claude/ops-served-prompts`): a pinned policy
-  with `prompts` is refused by a Home without this change.
-- After both are live, the owner replaces the three Duet tasks with the stubs once (the last paste).
+The private generator change and the Duet stubs: follow-up `ops-duet-stubs-paste`.
 
 ## Merge order
 
@@ -30,7 +29,8 @@ This first; then the private change, pinned with the next private pin.
 
 ## Evidence
 
-Local checks above; the private branch's compiled policy (50,366 bytes, 13 secrets, with prompts) passes this
+`//dashboard:check`, `//personal-mcp:check`, `//proto:check` and `//handoff:check` after merging main (with #245's
+`infra_changes`, so `instructions` is field 12 of ReadBriefResponse); the private branch's compiled policy (50,366 bytes, 13 secrets, with prompts) passes this
 branch's `ops-policy.mjs --check`. An independent two-lens review's findings are addressed here and in the private
 branch (served prompts continue the stub's read, committed stubs, character parity, the split bound, guarded paths).
 
