@@ -25,6 +25,7 @@ import { effectiveAgentMode, POLICY_INVALID, POLICY_MISSING, type CheckInWindow 
 import { platformOps } from '../src/platform-ops-client.ts';
 import { PlatformOpsKey } from '../src/platform-ops-key.ts';
 import { closeStores } from './backup-fixture.ts';
+import guardedPathCases from './fixtures/guarded-path-cases.json';
 import {
   audit, checkIn, DAY, draft, FIX, FIX_SCOPE, harness, HOUR, MINUTE, newItem, NEXT_ROUND, OBSERVED, policyState, request, ROUND, setSwitches, switches,
   TEST_REGISTRY, text, type Harness,
@@ -1869,18 +1870,9 @@ describe('properties', () => {
   });
 
   it('covers a guarded path by segments: a double star any number of them, a star within one, and everything under a match', () => {
-    const cases: [string, string, boolean][] = [
-      ['synthetic/guarded/**', 'synthetic/guarded/a.ts', true], ['synthetic/guarded/**', 'synthetic/guarded/x/y/z.ts', true],
-      ['synthetic/guarded/**', 'synthetic/guardedx/a.ts', false], ['synthetic/guarded/**', 'synthetic/a.ts', false],
-      ['**/SYNTH.md', 'SYNTH.md', true], ['**/SYNTH.md', 'a/b/SYNTH.md', true], ['**/SYNTH.md', 'a/SYNTH.mdx', false], ['**/SYNTH.md', 'a/XSYNTH.md', false],
-      ['synthetic/*.synth', 'synthetic/a.synth', true], ['synthetic/*.synth', 'synthetic/a/b.synth', false], ['synthetic/*.synth', 'synthetic/a.synthx', false],
-      ['**/synth-*.*', 'a/b/synth-1.ts', true], ['**/synth-*.*', 'a/b/synth.ts', false],
-      ['synthetic/one.ts', 'synthetic/one.ts', true], ['synthetic/one.ts', 'synthetic/one.tsx', false], ['synthetic/o.e.ts', 'synthetic/oxe.ts', false],
-      // An entry without a pattern covers a directory's files too.
-      ['synthetic/dir', 'synthetic/dir/a.ts', true], ['synthetic/dir', 'synthetic/directory/a.ts', false],
-      ['synthetic/**/deep/*', 'synthetic/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/y/deep/a.ts', true], ['synthetic/**/deep/*', 'synthetic/x/a.ts', false],
-    ];
-    for (const [pattern, path, covered] of cases) expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
+    // Shared with the private guarded-path check in Private Bazel (its --cases), so both read the same semantics.
+    expect(guardedPathCases.cases.length).toBeGreaterThanOrEqual(28);
+    for (const { pattern, path, covered } of guardedPathCases.cases) expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
   });
 
   it("counts a scope entry that names a directory on the way to a guarded entry's fixed start as touching it", () => {
