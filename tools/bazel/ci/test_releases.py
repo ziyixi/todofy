@@ -1,6 +1,7 @@
 """Release selection follows declared Bazel targets and preserves publication boundaries."""
 
 import contextlib
+import datetime as dt
 import io
 import json
 import os
@@ -786,15 +787,22 @@ class World:
 
 
 class ReuseModeTests(unittest.TestCase):
-    def test_unset_or_empty_is_the_released_sha_rule_and_other_values_stop_the_run(self):
-        self.assertEqual(DEFAULT_REUSE_MODE, "sha")
-        self.assertEqual(reuse_mode({}), "sha")
-        self.assertEqual(reuse_mode({"CI_REUSE_MODE": ""}), "sha")
+    def test_unset_or_empty_is_tree_sha_is_the_rollback_and_other_values_stop_the_run(self):
+        """Tree reuse is the default since the switch; `sha` restores the exact-SHA rule."""
+        self.assertEqual(DEFAULT_REUSE_MODE, "tree")
+        self.assertEqual(reuse_mode({}), "tree")
+        self.assertEqual(reuse_mode({"CI_REUSE_MODE": ""}), "tree")
         self.assertEqual(reuse_mode({"CI_REUSE_MODE": "sha"}), "sha")
         self.assertEqual(reuse_mode({"CI_REUSE_MODE": "tree"}), "tree")
-        for value in ("bogus", "TREE", " tree", "tree ", "full", "none", "true"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
+        for value in ("bogus", "TREE", " tree", "tree ", "full", "none", "true", "SHA", "sha\n"):
+            with self.subTest(value=value), self.assertRaises(ValueError) as raised:
                 reuse_mode({"CI_REUSE_MODE": value})
+            # One fixed code and message, whatever the value: the variable is never echoed.
+            self.assertIsInstance(raised.exception, releases.ReuseModeError)
+            self.assertEqual(
+                str(raised.exception),
+                "REUSE_MODE_INVALID: CI_REUSE_MODE must be 'sha' or 'tree' (unset means 'tree')",
+            )
 
 
 class GreenBranchRunTests(unittest.TestCase):
@@ -1062,7 +1070,7 @@ class BaselineOutputTests(unittest.TestCase):
         for decision in (FULL, PARTIAL, releases.not_reused("NO_GREEN_TREE_RUN"),
                          releases.not_reused(REUSE_LOOKUP_FAILED)):
             for sha_private in (False, True):
-                for mode in ({}, {"CI_REUSE_MODE": ""}, {"CI_REUSE_MODE": "sha"}):
+                for mode in ({"CI_REUSE_MODE": "sha"},):
                     with self.subTest(decision=decision["reason"], sha_private=sha_private, mode=mode):
                         values, shadow, _, private, decide = self.outputs(
                             {**MAIN_PUSH, **mode}, decision=decision, sha_private=sha_private
@@ -1086,7 +1094,7 @@ class BaselineOutputTests(unittest.TestCase):
         """private-prep runs without --shadow: in sha mode it skips the lookup and keeps its outputs; tree mode,
         whose private_verified can use the decision, still looks it up."""
         for sha_private in (False, True):
-            for mode in ({}, {"CI_REUSE_MODE": "sha"}):
+            for mode in ({"CI_REUSE_MODE": "sha"},):
                 with self.subTest(sha_private=sha_private, mode=mode):
                     with_shadow, _, _, _, _ = self.outputs({**MAIN_PUSH, **mode}, decision=FULL, sha_private=sha_private)
                     values, shadow, _, private, decide = self.outputs(
@@ -1098,13 +1106,15 @@ class BaselineOutputTests(unittest.TestCase):
                     self.assertEqual(
                         shadow, {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **releases.not_reused("NOT_COMPUTED")}
                     )
-        values, shadow, _, _, decide = self.outputs({**MAIN_PUSH, "CI_REUSE_MODE": "tree"}, decision=FULL, shadow=False)
-        decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
-        self.assertEqual((values["private_verified"], values["reuse_scope"]), ("true", "full"))
-        self.assertEqual(shadow["reason"], "SAME_TREE_SAME_BASE")
+        for mode in ({}, {"CI_REUSE_MODE": ""}, {"CI_REUSE_MODE": "tree"}):
+            with self.subTest(mode=mode):
+                values, shadow, _, _, decide = self.outputs({**MAIN_PUSH, **mode}, decision=FULL, shadow=False)
+                decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+                self.assertEqual((values["private_verified"], values["reuse_scope"]), ("true", "full"))
+                self.assertEqual(shadow["reason"], "SAME_TREE_SAME_BASE")
 
     def test_the_existing_outputs_keep_their_values_and_order(self):
-        values, _, _, _, _ = self.outputs(MAIN_PUSH, decision=FULL, base="", base_diff=1)
+        values, _, _, _, _ = self.outputs({**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, decision=FULL, base="", base_diff=1)
         self.assertEqual(
             list(values.items())[:3], [("base", ""), ("proto_breaking", "true"), ("private_verified", "false")]
         )
@@ -1264,7 +1274,7 @@ class BaselineCommandTests(unittest.TestCase):
                 self.assertIn("| full | `SAME_TREE_SAME_BASE` |", summary)
 
     def test_the_private_preparation_in_sha_mode_skips_the_lookup_and_the_summary(self):
-        written, stdout, summary, decide = self.run_main(["baseline"], MAIN_PUSH, FULL)
+        written, stdout, summary, decide = self.run_main(["baseline"], {**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, FULL)
         decide.assert_not_called()
         self.assertEqual(
             written.splitlines(),
@@ -1322,6 +1332,418 @@ class BaselineCommandTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("CI_REUSE_MODE must be", result.stderr)
+
+
+
+MAIN_SHA = MAIN_PUSH["GITHUB_SHA"]
+REUSE_RUN = "50"
+REUSE_URL = f"https://github.com/{REPOSITORY}/actions/runs/{REUSE_RUN}"
+TREE_CATALOG = [
+    release("tasks"),
+    release("recall"),
+    release("recall", "extension"),
+    release("website", "website"),
+    release("website-relay"),
+    release("newsletter", "image"),
+    release("platform", "image"),
+    release("codex-gateway", "image"),
+]
+# Two Workers, the paired images, the extension and the Website (which has no artifact).
+TREE_SELECTED = select(
+    TREE_CATALOG,
+    [release("tasks"), release("recall"), release("newsletter", "image"), release("recall", "extension"),
+     release("website", "website")],
+)
+TREE_ARTIFACTS = [item for item in TREE_SELECTED if item["kind"] != "website"]
+
+
+class ArtifactWorld(World):
+    """The reused branch run as `releases.py select` re-reads it: run record, commit tree, jobs and artifacts."""
+
+    def __init__(self, *, sha="a" * 40, failed=(), expired=(), missing=(), expiring=(), named_sha=None, **run):
+        """`expiring` artifacts have 23 hours left; the others 6 days. `named_sha` names the commit-stamped
+        artifacts with another commit than the run's head (a branch run's own ci.yml can name them anything)."""
+        super().__init__()
+        self.now = dt.datetime.now(dt.UTC)
+        self.add(int(REUSE_RUN), sha=sha, **run)
+        self.jobs[REUSE_RUN] += [
+            {"name": job_name(item), "status": "completed",
+             "conclusion": "failure" if item["app"] + "/" + item["kind"] in failed else "success"}
+            for item in TREE_ARTIFACTS
+        ]
+        self.artifacts = [
+            {
+                "name": artifact_name(item, named_sha or sha, TREE),
+                "expired": item["app"] + "/" + item["kind"] in expired,
+                "expires_at": (
+                    self.now + (dt.timedelta(hours=23) if item["app"] + "/" + item["kind"] in expiring
+                                else dt.timedelta(days=6))
+                ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            for item in TREE_ARTIFACTS
+            if item["app"] + "/" + item["kind"] not in missing
+        ]
+
+    def get(self, path):
+        if path == f"/repos/{REPOSITORY}/actions/runs/{REUSE_RUN}/artifacts?per_page=100":
+            self.paths.append(path)
+            return {"total_count": len(self.artifacts), "artifacts": self.artifacts}
+        return super().get(path)
+
+    def reuse(self, sha=MAIN_SHA, artifacts=TREE_ARTIFACTS, run=REUSE_RUN, now=None):
+        return releases.tree_reusable_artifacts(REPOSITORY, CURRENT, run, sha, TREE, artifacts, self.get,
+                                                now=now or self.now)
+
+
+def built(values):
+    return sorted((item["kind"], item["app"]) for item in json.loads(values["artifact_matrix"])["include"])
+
+
+def run_ids(values):
+    return {key: values[key] for key in ("artifact_run_id", "image_artifact_run_id", "extension_artifact_run_id")}
+
+
+class TreeArtifactReuseTests(unittest.TestCase):
+    """Tree mode: Worker archives from the reused run all or nothing; images and the extension only from this commit."""
+
+    def outputs(self, reused):
+        return outputs(TREE_CATALOG, TREE_SELECTED, {}, tree_reuse=reused)
+
+    def test_another_commit_of_the_tree_supplies_only_the_worker_archives(self):
+        world = ArtifactWorld(sha="a" * 40)
+        reused = world.reuse()
+        self.assertEqual(reused, {"worker": {"id": REUSE_RUN, "url": REUSE_URL}})
+        values = self.outputs(reused)
+        self.assertEqual(run_ids(values), {"artifact_run_id": REUSE_RUN, "image_artifact_run_id": "",
+                                           "extension_artifact_run_id": ""})
+        self.assertEqual((values["artifact_run_url"], values["extension_artifact_run_url"]), (REUSE_URL, ""))
+        # Main builds the commit-stamped images and extension itself; no Worker archive is rebuilt.
+        self.assertEqual(built(values), [("extension", "recall"), ("image", "newsletter"), ("image", "platform")])
+        self.assertEqual((values["has_artifacts"], values["artifacts_reused"]), ("true", "true"))
+        # Deployment selection never depends on reuse.
+        for key in ("tasks_deploy", "recall_deploy", "newsletter_deploy", "platform_publish",
+                    "recall_extension_publish", "website_deploy"):
+            self.assertEqual(values[key], "true", key)
+        # The tree is re-read from the commit and the gate from the run's jobs, never trusted from the decision.
+        self.assertIn(f"/repos/{REPOSITORY}/git/commits/" + "a" * 40, world.paths)
+
+    def test_the_same_commit_supplies_every_kind_and_main_builds_nothing(self):
+        world = ArtifactWorld(sha=MAIN_SHA)
+        reused = world.reuse()
+        self.assertEqual(set(reused), {"worker", "image", "extension"})
+        values = self.outputs(reused)
+        self.assertEqual(run_ids(values), dict.fromkeys(run_ids(values), REUSE_RUN))
+        self.assertEqual(values["extension_artifact_run_url"], REUSE_URL)
+        self.assertEqual((built(values), values["has_artifacts"]), ([], "false"))
+
+    def test_one_failed_build_or_one_expired_or_missing_archive_rebuilds_every_worker(self):
+        for case in ({"failed": ("tasks/worker",)}, {"expired": ("recall/worker",)}, {"missing": ("tasks/worker",)}):
+            with self.subTest(case=case):
+                world = ArtifactWorld(sha=MAIN_SHA, **case)
+                reused = world.reuse()
+                self.assertNotIn("worker", reused)
+                self.assertEqual(set(reused), {"image", "extension"})
+                values = self.outputs(reused)
+                self.assertEqual(built(values), [("worker", "recall"), ("worker", "tasks")])
+                self.assertEqual(values["artifact_run_id"], "")
+                self.assertEqual(values["image_artifact_run_id"], REUSE_RUN)
+
+    def test_an_archive_with_less_than_a_day_left_rebuilds_its_kind(self):
+        """A re-run of a failed main deploy reuses the Changes outputs and downloads the archives again, so a reused
+        artifact must outlive the margin: one Worker archive with 23 hours left rebuilds every Worker on main."""
+        self.assertEqual(releases.REUSE_ARTIFACT_MARGIN, dt.timedelta(hours=24))
+        world = ArtifactWorld(sha=MAIN_SHA, expiring=("recall/worker",))
+        reused = world.reuse()
+        self.assertEqual(set(reused), {"image", "extension"})
+        values = self.outputs(reused)
+        self.assertEqual(built(values), [("worker", "recall"), ("worker", "tasks")])
+        self.assertEqual(values["artifact_run_id"], "")
+        # The margin applies to the commit-stamped kinds as well.
+        self.assertEqual(set(ArtifactWorld(sha=MAIN_SHA, expiring=("newsletter/image",)).reuse()),
+                         {"worker", "extension"})
+        # With every archive 6 days from expiry, a day later they still qualify; five and a half days later they do not.
+        world = ArtifactWorld(sha=MAIN_SHA)
+        self.assertEqual(set(world.reuse(now=world.now + dt.timedelta(days=1))), {"worker", "image", "extension"})
+        self.assertEqual(world.reuse(now=world.now + dt.timedelta(days=5, hours=12)), {})
+
+    def test_an_archive_without_a_readable_expiry_is_not_reused(self):
+        for value in (None, "", "soon", "2026-13-40T00:00:00Z", "2099-01-01T00:00:00", 1893456000):
+            with self.subTest(expires_at=value):
+                world = ArtifactWorld(sha=MAIN_SHA)
+                for item in world.artifacts:
+                    if item["name"].startswith("worker-tasks-"):
+                        if value is None:
+                            del item["expires_at"]
+                        else:
+                            item["expires_at"] = value
+                self.assertEqual(set(world.reuse()), {"image", "extension"})
+        self.assertTrue(releases.expires_after("2099-01-01T00:00:00+00:00", dt.datetime.now(dt.UTC)))
+        self.assertFalse(releases.expires_after("2000-01-01T00:00:00Z", dt.datetime.now(dt.UTC)))
+
+    def test_commit_stamped_artifacts_of_main_sha_in_another_commits_run_are_not_reused(self):
+        """A branch run of this tree at another commit may list artifacts named after main's SHA (its own ci.yml
+        names them); images and the extension still come only from a run whose head is this commit."""
+        world = ArtifactWorld(sha="a" * 40, named_sha=MAIN_SHA)
+        names = {item["name"] for item in world.artifacts}
+        self.assertTrue({"newsletter-image-" + MAIN_SHA, "recall-extensions-" + MAIN_SHA} <= names)
+        reused = world.reuse()
+        self.assertEqual(reused, {"worker": {"id": REUSE_RUN, "url": REUSE_URL}})
+        values = self.outputs(reused)
+        self.assertEqual(run_ids(values), {"artifact_run_id": REUSE_RUN, "image_artifact_run_id": "",
+                                           "extension_artifact_run_id": ""})
+        self.assertEqual(values["extension_artifact_run_url"], "")
+        self.assertEqual(built(values), [("extension", "recall"), ("image", "newsletter"), ("image", "platform")])
+
+    def test_images_and_the_extension_are_each_all_or_nothing_too(self):
+        for case, kept in (
+            ({"failed": ("platform/image",)}, {"worker", "extension"}),
+            ({"expired": ("newsletter/image",)}, {"worker", "extension"}),
+            ({"missing": ("recall/extension",)}, {"worker", "image"}),
+        ):
+            with self.subTest(case=case):
+                reused = ArtifactWorld(sha=MAIN_SHA, **case).reuse()
+                self.assertEqual(set(reused), kept)
+                values = self.outputs(reused)
+                self.assertEqual(
+                    values["image_artifact_run_id"] == REUSE_RUN, "image" in kept
+                )
+                self.assertEqual(
+                    values["extension_artifact_run_id"] == REUSE_RUN, "extension" in kept
+                )
+                # A main-built kind is in the matrix with all its members.
+                for kind in {"worker", "image", "extension"} - kept:
+                    self.assertTrue(any(item[0] == kind for item in built(values)))
+
+    def test_an_unproven_run_supplies_nothing(self):
+        for name, run in (
+            ("another workflow", {"workflow": 8}),
+            ("failed run", {"conclusion": "failure"}),
+            ("main", {"branch": "main"}),
+            ("dispatch", {"event": "workflow_dispatch"}),
+            ("another tree", {"tree": OTHER_TREE}),
+            ("gate failed", {"gate": "failure"}),
+            ("gate skipped", {"gate": "skipped"}),
+        ):
+            with self.subTest(case=name):
+                self.assertEqual(ArtifactWorld(sha=MAIN_SHA, **run).reuse(), {})
+        world = ArtifactWorld(sha=MAIN_SHA)
+        for run in ("", "abc", CURRENT):
+            with self.subTest(run=run):
+                self.assertEqual(world.reuse(run=run), {})
+        self.assertEqual(world.reuse(artifacts=[]), {})
+
+    def test_a_failed_artifact_lookup_builds_every_artifact_on_main(self):
+        def failing(path):
+            raise urllib.error.URLError("synthetic")
+
+        stdout = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, MAIN_PUSH),
+            mock.patch.object(releases, "bounded_reads", return_value=(failing, None)),
+            contextlib.redirect_stdout(stdout),
+        ):
+            self.assertEqual(releases.tree_artifacts(REUSE_RUN, TREE, TREE_ARTIFACTS), {})
+        self.assertEqual(stdout.getvalue(), "REUSE_ARTIFACTS_LOOKUP_FAILED: main builds every selected artifact\n")
+        values = self.outputs({})
+        self.assertEqual(built(values), sorted((item["kind"], item["app"]) for item in TREE_ARTIFACTS))
+        self.assertEqual(run_ids(values), dict.fromkeys(run_ids(values), ""))
+        self.assertEqual((values["has_artifacts"], values["artifacts_reused"]), ("true", "false"))
+
+    def test_tree_reuse_never_mixes_with_the_exact_sha_run(self):
+        with self.assertRaises(ValueError):
+            outputs(TREE_CATALOG, TREE_SELECTED, {"id": "42", "url": "u"}, tree_reuse={})
+        with self.assertRaises(ValueError):
+            outputs(TREE_CATALOG, TREE_SELECTED, {}, tree_reuse={"website": {"id": "1", "url": "u"}})
+        # A resume builds nothing and reuses nothing whatever it is handed.
+        values = outputs(TREE_CATALOG, TREE_CATALOG, {}, resume="newsletter",
+                         tree_reuse={"worker": {"id": REUSE_RUN, "url": REUSE_URL}})
+        self.assertEqual((built(values), values["has_artifacts"]), ([], "false"))
+        self.assertEqual(run_ids(values), dict.fromkeys(run_ids(values), ""))
+
+
+# `releases.py select` before tree reuse, recorded from the exact-SHA implementation for TREE_SELECTED without reuse
+# and with exact-SHA run 42. In sha mode these lines must stay byte-identical; three run IDs follow them.
+EXACT_SHA_BEFORE = {
+    "": (
+        'tasks_deploy=true\nrecall_deploy=true\nwebsite_deploy=true\nwebsite_relay_deploy=false\nnewsletter_deploy=true\n'
+        'platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\nplatform_publish=true\n'
+        'artifact_run_id=\nartifact_run_url=\nartifacts_reused=false\nhas_artifacts=true\n'
+        'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
+        '{"app":"newsletter","kind":"image","target":"//newsletter:newsletter"},'
+        '{"app":"platform","kind":"image","target":"//platform:platform"},'
+        '{"app":"recall","kind":"worker","target":"//recall:recall"},'
+        '{"app":"tasks","kind":"worker","target":"//tasks:tasks"}]}\n'
+        'recipe_check=false\nrecipe_check_matrix={"include":[]}\nrelease_all=false\n'
+    ),
+    "42": (
+        'tasks_deploy=true\nrecall_deploy=true\nwebsite_deploy=true\nwebsite_relay_deploy=false\nnewsletter_deploy=true\n'
+        'platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\nplatform_publish=true\n'
+        'artifact_run_id=42\nartifact_run_url=https://github.com/owner/repo/actions/runs/42\nartifacts_reused=true\n'
+        'has_artifacts=false\n'
+        'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
+        '{"app":"newsletter","kind":"image","target":"//newsletter:newsletter"},'
+        '{"app":"platform","kind":"image","target":"//platform:platform"},'
+        '{"app":"recall","kind":"worker","target":"//recall:recall"},'
+        '{"app":"tasks","kind":"worker","target":"//tasks:tasks"}]}\n'
+        'recipe_check=false\nrecipe_check_matrix={"include":[]}\nrelease_all=false\n'
+    ),
+}
+
+
+class SelectCommandReuseTests(unittest.TestCase):
+    """`releases.py select` as ci.yml runs it on a main push, with and without the baseline's reuse run."""
+
+    PLAN = {
+        "tree": TREE,
+        "release_catalog": TREE_CATALOG,
+        "releases": [release("tasks"), release("recall"), release("newsletter", "image"),
+                     release("recall", "extension"), release("website", "website")],
+        "recipes": [],
+        "release_all": False,
+    }
+
+    def run_select(self, *args, exact=None, world=None):
+        with tempfile.TemporaryDirectory() as directory:
+            plan_path = os.path.join(directory, "plan.json")
+            output = os.path.join(directory, "output")
+            with open(plan_path, "w", encoding="utf-8") as handle:
+                json.dump(self.PLAN, handle)
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {**MAIN_PUSH, "GITHUB_OUTPUT": output}),
+                mock.patch.object(releases, "reusable_artifacts", return_value=exact or {}) as sha_rule,
+                mock.patch.object(releases, "bounded_reads", return_value=((world or ArtifactWorld()).get, None)),
+                contextlib.redirect_stdout(stdout),
+            ):
+                releases.main(["select", "--plan", plan_path, "--app", "", "--resume-sha", "", *args])
+            with open(output, encoding="utf-8") as handle:
+                return handle.read(), sha_rule
+
+    def test_without_a_reuse_run_the_exact_sha_outputs_are_byte_identical(self):
+        """sha mode (and tree mode without a decision): the released rule, its outputs unchanged, then three IDs."""
+        for run_id, args in (("", ()), ("", ("--reuse-run", "")), ("42", ()), ("42", ("--reuse-run", ""))):
+            with self.subTest(run=run_id, args=args):
+                exact = {"id": run_id, "url": f"https://github.com/{REPOSITORY}/actions/runs/{run_id}"} if run_id else {}
+                written, sha_rule = self.run_select(*args, exact=exact)
+                sha_rule.assert_called_once_with(REPOSITORY, CURRENT, MAIN_SHA, TREE, TREE_ARTIFACTS, github_get)
+                before = EXACT_SHA_BEFORE[run_id]
+                self.assertTrue(written.startswith(before), written)
+                url = exact.get("url", "")
+                self.assertEqual(
+                    written[len(before):],
+                    f"image_artifact_run_id={run_id}\nextension_artifact_run_id={run_id}\n"
+                    f"extension_artifact_run_url={url}\n",
+                )
+
+    def test_a_reuse_run_applies_the_tree_rule_instead(self):
+        written, sha_rule = self.run_select("--reuse-run", REUSE_RUN, world=ArtifactWorld(sha="a" * 40))
+        sha_rule.assert_not_called()
+        values = dict(line.split("=", 1) for line in written.splitlines())
+        self.assertEqual(run_ids(values), {"artifact_run_id": REUSE_RUN, "image_artifact_run_id": "",
+                                           "extension_artifact_run_id": ""})
+        self.assertEqual(built(values), [("extension", "recall"), ("image", "newsletter"), ("image", "platform")])
+
+    def test_the_reuse_run_argument_is_checked(self):
+        for argv in (
+            ["select", "--plan", "p.json", "--reuse-run", "50; true"],
+            ["select", "--plan", "p.json", "--reuse-run", "-1"],
+            ["baseline", "--reuse-run", "50"],
+            ["select", "--plan", "p.json", "--verified-plan", "v.json"],
+        ):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    releases.main(argv)
+                self.assertEqual(raised.exception.code, 2)
+
+
+class VerifiedPlanTests(unittest.TestCase):
+    """The Changes baseline hands plan.py exactly the branch plan its tree decision verified."""
+
+    def test_the_decision_keeps_every_usable_plan_it_read(self):
+        world = World()
+        world.add(60, document=plan(base=OTHER_BASE), created_at="2026-12-01T00:10:00Z")
+        world.add(50, document=plan(base=MAIN_BASE, groups={"cpu": ["//a:cpu"]}, main_always=["//a:cpu"]),
+                  created_at="2026-12-01T00:05:00Z")
+        documents = {}
+        decision = reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, world.get, world.download,
+                                  documents=documents)
+        self.assertEqual((decision["scope"], decision["run_id"]), ("full", "50"))
+        self.assertEqual(documents, {"60": plan(base=OTHER_BASE),
+                                     "50": plan(base=MAIN_BASE, groups={"cpu": ["//a:cpu"]},
+                                                main_always=["//a:cpu"])})
+        # Unusable plans are never kept.
+        world = World()
+        world.add(50, document=plan(tree=OTHER_TREE))
+        documents = {}
+        reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, world.get, world.download, documents=documents)
+        self.assertEqual(documents, {})
+
+    def run_main(self, env, decision, document=None, argv=("baseline", "--shadow")):
+        def decide(*args, documents=None):
+            if documents is not None and document is not None:
+                documents[decision["run_id"]] = document
+            return decision
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = os.path.join(directory, "verified-plan.json")
+            with (
+                mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": os.path.join(directory, "output"),
+                                             "GITHUB_STEP_SUMMARY": ""}),
+                mock.patch.object(releases, "baseline", return_value=MAIN_BASE),
+                mock.patch.object(releases.subprocess, "run", side_effect=git_answers()),
+                mock.patch.object(releases, "reusable_private_check", return_value=False),
+                mock.patch.object(releases, "bounded_reads", return_value=("get", "download")),
+                mock.patch.object(releases, "reuse_decision", side_effect=decide) as called,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                releases.main([*argv, "--verified-plan", target])
+            written = None
+            if os.path.exists(target):
+                with open(target, encoding="utf-8") as handle:
+                    written = json.load(handle)
+        return written, called
+
+    def test_tree_mode_writes_the_verified_plan_of_a_full_or_partial_decision(self):
+        document = plan(groups={"cpu": ["//a:cpu"], "node": ["//a:node"]}, main_always=["//a:cpu"])
+        for env in (MAIN_PUSH, {**MAIN_PUSH, "CI_REUSE_MODE": "tree"}):
+            for decision in (FULL, PARTIAL):
+                with self.subTest(mode=env.get("CI_REUSE_MODE"), scope=decision["scope"]):
+                    written, called = self.run_main(env, {**decision, "run_id": "50"}, document)
+                    self.assertEqual(written, document)
+                    self.assertIn("documents", called.call_args.kwargs)
+
+    def test_scope_none_sha_mode_and_branches_write_nothing(self):
+        document = plan()
+        written, _ = self.run_main(MAIN_PUSH, releases.not_reused("NO_GREEN_TREE_RUN"), document)
+        self.assertIsNone(written)
+        # sha mode makes the shadow lookup exactly as before (no plan kept) and acts on nothing.
+        written, called = self.run_main({**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, FULL, document)
+        self.assertIsNone(written)
+        called.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+        written, called = self.run_main(BRANCH_PUSH, FULL, document)
+        self.assertIsNone(written)
+        called.assert_not_called()
+
+    def test_a_reuse_decision_without_its_plan_stops_the_step(self):
+        with self.assertRaisesRegex(RuntimeError, "no verified plan"):
+            self.run_main(MAIN_PUSH, FULL, None)
+
+    def test_an_invalid_mode_stops_with_the_fixed_code_and_never_echoes_the_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, releases.__file__, "baseline", "--shadow"],
+                cwd=directory,
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **MAIN_PUSH,
+                     "CI_REUSE_MODE": "zz-unknown-value", "GITHUB_OUTPUT": os.path.join(directory, "output")},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("::error::REUSE_MODE_INVALID: ", result.stderr)
+            self.assertNotIn("zz-unknown-value", result.stderr + result.stdout)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(os.path.exists(os.path.join(directory, "output")))
 
 
 if __name__ == "__main__":

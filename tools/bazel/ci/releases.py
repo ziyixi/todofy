@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import io
 import json
 import os
@@ -29,10 +30,13 @@ OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 GATE = "CI gate"
 PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
 
-# Reuse rule on main pushes. `sha` is the released rule: only an exact-SHA green branch run. `tree` is the candidate
-# rule: a green branch run of the same code tree. The repository variable CI_REUSE_MODE overrides the default.
+# Reuse rule on main pushes. `tree`, the default, reuses a green branch run of the same code tree (a squash merge keeps
+# the branch's tree); `sha`, the rollback, reuses only an exact-SHA green branch run, exactly as before tree reuse.
+# The repository variable CI_REUSE_MODE overrides the default.
 REUSE_MODES = ("sha", "tree")
-DEFAULT_REUSE_MODE = "sha"
+DEFAULT_REUSE_MODE = "tree"
+# Any other CI_REUSE_MODE stops the run with this fixed code; the value itself is never printed.
+REUSE_MODE_INVALID = "REUSE_MODE_INVALID"
 # The tree lookup reads at most this many candidate runs, newest first, within this many seconds overall.
 REUSE_CANDIDATES = 5
 REUSE_BUDGET_SECONDS = 25
@@ -50,6 +54,11 @@ REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # commit and tree IDs, a run ID, the scope and a reason code; never a branch name, URL or token.
 SHADOW_PREFIX = "REUSE_SHADOW "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
+# The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
+ARTIFACT_KINDS = ("worker", "image", "extension")
+# Tree reuse takes an artifact from the branch run only while it has at least this long left before GitHub expires it
+# (7 days after that run). "Re-run failed jobs" on a main deploy reuses the Changes outputs and downloads it again.
+REUSE_ARTIFACT_MARGIN = dt.timedelta(hours=24)
 
 
 def github_request(
@@ -287,6 +296,76 @@ def reusable_artifacts(
     return {}
 
 
+def expires_after(expires_at: object, deadline: dt.datetime) -> bool:
+    """Whether GitHub's `expires_at` (ISO 8601) lies after the deadline; a missing or malformed time does not."""
+    if not isinstance(expires_at, str):
+        return False
+    try:
+        moment = dt.datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and moment > deadline
+
+
+def tree_reusable_artifacts(
+    repository: str,
+    run_id: str,
+    reuse_run: str,
+    sha: str,
+    tree: str,
+    artifacts: list[Release],
+    get: Callable[[str], dict],
+    *,
+    now: dt.datetime | None = None,
+) -> dict[str, dict]:
+    """The artifact kinds main takes from the reused branch run of its code tree: {kind: {"id", "url"}}.
+
+    The run is proven again from GitHub's records (this workflow, a successful branch push whose head commit has this
+    tree and whose latest `CI gate` passed). Worker archives depend only on the tree: they are reused all or nothing,
+    when every selected Worker's build job in that run succeeded and every `worker-<app>-<tree>` artifact is listed;
+    otherwise main builds them all. Images and the Recall extension embed the commit, so they are reused only when the
+    run built this very commit, under the same all-or-nothing rule per kind; otherwise main builds them. An artifact
+    counts as listed only while unexpired with at least REUSE_ARTIFACT_MARGIN left, so a re-run of a failed main
+    deploy, which reuses these outputs, can still download it.
+    """
+    if not artifacts or not reuse_run.isdigit() or reuse_run == str(run_id):
+        return {}
+    workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
+    run = get(f"/repos/{repository}/actions/runs/{reuse_run}")
+    if not (
+        str(run["id"]) == reuse_run
+        and run["workflow_id"] == workflow
+        and run["event"] == "push"
+        and run["conclusion"] == "success"
+        and run["head_branch"] not in (None, "main")
+        and tree_of(repository, run["head_sha"], get) == tree
+    ):
+        return {}
+    passed = passed_jobs(run_jobs(repository, reuse_run, get))
+    if GATE not in passed:
+        return {}
+    listing = get(f"/repos/{repository}/actions/runs/{reuse_run}/artifacts?per_page=100")[
+        "artifacts"
+    ]
+    deadline = (now or dt.datetime.now(dt.UTC)) + REUSE_ARTIFACT_MARGIN
+    available = {
+        item["name"]
+        for item in listing
+        if item.get("expired") is False and expires_after(item.get("expires_at"), deadline)
+    }
+    source = {"id": reuse_run, "url": run["html_url"]}
+    reused = {}
+    for kind in ARTIFACT_KINDS:
+        items = [item for item in artifacts if item["kind"] == kind]
+        if not items or (kind != "worker" and run["head_sha"] != sha):
+            continue
+        if all(job_name(item) in passed for item in items) and {
+            artifact_name(item, sha, tree) for item in items
+        } <= available:
+            reused[kind] = source
+    return reused
+
+
 def reusable_private_check(
     repository: str,
     run_id: str,
@@ -325,12 +404,16 @@ def reusable_private_check(
     return False
 
 
+class ReuseModeError(ValueError):
+    """An unknown CI_REUSE_MODE: the run stops with REUSE_MODE_INVALID instead of guessing."""
+
+
 def reuse_mode(env: Mapping[str, str]) -> str:
     """CI_REUSE_MODE, unset or empty meaning the default. Any other value stops the run instead of guessing."""
     mode = env.get("CI_REUSE_MODE") or DEFAULT_REUSE_MODE
     if mode not in REUSE_MODES:
-        raise ValueError(
-            f"CI_REUSE_MODE must be 'sha' or 'tree' (unset means '{DEFAULT_REUSE_MODE}')"
+        raise ReuseModeError(
+            f"{REUSE_MODE_INVALID}: CI_REUSE_MODE must be 'sha' or 'tree' (unset means '{DEFAULT_REUSE_MODE}')"
         )
     return mode
 
@@ -441,6 +524,8 @@ def reuse_decision(
     base: str,
     get: Callable[[str], dict],
     download: Callable[[str], bytes],
+    *,
+    documents: dict[str, dict] | None = None,
 ) -> dict:
     """Which green branch run of this code tree a main push could reuse, read-only.
 
@@ -448,7 +533,8 @@ def reuse_decision(
     same cumulative diff. partial: same tree and plan, another base. none: no such run. The newest full run wins even
     when a newer partial one exists (stacked branches after a failed main run), so the plans of all proven runs are
     read until one is full. Any error reading GitHub or a plan is none with REUSE_LOOKUP_FAILED, so an optimization
-    never fails or blocks a run.
+    never fails or blocks a run. With `documents`, every usable plan read is kept there by run ID, so the plan step
+    acts on exactly the plan this decision verified.
     """
 
     def reused(run: dict, full: bool) -> dict:
@@ -474,6 +560,8 @@ def reuse_decision(
                 or not isinstance(plan.get("main_always"), list)
             ):
                 continue
+            if documents is not None:
+                documents[run["id"]] = plan
             if plan.get("base") == base:
                 return reused(run, True)
             other_base = other_base or run
@@ -557,16 +645,17 @@ def source_tree(head: str) -> str:
 
 
 def baseline_outputs(
-    env: dict[str, str], *, shadow: bool = False
+    env: dict[str, str], *, shadow: bool = False, documents: dict[str, dict] | None = None
 ) -> tuple[dict[str, str], dict]:
     """The baseline step's outputs, and the tree reuse decision (reported in both modes) behind its reuse_* values.
 
     `base`, `proto_breaking` and `private_verified` come first and exactly as before. The tree decision is computed
     on main pushes in addition and read-only: in tree mode, which acts on it, and in sha mode only with `shadow`
     (the Changes step, whose log `metrics.py reuse` reads), so the private preparation does not repeat a lookup
-    nobody reads. In sha mode the reuse_* outputs stay none and empty; in tree mode they carry the decision, and a
-    full-scope branch run whose private check passed also verifies the private sources. reuse_scope is never empty,
-    so a later consumer can fail closed on any other value.
+    nobody reads. In sha mode the reuse_* outputs stay none and empty and the lookup runs exactly as in the shadow; in
+    tree mode they carry the decision, and a full-scope branch run whose private check passed also verifies the
+    private sources. reuse_scope is never empty, so a consumer can fail closed on any other value. In tree mode,
+    `documents` (when given) receives the plans the decision read, by run ID.
     """
     mode = reuse_mode(env)
     base = baseline(env)
@@ -584,6 +673,15 @@ def baseline_outputs(
     tree = source_tree(env["GITHUB_SHA"])
     if not main_push(env):
         decision = not_reused(NOT_MAIN_PUSH)
+    elif mode == "tree" and documents is not None:
+        decision = reuse_decision(
+            env["GITHUB_REPOSITORY"],
+            env["GITHUB_RUN_ID"],
+            tree,
+            base,
+            *bounded_reads(),
+            documents=documents,
+        )
     elif mode == "tree" or shadow:
         decision = reuse_decision(
             env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads()
@@ -618,11 +716,16 @@ def shadow_summary(shadow: Mapping[str, str]) -> str:
     )
     if shadow["mode"] == "sha":
         effect = (
-            "Shadow only: `CI_REUSE_MODE` is `sha`, so reuse still needs an exact-SHA branch run and nothing"
-            " acts on this decision."
+            "Shadow only: `CI_REUSE_MODE` is `sha` (the rollback), so reuse still needs an exact-SHA branch run and"
+            " nothing acts on this decision."
         )
     else:
-        effect = "`CI_REUSE_MODE` is `tree`: the baseline's `reuse_*` outputs carry this decision."
+        effect = (
+            "`CI_REUSE_MODE` is `tree` (the default) and main acts on this decision: `full` reruns only the"
+            " `main_always` checks, `partial` also the checks that branch run did not prove, `none` the whole plan."
+            " Worker archives come from that run when all of them are available there; images and the extension"
+            " only when it built this very commit."
+        )
     return (
         "### Tree reuse decision\n\n"
         f"{effect}\n\n"
@@ -654,7 +757,15 @@ def outputs(
     resume: str = "",
     checks: list[Release] = (),
     release_all: bool = False,
+    tree_reuse: dict[str, dict] | None = None,
 ) -> dict[str, str]:
+    """The select step's outputs.
+
+    `reused` is the exact-SHA rule's run, which supplies every artifact or none; `tree_reuse` (tree mode) names the
+    run each artifact kind comes from (tree_reusable_artifacts), and the matrix keeps only the kinds main builds.
+    Every output the exact-SHA rule had keeps its value and order; the image and extension run IDs come last, so the
+    image and extension jobs never fetch from a run that did not build this commit's image or extension.
+    """
     values = {
         item["app"].replace("-", "_") + "_deploy": "false"
         for item in catalog
@@ -679,14 +790,30 @@ def outputs(
         ] = "true"
         artifacts = []
         checks, release_all = [], False
+        tree_reuse = {} if tree_reuse is not None else None
+    if tree_reuse is None:
+        # The exact-SHA rule: one run supplies every artifact or none, and the matrix lists them all either way.
+        by_kind = dict.fromkeys(ARTIFACT_KINDS, reused) if reused else {}
+        matrix = artifacts
+        build = bool(artifacts) and not reused
+    else:
+        if reused or set(tree_reuse) - set(ARTIFACT_KINDS):
+            raise ValueError("Tree reuse names artifact kinds and replaces the exact-SHA run")
+        by_kind = tree_reuse
+        matrix = [item for item in artifacts if item["kind"] not in by_kind]
+        build = bool(matrix)
+    worker = by_kind.get("worker", {})
+    image = by_kind.get("image", {})
+    extension = by_kind.get("extension", {})
     values.update(
         {
-            "artifact_run_id": reused.get("id", ""),
-            "artifact_run_url": reused.get("url", ""),
-            "artifacts_reused": str(bool(reused)).lower(),
-            "has_artifacts": str(bool(artifacts) and not reused).lower(),
+            # Worker archives (the Worker deploys and recipe checks read these two).
+            "artifact_run_id": worker.get("id", ""),
+            "artifact_run_url": worker.get("url", ""),
+            "artifacts_reused": str(bool(by_kind)).lower(),
+            "has_artifacts": str(build).lower(),
             "artifact_matrix": json.dumps(
-                {"include": artifacts}, separators=(",", ":")
+                {"include": matrix}, separators=(",", ":")
             ),
             # Check-only jobs need no archive; ci.yml runs them only when the matrix is not empty.
             "recipe_check": str(bool(checks)).lower(),
@@ -695,9 +822,40 @@ def outputs(
                 separators=(",", ":"),
             ),
             "release_all": str(release_all).lower(),
+            "image_artifact_run_id": image.get("id", ""),
+            "extension_artifact_run_id": extension.get("id", ""),
+            "extension_artifact_run_url": extension.get("url", ""),
         }
     )
     return values
+
+
+def tree_artifacts(reuse_run: str, tree: str, artifacts: list[Release]) -> dict[str, dict]:
+    """Tree mode's artifact reuse from the baseline's run, within the lookup's time budget. A failed read only means
+    main builds every artifact, never a failed step."""
+    try:
+        return tree_reusable_artifacts(
+            os.environ["GITHUB_REPOSITORY"],
+            os.environ["GITHUB_RUN_ID"],
+            reuse_run,
+            os.environ["GITHUB_SHA"],
+            tree,
+            artifacts,
+            bounded_reads()[0],
+        )
+    except Exception:  # noqa: BLE001 - a failed lookup only means "build every artifact here".
+        print("REUSE_ARTIFACTS_LOOKUP_FAILED: main builds every selected artifact", flush=True)
+        return {}
+
+
+def write_verified_plan(path: Path, values: Mapping[str, str], documents: Mapping[str, dict]) -> None:
+    """Write the branch plan a full or partial decision verified, for the plan step; nothing for scope none."""
+    if values["reuse_scope"] == "none":
+        return
+    document = documents.get(values["reuse_run_id"])
+    if values["reuse_scope"] not in ("full", "partial") or not isinstance(document, dict):
+        raise RuntimeError("A reuse decision has no verified plan")
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
 def write_outputs(values: dict[str, str]) -> None:
@@ -720,10 +878,32 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="baseline: decide tree reuse on main pushes even when CI_REUSE_MODE does not act on it, to record it",
     )
+    parser.add_argument(
+        "--verified-plan",
+        type=Path,
+        help="baseline: write the branch plan a full or partial tree decision verified here, for plan.py",
+    )
+    parser.add_argument(
+        "--reuse-run",
+        default="",
+        help="select: the baseline's reuse_run_id; empty keeps the exact-SHA artifact rule",
+    )
     args = parser.parse_args(argv)
+    if args.reuse_run and (args.command != "select" or not args.reuse_run.isdigit()):
+        parser.error("--reuse-run takes the baseline's numeric reuse_run_id, for release selection")
+    if args.verified_plan is not None and args.command != "baseline":
+        parser.error("--verified-plan only applies to the baseline")
     if args.command == "baseline":
-        values, shadow = baseline_outputs(dict(os.environ), shadow=args.shadow)
+        documents = {} if args.verified_plan is not None else None
+        try:
+            values, shadow = baseline_outputs(
+                dict(os.environ), shadow=args.shadow, documents=documents
+            )
+        except ReuseModeError as error:
+            parser.exit(2, f"::error::{error}\n")
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
+        if args.verified_plan is not None:
+            write_verified_plan(args.verified_plan, values, documents)
         write_outputs(values)
     else:
         if args.plan is None:
@@ -752,19 +932,20 @@ def main(argv: list[str] | None = None) -> None:
         checks = recipe_checks(
             plan["release_catalog"], selected, recipes, release_all=release_all
         )
-        reused = {}
-        if (
-            os.environ.get("GITHUB_EVENT_NAME") == "push"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
-        ):
-            reused = reusable_artifacts(
-                os.environ["GITHUB_REPOSITORY"],
-                os.environ["GITHUB_RUN_ID"],
-                os.environ["GITHUB_SHA"],
-                plan["tree"],
-                [item for item in selected if item["kind"] != "website"],
-                github_get,
-            )
+        reused, tree_reuse = {}, None
+        if main_push(os.environ):
+            artifacts = [item for item in selected if item["kind"] != "website"]
+            if args.reuse_run:
+                tree_reuse = tree_artifacts(args.reuse_run, plan["tree"], artifacts)
+            else:
+                reused = reusable_artifacts(
+                    os.environ["GITHUB_REPOSITORY"],
+                    os.environ["GITHUB_RUN_ID"],
+                    os.environ["GITHUB_SHA"],
+                    plan["tree"],
+                    artifacts,
+                    github_get,
+                )
         write_outputs(
             outputs(
                 plan["release_catalog"],
@@ -773,6 +954,7 @@ def main(argv: list[str] | None = None) -> None:
                 resume=args.app if args.resume else "",
                 checks=checks,
                 release_all=release_all,
+                tree_reuse=tree_reuse,
             )
         )
 

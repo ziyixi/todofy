@@ -27,7 +27,7 @@ Parked 待安排，不发送定时提醒。保存主任务关闭详情；保存�
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
 计时动画不轮询服务器。Watch 用 create-only TaskInbox（仍接受 `home` 来源，但 Home 已不再建任务）；私人 MCP 用声明的 TasksApi 权限。
 
-正常发布只走同一 green SHA 的 main Actions，保留现有依赖顺序、迁移和生产对账。测试使用合成数据，覆盖真实
+正常发布只走 main Actions（分支通过 `CI gate`，main 代码树与之相同），保留现有依赖顺序、迁移和生产对账。测试使用合成数据，覆盖真实
 D1、请求重放、编辑、循环、父子关系、拖动、计时和浏览器界面；不操作原 Todoist 账户。
 
 - [设计和界面](docs/design.md)、[批准的视觉基准](design-qa.md)、[协作规则](AGENTS.md)

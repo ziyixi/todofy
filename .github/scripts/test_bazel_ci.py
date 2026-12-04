@@ -116,6 +116,8 @@ class BazelCI(unittest.TestCase):
                         "HAS_PRIVATE": "true",
                         "PRIVATE_HOME_ARTIFACT": "success",
                         "HAS_PRIVATE_HOME_ARTIFACT": "true",
+                        "REUSE_SCOPE": "none",
+                        "REUSE_RUN": "",
                     },
                     check=False,
                 )
@@ -135,6 +137,8 @@ class BazelCI(unittest.TestCase):
                     "HAS_PRIVATE": "false",
                     "PRIVATE_HOME_ARTIFACT": "skipped",
                     "HAS_PRIVATE_HOME_ARTIFACT": "false",
+                    "REUSE_SCOPE": "none",
+                    "REUSE_RUN": "",
                 },
                 check=False,
             ).returncode,
@@ -156,6 +160,8 @@ class BazelCI(unittest.TestCase):
                         "HAS_PRIVATE": "true",
                         "PRIVATE_HOME_ARTIFACT": status,
                         "HAS_PRIVATE_HOME_ARTIFACT": "true",
+                        "REUSE_SCOPE": "none",
+                        "REUSE_RUN": "",
                     },
                     check=False,
                 )
@@ -175,6 +181,8 @@ class BazelCI(unittest.TestCase):
                     "HAS_PRIVATE": "false",
                     "PRIVATE_HOME_ARTIFACT": "skipped",
                     "HAS_PRIVATE_HOME_ARTIFACT": "false",
+                    "REUSE_SCOPE": "none",
+                    "REUSE_RUN": "",
                 },
                 check=False,
             ).returncode,
@@ -182,11 +190,14 @@ class BazelCI(unittest.TestCase):
         )
 
     def test_reuse_mode_reaches_only_the_two_baseline_steps(self):
-        """CI_REUSE_MODE (unset means sha) reaches `releases.py baseline` in Changes and private-prep and nothing
-        else. Only Changes records the shadow decision in sha mode (--shadow); private-prep looks it up only in tree
-        mode. The decision's reuse_* outputs are emitted but not read yet, so the gate and every job are unchanged."""
+        """CI_REUSE_MODE (unset means tree, sha is the rollback) reaches `releases.py baseline` in Changes and
+        private-prep and nothing else. Only Changes records the decision in sha mode (--shadow) and hands the plan
+        step the branch plan a tree decision verified; private-prep looks it up only in tree mode. The decision's
+        reuse_scope and reuse_run_id are read only where main acts on them (the plan, release and proto steps of
+        Changes) and by the gate; the gate keeps its name, its needs and its always() condition."""
         commands = {
-            "changes": "python3 tools/bazel/ci/releases.py baseline --shadow",
+            "changes": 'python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan '
+            '"$RUNNER_TEMP/verified-plan.json"',
             "private-prep": "python3 tools/bazel/ci/releases.py baseline",
         }
         baselines = {}
@@ -219,15 +230,297 @@ class BazelCI(unittest.TestCase):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertEqual(text.count("vars.CI_REUSE_MODE"), 2)
         self.assertEqual(text.count("releases.py baseline --shadow"), 1)
-        self.assertNotIn("reuse_scope", text)
-        self.assertNotIn("reuse_run_", text)
-        self.assertNotIn("REUSE", str(self.jobs["gate"]))
+        # Before the switch nothing read the decision. Now exactly these places do, and reuse_run_url none.
+        self.assertNotIn("reuse_run_url", text)
+        readers = set()
+
+        def collect(where, value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    collect(where + (key,), item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect(where + (item.get("name") or item.get("id") or "?",) if isinstance(item, dict) else where,
+                            item)
+            elif isinstance(value, str) and re.search(r"\breuse_(scope|run_id)\b", value):
+                readers.add((*where, value))
+
+        collect((), self.jobs)
+        self.assertEqual(
+            readers,
+            {
+                ("changes", "outputs", "reuse_scope", "${{ steps.baseline.outputs.reuse_scope }}"),
+                ("changes", "outputs", "reuse_run_id", "${{ steps.baseline.outputs.reuse_run_id }}"),
+                ("changes", "steps", "Select affected checks and release targets", "env", "REUSE_SCOPE",
+                 "${{ steps.baseline.outputs.reuse_scope }}"),
+                ("changes", "steps", "Select independent publications and checked artifact reuse", "env",
+                 "REUSE_RUN", "${{ steps.baseline.outputs.reuse_run_id }}"),
+                ("changes", "steps", "Compare proto compatibility against the actual Git base", "if",
+                 "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'"),
+                ("gate", "steps", "Require all selected checks and compiled artifacts", "env", "REUSE_SCOPE",
+                 "${{ needs.changes.outputs.reuse_scope }}"),
+                ("gate", "steps", "Require all selected checks and compiled artifacts", "env", "REUSE_RUN",
+                 "${{ needs.changes.outputs.reuse_run_id }}"),
+            },
+        )
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
             {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact"},
         )
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
+
+    def run_gate(self, **overrides):
+        environment = {
+            **os.environ,
+            "CHANGES": "success",
+            "PRIVATE_PREP": "success",
+            "CHECKS": "success",
+            "ARTIFACTS": "success",
+            "HAS_CHECKS": "true",
+            "HAS_ARTIFACTS": "true",
+            "PRIVATE": "success",
+            "HAS_PRIVATE": "true",
+            "PRIVATE_HOME_ARTIFACT": "success",
+            "HAS_PRIVATE_HOME_ARTIFACT": "true",
+            "REUSE_SCOPE": "none",
+            "REUSE_RUN": "",
+            **overrides,
+        }
+        script = self.jobs["gate"]["steps"][0]["run"]
+        # Actions runs `run:` with `bash -e`.
+        return subprocess.run(["bash", "-e", "-c", script], env=environment, check=False).returncode
+
+    def test_the_gate_requires_the_reused_run_and_still_every_selected_producer(self):
+        """Full or partial reuse leaves the checks and archives that run proved unselected here, so the gate also
+        requires its run ID; every producer main still selects (main_always or remaining checks, rebuilt artifacts,
+        the private check) must still succeed, and any other scope, empty included, fails closed."""
+        gate = self.jobs["gate"]["steps"][0]
+        self.assertEqual(gate["env"]["REUSE_SCOPE"], "${{ needs.changes.outputs.reuse_scope }}")
+        self.assertEqual(gate["env"]["REUSE_RUN"], "${{ needs.changes.outputs.reuse_run_id }}")
+        for scope in ("none", "full", "partial"):
+            with self.subTest(scope=scope):
+                run = "" if scope == "none" else "41234"
+                self.assertEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run), 0)
+                # Nothing left to check or build after full reuse is still a pass.
+                self.assertEqual(
+                    self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, HAS_CHECKS="false", CHECKS="skipped",
+                                  HAS_ARTIFACTS="false", ARTIFACTS="skipped"),
+                    0,
+                )
+                for producer, selected in (("CHECKS", "HAS_CHECKS"), ("ARTIFACTS", "HAS_ARTIFACTS"),
+                                           ("PRIVATE", "HAS_PRIVATE"),
+                                           ("PRIVATE_HOME_ARTIFACT", "HAS_PRIVATE_HOME_ARTIFACT")):
+                    for status in ("failure", "cancelled", "skipped"):
+                        self.assertNotEqual(
+                            self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{selected: "true", producer: status}),
+                            0,
+                            (producer, status),
+                        )
+                for upstream in ("CHANGES", "PRIVATE_PREP"):
+                    self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{upstream: "failure"}), 0)
+        for scope in ("full", "partial"):
+            with self.subTest(scope=scope, run="missing"):
+                self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=""), 0)
+                self.assertNotEqual(
+                    self.run_gate(REUSE_SCOPE=scope, REUSE_RUN="", HAS_CHECKS="false", CHECKS="skipped",
+                                  HAS_ARTIFACTS="false", ARTIFACTS="skipped"),
+                    0,
+                )
+        for scope in ("", "FULL", "tree", "sha", "full ", "bogus"):
+            with self.subTest(scope=scope):
+                self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN="41234"), 0)
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("REUSE_")}
+        with self.subTest(scope="unset"):
+            result = subprocess.run(
+                ["bash", "-e", "-c", self.jobs["gate"]["steps"][0]["run"]],
+                env={**environment, "CHANGES": "success", "PRIVATE_PREP": "success", "HAS_CHECKS": "false",
+                     "HAS_ARTIFACTS": "false", "HAS_PRIVATE": "false", "HAS_PRIVATE_HOME_ARTIFACT": "false"},
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+
+    def step_script(self, name):
+        step = next(step for step in self.jobs["changes"]["steps"] if step.get("name") == name)
+        return step, step["run"]
+
+    def run_with_stub_python(self, script, environment):
+        """Run a Changes step's script with `python3` stubbed to record its arguments (never the system Python)."""
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            stub = directory / "bin" / "python3"
+            stub.parent.mkdir()
+            record = directory / "arguments"
+            stub.write_text('#!/bin/sh\nfor argument in "$@"; do printf \'%s\\n\' "$argument"; done > "$RECORD"\n')
+            stub.chmod(0o755)
+            runner_temp = directory / "runner"
+            runner_temp.mkdir()
+            result = subprocess.run(
+                ["bash", "-e", "-c", script],
+                cwd=directory,
+                env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "RECORD": str(record),
+                     "RUNNER_TEMP": str(runner_temp), **environment},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            arguments = record.read_text().splitlines() if record.exists() else None
+            return result, arguments, str(runner_temp)
+
+    def test_the_plan_step_hands_plan_py_the_verified_plan_for_full_or_partial_scope(self):
+        step, script = self.step_script("Select affected checks and release targets")
+        self.assertEqual(step["env"]["REUSE_SCOPE"], "${{ steps.baseline.outputs.reuse_scope }}")
+        base = "b" * 40
+        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
+                 'attr(tags, "release:", //...)']
+        # The repository cache was restored exactly (see the cache-miss test below).
+        for scope in ("none", "full", "partial"):
+            with self.subTest(scope=scope):
+                result, arguments, runner_temp = self.run_with_stub_python(
+                    script,
+                    {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
+                     "RESUME": "false"},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                verified = [] if scope == "none" else [
+                    "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope]
+                self.assertEqual(arguments, plain + verified)
+        # A dispatch is never a main push: its scope is none and its arguments are unchanged.
+        result, arguments, _ = self.run_with_stub_python(
+            script, {"BASE": base, "REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}
+        )
+        self.assertEqual(arguments, plain + ["--app", "tasks"])
+        for scope in ("", "FULL", "sha", "full; true"):
+            with self.subTest(scope=scope):
+                result, arguments, _ = self.run_with_stub_python(
+                    script, {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(arguments)
+                self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
+
+    def test_a_repository_cache_miss_plans_a_full_decision_as_partial_so_the_saved_cache_is_complete(self):
+        """Main saves the shared repository cache only when its exact (lockfile) key missed, and full scope analyzes
+        nothing, so on that push the plan step hands plan.py partial scope: Target Determinator fetches every
+        repository before the save, and the leaves the branch run proved still drop out."""
+        steps = self.jobs["changes"]["steps"]
+        restore = next(step for step in steps if step.get("id") == "repository-cache")
+        self.assertTrue(restore["uses"].startswith("actions/cache/restore@"))
+        save = next(
+            step for step in steps
+            if step.get("uses", "").startswith("actions/cache/save@")
+            and step["with"]["path"] == restore["with"]["path"]
+        )
+        self.assertEqual(
+            save["if"],
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' "
+            "&& steps.repository-cache.outputs.cache-hit != 'true'",
+        )
+        self.assertEqual(save["with"]["key"], "${{ steps.repository-cache.outputs.cache-primary-key }}")
+        step, script = self.step_script("Select affected checks and release targets")
+        self.assertLess(steps.index(restore), steps.index(step))
+        self.assertLess(steps.index(step), steps.index(save))
+        self.assertEqual(step["env"]["REPOSITORY_CACHE_HIT"], "${{ steps.repository-cache.outputs.cache-hit }}")
+        base = "b" * 40
+        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
+                 'attr(tags, "release:", //...)']
+        # A restore-key match is "false"; a complete miss leaves the output empty or unset.
+        for hit in ("false", "", None):
+            for scope, planned in (("full", "partial"), ("partial", "partial"), ("none", None)):
+                with self.subTest(hit=hit, scope=scope):
+                    environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
+                    if hit is not None:
+                        environment["REPOSITORY_CACHE_HIT"] = hit
+                    result, arguments, runner_temp = self.run_with_stub_python(script, environment)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    verified = [] if planned is None else [
+                        "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    self.assertEqual(arguments, plain + verified)
+                    self.assertEqual("REUSE_FULL_PLANS_PARTIAL" in result.stdout, scope == "full")
+        # An exact hit is never saved again, so full scope keeps skipping Target Determinator.
+        result, arguments, runner_temp = self.run_with_stub_python(
+            script, {"BASE": base, "REUSE_SCOPE": "full", "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
+                     "RESUME": "false"}
+        )
+        self.assertEqual(arguments[-2:], ["--verified-scope", "full"])
+        self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
+        # The proto comparison still follows the baseline's decision: the branch compared this tree with this base.
+        proto = next(
+            step for step in steps if step.get("name") == "Compare proto compatibility against the actual Git base"
+        )
+        self.assertNotIn("cache-hit", proto["if"])
+        for scope in ("", "FULL", "full; true"):
+            with self.subTest(hit="false", scope=scope):
+                result, arguments, _ = self.run_with_stub_python(
+                    script, {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "false", "RELEASE_APP": "",
+                             "RESUME": "false"}
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(arguments)
+
+    def test_the_release_step_passes_the_reuse_run_and_the_baseline_writes_the_verified_plan(self):
+        step, script = self.step_script("Select independent publications and checked artifact reuse")
+        self.assertEqual(step["env"]["REUSE_RUN"], "${{ steps.baseline.outputs.reuse_run_id }}")
+        for run in ("", "41234"):
+            with self.subTest(run=run):
+                result, arguments, _ = self.run_with_stub_python(
+                    script, {"REUSE_RUN": run, "RELEASE_APP": "", "RESUME": "false", "RESUME_SHA": ""}
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    arguments,
+                    ["tools/bazel/ci/releases.py", "select", "--plan", "bazel-plan.json", "--app", "",
+                     "--resume-sha", "", "--reuse-run", run],
+                )
+        names = [step.get("name") for step in self.jobs["changes"]["steps"]]
+        # The baseline (which writes the verified plan) runs before planning, and planning before release selection.
+        self.assertLess(names.index("Select the cumulative comparison base"),
+                        names.index("Select affected checks and release targets"))
+        self.assertLess(names.index("Select affected checks and release targets"),
+                        names.index("Select independent publications and checked artifact reuse"))
+        baseline, script = self.step_script("Select the cumulative comparison base")
+        result, arguments, runner_temp = self.run_with_stub_python(script, {})
+        self.assertEqual(
+            arguments,
+            ["tools/bazel/ci/releases.py", "baseline", "--shadow", "--verified-plan",
+             runner_temp + "/verified-plan.json"],
+        )
+
+    def test_proto_compatibility_is_skipped_only_in_full_scope(self):
+        step = next(step for step in self.jobs["changes"]["steps"]
+                    if step.get("name") == "Compare proto compatibility against the actual Git base")
+        self.assertEqual(
+            step["if"],
+            "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+        )
+        self.assertEqual(step["env"], {"BASE": "${{ steps.baseline.outputs.base }}"})
+
+    def test_image_and_extension_consumers_never_read_the_worker_archive_run(self):
+        """A reused Worker archive run may have built another commit; images and the extension embed the commit, so
+        their consumers read only their own run IDs, which name another run only when it built this very commit."""
+        outputs = self.jobs["changes"]["outputs"]
+        for key in ("image_artifact_run_id", "extension_artifact_run_id", "extension_artifact_run_url",
+                    "artifact_run_id", "artifact_run_url"):
+            self.assertEqual(outputs[key], "${{ steps.releases.outputs.%s }}" % key)
+        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
+            with self.subTest(job=name):
+                job = str(self.jobs[name])
+                self.assertIn("needs.changes.outputs.image_artifact_run_id || github.run_id", job)
+                self.assertNotIn("outputs.artifact_run_", job)
+        extension = self.jobs["recall-extension-release"]
+        download = extension["steps"][0]
+        self.assertEqual(download["with"]["run-id"],
+                         "${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}")
+        self.assertEqual(download["with"]["name"], "recall-extensions-${{ github.sha }}")
+        self.assertEqual(extension["steps"][1]["env"]["REUSED_RUN_URL"],
+                         "${{ needs.changes.outputs.extension_artifact_run_url }}")
+        self.assertNotIn("outputs.artifact_run_", str(extension))
+        # The Worker archive run reaches only the Worker release workflow calls (deploys and recipe checks).
+        readers = {name for name, job in self.jobs.items() if "needs.changes.outputs.artifact_run_" in str(job)}
+        self.assertEqual(
+            readers,
+            {name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/worker-release.yml"},
+        )
 
     def test_private_sources_are_pinned_and_share_main_bazel_caches(self):
         caller = self.jobs["private"]

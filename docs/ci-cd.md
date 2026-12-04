@@ -22,6 +22,7 @@ locks, deployment ordering and live verification.
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero) |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
+| Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
 | Resume a held VPS release that CI started | CI and deploy, `app=platform` (`codex-gateway` for its own held release), `resume_vps_release` and the original `resume_source_sha` |
 | Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
@@ -220,26 +221,59 @@ The credential-free artifact matrix builds only selected Worker archives, Linux 
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
 The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
-required producer does not pass. On `main`, an exact-SHA green branch run can supply its still-available artifacts;
-main still computes its cumulative check graph and uses Bazel's test cache. Missing or expired artifacts are built
-again instead of being treated as reusable.
+required producer does not pass.
 
-A squash merge gives `main` a new SHA with the branch's code tree, so reuse by tree is measured before it is turned
-on. Each `main` push also decides, without acting on it, whether a green branch run of the same tree could have
-supplied its checks and Worker archives: `full` when that run's plan had the same cumulative base, `partial` when the
-base differed, `none` otherwise. The Changes job logs the decision as one `REUSE_SHADOW` line and shows it in its step
-summary; a failed lookup only records `none` (`REUSE_LOOKUP_FAILED`) and never fails the run. The repository variable
-`CI_REUSE_MODE` stays unset, which means `sha` (the exact-SHA rule above). The switch to tree reuse comes in a later
-change, once at least 20 `main` pushes show mostly `full` decisions and main-built and branch-built Worker archives
-with equal digests. The archives are kept for 7 days, so run the report within a week of those pushes; it counts the
-decisions whose digests it could not compare instead of reading them as matches:
+A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
+the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
+and decides how much of it main reuses:
+
+| Scope | When | What main runs |
+| --- | --- | --- |
+| `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's. Proto compatibility is not compared again: the branch compared the same tree with the same base |
+| `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
+| `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
+
+Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that does not
+match this commit fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
+and uses Bazel's test cache for whatever it runs. Only a `main` push whose lockfile key missed the shared repository
+cache saves it, and `full` scope analyzes nothing, so that push plans a `full` decision as `partial`
+(`REUSE_FULL_PLANS_PARTIAL` in the log): Target Determinator fetches every repository before the save, and the same
+leaves still drop out.
+
+Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
+selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
+unexpired with at least 24 hours left; otherwise main builds them all. The margin keeps "Re-run failed jobs" on a
+`main` deploy working, since a re-run reuses the Changes outputs and downloads the archives again. Images and the
+Recall extension embed the commit, so they come from that run (with the same margin) only when its head SHA is main's
+SHA, and main builds them otherwise. Image and extension publishers read their
+own run IDs (`image_artifact_run_id`, `extension_artifact_run_id`), never the Worker archive run, so a main-built
+image is never fetched from the branch run. With scope `none` an exact-SHA green branch run can still supply its
+still-available artifacts. Missing or expired artifacts are built again instead of being treated as reusable.
+
+The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full` or
+`partial` the gate also requires the reused run's ID. Prepare private verification makes the same lookup (its
+`REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
+revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
+exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
+its release inputs, but does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+private Workers' binding check. This is the one change on the private side; `sha` mode restores exact-SHA-only private
+verification. The private release, Home's private publication, observer access and production verification run as
+before.
+
+The repository variable `CI_REUSE_MODE` is the switch. Unset (or `tree`) means the rules above. `sha` turns tree
+reuse off and restores the exact-SHA rule exactly: main plans the whole cumulative diff and reuses only an exact-SHA
+green branch run's artifacts and private check. Any other value fails Changes with `REUSE_MODE_INVALID`, and so the
+gate. Every `main` push logs its decision as one `REUSE_SHADOW` line and shows it in the Changes step summary (in
+`sha` mode as a shadow nothing acts on), so the report keeps measuring it:
 
 ```sh
 python3 tools/bazel/ci/metrics.py reuse --runs 20
 ```
 
-Any value other than `sha` or `tree` fails Changes and so the gate. The lookup and the report are described in
-[CI tools](../tools/bazel/ci/README.md#tree-reuse-in-shadow).
+Tree reuse was turned on after 7 `main` pushes in shadow: all `full` (`SAME_TREE_SAME_BASE`), would-be savings p50
+3.97 and p90 29.49 runner minutes per push, and 14 of 14 compared Worker archive digests equal between main and the
+branch. The lookup, the plan check and the report are described in
+[CI tools](../tools/bazel/ci/README.md#tree-reuse).
 
 Worker archives contain compiled modules, all additional text modules, complete static assets, original Wrangler
 configs and migrations. The publisher verifies the source identity, checksum and original config, then uses the
@@ -279,8 +313,9 @@ inputs. Todofy's two Workers and the website relay keep their own recipes, and t
 Explicit VPS resume continues the daemon's held immutable release. It never builds or publishes replacement images.
 The existing bootstrap, draining, admission and persistence rules continue to apply.
 
-After merging the same green SHA, wait for its main publication **and** matching Personal cloud reconcile. A branch
-check, image build or upload alone does not prove production is running the revision or that drift is resolved.
+After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
+publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
+production is running the revision or that drift is resolved.
 The reconcile after CI does not compare Workers: CI's release jobs verify the Workers it publishes, and every Worker is
 compared in the daily run or a manual `check`.
 

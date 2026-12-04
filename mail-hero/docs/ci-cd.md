@@ -9,7 +9,7 @@ bazel build //mail-hero
 
 检查包括 Worker 类型/lint/unit、真实 workerd D1/R2/SQLite DO、独占 CPU 回归、Web 类型/测试/体积预算，以及 webhook/ops golden 和离线恢复。IDL、schema 与共享包依赖在 BUILD 中显式声明；Bazel 不自行推断合同或跨包语义。
 
-`//mail-hero` 归档编译后的 Worker、完整 assets、权威 Wrangler 配置和 migrations。分支不接触生产密钥。main 的 CI gate 通过后，Actions 验证同一 source SHA/归档摘要，运行兼容 migration，再用编译入口和 `--no-bundle` 提升原字节；发布阶段不重新从源码打包。
+`//mail-hero` 归档编译后的 Worker、完整 assets、权威 Wrangler 配置和 migrations。分支不接触生产密钥。main 的 CI gate 通过后，Actions 验证同一代码树/归档摘要，运行兼容 migration，再用编译入口和 `--no-bundle` 提升原字节；发布阶段不重新从源码打包。
 
 ## 配置来源
 

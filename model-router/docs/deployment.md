@@ -33,9 +33,10 @@ bazel build //model-router
 The check closure includes Worker/UI types and tests, real workerd flows, backup/restore, deploy-wrapper checks and
 original bundle limits. Tests use synthetic providers and read no production request body or provider key.
 
-Publish through root Actions after the same SHA passes CI. The publisher stages the checked compiled archive,
-validates its config and hostname, applies existing migrations and uploads with `--no-bundle`. Operational variables
-still go through the existing wrapper; a bare Wrangler deploy can erase them and must not be used.
+Publish through root Actions after the branch passes CI and main has the same code tree. The publisher stages the
+checked compiled archive, validates its config and hostname, applies existing migrations and uploads with
+`--no-bundle`. Operational variables still go through the existing wrapper; a bare Wrangler deploy can erase them
+and must not be used.
 
 The Codex gateway releases before Router, and Router before its callers. The connection-name gate checks declared
 secret names even when preflight needs no upload. It does not prove credential validity or model inference.

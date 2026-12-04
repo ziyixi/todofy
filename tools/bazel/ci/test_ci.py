@@ -955,5 +955,260 @@ class BaselineTest(unittest.TestCase):
         )
 
 
+
+class VerifiedPlanTest(unittest.TestCase):
+    """Tree reuse on a main push: plan.py acts on the branch plan `releases.py baseline` verified."""
+
+    TREE = "d" * 40
+    BASE = "b" * 40
+    RECIPE_LABEL = "//tools/cloud-release:worker_recipe"
+    CATALOG = {
+        "//newsletter-console:release": {"app": "newsletter-console", "kind": "worker",
+                                         "target": "//newsletter-console:newsletter-console"},
+        "//platform:release": {"app": "platform", "kind": "image", "target": "//platform:platform"},
+        "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
+    }
+    RECIPES = {RECIPE_LABEL: {"kind": "worker", "target": RECIPE_LABEL,
+                              "users": ["newsletter-console", "tasks"], "canary": "newsletter-console"}}
+    LEAVES = [
+        ("//tasks:unit_test", "js_test", []),
+        ("//tasks:clock_test", "js_test", ["main_always", "external"]),
+        ("//tasks:bound_test", "js_test", ["cpu", "external", "workerd"]),
+        ("//tasks:runtime_test", "js_test", ["workerd"]),
+        ("//tasks:new_test", "js_test", []),
+        ("//platform:image_test", "py_test", ["container", "no-cache"]),
+    ]
+
+    def branch_plan(self, **changes):
+        document = {
+            "tree": self.TREE,
+            "base": self.BASE,
+            "reason": "explicit baseline",
+            "selector": "Target Determinator v0.34.0",
+            "check_roots": ["//platform:check", "//tasks:check"],
+            "groups": {
+                "container": ["//platform:image_test"],
+                "cpu": ["//tasks:bound_test"],
+                "node": ["//tasks:clock_test", "//tasks:unit_test"],
+                "workerd-1": ["//tasks:runtime_test"],
+            },
+            "release_catalog": [self.CATALOG[label] for label in sorted(self.CATALOG)],
+            "releases": [self.CATALOG["//tasks:release"]],
+            "recipes": [self.RECIPES[self.RECIPE_LABEL]],
+            # The branch's own commits carried the trailer; main reads its own range instead.
+            "release_all": True,
+            "main_always": ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"],
+        }
+        document.update(changes)
+        return document
+
+    @classmethod
+    def xml(cls):
+        return (
+            "<query>"
+            + "".join(
+                f'<rule name="{label}" class="{kind}"><list name="tags">'
+                + "".join(f'<string value="{tag}"/>' for tag in tags)
+                + "</list></rule>"
+                for label, kind, tags in cls.LEAVES
+            )
+            + "</query>"
+        )
+
+    def run_plan(self, verified, *extra, selected=frozenset(), catalog=None, recipes=None, trailer=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            github_output = Path(temporary) / "github-output"
+            verified_path = Path(temporary) / "verified-plan.json"
+            verified_path.write_text(json.dumps(verified) if not isinstance(verified, str) else verified)
+            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output),
+                    "--verified-plan", str(verified_path), *extra]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": str(github_output)}),
+                # Every Bazel, Git and Target Determinator call goes through a patched function below.
+                patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_scope", return_value=(["//platform:check", "//tasks:check"], "q",
+                                                                self.xml())) as scope,
+                patch.object(plan, "release_scope", return_value=self.CATALOG if catalog is None else catalog)
+                as release_scope,
+                patch.object(plan, "recipe_scope", return_value=self.RECIPES if recipes is None else recipes)
+                as recipe_scope,
+                patch.object(plan, "release_all", return_value=trailer) as release_all,
+                patch.object(plan, "baseline_targets", return_value=set(self.CATALOG)) as before,
+                patch.object(plan, "affected_targets", return_value=(set(selected), "native TD")) as affected,
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                # Kept on the test so a refusal can still show which calls happened before it.
+                self.mocks = mocks = {"scope": scope, "release_scope": release_scope, "recipe_scope": recipe_scope,
+                                      "release_all": release_all, "before": before, "affected": affected}
+                plan.main()
+            return json.loads(output.read_text()), github_output.read_text().splitlines(), mocks, stdout.getvalue()
+
+    def test_full_scope_is_the_branch_plan_restricted_to_main_always_without_target_determinator(self):
+        branch = self.branch_plan()
+        result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "full")
+        self.assertEqual(
+            result,
+            {
+                **branch,
+                "selector": plan.FULL_SCOPE_SELECTOR,
+                "groups": {
+                    "container": ["//platform:image_test"],
+                    "cpu": ["//tasks:bound_test"],
+                    "node": ["//tasks:clock_test"],
+                },
+                "release_all": False,
+            },
+        )
+        # Same keys, same order as a fresh plan.
+        self.assertEqual(list(result), list(branch))
+        for name in ("scope", "before", "affected"):
+            mocks[name].assert_not_called()
+        # The catalog and recipes are read from this commit to check the copies; the trailer over main's own range.
+        mocks["release_scope"].assert_called_once()
+        mocks["recipe_scope"].assert_called_once()
+        mocks["release_all"].assert_called_once_with(self.BASE)
+        self.assertIn('matrix={"include":[{"group":"container","cache":"container"},{"group":"cpu","cache":"cpu"},'
+                      '{"group":"node","cache":"node"}]}', written)
+        self.assertIn("has_work=true", written)
+        self.assertIn("tree=" + self.TREE, written)
+        self.assertIn("base=" + self.BASE, written)
+        self.assertIn(plan.FULL_SCOPE_SELECTOR + ": 3 targets in 3 groups", stdout)
+        # Main's own trailer still releases every Worker.
+        result, _, _, _ = self.run_plan(self.branch_plan(release_all=False), "--verified-scope", "full", trailer=True)
+        self.assertTrue(result["release_all"])
+
+    def test_full_scope_without_main_always_leaves_runs_no_check(self):
+        result, written, _, _ = self.run_plan(self.branch_plan(main_always=[]), "--verified-scope", "full")
+        self.assertEqual(result["groups"], {})
+        self.assertIn("has_work=false", written)
+        self.assertEqual(result["releases"], [self.CATALOG["//tasks:release"]])
+
+    def test_full_scope_refuses_a_plan_that_does_not_match_this_commit(self):
+        other_catalog = {**self.CATALOG, "//links:release": {"app": "links", "kind": "worker", "target": "//links:links"}}
+        changed_recipe = {self.RECIPE_LABEL: {**self.RECIPES[self.RECIPE_LABEL], "canary": "tasks"}}
+        for name, branch, kwargs, message in (
+            ("tree", self.branch_plan(tree="e" * 40), {}, "another code tree"),
+            ("base", self.branch_plan(base="f" * 40), {}, "another cumulative base"),
+            ("catalog differs", self.branch_plan(), {"catalog": other_catalog}, "release catalog differs"),
+            ("catalog order", self.branch_plan(release_catalog=list(reversed(self.branch_plan()["release_catalog"]))),
+             {}, "release catalog differs"),
+            ("release outside", self.branch_plan(releases=[{"app": "links", "kind": "worker", "target": "//links:links"}]),
+             {}, "outside this commit's catalog"),
+            ("release changed", self.branch_plan(releases=[{**self.CATALOG["//tasks:release"], "target": "//tasks:x"}]),
+             {}, "outside this commit's catalog"),
+            ("recipe", self.branch_plan(), {"recipes": changed_recipe}, "recipes differ"),
+            ("unchecked main_always", self.branch_plan(main_always=["//tasks:other_test"]), {}, "did not check"),
+        ):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_plan(branch, "--verified-scope", "full", **kwargs)
+                # Refused before any Target Determinator work.
+                for call in ("scope", "before", "affected"):
+                    self.mocks[call].assert_not_called()
+
+    def test_a_malformed_verified_plan_is_refused_before_any_bazel_work(self):
+        branch = self.branch_plan()
+        for name, document in (
+            ("not json", "{"),
+            ("list", ["not", "a", "plan"]),
+            ("short tree", self.branch_plan(tree="d" * 39)),
+            ("unknown group", self.branch_plan(groups={"shell": ["//a:b"]})),
+            ("label", self.branch_plan(groups={"node": ["//a:b; rm -rf /"]})),
+            ("relative label", self.branch_plan(main_always=["a:b"])),
+            ("release keys", self.branch_plan(releases=[{"app": "tasks"}])),
+            ("no recipes", {key: value for key, value in branch.items() if key != "recipes"}),
+            ("no main_always", {key: value for key, value in branch.items() if key != "main_always"}),
+        ):
+            for scope in ("full", "partial"):
+                with self.subTest(case=name, scope=scope):
+                    with self.assertRaises(ValueError):
+                        self.run_plan(document, "--verified-scope", scope)
+                    for call in self.mocks.values():
+                        call.assert_not_called()
+
+    def test_partial_scope_drops_the_leaves_the_branch_run_proved_and_keeps_main_always(self):
+        # Main's cumulative base differs: Target Determinator selects more than the branch run checked.
+        selected = {"//tasks:unit_test", "//tasks:clock_test", "//tasks:bound_test", "//tasks:runtime_test",
+                    "//tasks:new_test", "//platform:image_test", "//tasks:release", "//platform:release"}
+        branch = self.branch_plan(base="e" * 40)
+        result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
+        mocks["affected"].assert_called_once()
+        self.assertEqual(mocks["affected"].call_args.args[0], self.BASE)
+        self.assertEqual(
+            result["groups"],
+            {
+                "container": ["//platform:image_test"],
+                "cpu": ["//tasks:bound_test"],
+                "node": ["//tasks:clock_test", "//tasks:new_test"],
+            },
+        )
+        # Releases and main_always come from main's own selection, never from the branch plan.
+        self.assertEqual(result["releases"], [self.CATALOG["//platform:release"], self.CATALOG["//tasks:release"]])
+        self.assertEqual(result["main_always"], ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"])
+        self.assertEqual((result["base"], result["tree"]), (self.BASE, self.TREE))
+        self.assertEqual(result["selector"], "native TD; " + plan.PARTIAL_SCOPE_NOTE)
+        self.assertIn("has_work=true", written)
+
+        # Without a verified plan the same selection runs every leaf, as before.
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "plan.json"
+            with (
+                patch.object(sys, "argv", ["plan.py", "--base", self.BASE, "--release-input-query", "--output",
+                                           str(output)]),
+                patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
+                patch.object(plan, "source_tree", return_value=self.TREE),
+                patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", self.xml())),
+                patch.object(plan, "release_scope", return_value=self.CATALOG),
+                patch.object(plan, "recipe_scope", return_value=self.RECIPES),
+                patch.object(plan, "release_all", return_value=False),
+                patch.object(plan, "baseline_targets", return_value=set(self.CATALOG)),
+                patch.object(plan, "affected_targets", return_value=(selected, "native TD")),
+                patch.object(plan, "recorded_durations", return_value={}),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                plan.main()
+            fresh = json.loads(output.read_text())
+        self.assertEqual(sorted(label for group in fresh["groups"].values() for label in group),
+                         sorted(label for label in selected if label.endswith("_test")))
+        self.assertEqual(fresh["selector"], "native TD")
+        self.assertEqual({key: fresh[key] for key in ("releases", "main_always", "release_catalog", "recipes")},
+                         {key: result[key] for key in ("releases", "main_always", "release_catalog", "recipes")})
+
+    def test_partial_scope_refuses_another_tree(self):
+        with self.assertRaisesRegex(ValueError, "another code tree"):
+            self.run_plan(self.branch_plan(tree="e" * 40), "--verified-scope", "partial",
+                          selected={"//tasks:unit_test"})
+
+    def test_a_verified_plan_needs_its_scope_and_a_push_plan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "verified-plan.json"
+            path.write_text(json.dumps(self.branch_plan()))
+            output = str(Path(temporary) / "plan.json")
+            for argv in (
+                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path)],
+                ["--base", self.BASE, "--release-input-query", "--verified-scope", "full"],
+                ["--base", self.BASE, "--verified-plan", str(path), "--verified-scope", "full"],
+                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-plan", str(path),
+                 "--verified-scope", "full"],
+                ["--base", self.BASE, "--release-input-query", "--app", "platform", "--resume-vps-release",
+                 "--verified-plan", str(path), "--verified-scope", "partial"],
+                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path),
+                 "--verified-scope", "none"],
+            ):
+                with (
+                    self.subTest(argv=argv),
+                    patch.object(sys, "argv", ["plan.py", "--output", output, *argv]),
+                    patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    plan.main()
+                self.assertEqual(raised.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

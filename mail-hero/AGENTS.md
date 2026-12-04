@@ -40,5 +40,5 @@
 
 - `bazel test //mail-hero:check` 汇总类型、lint、unit、真实 workerd、CPU、Web/预算、合同和恢复检查；`bazel build //mail-hero` 得到编译后的发布归档。
 - CPU 测试保持独占并及时释放隔离区；只用合成邮件、JWT、fake consumer 和隔离状态。私有内容及生产 API 输出不进入 fixture、日志或文档。
-- Actions 在同一 green SHA 上提升编译归档，独立发布本应用；不在发布阶段从源码重新打包，也不导入 Todofy 的代码或数据库。共享包/IDL 使用者由实际依赖闭包选中。
+- Actions 提升与 main 代码树相同的绿色运行编译的归档，独立发布本应用；不在发布阶段从源码重新打包，也不导入 Todofy 的代码或数据库。共享包/IDL 使用者由实际依赖闭包选中。
 - Golden 变更须由真实 payload builder/codec 更新并同提交审阅，冻结 legacy bytes 不重写。离线、部署、真实来源转发、消费者业务与灾难恢复分别验收，证据见[日期记录](docs/verification-native.md)。
