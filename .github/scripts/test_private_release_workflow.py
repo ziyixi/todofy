@@ -406,7 +406,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.context["vars.VPS_DEPLOY_ENABLED"] = "true"
         self.assertFalse(self.condition("private-deploy"))
 
-    def operate(self, directory, operation, status, output, *, diagnostic_failure=False):
+    def operate(self, directory, operation, status, output, *, diagnostic_failure=False, settings=None):
         """Run the publisher's real step with a stand-in entry point that prints `output` and exits `status`.
 
         Returns the step's result, whether the entry point's stdout and stderr were the runner file, and whether
@@ -442,6 +442,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "PRIVATE_RELEASE_OPERATION": operation,
+                "PRIVATE_DEPLOY_VARS": "{}",
+                "K3S_CLUSTER_CA": "c3ludGhldGlj",
+                **(settings or {}),
                 "SYNTHETIC_STATUS": str(status),
                 "SYNTHETIC_DIAGNOSTIC_FAILURE": str(diagnostic_failure).lower(),
                 "SYNTHETIC_PYTHON": sys.executable,
@@ -453,7 +456,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             },
             capture_output=True, text=True, check=False,
         )
-        return result, captured.read_text() == "True", log.exists()
+        return result, captured.exists() and captured.read_text() == "True", log.exists()
 
     def test_every_operation_captures_private_output_and_preserves_the_exit_status(self):
         private_output = '{"event":"synthetic","source":"synthetic-private-source"}\n'
@@ -491,6 +494,29 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                         self.assertEqual(result.stdout + result.stderr, expected)
                         # The entry point wrote only to the runner file, which the step then removed.
                         self.assertEqual((captured, left), (True, False))
+
+    def test_an_installing_operation_refuses_to_start_without_its_secret_settings(self):
+        installing = ("release", "finish-worker", "private-migration-cutover", "private-migration-rollback")
+        with tempfile.TemporaryDirectory() as directory:
+            for operation in installing:
+                for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
+                    with self.subTest(operation=operation, setting=setting):
+                        # GitHub passes a missing secret as an empty string.
+                        result, captured, left = self.operate(directory, operation, 0, "synthetic\n",
+                                                              settings={setting: ""})
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout + result.stderr, f"::error::{setting}_MISSING\n")
+                        # The entry point never ran.
+                        self.assertEqual((captured, left), (False, False))
+            # Every other operation keeps running without them, as before.
+            for operation in ("k3s-check", "verify", "publish", "infra-plan"):
+                with self.subTest(operation=operation):
+                    result, _, _ = self.operate(directory, operation, 0, "synthetic\n",
+                                                settings={"PRIVATE_DEPLOY_VARS": "", "K3S_CLUSTER_CA": ""})
+                    self.assertEqual(result.returncode, 0)
+        workflow = (ROOT / ".github/workflows/private-release.yml").read_text()
+        self.assertIn("PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}", workflow)
+        self.assertIn("K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}", workflow)
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"

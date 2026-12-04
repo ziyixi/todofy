@@ -363,7 +363,7 @@ class Workflow(unittest.TestCase):
                                             "operation": "k3s-check"})
         self.assertEqual(identity["secrets"], caller["secrets"])
         self.assertEqual(identity["secrets"], self.ci["jobs"]["observer-access"]["secrets"])
-        self.assertEqual(len(identity["secrets"]), 6)
+        self.assertEqual(len(identity["secrets"]), 8)
         # Nothing an event or a dispatch supplies reaches revision, operation, expect or manifests.
         text = json.dumps({key: identity.get(key) for key in ("with", "if", "secrets")})
         self.assertNotIn("inputs.", text)
@@ -580,7 +580,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(release["with"]), set(caller["with"]))
         self.assertEqual(release["secrets"], caller["secrets"])
         self.assertEqual(release["permissions"], caller["permissions"])
-        self.assertEqual(len(release["secrets"]), 6)
+        self.assertEqual(len(release["secrets"]), 8)
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets")})
         self.assertNotIn("inputs.", text)
