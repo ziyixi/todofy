@@ -18,6 +18,8 @@ Updated: 2026-12-04
   Both pages hold exactly what the engine wrote. The engine now records where a body differs (#251,
   `notion_entities.conflict`, shown on the console's backup page and by `notion_cli status`): both stop at a link
   whose `source` query parameter the API leaves out on readback, now an accepted equivalence (#252). Both pages
-  cleared on the 08:18 PT read of 2026-12-04. Home's item stayed active because its batch rule waited for every
-  unknown record, interrupted activities included; `handoff/newsletter-batch-recovery.md` fixes that. Next: confirm
-  the item turns inactive and closes after Home's release.
+  cleared on the 08:18 PT read of 2026-12-04. Home's item stayed active: its batch rule waited for a status without
+  `unknown_revision` and with `unknown_count` 0, but the engine always reports a revision and five interrupted
+  activities (which never warn) keep the count above 0. Home now recovers a batch once its own records are gone
+  (`docs/history/handoff/2026-12-04-newsletter-batch-recovery.md`). Next: confirm the item turns inactive and closes
+  after Home's release.

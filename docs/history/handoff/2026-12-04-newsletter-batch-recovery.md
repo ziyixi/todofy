@@ -1,8 +1,8 @@
 # Home: recover a Newsletter batch item once its own records are gone
 
 Branch: claude/project-thread-mbre6k
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Why
 
@@ -36,4 +36,7 @@ it does not touch the recovery-close logic other items use.
 
 ## Evidence
 
-- Dashboard tests run on GitHub (they need the generated protos).
+- CI on the branch: all Bazel lanes and the CI gate green (the dashboard tests need the generated protos, so they run
+  there; the first run caught the items-store test target missing the Newsletter status fixture, now listed).
+- Independent review (rule against Fleet's and the engine's counters, the HomeState path, the tests, the docs): no code
+  defect; the follow-up line in `handoff/ops-live-checks.md` now names both conditions of the old rule and points here.
