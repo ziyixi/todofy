@@ -1168,6 +1168,9 @@ def replica(
         else None,
         last_progress_time=timestamp(entity.get("progress_at")),
         notion_url=notion_url(entity.get("page_id")),
+        conflict_detail=text(entity.get("conflict"), 300)
+        if state == _REPLICA.CONFLICT
+        else "",
     )
 
 

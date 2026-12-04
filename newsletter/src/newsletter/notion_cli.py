@@ -16,8 +16,9 @@ import newsletter.notion_api as notion_api
 def status(path: pathlib.Path) -> dict[str, object]:
     """Read aggregate journal states without creating or mutating a database.
 
-    Reports counts and safe error codes, never page content or credentials.
-    A database without Notion tables is reported as disabled.
+    Reports counts and safe error codes, never page content or credentials,
+    and each quarantined page's safe conflict diagnostic (codes, counts and
+    positions). A database without Notion tables is reported as disabled.
     """
     with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
         db.row_factory = sqlite3.Row
@@ -26,6 +27,17 @@ def status(path: pathlib.Path) -> dict[str, object]:
             "name='notion_entities'"
         ).fetchone():
             return {"enabled": False}
+        # Read-only: a journal from before the diagnostic has no column yet.
+        conflicts = (
+            "SELECT kind,conflict,COUNT(*) AS count FROM notion_entities "
+            "WHERE create_state='conflict' GROUP BY kind,conflict"
+            if any(
+                row["name"] == "conflict"
+                for row in db.execute("PRAGMA table_info(notion_entities)")
+            )
+            else "SELECT kind,'' AS conflict,COUNT(*) AS count FROM "
+            "notion_entities WHERE create_state='conflict' GROUP BY kind"
+        )
         return {
             "enabled": True,
             "entities": [
@@ -50,6 +62,7 @@ def status(path: pathlib.Path) -> dict[str, object]:
                     "WHERE error!='' GROUP BY error"
                 )
             ],
+            "conflicts": [dict(row) for row in db.execute(conflicts)],
             "import_errors": [
                 dict(row)
                 for row in db.execute(

@@ -81,6 +81,12 @@ message Replica {
   google.protobuf.Timestamp last_progress_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The page in Notion (https), empty until it exists.
   string notion_url = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When CONFLICT: what the latest read found, in codes, counts and positions only, never text, links or
+  // identities. For a body, the block counts read and expected (`observed=32 expected=9+23`: on the page already,
+  // plus an unacknowledged write), the first differing block (`first=24`), its kind and how it differs (`text`,
+  // `link_query`, `annotations`, `unreadable=rich_mention`, ...) with lengths, the offset and, for whitespace,
+  // control and punctuation, the code points; otherwise the fixed reason code alone. Empty in any other state.
+  string conflict_detail = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Replica counts of one backup target, or of every target together.

@@ -14,5 +14,7 @@ Updated: 2026-12-04
 - The service token stays unused while the round runs in Duet; fix runs answer `not_yet_available`; Mail Hero's second
   copy waits for a rolling retention.
 - Newsletter: two Notion replica pages of 2026-11-19 (a material and that day's brief) are in body conflict
-  (`NOTION_PROJECTION_CONFLICT`, 355 attempts); the reconcile cannot clear them and email is unaffected. Next: a
-  read-only engine diagnostic of the differing blocks, then make the replica match.
+  (`NOTION_PROJECTION_CONFLICT`, 360 attempts by 2026-12-04); the reconcile cannot clear them and email is unaffected.
+  Both pages hold exactly what the engine wrote. The engine now records where a body differs (#251,
+  `notion_entities.conflict`, shown on the console's backup page and by `notion_cli status`). Next: read it after the
+  next hourly read, then add a narrow equivalence (a Notion storage format) or align the page, and confirm Home clears.

@@ -36,6 +36,11 @@ describe('备份', () => {
     expect(within(rows[0]!).getByRole('link', { name: '合成期刊 10/25' })).toHaveAttribute('href', '#/issues/00000000-0000-4000-8000-000000000025');
     expect(within(rows[0]!).getByRole('link', { name: '在 Notion 中打开' })).toHaveAttribute('rel', 'noopener noreferrer');
     expect(rows[1]).toHaveTextContent('自动写入暂停');
+    expect(within(rows[1]!).getByText(/^reason=notion_remote_body_conflict /)).toHaveTextContent(
+      'reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A',
+    );
+    expect(rows[1]).toHaveTextContent('最近一次读取的差异：');
+    expect(within(rows[0]!).queryByText(/^reason=/)).toBeNull();
     expect(rows[3]).toHaveTextContent('材料库');
     expect(within(rows[3]!).queryByRole('link')).toBeNull();
     expect(rows[4]).toHaveTextContent('写入结果未确认：可能已产生副本，先核对，避免重复创建。');
