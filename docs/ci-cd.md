@@ -242,15 +242,26 @@ reconciliation owners.
 runs in shadow: it releases and deploys nothing, and CI still releases the private application and Home as described
 above. It starts when a `CI and deploy` push run on `main` succeeds at `main`'s current head (any other completion,
 including a pull request's or a fork's, skips every job) and on a manual dispatch. Its `select` job
-(`.github/scripts/private_lane.py`) stops the run with `proceed=false` while a newer CI push run on `main` is queued or
-in progress, since that run's own completion starts the lane again. Otherwise it reads the run's private gitlink, the
-newest released private source as it stood before the triggering CI run (the shadow base) and now, and Home's receipts
-from before and after that run. `plan` then runs Private Bazel's plan from the shadow base (verified, so no private
-tests run; skipped when the base is the source itself), and `home` generates Home's private catalogue and compiled ops
-policy from the newly released private commit and from the one Home ran before, compares their SHA-256 digests on the
-runner and removes the files; `home-artifact` builds Home's archive when they differ. Only after a CI run on `main`,
-outside the weekly freeze (Saturday 16:00 to Sunday 06:00 America/Los_Angeles) and with no newer CI run in flight, a
-read-only private check runs through Private release with fixed inputs.
+(`.github/scripts/private_lane.py`) stops the run with `proceed=false` when `main` no longer points at the run's commit
+(`superseded`) or a newer CI push run on `main` is queued or in progress (`ci_busy`; that run's own success starts the
+lane again). Otherwise it reads the run's private gitlink, the newest released private source as it stood before the
+triggering CI run (the shadow base) and now, and Home's receipts from before and after that run. `plan` then runs
+Private Bazel's plan from the shadow base (verified, so no private tests run; skipped when the base is the source
+itself), and `home` generates Home's private catalogue and compiled ops policy from the newly released private commit
+and from the one Home ran before, compares their SHA-256 digests on the runner and removes the files; `home-artifact`
+builds Home's archive when they differ.
+
+A read-only private check runs through Private release with fixed inputs, only after a CI run on `main`, outside the
+weekly freeze (Saturday 16:00 to Sunday 06:00 America/Los_Angeles), and only when `select` answered `reason=ready` in
+the same run attempt. The check takes the private release lock (the `private-production` concurrency group) that CI's
+Private deploy and Observer workload access and every Private operations run also take, and GitHub keeps at most one
+waiting entry per lock, cancelling it when another entry arrives. So while any other CI run on `main` (of any event,
+older ones included) or any Private operations run is queued, waiting or in progress, `select` answers `private_busy`:
+the shadow runs and the check does not. A short window remains between `select`'s reads and the check joining the
+lock: an entry that starts waiting in it can still be replaced by the check, and a waiting check is replaced by the
+next entry, which ends that lane run cancelled through no fault of the lane. To repeat a lane run, use `Re-run all
+jobs`, which decides afresh (a run whose commit is no longer `main`'s head is superseded); `Re-run failed jobs` keeps
+the earlier `select` answer, so the check is skipped.
 
 The `report` job prints one line:
 
