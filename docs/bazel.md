@@ -102,8 +102,10 @@ that `main`.
 | `//tools/cloud-release:worker_recipe` | The shared Worker release recipe; Worker releases name it by tag, never as a dependency |
 
 Build images for the VPS with `--platforms=//tools/bazel/images:linux_amd64`. Actions stamps Worker archives with the
-checked source's code tree (`git rev-parse 'HEAD^{tree}'`), so commits with one tree build one archive, and images and
-the Recall extension with the checked source SHA. Ordinary local builds remain unstamped. Website publication supplies its validated snapshot;
+checked source's code tree (`git rev-parse 'HEAD^{tree}'`), so commits with one tree build one archive and `main` can
+publish the archives a green branch run of its tree built ([CI/CD](ci-cd.md#checked-artifacts)); the deploy still
+injects `main`'s own SHA as `BUILD_SHA`. Images and the Recall extension are stamped with the checked source SHA, so
+only a run of the same commit can supply them. Ordinary local builds remain unstamped. Website publication supplies its validated snapshot;
 the default unconfigured input deliberately fails when someone tries to build a production site without content.
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,

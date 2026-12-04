@@ -117,7 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         connector = private.get("connector_token", private.get("vps", {}).get("connector_token", ""))
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
-        configured.update({"MAIL_HERO_CF_API_TOKEN": configured.get("CF_API_TOKEN", "")})
+        # A fresh environment starts with one token; the release token can be narrowed later (README "Cloudflare token 权限").
+        configured.update({name: configured.get("CF_API_TOKEN", "") for name in ("MAIL_HERO_CF_API_TOKEN", "CF_DEPLOY_TOKEN")})
         private["github_secrets"] = configured
         update_private(args.private_file, private, REPO)
         vps = vps_credentials(private, configured, connector)

@@ -133,7 +133,7 @@ The next ordinary release then stops until recovery reconciles the ledger with p
 
 Public deployment values come from the generated cloud configuration, `wrangler.toml` and the pinned
 Notion API version. The GitHub `production` environment supplies `WEBSITE_NOTION_TOKEN`,
-`WEBSITE_NOTION_DATA_SOURCE_ID` and `CF_API_TOKEN`. Only `prepare` receives Notion credentials; it reads
+`WEBSITE_NOTION_DATA_SOURCE_ID` and the release token `CF_DEPLOY_TOKEN`. Only `prepare` receives Notion credentials; it reads
 content and never writes status properties or the database description.
 
 The job's GitHub token has contents/checks/actions read and deployments write. Only the green gate and

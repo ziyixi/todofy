@@ -39,8 +39,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.
-4. When `required=true`, download and verify the compiled archive from its successful producer; a repair
-   rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
+4. When `required=true`, download and verify the compiled archive from its successful producer (on `main`, this
+   run or the green branch run of the same code tree it reuses, [CI/CD](../../docs/ci-cd.md#checked-artifacts)); a
+   repair rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
    (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
    the archive's checksum and that tree, so an archive built from another commit with the same tree is the same
    release; the building commit stays in the manifest as `source_sha` provenance. The archives leave out the README.md
@@ -83,8 +84,9 @@ pass `--check-only` to `preflight`. Use the workflow to execute the full sequenc
 
 The CLI runs only on `refs/heads/main`. It uses the runner's `GITHUB_REPOSITORY`, `GITHUB_SHA`,
 `GITHUB_RUN_ID`, `GITHUB_OUTPUT`, and `GITHUB_ENV`. `GH_TOKEN` authorizes GitHub requests;
-`CLOUDFLARE_API_TOKEN` authorizes provider reads during preflight and recording. Deployment
-steps use their existing app-specific credentials. Tokens are environment inputs, never CLI arguments.
+`CLOUDFLARE_API_TOKEN` (the production `CF_DEPLOY_TOKEN`) authorizes provider reads during preflight and
+recording. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
+arguments.
 The current owner pause and maintenance switches remain authoritative during repair.
 Normal releases apply the owner's GitHub operational variables. When changing a live switch manually,
 update its GitHub variable as documented in the app's runbook; check/repair stops on a mismatch.

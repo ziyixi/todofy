@@ -20,6 +20,7 @@
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
 import { isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import { CHANGES_AREAS, CHANGES_ENTRIES_MAX, NO_CHANGES_VIEW, type InfraChangesView } from '../infra-changes.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
@@ -106,6 +107,8 @@ export interface BriefInput {
   readonly headline: HeadlineFacts;
   /** Home's self-test item, named apart (its caller leaves it out of `items` and `activity`); absent: none. */
   readonly selftest?: { readonly id: string; readonly state: Item['state'] } | null;
+  /** The window's CI and infrastructure merges on main (../infra-changes.ts changesView); absent: not connected. */
+  readonly infra_changes?: InfraChangesView;
 }
 
 export interface NeedsOwnerEntry {
@@ -162,6 +165,8 @@ export interface Brief {
     readonly not_connected: readonly string[];
   };
   readonly selftest: { readonly id: string; readonly state: Item['state'] } | null;
+  /** The window's merges to main that changed CI or infrastructure, newest first: information, never a warning. */
+  readonly infra_changes: InfraChangesView;
 }
 
 export interface ChangeEntry {
@@ -228,22 +233,31 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
 
-/** The reasons `mode`'s list names (without a policy: all of them for a full read, a new critical item for a light one). */
-function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
+/**
+ * The reasons `mode`'s list names (without a policy: all of them for a full read, a new critical item for a light one).
+ * A full read whose window holds CI or infrastructure merges reports even without a reason: they are information, so they
+ * are never a reason and a light read (whose level is `critical`) never speaks for them.
+ */
+function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[], merged: boolean): Brief['speak'] {
   const named: readonly SpeakReason[] = policy.speak?.[mode] ?? (mode === 'light' ? ['new_critical'] : SPEAK_REASONS);
   const listed = all.filter((reason) => named.includes(reason));
-  return { level: listed.length === 0 ? 'none' : mode === 'light' ? 'critical' : 'report', reasons: listed };
+  if (mode === 'light') return { level: listed.length === 0 ? 'none' : 'critical', reasons: listed };
+  return { level: listed.length === 0 && !merged ? 'none' : 'report', reasons: listed };
 }
 
 const bytes = (brief: Brief): number => new TextEncoder().encode(JSON.stringify(brief)).byteLength;
 
-/** Within BRIEF_MAX_BYTES: the oldest activity goes first, then the last changes, then the least urgent items needing the owner. */
+/**
+ * Within BRIEF_MAX_BYTES: the oldest activity goes first, then the last changes, then the oldest CI and infrastructure
+ * merges, then the least urgent items needing the owner.
+ */
 function fit(brief: Brief): Brief {
   let out = brief;
   while (bytes(out) > BRIEF_MAX_BYTES) {
-    const { activity, changes, needs_owner: waiting } = out;
+    const { activity, changes, infra_changes: merges, needs_owner: waiting } = out;
     if (activity.entries.length > 0) out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
     else if (changes.entries.length > 0) out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
+    else if (merges.entries.length > 0) out = { ...out, infra_changes: { ...merges, entries: merges.entries.slice(0, -1), omitted: merges.omitted + 1 } };
     else if (waiting.items.length > 0) out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
     else break;
   }
@@ -289,7 +303,19 @@ function bounded(input: BriefInput): BriefInput {
       renewal_due: health.renewal_due.filter(isCode),
     },
     headline: boundedHeadline(input.headline),
+    infra_changes: boundedChanges(input.infra_changes ?? NO_CHANGES_VIEW),
   };
+}
+
+const COMMIT = /^[0-9a-f]{40}$/;
+const isPullRequest = (value: number | null): boolean => value === null || (Number.isSafeInteger(value) && value > 0);
+
+/** The merges in their closed formats only (an entry outside them is left out, counted), newest first, at most CHANGES_ENTRIES_MAX. */
+function boundedChanges(view: InfraChangesView): InfraChangesView {
+  const entries = view.entries.filter((entry) => Number.isFinite(Date.parse(entry.at)) && COMMIT.test(entry.commit) && isPullRequest(entry.pull_request)
+    && entry.areas.length > 0 && entry.areas.every((area) => CHANGES_AREAS.includes(area)));
+  const omitted = (isCount(view.omitted) ? view.omitted : 0) + view.entries.length - entries.length + Math.max(entries.length - CHANGES_ENTRIES_MAX, 0);
+  return { status: view.status, entries: entries.slice(0, CHANGES_ENTRIES_MAX), omitted, truncated: view.truncated };
 }
 
 export function buildBrief(facts: BriefInput): Brief {
@@ -303,11 +329,13 @@ export function buildBrief(facts: BriefInput): Brief {
   const activity = input.activity.filter((row) => row.at >= since);
   const visible = activity.filter((row) => row.app === null || row.code === null || !security(row.app, row.code));
   const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
+  const merges = input.infra_changes ?? NO_CHANGES_VIEW;
+  const merged = merges.entries.filter((entry) => Date.parse(entry.at) >= since);
   return fit({
     generated_at: iso(now),
     mode: input.mode,
     window: { since: iso(since), until: iso(now) },
-    speak: speak(input.policy, input.mode, reasons(input, since)),
+    speak: speak(input.policy, input.mode, reasons(input, since), merged.length > 0),
     needs_owner: {
       items: shown.slice(0, NEEDS_OWNER_MAX),
       omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),
@@ -333,5 +361,6 @@ export function buildBrief(facts: BriefInput): Brief {
     },
     headline: headlineView(input.headline),
     selftest: input.selftest ?? null,
+    infra_changes: { ...merges, entries: merged, omitted: merges.omitted + merges.entries.length - merged.length },
   });
 }

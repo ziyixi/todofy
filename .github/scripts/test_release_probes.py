@@ -116,10 +116,16 @@ class RecallExtensionRelease(unittest.TestCase):
     def test_it_publishes_the_checked_zip_without_rebuilding(self):
         block = workflow_jobs()[self.JOB]
         self.assertIn("name: recall-extensions-${{ github.sha }}\n", block)
+        # The extension embeds the commit: its own run ID names another run only when it built this very commit.
         self.assertIn(
-            "run-id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}\n",
+            "run-id: ${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}\n",
             block,
         )
+        self.assertIn(
+            "REUSED_RUN_URL: ${{ needs.changes.outputs.extension_artifact_run_url }}\n",
+            block,
+        )
+        self.assertNotIn("needs.changes.outputs.artifact_run_", block)
         producer = workflow_jobs()["artifacts"]
         self.assertIn('bazel build "$RELEASE_TARGET" "${options[@]}"', producer)
         self.assertIn('options=(--stamp "--embed_label=$GITHUB_SHA"', producer)
@@ -484,7 +490,7 @@ class WebsiteRelease(unittest.TestCase):
         text = self.RELEASE.read_text()
         self.assertEqual(text.count("secrets.WEBSITE_NOTION_TOKEN"), 1)
         self.assertEqual(text.count("secrets.WEBSITE_NOTION_DATA_SOURCE_ID"), 1)
-        self.assertEqual(text.count("secrets.CF_API_TOKEN"), 6)
+        self.assertEqual(text.count("secrets.CF_DEPLOY_TOKEN"), 6)
         steps = self.release_jobs()["release"].split("\n      - ")[1:]
         with_token = sorted(
             step.split("\n", 1)[0].removeprefix("name: ")
@@ -1462,7 +1468,7 @@ class HostnameGuard(unittest.TestCase):
             (
                 "todofy-deploy",
                 ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"],
-                "CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 "wrangler d1 migrations apply",
             ),
             (
@@ -1474,25 +1480,25 @@ class HostnameGuard(unittest.TestCase):
             (
                 "dashboard-deploy",
                 ["dashboard/wrangler.toml"],
-                "CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
             ),
             (
                 "links-deploy",
                 ["links/wrangler.toml"],
-                "CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 "wrangler d1 migrations apply",
             ),
             (
                 "watch-deploy",
                 ["watch/wrangler.toml"],
-                "CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
             ),
             (
                 "fleet-deploy",
                 ["fleet/wrangler.toml"],
-                "CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
             ),
         ):
@@ -1541,7 +1547,7 @@ class HostnameGuard(unittest.TestCase):
         )
         step = release[guard:].split("\n      - ", 1)[0]
         self.assertIn("if: steps.decision.outputs.deploy_required == 'true'", step)
-        self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}", step)
+        self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}", step)
         deploy = release[
             release.index(
                 "- name: Deploy the version and the wrangler.toml hostnames\n"

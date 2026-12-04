@@ -36,6 +36,25 @@ GROUPS = ("node", "python", "browser", *WORKERD_SHARDS, "cpu", "container", "che
 MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
 UNCACHED_TAGS = frozenset({"external", "no-cache"})
 TD_VERSION = "target-determinator v0.34.0"
+# Tree reuse on a main push: `releases.py baseline` verified a green branch run of this code tree and wrote its plan.
+# `full` (the same cumulative base) reruns only that plan's main_always leaves; `partial` (another base) plans as usual
+# and drops the leaves the branch run already checked green, main_always ones excepted.
+VERIFIED_SCOPES = ("full", "partial")
+FULL_SCOPE_SELECTOR = "verified branch plan of this tree and base (full scope)"
+PARTIAL_SCOPE_NOTE = "leaves the verified branch run checked are not rerun (partial scope)"
+# The fast lane: full scope whose plan reruns and releases nothing on main, planned without Bazel (`releases.py
+# baseline` decides it before any Bazel step). Each code names the first thing that keeps a verified plan out of it.
+FAST_LANE_REFUSALS = (
+    "PLAN_HAS_CHECKS",
+    "PLAN_HAS_MAIN_ALWAYS",
+    "PLAN_HAS_RECIPES",
+    "PLAN_RELEASE_ALL",
+    "PLAN_HAS_ARTIFACTS",
+    "PLAN_HAS_RELEASES",
+)
+OBJECT_ID = re.compile(r"[0-9a-f]{40}")
+LABEL = re.compile(r"//[A-Za-z0-9_./+=,@~:-]*")
+RELEASE_KEYS = {"app", "kind", "target"}
 
 
 def run(command: list[str], *, cwd: Path | None = None) -> str:
@@ -154,6 +173,162 @@ def main_always_targets(xml: str, selected: set[str]) -> list[str]:
         if label in selected:
             labels.append(label)
     return sorted(labels)
+
+
+def verified_plan(path: Path) -> dict:
+    """The branch plan `releases.py baseline` verified, refused unless it has the shape of a push plan."""
+    return verified_document(json.loads(path.read_text(encoding="utf-8")))
+
+
+def verified_document(document: object) -> dict:
+    """A verified branch plan's document, refused unless it has the shape of a push plan."""
+
+    def labels(value: object) -> bool:
+        return isinstance(value, list) and all(isinstance(item, str) and LABEL.fullmatch(item) for item in value)
+
+    def records(value: object, keys: set[str] | None = None) -> bool:
+        return isinstance(value, list) and all(
+            isinstance(item, dict) and (keys is None or set(item) == keys) for item in value
+        )
+
+    if not (
+        isinstance(document, dict)
+        and isinstance(document.get("tree"), str)
+        and OBJECT_ID.fullmatch(document["tree"])
+        and isinstance(document.get("base"), str)
+        and isinstance(document.get("groups"), dict)
+        and set(document["groups"]) <= set(GROUPS)
+        and all(labels(group) for group in document["groups"].values())
+        and labels(document.get("main_always"))
+        and labels(document.get("check_roots"))
+        and records(document.get("release_catalog"), RELEASE_KEYS)
+        and records(document.get("releases"), RELEASE_KEYS)
+        and records(document.get("recipes"))
+    ):
+        raise ValueError("The verified branch plan is not a push plan")
+    return document
+
+
+def full_scope_plan(
+    verified: dict,
+    *,
+    tree: str,
+    base: str,
+    catalog: dict[str, dict[str, str]],
+    recipes: dict[str, dict],
+    release_all: bool,
+) -> dict:
+    """The verified branch plan restricted to its main_always leaves, without Target Determinator.
+
+    That run checked this code tree against this cumulative base, so its selection is the one main would compute: its
+    base, check roots, release catalog, releases and recipes are copied after checking that they match this commit
+    (tree, base, the catalog and recipes Bazel reads here; every release in that catalog). Only the leaves whose
+    result depends on the runner run again. `release_all` is never copied: main reads the trailer over its own range.
+    """
+    own_catalog = [catalog[label] for label in sorted(catalog)]
+    same_tree_and_base(verified, tree, base)
+    if verified["release_catalog"] != own_catalog:
+        raise ValueError("The verified branch plan's release catalog differs from this commit's")
+    if any(item not in own_catalog for item in verified["releases"]):
+        raise ValueError("The verified branch plan selects a release outside this commit's catalog")
+    if any(recipe not in recipes.values() for recipe in verified["recipes"]):
+        raise ValueError("The verified branch plan's recipes differ from this commit's")
+    return main_always_plan(verified, tree=tree, base=base, release_all=release_all)
+
+
+def same_tree_and_base(verified: dict, tree: str, base: str) -> None:
+    if verified["tree"] != tree:
+        raise ValueError("The verified branch plan has another code tree")
+    if verified["base"] != base:
+        raise ValueError("The verified branch plan has another cumulative base")
+
+
+def main_always_plan(verified: dict, *, tree: str, base: str, release_all: bool) -> dict:
+    """The full-scope document: the verified plan with only its main_always leaves left to run."""
+    rerun = set(verified["main_always"])
+    if not rerun <= {label for group in verified["groups"].values() for label in group}:
+        raise ValueError("The verified branch plan lists main_always leaves it did not check")
+    groups = {
+        group: [label for label in members if label in rerun]
+        for group, members in verified["groups"].items()
+    }
+    return {
+        "tree": tree,
+        "base": base,
+        "reason": "explicit baseline",
+        "selector": FULL_SCOPE_SELECTOR,
+        "check_roots": verified["check_roots"],
+        "groups": {group: members for group, members in groups.items() if members},
+        "release_catalog": verified["release_catalog"],
+        "releases": verified["releases"],
+        "recipes": verified["recipes"],
+        "release_all": release_all,
+        "main_always": verified["main_always"],
+    }
+
+
+def fast_lane_refusal(verified: dict, release_all: bool) -> str:
+    """Why main would still run or release something in full scope, as a fixed code (FAST_LANE_REFUSALS), or "".
+
+    It reads what full_scope_plan and `releases.py select` act on, in this order: the groups restricted to the
+    main_always leaves (the checks main reruns), the main_always list itself, the changed recipes (a canary release
+    and recipe checks), main's own Release-All trailer (every Worker), and the releases, with an artifact or (the
+    Website) without one. The branch plan's other leaves passed at this tree and base and full scope never reruns
+    them, so they do not count.
+    """
+    rerun = set(verified["main_always"])
+    if any(label in rerun for members in verified["groups"].values() for label in members):
+        return "PLAN_HAS_CHECKS"
+    if rerun:
+        return "PLAN_HAS_MAIN_ALWAYS"
+    if verified["recipes"]:
+        return "PLAN_HAS_RECIPES"
+    if release_all:
+        return "PLAN_RELEASE_ALL"
+    if any(item["kind"] != "website" for item in verified["releases"]):
+        return "PLAN_HAS_ARTIFACTS"
+    if verified["releases"]:
+        return "PLAN_HAS_RELEASES"
+    return ""
+
+
+def fast_lane_plan(verified: dict, *, tree: str, base: str, release_all: bool) -> dict:
+    """The fast lane's full-scope plan, written without Bazel: the document full_scope_plan writes for a verified plan
+    that reruns and releases nothing on main.
+
+    The tree and base are checked as there, and a plan with anything to run or release on main is refused, so the fast
+    lane only ever writes an empty plan. The release catalog and recipes are not queried again: this tree has the
+    BUILD files the branch run's planner queried, and an empty plan releases nothing from the catalog.
+    """
+    same_tree_and_base(verified, tree, base)
+    if refusal := fast_lane_refusal(verified, release_all):
+        raise ValueError(f"The fast lane's verified branch plan is not empty ({refusal})")
+    return main_always_plan(verified, tree=tree, base=base, release_all=release_all)
+
+
+def unproven_leaves(selected: set[str], verified: dict, tree: str, main_always: list[str]) -> set[str]:
+    """Partial scope: drop the leaves the verified branch run checked green at this tree, except main_always ones.
+
+    Releases stay selected, and so does every leaf that run did not check (its base differed from main's)."""
+    if verified["tree"] != tree:
+        raise ValueError("The verified branch plan has another code tree")
+    proven = {label for group in verified["groups"].values() for label in group}
+    return selected - (proven - set(main_always))
+
+
+def write_plan(path: Path, plan: dict) -> None:
+    path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    groups = plan["groups"]
+    matrix = ci_matrix(groups)
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+            handle.write("has_work=" + str(bool(groups)).lower() + "\n")
+            handle.write("base=" + plan["base"] + "\n")
+            handle.write("tree=" + plan["tree"] + "\n")
+    print(
+        f"{plan['reason']}; {plan['selector']}: {sum(map(len, groups.values()))} targets in {len(groups)} groups"
+    )
 
 
 def source_tree() -> str:
@@ -533,9 +708,32 @@ def main() -> None:
         const=RELEASES_QUERY,
         help="Include tagged public release facades; requires an explicit cumulative --base",
     )
+    parser.add_argument(
+        "--verified-plan",
+        type=Path,
+        help="The branch plan `releases.py baseline` verified for this main push (tree reuse)",
+    )
+    parser.add_argument(
+        "--verified-scope",
+        choices=VERIFIED_SCOPES,
+        help="full: rerun only the verified plan's main_always leaves; partial: drop the leaves it checked",
+    )
+    parser.add_argument(
+        "--fast-lane",
+        action="store_true",
+        help="full scope that reruns and releases nothing (releases.py baseline decided it): planned without Bazel",
+    )
     args = parser.parse_args()
+    if args.fast_lane and args.verified_scope != "full":
+        parser.error("--fast-lane applies only to --verified-scope full")
     if args.release_input_query is not None and args.base is None:
         parser.error("release comparison requires an explicit cumulative --base")
+    if (args.verified_plan is None) != (args.verified_scope is None):
+        parser.error("--verified-plan and --verified-scope go together")
+    if args.verified_plan is not None and (
+        args.app or args.resume_vps_release or args.release_input_query is None
+    ):
+        parser.error("a verified branch plan applies only to a push plan with the release catalog")
     if args.app and args.release_input_query is None:
         parser.error("--app requires the release catalog from --release-input-query")
     if args.resume_vps_release and args.app not in {
@@ -544,9 +742,19 @@ def main() -> None:
         "codex-gateway",
     }:
         parser.error("--resume-vps-release requires one VPS application")
+    # Read and shape-check the verified plan before any Bazel work.
+    verified = verified_plan(args.verified_plan) if args.verified_plan else None
     base, reason = (
         (args.base, "explicit baseline") if args.base is not None else baseline()
     )
+    if args.fast_lane:
+        # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
+        print("Fast lane: the verified branch plan reruns and releases nothing; planned without Bazel")
+        write_plan(
+            args.output,
+            fast_lane_plan(verified, tree=source_tree(), base=base, release_all=release_all(base)),
+        )
+        return
     catalog = (
         release_scope(args.bazel, args.bazel_startup_option, args.release_input_query)
         if args.release_input_query is not None
@@ -560,6 +768,19 @@ def main() -> None:
         if pushed
         else {}
     )
+    if args.verified_scope == "full":
+        write_plan(
+            args.output,
+            full_scope_plan(
+                verified,
+                tree=source_tree(),
+                base=base,
+                catalog=catalog,
+                recipes=recipes,
+                release_all=release_all(base),
+            ),
+        )
+        return
     roots, _, xml = check_scope(
         args.bazel,
         args.bazel_startup_option,
@@ -584,34 +805,31 @@ def main() -> None:
         candidates | releases.keys() | recipes.keys(),
         before,
     )
-    groups = target_groups(xml, selected)
+    main_always = main_always_targets(xml, selected)
     tree = source_tree()
-    plan = {
-        "tree": tree,
-        "base": base,
-        "reason": reason,
-        "selector": selector,
-        "check_roots": roots,
-        "groups": groups,
-        "release_catalog": [catalog[label] for label in sorted(catalog)],
-        "releases": [
-            releases[label] for label in sorted(releases) if label in selected
-        ],
-        # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
-        "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
-        "release_all": pushed and release_all(base),
-        "main_always": main_always_targets(xml, selected),
-    }
-    args.output.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
-    matrix = ci_matrix(groups)
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with open(output, "a", encoding="utf-8") as handle:
-            handle.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
-            handle.write("has_work=" + str(bool(groups)).lower() + "\n")
-            handle.write("base=" + base + "\n")
-            handle.write("tree=" + tree + "\n")
-    print(
-        f"{reason}; {selector}: {sum(map(len, groups.values()))} targets in {len(groups)} groups"
+    leaves = selected
+    if verified is not None:
+        leaves = unproven_leaves(selected, verified, tree, main_always)
+        selector += "; " + PARTIAL_SCOPE_NOTE
+    groups = target_groups(xml, leaves)
+    write_plan(
+        args.output,
+        {
+            "tree": tree,
+            "base": base,
+            "reason": reason,
+            "selector": selector,
+            "check_roots": roots,
+            "groups": groups,
+            "release_catalog": [catalog[label] for label in sorted(catalog)],
+            "releases": [
+                releases[label] for label in sorted(releases) if label in selected
+            ],
+            # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
+            "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
+            "release_all": pushed and release_all(base),
+            "main_always": main_always,
+        },
     )
 
 

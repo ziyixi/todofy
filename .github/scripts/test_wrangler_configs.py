@@ -138,7 +138,8 @@ TOGGLES = {
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }
-# The single non-toggle CI variable: main's reuse rule (unset means sha), read only by `releases.py baseline`.
+# The single non-toggle CI variable: main's reuse rule (unset means tree, sha is the rollback), read only by
+# `releases.py baseline`.
 CI_VARIABLE = "CI_REUSE_MODE"
 # Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
 # check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
@@ -1069,7 +1070,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(read["LINKS_ACCESS_OWNER"], {"DASHBOARD_ACCESS_OWNER"})
         self.assertEqual(read["LINKS_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
         self.assertNotIn("LINKS_CSRF_SIGNING_KEY", read)
-        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_API_TOKEN"})
+        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
         self.assertEqual(set(read), {*markers(WRAPPERS["links"][0])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"})
         self.assertNotRegex(effective_ci(), r"secrets\.LINKS_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["links-deploy"]) if "LINKS_ACCESS_OWNER" in step["env"]]
@@ -1128,7 +1129,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(read["WATCH_ACCESS_OWNER"], {"DASHBOARD_ACCESS_OWNER"})
         self.assertEqual(read["WATCH_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
         self.assertNotIn("WATCH_CSRF_SIGNING_KEY", read)
-        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_API_TOKEN"})
+        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
         self.assertEqual(set(read), {*markers(WRAPPERS["watch"][0])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"})
         self.assertNotRegex(effective_ci(), r"secrets\.WATCH_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["watch-deploy"]) if "WATCH_ACCESS_OWNER" in step["env"]]

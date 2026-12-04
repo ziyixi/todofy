@@ -479,7 +479,9 @@ class CompositeActions(unittest.TestCase):
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
             self.assertEqual(publish["uses"], "./.github/actions/publish-image")
             self.assertEqual(publish["with"]["service"], service)
-            self.assertEqual(publish["with"]["artifact-run-id"], "${{ needs.changes.outputs.artifact_run_id || github.run_id }}")
+            # Images embed the commit: their own run ID names another run only when it built this very commit.
+            self.assertEqual(publish["with"]["artifact-run-id"],
+                             "${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}")
             # The tested artifact of this service, published by the image tool's choice of the same name.
             block = expand_actions(jobs((ROOT / ".github/workflows/ci.yml").read_text())[job_name])
             self.assertIn(f"name: {service}-image-${{{{ github.sha }}}}", block)

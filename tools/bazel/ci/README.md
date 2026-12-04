@@ -7,8 +7,8 @@ adding a test does not select unrelated publications. The planner emits test gro
 The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
 artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
 results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,
-so Bazel never answers it from a cache; planning fails otherwise. Main still reuses only exact-SHA branch runs; the
-tree and the list prepare reuse across a squash merge, whose new SHA keeps the branch's tree.
+so Bazel never answers it from a cache; planning fails otherwise. The tree and the list let main reuse a green branch
+run across a squash merge, whose new SHA keeps the branch's tree ([Tree reuse](#tree-reuse)).
 
 Each public release filegroup includes its real archive and its own publication wrapper and action. A Worker release
 names the shared Worker release recipe by tag instead of depending on it:
@@ -43,18 +43,19 @@ carries the git trailer `Release-All: true` exactly (key case and lowercase `tru
 `git log --format=%(trailers:only,unfold)` reads it; a body line does not count). A dispatch records neither.
 
 `releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, existing
-Newsletter/Platform pairing, held VPS resume, exact-SHA green branch artifact reuse, and exact-SHA green branch
-private verification reuse (`private_verified`). On a push it also adds each affected recipe's canary to the releases,
+Newsletter/Platform pairing, held VPS resume, the tree reuse decision ([Tree reuse](#tree-reuse)), green branch artifact
+reuse and green branch private verification reuse (`private_verified`). On a push it also adds each affected recipe's canary to the releases,
 or every Worker when `release_all` is true, and publishes `recipe_check` and `recipe_check_matrix`
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
 runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
 recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
 private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
-verification when selected, and never skips the cumulative public check plan. Its GitHub reads make up to three
+verification when selected, and by itself never narrows the public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
 at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
-archives are named `worker-<app>-<tree>` (an exact-SHA run has the same tree); images (`<app>-image-<sha>`) and the
-Recall extension (`recall-extensions-<sha>`) embed the commit and keep their SHA names.
+archives are named `worker-<app>-<tree>`, so a run of another commit with the same tree can supply them; images
+(`<app>-image-<sha>`) and the Recall extension (`recall-extensions-<sha>`) embed the commit and keep their SHA names,
+so only a run of the same commit can.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
@@ -119,14 +120,15 @@ Determinator:
 bazel run //tools/bazel/ci:graph_test -- --bazel "$(command -v bazel)" --determinator "$(command -v target-determinator)"
 ```
 
-## Tree reuse in shadow
+## Tree reuse
 
 `releases.py baseline` (in Changes and in Prepare private verification) reads the repository variable
-`CI_REUSE_MODE`: unset or empty means `sha`, today's exact-SHA rule, and `tree` is the only other value. Anything else
-fails the step, and so the gate. On every `main` push the Changes step (`baseline --shadow`) also decides, read-only,
-which green branch run of the same code tree main could reuse. Prepare private verification runs without `--shadow`:
-it makes the same lookup only in `tree` mode, where its `private_verified` can use it, and in `sha` mode logs
-`NOT_COMPUTED` instead of repeating a lookup nobody reads in front of the private build.
+`CI_REUSE_MODE`: unset, empty or `tree` means tree reuse (the default), and `sha` is the rollback to the exact-SHA rule.
+Anything else stops the step with `::error::REUSE_MODE_INVALID: ...` (exit 2, the value not echoed), and so the gate.
+On every `main` push the Changes step (`baseline --shadow --verified-plan <file>`) decides which green branch run of
+the same code tree main reuses. Prepare private verification runs without `--shadow`: it makes the same lookup only in
+`tree` mode, where its `private_verified` uses it, and in `sha` mode logs `NOT_COMPUTED` instead of repeating a lookup
+nobody reads in front of the private build.
 
 - The `bazel-plan-<tree>` artifact listing only nominates runs, the newest five unexpired ones from a branch. Their
   names prove nothing, since a branch runs its own `ci.yml`. GitHub's run record must show this workflow, a push, a
@@ -137,21 +139,60 @@ it makes the same lookup only in `tree` mode, where its `private_verified` can u
   main run); `none` means no run qualifies (`NO_GREEN_TREE_RUN`, `NO_USABLE_PLAN`). Plans are read newest first until
   one is `full`, so an older `full` run wins over a newer `partial` one (stacked branches after a failed main run).
 - Every read shares one 25-second budget, with the usual retry. Any lookup or download error, or a spent budget, is
-  `none` with `REUSE_LOOKUP_FAILED`: the lookup never fails or holds up the step.
+  `none` with `REUSE_LOOKUP_FAILED`: the lookup never fails or holds up the step, and main then runs its whole plan.
 
 The step logs the decision as one line with public commit, tree and run IDs and codes only (here shortened), and on
-`main` adds it to the step summary:
+`main` adds it to the step summary. The line keeps its `REUSE_SHADOW` name in both modes, so `metrics.py reuse`
+reads it unchanged:
 
 ```text
-REUSE_SHADOW {"base":"8beb…","branch_head_sha":"675e…","mode":"sha","reason":"SAME_TREE_SAME_BASE","run_id":"4712…","scope":"full","tree":"3ad0…"}
+REUSE_SHADOW {"base":"8beb…","branch_head_sha":"675e…","mode":"tree","reason":"SAME_TREE_SAME_BASE","run_id":"4712…","scope":"full","tree":"3ad0…"}
 ```
 
 Its outputs always include `reuse_scope` (`none` on branches, dispatches and failed lookups), `reuse_run_id` and
-`reuse_run_url`. In `sha` mode they stay `none` and empty, and every other output keeps its released value. In `tree`
-mode they carry the decision, and a `full` run whose private check passed also sets `private_verified`. No job reads
-the reuse outputs yet, so leave `CI_REUSE_MODE` unset: it stays `sha` until `metrics.py reuse` shows at least 20 main
-pushes with mostly `full` decisions and equal main-built and branch-built Worker archive digests. The change that
-lets main act on the decision follows that evidence.
+`reuse_run_url`. In `sha` mode they stay `none` and empty and every other output keeps its released value, so main
+behaves exactly as before tree reuse. In `tree` mode they carry the decision, a `full` run whose private check passed
+also sets `private_verified`, and with `--verified-plan` the step writes the very plan document the decision read
+(`full` or `partial`; nothing for `none`). The plan step acts on it:
+
+- `plan.py --verified-plan <file> --verified-scope full` refuses a document without the shape of a push plan, then
+  runs no Target Determinator and no baseline worktree. It still queries this commit's release catalog and recipes,
+  and fails unless the branch plan's tree, base and catalog equal this commit's and its releases and recipes are among
+  them. The plan is the branch plan's groups restricted to its `main_always` leaves (which must be leaves it checked),
+  with its base, catalog, releases and recipes, and `release_all` read from main's own range (below).
+- `--verified-scope partial` plans as usual, then drops the leaves the branch plan checked, except `main_always` ones.
+  Releases and recipes come from the full selection, and the selector says so.
+- With scope `full` the Changes job skips the proto compatibility comparison: the branch compared the same tree with
+  the same base.
+- The Changes job saves the shared repository cache only on a `main` push that missed its exact (lockfile) key. A
+  `full` plan analyzes nothing, so on that push the plan step passes `--verified-scope partial` instead and logs
+  `REUSE_FULL_PLANS_PARTIAL`: Target Determinator fetches every repository before the save, and the leaves the branch
+  proved still drop out.
+- The fast lane. The Changes baseline also takes `--repository-cache-hit <value>`, the `cache-hit` of a lookup-only
+  probe of that exact key (main pushes only, nothing is downloaded), and outputs `fast_lane`. It is `true` only on a
+  `main` push in `tree` mode with scope `full`, an exact probe hit, and a verified plan of this tree and base that
+  leaves main nothing to run or release (`plan.fast_lane_refusal`: no `main_always` leaf and so no check, no recipe,
+  no release with or without an artifact, and no `Release-All` trailer over main's own range). The step logs one
+  line, `REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>` with `NOT_MAIN_PUSH`, `SHA_MODE`,
+  `SCOPE_NOT_FULL`, `REPOSITORY_CACHE_MISS`, a `PLAN_*` code or `FAST_LANE_CHECK_FAILED` (any error reading the plan
+  or the trailers). Prepare private verification decides nothing and keeps its outputs. On the fast lane Changes skips
+  the Bazel set-up, the Target Determinator install and the repository cache restore and save, and the plan step
+  passes `plan.py --fast-lane`: the same full-scope document, written without any Bazel command and refused unless
+  empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
+  an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
+
+`releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
+when its `CI gate` and every selected Worker's `Build artifact (worker, <app>)` job succeeded and every
+`worker-<app>-<tree>` artifact is listed unexpired with an `expires_at` at least 24 hours away
+(`REUSE_ARTIFACT_MARGIN`, so a re-run of a failed main deploy can still download it); one missing, failed, expired or
+expiring archive rebuilds them all. Images and the extension come from it, under the same margin, only when its head
+SHA is this commit. The outputs keep `artifact_run_id` and
+`artifact_run_url` for Worker archives and add `image_artifact_run_id`, `extension_artifact_run_id` and
+`extension_artifact_run_url`; `artifact_matrix` lists only the kinds main builds. A failed artifact lookup prints
+`REUSE_ARTIFACTS_LOOKUP_FAILED` and main builds every selected artifact. Without `--reuse-run` (scope `none`, or `sha`
+mode) the exact-SHA rule decides, and every earlier output keeps its value and order (the three new ones follow them,
+pointing at the same run). The `CI gate` additionally requires
+`reuse_run_id` whenever `reuse_scope` is `full` or `partial`.
 
 ## Metrics
 
@@ -181,18 +222,20 @@ counts as a Worker release.
 
 `metrics.py reuse` (`--runs 20` by default) reads the last completed `main` push runs. From each Changes job log it
 takes the `REUSE_SHADOW` line (a run from before the shadow or with an expired log counts as without a decision) and
-counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes main would have skipped:
-that run's public check groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive
-builds and its private test shards. A `main_always` leaf in another group would keep that group, so this is an upper
-bound. For each `full` or `partial` decision it downloads the `worker-<app>-<tree>` artifacts that both the main run
-and the named branch run built and compares their manifests' `archive_sha256`, after checking that each manifest
-names that app and tree and matches its own archive: `match`, `mismatch`, `invalid`, `unreadable`, `expired` when
-either run's artifact is listed as expired, or `unpaired` for an app only one run built. Differences name the app and
-both run IDs. Only `match` and `mismatch` are evidence: the report also counts the `full` or `partial` decisions where
-no digest was compared (archives expired, never built or unreadable). Plan and Worker artifacts are kept for 7 days,
-so run it within a week of the pushes it should check. A step that could not read its own tree logs it empty with
-`REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the downloads and `--json` prints JSON; it
-writes nothing.
+counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes of that run's public check
+groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive builds and its private test
+shards, separately per mode. In `sha` mode (the shadow) they are the minutes main would have skipped; a `main_always`
+leaf in another group would keep that group, so this is an upper bound. In `tree` mode main acted on the decision, so
+they are the minutes it still ran: near zero, Worker archive minutes when it rebuilt them, and the whole plan after a
+repository cache miss turned `full` into `partial`. For each `full` or `partial` decision it downloads the
+`worker-<app>-<tree>` artifacts that both the main run and the named branch run built and compares their manifests'
+`archive_sha256`, after checking that each manifest names that app and tree and matches its own archive: `match`,
+`mismatch`, `invalid`, `unreadable`, `expired` when either run's artifact is listed as expired, or `unpaired` for an app
+only one run built. Differences name the app and both run IDs. Only `match` and `mismatch` are evidence: the report also
+counts the `full` or `partial` decisions where no digest was compared (archives expired, never built or unreadable).
+Plan and Worker artifacts are kept for 7 days, so run it within a week of the pushes it should check. A step that could
+not read its own tree logs it empty with `REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the
+downloads and `--json` prints JSON; it writes nothing.
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
@@ -209,13 +252,12 @@ python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compa
 python3 tools/bazel/ci/metrics.py reuse --runs 20
 ```
 
-## Note for plan reuse
+## Release-All with plan reuse
 
-A later change that copies `base`, `release_catalog` and `releases` from a reused branch plan instead of planning
-again must also copy `recipes`, or the canary rule would be lost. It must not copy `release_all`: main computes it with
-`plan.release_all` over its own baseline (`baseline()`, never the copied branch base) to `HEAD` and uses that value
-alone, exactly as a fresh plan of the same push would. A trailer that only the squash message carries is in no branch
-commit, and after a squash merge one that only a branch commit carried is not in main's range. `releases.py select`
-reads both keys and fails when either is missing.
+A `full` scope plan copies `base`, `release_catalog`, `releases` and `recipes` from the verified branch plan, so the
+canary rule is kept. It never copies `release_all`: main computes it with `plan.release_all` over its own cumulative
+base to `HEAD` and uses that value alone, exactly as a fresh plan of the same push would. A trailer that only the
+squash message carries is in no branch commit, and after a squash merge one that only a branch commit carried is not
+in main's range. `releases.py select` reads both keys and fails when either is missing.
 
 See [CI/CD](../../../docs/ci-cd.md) for publication gates and runtime verification.

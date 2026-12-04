@@ -36,7 +36,7 @@ Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变�
 监视，到期或提前结束后 owner 暂停的监视保持暂停。
 
 构建、类型、单元、真实 workerd/CPU 和 smoke 由 Bazel 检查，测试只访问合成页面。交互开发保持 local-only
-绑定和原假站点；生产只走同一 green SHA 的 main Actions，在 Tasks 就绪后上传已检查的完整产物并核对对账。
+绑定和原假站点；生产只走 main Actions（分支通过 `CI gate`，main 代码树与之相同），在 Tasks 就绪后上传已检查的完整产物并核对对账。
 
 停用/删除是单独的业务和数据决定：先暂停抓取/通知，保留恢复需要的数据与清单，再按明确计划处理资源。普通
 代码回退使用 Git/Actions，不回退单个 Worker 或直接删除对象。

@@ -34,6 +34,7 @@ import { isSelftest, itemId, parseItemId, SELFTEST_CODE, type FixPlan, type Item
 import type { ItemStore } from './items/store.ts';
 import type { ActivityRow, ReadRows } from './items/audit.ts';
 import { briefPolicy, type AgentMode, type PolicyRule, type PolicyState } from './ops-policy.ts';
+import { NO_CHANGES_VIEW, type InfraChangesView } from './infra-changes.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { iso, isoOrNull, parseTimestamp } from './time.ts';
 
@@ -82,6 +83,8 @@ export interface OpsCallsDeps {
   readonly fixRunsOpen?: boolean;
   /** The usage line that runs out first at `now` and in how many days (usage-history.ts headlineOf); null: no forecast. */
   readonly usageHeadline?: (now: number) => { readonly row: string; readonly days_left: number } | null;
+  /** The CI and infrastructure merges on main at or after `since` (infra-changes.ts changesView); absent: not connected. */
+  readonly infraChanges?: (since: number, now: number) => InfraChangesView;
 }
 
 /** An answer of its schema, checked the way a reader reads it; one that breaks a rule is a bug and throws. */
@@ -452,6 +455,7 @@ export class OpsCalls {
       activity_counts: this.counts(since, skip), activity_refused: this.refused(since, hidden.items), changes: facts.changes,
       health: { ...facts.health, last_tick_at: this.deps.lastTickAt(), last_read_at: reads.last_read_at, renewal_due: [] },
       headline: this.headline(items, now), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
+      infra_changes: this.deps.infraChanges?.(since, now) ?? NO_CHANGES_VIEW,
     });
     // The policy's instructions for this read ride beside the bounded brief.
     const prompts = this.deps.policy().policy?.prompts ?? null;

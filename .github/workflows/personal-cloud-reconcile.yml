@@ -242,7 +242,7 @@ jobs:
           output-file: ${{ runner.temp }}/private-catalog.json
       - name: Compare actual Worker, D1, DO and R2 identities
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: python3 tools/service-catalog/inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"
       # Scheduled runs only; a private publication verifies the same identities before its post-merge run.
       - name: Compare the live private sources with the pinned gitlink

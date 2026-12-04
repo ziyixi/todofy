@@ -86,7 +86,7 @@ state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信
 
 ## 4. 推送并构建
 
-提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再将同一 SHA 合入 main。
+提交配置和生成结果，推送分支，等 **CI gate** 全部通过，再合入 main（main 的代码树须与该绿色分支运行相同）。
 首次 main 的 Website job 若提示 `bootstrap_required`，先完成下面的网站初始化，再重跑全量发布。
 其余服务和安装包可独立完成；下载时以对应 job 成功为准。
 
@@ -161,7 +161,7 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 ```
 
 成功结果：实际 namespace 已核验并登记，精确收信规则已创建，清单 PR 已启动分支检查。
-合入同一通过检查的清单 SHA。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
+清单分支通过 `CI gate` 后合入（main 代码树与之相同）。保留环境用 `adopt`；已有 DO 身份不匹配会停止。
 核对 Access、Fleet/Home、Mail Hero 后，按应用开启初始暂停开关，最后设置源邮箱转发。
 真实收信、配置的任务来源写入（当前为 Tasks）、Newsletter 发送和网站内容分别验收。
 Tasks 的服务与数据边界见 [设计](../tasks/docs/design.md)；已有任务迁移按 [导入与切换](../tasks/docs/import.md)核对后再启用写入。

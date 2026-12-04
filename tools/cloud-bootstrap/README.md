@@ -30,6 +30,20 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 | Zone | Email Routing Rules Read / Write | 精确收信地址规则 |
 
 名称依据 [Cloudflare 权限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
+
+`secrets` 把这个 token 同时写入 `CF_API_TOKEN`、`CF_DEPLOY_TOKEN` 和 `MAIL_HERO_CF_API_TOKEN`。环境建好后，把
+`CF_DEPLOY_TOKEN` 换成只够发布的 account-owned token：Worker 与网站发布、它们的检查和修复、账户资源清单只读它，
+不再持有上表的 Access、Tunnel、DNS 写和邮件路由权限。
+
+| 范围 | 权限 | 用途 |
+| --- | --- | --- |
+| Account | Account Settings Read | Wrangler 识别目标账户 |
+| Account | Workers Scripts Edit | 部署已有 Worker、版本、secrets、cron 和 DO migration，读 Custom Domains |
+| Account | D1 Edit | 执行 migration、核对 ID |
+| Account | Workers R2 Storage Read | 核对桶身份 |
+| Zone | Zone Read | 核对域名与所属账户 |
+| Zone | Workers Routes Edit | Worker 自定义域名与 routes |
+| Zone | DNS Read | hostname guard 检查新自定义域名的现有记录 |
 bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的首次网页步骤。
 复用已有 token 时保留原权限、有效期和 IP 限制，只补缺项。无需 token 管理权限或 Global API key。
 
@@ -78,7 +92,7 @@ python3 tools/cloud-bootstrap/bootstrap.py secrets --mode fresh \
 
 `secrets` 通过 `gh` 的 stdin 写 GitHub `production` secrets，输出 VPS bootstrap 使用的私有 JSON。仅创建缺失的 operation variables：Mail Hero 投递暂停、Todofy 处理暂停、Model Router 不维护；VPS 自动发布、自动修复、网站定时更新初始关闭。已有暂停/维护值不覆盖。缺失的 `production` 限定 main；已有环境保护不修改。
 
-随后按主手册提交公开配置，让同一通过分支检查的 SHA 进入 main，Actions 构建镜像和固定 bundle。
+随后按主手册提交公开配置，分支通过 `CI gate` 后合入 main（main 代码树与之相同），Actions 构建镜像和固定 bundle。
 将新镜像设为公开，再下载该 bundle 执行一次 VPS bootstrap，最后启动首次 VPS 发布。
 首次发布后，DO namespace ID 和准确邮件 rule 才能完成；无需临时业务 Worker：
 

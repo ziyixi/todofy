@@ -52,6 +52,7 @@ copied_source_files(
         "http.ts",
         "idl.ts",
         "index.ts",
+        "infra-changes.ts",
         "items/audit.ts",
         "items/brief.ts",
         "items/machine.ts",
@@ -186,6 +187,16 @@ ts_source_library(
     name = "github-actions",
     srcs = [":github-actions.ts"],
     deps = [":time"],
+)
+
+ts_source_library(
+    name = "infra-changes",
+    srcs = [":infra-changes.ts"],
+    deps = [
+        ":api-types",
+        ":github-actions",
+        ":time",
+    ],
 )
 
 ts_source_library(
@@ -432,6 +443,7 @@ ts_source_library(
     name = "items/brief",
     srcs = [":items/brief.ts"],
     deps = [
+        ":infra-changes",
         ":items/audit",
         ":items/schema",
         ":time",
@@ -640,6 +652,7 @@ ts_source_library(
         ":guardrails/gate",
         ":guardrails/rules",
         ":guardrails/switches",
+        ":infra-changes",
         ":items/audit",
         ":items/brief",
         ":items/schema",
@@ -728,6 +741,7 @@ ts_source_library(
         ":guardrails/selftest",
         ":guardrails/switches",
         ":idl",
+        ":infra-changes",
         ":items/audit",
         ":items/project",
         ":items/schema",
