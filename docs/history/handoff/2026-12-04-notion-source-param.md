@@ -1,8 +1,8 @@
 # Newsletter: accept Notion's readback of a link's `source` parameter
 
 Branch: claude/project-thread-mbre6k
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Why
 
@@ -23,10 +23,10 @@ editions read back intact, so this is one parameter, not every query.
   parameter completes without a second append; a quarantined unknown version recovers in one read-only step.
 - `newsletter/docs/notion.md` names the second equivalence.
 
-## Remaining
+## After release
 
-- After release, the next hourly read should acknowledge both pages and clear them; then confirm Home and close the
-  Newsletter line in `handoff/ops-live-checks.md`. If either still conflicts, its new detail says where.
+- The next hourly read should acknowledge both pages and clear them; then confirm Home and close the Newsletter line
+  in `handoff/ops-live-checks.md`, which carries this follow-up. If either still conflicts, its new detail says where.
 
 ## Merge order
 
@@ -36,4 +36,6 @@ Independent. Releases the Newsletter image (VPS); no console or private change.
 
 - Local (Python 3.14 venv, generated protos stubbed): the Notion sync, content, intake and API tests pass (303); the
   seven new tests fail without the change; ruff and mypy --strict pass.
-- Pull request CI: pending.
+- Independent review (equivalence scope, by brute force over 54,241 link strings; recovery on the real page shape):
+  no defect; one wording fix in `newsletter/docs/notion.md` for the empty-query rule.
+- Pull request CI (#252): green on the change; this archive commit reruns it.
