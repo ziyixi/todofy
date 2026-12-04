@@ -294,7 +294,7 @@ async def test_generic_config_preserves_unspecified_effort(
     )
     assert json.loads(text)["review"]["passed"] and opened and searched
     assert fake_router.closed
-    assert fake_router.config.model == "gpt-6.1-sol"
+    assert fake_router.config.model == "claude-sonnet-5-5"
     assert fake_router.config.effort == ""
     assert fake_router.config.web_research
     assert (

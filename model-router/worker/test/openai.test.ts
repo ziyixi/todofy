@@ -187,6 +187,7 @@ describe('Codex and API model identity', () => {
       item.id, [item.reservationInputMicrousdPerToken, item.reservationOutputMicrousdPerToken],
     ]))).toEqual({
       'claude-opus-5-5': [8, 20],
+      'claude-sonnet-5-5': [4, 10],
       'claude-haiku-5-5': [1, 2.5],
     });
     expect(catalog.filter(item => item.provider !== 'openai' && item.provider !== 'anthropic').every(item =>

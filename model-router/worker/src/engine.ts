@@ -28,7 +28,7 @@ import { Store, DAY, CONTENT_DAYS, pendingPrivateOpenAICost, timestamp } from '.
 import { validateConfig, validateOutput, providerOutputSchema, callerOutput, budget, MAX_INPUT_BYTES } from './schema.ts';
 import { modelCatalog, providerFor, routeFor } from './catalog.ts';
 import { executorClient } from './executor.ts';
-import { generateClaude } from './providers/claude.ts';
+import { generateClaude, type ClaudeHistory } from './providers/claude.ts';
 import { generateGemini } from './providers/gemini.ts';
 import { generateOpenAI } from './providers/openai.ts';
 import { embedWorkersAI } from './providers/workers-ai.ts';
@@ -155,15 +155,24 @@ async function executeGeneration(
       };
       result.usage.estimatedCostMicrousd = estimateCostMicrousd(route.upstreamModel, result.usage);
     } else {
-      const provider = route.provider === 'openai' ? generateOpenAI : route.provider === 'anthropic' ? generateClaude : generateGemini;
-      result = await provider(providerRequest, {
+      const providerContext = {
         env,
         caller: app,
         route,
         signal: controller.signal,
         deadlineMs: started + duration,
-        fetcher: (input, init) => fetch(input, init),
-      });
+        fetcher: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
+      };
+      if (route.provider === 'anthropic' && context && req.conversation) {
+        // A Claude context keeps its earlier turns in the private body bucket; the provider gets them back unchanged.
+        const history = await readHistory(env, req.conversation);
+        const answer = await generateClaude(providerRequest, providerContext, { history, webResearch: context.request.webResearch });
+        if (answer.history) await writeHistory(env, req.conversation, answer.history);
+        result = answer;
+      } else {
+        const provider = route.provider === 'openai' ? generateOpenAI : route.provider === 'anthropic' ? generateClaude : generateGemini;
+        result = await provider(providerRequest, providerContext);
+      }
     }
     value = create(GenerationSchema, {
       name: value.name,
@@ -292,10 +301,36 @@ export function pausedCall(request: Request, app: string, pause: CallerPause | n
   });
 }
 
-/** The external Newsletter token reaches only subscription Codex models. */
+/** The external Newsletter token reaches only the research providers: subscription Codex and the Claude API. */
 function allowModel(app: string, provider: string): void {
-  if (app === 'newsletter' && provider !== 'codex')
-    throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only Codex models.');
+  if (app === 'newsletter' && provider !== 'codex' && provider !== 'anthropic')
+    throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only Codex and Claude models.');
+}
+
+/** A Claude context's turns, in the private body bucket under the context's own name (its lifecycle expires them too). */
+function historyKey(name: string): string {
+  return `${name}.json`;
+}
+async function readHistory(env: Env, name: string): Promise<ClaudeHistory> {
+  let object: R2ObjectBody | null;
+  try {
+    object = await env.REQUEST_BODIES.get(historyKey(name));
+  } catch {
+    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be read.');
+  }
+  if (object === null) return { messages: [] };
+  try {
+    return await object.json<ClaudeHistory>();
+  } catch {
+    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be read.');
+  }
+}
+async function writeHistory(env: Env, name: string, history: ClaudeHistory): Promise<void> {
+  try {
+    await env.REQUEST_BODIES.put(historyKey(name), JSON.stringify(history), { httpMetadata: { contentType: 'application/json' } });
+  } catch {
+    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be saved.');
+  }
 }
 const modelApi = new HttpTranscoder(ModelService, {
   listModels: (_req, ctx: ModelContext) => {
@@ -425,8 +460,9 @@ export class RouterEngine extends DurableObject<Env> {
   async createConversation(req: CreateConversationRequest, app: string) {
     resourceId(req.name, 'conversations');
     const route = routeFor(req.model);
-    if (route.provider !== 'codex')
-      invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Only Codex contexts are currently used.');
+    if (route.provider !== 'codex' && route.provider !== 'anthropic')
+      invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Contexts use Codex or Claude models.');
+    allowModel(app, route.provider);
     validateConfig(create(GenerateRequestSchema, {
       model: req.model,
       instructions: req.instructions,
@@ -438,7 +474,9 @@ export class RouterEngine extends DurableObject<Env> {
     const expireMs = Date.now() + budget(req.timeoutMs || 840000);
     await this.ctx.storage.put(req.name, { app, request: req, expireMs } satisfies Context);
     await this.wakeAt(expireMs);
-    await executorClient(this.env).createConversation({ ...req, outputSchemaJson: providerOutputSchema(req.outputSchemaJson) });
+    // A Claude context lives here alone: its first turn starts the history; only Codex holds an executor context.
+    if (route.provider === 'codex')
+      await executorClient(this.env).createConversation({ ...req, outputSchemaJson: providerOutputSchema(req.outputSchemaJson) });
     return create(EmptySchema);
   }
   async closeConversation(name: string, app: string) {
@@ -449,8 +487,10 @@ export class RouterEngine extends DurableObject<Env> {
       throw new RpcError(Code.NOT_FOUND, 'CONVERSATION_NOT_FOUND', 'Context is unavailable.');
     const turn = this.turns.get(name);
     turn?.controller.abort();
-    await executorClient(this.env).closeConversation({ name });
+    const codex = providerFor(context.request.model) === 'codex';
+    if (codex) await executorClient(this.env).closeConversation({ name });
     if (turn) await turn.done.catch(() => undefined);
+    if (!codex) await this.env.REQUEST_BODIES.delete(historyKey(name));
     await this.ctx.storage.delete(name);
     return create(EmptySchema);
   }
@@ -546,9 +586,12 @@ export class RouterEngine extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const contexts = await this.ctx.storage.list<Context>({ prefix: 'conversations/' });
     for (const [name, context] of contexts) {
-      // The gateway closes its SDK context at the same deadline; only the ownership record remains here.
-      if (context.expireMs <= Date.now()) await this.ctx.storage.delete(name);
-      else await this.wakeAt(context.expireMs);
+      // The gateway closes its SDK context at the same deadline; only the ownership record remains here. A Claude
+      // context's history goes with it (the body bucket's lifecycle is the backstop).
+      if (context.expireMs <= Date.now()) {
+        if (providerFor(context.request.model) !== 'codex') await this.env.REQUEST_BODIES.delete(historyKey(name)).catch(() => undefined);
+        await this.ctx.storage.delete(name);
+      } else await this.wakeAt(context.expireMs);
     }
     // A backup_now job and its cleanup come first (ops-catalog.ts); a daily job due meanwhile continues once they ended.
     const manual: ManualStepHost = {
