@@ -59,7 +59,8 @@ Removing a passkey takes a proof by a registered passkey, or an open window.
 
 Private services register in Home through the optional `PRIVATE_CATALOG` Worker secret, without publishing their
 names or configuration in this repository. The Home release and the production reconciliation job each generate it on
-the runner from the selected source's exact private gitlink and delete the file afterwards; no workflow reads a
+the runner from the newest released private source on the selected source's history (a repair from the private commit
+its receipt recorded; [CI/CD](../../docs/ci-cd.md)) and delete the file afterwards; no workflow reads a
 GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. Its
 shape is `{registry: {entries, workers, resources}, desired: {version, zones, workers}}`, using the existing registry
 and drift-desired fields. A Worker without it keeps the public catalog. Generation failures fail with

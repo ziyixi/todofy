@@ -133,7 +133,7 @@ required by `CI gate` for builds with private access. It checks out the exact `p
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
 private commit before updating the parent gitlink, and land it on the private repository's `main` before the parent
 change merges. The private release, the private catalogue step and a `main` run of these checks (whose caches
-production restores) check out a gitlink only when it is already on that `main` and otherwise stop with
+production restores) check out a private commit only when it is already on that `main` and otherwise stop with
 `PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
 same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
 Land the private change, then re-run the failed jobs; on a `main` run that already failed this way, land it or merge a
@@ -219,7 +219,13 @@ retries. The private cluster session reports the fixed scope it ran with as `PRI
 command as `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example
 `PATCH_PERMISSION`); nothing appears until the pinned private revision reports them.
 
-Home and resource reconciliation generate their private catalogue from the selected source's exact gitlink.
+Home's release and resource reconciliation generate their private catalogue (Home also its compiled ops policy) from
+the newest released private source on the selected source's history: the private commit of the newest successful
+private deployment record that a workflow wrote for that source or one of its ancestors, whose gitlink pins that
+commit (`.github/scripts/private_source.py`; no such record, or one that is malformed or pins another commit, fails
+with a fixed `PRIVATE_SOURCE_*` code). Home's receipt records the commit as `private_sha`, and a repair restores its
+receipt's own private inputs (the selected source's exact gitlink for a receipt from before that field). The pull
+request gate of the private check still checks the pinned gitlink's compiled policy.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step

@@ -1,5 +1,6 @@
 """Check the actual caller and reusable workflow independently of effective_ci()."""
 
+import json
 import re
 import subprocess
 import sys
@@ -35,11 +36,18 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         release = next(step for step in recipe if step.get("uses") == "./.github/actions/release-dashboard")
         cleanup = next(step for step in recipe if step.get("name") == "Remove the generated private registration")
         self.assertEqual(generate["if"], "inputs.app == 'dashboard' && " + REQUIRED)
+        self.assertEqual(generate["id"], "private_catalog")
         self.assertEqual(generate["with"], {
             "source-root": ".release-source",
             "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
             "output-file": "${{ runner.temp }}/private-catalog.json",
             "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
+            # A release reads the newest released private source at the source prepare selected (inputs.source_sha is
+            # empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's gitlink.
+            "source": "${{ inputs.repair && 'gitlink' || 'released' }}",
+            "github-token": "${{ github.token }}",
+            "source-sha": "${{ steps.source.outputs.source_sha }}",
+            "revision": "${{ steps.source.outputs.private_sha }}",
         })
         self.assertLess(recipe.index(preflight), recipe.index(generate))
         self.assertLess(recipe.index(generate), recipe.index(release))
@@ -53,6 +61,103 @@ class WorkerReleaseWorkflow(unittest.TestCase):
             block = self.releases[app + "-deploy"]
             for name in ("Read the selected private revision", "Remove the generated private registration"):
                 self.assertEqual(name in block, app == "dashboard")
+
+    def test_home_receipt_records_the_private_commit_its_registration_came_from(self):
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        record = next(step for step in recipe if "control.py record " in step.get("run", ""))
+        self.assertEqual(record["env"]["RELEASE_PRIVATE_SOURCE"], "${{ steps.private_catalog.outputs.revision }}")
+        generate = next(step for step in recipe if step.get("id") == "private_catalog")
+        self.assertLess(recipe.index(generate), recipe.index(record))
+        # The receipt-only job reads the commit from the saved receipt, not from a step.
+        self.assertNotIn("RELEASE_PRIVATE_SOURCE", str(self.release_data["jobs"]["record"]))
+
+    def test_only_an_explicit_caller_requires_a_green_ci_run_at_the_source(self):
+        """The private lane (not CI, which is that run, nor reconcile) asks prepare, under the release lock, for the
+        newest completed CI run at the source to have succeeded."""
+        option = self.release_data["on"]["workflow_call"]["inputs"]["require_ci_success"]
+        self.assertEqual(option, {"type": "boolean", "default": "false"})
+        source = next(step for step in self.release_data["jobs"]["release"]["steps"] if step.get("id") == "source")
+        self.assertEqual(source["env"]["RELEASE_REQUIRE_CI_SUCCESS"], "${{ inputs.require_ci_success }}")
+        self.assertIn('if [ "$RELEASE_REQUIRE_CI_SUCCESS" = true ]; then args+=(--require-ci-success); fi\n', source["run"])
+        self.assertNotIn("require", str(self.release_data["jobs"]["record"]))
+        for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+            if workflow.name == "worker-release.yml":
+                continue
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn("require_ci_success", workflow.read_text())
+
+    def run_prepare(self, arguments, **patches):
+        """control.main prepare in this interpreter, with the receipt readers replaced: (exit code, GITHUB_OUTPUT,
+        GITHUB_ENV)."""
+        program = """
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, "tools/cloud-release")
+import control
+
+class Github:
+    def call(self, path, **options):
+        assert options.get("method", "GET") == "GET" and path == "/repos/example/cloud/git/ref/heads/main"
+        return {"object": {"sha": "a" * 40}}
+
+patches, arguments = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+with tempfile.TemporaryDirectory() as directory:
+    output, environment = Path(directory) / "output", Path(directory) / "environment"
+    inputs = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_REF": "refs/heads/main",
+              "GITHUB_SHA": "a" * 40, "GITHUB_OUTPUT": str(output), "GITHUB_ENV": str(environment)}
+    with patch.dict(os.environ, inputs), patch.object(control, "Api", return_value=Github()), \\
+         patch.object(control, "last_good", return_value=patches.get("last_good")), \\
+         patch.object(control, "receipt", return_value=patches.get("receipt")), \\
+         patch.object(control, "_checked_receipt_source"), \\
+         patch.object(sys, "argv", ["control.py", "prepare", *arguments]):
+        code = control.main()
+    print(json.dumps([code, output.read_text() if output.exists() else "",
+                      environment.read_text() if environment.exists() else ""]))
+"""
+        result = subprocess.run([sys.executable, "-c", program, json.dumps(patches), json.dumps(arguments)],
+                                cwd=ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout.splitlines()[-1])
+
+    def test_a_home_repair_without_a_source_restores_its_receipts_private_commit(self):
+        """Reconcile's repairs pass no source_sha: prepare selects the last verified receipt and outputs the private
+        commit it recorded, or nothing for a receipt from before that record, so the action reads that source's
+        gitlink."""
+        saved = {"sha": "b" * 40, "payload": {"format": "personal-cloud-release-v1", "private_sha": "c" * 40}}
+        self.assertEqual(
+            self.run_prepare(["--app", "dashboard", "--repair"], last_good=saved),
+            [0, f"source_sha={'b' * 40}\nprivate_sha={'c' * 40}\n", f"BUILD_SOURCE_SHA={'b' * 40}\n"],
+        )
+        for payload in ({"format": "personal-cloud-release-v1"},
+                        {"format": "personal-cloud-release-v1", "private_sha": "C" * 40}):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    self.run_prepare(["--app", "dashboard", "--repair"], last_good={"sha": "b" * 40, "payload": payload}),
+                    [0, f"source_sha={'b' * 40}\nprivate_sha=\n", f"BUILD_SOURCE_SHA={'b' * 40}\n"],
+                )
+        # A normal Home release names no private commit: the action reads the newest released source.
+        self.assertEqual(
+            self.run_prepare(["--app", "dashboard", "--source-sha", "a" * 40]),
+            [0, f"source_sha={'a' * 40}\nprivate_sha=\n", f"BUILD_SOURCE_SHA={'a' * 40}\n"],
+        )
+        # Other apps keep their single output, even when a receipt happens to carry the field.
+        self.assertEqual(
+            self.run_prepare(["--app", "watch", "--repair"], last_good=saved),
+            [0, f"source_sha={'b' * 40}\n", f"BUILD_SOURCE_SHA={'b' * 40}\n"],
+        )
+
+    def test_a_home_receipt_completion_outputs_the_saved_private_commit(self):
+        arguments = ["--record-only", "--app", "dashboard", "--deployment-id", "1", "--expected-main-sha", "a" * 40]
+        for payload, private in (({"private_sha": "c" * 40}, "c" * 40), ({}, "")):
+            saved = {"id": 1, "sha": "b" * 40, "task": "deploy:dashboard", "environment": "production",
+                     "payload": {"format": "personal-cloud-release-v1", **payload}}
+            with self.subTest(private=private):
+                code, output, _ = self.run_prepare(arguments, receipt=saved)
+                self.assertEqual((code, output), (0, f"source_sha={'b' * 40}\nprivate_sha={private}\n"))
 
     def test_record_only_is_a_separate_protected_job_with_no_application_actions(self):
         release = self.release_data["jobs"]["release"]
