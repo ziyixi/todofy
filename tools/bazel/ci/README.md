@@ -96,6 +96,10 @@ For release selection, resolve a cumulative base and pass `--base COMMIT` plus
 checkout and the pinned Bazel/Target Determinator binaries are required. Graph failures stop planning. An empty
 baseline or a commit predating `MODULE.bazel` explicitly selects all current candidates.
 
+`private_test_summary.py` turns the private test steps' Bazel build event file into counts and
+`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary; its `--map` mode maps hashes back to labels
+locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
+
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,

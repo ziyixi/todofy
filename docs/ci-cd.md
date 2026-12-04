@@ -138,8 +138,25 @@ a revision without it is skipped.
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands the affected target list to test shards via a short-lived Actions artifact so shards skip repeated
-Target Determinator work. Bazel build and test output streams directly to the Actions log with `--test_output=errors`
-for direct debugging; production secrets, credentials and private deployment outputs remain protected.
+Target Determinator work.
+
+Private Bazel output in the public log is limited to failures. Bazel names private targets even when everything
+passes, so the build, the tests and the pinned rollback drill write their output to a runner file that the step
+deletes: a passing step prints none of it (the drill only its fixed-code workflow commands), a failing one prints all
+of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The target list, progress
+lines, result paths and per-test summary are also switched off. Each shard prints its target count and a digest of its
+list (`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A failing private test is retried up to twice
+(`--flaky_test_attempts=3`). From Bazel's build event file, `tools/bazel/ci/private_test_summary.py` prints
+`PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one
+`PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log
+and in the job summary's "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label
+written `private//<package>:<name>`; map hashes on your own machine (the helper refuses to run in Actions):
+
+```sh
+bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map
+```
+
+Production secrets, credentials and private deployment outputs remain protected.
 Scheduled Personal cloud reconcile runs compare the live private sources with the pinned gitlink (or its newest
 settled release).
 
@@ -156,7 +173,9 @@ never deploy. An explicit `all` dispatch follows the same order; app-specific di
 Home and resource reconciliation generate their private catalogue from the selected source's exact gitlink.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
-public artifacts and logs. Successful publication records its verified identity through GitHub Deployments.
+public artifacts. Public logs carry private target names only in the output of a failing private check step (see
+above), and the short-lived shard handoff artifact still holds the selected private target labels until a follow-up
+gives the shards an index instead. Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.

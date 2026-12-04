@@ -193,23 +193,50 @@ jobs:
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
           BUILD_REQUIRED: ${{ steps.plan.outputs.build_required }}
+        # Bazel's output names private targets even when everything passes, so it goes to a runner file: a passing
+        # build or test prints none of it, and a failing one prints all of it, failing tests' logs included
+        # (--test_output=errors). Progress, result paths and the per-test summary are off. A failing test runs up to
+        # three times; non-passing and retried tests are listed by label hash from the build event file.
         run: |
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          quiet=(--noshow_progress --show_result=0)
+          retry=(--flaky_test_attempts=3 --test_summary=none "--build_event_json_file=$RUNNER_TEMP/private-bep.json")
+          log="$RUNNER_TEMP/private-bazel.log"
+          trap 'rm -f "$log" "$RUNNER_TEMP/private-bep.json"' EXIT
           if [ "$BUILD_REQUIRED" = true ]; then
             t0=$(date +%s)
-            bazel build @private//:private --verbose_failures "${options[@]}"
+            status=0
+            bazel build @private//:private --verbose_failures "${quiet[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
+            if [ "$status" != 0 ]; then cat "$log"; exit "$status"; fi
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-targets.txt" ]; then
             t1=$(date +%s)
-            bazel test --target_pattern_file="$RUNNER_TEMP/private-targets.txt" --local_test_jobs=4 --verbose_failures "${options[@]}"
+            status=0
+            bazel test --target_pattern_file="$RUNNER_TEMP/private-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
+            if [ "$status" != 0 ]; then cat "$log"; fi
+            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
+            rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_TEST_SECONDS=$(($(date +%s) - t1))"
+            exit "$status"
           fi
       - name: Run the pinned rollback drill
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 private/ci/rollback_drill.py
+        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its
+        # workflow commands (fixed codes), a failing one prints all of its output.
+        run: |
+          log="$RUNNER_TEMP/rollback-drill.log"
+          trap 'rm -f "$log"' EXIT
+          status=0
+          python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?
+          if [ "$status" = 0 ]; then
+            grep -E '^::(notice|warning|error)::[A-Z0-9_]+$' "$log" || true
+          else
+            cat "$log"
+          fi
+          exit "$status"
       - name: Compact Bazel disk cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.action-cache.outcome == 'success' && steps.action-cache.outputs.cache-hit != 'true'
         run: |
@@ -274,30 +301,54 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: ${{ matrix.shards }}
           BUILD_REQUIRED: ${{ needs.plan.outputs.build_required }}
+        # As in single mode: the shard's targets are a count and a digest of its list, and Bazel's output reaches the
+        # log only when the build or a test fails.
         run: |
           awk -v i="$SHARD_INDEX" -v n="$SHARD_COUNT" 'NF && (c++)%n == i' "$RUNNER_TEMP/private-targets.txt" > "$RUNNER_TEMP/private-shard-targets.txt"
+          echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(sha256sum < "$RUNNER_TEMP/private-shard-targets.txt" | cut -c1-12)"
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          quiet=(--noshow_progress --show_result=0)
+          retry=(--flaky_test_attempts=3 --test_summary=none "--build_event_json_file=$RUNNER_TEMP/private-bep.json")
+          log="$RUNNER_TEMP/private-bazel.log"
+          trap 'rm -f "$log" "$RUNNER_TEMP/private-bep.json"' EXIT
           # Private browser checks (named *browser_test) use the pinned Chromium archive and need its OS libraries.
           if grep -q 'browser_test$' "$RUNNER_TEMP/private-shard-targets.txt"; then
             bazel run //tools/bazel/browser:install_chromium_dependencies "${options[@]}"
           fi
           if [ "$SHARD_INDEX" -eq 0 ] && [ "$BUILD_REQUIRED" = true ]; then
             t0=$(date +%s)
-            bazel build @private//:private --verbose_failures "${options[@]}"
+            status=0
+            bazel build @private//:private --verbose_failures "${quiet[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
+            if [ "$status" != 0 ]; then cat "$log"; exit "$status"; fi
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-shard-targets.txt" ]; then
-            echo "Shard ${SHARD_INDEX}/${SHARD_COUNT} targets ($(wc -l < "$RUNNER_TEMP/private-shard-targets.txt")):"
-            cat "$RUNNER_TEMP/private-shard-targets.txt"
             t1=$(date +%s)
-            bazel test --target_pattern_file="$RUNNER_TEMP/private-shard-targets.txt" --local_test_jobs=4 --verbose_failures "${options[@]}"
+            status=0
+            bazel test --target_pattern_file="$RUNNER_TEMP/private-shard-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
+            if [ "$status" != 0 ]; then cat "$log"; fi
+            python3 tools/bazel/ci/private_test_summary.py --bep "$RUNNER_TEMP/private-bep.json" --targets "$RUNNER_TEMP/private-shard-targets.txt" || echo PRIVATE_TEST_SUMMARY_UNAVAILABLE
+            rm -f "$RUNNER_TEMP/private-bep.json"
             echo "PRIVATE_SHARD_${SHARD_INDEX}_TEST_SECONDS=$(($(date +%s) - t1))"
+            exit "$status"
           fi
       - name: Run the pinned rollback drill
         if: matrix.shard == 0
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 private/ci/rollback_drill.py
+        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its
+        # workflow commands (fixed codes), a failing one prints all of its output.
+        run: |
+          log="$RUNNER_TEMP/rollback-drill.log"
+          trap 'rm -f "$log"' EXIT
+          status=0
+          python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?
+          if [ "$status" = 0 ]; then
+            grep -E '^::(notice|warning|error)::[A-Z0-9_]+$' "$log" || true
+          else
+            cat "$log"
+          fi
+          exit "$status"
       - name: Compact Bazel disk cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.action-cache.outputs.cache-hit != 'true'
         run: |
