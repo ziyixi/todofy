@@ -1432,6 +1432,146 @@ class MainNewMode(unittest.TestCase):
                          (1, "::error::PRIVATE_LANE_NOT_SETTLED\n", ""))
 
 
+class LaneRunApi:
+    """A completed lane run on main (run LANE_ID at SOURCE): the run, its jobs by page, the newest lane runs on main and
+    CI's completed runs at SOURCE. Its rows by event are in test_reconcile_workflow."""
+
+    LANE_ID = 8001
+
+    def __init__(self, conclusion="success", jobs=None, lane_runs=None, green=None, **run):
+        self.run = {"id": self.LANE_ID, "path": ".github/workflows/private-deploy.yml@refs/heads/main",
+                    "head_branch": "main", "head_sha": SOURCE, "head_repository": {"full_name": REPOSITORY},
+                    "status": "completed", "conclusion": conclusion, **run}
+        self.jobs = [job(private_lane.ADMIT_JOB), job(private_lane.SETTLED_JOB)] if jobs is None else jobs
+        self.lane_runs = [{"id": self.LANE_ID, "head_branch": "main", "status": "completed",
+                           "conclusion": conclusion}] if lane_runs is None else lane_runs
+        self.green = [ci_run()] if green is None else green
+        self.requests = []
+
+    def __call__(self, path):
+        self.requests.append(path)
+        if path == f"{BASE}/actions/runs/{self.LANE_ID}":
+            return self.run
+        jobs = re.fullmatch(re.escape(f"{BASE}/actions/runs/{self.LANE_ID}/jobs?filter=latest&per_page=100&page=")
+                            + "([1-9])", path)
+        if jobs:
+            if not isinstance(self.jobs, list):
+                return self.jobs
+            page = int(jobs[1])
+            return {"jobs": self.jobs[(page - 1) * 100:page * 100]}
+        if path == BASE + "/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30":
+            return {"workflow_runs": self.lane_runs}
+        if path == BASE + f"/actions/workflows/ci.yml/runs?head_sha={SOURCE}&status=completed&per_page=50":
+            return {"workflow_runs": self.green}
+        raise AssertionError("unexpected request")
+
+
+def reconciliation(**changes):
+    return {"GITHUB_REPOSITORY": REPOSITORY, "LANE_RUN_ID": str(LaneRunApi.LANE_ID), "LANE_RUN_SHA": SOURCE,
+            **changes}
+
+
+class Reconcile(unittest.TestCase):
+    """private_lane.reconcile: what Personal cloud reconcile makes of a completed lane run on main in new mode."""
+
+    def test_a_settled_run_with_ci_green_is_followed(self):
+        api = LaneRunApi()
+        self.assertEqual(private_lane.reconcile(reconciliation(), api), ("success", "settled"))
+        # It reads the run, its jobs and CI at its commit; a successful run needs no listing of newer runs.
+        self.assertFalse(any("private-deploy.yml/runs" in path for path in api.requests))
+
+    def test_inputs_are_validated_before_any_read(self):
+        for changes in ({"LANE_RUN_ID": ""}, {"LANE_RUN_ID": "0"}, {"LANE_RUN_ID": "8001\n"},
+                        {"LANE_RUN_SHA": SOURCE.upper()}, {"LANE_RUN_SHA": ""}, {"GITHUB_REPOSITORY": "not a repository"}):
+            with self.subTest(changes=changes):
+                api = LaneRunApi()
+                with self.assertRaises(Refused) as caught:
+                    private_lane.reconcile(reconciliation(**changes), api)
+                self.assertEqual(str(caught.exception), private_lane.INPUT_INVALID)
+                self.assertEqual(api.requests, [])
+
+    def test_jobs_are_read_across_pages_and_fail_closed_past_the_bound(self):
+        filler = [job(f"Synthetic job {index}") for index in range(100)]
+        api = LaneRunApi(jobs=[*filler, job(private_lane.ADMIT_JOB), job(private_lane.DEFERRED_JOB)])
+        self.assertEqual(private_lane.reconcile(reconciliation(), api), ("success", "deferred"))
+        api = LaneRunApi(jobs=[job(f"Synthetic job {index}") for index in range(100 * private_lane.JOB_PAGES)])
+        with self.assertRaises(Refused) as caught:
+            private_lane.reconcile(reconciliation(), api)
+        self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
+        for jobs in ({}, [{"conclusion": "success"}], [7]):
+            with self.subTest(jobs=jobs), self.assertRaises(Refused) as caught:
+                private_lane.reconcile(reconciliation(), LaneRunApi(jobs=jobs))
+            self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
+
+    def test_a_newer_run_counts_only_on_main_and_when_it_may_still_decide(self):
+        def runs(*newer):
+            return [*newer, {"id": LaneRunApi.LANE_ID, "head_branch": "main", "status": "completed",
+                             "conclusion": "failure"}]
+
+        newer = {"id": LaneRunApi.LANE_ID + 1, "head_branch": "main", "status": "queued", "conclusion": None}
+        for lane_runs, expected in (
+            (runs(newer), ("ignore", "newer_run")),
+            (runs({**newer, "status": "completed", "conclusion": "failure"}), ("ignore", "newer_run")),
+            (runs({**newer, "head_branch": "claude/synthetic"}), ("failure", "failure")),
+            (runs({**newer, "status": "completed", "conclusion": "skipped"}), ("failure", "failure")),
+            (runs({**newer, "id": LaneRunApi.LANE_ID - 1}), ("failure", "failure")),
+            (runs(), ("failure", "failure")),
+        ):
+            with self.subTest(lane_runs=lane_runs):
+                api = LaneRunApi("failure", lane_runs=lane_runs)
+                self.assertEqual(private_lane.reconcile(reconciliation(), api), expected)
+        for malformed in ({"workflow_runs": [{"id": "8002", "status": "queued"}]}, {"workflow_runs": [{"id": 8002}]},
+                          {}):
+            with self.subTest(malformed=malformed), self.assertRaises(Refused) as caught:
+                api = LaneRunApi("failure")
+                api.lane_runs = malformed.get("workflow_runs", "missing")
+                private_lane.reconcile(reconciliation(), api)
+            self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
+
+    def test_ci_green_reads_the_newest_completed_run_at_the_commit(self):
+        green = [ci_run(id=7002, conclusion="failure"), ci_run(id=7001)]
+        self.assertEqual(private_lane.reconcile(reconciliation(), LaneRunApi(green=green)), ("ignore", "ci_not_green"))
+        green = [ci_run(id=7001, conclusion="failure"), ci_run(id=7002)]
+        self.assertEqual(private_lane.reconcile(reconciliation(), LaneRunApi(green=green)), ("success", "settled"))
+        self.assertEqual(private_lane.reconcile(reconciliation(), LaneRunApi(green=[])), ("ignore", "ci_not_green"))
+
+    def test_main_writes_the_answer_and_logs_only_fixed_words(self):
+        status, stdout, output = Main.run_main(self, "reconcile", reconciliation(), api=LaneRunApi())
+        self.assertEqual((status, stdout, output), (0, "PRIVATE_LANE_RECONCILE result=success reason=settled\n",
+                                                    "result=success\nreason=settled\n"))
+        status, stdout, output = Main.run_main(self, "reconcile", reconciliation(), api=LaneRunApi("failure"))
+        self.assertEqual((status, stdout, output), (0, "PRIVATE_LANE_RECONCILE result=failure reason=failure\n",
+                                                    "result=failure\nreason=failure\n"))
+        failing = LaneRunApi()
+        failing.run = RuntimeError("synthetic-private-detail")
+
+        def api(path):
+            if isinstance(failing.run, Exception) and path.endswith(str(LaneRunApi.LANE_ID)):
+                raise failing.run
+            return failing(path)
+
+        self.assertEqual(Main.run_main(self, "reconcile", reconciliation(), api=api),
+                         (1, "::error::PRIVATE_LANE_UNAVAILABLE\n", ""))
+        self.assertEqual(Main.run_main(self, "reconcile", reconciliation(), api=LaneRunApi(head_sha=P3)),
+                         (1, "::error::PRIVATE_LANE_EVENT_INVALID\n", ""))
+        unavailable = private_source.Refused(private_source.UNAVAILABLE)
+
+        def refusing(path):
+            raise unavailable
+
+        self.assertEqual(Main.run_main(self, "reconcile", reconciliation(), api=refusing),
+                         (1, "::error::PRIVATE_LANE_UNAVAILABLE\n", ""))
+
+    def test_answers_are_from_the_fixed_sets(self):
+        for api in (LaneRunApi(), LaneRunApi("failure"), LaneRunApi("cancelled", jobs=[]),
+                    LaneRunApi(jobs=[job(private_lane.ADMIT_JOB)]), LaneRunApi(status="queued")):
+            with self.subTest(conclusion=api.run["conclusion"]):
+                result, reason = private_lane.reconcile(reconciliation(), api)
+                self.assertIn(result, private_lane.RECONCILE_RESULTS)
+                self.assertIn(reason, (*private_lane.IGNORED, "settled", "deferred", "cancelled",
+                                       *private_lane.LANE_FAILED))
+
+
 class RealGit(unittest.TestCase):
     def git(self, root, *arguments):
         return subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True,

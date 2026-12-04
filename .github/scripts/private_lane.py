@@ -27,8 +27,10 @@ release (`busy`) in the same case.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
 redeployed, `report` prints the shadow comparison, `admit` and `settle` gate and check a new-mode run, and `mode` reads
-the variable. Every input arrives through the environment; dispatch inputs are validated here, and the GitHub API is
-read with private_source.GitHub (GET only, retried).
+the variable. `reconcile` is Personal cloud reconcile's reading of a completed lane run on `main` in new mode: a
+failure it reports, a settled or deferred run it reconciles, any other run it passes over. Every input arrives through
+the environment; dispatch inputs are validated here, and the GitHub API is read with private_source.GitHub (GET only,
+retried).
 """
 
 import argparse
@@ -112,6 +114,22 @@ SHA_OUTPUTS = ("revision", "released_parent", "released_private", "shadow_base",
                "home_revision")
 OUTPUTS = ("mode", "proceed", "reason", "freeze", "attempt", "force_home", "old_release", "old_home", "home_owed",
            *SHA_OUTPUTS)
+
+# This workflow and the jobs of its runs that reconciliation and the private revision check read.
+LANE_WORKFLOW = ".github/workflows/private-deploy.yml"
+ADMIT_JOB = "Admit the private release"
+REPORT_JOB = "Report the shadow comparison"
+DEFERRED_JOB = "Private lane deferred"
+SETTLED_JOB = "Private lane settled"
+# The newest lane runs on main read for a newer run, newest first.
+LANE_RUNS = 30
+# The conclusions of a lane run that failed.
+LANE_FAILED = ("failure", "timed_out", "startup_failure")
+# reconcile's answers. `failure`: the run failed (or was cancelled after admit answered) and no newer lane run on main
+# takes over; `success`: it settled, or admit deferred its release, and CI is green at its commit; `ignore`: any other
+# run, passed over with one of IGNORED.
+RECONCILE_RESULTS = ("failure", "success", "ignore")
+IGNORED = ("newer_run", "not_proceeded", "superseded", "shadow", "stopped", "ci_not_green", "running")
 
 # The files the home job generates (relative to RUNNER_TEMP): the lane's (r) and Home's current (h) inputs.
 HOME_FILES = {
@@ -325,6 +343,23 @@ def job_succeeded(api, repository, run_id, name):
                 return job.get("conclusion") == "success"
         if len(jobs) < JOBS_PER_PAGE:
             return False
+    raise Refused(UNAVAILABLE)
+
+
+def job_conclusions(api, repository, run_id, names):
+    """The conclusion of each of `names` among run `run_id`'s jobs in their latest attempt (None for a job not
+    listed). Every page is read until all are found or the end; more than JOB_PAGES pages fail closed."""
+    found = {}
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            if not isinstance(job.get("name"), str):
+                raise Refused(UNAVAILABLE)
+            if job["name"] in names and job["name"] not in found:
+                found[job["name"]] = job.get("conclusion")
+        if len(found) == len(names) or len(jobs) < JOBS_PER_PAGE:
+            return {name: found.get(name) for name in names}
     raise Refused(UNAVAILABLE)
 
 
@@ -693,6 +728,80 @@ def report(values):
     return "PRIVATE_LANE_SHADOW " + " ".join(f"{key}={value}" for key, value in fields.items()), agree
 
 
+def newer_lane_run(api, repository, run_id):
+    """Whether a lane run on main newer than `run_id` (a higher id) may still decide: one in flight, or one that
+    completed with a decisive conclusion. A newer run that completed skipped or cancelled decides nothing."""
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/private-deploy.yml/runs?branch=main"
+                           f"&per_page={LANE_RUNS}"), "workflow_runs")
+    for run in runs[:LANE_RUNS]:
+        identifier, status = run.get("id"), run.get("status")
+        if type(identifier) is not int or identifier <= 0 or not isinstance(status, str):
+            raise Refused(UNAVAILABLE)
+        if identifier <= run_id or run.get("head_branch") != "main":
+            continue
+        if status != "completed" or run.get("conclusion") not in ("skipped", "cancelled"):
+            return True
+    return False
+
+
+def reconcile(environment, api):
+    """(result, reason) for Personal cloud reconcile after a lane run on main completed (RECONCILE_RESULTS, IGNORED).
+
+    - failed, timed out or failed to start: `failure`, unless a newer lane run on main takes over (`newer_run`);
+    - cancelled: `failure` when admit had answered (the run proceeded in new mode) and no newer lane run takes over;
+      a run cancelled before that (a pending run another replaced, for example) is `not_proceeded`;
+    - succeeded: `success` when `Private lane settled` or `Private lane deferred` succeeded and the newest completed CI
+      run at its commit succeeded (else `ci_not_green`); a run admit stopped as superseded (`superseded`), an old-mode
+      shadow run (`shadow`) and a run select stopped (`stopped`: ci_busy, superseded, ci_not_green, the old-mode daily
+      run) are passed over.
+    A run that is running again (`Re-run all jobs`) is passed over too: its own completion is reconciled."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    run_id = environment.get("LANE_RUN_ID", "")
+    sha = environment.get("LANE_RUN_SHA", "")
+    if not REPOSITORY.fullmatch(repository) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not _sha(sha):
+        raise Refused(INPUT_INVALID)
+    api = _Cached(api)
+    run = _get(api, f"/repos/{repository}/actions/runs/{run_id}")
+    if not isinstance(run, dict):
+        raise Refused(UNAVAILABLE)
+    path, head = run.get("path"), run.get("head_repository")
+    if (
+        not isinstance(path, str)
+        or path.split("@", 1)[0] != LANE_WORKFLOW
+        or run.get("id") != int(run_id)
+        or run.get("head_branch") != "main"
+        or run.get("head_sha") != sha
+        or not isinstance(head, dict)
+        or head.get("full_name") != repository
+    ):
+        raise Refused(EVENT_INVALID)
+    if run.get("status") != "completed":
+        return "ignore", "running"
+    conclusion = run.get("conclusion")
+    if conclusion in LANE_FAILED:
+        return ("ignore", "newer_run") if newer_lane_run(api, repository, int(run_id)) else ("failure", conclusion)
+    jobs = job_conclusions(api, repository, run_id, (ADMIT_JOB, REPORT_JOB, DEFERRED_JOB, SETTLED_JOB))
+    if conclusion == "cancelled":
+        if jobs[ADMIT_JOB] not in ("success", "failure"):
+            return "ignore", "not_proceeded"
+        return ("ignore", "newer_run") if newer_lane_run(api, repository, int(run_id)) else ("failure", "cancelled")
+    if conclusion != "success":
+        raise Refused(EVENT_INVALID)
+    if jobs[SETTLED_JOB] == "success":
+        reason = "settled"
+    elif jobs[DEFERRED_JOB] == "success":
+        reason = "deferred"
+    elif jobs[ADMIT_JOB] == "success":
+        return "ignore", "superseded"
+    elif jobs[REPORT_JOB] == "success":
+        return "ignore", "shadow"
+    else:
+        return "ignore", "stopped"
+    if not ci_green(api, repository, sha, "main"):
+        return "ignore", "ci_not_green"
+    return "success", reason
+
+
 def _write_outputs(path, values):
     for key, value in values.items():
         if "\n" in key + value:
@@ -713,7 +822,7 @@ def _home_inputs(environment):
 def main(argv=None, *, api=None, git=None, now=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("mode", "select", "home-plan", "home-compare", "report", "admit",
-                                              "settle"))
+                                              "settle", "reconcile"))
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
@@ -739,6 +848,12 @@ def main(argv=None, *, api=None, git=None, now=None, environment=None):
             print("PRIVATE_LANE_ADMIT " + ("rehearsal=true " if rehearsal else "") + " ".join(
                 f"{key}={values[key]}" for key in ("go", "reason", "release_required", "attempt")
             ))
+            return 0
+        if args.operation == "reconcile":
+            api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+            result, reason = reconcile(environment, api)
+            _write_outputs(args.github_output, {"result": result, "reason": reason})
+            print(f"PRIVATE_LANE_RECONCILE result={result} reason={reason}")
             return 0
         if args.operation == "settle":
             line = settle({

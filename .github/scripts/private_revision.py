@@ -7,9 +7,17 @@ change that selected no private publication (documentation, for example), when b
 verified private deployment record on this main's history and a successful main run of CI has settled the current
 pin since that record. The public log receives one fixed code; addresses, response bodies and provider output stay
 off it.
+
+What settles a pin follows where the private release runs (the repository variable `PRIVATE_LANE`, read with
+private_lane.mode). In old mode it is a successful main push run of CI that released the private application itself
+(not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
+history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
+current gitlink. Short of that, a recent deferral of this pin or a CI or lane run still in flight on main is a
+warning, and a successful CI run that no lane run followed within an hour is `PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
+import datetime
 import http.client
 import json
 import os
@@ -22,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 import private_catalog
+import private_lane
 
 SHA = re.compile(r"[0-9a-f]{40}")
 IDENTITIES = ("worker_sha", "collector_sha")
@@ -31,6 +40,13 @@ RETRY_SECONDS = 10
 # The workflow whose successful main push runs select private publications; see tools/bazel/ci/releases.py.
 CI_WORKFLOW = "ci.yml"
 SETTLING_RUNS = 5
+# New mode: the private lane's runs on main, how long a deferred release may wait, and how soon after a successful CI
+# run its lane run must exist (created after the CI run completed, allowing for the two clocks).
+LANE_WORKFLOW = "private-deploy.yml"
+LANE_RUNS = 30
+DEFERRAL_WINDOW = datetime.timedelta(hours=36)
+LANE_GRACE = datetime.timedelta(minutes=60)
+LANE_ALLOWANCE = datetime.timedelta(minutes=2)
 
 MATCHES_PIN = "PRIVATE_REVISION_MATCHES_PIN"
 MATCHES_RELEASE = "PRIVATE_REVISION_MATCHES_RELEASE"
@@ -43,6 +59,12 @@ RELEASE_UNVERIFIED = "PRIVATE_REVISION_RELEASE_UNVERIFIED"
 RELEASE_PENDING = "PRIVATE_REVISION_RELEASE_PENDING"
 MISMATCH = "PRIVATE_REVISION_MISMATCH"
 CHECK_FAILED = "PRIVATE_REVISION_CHECK_FAILED"
+MODE_INVALID = "PRIVATE_REVISION_MODE_INVALID"
+RELEASE_DEFERRED = "PRIVATE_REVISION_RELEASE_DEFERRED"
+RELEASE_IN_FLIGHT = "PRIVATE_REVISION_RELEASE_IN_FLIGHT"
+LANE_MISSING = "PRIVATE_REVISION_LANE_MISSING"
+# Codes that leave the comparison open without failing it: the private lane has yet to settle the pin.
+WARNINGS = (RELEASE_DEFERRED, RELEASE_IN_FLIGHT)
 TRANSPORT = (OSError, http.client.HTTPException)
 
 
@@ -226,40 +248,127 @@ def released_source(api, repository, source_sha):
     return private_sha, parent_sha
 
 
-def settled_pin(api, repository, source_sha, release_parent):
-    """The gitlink of the newest successful main push run of CI on this main's history.
-
-    A successful run's release selection covers every change since the previous successful run, so a successful run
-    at the current pin shows that whatever publication the pin required succeeded. The newest release must be on
-    that run's history; otherwise a later failed run published a source no successful run has settled.
-    """
-    base = "/repos/" + repository
+def _ci_runs(api, base):
+    """The newest successful main push runs of CI, newest first."""
     query = urllib.parse.urlencode(
         {"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS}
     )
+    runs = api(f"{base}/actions/workflows/{CI_WORKFLOW}/runs?{query}")["workflow_runs"][:SETTLING_RUNS]
+    for run in runs:
+        if (
+            type(run["id"]) is not int
+            or not SHA.fullmatch(run["head_sha"])
+            or run["head_branch"] != "main"
+            or run["event"] != "push"
+            or run["conclusion"] != "success"
+        ):
+            raise Refused(RECORD_INVALID)
+    return runs
+
+
+def settled_pin(api, repository, source_sha, release_parent):
+    """The gitlink of the newest successful main push run of CI on this main's history that released the private
+    application itself (old mode).
+
+    A successful run's release selection covers every change since the previous successful run, so a successful run
+    at the current pin shows that whatever publication the pin required succeeded. A run whose `Private release in
+    the private lane` job succeeded left the release to the lane, so it settles nothing here. The newest release must
+    be on that run's history; otherwise a later failed run published a source no successful run has settled.
+    """
+    base = "/repos/" + repository
     try:
-        runs = api(f"{base}/actions/workflows/{CI_WORKFLOW}/runs?{query}")["workflow_runs"]
-        for run in runs[:SETTLING_RUNS]:
+        for run in _ci_runs(api, base):
             head = run["head_sha"]
-            if (
-                not SHA.fullmatch(head)
-                or run["head_branch"] != "main"
-                or run["event"] != "push"
-                or run["conclusion"] != "success"
-            ):
-                raise Refused(RECORD_INVALID)
             # A run for a main newer than this reconciliation's source does not describe it.
             if not _on_history(api, base, head, source_sha):
+                continue
+            if private_lane.job_succeeded(api, repository, run["id"], private_lane.MARKER):
                 continue
             if not _on_history(api, base, release_parent, head):
                 raise Refused(RELEASE_PENDING)
             return _gitlink(api, base, head)
-    except (KeyError, TypeError, AttributeError, ValueError, *TRANSPORT):
+    except (KeyError, TypeError, AttributeError, ValueError, private_lane.Refused, *TRANSPORT):
         raise Refused(RECORD_INVALID) from None
     raise Refused(RELEASE_PENDING)
 
 
-def check(source_root, catalogue_file, *, repository, api=github, probe=live_sources):
+def _created(run):
+    created = private_lane._timestamp(run["created_at"])
+    if created is None:
+        raise Refused(RECORD_INVALID)
+    return created
+
+
+def lane_settled(api, repository, source_sha, pinned, release_parent, now):
+    """Whether the private lane settled the pin (new mode); otherwise a fixed code says why not.
+
+    The newest lane run on this main's history whose `Private lane settled` job succeeded must be at a commit that
+    pins the current gitlink and, when the live sources are an earlier release (`release_parent`), on that release's
+    history. A run that neither settled nor deferred (superseded at admit, an old-mode run) is passed over. Short of a
+    settled pin, a deferral of this pin no older than DEFERRAL_WINDOW (counted from its first deferral since the
+    settled run) and then a CI or lane run in flight on main are warnings; anything else is pending. A successful CI
+    push run on main that completed more than LANE_GRACE ago with no lane run created since fails first.
+    """
+    base = "/repos/" + repository
+    query = urllib.parse.urlencode({"branch": "main", "per_page": LANE_RUNS})
+    try:
+        runs = api(f"{base}/actions/workflows/{LANE_WORKFLOW}/runs?{query}")["workflow_runs"][:LANE_RUNS]
+        for run in runs:
+            if (
+                type(run["id"]) is not int
+                or not SHA.fullmatch(run["head_sha"])
+                or run["head_branch"] != "main"
+                or not isinstance(run["status"], str)
+            ):
+                raise Refused(RECORD_INVALID)
+            _created(run)
+        ci = _ci_runs(api, base)
+        if ci:
+            completed = private_lane._timestamp(ci[0]["updated_at"])
+            if completed is None:
+                raise Refused(RECORD_INVALID)
+            if now - completed > LANE_GRACE and not any(
+                _created(run) >= completed - LANE_ALLOWANCE for run in runs
+            ):
+                raise Refused(LANE_MISSING)
+        gitlinks = {}
+
+        def gitlink(head):
+            if head not in gitlinks:
+                gitlinks[head] = _gitlink(api, base, head)
+            return gitlinks[head]
+
+        deferrals = []
+        for run in runs:
+            head = run["head_sha"]
+            # A run that did not succeed never settled; one for a main newer than this source does not describe it.
+            if run["status"] != "completed" or run.get("conclusion") != "success":
+                continue
+            if not _on_history(api, base, head, source_sha):
+                continue
+            jobs = private_lane.job_conclusions(
+                api, repository, run["id"], (private_lane.SETTLED_JOB, private_lane.DEFERRED_JOB)
+            )
+            if jobs[private_lane.SETTLED_JOB] == "success":
+                if gitlink(head) == pinned and (
+                    release_parent is None or _on_history(api, base, release_parent, head)
+                ):
+                    return True
+                break
+            if jobs[private_lane.DEFERRED_JOB] == "success" and gitlink(head) == pinned:
+                deferrals.append(_created(run))
+        if deferrals and now - min(deferrals) <= DEFERRAL_WINDOW:
+            raise Refused(RELEASE_DEFERRED)
+        if private_lane.active_runs(api, repository, CI_WORKFLOW, "main") or private_lane.active_runs(
+            api, repository, LANE_WORKFLOW, "main"
+        ):
+            raise Refused(RELEASE_IN_FLIGHT)
+    except (KeyError, TypeError, AttributeError, ValueError, private_lane.Refused, *TRANSPORT):
+        raise Refused(RECORD_INVALID) from None
+    raise Refused(RELEASE_PENDING)
+
+
+def check(source_root, catalogue_file, *, repository, lane_mode, api=github, probe=live_sources, now=None):
     try:
         pinned = private_catalog.revision(source_root)
         source_sha = private_catalog.git(source_root, "rev-parse", "HEAD")
@@ -273,16 +382,24 @@ def check(source_root, catalogue_file, *, repository, api=github, probe=live_sou
         catalogue = json.loads(Path(catalogue_file).read_text())
     except (OSError, ValueError):
         raise Refused(CATALOG_INVALID) from None
+    if lane_mode not in private_lane.MODES:
+        raise Refused(MODE_INVALID)
     live = set()
     for url in probe_urls(catalogue):
         live |= probe(url)
+    now = now or datetime.datetime.now(datetime.UTC)
     if live == {pinned}:
+        # In new mode the lane must also have settled the pin; CI's own release (old mode) verified it already.
+        if lane_mode == "new":
+            lane_settled(api, repository, source_sha, pinned, None, now)
         return MATCHES_PIN
     released, release_parent = released_source(api, repository, source_sha)
     if live != {released}:
         raise Refused(MISMATCH)
     # A pin that advanced past the release counts only once a successful run has settled it.
-    if settled_pin(api, repository, source_sha, release_parent) != pinned:
+    if lane_mode == "new":
+        lane_settled(api, repository, source_sha, pinned, release_parent, now)
+    elif settled_pin(api, repository, source_sha, release_parent) != pinned:
         raise Refused(RELEASE_PENDING)
     return MATCHES_RELEASE
 
@@ -293,10 +410,16 @@ def main():
     parser.add_argument("--catalog-file", required=True)
     args = parser.parse_args()
     try:
+        # The same variable and default as CI, the private lane and the reconciliation's trigger.
+        try:
+            lane_mode = private_lane.mode(os.environ.get("PRIVATE_LANE", ""))
+        except private_lane.Refused:
+            raise Refused(MODE_INVALID) from None
         code = check(
             args.source_root,
             args.catalog_file,
             repository=os.environ.get("GITHUB_REPOSITORY", ""),
+            lane_mode=lane_mode,
         )
     except Refused as refused:
         code = str(refused)
@@ -304,6 +427,9 @@ def main():
         code = CHECK_FAILED
     if code in (MATCHES_PIN, MATCHES_RELEASE):
         print("::notice::" + code)
+        return 0
+    if code in WARNINGS:
+        print("::warning::" + code)
         return 0
     print("::error::" + code)
     return 1
