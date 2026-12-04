@@ -779,6 +779,52 @@ class NewModeSelect(unittest.TestCase):
             with self.subTest(history=[(run["id"], run["head_sha"][:1], run["event"]) for run in history]):
                 self.assertEqual(self.owed(history, jobs)[0], expected)
 
+    def test_a_deferral_for_a_commit_after_the_run_is_not_owed_to_it(self):
+        """The upper end of (receipt, sha]: a CI run of a later main commit (main moved on, or a rehearsal branch
+        behind main) deferred Home for that commit, not for this run's."""
+        deferred = [job("Changes"), job(private_lane.HOME_MARKER)]
+        history = [history_run(7100, SOURCE), history_run(7000, P3), history_run(6990, P2)]
+        receipts = [receipt(41, A2, LATER, sha=P2)]
+        self.assertFalse(private_lane.home_owed(FakeApi(jobs={7100: deferred}, history=history), REPOSITORY,
+                                                FakeGit(head=P3), P3, P2))
+        # A rehearsal of a branch at P3, behind main's deferring run at SOURCE.
+        rehearsal = dispatch(GITHUB_REF="refs/heads/claude/synthetic", GITHUB_SHA=P3)
+        api = FakeApi(jobs={7100: deferred}, history=history, receipts=receipts)
+        self.assertEqual(self.select(rehearsal, api, FakeGit(head=P3))["home_owed"], "false")
+        self.assertTrue(api.read("ci.yml/runs?branch=main&per_page=30"))
+        # The same deferral on the run's own history is owed.
+        self.assertTrue(private_lane.home_owed(FakeApi(jobs={7100: deferred}, history=history), REPOSITORY,
+                                               FakeGit(), SOURCE, P2))
+        api = FakeApi(jobs={7100: deferred}, history=history, receipts=receipts)
+        self.assertEqual(self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)["home_owed"], "true")
+
+    def test_a_calibration_rehearsal_measures_the_digest_and_is_never_owed(self):
+        """compare_with calibrates the digest comparison, so a rehearsal given one never counts Home as owed, even on
+        a branch that does not hold Home's receipt commit or with a deferral in range, and never reads the history."""
+        deferred = [job("Changes"), job(private_lane.HOME_MARKER)]
+        rehearsal = dispatch(GITHUB_REF="refs/heads/claude/synthetic", LANE_COMPARE_WITH=OLDER)
+        for receipts, history, jobs in (
+            # Home's receipt is on a main commit the branch does not hold.
+            ([receipt(41, A4, LATER, sha=NEWER)], [history_run(7100, NEWER)], {}),
+            # A run in range deferred Home.
+            ([receipt(40, A3, EARLIER)], [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)],
+             {int(RUN_ID): NEW_JOBS + deferred}),
+            # No receipt at all, or none the newest runs reach.
+            ([], [], {}),
+            ([receipt(40, A3, EARLIER)], [history_run(int(RUN_ID), SOURCE)], {}),
+        ):
+            with self.subTest(receipts=receipts, history=history):
+                api = FakeApi(jobs=jobs, history=history, receipts=receipts)
+                values = self.select(rehearsal, api)
+                self.assertEqual((values["reason"], values["home_owed"], values["home_revision"]),
+                                 ("rehearsal", "false", OLDER))
+                self.assertFalse(api.read("ci.yml/runs?branch=main&per_page=30"))
+                self.assertFalse(api.read("/jobs?"))
+                # Without compare_with the same rehearsal applies the rule as main would.
+                api = FakeApi(jobs=jobs, history=history, receipts=receipts)
+                self.assertEqual(self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)["home_owed"],
+                                 "true")
+
     def test_home_without_a_receipt_on_the_history_is_owed(self):
         history = [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)]
         for receipts in ([], [receipt(41, A4, LATER, sha=OLDER)], [receipt(41, A4, LATER, sha=NEWER)]):
@@ -916,6 +962,14 @@ class HomeRevision(unittest.TestCase):
         # An owed deploy needs no comparison.
         plan, compare = self.run_home({**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_OWED": "true"}, {})
         self.assertEqual((plan[2], compare[2]), (f"compare=false\nrevision={A3}\n", "redeploy=true\nreason=owed\n"))
+        # A calibration rehearsal: R is compare_with, Home's own private commit differs and nothing is owed, so the
+        # home job compares both sets of inputs and names the digest (the rehearsal's expected answer).
+        rehearsal = {**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_REVISION": OLDER,
+                     "LANE_HOME_BEFORE": A3}
+        plan, compare = self.run_home(rehearsal, {"r": b"older-policy", "h": b"policy"})
+        self.assertEqual(plan, (0, "", f"compare=true\nrevision={OLDER}\n"))
+        self.assertEqual(compare, (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n",
+                                   "redeploy=true\nreason=digest\n"))
         for changes in ({"LANE_MODE": ""}, {"LANE_RELEASE_RESULT": "failure"}, {"LANE_HOME_OWED": ""},
                         {"LANE_MODE": "old"}):
             with self.subTest(changes=changes):

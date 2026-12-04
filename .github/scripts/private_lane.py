@@ -494,7 +494,9 @@ def select(environment, api, git, now):
             old_release=_text(released_parent != shadow_base and git.is_ancestor(shadow_base, released_parent)),
             old_home=_text(shadow and after_id != before_id),
         )
-    else:
+    elif not compare_with:
+        # A calibration's compare_with measures Home's inputs by digest, so it never counts Home as owed; new mode on
+        # main refuses compare_with above, so only a rehearsal skips the rule.
         values["home_owed"] = _text(home_owed(api, repository, git, sha, home_source))
     return values
 
