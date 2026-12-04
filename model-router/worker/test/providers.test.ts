@@ -399,6 +399,23 @@ describe('Claude conversations', () => {
     expect((result.history?.messages[1]?.content as { type: string }[]).map(block => block.type)).toContain('web_fetch_tool_result');
   });
 
+  it('prices cache writes a streamed tool loop added after message_start', async () => {
+    const chunks = [
+      event('message_start', { type: 'message_start', message: { ...claudeMessage(), model: 'claude-sonnet-5-5', content: [],
+        usage: { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 1000, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 0 } } } }),
+      event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '[]' } }),
+      event('content_block_stop', { type: 'content_block_stop', index: 0 }),
+      event('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 100, input_tokens: 20, cache_creation_input_tokens: 3000, cache_read_input_tokens: 2000 } }),
+      event('message_stop', { type: 'message_stop' }),
+    ];
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } }));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5' }), input: 'synthetic task' }, sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(result.usage).toMatchObject({ inputTokens: 5020, cachedInputTokens: 2000, cacheWriteTokens: 3000, outputTokens: 100 });
+    // 20 x $2 + 2,000 x $0.10 + 3,000 x $2.50 (5-minute writes) + 100 x $10, per million tokens.
+    expect(result.usage.estimatedCostMicrousd).toBe(40 + 200 + 7500 + 1000);
+  });
+
   it('sends earlier turns back unchanged and appends the new one', async () => {
     const earlier: ClaudeHistory = { messages: [
       { role: 'user', content: 'first synthetic turn' },
