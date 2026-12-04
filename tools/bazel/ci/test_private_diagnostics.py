@@ -1,6 +1,8 @@
 """Synthetic private output cannot carry messages, identities or counts into public logs."""
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -136,6 +138,83 @@ class PrivateDiagnosticsTests(unittest.TestCase):
                 self.assertFalse(
                     diagnostics.observations({**probe, "codes": bad_codes})
                 )
+
+    def test_release_retry_projects_fixed_codes(self):
+        cases = (
+            ({"dependency": "registry", "operation": "read", "reason": "http_503", "attempt": 1}, "REGISTRY_READ_HTTP_503"),
+            ({"dependency": "registry", "operation": "login", "reason": "command", "attempt": 2}, "REGISTRY_LOGIN_COMMAND"),
+            ({"dependency": "worker", "operation": "read", "reason": "timeout", "attempt": 9}, "WORKER_READ_TIMEOUT"),
+        )
+        for fields, code in cases:
+            with self.subTest(code=code):
+                retry = {"event": "private_release_retry", **fields}
+                self.assertEqual(diagnostics.observations(retry), {("RELEASE", "RETRY", code)})
+                # A phase or unknown extra fields change nothing and never leave the boundary.
+                noisy = {**retry, "phase": "verification", "url": "https://private.invalid/secret-canary"}
+                self.assertEqual(diagnostics.observations(noisy), {("RELEASE", "RETRY", code)})
+
+    def test_release_retry_rejects_unknown_values(self):
+        retry = {
+            "event": "private_release_retry",
+            "dependency": "registry",
+            "operation": "read",
+            "reason": "http_503",
+            "attempt": 1,
+        }
+        for changes in (
+            {"dependency": "secret-canary"},
+            {"dependency": "REGISTRY"},
+            {"dependency": ["registry"]},
+            {"operation": "write"},
+            {"operation": None},
+            {"reason": "http_404"},
+            {"reason": "https://private.invalid/secret-canary"},
+            {"reason": "http_503 secret-canary"},
+            {"attempt": 0},
+            {"attempt": 10},
+            {"attempt": -1},
+            {"attempt": True},
+            {"attempt": "1"},
+            {"attempt": 1.0},
+            {"attempt": None},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(diagnostics.observations({**retry, **changes}))
+        for missing in ("dependency", "operation", "reason", "attempt"):
+            with self.subTest(missing=missing):
+                event = dict(retry)
+                del event[missing]
+                self.assertFalse(diagnostics.observations(event))
+
+    def test_retry_duplicates_collapse(self):
+        def line(attempt, reason="http_503"):
+            return json.dumps(
+                {"event": "private_release_retry", "dependency": "registry", "operation": "read",
+                 "reason": reason, "attempt": attempt}
+            )
+
+        content = "\n".join([line(1), line(2), line(3), line(1), line(1, "timeout")]) + "\n"
+        self.assertEqual(
+            self.project(content.encode()),
+            {
+                ("RELEASE", "RETRY", "REGISTRY_READ_HTTP_503"),
+                ("RELEASE", "RETRY", "REGISTRY_READ_TIMEOUT"),
+            },
+        )
+
+    def test_release_retry_notice_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "private.log"
+            path.write_text(
+                json.dumps({"event": "private_release_retry", "dependency": "registry", "operation": "read",
+                            "reason": "http_503", "attempt": 1, "host": "private.invalid"}) + "\n"
+            )
+            result = subprocess.run(
+                [sys.executable, str(Path(diagnostics.__file__)), str(path)],
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""))
 
 
 if __name__ == "__main__":

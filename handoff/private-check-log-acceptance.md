@@ -1,0 +1,26 @@
+# Accept the quiet private check logs on natural runs
+
+Branch: none
+Status: follow-up
+Updated: 2026-12-04
+
+## Done
+
+Private Bazel's build, test and rollback drill steps print their output only when they fail, retry a failing private
+test up to twice and list tests by label hash (`docs/history/handoff/2026-12-04-private-check-retries.md`). Two
+drills on that pull request's branch, with all three private shards selected, printed 0 label lines on every passing
+private job.
+
+## Remaining
+
+1. The next pin pull request's branch CI is the first natural run. For each private plan and shard job,
+   `gh api repos/ziyixi/todofy/actions/jobs/<id>/logs | grep -cE '@@?[^ /]*private//[A-Za-z0-9_]'` prints 0 on a
+   passing job, and each shard's `PRIVATE_TEST_COUNTS targets=` equals its `PRIVATE_SHARD <i>/<n> targets=`.
+2. Through 2026-12-11, count `PRIVATE_TEST_FLAKY` lines and `retried=` totals in private job logs (counts only) and
+   check 0 label lines on passing private jobs.
+3. If a private step fails meanwhile, confirm its full output, the failing tests' logs included, is in the log.
+
+## After release
+
+Archive this file in the next pull request after 2026-12-11, with the counts. If the retries hide a real failure
+pattern or a passing job prints a label, fix it forward in a small pull request or revert the change on a weekday.

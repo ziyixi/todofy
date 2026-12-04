@@ -83,14 +83,42 @@ AUTH_PROBE_CODES = frozenset(
     }
 )
 
+# A transient dependency failure the private release retried, in fixed words only. It carries no phase: a retry is
+# not evidence about the running service, only about the release's own reads.
+RETRY_DEPENDENCIES = frozenset({"github", "registry", "cloudflare", "collector", "worker", "other"})
+RETRY_OPERATIONS = frozenset({"read", "login"})
+RETRY_REASONS = frozenset(
+    {"http_429", "http_500", "http_502", "http_503", "http_504", "connection", "timeout", "command"}
+)
+
 
 def count(value, maximum):
     return type(value) is int and 0 <= value <= maximum
 
 
+def allowed(value, values):
+    return isinstance(value, str) and value in values
+
+
+def release_retry(event):
+    dependency, operation, reason = event.get("dependency"), event.get("operation"), event.get("reason")
+    attempt = event.get("attempt")
+    if not (
+        allowed(dependency, RETRY_DEPENDENCIES)
+        and allowed(operation, RETRY_OPERATIONS)
+        and allowed(reason, RETRY_REASONS)
+        and type(attempt) is int
+        and 1 <= attempt <= 9
+    ):
+        return set()
+    return {("RELEASE", "RETRY", f"{dependency}_{operation}_{reason}".upper())}
+
+
 def observations(event):
     if not isinstance(event, dict):
         return set()
+    if event.get("event") == "private_release_retry":
+        return release_retry(event)
     phase = event.get("phase")
     if not isinstance(phase, str) or phase not in PHASES:
         return set()

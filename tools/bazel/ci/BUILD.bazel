@@ -27,6 +27,7 @@ test_suite(
     tests = [
         ":metrics_test",
         ":private_diagnostics_test",
+        ":private_test_summary_test",
         ":release_tests",
         ":tests",
     ],
@@ -73,6 +74,22 @@ py_test(
     legacy_create_init = False,
     main = "test_private_diagnostics.py",
     deps = [":private_diagnostics"],
+)
+
+# Private check steps run it on the build event file (`python3 tools/bazel/ci/private_test_summary.py`); it prints
+# counts and label hashes only.
+py_library(
+    name = "private_test_summary",
+    srcs = ["private_test_summary.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "private_test_summary_test",
+    srcs = ["test_private_test_summary.py"],
+    legacy_create_init = False,
+    main = "test_private_test_summary.py",
+    deps = [":private_test_summary"],
 )
 
 py_test(
