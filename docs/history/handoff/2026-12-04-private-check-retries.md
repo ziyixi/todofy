@@ -1,8 +1,8 @@
 # Retry failing private tests and keep private target names out of passing check logs
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -29,26 +29,6 @@ Updated: 2026-12-04
   revision reports retries; that acceptance is tracked in the private repository.
 - Deploys nothing: the changed files are in no public or private release closure (bazel query, see Evidence).
 
-## Remaining
-
-1. Branch CI of this pull request: Changes green; the `bazel-plan-<tree>` artifact has `"releases": []`; the Private
-   Bazel plan log shows `PRIVATE_PLAN_SUMMARY ... release=false`; Bazel (python) runs `//tools/bazel/ci:check`,
-   `//.github/scripts:audit_test`, `docs_test`, `metrics_test` and `//handoff:check`; `CI gate` green. This pull
-   request's own CI never runs the private test steps.
-2. Drill on a throwaway branch (never merged, deleted afterwards), for example `claude/drill-private-check-log`: this
-   pull request's code commits without this file, plus the `private` gitlink at the revision pinned by #224 (its diff
-   to the #234 revision selected all three shards). For each private shard and plan job:
-   `gh api repos/ziyixi/todofy/actions/jobs/<id>/logs | grep -cE '@@?[^ /]*private//[A-Za-z0-9_]'` must print 0 on a
-   passing job. Confirm `PRIVATE_SHARD i/3 targets=` and a `PRIVATE_TEST_COUNTS targets=` line with the same count and
-   passed+flaky equal to it, and the "Private tests" job summary. If a test fails, confirm its output is printed. No
-   passing job should print `PRIVATE_DEADLINE_REACHED`.
-
-## Merge order
-
-Independent of the private release retry work. Merge on a weekday once the gate and the drill are green, before the
-next pin pull request opens, so that its branch CI exercises the new steps. If a sibling branch adds a step to the
-Private Bazel plan job, rebase: this change touches only the test and drill steps and their tests.
-
 ## Evidence
 
 - Unit tests: `tools/bazel/ci` (`test_private_*`, `test_metrics`) and `.github/scripts` (`test_bazel_ci`,
@@ -71,11 +51,15 @@ Private Bazel plan job, rebase: this change touches only the test and drill step
   an incoming configuration transition (its logs under `bazel-out/k8-fastbuild-ST-<hash>/testlogs`, outside
   `bazel-testlogs`) and a test whose failed attempt wrote `server.log` to its undeclared outputs: the step printed
   both attempt logs and not the `server.log`.
+- Two drills on this branch: a commit moved the `private` gitlink to the revision pinned by #224 (its diff to the
+  current pin selects all three private shards) and a later commit moved it back, once before the last review fixes
+  and once with the final step code. In both, every private plan and shard job passed and printed 0 label lines;
+  the plan selected 188 tests, the shards printed `PRIVATE_SHARD i/3 targets=63|63|62` and matching
+  `PRIVATE_TEST_COUNTS` (all passed, `retried=0`), the drill printed only its own passed notice, and no deadline or
+  kill code appeared. The second drill also ran the new `Record the job start` step in all four jobs.
 
 ## After release
 
 - The `main` run deploys nothing (no deploy job; Private Bazel plans in skip mode).
-- The next pin pull request's branch CI is the first natural run: read its private job logs as in the drill.
-- For 7 days, count `PRIVATE_TEST_FLAKY` lines and `retried=` totals in private job logs (counts only) and check 0
-  label lines on passing private jobs. Then archive this file; open a `Branch: none` follow-up for anything left.
+- The natural-run and 7-day log acceptance is the `Branch: none` follow-up `handoff/private-check-log-acceptance.md`.
 - Rollback: revert the squash commit (weekday); nothing to undeploy. A revert streams every label again.
