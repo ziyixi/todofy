@@ -44,7 +44,8 @@ Updated: 2026-12-04
 
 ## Merge order
 
-Stacked on the head of #236 (85cf38c0) on the same branch, so it merges with #236. Nothing else waits on it.
+After #236 (the private check's capture and deadline, which these steps reuse) and #237. Nothing else waits on it;
+the private release retry pin uses the same branch name afterwards.
 
 ## Evidence
 
