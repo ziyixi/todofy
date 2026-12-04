@@ -12,7 +12,7 @@ import { NO_EVIDENCE, type Item } from '../src/items/schema.ts';
 import {
   applicableRule, briefPolicy, canonicalJson, crossCheck, effectiveAgentMode, effectiveCommandSwitch, inboxPolicy, joinOpsPolicy, loadOpsPolicy, OPS_POLICY_CHUNK_BYTES,
   OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, OPS_POLICY_MAX_BYTES, OPS_POLICY_UNUSED, parseOpsPolicy, POLICY_INVALID, POLICY_INVALID_CODE, POLICY_MISSING,
-  policyConditions, rulesFor, securityOf, splitOpsPolicy, type AgentMode, type CommandSwitch, type OpsPolicy, type PolicyState,
+  policyConditions, PROMPT_MAX, rulesFor, securityOf, splitOpsPolicy, type AgentMode, type CommandSwitch, type OpsPolicy, type PolicyState,
 } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
@@ -202,6 +202,30 @@ describe('closed shapes and generic bounds', () => {
       const raw = await edited(edit);
       await expect(parseOpsPolicy(raw, REGISTRY), `edit ${String(index)}`).rejects.toThrow(OPS_POLICY_ERROR);
     }
+  });
+});
+
+describe("the scheduled runs' instructions", () => {
+  const PROMPTS = { ops_round: '## 步骤\n\n1. 先签到。', duet_full: '1. 调用 `ops_brief`。', duet_light: '1. 调用 `ops_brief`，只读。' };
+
+  it('reads none from a policy without them, and the three prompts from one with them', async () => {
+    expect((await parsed()).prompts).toBeNull();
+    expect((await parsed(await edited((value) => { value.prompts = PROMPTS; }))).prompts).toEqual(PROMPTS);
+  });
+
+  it('refuses a missing or an unknown prompt, and one that is empty, too long, or holds a control or invisible character', async () => {
+    const bad: Record<string, Json>[] = [
+      { ops_round: PROMPTS.ops_round, duet_full: PROMPTS.duet_full },
+      { ...PROMPTS, fix_run: 'x' },
+      { ...PROMPTS, ops_round: '' },
+      { ...PROMPTS, ops_round: '字'.repeat(PROMPT_MAX + 1) },
+      { ...PROMPTS, duet_full: 'a\u0007b' },
+      { ...PROMPTS, duet_light: 'a\u200bb' },
+      { ...PROMPTS, duet_light: 7 },
+    ];
+    for (const prompts of bad) await refused(await edited((value) => { value.prompts = prompts; }));
+    expect((await parsed(await edited((value) => { value.prompts = { ...PROMPTS, ops_round: '字'.repeat(PROMPT_MAX) }; }))).prompts?.ops_round)
+      .toHaveLength(PROMPT_MAX);
   });
 });
 

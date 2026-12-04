@@ -223,9 +223,11 @@ export class OpsCalls {
 
   private overview(now: number): W.ReadOverviewResponse {
     const state = this.deps.policy();
+    const prompts = state.policy?.prompts ?? null;
     return answer(ReadOverviewResponseSchema, {
       generated_at: iso(now), agent_mode: this.deps.switches.effective('agent_mode', state) as AgentMode, states: this.deps.inbox.stateCounts(),
       headline: headlineView(this.headline(this.realItems(), now)) as W.Headline,
+      ...(prompts === null ? {} : { instructions: prompts.ops_round }),
     } satisfies W.ReadOverviewResponse);
   }
 
@@ -451,7 +453,9 @@ export class OpsCalls {
       health: { ...facts.health, last_tick_at: this.deps.lastTickAt(), last_read_at: reads.last_read_at, renewal_due: [] },
       headline: this.headline(items, now), selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
     });
-    return answer(ReadBriefResponseSchema, brief);
+    // The policy's instructions for this read ride beside the bounded brief.
+    const prompts = this.deps.policy().policy?.prompts ?? null;
+    return answer(ReadBriefResponseSchema, prompts === null ? brief : { ...brief, instructions: input.mode === 'full' ? prompts.duet_full : prompts.duet_light });
   }
 
   // ---- a reserved app's report -----------------------------------------------------------------------------
