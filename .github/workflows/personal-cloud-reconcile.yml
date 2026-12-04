@@ -6,7 +6,9 @@
 # and each successful CI run the lane does not follow (a dispatch). In new mode a lane run that failed fails "Require
 # the private lane result", which Home reports, and so does every later daily, CI-triggered or passed-over lane run
 # here until a lane run settles or defers. Every event this run does not follow is decided at job level, so its run
-# concludes skipped and Home passes over it.
+# concludes skipped and Home passes over it. A lane run it follows but then passes over (superseded at admit, stopped
+# by select, settled or deferred with its commit's CI no longer green, cancelled before admit) compares nothing and
+# concludes success, like the reconcile of a CI run on main that a newer push superseded, unless a lane failure stands.
 name: Personal cloud reconcile
 
 on:

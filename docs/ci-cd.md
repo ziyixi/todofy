@@ -450,7 +450,10 @@ result=<success|failure|ignore> reason=<reason>`:
 - `ignore`: a failed run after which a newer lane run settled, deferred or got past `admit` (`newer_run`), and, while
   no failure stands, a run superseded at `admit` (`superseded`), an old-mode run (`shadow`), one `select` stopped
   (`stopped`), one cancelled before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred
-  one whose commit's newest CI run is no longer green (`ci_not_green`). Such a run compares nothing.
+  one whose commit's newest CI run is no longer green (`ci_not_green`). Such a run compares nothing, and its reconcile
+  concludes `success` (not `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer
+  main revision exists`); Home counts it as a successful reconcile. While a lane failure stands, the answer is
+  `failure` (`standing`) instead.
 
 The daily run and a run after a CI completion run `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING
 mode=<old|new> failed=<b>`: in new mode, when the newest lane run on `main` that decided failed, they still compare
