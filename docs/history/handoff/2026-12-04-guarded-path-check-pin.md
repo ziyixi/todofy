@@ -1,8 +1,8 @@
 # Pin the private guarded-path check and run it in Private Bazel
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 - Shared guarded-path cases: `dashboard/worker/test/fixtures/guarded-path-cases.json` (30 synthetic cases, the 21
@@ -15,16 +15,11 @@ Updated: 2026-12-04
   (`GUARDED_PATHS_GUARD_SINCE_STALE`), so a stale `GUARD_SINCE` cannot switch the missing-check rule off unnoticed.
 - `test_bazel_ci.py`: the step's position, condition, env and arguments, and its behaviour on a synthetic private
   history. `docs/ci-cd.md` "Private checks": the check, its codes and the rename rule.
-- The pin: the gitlink is at the private branch head (three private commits: its handoff file, the check, then the
-  check's star stopping at JavaScript's line terminators as Home's does).
+- The pin: the gitlink is at the private check's merge commit (first parent the previous pin; the private branch
+  added its handoff file, the check, the check's star stopping at JavaScript's line terminators as Home's does, and
+  the handoff archive).
 ## Remaining
-- Branch CI evidence from the plan job (below). Until the private PR merges, the pinned commit is not on the private
-  `main`, so Private Bazel's pin job fails with `PRIVATE_CHECKOUT_NOT_ON_MAIN` and `CI gate` stays red; that is
-  expected for every pin before the merge (the branch head, then its archived head).
-- Then the private PR merges with a merge commit, the gitlink moves to that merge commit, `CI gate` goes green with
-  the pin job, and this file is archived in the last commit.
-- If the private commit that adds the check is rewritten (rebase, amend), `GUARD_SINCE` in the step moves with it;
-  until it does, the step fails with `GUARDED_PATHS_GUARD_SINCE_STALE`.
+- None on this branch. `CI gate` at the merge-commit pin is the last check before the squash merge.
 ## Merge order
 1. The private PR (merge commit). 2. This PR moves the gitlink to that merge commit, `CI gate` green (the first
    green one: before the merge the pin job fails), squash-merge.
@@ -39,8 +34,9 @@ Updated: 2026-12-04
   its rule text are unchanged from the old pin; the private test list grows by exactly one test.
 - Bazel: `//dashboard/worker/test:guardrails_test`, `//dashboard:check`, `//.github/scripts:audit_test`,
   `//.github/scripts:docs_test`, `//handoff:check` and the private ops and handoff checks pass.
-- Branch CI before the private merge: to record from the plan job (`GUARDED_PATHS_OK`; `PRIVATE_PLAN_SUMMARY` with
-  `release=false` and a total of main's plus one; no Worker deploy selected); the pin job's
-  `PRIVATE_CHECKOUT_NOT_ON_MAIN` is expected. At the private merge commit: to record `CI gate` green.
+- Branch CI at the private branch head: the plan job printed `GUARDED_PATHS_OK` and `PRIVATE_PLAN_SUMMARY mode=single
+  count=4 total=229 release=false verified=false` (main's 228 plus one); `PRIVATE_TEST_COUNTS targets=4 passed=4
+  failed=0`; no Worker deploy selected; the pin job failed with `PRIVATE_CHECKOUT_NOT_ON_MAIN` as expected.
 ## After release
-- Main's Private Bazel plan job prints GUARDED_PATHS_OK; nothing deploys (release=false).
+- Nothing deploys (release=false). On main, Private Bazel runs the step only when it runs unverified (a reuse
+  decision other than `full`); every branch push of a later pin runs it.
