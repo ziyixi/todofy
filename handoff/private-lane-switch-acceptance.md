@@ -19,7 +19,8 @@ rehearsals passed.
 
 ## After release
 
-Keep `PRIVATE_LANE` unset until reconciliation follows the lane (a later change) and the owner's go. After the
-owner sets `new`: the first `main` push shows the marker, the lane releases when the plan selects it and prints
+Keep `PRIVATE_LANE` unset until reconciliation follows the lane (`handoff/private-lane-reconcile.md`); set `new`
+only on the owner's go after that change's drill, and dispatch Private lane on `main` without inputs right after. After
+the owner sets `new`: the first `main` push shows the marker, the lane releases when the plan selects it and prints
 `PRIVATE_LANE_SETTLED`. Rollback: set `PRIVATE_LANE=old` and follow the runbook in `docs/ci-cd.md`; to remove the
 change, revert the squash commit after setting `old`.
