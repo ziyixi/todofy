@@ -1,6 +1,6 @@
 /**
- * src/infra-changes.ts with a fake fetch: what Home asks GitHub (one watched path per tick, the least recently read one,
- * at most every two hours each), what it keeps of an answer (SHA, time, pull request number and areas only), how areas
+ * src/infra-changes.ts with a fake fetch: what Home asks GitHub (one watched path per tick, at most every two hours each,
+ * the one tried least recently, so a failing path waits behind the others), what it keeps of an answer (SHA, time, pull request number and areas only), how areas
  * follow the reads, the retention, the brief's view, and the backoff while reads fail. Synthetic repository and commits.
  */
 import { describe, expect, it } from 'vitest';
@@ -168,26 +168,36 @@ describe('the reads', () => {
     expect(result.doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, truncated: true });
   });
 
-  it('let a path whose reads keep failing wait behind the others, not hold them back', async () => {
-    const failing = () => new Response('{}', { status: 500 });
+  it('let a path whose reads keep failing wait behind the others, not hold them back, and say unavailable', async () => {
     const asked: string[] = [];
-    let doc: ChangesDoc = NO_CHANGES;
-    let at = NOW;
-    // The workflows fail every time; the other paths answer one merge each.
+    const statuses: string[] = [];
+    // Every path reads once; then the workflows fail every time while the other paths answer one merge each.
+    let doc = await readAll();
+    let at = NOW + CHANGES_READ_INTERVAL_MS;
     for (let tick = 0; tick < 6; tick += 1) {
       const { fetch, calls } = fake(() => {
         const path = new URL(calls[0]?.url ?? '').searchParams.get('path') ?? '';
-        return path === '.github/workflows' ? failing() : ok([commit(CHANGES_PATHS.findIndex((entry) => entry.path === path), NOW - HOUR)])();
+        const index = CHANGES_PATHS.findIndex((entry) => entry.path === path);
+        return index === 0 ? new Response('{}', { status: 500 }) : ok([commit(index, at - MIN)])();
       });
       const result = await pollChanges(ENV, doc, at, fetch);
       if (result.calls === 1) asked.push(new URL(calls[0]?.url ?? '').searchParams.get('path') ?? '');
       doc = result.doc;
+      statuses.push(changesView(doc, NOW - DAY, at).status);
       at = Math.max(at + 30 * MIN, doc.next_read_at);
     }
-    expect(asked.slice(0, 5)).toEqual(['.github/workflows', '.github/actions', 'infra', 'platform/k3s', '.github/workflows']);
-    const view = changesView(doc, NOW - DAY, at);
-    expect(view.status).toBe('unavailable');
-    expect(view.entries.map((entry) => entry.areas[0])).toEqual(['actions', 'infra', 'cluster']);
+    expect(asked).toEqual(['.github/workflows', '.github/actions', 'infra', 'platform/k3s', '.github/workflows', '.github/actions']);
+    // The other paths' reads reset the run of failures, but the workflows' own count still says unavailable from its second failure.
+    expect(statuses).toEqual(['ok', 'ok', 'ok', 'ok', 'unavailable', 'unavailable']);
+    expect(doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, failures: 2 });
+    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => entry.areas[0])).toEqual(['actions', 'cluster', 'infra']);
+    // Once its read succeeds again (its turn comes within a few ticks), the list is ok.
+    for (let tick = 0; tick < CHANGES_PATHS.length && (doc.paths['.github/workflows']?.failures ?? 0) > 0; tick += 1) {
+      doc = (await pollChanges(ENV, doc, at, fake(ok([])).fetch)).doc;
+      at += 30 * MIN;
+    }
+    expect(doc.paths['.github/workflows']).toMatchObject({ failures: 0 });
+    expect(changesView(doc, NOW - DAY, at).status).toBe('ok');
     // A document stored before the tries were kept reads its paths by their last successful read.
     const stored = storedChanges({ version: 1, configured: true, paths: { '.github/workflows': { checked_at: NOW, truncated: false } }, commits: [], next_read_at: 0, consecutive_failures: 0 });
     const next = fake(ok([]));

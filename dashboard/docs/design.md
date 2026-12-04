@@ -155,7 +155,8 @@ kept eight days (a day longer than the brief's longest window), at most 200. A f
 failed read waits as §4.1's do.
 
 It is information, never a warning: the digest has no item for it. The brief lists the window's merges (§11,
-`infra_changes`), `unavailable` after two failed reads in a row or while a path is unread for 12 hours, `not_configured`
+`infra_changes`), `unavailable` after two failed reads in a row, or two of one path (the other paths' reads succeed
+between its tries), or while a path is unread for 12 hours, `not_configured`
 without the token, and a full read whose window holds one reports even when no reason is listed.
 
 ## 5. Scheduled decisions

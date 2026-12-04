@@ -125,6 +125,18 @@ describe('a read', () => {
     for (const word of ['https:', 'github.com', 'synthetic', 'title', 'message', 'Synthetic']) expect(text).not.toContain(word);
   });
 
+  it('reads a full page as GitHub sends it, larger than the old 256 KiB bound', async () => {
+    // A page of ten runs measured about 150 KiB; long head commit messages make one larger.
+    const message = 'A long synthetic commit description. '.repeat(800);
+    const runs = Array.from({ length: ACTIONS_RUNS_PER_PAGE }, (_unused, n) => run('success', NOW - (n + 1) * MIN, { head_commit: { message } }));
+    const size = JSON.stringify({ total_count: runs.length, workflow_runs: runs }).length;
+    expect(size).toBeGreaterThan(256 * 1024);
+    expect(size).toBeLessThan(ACTIONS_MAX_RESPONSE_BYTES);
+    const result = await pollActions(ENV, NO_ACTIONS, NOW, fake(listing(...runs)).fetch);
+    expect(result.outcome).toBe('ok');
+    expect(result.doc.workflows['ci.yml']?.run?.conclusion).toBe('success');
+  });
+
   it('takes the newest decisive run, passing over cancelled, skipped and other conclusions, and rows that are not completed runs on main', async () => {
     const decisive = run('success', NOW - 3 * HOUR);
     const page = listing(

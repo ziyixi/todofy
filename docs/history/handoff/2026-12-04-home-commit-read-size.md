@@ -14,13 +14,16 @@ Archived: 2026-12-04
   ten runs measured about 150 KiB, closer to its old bound than its comment said).
 - Each path keeps its last try (`tried_at`); the next read is, of the paths not read for two hours, the one tried least
   recently, so a path whose reads keep failing waits behind the others. A stored document without tries reads as before.
+- Each path also counts its own failed reads in a row (`failures`): the other paths' successes between its tries reset
+  the shared count, so the list is `unavailable` from a path's second failure, as before the rotation (found in review).
 
 ## Evidence
 
 - Measured with the Home token's permissions: the `.github/workflows` page was 337,590 bytes (median commit about
   6.4 KiB, largest about 96 KiB); Actions pages about 145 to 150 KiB.
-- Unit tests: a full page of long squash messages over 330 KiB is read; a path that keeps failing lets the other three
-  be read and their merges listed, with the list `unavailable` while it fails.
+- Unit tests: a full page of long squash messages over 330 KiB is read, and an Actions page over the old 256 KiB bound
+  (it fails with the old bound); a path that keeps failing lets the other three be read and their merges listed, with
+  the list `unavailable` from its second failure and `ok` once it reads again.
 
 ## After merge
 
