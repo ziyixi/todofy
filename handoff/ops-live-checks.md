@@ -17,5 +17,7 @@ Updated: 2026-12-04
   (`NOTION_PROJECTION_CONFLICT`, 360 attempts by 2026-12-04); the reconcile cannot clear them and email is unaffected.
   Both pages hold exactly what the engine wrote. The engine now records where a body differs (#251,
   `notion_entities.conflict`, shown on the console's backup page and by `notion_cli status`): both stop at a link
-  whose `source` query parameter the API leaves out on readback, now an accepted equivalence (#252). Next: confirm
-  both pages clear on the first hourly read after that release and Home no longer lists them.
+  whose `source` query parameter the API leaves out on readback, now an accepted equivalence (#252). Both pages
+  cleared on the 08:18 PT read of 2026-12-04. Home's item stayed active because its batch rule waited for every
+  unknown record, interrupted activities included; `handoff/newsletter-batch-recovery.md` fixes that. Next: confirm
+  the item turns inactive and closes after Home's release.

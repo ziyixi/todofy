@@ -8,6 +8,7 @@
  * (items-fixture.ts, the policy fixture).
  */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
+import newsletterOk from '../../../contracts/ops-v1/fixtures/OpsStatus/newsletter-ok.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -468,7 +469,7 @@ describe('retention and the brief read', () => {
 });
 
 describe('HomeState', () => {
-  function home(store: SqliteStore, bucket?: MemoryBucket, policy?: string): HomeState {
+  function home(store: SqliteStore, bucket?: MemoryBucket, policy?: string, bindings: Record<string, unknown> = {}): HomeState {
     const storage = { ...store.storage, getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve(), deleteAlarm: () => Promise.resolve() } as unknown as DurableObjectStorage;
     const ctx = { storage, id: { equals: () => true }, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
     const env = {
@@ -476,6 +477,7 @@ describe('HomeState', () => {
       MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
       ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
       ...(policy === undefined ? {} : splitOpsPolicy(policy)),
+      ...bindings,
     } as unknown as Env;
     return new HomeState(ctx, env);
   }
@@ -575,6 +577,35 @@ describe('HomeState', () => {
       JSON.stringify({ last_read_at: recovery + 1, last_full_at: recovery + 1 }), recovery + 1);
     await home(other).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
     expect(other.database.prepare('SELECT state FROM ops_items WHERE app = ? AND code = ?').get('dashboard', OUT_OF_WINDOW_CODE)).toEqual({ state: 'new' });
+  });
+
+  it('recovers a Newsletter side-effect batch once a fresh status shows none of its records, whatever interrupted activities remain', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const store = homeStore();
+    const SIGNAL = 'newsletter_side_effect_unknown';
+    // Fleet's counters by kind (fleet/worker/src/health.ts): five interrupted activities stay throughout and never warn.
+    const kinds = { unknown_delivery: 0, unknown_packets: 0, unknown_notion_entities: 0, unknown_notion_versions: 0, unknown_workflow_attempts: 0, unknown_interrupted_activities: 5 };
+    const newsletter = (notion: number, revision: number): OpsStatus => ({
+      ...(newsletterOk as OpsStatus),
+      signals: notion === 0 ? [] : [{ code: SIGNAL, severity: 'warning', metrics: { count: notion, delivery: 0, notion, unknown_revision: revision } }],
+      counters: { heartbeat_age_seconds: 0, ...kinds, unknown_notion_entities: notion, unknown_count: 5 + notion, unknown_revision: revision },
+    });
+    let current = newsletter(2, 45);
+    const bindings = { NEWSLETTER: { status: () => Promise.resolve(current) } };
+    const batch = () => store.database.prepare('SELECT state, active, evidence FROM ops_items WHERE app = ? AND code = ?').get('newsletter', SIGNAL) as
+      { state: string; active: number; evidence: string } | undefined;
+    await home(store, undefined, POLICY_RAW, bindings).tick(NOW);
+    expect(batch()).toMatchObject({ state: 'new', active: 1 });
+    // A status whose counters still hold a Notion record keeps the item, even without the signal.
+    current = { ...newsletter(0, 46), counters: { ...newsletter(0, 46).counters, unknown_notion_versions: 1, unknown_count: 6 } };
+    await home(store, undefined, POLICY_RAW, bindings).tick(NOW + 15 * 60_000);
+    expect(batch()).toMatchObject({ state: 'new', active: 1 });
+    // The Notion records recovered: the batch's own records are gone, the interrupted activities are not.
+    current = newsletter(0, 47);
+    const recovery = NOW + 30 * 60_000;
+    await home(store, undefined, POLICY_RAW, bindings).tick(recovery);
+    expect(batch()).toMatchObject({ state: 'new', active: 0 });
+    expect(JSON.parse(batch()?.evidence ?? '{}')).toMatchObject({ times: { recovered: new Date(recovery).toISOString() } });
   });
 
   it("opens Home's own items of the guardrails from their state, and their absence is recovery", async () => {
