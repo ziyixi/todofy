@@ -1659,3 +1659,162 @@ async def test_ops_respect_the_closed_deployment_gate(rig):
     with pytest.raises(drain.DrainError, match="deployment_draining"):
         await rig.sync.settle_unknown(retry_absent=False)
     assert rig.versions()[0]["state"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (
+            "newline",
+            "first=1 kind=paragraph text len=30/29 at=29 char=U+000A/end",
+        ),
+        ("kind", "first=1 kind=heading_2/paragraph"),
+        ("mention", "first=1 kind=paragraph unreadable=rich_mention"),
+        ("bold", "first=1 kind=paragraph annotations=bold"),
+        ("extra", "first=3 kind=paragraph text len="),
+    ],
+)
+async def test_conflict_records_where_and_how_without_content(
+    rig, edit, expected
+):
+    rig.journal.enqueue("material", projected(count=3))
+    await rig.drain()
+    rig.journal.enqueue("material", projected(count=2, prefix="Second"))
+    blocks = rig.page()["blocks"]
+    if edit == "newline":
+        blocks[1]["paragraph"]["rich_text"][0]["text"]["content"] += "\n"
+    elif edit == "kind":
+        blocks[1]["type"] = "heading_2"
+        blocks[1]["heading_2"] = blocks[1].pop("paragraph")
+    elif edit == "mention":
+        blocks[1]["paragraph"]["rich_text"].append(
+            {"type": "mention", "mention": {}, "plain_text": "Reader note"}
+        )
+    elif edit == "bold":
+        blocks[1]["paragraph"]["rich_text"][0]["annotations"]["bold"] = True
+    else:
+        blocks.append(paragraph("Reader-authored note at the end"))
+    rig.due()
+    assert await rig.sync.step()
+    entity = rig.journal.entity(KEY)
+    assert entity["create_state"] == "conflict"
+    assert entity["error"] == "NOTION_PROJECTION_CONFLICT"
+    detail = entity["conflict"]
+    assert detail.startswith(
+        "reason=notion_remote_body_conflict state=pending "
+        f"observed={4 if edit == 'extra' else 3} expected=3+2 "
+    )
+    assert expected in detail
+    # Codes, counts and positions only: no text, link or identity.
+    for secret in ("Offline", "Second", "Reader", "paragraph 1", KEY):
+        assert secret not in detail
+    summary = rig.journal.summary()["conflicts"]
+    assert summary == [{"kind": "material", "conflict": detail, "count": 1}]
+    # The hourly read records the latest finding and leaves the page alone.
+    rig.due()
+    assert await rig.sync.step()
+    assert rig.journal.entity(KEY)["conflict"] == detail
+    assert rig.api.count("append") == 1
+
+
+async def test_conflict_detail_names_the_differing_link_part(rig):
+    blocks = [linked_paragraph(EUR_LEX_URL) for _ in range(2)]
+    projection = dataclasses.replace(
+        projected(), blocks=blocks, digest=contracts.content_hash(blocks)
+    )
+    rig.journal.enqueue("material", projection)
+    assert await rig.sync.step()
+    rig.api.fail("append", landed=True)
+    assert await rig.sync.step()
+    link = rig.page()["blocks"][1]["paragraph"]["rich_text"][0]["text"]["link"]
+    link["url"] = link["url"].replace("1689", "1690") + "&x=(1)"
+    rig.due()
+    assert await rig.sync.step()
+    detail = rig.journal.entity(KEY)["conflict"]
+    assert detail == (
+        "reason=notion_remote_body_conflict state=unknown observed=2 "
+        "expected=0+2 first=1 kind=paragraph "
+        "link_query len=26/20 at=18 char=other/other"
+    )
+    assert "CELEX" not in detail and "eur-lex" not in detail
+
+
+async def test_conflict_detail_clears_once_the_body_matches_again(rig):
+    rig.journal.enqueue("material", projected(count=3))
+    await rig.drain()
+    rig.journal.enqueue("material", projected(count=2, prefix="Second"))
+    pristine = copy.deepcopy(rig.page()["blocks"])
+    rig.page()["blocks"].pop()
+    rig.due()
+    assert await rig.sync.step()
+    assert rig.journal.entity(KEY)["conflict"].endswith(
+        "observed=2 expected=3+2 first=2 missing"
+    )
+    rig.page()["blocks"] = pristine
+    rig.due()
+    assert await rig.sync.step()
+    entity = rig.journal.entity(KEY)
+    assert entity["create_state"] == "ready" and entity["conflict"] == ""
+    await rig.drain()
+    assert rig.journal.summary()["conflicts"] == []
+    assert [
+        len(value[1]) for name, value in rig.api.calls if name == "append"
+    ] == [3, 2]
+
+
+async def test_pending_conflict_recovers_when_its_chunk_landed_unacknowledged(
+    rig,
+):
+    rig.journal.enqueue("material", projected(count=2))
+    assert await rig.sync.step()
+    # A refusal after the write landed leaves the version pending, not unknown.
+    rig.api.fail("append", landed=True, code="NOTION_RATE_LIMITED")
+    assert await rig.sync.step()
+    assert rig.versions()[0]["state"] == "pending"
+    assert len(rig.page()["blocks"]) == 2
+    rig.journal.quarantine(KEY, "reason=notion_remote_body_conflict")
+    rig.due()
+    before = len(rig.api.calls)
+    assert await rig.sync.step()
+    assert [name for name, _ in rig.api.calls[before:]] == ["children"]
+    assert rig.journal.entity(KEY)["create_state"] == "ready"
+    await rig.drain()
+    # Read back and acknowledged, never appended a second time.
+    assert rig.api.count("append") == 1
+    assert rig.versions()[0]["state"] == "done"
+    assert len(rig.page()["blocks"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (KeyError("Reader text in a key"), "reason=KeyError"),
+        (TypeError("Reader text"), "reason=TypeError"),
+        (ValueError("Reader text with spaces"), "reason=ValueError"),
+        (
+            ValueError("notion_duplicate_sync_key"),
+            "reason=notion_duplicate_sync_key",
+        ),
+        (
+            notion_sync.BodyConflictError("observed=1 expected=0+1 first=0"),
+            "reason=notion_remote_body_conflict observed=1 expected=0+1 "
+            "first=0",
+        ),
+    ],
+)
+def test_conflict_detail_keeps_only_fixed_codes(error, expected):
+    assert notion_sync.conflict_detail(error) == expected
+
+
+def test_conflict_column_is_added_to_an_existing_journal(tmp_path):
+    path = tmp_path / "newsletter.sqlite3"
+    store = newsletter_store.Store(path, "mock")
+    notion_journal.NotionJournal(store, DESTINATION)
+    store.db.execute("ALTER TABLE notion_entities DROP COLUMN conflict")
+    store.db.commit()
+    store.close()
+    store = newsletter_store.Store(path, "mock")
+    journal = notion_journal.NotionJournal(store, DESTINATION)
+    journal.enqueue("material", projected())
+    assert journal.entity(KEY)["conflict"] == ""
+    store.close()

@@ -79,6 +79,9 @@ function Exception({ item }: { item: ReplicaException }) {
         {replica?.error_code ? <>{facts ? ' · ' : ''}<code>{replica.error_code}</code></> : null}
         {notion ? <>{facts || replica?.error_code ? ' · ' : ''}<a href={notion} target="_blank" rel="noopener noreferrer">在 Notion 中打开</a></> : null}
       </p>
+      {replica?.state === 'conflict' && replica.conflict_detail
+        ? <p className="muted small">最近一次读取的差异：<code>{replica.conflict_detail}</code></p>
+        : null}
     </li>
   );
 }

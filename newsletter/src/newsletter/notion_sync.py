@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 import urllib.parse as parse
 
 import newsletter.adapters as adapters
@@ -24,6 +25,223 @@ import newsletter.notion_journal as notion_journal
 import newsletter.types as types
 
 logger = logging.getLogger(__name__)
+
+# Labels the conflict diagnostic may copy from Notion or from an exception: a
+# block or rich-text kind ("heading_2", "mention") or a fixed error code.
+_LABEL = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
+_CODE = re.compile(r"notion_[a-z_]{1,60}\Z")
+DETAIL_LIMIT = 300
+# Text block kinds the projection writes; any other kind is a conflict.
+_BODY_KINDS = frozenset(
+    {
+        "paragraph",
+        "heading_1",
+        "heading_2",
+        "heading_3",
+        "bulleted_list_item",
+        "numbered_list_item",
+        "quote",
+    }
+)
+
+
+class BodyConflictError(ValueError):
+    """A Notion page body that differs from the journal's frozen versions.
+
+    ``detail`` says where and how, in safe terms only: block positions and
+    counts, Notion block and rich-text kinds, which aspect differs (kind, text,
+    link part, annotations), lengths, and whitespace or control code points.
+    It never holds text, URLs or IDs (see ``body_difference``).
+    """
+
+    def __init__(self, detail: str) -> None:
+        super().__init__("notion_remote_body_conflict")
+        self.detail = detail
+
+
+def conflict_detail(error: BaseException) -> str:
+    """The safe diagnostic stored with a quarantined entity.
+
+    A ``BodyConflictError`` gives its comparison; a ``ValueError`` with a fixed
+    ``notion_*`` code gives that code; anything else only its class name, as
+    a ``KeyError`` or ``TypeError`` message may quote content.
+    """
+    message = str(error) if isinstance(error, ValueError) else ""
+    reason = message if _CODE.fullmatch(message) else type(error).__name__
+    if not _LABEL.fullmatch(reason.lower()) and not _CODE.fullmatch(reason):
+        reason = "Exception"
+    detail = "reason=" + reason
+    if isinstance(error, BodyConflictError) and error.detail:
+        detail += " " + error.detail
+    return detail[:DETAIL_LIMIT]
+
+
+def _label(value: object) -> str:
+    return value if isinstance(value, str) and _LABEL.fullmatch(value) else "?"
+
+
+def _char(text: str, index: int) -> str:
+    """Name a character only if it cannot be content.
+
+    Whitespace, control and format code points and ASCII punctuation are
+    named by code point; letters, digits and the rest are just "other".
+    """
+    if index >= len(text):
+        return "end"
+    character = text[index]
+    if unicodedata.category(character) in {"Cc", "Cf", "Zs", "Zl", "Zp"}:
+        return f"U+{ord(character):04X}"
+    if character.isascii() and not character.isalnum():
+        return f"U+{ord(character):04X}"
+    return "other"
+
+
+def _text_difference(name: str, seen: str, wanted: str) -> str:
+    """Lengths and the first differing offset of two strings, no content."""
+    offset = next(
+        (
+            i
+            for i, (a, b) in enumerate(zip(seen, wanted, strict=False))
+            if a != b
+        ),
+        min(len(seen), len(wanted)),
+    )
+    return (
+        f"{name} len={len(seen)}/{len(wanted)} at={offset} "
+        f"char={_char(seen, offset)}/{_char(wanted, offset)}"
+    )
+
+
+def _link_difference(seen: str | None, wanted: str | None) -> str:
+    """Which part of a link differs (scheme, host, path, query, fragment)."""
+    if seen is None or wanted is None:
+        return "link=" + ("missing" if seen is None else "unexpected")
+    a, b = parse.urlsplit(seen), parse.urlsplit(wanted)
+    for part in ("scheme", "netloc", "path", "query", "fragment"):
+        if getattr(a, part) != getattr(b, part):
+            return _text_difference(
+                "link_" + ("host" if part == "netloc" else part),
+                getattr(a, part),
+                getattr(b, part),
+            )
+    return _text_difference("link", seen, wanted)
+
+
+def _runs_difference(
+    name: str, seen: list[types.Payload], wanted: list[types.Payload]
+) -> str:
+    """Compare two rich-text signatures (runs of text and formatting)."""
+    seen_text = "".join(run["text"] for run in seen)
+    wanted_text = "".join(run["text"] for run in wanted)
+    if seen_text != wanted_text:
+        return _text_difference(name, seen_text, wanted_text)
+    for a, b in zip(seen, wanted, strict=False):
+        if a["format"]["link"] != b["format"]["link"]:
+            return _link_difference(a["format"]["link"], b["format"]["link"])
+        if a["format"]["annotations"] != b["format"]["annotations"]:
+            keys = sorted(
+                set(a["format"]["annotations"])
+                ^ set(b["format"]["annotations"])
+                | {
+                    key
+                    for key in a["format"]["annotations"]
+                    if a["format"]["annotations"][key]
+                    != b["format"]["annotations"].get(key)
+                }
+            )
+            return "annotations=" + ",".join(_label(key) for key in keys)
+        if a["text"] != b["text"]:
+            break
+    return f"{name}_runs={len(seen)}/{len(wanted)}"
+
+
+def _block_difference(seen: types.Payload, wanted: types.Payload) -> str:
+    """Name how one observed block signature differs from the expected one."""
+    kind = _label(wanted.get("type"))
+    if "unreadable" in seen:
+        return f"kind={kind} unreadable={seen['unreadable']}"
+    if seen.get("type") != wanted.get("type"):
+        return f"kind={_label(seen.get('type'))}/{kind}"
+    for name in ("text", "caption"):
+        if seen.get(name) != wanted.get(name):
+            return f"kind={kind} " + _runs_difference(
+                name, seen.get(name, []), wanted.get(name, [])
+            )
+    differing = sorted(
+        key
+        for key in set(seen) | set(wanted)
+        if seen.get(key) != wanted.get(key)
+    )
+    return f"kind={kind} " + "field=" + ",".join(_label(k) for k in differing)
+
+
+def body_difference(
+    observed: list[types.Payload],
+    prefix: list[types.Payload],
+    pending: list[types.Payload] | None = None,
+) -> str:
+    """Where an observed body first leaves the expected one, safely.
+
+    ``prefix`` is what the journal knows is on the page and ``pending`` what
+    an unacknowledged write would add. The answer has counts, the position of
+    the first differing block and how it differs, never content.
+    """
+    pending = pending or []
+    expected = prefix + pending
+    detail = f"observed={len(observed)} expected={len(prefix)}+{len(pending)}"
+    for index, (seen, wanted) in enumerate(
+        zip(observed, expected, strict=False)
+    ):
+        if seen != wanted:
+            return (
+                detail + f" first={index} " + _block_difference(seen, wanted)
+            )[:DETAIL_LIMIT]
+    if len(observed) > len(expected):
+        extra = observed[len(expected)]
+        kind = _label(extra.get("type")) if "unreadable" not in extra else "?"
+        return detail + f" first={len(expected)} extra kind={kind}"
+    return detail + f" first={len(observed)} missing"
+
+
+def _unreadable(block: object) -> str:
+    """Why a Notion block has no body signature, as a safe label."""
+    if not isinstance(block, dict) or not isinstance(block.get("type"), str):
+        return "shape"
+    kind = block["type"]
+    body = block.get(kind)
+    if not isinstance(body, dict):
+        return "shape"
+    if block.get("has_children") or body.get("children"):
+        return "children"
+    if kind == "image":
+        return "image_" + _label(body.get("type"))
+    for field in ("rich_text", "caption"):
+        parts = body.get(field, [])
+        for part in parts if isinstance(parts, list) else []:
+            if isinstance(part, dict) and part.get("type", "text") != "text":
+                # A mention also names its own kind (page, date, link_preview).
+                inner = part.get(part.get("type"))
+                subtype = inner.get("type") if isinstance(inner, dict) else None
+                return (
+                    "rich_"
+                    + _label(part.get("type"))
+                    + ("_" + _label(subtype) if subtype else "")
+                )
+    if kind not in _BODY_KINDS:
+        return "type_" + _label(kind)
+    return "shape"
+
+
+def observed_signature(block: types.Payload) -> types.Payload:
+    """A page block's signature, or a marker naming why it has none.
+
+    The marker never equals an expected signature, so an unreadable block is
+    still a conflict, now with a reason the diagnostic can name.
+    """
+    try:
+        return block_signature(block)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {"unreadable": _unreadable(block)}
 
 
 def _link_signature(url: str | None) -> str | None:
@@ -93,15 +311,7 @@ def block_signature(
             raise ValueError("notion_remote_image_conflict")
         result["caption"] = _rich_text(body.get("caption", []))
         return result
-    if kind not in {
-        "paragraph",
-        "heading_1",
-        "heading_2",
-        "heading_3",
-        "bulleted_list_item",
-        "numbered_list_item",
-        "quote",
-    }:
+    if kind not in _BODY_KINDS:
         raise ValueError("notion_remote_body_conflict")
     result["text"] = _rich_text(body.get("rich_text", []))
     if body.get("color", "default") != "default":
@@ -293,10 +503,7 @@ class NotionSync:
             block_signature(block, image_name=_image_name(version))
             for block in blocks[version["offset"] : offset]
         ]
-        observed = [
-            block_signature(block)
-            for block in await self.api.children(entity["page_id"])
-        ]
+        observed = await self._observed(entity)
         if observed == prefix + pending:
             self.journal.acknowledge_append(
                 version["seq"], offset, complete=offset == len(blocks)
@@ -304,7 +511,19 @@ class NotionSync:
             return True
         if observed == prefix:
             return False
-        raise ValueError("notion_remote_body_conflict")
+        raise BodyConflictError(
+            "state="
+            + _label(version["state"])
+            + " "
+            + body_difference(observed, prefix, pending)
+        )
+
+    async def _observed(self, entity: types.Payload) -> list[types.Payload]:
+        """Read the page's top-level blocks as signatures (or markers)."""
+        return [
+            observed_signature(block)
+            for block in await self.api.children(entity["page_id"])
+        ]
 
     async def _recover_conflict(self, entity: types.Payload) -> None:
         """Only read to see whether a previously conflicting body now matches.
@@ -325,12 +544,17 @@ class NotionSync:
             await self._reconcile_unknown(entity, version)
         elif version["state"] == "pending":
             prefix = self._expected_prefix(entity, version)
-            observed = [
-                block_signature(block)
-                for block in await self.api.children(entity["page_id"])
+            chunk = [
+                block_signature(block, image_name=_image_name(version))
+                for block in _chunk(version_blocks(version), version["offset"])
             ]
-            if observed != prefix:
-                raise ValueError("notion_remote_body_conflict")
+            observed = await self._observed(entity)
+            # A next chunk that landed without its acknowledgement is
+            # acknowledged by the append path's own read, as after a restore.
+            if observed != prefix and observed != prefix + chunk:
+                raise BodyConflictError(
+                    "state=pending " + body_difference(observed, prefix, chunk)
+                )
         else:
             raise ValueError("notion_unresolved_projection_conflict")
         self.journal.resolve_conflict(entity["key"])
@@ -374,10 +598,7 @@ class NotionSync:
             return
         # Check the existing managed page before each mutation, including after
         # journal restoration. Human edits are never silently deleted/replaced.
-        observed = [
-            block_signature(block)
-            for block in await self.api.children(entity["page_id"])
-        ]
+        observed = await self._observed(entity)
         if observed == prefix + expected_chunk:
             # Recover acknowledgement loss across a restored local checkpoint.
             offset = version["offset"] + len(chunk)
@@ -386,7 +607,10 @@ class NotionSync:
             )
             return
         if observed != prefix:
-            raise ValueError("notion_remote_body_conflict")
+            raise BodyConflictError(
+                "state=pending "
+                + body_difference(observed, prefix, expected_chunk)
+            )
         j.begin_append(version["seq"], expected_chunk)
         try:
             response = await self.api.append(entity["page_id"], chunk)
@@ -564,7 +788,7 @@ class NotionSync:
                     j.retry(key, exc.code)
                     logger.warning("Notion projection deferred: %s", exc.code)
                 except (ValueError, KeyError, TypeError) as exc:
-                    j.quarantine(key)
+                    j.quarantine(key, conflict_detail(exc))
                     j.retry(key, "NOTION_PROJECTION_CONFLICT")
                     diagnostics.record_failure(
                         logger,

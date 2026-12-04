@@ -72,6 +72,10 @@ class NotionJournal:
     confirms an earlier one landed. It is bookkeeping for the owner console
     only; no decision reads it, and it is 0 until the first step after the
     column was added.
+
+    ``conflict`` is the safe diagnostic of a quarantined entity's latest read
+    (where its page body first differs and how), for the owner console and the
+    status command; it is empty otherwise and no decision reads it either.
     """
 
     def __init__(
@@ -95,7 +99,8 @@ class NotionJournal:
                     retry_at REAL NOT NULL DEFAULT 0,
                     attempts INTEGER NOT NULL DEFAULT 0,
                     progress_at REAL NOT NULL DEFAULT 0,
-                    unknown_since REAL NOT NULL DEFAULT 0);
+                    unknown_since REAL NOT NULL DEFAULT 0,
+                    conflict TEXT NOT NULL DEFAULT '');
                 CREATE TABLE IF NOT EXISTS notion_versions (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
                     entity_key TEXT NOT NULL, digest TEXT NOT NULL,
@@ -140,6 +145,16 @@ class NotionJournal:
                         f"ALTER TABLE {table} ADD COLUMN {column} "
                         "REAL NOT NULL DEFAULT 0"
                     )
+            if "conflict" not in {
+                row["name"]
+                for row in store.db.execute(
+                    "PRAGMA table_info(notion_entities)"
+                )
+            }:
+                store.db.execute(
+                    "ALTER TABLE notion_entities ADD COLUMN conflict "
+                    "TEXT NOT NULL DEFAULT ''"
+                )
             digest = contracts.content_hash(destination)
             old = store.db.execute(
                 "SELECT value FROM metadata WHERE key='notion_v2_destination'"
@@ -432,15 +447,21 @@ class NotionJournal:
     def resolve_conflict(self, key: str) -> None:
         """Clear a conflict only after the caller verifies the remote body."""
         self.execute(
-            "UPDATE notion_entities SET create_state='ready' WHERE key=?",
+            "UPDATE notion_entities SET create_state='ready',conflict='' "
+            "WHERE key=?",
             (key,),
         )
 
-    def quarantine(self, key: str) -> None:
-        """Keep conflicting material out of automatic mutation paths."""
+    def quarantine(self, key: str, detail: str = "") -> None:
+        """Keep conflicting material out of automatic mutation paths.
+
+        ``detail`` is the latest read's safe diagnostic
+        (``notion_sync.conflict_detail``): codes, counts and positions only.
+        """
         self.execute(
-            "UPDATE notion_entities SET create_state='conflict' WHERE key=?",
-            (key,),
+            "UPDATE notion_entities SET create_state='conflict',conflict=? "
+            "WHERE key=?",
+            (detail, key),
         )
 
     def record_upload(self, sequence: int, upload_id: str, at: float) -> None:
@@ -706,8 +727,9 @@ class NotionJournal:
     def clear_error(self, key: str) -> None:
         """Clear backoff and stamp the time of confirmed progress."""
         self.execute(
-            "UPDATE notion_entities "
-            "SET error='',retry_at=0,attempts=0,progress_at=? WHERE key=?",
+            "UPDATE notion_entities SET error='',retry_at=0,attempts=0,"
+            "progress_at=?,conflict=CASE WHEN create_state='conflict' "
+            "THEN conflict ELSE '' END WHERE key=?",
             (self.clock(), key),
         )
 
@@ -730,5 +752,10 @@ class NotionJournal:
             "import_errors": self.rows(
                 "SELECT error,COUNT(*) AS count FROM notion_imports "
                 "WHERE error!='' GROUP BY error"
+            ),
+            "conflicts": self.rows(
+                "SELECT kind,conflict,COUNT(*) AS count "
+                "FROM notion_entities WHERE create_state='conflict' "
+                "GROUP BY kind,conflict"
             ),
         }

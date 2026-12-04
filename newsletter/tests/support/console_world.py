@@ -1103,14 +1103,15 @@ class _Writer:
         progress: float = 0,
         versions: tuple[str, ...] = ("done",),
         title: str = "",
+        conflict: str = "",
     ) -> None:
         properties = {
             "title": {"title": [{"type": "text", "text": {"content": title}}]}
         }
         self.db.execute(
             "INSERT INTO notion_entities(key,kind,page_id,create_state,"
-            "properties,applied_hash,error,retry_at,attempts,progress_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "properties,applied_hash,error,retry_at,attempts,progress_at,"
+            "conflict) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 key,
                 kind,
@@ -1122,6 +1123,7 @@ class _Writer:
                 retry,
                 attempts,
                 progress,
+                conflict,
             ),
         )
         for index, state in enumerate(versions):
@@ -1680,7 +1682,16 @@ class _Writer:
             retry=epoch("2026-10-29T16:40:00"),
             attempts=3,
         )
-        self.entity("edition:" + EDITION_26, "edition", create="conflict")
+        self.entity(
+            "edition:" + EDITION_26,
+            "edition",
+            create="conflict",
+            conflict=(
+                "reason=notion_remote_body_conflict state=unknown observed=3 "
+                "expected=0+3 first=2 kind=paragraph link_query len=24/22 "
+                "at=9 char=U+0025/U+003A"
+            ),
+        )
         self.entity(
             "edition:" + EDITION_29M,
             "edition",
