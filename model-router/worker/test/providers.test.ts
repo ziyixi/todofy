@@ -3,7 +3,7 @@ import { GenerateRequestSchema, type GenerateRequest } from '@ziyixi/proto/model
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderContext } from '../src/types.ts';
 import { modelCatalog, routeFor } from '../src/catalog.ts';
-import { generateClaude as invokeClaude } from '../src/providers/claude.ts';
+import { claudeSchema, generateClaude as invokeClaude, type ClaudeHistory } from '../src/providers/claude.ts';
 import { apiKey, parseRetryAfter } from '../src/providers/common.ts';
 import { generateGemini as invokeGemini } from '../src/providers/gemini.ts';
 import { claudeUsage, estimateTokens, geminiUsage } from '../src/providers/usage.ts';
@@ -326,6 +326,170 @@ describe('provider isolation and usage', () => {
     expect(geminiUsage(undefined).available).toBe(false);
     expect(geminiUsage({ promptTokenCount: 0, candidatesTokenCount: 0 }).available).toBe(true);
     expect(claudeUsage({ input_tokens: 10, output_tokens: 50, output_tokens_details: { thinking_tokens: 20 } }, 'claude-opus-5-5', 'claude-opus-5-5').outputTokens).toBe(50);
+  });
+});
+
+/** One streamed Messages response built from whole content blocks, the way the API sends server tool turns. */
+function blockStream(content: Record<string, unknown>[], stop = 'end_turn', usage: Record<string, unknown> = {}): Response {
+  const chunks = [event('message_start', { type: 'message_start', message: { ...claudeMessage(), model: 'claude-sonnet-5-5', content: [],
+    usage: { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })];
+  content.forEach((block, index) => {
+    if (block['type'] === 'text') {
+      chunks.push(event('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } }));
+      chunks.push(event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block['text'] } }));
+    } else if (block['type'] === 'server_tool_use') {
+      chunks.push(event('content_block_start', { type: 'content_block_start', index, content_block: { ...block, input: {} } }));
+      chunks.push(event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block['input']) } }));
+    } else {
+      chunks.push(event('content_block_start', { type: 'content_block_start', index, content_block: block }));
+    }
+    chunks.push(event('content_block_stop', { type: 'content_block_stop', index }));
+  });
+  chunks.push(event('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 200, ...usage } }));
+  chunks.push(event('message_stop', { type: 'message_stop' }));
+  return new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } });
+}
+
+function bodyOf(fetcher: typeof fetch, call: number): Record<string, unknown> {
+  const body = vi.mocked(fetcher).mock.calls[call]?.[1]?.body;
+  if (typeof body !== 'string') throw new Error('expected a synthetic JSON request');
+  return JSON.parse(body) as Record<string, unknown>;
+}
+
+function sonnet(fetcher: typeof fetch): ProviderContext {
+  return { ...context('anthropic', fetcher), caller: 'newsletter', route: routeFor('claude-sonnet-5-5'), deadlineMs: Date.now() + 900_000 };
+}
+
+const search = { type: 'server_tool_use', id: 'srvtoolu_search', name: 'web_search', input: { query: 'synthetic query' } };
+const searchResult = { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_search',
+  content: [{ type: 'web_search_result', url: 'https://synthetic.example/listed', title: 'Synthetic', encrypted_content: 'synthetic', page_age: null }] };
+const fetchUse = { type: 'server_tool_use', id: 'srvtoolu_fetch', name: 'web_fetch', input: { url: 'https://synthetic.example/listed' } };
+const fetchResult = { type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_fetch',
+  content: { type: 'web_fetch_result', url: 'https://synthetic.example/final', retrieved_at: '2026-12-04T00:00:00Z',
+    content: { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'synthetic page' }, title: 'Synthetic' } } };
+const failedFetch = { type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_failed', content: { type: 'web_fetch_tool_error', error_code: 'url_not_accessible' } };
+const failedFetchUse = { type: 'server_tool_use', id: 'srvtoolu_failed', name: 'web_fetch', input: { url: 'https://synthetic.example/blocked' } };
+
+describe('Claude conversations', () => {
+  it('sends web tools, keeps history and reports searched and fetched pages', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(blockStream([
+      { type: 'thinking', thinking: 'synthetic plan', signature: 'synthetic-signature' },
+      search, searchResult, fetchUse, fetchResult, failedFetchUse, failedFetch,
+      { type: 'text', text: 'Narration before the answer.' },
+      { type: 'text', text: '```json\n[{"value":"synthetic"}]\n```' },
+    ], 'end_turn', { server_tool_use: { web_search_requests: 1, web_fetch_requests: 2 } }));
+    const history: ClaudeHistory = { messages: [] };
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', instructions: [createInstruction('stable synthetic instructions', true)], outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' },
+      sonnet(fetcher), { history, webResearch: true });
+    expect(result.error).toBeUndefined();
+    expect(result.output).toBe('[{"value":"synthetic"}]');
+    expect(result.observations).toEqual({ searched: true, openedUrls: ['https://synthetic.example/listed', 'https://synthetic.example/final'] });
+    // $2/M input, $10/M output and $10 per thousand searches.
+    expect(result.usage.estimatedCostMicrousd).toBe(2000 + 2000 + 10_000);
+    const body = bodyOf(fetcher, 0);
+    expect(body['stream']).toBe(true);
+    expect(body['cache_control']).toEqual({ type: 'ephemeral' });
+    expect(body['thinking']).toBeUndefined();
+    expect((body['tools'] as { name: string }[]).map(tool => tool.name)).toEqual(['web_search', 'web_fetch']);
+    expect(JSON.stringify(body['system'])).toContain('web_fetch with that exact URL');
+    expect(body['output_config']).toMatchObject({ effort: 'medium', format: { type: 'json_schema' } });
+    expect(result.history?.messages.map(message => message.role)).toEqual(['user', 'assistant']);
+    expect(history.messages).toEqual([]);
+    expect(JSON.stringify(result.history)).not.toContain('__json_buf');
+    expect((result.history?.messages[1]?.content as { type: string }[]).map(block => block.type)).toContain('web_fetch_tool_result');
+  });
+
+  it('sends earlier turns back unchanged and appends the new one', async () => {
+    const earlier: ClaudeHistory = { messages: [
+      { role: 'user', content: 'first synthetic turn' },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'kept', signature: 'kept-signature' }, { type: 'text', text: '{"a":1}' }] },
+    ], unconstrained: true, container: 'container_synthetic' };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(blockStream([{ type: 'text', text: 'Here: {"value":"second"} done' }]));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', outputSchemaJson: JSON.stringify({ type: 'object' }) }), input: 'second synthetic turn' },
+      sonnet(fetcher), { history: earlier, webResearch: false });
+    const body = bodyOf(fetcher, 0);
+    expect(body['messages']).toEqual([...earlier.messages, { role: 'user', content: 'second synthetic turn' }]);
+    expect(body['container']).toBe('container_synthetic');
+    expect(body['tools']).toBeUndefined();
+    expect(body['output_config']).toEqual({ effort: 'medium' });
+    expect(JSON.stringify(body['system'])).toContain('exactly one JSON value');
+    expect(result.output).toBe('{"value":"second"}');
+    expect(result.history).toMatchObject({ unconstrained: true, container: 'container_synthetic' });
+    expect(result.history?.messages).toHaveLength(4);
+  });
+
+  it('resumes a paused turn into the same assistant message and adds up every request', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(blockStream([search, searchResult], 'pause_turn', { server_tool_use: { web_search_requests: 1 } }))
+      .mockResolvedValueOnce(blockStream([fetchUse, fetchResult, { type: 'text', text: '[]' }]));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' },
+      sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const resumed = bodyOf(fetcher, 1)['messages'] as { role: string }[];
+    expect(resumed.map(message => message.role)).toEqual(['user', 'assistant']);
+    expect(result.output).toBe('[]');
+    expect(result.usage).toMatchObject({ inputTokens: 2000, outputTokens: 400 });
+    expect(result.usage.estimatedCostMicrousd).toBe(2 * (2000 + 2000) + 10_000);
+    expect(result.observations).toEqual({ searched: true, openedUrls: ['https://synthetic.example/listed', 'https://synthetic.example/final'] });
+    const assistant = result.history?.messages[1]?.content as { type: string }[];
+    expect(result.history?.messages).toHaveLength(2);
+    expect(assistant.map(block => block.type)).toEqual(['server_tool_use', 'web_search_tool_result', 'server_tool_use', 'web_fetch_tool_result', 'text']);
+  });
+
+  it('asks for JSON in the instructions when the API will not constrain a research context', async () => {
+    const rejected = Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'synthetic incompatible format' } }, { status: 400 });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(rejected).mockResolvedValueOnce(blockStream([{ type: 'text', text: '[]' }]));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' },
+      sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(bodyOf(fetcher, 0)['output_config']).toMatchObject({ format: { type: 'json_schema' } });
+    expect(bodyOf(fetcher, 1)['output_config']).toEqual({ effort: 'medium' });
+    expect(result.output).toBe('[]');
+    expect(result.history?.unconstrained).toBe(true);
+  });
+
+  it('does not save a failed turn into the history', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'synthetic' } }, { status: 529 }));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5' }), input: 'synthetic task' }, sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(result.error).toBeDefined();
+    expect(result.history).toBeUndefined();
+    const cut = vi.fn<typeof fetch>().mockResolvedValue(blockStream([{ type: 'text', text: '{"partial' }], 'max_tokens'));
+    const limited = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5' }), input: 'synthetic task' }, sonnet(cut), { history: { messages: [] }, webResearch: false });
+    expect(limited.error?.reason).toBe('MODEL_OUTPUT_LIMIT');
+    expect(limited.history).toBeUndefined();
+  });
+
+  it('stops after too many pauses instead of looping', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(blockStream([search, searchResult], 'pause_turn')));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5' }), input: 'synthetic task' }, sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(result.error?.message).toBe('claude_incomplete');
+    expect(fetcher).toHaveBeenCalledTimes(8);
+    expect(result.usage.inputTokens).toBe(8000);
+  });
+});
+
+describe('Claude schema translation', () => {
+  it('drops keywords the grammar compiler rejects and loosens wide repeats', () => {
+    const translated = claudeSchema({
+      type: 'object', additionalProperties: false, required: ['items'], minProperties: 1,
+      properties: {
+        items: { type: 'array', minItems: 3, maxItems: 9, items: { type: 'string', minLength: 1, maxLength: 80, pattern: '^[a-z]{1,64}-\\d{2,4}$', format: 'uri' } },
+        score: { type: 'number', minimum: 0, maximum: 1 },
+        tags: { anyOf: [{ type: 'string', format: 'synthetic-format' }, { type: 'null' }] },
+        one: { type: 'array', minItems: 1, items: { type: 'integer', multipleOf: 2 } },
+      },
+      $defs: { reused: { type: 'string', maxLength: 4 } },
+    });
+    expect(translated).toEqual({
+      type: 'object', additionalProperties: false, required: ['items'],
+      properties: {
+        items: { type: 'array', items: { type: 'string', pattern: '^[a-z]+-\\d{2,4}$', format: 'uri' } },
+        score: { type: 'number' },
+        tags: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+        one: { type: 'array', minItems: 1, items: { type: 'integer' } },
+      },
+      $defs: { reused: { type: 'string' } },
+    });
   });
 });
 

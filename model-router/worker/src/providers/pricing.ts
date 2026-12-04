@@ -47,7 +47,7 @@ export function reservationRates(model: string) {
       reservationOutputMicrousdPerToken: openai.output,
     };
   }
-  if (model === 'claude-opus-5-5' || model === 'claude-haiku-5-5') {
+  if (model === 'claude-opus-5-5' || model === 'claude-sonnet-5-5' || model === 'claude-haiku-5-5') {
     const anthropic = tokenPrice(model, 100_001);
     if (anthropic) {
       return {
@@ -78,11 +78,15 @@ function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined 
     // https://platform.claude.com/docs/en/about-claude/pricing
     case 'claude-opus-5-5':
       return { input: 4, output: 20, cachedInput: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
+    case 'claude-sonnet-5-5':
+      return { input: 2, output: 10, cachedInput: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 };
     case 'claude-haiku-5-5':
       return inputTokens > 100_000
         ? { input: 0.5, output: 2.5, cachedInput: 0.05, cacheWrite5m: 0.625, cacheWrite1h: 1 }
         : { input: 0.1, output: 0.5, cachedInput: 0.01, cacheWrite5m: 0.125, cacheWrite1h: 0.2 };
     // Existing Claude server-fallback writers. These are prices, not additional catalog routes.
+    case 'claude-sonnet-5':
+      return { input: 2, output: 10, cachedInput: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4 };
     case 'claude-opus-5':
     case 'claude-opus-4-8':
       return { input: 5, output: 25, cachedInput: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 };

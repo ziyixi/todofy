@@ -14,7 +14,7 @@ remain Router secrets and survive normal publication:
 
 - One `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `OPENAI_API_KEY`, shared by every caller.
 - Executor Access client identity for the existing private Codex endpoint.
-- Newsletter's inference-only credential; it may use Codex models, not other providers or embeddings.
+- Newsletter's inference-only credential; it may use Codex and Claude models, not other providers or embeddings.
 
 Application bindings use immutable `props.app`; request JSON cannot choose caller identity. Home binds the
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.

@@ -48,13 +48,15 @@ function script() {
   return bundle
 }
 
-export async function startHarness({ ownerBypass = true, maintenance = false }: { ownerBypass?: boolean; maintenance?: boolean } = {}) {
+export async function startHarness({ ownerBypass = true, maintenance = false, anthropic = false }: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'model-router-runtime-'))
   const calls: UpstreamCall[] = []
   const geminiOutputs: string[] = []
   const executorOutputs: string[] = []
   const openaiOutputs: string[] = []
   const openaiReplies: { body: unknown; status?: number; headers?: Record<string, string> }[] = []
+  // Each entry is one streamed Claude response: its content blocks, sent whole the way server tool turns arrive.
+  const claudeReplies: { content: Record<string, unknown>[]; stop?: string }[] = []
   const conversations = new Map<string, string>()
   let generationFailureReason = ''
   let geminiDelayMs = 0
@@ -86,6 +88,20 @@ export async function startHarness({ ownerBypass = true, maintenance = false }: 
         usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150,
           input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 30 } },
       })
+    }
+    if (url.hostname === 'api.anthropic.com') {
+      if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key' || data.stream !== true)
+        return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } }, { status: 400 })
+      const reply = claudeReplies.shift() ?? { content: [{ type: 'text', text: '{"answer":"synthetic Claude result"}' }] }
+      const sse = (type: string, value: unknown) => `event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`
+      const chunks = [sse('message_start', { message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: data.model, content: [],
+        stop_reason: null, usage: { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })]
+      reply.content.forEach((block, index) => {
+        chunks.push(sse('content_block_start', { index, content_block: block }), sse('content_block_stop', { index }))
+      })
+      chunks.push(sse('message_delta', { delta: { stop_reason: reply.stop ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 100 } }),
+        sse('message_stop', {}))
+      return new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
     if (url.hostname === 'generativelanguage.googleapis.com') {
       const delay = geminiDelayMs
@@ -165,6 +181,7 @@ export async function startHarness({ ownerBypass = true, maintenance = false }: 
             CODEX_ACCESS_CLIENT_ID: 'synthetic-access-id',
             CODEX_ACCESS_CLIENT_SECRET: 'synthetic-access-secret',
             GEMINI_API_KEY: 'synthetic-gemini-key',
+            ...(anthropic ? { ANTHROPIC_API_KEY: 'synthetic-claude-key' } : {}),
             OPENAI_API_KEY: 'synthetic-openai-key',
             MODEL_ROUTER_NEWSLETTER_TOKEN: machineToken,
           },
@@ -263,6 +280,7 @@ export async function startHarness({ ownerBypass = true, maintenance = false }: 
     executorOutputs,
     openaiOutputs,
     openaiReplies,
+    claudeReplies,
     failNextGeneration(reason: string) { generationFailureReason = reason },
     delayNextGemini(ms: number) { geminiDelayMs = ms },
     delayNextExecutor(ms: number) { executorDelayMs = ms },

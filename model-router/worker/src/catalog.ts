@@ -18,6 +18,7 @@ export const ROUTES: readonly CatalogRoute[] = [
   { upstreamModel: 'gpt-6.1-terra', displayName: 'Terra 6.1', provider: 'openai', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
   { upstreamModel: 'gpt-6-luna', displayName: 'GPT-6 Luna', provider: 'openai', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
   { upstreamModel: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { upstreamModel: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   { upstreamModel: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high'] },
   { upstreamModel: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', provider: 'gemini', efforts: ['low', 'medium', 'high'] },
   { upstreamModel: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite', provider: 'gemini', efforts: ['low', 'medium', 'high'] },

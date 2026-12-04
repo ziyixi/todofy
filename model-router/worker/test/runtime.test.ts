@@ -51,7 +51,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
 
   it('catalog lists actual models/providers and rejects unused request options', async () => {
     const models = (await harness.models.listModels({})).models
-    expect(models).toHaveLength(10)
+    expect(models).toHaveLength(11)
     expect(models.find((model) => model.id === sol)).toMatchObject({ provider: 'codex', kind: 'text' })
     expect(models.some((model) => /gemini-(email|report)/.test(model.id))).toBe(false)
     for (const body of [
@@ -134,7 +134,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(haikuMax.error?.reason).toBe('MODEL_NOT_CONFIGURED')
   })
 
-  it('limits the external Newsletter token to Codex models before registering a request', async () => {
+  it('limits the external Newsletter token to Codex and Claude models before registering a request', async () => {
     for (const refused of [
       () => harness.newsletter.generate({ model: gemini, input: 'Synthetic API-billed attempt' }),
       () => harness.newsletter.embed({ model: bge, inputs: ['Synthetic embedding attempt'] }),
@@ -676,7 +676,7 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
     }
     expect((await harness.owner.listRequests({})).requests).toEqual([])
     // Newsletter's startup preflight reads this catalog before it can become ready.
-    expect((await harness.models.listModels({})).models).toHaveLength(10)
+    expect((await harness.models.listModels({})).models).toHaveLength(11)
     // Startup recovery must acknowledge names registered before a refused Create.
     const close = await harness.mf.dispatchFetch(`${origin}/api/model/v1/conversations/${crypto.randomUUID()}:close`, {
       method: 'POST', headers: { authorization: `Bearer ${machineToken}`, 'content-type': 'application/json' }, body: '{}',
@@ -719,3 +719,43 @@ it('tolerates D1 write errors on private-app without dropping responses and roll
     await harness.dispose()
   }
 }, 30000)
+
+describe('Claude research contexts', () => {
+  let harness: Awaited<ReturnType<typeof startHarness>>
+  beforeAll(async () => { harness = await startHarness({ anthropic: true }) })
+  afterAll(async () => { await harness.dispose() })
+
+  it('lets the Newsletter keep a Claude context whose history lives in private R2 until close', async () => {
+    const sonnet = 'claude-sonnet-5-5'
+    const name = `conversations/${crypto.randomUUID()}`
+    await expect(harness.newsletter.generate({ model: gemini, input: 'Synthetic API-billed attempt' }))
+      .rejects.toMatchObject({ status: { reason: 'MODEL_NOT_ALLOWED' } })
+    await harness.newsletter.createConversation({ name, model: sonnet, instructions: [{ text: 'Synthetic instructions', cache: true }], webResearch: true, outputSchemaJson: schema })
+    expect(harness.calls).toHaveLength(0)
+    harness.claudeReplies.push({ content: [
+      { type: 'server_tool_use', id: 'srvtoolu_search', name: 'web_search', input: { query: 'synthetic' } },
+      { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_search', content: [{ type: 'web_search_result', url: 'https://example.test/listed', title: 'Synthetic', encrypted_content: 'synthetic' }] },
+      { type: 'server_tool_use', id: 'srvtoolu_fetch', name: 'web_fetch', input: { url: 'https://example.test/listed' } },
+      { type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_fetch', content: { type: 'web_fetch_result', url: 'https://example.test/listed',
+        content: { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'Synthetic page' } } } },
+      { type: 'text', text: '{"answer":"synthetic first"}' },
+    ] })
+    const first = await harness.newsletter.generate({ conversation: name, input: 'Synthetic first turn' })
+    expect(first).toMatchObject({ output: '{"answer":"synthetic first"}', model: sonnet, observations: { searched: true, openedUrls: ['https://example.test/listed'] },
+      usage: { billingKind: 'api', inputTokens: 1000, outputTokens: 100 } })
+    const key = `${name}.json`
+    expect(await harness.bucket.head(key)).not.toBeNull()
+    const second = await harness.newsletter.generate({ conversation: name, input: 'Synthetic correction' })
+    expect(second.output).toBe('{"answer":"synthetic Claude result"}')
+    const sent = harness.calls.filter((call) => call.path === '/v1/messages')
+    expect(sent).toHaveLength(2)
+    expect((sent[1]?.body.messages as { role: string }[]).map((message) => message.role)).toEqual(['user', 'assistant', 'user'])
+    expect(JSON.stringify(sent[1]?.body.messages)).toContain('Synthetic page')
+    expect((sent[1]?.body.tools as { name: string }[]).map((tool) => tool.name)).toEqual(['web_search', 'web_fetch'])
+    expect(sent[1]?.caller).toBeNull()
+    await harness.newsletter.closeConversation({ name })
+    expect(await harness.bucket.head(key)).toBeNull()
+    expect(harness.calls.some((call) => call.path.endsWith(':close'))).toBe(false)
+    await expect(harness.newsletter.generate({ conversation: name, input: 'After close' })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
+  })
+})

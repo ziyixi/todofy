@@ -42,7 +42,7 @@ API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID�
 
 Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和推理强度，后续调用立即使用保存值。
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
-Newsletter 仍使用 Codex 短会话；未为其他 provider 增加会话实现。
+Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
 OpenAI API 共享一枚 Router secret。`OPENAI_MONTHLY_LIMIT_USD` 限定 Router 在当前 UTC 月度已记录费用
 估算达到上限后，停止接受新 OpenAI API 请求。它复用既有请求账本，不增加计费表；在途调用和未知用量
@@ -52,13 +52,22 @@ OpenAI API 共享一枚 Router secret。`OPENAI_MONTHLY_LIMIT_USD` 限定 Router
 
 ## Newsletter 短会话
 
-只有 Codex 需要保留上下文。Newsletter 先登记一个随机 context name，再发送平铺的创建参数；创建与关闭
-只返回确认。一次最多 14 分钟，turn 不续期。同一个 context 顺序执行，仍能在原 SDK thread 内补问一次，
-并取得实际 search/open observations。没有查询会话、供应商通用聊天历史或跨重启恢复。
+Newsletter 先登记一个随机 context name，再发送平铺的创建参数；创建与关闭只返回确认。一次最多 14 分钟，
+turn 不续期。同一个 context 顺序执行，仍能补问一次，并取得实际 search/open observations。没有查询会话、
+供应商通用聊天历史或跨重启恢复。Router 的短期归属与截止时间放在现有 DO storage。
 
-关闭会等待执行清理。失败时 Newsletter 继续保留自己已有的排空记录。Router 的短期归属与截止时间放在
-现有 DO storage，SDK context 留在 VPS。到期时网关按同一截止时间自行关闭 SDK context，Router 只删除自己的
-归属记录，不再调用 VPS。私有 SSE heartbeat 仅用于保持 Tunnel 请求存活，应用收到最终 JSON。
+Codex context 的 SDK thread 留在 VPS。关闭会等待执行清理；失败时 Newsletter 继续保留自己已有的排空记录。
+到期时网关按同一截止时间自行关闭 SDK context，Router 只删除自己的归属记录，不再调用 VPS。私有 SSE heartbeat
+仅用于保持 Tunnel 请求存活，应用收到最终 JSON。
+
+Claude context 只在 Router 里：每个成功 turn 之后，把发送过的消息和 Claude 原样返回的内容（含 thinking 与网页
+工具结果）写进私有 R2 的 `conversations/<id>.json`，下一 turn 原样发回再追加，失败的 turn 不写入。关闭或到期时
+删除该对象，桶的 7 天生命周期兜底。网页研究使用 Claude 的服务端 `web_search` 与 `web_fetch`（只直接调用，
+不启用动态过滤），每个成功的 `web_fetch` 结果记为一次 open，成功的搜索结果记为 searched；`pause_turn`
+在同一 turn 内续跑，最多 8 次，用量逐次相加，搜索另按每千次 10 美元计入估价。多轮请求用自动 prompt
+cache。若 API 不接受带 Schema 的约束输出（例如与网页引用冲突），首个 turn 改为在 system 里写明 Schema，
+并在整个 context 保持，Router 仍按调用方的原 Schema 校验答案。Claude 不支持的 Schema 关键字（长度、数值
+范围、`maxItems` 等）只从发给供应商的副本里去掉。
 
 ## 错误原因
 

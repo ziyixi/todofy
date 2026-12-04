@@ -68,14 +68,23 @@ export function addUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
   return cost === null ? result : { ...result, estimatedCostMicrousd: cost };
 }
 
+/** Claude web search: USD 10 per 1,000 searches, billed on top of tokens; web fetch has no fee of its own. */
+export const CLAUDE_WEB_SEARCH_MICROUSD = 10_000;
+
 export function claudeUsage(value: unknown, requestedModel: string, servedModel: string): TokenUsage {
   const usage = record(value);
   if (usage === null) return unknownUsage();
   const iterations = Array.isArray(usage['iterations']) ? usage['iterations'].map(record).filter((entry): entry is Record<string, unknown> => entry !== null && (entry['type'] === undefined || entry['type'] === 'message' || entry['type'] === 'fallback_message')) : [];
-  if (iterations.length === 0) return claudeEntry(usage, servedModel);
-  return iterations.map(entry => claudeEntry(entry,
+  const tokens = iterations.length === 0 ? claudeEntry(usage, servedModel) : iterations.map(entry => claudeEntry(entry,
     typeof entry['model'] === 'string' && entry['model'] !== '' ? entry['model']
       : entry['type'] === 'fallback_message' ? '' : requestedModel)).reduce(addUsage);
+  const searches = tokenCount(record(usage['server_tool_use'])?.['web_search_requests'] ?? 0);
+  if (searches === 0 || tokens.estimatedCostMicrousd === undefined) return tokens;
+  const cost = searches === null ? null : tokenCount(tokens.estimatedCostMicrousd + searches * CLAUDE_WEB_SEARCH_MICROUSD);
+  if (cost !== null) return { ...tokens, estimatedCostMicrousd: cost };
+  const withoutCost = { ...tokens };
+  delete withoutCost.estimatedCostMicrousd;
+  return withoutCost;
 }
 
 export function geminiUsage(value: unknown, reportedModel = ''): TokenUsage {
