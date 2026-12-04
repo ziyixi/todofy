@@ -442,7 +442,7 @@ result=<success|failure|ignore> reason=<reason>`:
 
 - `success`: `Private lane settled` (`settled`) or `Private lane deferred` (`deferred`) succeeded and the newest
   completed CI run at the run's commit is green. The run then reconciles as one after CI does, from that commit while
-  it is still `main`'s head.
+  it is still `main`'s head; after the lane's own daily run it also compares every Worker, as the daily run does.
 - `failure`: the run failed (`failure`, `timed_out`, `startup_failure`, or `cancelled` after `admit`) and no newer lane
   run on `main` has decided since. Also `standing`: the newest lane run on `main` that decided failed, and this run is
   an older failed run or one of those passed over below. Nothing else runs, and `Require the private lane result`
@@ -643,8 +643,10 @@ publication **and** its matching Personal cloud reconcile. A branch check, image
 production is running the revision or that drift is resolved.
 The reconcile after CI (or in new mode after a Private lane run that CI or a dispatch started) does not compare
 Workers: CI's release jobs verify the Workers it publishes, and every Worker is compared in the daily run, in new mode
-also after the lane's own daily run (a decisive reconcile every day, so it fails on the Worker drift the daily run
-found instead of clearing that run's failure), or in a manual `check`.
+also after the lane's own daily run when that run settled or deferred and `main` has not moved on (so it fails on the
+Worker drift the daily run found instead of clearing that run's failure), or in a manual `check`. A daily lane run
+the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
+nothing and its reconcile still concludes success.
 
 ## Local use
 

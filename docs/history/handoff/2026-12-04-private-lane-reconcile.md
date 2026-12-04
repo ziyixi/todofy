@@ -22,20 +22,21 @@ Archived: 2026-12-04
   until a lane run settles or defers. A lane run whose `admit` answered `ci_not_green` fails as well; the Require
   job's summary says to make that commit's CI green first.
 - In new mode the reconcile after the lane's own daily run (a lane run whose event is `schedule`) also compares every
-  Worker, as the daily run does: it is a decisive reconcile every day, so it fails on a Worker drift the daily run
-  found instead of clearing that run's failure. After a lane run CI or a dispatch started, Workers stay with CI's
+  Worker, as the daily run does, when that run settled or deferred and `main` has not moved on, so it fails on a
+  Worker drift the daily run found instead of clearing that run's failure; a passed-over daily lane run compares
+  nothing and its reconcile concludes success. After a lane run CI or a dispatch started, Workers stay with CI's
   release jobs.
 - Home already watches the reconcile (`actions_reconcile_failed`, decisive conclusions only, `workflow_run` counted),
   so a failed lane run alerts through it, up to about 90 minutes after the run ends. Home's code is unchanged and the
   lane is not added to its watch list.
 - `private_revision.py` reads the mode with `private_lane.mode`. New mode: the newest lane run on this `main`'s history
-  whose `Private lane settled` succeeded must pin the current gitlink, even when the live sources match the pin; else
-  a deferral of this pin within 36 hours of its first deferral since the settled run, or a CI or lane run in flight on
-  `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`. Only a lane run at the pin that failed (or was
-  cancelled after `admit`) after the pin's newest deferral ends the deferral warning; a failure between two deferrals
-  ends neither, and the 36 hours still count from the first. The newest successful CI push run on `main`,
-  last updated (`updated_at`) more than an hour ago with no lane run created since it started (`run_started_at`, less
-  two minutes for the two clocks), is `LANE_MISSING`. GitHub moves `updated_at` after a run completed (deleting its
+  whose `Private lane settled` succeeded must pin the current gitlink, even when the live sources match the pin; else a
+  deferral of this pin while less than 36 hours have passed since its first deferral since the settled run, or a CI or
+  lane run in flight on `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`. Only a lane run at the pin
+  that failed (or was cancelled after `admit`) after the pin's newest deferral ends the deferral warning; a failure
+  between two deferrals ends neither, and the 36 hours still count from the first. The newest successful CI push run on
+  `main`, last updated (`updated_at`) more than an hour ago with no lane run created since it started (`run_started_at`,
+  less two minutes for the two clocks), is `LANE_MISSING`. GitHub moves `updated_at` after a run completed (deleting its
   logs, for one), so a later value only delays the check, and the lane run a CI completion creates always comes after
   that run started. Old mode skips CI runs whose `Private release in the private lane` succeeded and reads no
   `run_started_at`. It runs on schedule and after each followed lane run.
