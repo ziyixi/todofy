@@ -107,7 +107,7 @@ import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
 import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type OpsPolicy, type PolicyState } from './ops-policy.ts';
-import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
+import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, newsletterBatchCleared, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
@@ -1666,14 +1666,17 @@ export class HomeState extends DurableObject<Env> {
    * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own conditions of its policy
    * and its guardrails (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's,
    * with the same present conditions), the policy's once a valid policy is loaded, the guardrails' by Home's own state
-   * (guardrails/conditions.ts). An item whose condition recovered and stayed away is closed (project.ts), a security
-   * item excepted. It writes nothing the strip or readHome read; a failure writes nothing and the digest goes on.
+   * (guardrails/conditions.ts), a Newsletter batch's once a fresh status shows none of its own records left (the strip's
+   * rule keeps a batch for its dismissal, attention-state.ts newsletterBatchCleared). An item whose condition recovered
+   * and stayed away is closed (project.ts), a security item excepted. It writes nothing the strip or readHome read; a
+   * failure writes nothing and the digest goes on.
    */
   private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
     const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
       ? (this.policyState?.policy ?? null) !== null
       : app === 'dashboard' && GUARD_CODES.includes(code) ? true
       : code === VERIFY_DUE_CODE ? true
+      : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code) ? this.newsletterBatchRecovered(code, now)
       : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     const policy = this.policyState?.policy ?? null;
     const lastFull = this.inbox.lastFullRead();
@@ -1805,6 +1808,12 @@ export class HomeState extends DurableObject<Env> {
   /** The digest items the owner has not dismissed: what the Ops view's digest lists. */
   private undismissed(items: readonly OpsReportItem[]): OpsReportItem[] {
     return items.filter((item) => !this.attentionState.isDismissed({ ...item, target: targetOf(item.source, item.code, this.registry) }));
+  }
+
+  /** Whether a Newsletter batch item's records are gone, by a fresh and successful status read (projectInbox). */
+  private newsletterBatchRecovered(code: string, now: number): boolean {
+    const doc = this.statusDoc('newsletter'), status = freshStatus(doc, now);
+    return doc.ok === true && status !== null && newsletterBatchCleared(code, status.counters);
   }
 
   /** A missing/unavailable source is not evidence that its prior business condition recovered. */
