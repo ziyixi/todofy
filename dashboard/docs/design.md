@@ -119,7 +119,7 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 ### 4.1 GitHub Actions on main
 
 With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
-only) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
+only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
 (`ACTIONS_CALLS_PER_TICK`, in `outboundPerTick()`) of GitHub's REST API: the latest completed runs on `main` of one
 workflow of the allowlist in [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so
 each is read every few ticks. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the

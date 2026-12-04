@@ -190,6 +190,7 @@ jobs:
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-cf-analytics-token: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
+          dashboard-github-actions-token: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           private-catalog-file: ${{ runner.temp }}/private-catalog.json
           ops-policy-file: ${{ runner.temp }}/ops-policy.json

@@ -164,7 +164,7 @@
         {
           "name": "GITHUB_ACTIONS_TOKEN",
           "type": "secret_text",
-          "source": "manual",
+          "source": "deploy",
           "optional": true
         },
         {

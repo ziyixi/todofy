@@ -185,6 +185,8 @@ def _placeholder(name: str) -> str:
         return "placeholder"
     if name.endswith("_KEY"):
         return "0" * 64
+    if name.endswith("_GITHUB_ACTIONS_TOKEN"):
+        return "github_pat_" + "0" * 40
     if name.endswith("_TOKEN"):
         return "placeholder-token-0000000000000000"
     raise GeneratorError(f"no placeholder for the wrapper input {name} (teach drift_desired.py _placeholder)")

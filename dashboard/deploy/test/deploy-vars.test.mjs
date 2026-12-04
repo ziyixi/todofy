@@ -31,7 +31,7 @@ test('the marker lists every input of each mode', () => {
   }
   assert.deepEqual(marked, {
     exec: INJECTED.map(({ from }) => from),
-    secrets: ['DASHBOARD_ACCESS_OWNER', 'DASHBOARD_ACCESS_OWNER_ALIASES', 'DASHBOARD_CF_ANALYTICS_TOKEN'],
+    secrets: ['DASHBOARD_ACCESS_OWNER', 'DASHBOARD_ACCESS_OWNER_ALIASES', 'DASHBOARD_CF_ANALYTICS_TOKEN', 'DASHBOARD_GITHUB_ACTIONS_TOKEN'],
   })
 })
 
@@ -102,6 +102,25 @@ test('the secrets file holds the owner, aliases and analytics token', () => {
     const env = { ...environment(), [name]: value }
     if (value === undefined) delete env[name]
     assert.throws(() => generateSecrets(env), (error) => error instanceof SettingError && error.message === `Invalid or missing deploy setting: ${name}`, name)
+  }
+})
+
+test('the read-only GitHub token is sent only when set, over the map, and refused when malformed', () => {
+  const token = 'github_pat_' + 'A1_'.repeat(20)
+  assert.equal(generateSecrets({ ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: token }).GITHUB_ACTIONS_TOKEN, token)
+  // Unset or empty sends nothing: the Worker keeps what the map or an earlier deploy gave it.
+  for (const value of [undefined, '']) {
+    const env = { ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: value }
+    if (value === undefined) delete env.DASHBOARD_GITHUB_ACTIONS_TOKEN
+    assert.ok(!Object.hasOwn(generateSecrets(env), 'GITHUB_ACTIONS_TOKEN'))
+  }
+  const map = JSON.stringify({ GITHUB_ACTIONS_TOKEN: 'github_pat_' + 'm'.repeat(30) })
+  assert.equal(generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map }).GITHUB_ACTIONS_TOKEN, 'github_pat_' + 'm'.repeat(30))
+  assert.equal(generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map, DASHBOARD_GITHUB_ACTIONS_TOKEN: token })
+    .GITHUB_ACTIONS_TOKEN, token)
+  for (const value of ['short_token', 'github_pat_with-a-dash-0000000000', ` ${token}`, `${token}\n`, 'x'.repeat(256)]) {
+    assert.throws(() => generateSecrets({ ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: value }),
+      (error) => error instanceof SettingError && error.message === 'Invalid or missing deploy setting: DASHBOARD_GITHUB_ACTIONS_TOKEN')
   }
 })
 
