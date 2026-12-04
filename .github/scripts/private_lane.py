@@ -1,19 +1,34 @@
 """The private lane's decisions; the public log gets fixed codes, booleans and SHAs only.
 
 The Private lane workflow (.github/workflows/private-deploy.yml) runs after each successful `CI and deploy` push run
-on `main`, and on a dispatch. In `old` mode, the only mode so far, CI still releases the private application and Home
-as before, and the lane runs in shadow: it plans the private release from the released parent as the triggering CI
-run found it, compares Home's private inputs (catalogue and compiled ops policy) with the ones Home ran before that
-run, runs a read-only private check, and reports whether it agrees with what CI did. It releases and deploys nothing.
+on `main`, daily as a backstop and on a dispatch. The repository variable `PRIVATE_LANE` (`old` unless the owner sets
+`new`; anything else is `PRIVATE_LANE_MODE_INVALID`) says where the private release runs:
 
-The read-only check runs through Private release, whose `private-production` concurrency group CI's private jobs and
-Private operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one when
-another arrives, so select lets the check run only when main still points at the run's commit and no other CI run on
-main and no Private operations run is queued, waiting or in progress (`reason=ready`).
+- `old`: CI releases the private application and Home as before, and the lane runs in shadow. It plans the private
+  release from the released parent as the triggering CI run found it, compares Home's private inputs (catalogue and
+  compiled ops policy) with the ones Home ran before that run, runs a read-only private check and reports whether it
+  agrees with what CI did. It releases and deploys nothing, and its daily run does nothing (`old_mode_schedule`).
+- `new`: CI marks its run (its `Private release in the private lane` job) and leaves the private release to the lane,
+  and Home too when the pinned private source is not released yet (`Defer Home to the private lane`). The lane plans
+  the release from the released parent, `admit` lets it go (main still at the run's commit, CI green there and, when
+  a release is needed, nothing else at the private release lock and no weekly freeze), it releases, then redeploys
+  Home when Home is owed a deferred deploy, Home's private inputs differ from the released ones or the dispatch forces
+  it, and `settle` checks that every step it needed did so.
 
-`select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home's
-private inputs changed, and `report` prints the shadow comparison. Every input arrives through the environment;
-dispatch inputs are validated here, and the GitHub API is read with private_source.GitHub (GET only, retried).
+A CI-triggered run takes the triggering run's mode (new when its marker job succeeded), so a switch while runs are in
+flight follows what CI did; the daily run and a dispatch on `main` read the variable. A dispatch on another ref is a
+rehearsal: new-mode logic that releases and deploys nothing.
+
+The read-only check and the release run through Private release, whose `private-production` concurrency group CI's
+private jobs and Private operations share. GitHub keeps one running and one waiting entry per group and cancels the
+waiting one when another arrives, so the check runs only when main still points at the run's commit and no other CI
+run on main and no Private operations run is queued, waiting or in progress (`reason=ready`), and admit defers a
+release (`busy`) in the same case.
+
+`select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
+redeployed, `report` prints the shadow comparison, `admit` and `settle` gate and check a new-mode run, and `mode` reads
+the variable. Every input arrives through the environment; dispatch inputs are validated here, and the GitHub API is
+read with private_source.GitHub (GET only, retried).
 """
 
 import argparse
@@ -31,6 +46,15 @@ import private_source
 # The mode CI and the lane run in when the owner has not chosen one; a later change makes `new` the default here.
 DEFAULT_MODE = "old"
 MODES = ("old", "new")
+# The CI jobs that mark a new-mode run: the private release moved to the lane, and Home deferred to it.
+MARKER = "Private release in the private lane"
+HOME_MARKER = "Defer Home to the private lane"
+# A CI run's jobs are read a page at a time (each job's latest attempt); more pages than this fail closed.
+JOB_PAGES = 5
+JOBS_PER_PAGE = 100
+# The CI runs on main read for a deferred Home deploy, newest first, and for CI's result at a commit.
+OWED_RUNS = 30
+GREEN_RUNS = 50
 
 # The weekly freeze: no private production work from Saturday 16:00 to Sunday 06:00 in this zone (DST included).
 FREEZE_ZONE = ZoneInfo("America/Los_Angeles")
@@ -60,20 +84,34 @@ UNAVAILABLE = "PRIVATE_LANE_UNAVAILABLE"
 RECEIPT_INVALID = "PRIVATE_LANE_RECEIPT_INVALID"
 HOME_INVALID = "PRIVATE_LANE_HOME_INVALID"
 SHADOW_INCOMPLETE = "PRIVATE_LANE_SHADOW_INCOMPLETE"
-CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, SHADOW_INCOMPLETE}
+MODE_INVALID = "PRIVATE_LANE_MODE_INVALID"
+SHADOW_ONLY = "PRIVATE_LANE_INPUT_SHADOW_ONLY"
+NOT_SETTLED = "PRIVATE_LANE_NOT_SETTLED"
+CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, SHADOW_INCOMPLETE,
+         MODE_INVALID, SHADOW_ONLY, NOT_SETTLED}
 
 # Why a run proceeds or stops. It proceeds on `ready` (a main run with nothing else at the private release lock),
 # `rehearsal` (a dispatch on another ref) and `private_busy` (another CI run on main, of any event, or a Private
 # operations run is queued, waiting or in progress: the shadow runs, the read-only check, which needs `ready`, does
-# not). It stops on `superseded` (main no longer points at the run's commit), `ci_busy` (a newer CI push run on main is
-# in flight, and its own success starts the lane again, or the triggering run is running again) and `ci_not_green`
-# (the triggering run's latest attempt has not succeeded).
-REASONS = ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green")
+# not, and admit defers a release). It stops on `superseded` (main no longer points at the run's commit), `ci_busy` (a
+# newer CI push run on main is in flight, and its own success starts the lane again, or the triggering run is running
+# again), `ci_not_green` (the triggering run's latest attempt has not succeeded) and `old_mode_schedule` (the daily
+# backstop in old mode, where CI releases).
+REASONS = ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green", "old_mode_schedule")
 PROCEEDS = ("ready", "rehearsal", "private_busy")
+# admit's answers: only `ready` goes. `busy` and `freeze` defer a needed release to the next CI run, the daily backstop
+# or a dispatch; `superseded` and `ci_not_green` leave the run to the newer commit or to the CI run's own repair.
+ADMIT_REASONS = ("ready", "superseded", "ci_not_green", "busy", "freeze")
+DEFERRALS = ("busy", "freeze")
+# Why Home is redeployed (or `current`, not), in this precedence.
+HOME_REASONS = ("force_home", "owed", "digest", "current")
+# A needed job's result as `needs.<job>.result` gives it.
+RESULTS = ("success", "failure", "cancelled", "skipped")
 # The SHA outputs of select; each is a full SHA or empty.
 SHA_OUTPUTS = ("revision", "released_parent", "released_private", "shadow_base", "home_before", "home_after",
                "home_revision")
-OUTPUTS = ("mode", "proceed", "reason", "freeze", "attempt", "force_home", "old_release", "old_home", *SHA_OUTPUTS)
+OUTPUTS = ("mode", "proceed", "reason", "freeze", "attempt", "force_home", "old_release", "old_home", "home_owed",
+           *SHA_OUTPUTS)
 
 # The files the home job generates (relative to RUNNER_TEMP): the lane's (r) and Home's current (h) inputs.
 HOME_FILES = {
@@ -114,6 +152,15 @@ def freeze(now):
     local = now.astimezone(FREEZE_ZONE)
     moment = (local.weekday(), local.time())
     return FREEZE_START <= moment < FREEZE_END
+
+
+def mode(value):
+    """The lane's mode from the `PRIVATE_LANE` variable: unset is DEFAULT_MODE, and only `old` or `new` is a mode."""
+    if value == "":
+        return DEFAULT_MODE
+    if value not in MODES:
+        raise Refused(MODE_INVALID)
+    return value
 
 
 class Git:
@@ -265,9 +312,62 @@ def busy(api, repository, after=0, triggering=None):
     return None
 
 
+def job_succeeded(api, repository, run_id, name):
+    """Whether CI run `run_id`'s job `name` succeeded in its latest attempt (a job `Re-run failed jobs` kept counts).
+    Every page is read until the job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            if not isinstance(job.get("name"), str):
+                raise Refused(UNAVAILABLE)
+            if job["name"] == name:
+                return job.get("conclusion") == "success"
+        if len(jobs) < JOBS_PER_PAGE:
+            return False
+    raise Refused(UNAVAILABLE)
+
+
+def ci_green(api, repository, sha, branch):
+    """Whether the newest completed CI push or dispatch run on `branch` at `sha` (its latest attempt) succeeded."""
+    query = f"head_sha={sha}&status=completed&per_page={GREEN_RUNS}"
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?{query}"), "workflow_runs")
+    kept = []
+    for run in runs[:GREEN_RUNS]:
+        if type(run.get("id")) is not int or run["id"] <= 0:
+            raise Refused(UNAVAILABLE)
+        if (run.get("head_sha") == sha and run.get("head_branch") == branch
+                and run.get("event") in ("push", "workflow_dispatch") and run.get("status") == "completed"):
+            kept.append(run)
+    return bool(kept) and max(kept, key=lambda run: run["id"]).get("conclusion") == "success"
+
+
+def home_owed(api, repository, git, sha, receipt):
+    """Whether Home is owed a deploy: a CI run on main for a commit after Home's receipt (`receipt`, the public commit
+    Home was released from) up to `sha` deferred Home to the lane (its HOME_MARKER job succeeded). The newest OWED_RUNS
+    runs are read, newest first, until a push run at or before the receipt's commit: main is linear, so every run of
+    a later commit came after it. Home is owed when they do not reach one, or when its receipt is not on `sha`'s
+    history (none, an unknown commit)."""
+    if not _sha(receipt) or not git.is_ancestor(receipt, sha):
+        return True
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&per_page={OWED_RUNS}"),
+                 "workflow_runs")
+    for run in runs[:OWED_RUNS]:
+        identifier, head, event = run.get("id"), run.get("head_sha"), run.get("event")
+        if type(identifier) is not int or identifier <= 0 or not _sha(head) or not isinstance(event, str):
+            raise Refused(UNAVAILABLE)
+        if head != receipt and git.is_ancestor(receipt, head) and git.is_ancestor(head, sha):
+            if job_succeeded(api, repository, identifier, HOME_MARKER):
+                return True
+        elif event == "push" and git.is_ancestor(head, receipt):
+            return False
+    return True
+
+
 def home_receipts(api, repository, cutoff=None):
-    """(before, after): the private_sha ('' for a receipt from before Home recorded one) and id of Home's newest
-    successful receipt created before `cutoff`, and of its newest successful receipt now; None when there is none."""
+    """(before, after): the private_sha ('' for a receipt from before Home recorded one), id and public commit of
+    Home's newest successful receipt created before `cutoff`, and of its newest successful receipt now; None when there
+    is none."""
     base = "/repos/" + repository
     records = _list(_get(api, f"{base}/deployments?environment=production&task=deploy:{HOME_APP}&per_page={RECEIPTS}"))
     before = after = None
@@ -291,7 +391,7 @@ def home_receipts(api, repository, cutoff=None):
         if not succeeded:
             continue
         private_sha = payload.get("private_sha")
-        found = (private_sha if _sha(private_sha) else "", identifier)
+        found = (private_sha if _sha(private_sha) else "", identifier, record["sha"])
         if after is None:
             after = found
         if cutoff is None or created < cutoff:
@@ -314,7 +414,7 @@ def select(environment, api, git, now):
     compare_with = environment.get("LANE_COMPARE_WITH", "")
     force_home = environment.get("LANE_FORCE_HOME", "")
     if (
-        event not in ("workflow_run", "workflow_dispatch")
+        event not in ("workflow_run", "workflow_dispatch", "schedule")
         or not REPOSITORY.fullmatch(repository)
         or not _sha(sha)
         or not re.fullmatch(r"[1-9][0-9]{0,4}", attempt)
@@ -327,6 +427,11 @@ def select(environment, api, git, now):
         if calibrate_base or compare_with or force_home or ref != MAIN or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
             raise Refused(INPUT_INVALID)
         force = False
+    elif event == "schedule":
+        # The daily backstop has no inputs and runs on the default branch.
+        if calibrate_base or compare_with or force_home or run_id or ref != MAIN:
+            raise Refused(INPUT_INVALID)
+        force = False
     else:
         if run_id:
             raise Refused(INPUT_INVALID)
@@ -334,33 +439,46 @@ def select(environment, api, git, now):
     if git.head() != sha:
         raise Refused(SOURCE_INVALID)
     values = dict.fromkeys(OUTPUTS, "")
-    values.update(mode=DEFAULT_MODE, freeze=_text(freeze(now)), attempt=attempt, force_home=_text(force),
-                  old_release="false", old_home="false", revision=git.gitlink(sha))
+    values.update(freeze=_text(freeze(now)), attempt=attempt, force_home=_text(force), old_release="false",
+                  old_home="false", home_owed="false", revision=git.gitlink(sha))
     if calibrate_base and not git.is_ancestor(calibrate_base, sha):
         raise Refused(INPUT_INVALID)
     api = _Cached(api)
     cutoff, number, reason = None, 0, None
     if ref != MAIN:
-        reason = "rehearsal"
+        # New-mode logic on another ref; its release and Home deploy need main, so nothing ships.
+        lane_mode, reason = "new", "rehearsal"
     else:
         if event == "workflow_run":
             number, cutoff, reason = ci_run(api, repository, run_id, sha)
+            # The triggering run's own mode: CI left the private release to the lane only when its marker succeeded.
+            lane_mode = "new" if job_succeeded(api, repository, run_id, MARKER) else "old"
+        else:
+            lane_mode = mode(environment.get("PRIVATE_LANE", ""))
+            if event == "schedule" and lane_mode == "old":
+                reason = "old_mode_schedule"
+        if lane_mode == "new" and (calibrate_base or compare_with):
+            # Calibration belongs to the shadow (and to rehearsals); a new-mode run on main releases from main only.
+            raise Refused(SHADOW_ONLY)
         # A run started for an older commit (a late runner, or `Re-run all jobs`) is stale.
         if reason is None and main_head(api, repository) != sha:
             reason = "superseded"
         reason = reason or busy(api, repository, number, int(run_id) if run_id else None) or "ready"
-    values.update(reason=reason, proceed=_text(reason in PROCEEDS))
+    values.update(mode=lane_mode, reason=reason, proceed=_text(reason in PROCEEDS))
     if values["proceed"] == "false":
         return values
+    # The shadow models what a lane run that started with the triggering CI run would have found; new mode (and a
+    # rehearsal) works from what is released now.
+    shadow = lane_mode == "old" and cutoff is not None
     released_private, released_parent = released(api, repository, sha)
-    if cutoff is not None:
+    if shadow:
         # What a lane run that started with the triggering CI run would have found: the newest release before it.
         shadow_base = released(api, repository, sha, cutoff)[1]
     else:
         shadow_base = calibrate_base or released_parent
-    before, after = home_receipts(api, repository, cutoff)
-    home_before, before_id = before or ("", None)
-    home_after, after_id = after or ("", None)
+    before, after = home_receipts(api, repository, cutoff if shadow else None)
+    home_before, before_id, _ = before or ("", None, "")
+    home_after, after_id, home_source = after or ("", None, "")
     values.update(
         released_parent=released_parent,
         released_private=released_private,
@@ -368,24 +486,57 @@ def select(environment, api, git, now):
         home_before=home_before,
         home_after=home_after,
         home_revision=compare_with or released_private,
-        # The old path released for this event when a release record newer than the shadow base names a later
-        # parent; it redeployed Home when Home's newest receipt is not the one from before the CI run.
-        old_release=_text(released_parent != shadow_base and git.is_ancestor(shadow_base, released_parent)),
-        old_home=_text(cutoff is not None and after_id != before_id),
     )
+    if lane_mode == "old":
+        values.update(
+            # The old path released for this event when a release record newer than the shadow base names a later
+            # parent; it redeployed Home when Home's newest receipt is not the one from before the CI run.
+            old_release=_text(released_parent != shadow_base and git.is_ancestor(shadow_base, released_parent)),
+            old_home=_text(shadow and after_id != before_id),
+        )
+    else:
+        values["home_owed"] = _text(home_owed(api, repository, git, sha, home_source))
     return values
 
 
-def home_plan(revision, before, force):
+def lane_revision(lane_mode, release_result, gitlink, revision):
+    """The private commit the lane compares and Home deploys: in new mode (a rehearsal too) the gitlink once this run
+    released it, else `revision` (the newest released one, or a calibration's compare_with); in old mode, where the lane
+    releases nothing, `revision`. The home job never runs after a failed or cancelled release."""
+    if lane_mode not in MODES or release_result not in RESULTS:
+        raise Refused(HOME_INVALID)
+    if lane_mode == "old" and release_result != "skipped":
+        raise Refused(HOME_INVALID)
+    if release_result in ("failure", "cancelled"):
+        raise Refused(HOME_INVALID)
+    if release_result == "success":
+        if not _sha(gitlink):
+            raise Refused(HOME_INVALID)
+        return gitlink
+    return revision
+
+
+def home_plan(revision, before, force, owed=False):
     """(compare, redeploy): whether the home job generates and compares both sets of inputs, and its answer when it
-    does not. A forced run and a Home without a recorded private source redeploy; the same private commit does not."""
+    does not. A forced run, a Home owed a deferred deploy and a Home without a recorded private source redeploy; the
+    same private commit does not."""
     if not _sha(revision) or (before and not _sha(before)):
         raise Refused(HOME_INVALID)
-    if force or not before:
+    if force or owed or not before:
         return False, True
     if revision == before:
         return False, False
     return True, None
+
+
+def home_reason(force, owed, redeploy):
+    """Why Home is redeployed (HOME_REASONS): forced, owed, or its private inputs differ (a Home without a recorded
+    private source counts as differing); `current` when it is not."""
+    if force:
+        return "force_home"
+    if owed:
+        return "owed"
+    return "digest" if redeploy else "current"
 
 
 def digests(directory, side):
@@ -399,12 +550,102 @@ def digests(directory, side):
     return tuple(values)
 
 
-def home_compare(revision, before, force, directory):
-    """Whether Home's private inputs differ between the lane's private commit and Home's current one."""
-    compare, redeploy = home_plan(revision, before, force)
+def home_compare(revision, before, force, directory, owed=False):
+    """Whether Home is redeployed: forced, owed, or its private inputs differ between the lane's private commit and
+    Home's current one."""
+    compare, redeploy = home_plan(revision, before, force, owed)
     if compare:
         redeploy = digests(directory, "r") != digests(directory, "h")
     return redeploy
+
+
+def _planned(plan_result, release_required, base, sha, code):
+    """Whether the plan selected a release: its answer, or none when it was skipped from the source itself; any other
+    plan result is `code`."""
+    if plan_result == "success":
+        if release_required not in ("true", "false"):
+            raise Refused(code)
+        return release_required == "true"
+    if plan_result == "skipped" and _sha(sha) and base == sha:
+        return False
+    raise Refused(code)
+
+
+def _main_inputs(environment):
+    """(repository, sha, ref, attempt) of the run, validated."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    sha = environment.get("GITHUB_SHA", "")
+    ref = environment.get("GITHUB_REF", "")
+    attempt = environment.get("GITHUB_RUN_ATTEMPT", "")
+    if (
+        not REPOSITORY.fullmatch(repository)
+        or not _sha(sha)
+        or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]+", ref)
+        or not re.fullmatch(r"[1-9][0-9]{0,4}", attempt)
+    ):
+        raise Refused(INPUT_INVALID)
+    return repository, sha, ref, attempt
+
+
+def admit(environment, api, now):
+    """The admit job's outputs (go, reason, attempt, release_required) for a new-mode run or a rehearsal: main still at
+    the run's commit (not asked in a rehearsal), the newest completed CI run there green and, when the plan selected a
+    release, no weekly freeze and nothing else at the private release lock. A rehearsal answers as main would."""
+    repository, sha, ref, attempt = _main_inputs(environment)
+    required = _planned(environment.get("LANE_PLAN_RESULT", ""), environment.get("LANE_RELEASE_REQUIRED", ""),
+                        environment.get("LANE_SHADOW_BASE", ""), sha, INPUT_INVALID)
+    api = _Cached(api)
+    if ref == MAIN and main_head(api, repository) != sha:
+        reason = "superseded"
+    elif not ci_green(api, repository, sha, ref.removeprefix("refs/heads/")):
+        reason = "ci_not_green"
+    elif required and freeze(now):
+        reason = "freeze"
+    elif required and busy(api, repository):
+        reason = "busy"
+    else:
+        reason = "ready"
+    return {"go": _text(reason == "ready"), "reason": reason, "attempt": attempt, "release_required": _text(required)}
+
+
+def settle(values):
+    """The line `Private lane settled` prints when a new-mode run did everything it needed: the plan ran (or was
+    skipped from the source itself), admit went, the release succeeded when the plan selected one and was skipped
+    otherwise, home compared against the private commit the run ended with, and Home's archive and deploy succeeded
+    when it was redeployed and were skipped otherwise. A rehearsal needs admit to have answered and its release and
+    Home deploy skipped. Anything else, a cancelled release included, is NOT_SETTLED."""
+    try:
+        rehearsal = values["reason"] == "rehearsal"
+        if values["mode"] != "new" or not _sha(values["sha"]):
+            raise Refused(NOT_SETTLED)
+        required = _planned(values["plan_result"], values["release_required"], values["shadow_base"], values["sha"],
+                            NOT_SETTLED)
+        if values["admit_result"] != "success" or values["admit_go"] not in ("true", "false"):
+            raise Refused(NOT_SETTLED)
+        go = values["admit_go"] == "true"
+        release = values["release_result"]
+        if rehearsal:
+            release_ok = release == "skipped"
+        else:
+            release_ok = go and release == ("success" if required else "skipped")
+        if not release_ok or values["home_result"] != "success":
+            raise Refused(NOT_SETTLED)
+        expected = lane_revision("new", release, values["gitlink"], values["home_revision"])
+        if not _sha(expected) or values["home_used"] != expected:
+            raise Refused(NOT_SETTLED)
+        redeploy = _boolean(values["redeploy"])
+        if values["home_reason"] not in HOME_REASONS or (values["home_reason"] == "current") == redeploy:
+            raise Refused(NOT_SETTLED)
+        artifact = "success" if redeploy else "skipped"
+        deploy = "success" if redeploy and not rehearsal else "skipped"
+        if values["artifact_result"] != artifact or values["deploy_result"] != deploy:
+            raise Refused(NOT_SETTLED)
+    except (KeyError, Refused):
+        raise Refused(NOT_SETTLED) from None
+    fields = f"release={_text(required)} redeploy={_text(redeploy)} home={values['home_reason']}"
+    if rehearsal:
+        return f"PRIVATE_LANE_REHEARSED go={_text(go)} {fields}"
+    return f"PRIVATE_LANE_SETTLED {fields}"
 
 
 def report(values):
@@ -458,13 +699,28 @@ def _write_outputs(path, values):
         output.writelines(f"{key}={value}\n" for key, value in values.items())
 
 
+def _home_inputs(environment):
+    """(revision, before, force, owed) of the home job's steps: R from the mode and this run's release result."""
+    revision = lane_revision(environment.get("LANE_MODE", ""), environment.get("LANE_RELEASE_RESULT", ""),
+                             environment.get("LANE_GITLINK", ""), environment.get("LANE_HOME_REVISION", ""))
+    force = _boolean(environment.get("LANE_FORCE_HOME", ""))
+    owed = _boolean(environment.get("LANE_HOME_OWED", ""))
+    return revision, environment.get("LANE_HOME_BEFORE", ""), force, owed
+
+
 def main(argv=None, *, api=None, git=None, now=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("select", "home-plan", "home-compare", "report"))
+    parser.add_argument("operation", choices=("mode", "select", "home-plan", "home-compare", "report", "admit",
+                                              "settle"))
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
     try:
+        if args.operation == "mode":
+            value = mode(environment.get("PRIVATE_LANE", ""))
+            _write_outputs(args.github_output, {"mode": value})
+            print("PRIVATE_LANE_MODE mode=" + value)
+            return 0
         if args.operation == "select":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = select(environment, api, git or Git(), now or datetime.datetime.now(datetime.UTC))
@@ -473,16 +729,48 @@ def main(argv=None, *, api=None, git=None, now=None, environment=None):
                 f"{key}={values[key]}" for key in ("mode", "proceed", "reason", "freeze", "revision", "shadow_base")
             ))
             return 0
-        revision, before = environment.get("LANE_HOME_REVISION", ""), environment.get("LANE_HOME_BEFORE", "")
+        if args.operation == "admit":
+            api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+            values = admit(environment, api, now or datetime.datetime.now(datetime.UTC))
+            _write_outputs(args.github_output, values)
+            rehearsal = environment.get("GITHUB_REF") != MAIN
+            print("PRIVATE_LANE_ADMIT " + ("rehearsal=true " if rehearsal else "") + " ".join(
+                f"{key}={values[key]}" for key in ("go", "reason", "release_required", "attempt")
+            ))
+            return 0
+        if args.operation == "settle":
+            line = settle({
+                "mode": environment.get("LANE_MODE", ""),
+                "reason": environment.get("LANE_REASON", ""),
+                "sha": environment.get("GITHUB_SHA", ""),
+                "plan_result": environment.get("LANE_PLAN_RESULT", ""),
+                "release_required": environment.get("LANE_RELEASE_REQUIRED", ""),
+                "shadow_base": environment.get("LANE_SHADOW_BASE", ""),
+                "admit_result": environment.get("LANE_ADMIT_RESULT", ""),
+                "admit_go": environment.get("LANE_ADMIT_GO", ""),
+                "release_result": environment.get("LANE_RELEASE_RESULT", ""),
+                "gitlink": environment.get("LANE_GITLINK", ""),
+                "home_revision": environment.get("LANE_HOME_REVISION", ""),
+                "home_result": environment.get("LANE_HOME_RESULT", ""),
+                "home_used": environment.get("LANE_HOME_USED", ""),
+                "redeploy": environment.get("LANE_REDEPLOY", ""),
+                "home_reason": environment.get("LANE_HOME_REASON", ""),
+                "artifact_result": environment.get("LANE_HOME_ARTIFACT_RESULT", ""),
+                "deploy_result": environment.get("LANE_HOME_DEPLOY_RESULT", ""),
+            })
+            _write_outputs(args.github_output, {"settled": "true"})
+            print(("::notice::" if line.startswith("PRIVATE_LANE_SETTLED") else "") + line)
+            return 0
         if args.operation in ("home-plan", "home-compare"):
-            force = _boolean(environment.get("LANE_FORCE_HOME", ""))
+            revision, before, force, owed = _home_inputs(environment)
             if args.operation == "home-plan":
-                compare, _ = home_plan(revision, before, force)
-                _write_outputs(args.github_output, {"compare": _text(compare)})
+                compare, _ = home_plan(revision, before, force, owed)
+                _write_outputs(args.github_output, {"compare": _text(compare), "revision": revision})
                 return 0
-            redeploy = home_compare(revision, before, force, environment.get("RUNNER_TEMP", ""))
-            _write_outputs(args.github_output, {"redeploy": _text(redeploy)})
-            print("PRIVATE_LANE_HOME redeploy=" + _text(redeploy))
+            redeploy = home_compare(revision, before, force, environment.get("RUNNER_TEMP", ""), owed)
+            reason = home_reason(force, owed, redeploy)
+            _write_outputs(args.github_output, {"redeploy": _text(redeploy), "reason": reason})
+            print(f"PRIVATE_LANE_HOME redeploy={_text(redeploy)} reason={reason}")
             return 0
         line, agree = report({
             "event": environment.get("GITHUB_EVENT_NAME", ""),
@@ -495,9 +783,9 @@ def main(argv=None, *, api=None, git=None, now=None, environment=None):
             "old_release": environment.get("LANE_OLD_RELEASE", ""),
             "old_home": environment.get("LANE_OLD_HOME", ""),
             "force_home": environment.get("LANE_FORCE_HOME", ""),
-            "home_before": before,
+            "home_before": environment.get("LANE_HOME_BEFORE", ""),
             "home_after": environment.get("LANE_HOME_AFTER", ""),
-            "home_revision": revision,
+            "home_revision": environment.get("LANE_HOME_REVISION", ""),
         })
         # A disagreement is a warning for the owner's go/no-go; the shadow never fails the run on it.
         print(("::notice::" if agree else "::warning::") + line)

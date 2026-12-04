@@ -6,6 +6,7 @@ the real workflow and are tested separately, with `evaluate` and `job_condition`
 expressions those gates use, with GitHub's semantics.
 """
 
+import functools
 import json
 import math
 import re
@@ -531,13 +532,18 @@ def _strip(expression):
     return expression.strip()
 
 
+@functools.lru_cache(maxsize=None)
+def _tree(expression):
+    """An expression's syntax tree (nested tuples), parsed once: truth tables evaluate the same gate many times."""
+    return _Parser(_tokens(_strip(expression))).parse()
+
+
 def evaluate(expression, context, *, needs=None, cancelled=False, strict=False):
     """The value of an Actions expression (with or without its `${{ }}`) in `context`; `needs` is the job's needs
     list, which `needs.*` and the status functions read, and `cancelled` whether the run was cancelled. With `strict`,
     every context value the expression reads must be set in `context` (None for a null one), so a truth table names
     each value for each event instead of relying on absence."""
-    tree = _Parser(_tokens(_strip(expression))).parse()
-    return _Evaluation(context, needs, cancelled, strict).value(tree)
+    return _Evaluation(context, needs, cancelled, strict).value(_tree(expression))
 
 
 def uses_status_function(expression):

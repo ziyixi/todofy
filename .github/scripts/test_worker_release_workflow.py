@@ -81,10 +81,15 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         self.assertIn('if [ "$RELEASE_REQUIRE_CI_SUCCESS" = true ]; then args+=(--require-ci-success); fi\n', source["run"])
         self.assertNotIn("require", str(self.release_data["jobs"]["record"]))
         for workflow in (ROOT / ".github/workflows").glob("*.yml"):
-            if workflow.name == "worker-release.yml":
+            if workflow.name in ("worker-release.yml", "private-deploy.yml"):
                 continue
             with self.subTest(workflow=workflow.name):
                 self.assertNotIn("require_ci_success", workflow.read_text())
+        # The lane's Home deploy is the one caller, and it always asks.
+        lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")
+        callers = {name: job["with"] for name, job in lane["jobs"].items() if "require_ci_success" in job.get("with", {})}
+        self.assertEqual(callers, {"home-deploy": {**callers.get("home-deploy", {}), "require_ci_success": "true"}})
+        self.assertEqual((ROOT / ".github/workflows/private-deploy.yml").read_text().count("require_ci_success"), 1)
 
     def run_prepare(self, arguments, **patches):
         """control.main prepare in this interpreter, with the receipt readers replaced: (exit code, GITHUB_OUTPUT,
