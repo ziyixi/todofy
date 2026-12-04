@@ -374,14 +374,16 @@ REPOSITORY = "ziyixi/todofy"
 
 
 def event_context(event="workflow_run", name="CI and deploy", conclusion="success", branch="main",
-                  head_repository=REPOSITORY, ref="refs/heads/main", variable=None):
-    """Every value the context job's condition reads, for one event: only a workflow_run has its payload."""
+                  head_repository=REPOSITORY, ref="refs/heads/main", variable=None, run_event="push"):
+    """Every value the context job's condition reads, for one event: only a workflow_run has its payload (`run_event`
+    is the triggering run's own event)."""
     run = event == "workflow_run"
     return {
         "github.event_name": event,
         "github.ref": ref,
         "github.repository": REPOSITORY,
         "github.event.workflow_run.name": name if run else None,
+        "github.event.workflow_run.event": run_event if run else None,
         "github.event.workflow_run.conclusion": conclusion if run else None,
         "github.event.workflow_run.head_branch": branch if run else None,
         "github.event.workflow_run.head_repository.full_name": head_repository if run else None,
@@ -391,8 +393,9 @@ def event_context(event="workflow_run", name="CI and deploy", conclusion="succes
 
 class ReconcileFollowsTheMode(unittest.TestCase):
     """Which events reconcile follows: in old mode a successful CI run on main, in new mode a completed Private lane
-    run on main; every other event is decided at job level, so its run concludes skipped (Home passes over a skipped
-    run, while a success would clear a real failure)."""
+    run on main and a successful CI run on main the lane does not follow (a dispatch); every other event is decided at
+    job level, so its run concludes skipped (Home passes over a skipped run, while a success would clear a real
+    failure)."""
 
     @classmethod
     def setUpClass(cls):
@@ -411,6 +414,7 @@ class ReconcileFollowsTheMode(unittest.TestCase):
             ("old", "CI and deploy", "success", "main", REPOSITORY, True),
             (None, "CI and deploy", "failure", "main", REPOSITORY, False),
             ("new", "CI and deploy", "success", "main", REPOSITORY, False),
+            ("NEW", "CI and deploy", "success", "main", REPOSITORY, False),
             # Old mode (the default): a lane-triggered run concludes skipped.
             (None, "Private lane", "success", "main", REPOSITORY, False),
             (None, "Private lane", "failure", "main", REPOSITORY, False),
@@ -441,27 +445,45 @@ class ReconcileFollowsTheMode(unittest.TestCase):
             with self.subTest(variable=variable, name=name, conclusion=conclusion, branch=branch, head=head):
                 self.assertIs(self.starts(variable=variable, name=name, conclusion=conclusion, branch=branch,
                                           head_repository=head), expected)
+        dispatched = (
+            # (variable, conclusion, branch, head repository, starts): a CI dispatch run, which the lane never follows.
+            (None, "success", "main", REPOSITORY, True),
+            ("old", "success", "main", REPOSITORY, True),
+            ("new", "success", "main", REPOSITORY, True),
+            ("new", "failure", "main", REPOSITORY, False),
+            ("new", "cancelled", "main", REPOSITORY, False),
+            ("new", "success", "claude/synthetic", REPOSITORY, False),
+            ("new", "success", "main", "synthetic-fork/todofy", False),
+        )
+        for variable, conclusion, branch, head, expected in dispatched:
+            with self.subTest(dispatch=True, variable=variable, conclusion=conclusion, branch=branch, head=head):
+                self.assertIs(self.starts(variable=variable, conclusion=conclusion, branch=branch,
+                                          head_repository=head, run_event="workflow_dispatch"), expected)
 
     def test_mode_by_source_by_conclusion(self):
-        """Every combination of mode, source and conclusion, on main and off it, against the rule."""
-        for variable, name, conclusion, branch, head in itertools.product(
+        """Every combination of mode, source, the source run's event and conclusion, on main and off it, against the
+        rule."""
+        for variable, name, run_event, conclusion, branch, head in itertools.product(
             (None, "", "old", "new", "OLD", "New", "bogus"),
             ("CI and deploy", "Private lane", "Synthetic other workflow"),
+            ("push", "workflow_dispatch", "schedule", "workflow_run"),
             CONCLUSIONS,
             ("main", "claude/synthetic"),
             (REPOSITORY, "synthetic-fork/todofy"),
         ):
             # GitHub compares strings ignoring case; CI's mode step refuses any spelling but `old` and `new`, so CI
-            # fails and no lane run follows it.
+            # fails and no lane run follows it. The lane follows CI push runs only, so in new mode reconcile follows
+            # CI's other runs itself.
             mode = (variable or private_lane.DEFAULT_MODE).lower()
             on_main = branch == "main" and head == REPOSITORY
             expected = on_main and (
-                (name == "CI and deploy" and conclusion == "success" and mode == "old")
+                (name == "CI and deploy" and conclusion == "success" and (mode == "old" or run_event != "push"))
                 or (name == "Private lane" and conclusion in DECISIVE and mode == "new")
             )
-            with self.subTest(variable=variable, name=name, conclusion=conclusion, branch=branch, head=head):
+            with self.subTest(variable=variable, name=name, run_event=run_event, conclusion=conclusion,
+                              branch=branch, head=head):
                 self.assertIs(self.starts(variable=variable, name=name, conclusion=conclusion, branch=branch,
-                                          head_repository=head), expected)
+                                          head_repository=head, run_event=run_event), expected)
 
     def test_a_dispatch_or_the_daily_run_starts_on_main_in_either_mode(self):
         for event, variable, ref in itertools.product(("schedule", "workflow_dispatch"), (None, "old", "new", "bogus"),
@@ -490,6 +512,11 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         revision = next(step for step in self.jobs["inventory"]["steps"]
                         if step.get("name") == "Compare the live private sources with the pinned gitlink")
         self.assertEqual(revision["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
+        # The context's standing step reads it through private_lane.mode, as select and the mode step do.
+        standing = next(step for step in self.jobs["context"]["steps"] if step.get("id") == "standing")
+        self.assertEqual(standing["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
+        self.assertIn('mode(environment.get("PRIVATE_LANE", ""))',
+                      (REPO / ".github/scripts/private_lane.py").read_text().split("def standing(", 1)[1])
         source = (REPO / ".github/scripts/private_revision.py").read_text()
         self.assertTrue('private_lane.mode(os.environ.get("PRIVATE_LANE", ""))' in source,
                         "the private revision check reads PRIVATE_LANE through private_lane.mode")
@@ -497,7 +524,7 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         text = WORKFLOW.read_text()
         self.assertEqual(sorted(set(re.findall(r"\bvars\.([A-Z_]+)", text))),
                          ["PERSONAL_CLOUD_AUTO_REPAIR", "PRIVATE_LANE", "VPS_DEPLOY_ENABLED"])
-        self.assertEqual(text.count("vars.PRIVATE_LANE"), 3)
+        self.assertEqual(text.count("vars.PRIVATE_LANE"), 4)
 
     def outputs(self, lane_result, enabled="false", operation="check"):
         return {
@@ -527,6 +554,13 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         # Old mode, after CI: as before this change, without the lane result.
         ci = {**self.outputs("", enabled="true"), "github.event.workflow_run.name": "CI and deploy"}
         self.assertEqual(self.ran(ci), {"infra", "vps", "inventory", "infra-result"})
+        # New mode, after a CI dispatch or the daily run while a lane failure stands: the comparisons run and the
+        # lane result fails the run.
+        self.assertEqual(self.ran({**ci, "needs.context.outputs.lane_result": "failure"}),
+                         {"infra", "vps", "inventory", "infra-result", "lane-result"})
+        daily = {**self.outputs("failure", enabled="true"), "github.event_name": "schedule",
+                 "github.event.workflow_run.name": None}
+        self.assertEqual(self.ran(daily), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})
 
     def test_the_lane_result_job_fails_unless_the_run_succeeded(self):
         job = self.jobs["lane-result"]
@@ -551,9 +585,9 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         self.assertEqual(context["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(context["outputs"]["lane_result"], "${{ steps.context.outputs.lane_result }}")
         lane_event = "github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane'"
-        checkout, lane, step = context["steps"]
+        checkout, lane, standing, step = context["steps"]
         self.assertEqual(checkout["uses"], CHECKOUT)
-        self.assertEqual(checkout["if"], lane_event)
+        self.assertEqual(checkout["if"], "github.event_name == 'schedule' || github.event_name == 'workflow_run'")
         self.assertEqual(checkout["with"], {"ref": "${{ github.sha }}", "persist-credentials": "false"})
         self.assertEqual(lane["if"], lane_event)
         self.assertEqual(lane["id"], "lane")
@@ -566,6 +600,19 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         self.assertEqual(step["id"], "context")
         self.assertEqual(step["env"]["LANE_EVENT"], "${{ " + lane_event + " }}")
         self.assertEqual(step["env"]["LANE_RESULT"], "${{ steps.lane.outputs.result }}")
+        self.assertEqual(step["env"]["LANE_STANDING"], "${{ steps.standing.outputs.failed }}")
+        # The daily run and a CI-triggered run read whether a lane failure stands; a dispatch and a lane run do not.
+        self.assertEqual(standing["id"], "standing")
+        self.assertEqual(standing["env"], {"GH_TOKEN": "${{ github.token }}", "PRIVATE_LANE": "${{ vars.PRIVATE_LANE }}"})
+        self.assertEqual(standing["run"],
+                         'python3 .github/scripts/private_lane.py standing --github-output "$GITHUB_OUTPUT"')
+        for event, name, reads in (("schedule", None, True), ("workflow_run", "CI and deploy", True),
+                                   ("workflow_run", "Private lane", False), ("workflow_dispatch", None, False)):
+            with self.subTest(event=event, name=name):
+                values = {"github.event_name": event, "github.event.workflow_run.name": name}
+                self.assertIs(evaluate(standing["if"], values, strict=True), reads)
+                self.assertIs(evaluate(checkout["if"], values, strict=True), event != "workflow_dispatch")
+                self.assertIs(evaluate(lane["if"], values, strict=True), name == "Private lane")
         # The expected source stays the triggering run's commit.
         self.assertEqual(step["env"]["EXPECTED_SOURCE"],
                          "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}")
@@ -577,12 +624,13 @@ class ReconcileFollowsTheMode(unittest.TestCase):
             record = folder / "arguments"
             stub.write_text('#!/bin/sh\nfor argument in "$@"; do printf \'%s\\n\' "$argument"; done > "$RECORD"\n')
             stub.chmod(0o755)
-            completed = subprocess.run(["bash", "-e", "-c", lane["run"]], cwd=REPO, capture_output=True, text=True,
-                                       check=False, env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
-                                                         "RECORD": str(record), "GITHUB_OUTPUT": "synthetic-output"})
-            self.assertEqual(completed.returncode, 0, completed.stderr)
-            self.assertEqual(record.read_text().splitlines(),
-                             [".github/scripts/private_lane.py", "reconcile", "--github-output", "synthetic-output"])
+            for script, operation in ((lane["run"], "reconcile"), (standing["run"], "standing")):
+                completed = subprocess.run(["bash", "-e", "-c", script], cwd=REPO, capture_output=True, text=True,
+                                           check=False, env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                                                             "RECORD": str(record), "GITHUB_OUTPUT": "synthetic-output"})
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(record.read_text().splitlines(),
+                                 [".github/scripts/private_lane.py", operation, "--github-output", "synthetic-output"])
 
     def run_context(self, environment, main_sha):
         """The context step under bash with a stub `gh` that answers main's head: (exit code, outputs, gh called)."""
@@ -621,22 +669,41 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         for result in ("", "unknown", "success\nenabled=true"):
             with self.subTest(result=result):
                 self.assertEqual(self.run_context({**lane, "LANE_RESULT": result}, sha)[0], 1)
-        # A CI run (old mode) and the daily run read no lane answer, as before.
+        # A CI run, the daily run and a dispatch read no lane answer; with no lane failure standing (or none read, as
+        # in a dispatch) they run as before.
         for event in ({"GITHUB_EVENT_NAME": "workflow_run", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha},
-                      {"GITHUB_EVENT_NAME": "schedule", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha}):
-            with self.subTest(event=event["GITHUB_EVENT_NAME"]):
-                self.assertEqual(self.run_context({**event, "LANE_RESULT": ""}, sha),
-                                 (0, {"enabled": "true", "source_sha": sha, "operation": "check"}, True))
+                      {"GITHUB_EVENT_NAME": "schedule", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha},
+                      {"GITHUB_EVENT_NAME": "workflow_dispatch", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha,
+                       "REQUESTED_OPERATION": "check"}):
+            for standing in ("false", ""):
+                with self.subTest(event=event["GITHUB_EVENT_NAME"], standing=standing):
+                    self.assertEqual(self.run_context({**event, "LANE_RESULT": "", "LANE_STANDING": standing}, sha),
+                                     (0, {"enabled": "true", "source_sha": sha, "operation": "check"}, True))
+            # A lane failure stands (new mode): the comparisons still run and the lane result fails the run, even
+            # when main moved on.
+            with self.subTest(event=event["GITHUB_EVENT_NAME"], standing="true"):
+                self.assertEqual(self.run_context({**event, "LANE_RESULT": "", "LANE_STANDING": "true"}, sha),
+                                 (0, {"lane_result": "failure", "enabled": "true", "source_sha": sha,
+                                      "operation": "check"}, True))
+                self.assertEqual(self.run_context({**event, "LANE_RESULT": "", "LANE_STANDING": "true"}, newer),
+                                 (0, {"lane_result": "failure", "enabled": "false"}, True))
+            for standing in ("yes", "true\nenabled=true"):
+                with self.subTest(event=event["GITHUB_EVENT_NAME"], standing=standing):
+                    self.assertEqual(self.run_context({**event, "LANE_RESULT": "", "LANE_STANDING": standing}, sha)[0],
+                                     1)
+        # A lane run's own answer decides; the standing step does not run for it.
+        self.assertEqual(self.run_context({**lane, "LANE_RESULT": "ignore", "LANE_STANDING": "true"}, sha),
+                         (0, {"enabled": "false"}, False))
 
 
 class LaneApi:
-    """GitHub's answers about one completed lane run on main: the run, its jobs, the newest lane runs on main and CI's
-    completed runs at its commit."""
+    """GitHub's answers about one completed lane run on main: the run, its jobs, the newest lane runs on main (each
+    other run with its jobs in `other_jobs`, none by default) and CI's completed runs at its commit."""
 
     RUN_ID = 8001
     SHA = "d" * 40
 
-    def __init__(self, conclusion="success", jobs=(), lane_runs=None, green=True, **run):
+    def __init__(self, conclusion="success", jobs=(), lane_runs=None, green=True, other_jobs=None, **run):
         self.run = {"id": self.RUN_ID, "path": ".github/workflows/private-deploy.yml", "head_branch": "main",
                     "head_sha": self.SHA, "head_repository": {"full_name": REPOSITORY}, "status": "completed",
                     "conclusion": conclusion, **run}
@@ -645,12 +712,16 @@ class LaneApi:
                            "conclusion": conclusion}] if lane_runs is None else lane_runs
         self.green = [{"id": 7001, "head_sha": self.SHA, "head_branch": "main", "event": "push",
                        "status": "completed", "conclusion": "success" if green else "failure"}]
+        self.other_jobs = {identifier: [{"name": name, "conclusion": value} for name, value in jobs]
+                           for identifier, jobs in (other_jobs or {}).items()}
 
     def __call__(self, path):
         base = "/repos/" + REPOSITORY
         answers = {
             f"{base}/actions/runs/{self.RUN_ID}": self.run,
             f"{base}/actions/runs/{self.RUN_ID}/jobs?filter=latest&per_page=100&page=1": {"jobs": self.jobs},
+            **{f"{base}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page=1": {
+                "jobs": self.other_jobs.get(run["id"], [])} for run in self.lane_runs if run["id"] != self.RUN_ID},
             f"{base}/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30": {
                 "workflow_runs": self.lane_runs},
             f"{base}/actions/workflows/ci.yml/runs?head_sha={self.SHA}&status=completed&per_page=50": {
@@ -666,14 +737,24 @@ SKIPPED = {name: (name, "skipped") for name in (private_lane.ADMIT_JOB, private_
                                                private_lane.DEFERRED_JOB, private_lane.SETTLED_JOB)}
 
 
-def newer(status="in_progress", conclusion=None):
-    return [{"id": LaneApi.RUN_ID + 5, "head_branch": "main", "status": status, "conclusion": conclusion},
-            {"id": LaneApi.RUN_ID, "head_branch": "main", "status": "completed", "conclusion": "failure"}]
+NEWER = LaneApi.RUN_ID + 5
+EARLIER = LaneApi.RUN_ID - 5
+
+
+def newer(status="in_progress", conclusion=None, own="failure"):
+    return [{"id": NEWER, "head_branch": "main", "status": status, "conclusion": conclusion},
+            {"id": LaneApi.RUN_ID, "head_branch": "main", "status": "completed", "conclusion": own}]
+
+
+def earlier(conclusion, own):
+    return [{"id": LaneApi.RUN_ID, "head_branch": "main", "status": "completed", "conclusion": own},
+            {"id": EARLIER, "head_branch": "main", "status": "completed", "conclusion": conclusion}]
 
 
 class LaneContextRows(unittest.TestCase):
     """The context's reading of a lane run (private_lane.reconcile), then the context step itself: which runs
-    reconcile follows, which fail it, and the rare runs it passes over with enabled=false."""
+    reconcile follows, which fail it (its own failure, or one that stands), and the rare runs it passes over with
+    enabled=false."""
 
     def answer(self, api):
         environment = {"GITHUB_REPOSITORY": REPOSITORY, "LANE_RUN_ID": str(LaneApi.RUN_ID), "LANE_RUN_SHA": LaneApi.SHA}
@@ -695,6 +776,9 @@ class LaneContextRows(unittest.TestCase):
                   SKIPPED[private_lane.DEFERRED_JOB], SKIPPED[private_lane.SETTLED_JOB])
         released_then_cancelled = (SELECT, PLAN, ADMIT, ("Private deploy / Release pinned private sources", "cancelled"),
                                    (private_lane.SETTLED_JOB, "failure"))
+        admit_failed_then_cancelled = (SELECT, PLAN, (private_lane.ADMIT_JOB, "failure"),
+                                       SKIPPED[private_lane.SETTLED_JOB])
+        admit_running = (SELECT, PLAN, (private_lane.ADMIT_JOB, None))
         rows = (
             ("settled", LaneApi(jobs=settled), ("success", "settled")),
             ("deferred", LaneApi(jobs=deferred), ("success", "deferred")),
@@ -705,17 +789,50 @@ class LaneContextRows(unittest.TestCase):
             ("failure", LaneApi("failure", jobs=released_then_cancelled), ("failure", "failure")),
             ("timed out", LaneApi("timed_out"), ("failure", "timed_out")),
             ("startup failure", LaneApi("startup_failure"), ("failure", "startup_failure")),
-            ("newer run exists", LaneApi("failure", lane_runs=newer()), ("ignore", "newer_run")),
-            ("newer run completed", LaneApi("failure", lane_runs=newer("completed", "success")),
+            # A newer run takes over once it decided: past admit, settled or deferred. One that failed keeps the
+            # failure standing.
+            ("newer run past admit", LaneApi("failure", lane_runs=newer(), other_jobs={NEWER: admit_running}),
              ("ignore", "newer_run")),
-            # A newer run that skipped every job, or was replaced while pending, decides nothing.
+            ("newer run settled", LaneApi("failure", lane_runs=newer("completed", "success"),
+                                          other_jobs={NEWER: settled}), ("ignore", "newer_run")),
+            ("newer run deferred", LaneApi("failure", lane_runs=newer("completed", "success"),
+                                           other_jobs={NEWER: deferred}), ("ignore", "newer_run")),
+            ("newer run failed", LaneApi("failure", lane_runs=newer("completed", "failure")), ("failure", "standing")),
+            # A newer run still queued, or short of admit, may yet be skipped (a CI completion it does not follow) or
+            # stopped: the failure is reported, and the newer run's own reconcile clears it once it settles.
+            ("newer run queued", LaneApi("failure", lane_runs=newer("queued")), ("failure", "failure")),
+            ("newer run selecting", LaneApi("failure", lane_runs=newer(), other_jobs={NEWER: ((SELECT[0], None),)}),
+             ("failure", "failure")),
+            # A newer run that skipped every job, was replaced while pending, or was stopped, decides nothing.
             ("newer run skipped", LaneApi("failure", lane_runs=newer("completed", "skipped")), ("failure", "failure")),
             ("newer run cancelled", LaneApi("failure", lane_runs=newer("completed", "cancelled")),
              ("failure", "failure")),
+            ("newer run stopped", LaneApi("failure", lane_runs=newer("completed", "success"),
+                                          other_jobs={NEWER: stopped}), ("failure", "failure")),
             ("cancelled after proceeding", LaneApi("cancelled", jobs=released_then_cancelled),
              ("failure", "cancelled")),
+            ("cancelled after admit failed", LaneApi("cancelled", jobs=admit_failed_then_cancelled),
+             ("failure", "cancelled")),
             ("cancelled after proceeding, newer run", LaneApi("cancelled", jobs=released_then_cancelled,
-                                                              lane_runs=newer()), ("ignore", "newer_run")),
+                                                              lane_runs=newer(own="cancelled"),
+                                                              other_jobs={NEWER: admit_running}),
+             ("ignore", "newer_run")),
+            # A run it passes over still reports a failure no run since has decided past; one a newer run decided
+            # past is passed over.
+            ("superseded, earlier failure", LaneApi(jobs=superseded, lane_runs=earlier("failure", "success")),
+             ("failure", "standing")),
+            ("stopped, earlier failure", LaneApi(jobs=stopped, lane_runs=earlier("timed_out", "success")),
+             ("failure", "standing")),
+            ("old-mode run, earlier failure", LaneApi(jobs=shadow, lane_runs=earlier("failure", "success")),
+             ("failure", "standing")),
+            ("cancelled pending, earlier failure", LaneApi("cancelled", lane_runs=earlier("failure", "cancelled")),
+             ("failure", "standing")),
+            ("stopped, earlier settled", LaneApi(jobs=stopped, lane_runs=earlier("success", "success"),
+                                                 other_jobs={EARLIER: settled}), ("ignore", "stopped")),
+            ("stopped, earlier failure, newer settled",
+             LaneApi(jobs=stopped, lane_runs=[*newer("completed", "success", own="success")[:1],
+                                              *earlier("failure", "success")], other_jobs={NEWER: settled}),
+             ("ignore", "stopped")),
             # Replaced while pending: no job ran.
             ("cancelled pending", LaneApi("cancelled"), ("ignore", "not_proceeded")),
             ("cancelled during select", LaneApi("cancelled", jobs=(("Select the private lane run", "cancelled"),)),
