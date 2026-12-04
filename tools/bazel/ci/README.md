@@ -164,6 +164,10 @@ also sets `private_verified`, and with `--verified-plan` the step writes the ver
   Releases and recipes come from the full selection, and the selector says so.
 - With scope `full` the Changes job skips the proto compatibility comparison: the branch compared the same tree with
   the same base.
+- The Changes job saves the shared repository cache only on a `main` push that missed its exact (lockfile) key. A
+  `full` plan analyzes nothing, so on that push the plan step passes `--verified-scope partial` instead and logs
+  `REUSE_FULL_PLANS_PARTIAL`: Target Determinator fetches every repository before the save, and the leaves the branch
+  proved still drop out.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and every selected Worker's `Build artifact (worker, <app>)` job succeeded and every

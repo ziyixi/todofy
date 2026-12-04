@@ -110,8 +110,9 @@ jobs:
           printf '115e1c63d39e2cd0d0b011c9fadc80f059f021176a4ae0de2232cdd83b1f8011  %s\n' "$partial" | sha256sum --check --status
           chmod +x "$partial"
           mv -f "$partial" "$binary"
-      # Planning analyzes the whole graph, so it alone saves the downloaded repositories every job restores.
-      # Their key is the lockfiles alone: main uploads them again only when a lockfile changes.
+      # Planning analyzes the whole graph (Target Determinator), so it alone saves the downloaded repositories every
+      # job restores. Their key is the lockfiles alone: main uploads them again only when a lockfile changes, and that
+      # push plans with Target Determinator even after a full reuse decision (the plan step), so the save is complete.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository-cache
         with:
@@ -137,12 +138,15 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
       # full: only the verified branch plan's main_always leaves run again (no Target Determinator); partial: the
-      # usual plan without the leaves that branch run already checked green; none: the usual plan.
+      # usual plan without the leaves that branch run already checked green; none: the usual plan. Full analyzes
+      # nothing, so a main push that missed the exact repository cache (a changed lockfile), whose Changes job saves
+      # it below, plans full as partial: Target Determinator fetches every repository, and the same leaves drop out.
       - name: Select affected checks and release targets
         id: plan
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
+          REPOSITORY_CACHE_HIT: ${{ steps.repository-cache.outputs.cache-hit }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
           RESUME: ${{ inputs.resume_vps_release && 'true' || 'false' }}
           # Target Determinator's baseline checkout must not initialize private sources.
@@ -153,9 +157,14 @@ jobs:
           args=()
           if [ -n "$RELEASE_APP" ]; then args+=(--app "$RELEASE_APP"); fi
           if [ "$RESUME" = true ]; then args+=(--resume-vps-release); fi
-          case "$REUSE_SCOPE" in
+          scope=$REUSE_SCOPE
+          if [ "$scope" = full ] && [ "$REPOSITORY_CACHE_HIT" != true ]; then
+            echo "REUSE_FULL_PLANS_PARTIAL: the repository cache missed, so Target Determinator fills it"
+            scope=partial
+          fi
+          case "$scope" in
             none) ;;
-            full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$REUSE_SCOPE") ;;
+            full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
             *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
           esac
           python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \

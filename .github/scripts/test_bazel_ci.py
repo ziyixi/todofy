@@ -373,10 +373,13 @@ class BazelCI(unittest.TestCase):
         base = "b" * 40
         plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
                  'attr(tags, "release:", //...)']
+        # The repository cache was restored exactly (see the cache-miss test below).
         for scope in ("none", "full", "partial"):
             with self.subTest(scope=scope):
                 result, arguments, runner_temp = self.run_with_stub_python(
-                    script, {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
+                    script,
+                    {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
+                     "RESUME": "false"},
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 verified = [] if scope == "none" else [
@@ -395,6 +398,65 @@ class BazelCI(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(arguments)
                 self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
+
+    def test_a_repository_cache_miss_plans_a_full_decision_as_partial_so_the_saved_cache_is_complete(self):
+        """Main saves the shared repository cache only when its exact (lockfile) key missed, and full scope analyzes
+        nothing, so on that push the plan step hands plan.py partial scope: Target Determinator fetches every
+        repository before the save, and the leaves the branch run proved still drop out."""
+        steps = self.jobs["changes"]["steps"]
+        restore = next(step for step in steps if step.get("id") == "repository-cache")
+        self.assertTrue(restore["uses"].startswith("actions/cache/restore@"))
+        save = next(
+            step for step in steps
+            if step.get("uses", "").startswith("actions/cache/save@")
+            and step["with"]["path"] == restore["with"]["path"]
+        )
+        self.assertEqual(
+            save["if"],
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' "
+            "&& steps.repository-cache.outputs.cache-hit != 'true'",
+        )
+        self.assertEqual(save["with"]["key"], "${{ steps.repository-cache.outputs.cache-primary-key }}")
+        step, script = self.step_script("Select affected checks and release targets")
+        self.assertLess(steps.index(restore), steps.index(step))
+        self.assertLess(steps.index(step), steps.index(save))
+        self.assertEqual(step["env"]["REPOSITORY_CACHE_HIT"], "${{ steps.repository-cache.outputs.cache-hit }}")
+        base = "b" * 40
+        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
+                 'attr(tags, "release:", //...)']
+        # A restore-key match is "false"; a complete miss leaves the output empty or unset.
+        for hit in ("false", "", None):
+            for scope, planned in (("full", "partial"), ("partial", "partial"), ("none", None)):
+                with self.subTest(hit=hit, scope=scope):
+                    environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": "", "RESUME": "false"}
+                    if hit is not None:
+                        environment["REPOSITORY_CACHE_HIT"] = hit
+                    result, arguments, runner_temp = self.run_with_stub_python(script, environment)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    verified = [] if planned is None else [
+                        "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    self.assertEqual(arguments, plain + verified)
+                    self.assertEqual("REUSE_FULL_PLANS_PARTIAL" in result.stdout, scope == "full")
+        # An exact hit is never saved again, so full scope keeps skipping Target Determinator.
+        result, arguments, runner_temp = self.run_with_stub_python(
+            script, {"BASE": base, "REUSE_SCOPE": "full", "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
+                     "RESUME": "false"}
+        )
+        self.assertEqual(arguments[-2:], ["--verified-scope", "full"])
+        self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
+        # The proto comparison still follows the baseline's decision: the branch compared this tree with this base.
+        proto = next(
+            step for step in steps if step.get("name") == "Compare proto compatibility against the actual Git base"
+        )
+        self.assertNotIn("cache-hit", proto["if"])
+        for scope in ("", "FULL", "full; true"):
+            with self.subTest(hit="false", scope=scope):
+                result, arguments, _ = self.run_with_stub_python(
+                    script, {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "false", "RELEASE_APP": "",
+                             "RESUME": "false"}
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(arguments)
 
     def test_the_release_step_passes_the_reuse_run_and_the_baseline_writes_the_verified_plan(self):
         step, script = self.step_script("Select independent publications and checked artifact reuse")

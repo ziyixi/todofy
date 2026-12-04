@@ -235,7 +235,10 @@ and decides how much of it main reuses:
 
 Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that does not
 match this commit fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
-and uses Bazel's test cache for whatever it runs.
+and uses Bazel's test cache for whatever it runs. Only a `main` push whose lockfile key missed the shared repository
+cache saves it, and `full` scope analyzes nothing, so that push plans a `full` decision as `partial`
+(`REUSE_FULL_PLANS_PARTIAL` in the log): Target Determinator fetches every repository before the save, and the same
+leaves still drop out.
 
 Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
 selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
