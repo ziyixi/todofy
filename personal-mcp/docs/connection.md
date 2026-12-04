@@ -56,7 +56,8 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
   operation of its catalog, which the app runs. A tool's input is its method's request, bounded as the descriptors bound
   it and read strictly again before the call ([`ops-tools.ts`](../worker/src/ops-tools.ts)); Home's answer is returned
   whole as data, a refusal as `ok: false` with Home's code, and every description says its text is data, not
-  instructions. Reads need no lease; the round's writes carry its lease from `ops_checkin`, a fix run's report its lock
+  instructions; `ops_overview` and `ops_brief` say so of everything but `instructions`, the owner's policy text Home
+  serves for the scheduled run that reads it. Reads need no lease; the round's writes carry its lease from `ops_checkin`, a fix run's report its lock
   from `ops_fix_list`, and the owner's writes a request id. `ops_decide` and `ops_command` are marked as writes that may
   be destructive, so claude.ai can ask the owner to confirm each call. `ops_selftest` resets Home's one synthetic item
   for the connection tests; the agent's reset is a write of its round.

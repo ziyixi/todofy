@@ -54,8 +54,11 @@ if (!first || extra.length) {
 try {
   if (check) {
     const catalogue = second === undefined ? undefined : nonempty(second)
-    await parseOpsPolicy(nonempty(first), homeCatalog(catalogue).registry)
-    console.log('Ops policy checked against Home\'s parser and registry (values not printed).')
+    const raw = nonempty(first)
+    await parseOpsPolicy(raw, homeCatalog(catalogue).registry)
+    // As the release cuts it: a policy that needs more Worker secrets than Home has fails here, not in the release.
+    if (!Object.values(splitOpsPolicy(raw)).every(fitsWorkerSecret)) throw new Error(OPS_POLICY_ERROR)
+    console.log('Ops policy checked against Home\'s parser, registry and secret split (values not printed).')
   } else {
     const raw = second === undefined ? process.env.OPS_POLICY : nonempty(second)
     const secrets = await attach(JSON.parse(readFileSync(first, 'utf8')), raw)

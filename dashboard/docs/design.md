@@ -509,12 +509,18 @@ part fails the text's own checks below. Home's secrets-file writers (`deploy/dep
 `deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
 so an oversized secret fails the release before the upload.
 
-**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
+**Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
 most 60 KiB (all fifteen parts), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
 design's own limits and floors are the generator's to enforce, not Home's.
+
+**Served instructions.** `prompts` holds the scheduled runs' instructions as the private prompts wrote them
+(`ops_round`, `duet_full`, `duet_light`, each plain text of at most `PROMPT_MAX` code points with newlines, nothing
+invisible). Home serves the round's in ReadOverview and each read's in ReadBrief (`instructions`, beside the bounded
+brief), so a changed prompt reaches the runs with a release; the scheduled tasks keep a short fixed prompt that names
+only that field as instructions and everything else as data. A policy without `prompts` serves none.
 
 **Cross-check.** The policy must agree with the registry, its private registration included: an operation the apps
 declare (`REGISTRY.operations`, §12) has their tier, undo and timed bound, and `shed` is the guard (`set_guard`); an

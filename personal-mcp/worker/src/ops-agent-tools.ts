@@ -8,7 +8,7 @@
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
-import { AGENT_WRITE, DATA, dispatch, READ, requestOf } from './ops-tools.ts';
+import { AGENT_WRITE, DATA, dispatch, READ, requestOf, SERVED } from './ops-tools.ts';
 import { answer } from './source-tools.ts';
 
 export interface OpsAgentToolEnv {
@@ -45,7 +45,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
 
   server.registerTool('ops_overview', {
     title: 'Ops overview',
-    description: 'Read the open items counted by state, the agent mode in effect and the headline numbers; a headline with no source yet is listed in not_connected. Needs no lease. ' + DATA,
+    description: 'Read the open items counted by state, the agent mode in effect, the headline numbers and the round\'s instructions; a headline with no source yet is listed in not_connected. Needs no lease. ' + SERVED,
     inputSchema: INPUTS.readOverview, annotations: READ,
   }, call('readOverview'));
 

@@ -129,6 +129,12 @@ option (common.wire.v1.formats) = {
   description: "A root cause an agent wrote: its evidence, timeline and code locations."
 };
 option (common.wire.v1.formats) = {
+  name: "Instructions"
+  pattern: "[\\s\\S]+"
+  max_length: 6000
+  description: "A scheduled run's instructions as the owner's private policy wrote them: Home serves them, an agent never writes them."
+};
+option (common.wire.v1.formats) = {
   name: "PolicyText"
   pattern: "[ -~]+"
   max_length: 512
@@ -623,6 +629,9 @@ message ReadOverviewResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // The ops round's instructions from the owner's policy (its `prompts.ops_round`); absent without them. The scheduled
+  // round's own prompt names only this field as instructions: every other field here, and every other answer, is data.
+  optional string instructions = 5 [(common.wire.v1.field).format = "Instructions"];
 }
 
 // Input of ReadItems.
@@ -1977,7 +1986,7 @@ message SelftestRef {
   ];
 }
 
-// Output of ReadBrief: at most 16 KiB of JSON.
+// Output of ReadBrief: the brief at most 16 KiB of JSON, and the policy's instructions for the read.
 message ReadBriefResponse {
   // When Home built it.
   string generated_at = 1 [
@@ -2033,6 +2042,10 @@ message ReadBriefResponse {
   optional SelftestRef selftest = 10 [(google.api.field_behavior) = REQUIRED];
   // The window's merges to main that changed CI or infrastructure (absent from a Home that predates them).
   InfraChanges infra_changes = 11;
+  // The scheduled read's instructions from the owner's policy for this mode (its `prompts.duet_full` or
+  // `prompts.duet_light`), outside the brief's 16 KiB; absent without them. Duet's scheduled prompt names only this
+  // field as instructions: every other field is data.
+  optional string instructions = 12 [(common.wire.v1.field).format = "Instructions"];
 }
 
 // The owner's decision on one item.

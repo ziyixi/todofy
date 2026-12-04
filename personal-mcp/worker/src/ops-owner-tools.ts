@@ -9,7 +9,7 @@
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
-import { DATA, dispatch, OWNER_WRITE, READ, requestOf } from './ops-tools.ts';
+import { DATA, dispatch, OWNER_WRITE, READ, requestOf, SERVED } from './ops-tools.ts';
 import { answer } from './source-tools.ts';
 
 export interface OpsOwnerToolEnv {
@@ -34,7 +34,7 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv): 
 
   server.registerTool('ops_brief', {
     title: 'Ops brief',
-    description: 'Read the ops brief: mode full for the full report, light for a check between reports. speak.level says whether to say anything: none means output nothing at all; critical or report, with speak.reasons in their order, say why to speak (a report may have no reason when infra_changes lists merges). needs_owner lists the items (M-n) with their conclusion, recommendation type and approvable actions; activity what was done in the window; changes what is still in effect and how each is undone; infra_changes the window\'s merges to main that changed CI or infrastructure, information only (status unavailable or truncated: the list may be incomplete); health the last round, a round under way, Home\'s last check and the previous read. since sets the window\'s start (default: the previous full read). Home records only this read\'s time. ' + DATA,
+    description: 'Read the ops brief: mode full for the full report, light for a check between reports. speak.level says whether to say anything: none means output nothing at all; critical or report, with speak.reasons in their order, say why to speak (a report may have no reason when infra_changes lists merges). needs_owner lists the items (M-n) with their conclusion, recommendation type and approvable actions; activity what was done in the window; changes what is still in effect and how each is undone; infra_changes the window\'s merges to main that changed CI or infrastructure, information only (status unavailable or truncated: the list may be incomplete); health the last round, a round under way, Home\'s last check and the previous read. since sets the window\'s start (default: the previous full read). instructions, when present, are this read\'s own from the owner\'s policy. Home records only this read\'s time. ' + SERVED,
     inputSchema: INPUTS.readBrief, annotations: READ,
   }, call('readBrief'));
 
