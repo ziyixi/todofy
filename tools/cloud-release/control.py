@@ -480,7 +480,7 @@ def main():
     parser.add_argument("--expected-main-sha", default="")
     parser.add_argument("--record-only", action="store_true")
     parser.add_argument("--deployment-id", default="")
-    # Only the private lane's release: the newest completed CI run at the source must have succeeded.
+    # Opt-in for a release started outside CI: the newest completed CI run at the source must have succeeded.
     parser.add_argument("--require-ci-success", action="store_true")
     args = parser.parse_args()
     try:
