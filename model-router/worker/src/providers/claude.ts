@@ -180,6 +180,22 @@ function observe(message: BetaMessage, observations: { searched: boolean; opened
   }
 }
 
+/**
+ * A streamed message's TTL split of cache writes stays at message_start's numbers, while message_delta updates the
+ * total after server-tool iterations. The Router asks only for 5-minute entries, so with no 1-hour write the whole
+ * total is 5-minute; any other mismatch is left for the usage check to treat as unknown.
+ */
+function streamedUsage(usage: unknown): unknown {
+  const value = record(usage);
+  const split = record(value?.['cache_creation']);
+  const total = value?.['cache_creation_input_tokens'];
+  if (value === null || split === null || typeof total !== 'number') return usage;
+  const oneHour = split['ephemeral_1h_input_tokens'] ?? 0;
+  const fiveMinute = split['ephemeral_5m_input_tokens'] ?? 0;
+  if (oneHour !== 0 || typeof fiveMinute !== 'number' || fiveMinute >= total) return usage;
+  return { ...value, cache_creation: { ...split, ephemeral_5m_input_tokens: total } };
+}
+
 type Sent = { message: BetaMessage } | { failure: ProviderResult; partial: boolean };
 
 export async function generateClaude(request: GenerateRequest, context: ProviderContext, conversation?: ClaudeConversation): Promise<ClaudeResult> {
@@ -307,7 +323,7 @@ export async function generateClaude(request: GenerateRequest, context: Provider
       message = sent.message;
       if (record(message) === null || !Array.isArray(message.content)) return { ...fail(13, 'claude_invalid_response'), usage: total ?? unknownUsage() };
       base.reportedModel = typeof message.model === 'string' ? message.model : '';
-      total = added(claudeUsage(message.usage, context.route.upstreamModel, base.reportedModel));
+      total = added(claudeUsage(useStream ? streamedUsage(message.usage) : message.usage, context.route.upstreamModel, base.reportedModel));
       base.usage = total;
       observe(message, base.observations);
       const container = record(record(message)?.['container'])?.['id'];
