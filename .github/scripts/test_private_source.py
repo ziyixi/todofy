@@ -4,6 +4,7 @@ import contextlib
 import http.server
 import io
 import json
+import os
 import threading
 import unittest
 import urllib.request
@@ -336,6 +337,21 @@ class GitHubReads(unittest.TestCase):
                 )
                 self.assertEqual((result, sleeps), ("PRIVATE_SOURCE_UNAVAILABLE", []))
                 self.assertEqual([path for _, path, _ in requests], [self.PATH])
+
+    def test_the_default_opener_refuses_a_redirect(self):
+        # The opener GitHub() builds for production, not one the test builds: a redirect would carry the token.
+        handlers = private_source.GitHub("synthetic-token").opener.handlers
+        self.assertTrue(any(isinstance(handler, private_source._NoRedirect) for handler in handlers))
+        self.assertFalse(any(type(handler) is urllib.request.HTTPRedirectHandler for handler in handlers))
+        sleeps = []
+        loopback = {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}
+        responses = [reply(302, body=b"{}", headers={"Location": "/synthetic-elsewhere"}), reply(document=[])]
+        with patch.dict(os.environ, loopback), Service(responses) as service:
+            api = private_source.GitHub("synthetic-token", base=service.url, sleep=sleeps.append)
+            with self.assertRaises(Refused) as caught:
+                api(self.PATH)
+        self.assertEqual((str(caught.exception), sleeps), ("PRIVATE_SOURCE_UNAVAILABLE", []))
+        self.assertEqual(service.requests, [("GET", self.PATH, "Bearer synthetic-token")])
 
     def test_unreadable_bodies_are_unavailable(self):
         for body in (b"synthetic-private-value", b"[" * 100000, b" " * (private_source.MAX_BYTES + 1)):
