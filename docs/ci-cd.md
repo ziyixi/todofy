@@ -146,7 +146,13 @@ deletes: a passing step prints none of it (the drill only its fixed-code workflo
 of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The target list, progress
 lines, result paths and per-test summary are also switched off. Each shard prints its target count and a digest of its
 list (`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A failing private test is retried up to twice
-(`--flaky_test_attempts=3`). From Bazel's build event file, `tools/bazel/ci/private_test_summary.py` prints
+(`--flaky_test_attempts=3`). Retries can make a hanging test outlast the job's 35-minute limit, whose cancellation
+would print none of the captured output, so Bazel and then the drill stop at a deadline 26 minutes after the test step
+starts (an interrupt, then a kill a minute later): the step prints the captured output, `PRIVATE_DEADLINE_REACHED`
+and the summary, and fails. An interrupted test's earlier attempts' logs are not printed, as Bazel prints a test's
+logs only once all its attempts end; like every test the interrupt stopped, it is listed as
+`PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. From Bazel's build event file,
+`tools/bazel/ci/private_test_summary.py` prints
 `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one
 `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log
 and in the job summary's "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label

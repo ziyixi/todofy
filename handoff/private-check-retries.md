@@ -12,6 +12,12 @@ Updated: 2026-12-04
   its exit status. Progress, result paths and the per-test summary are off. Each shard prints
   `PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>` instead of its target list. A failing private test runs
   up to three times (`--flaky_test_attempts=3`). Step and job names are unchanged.
+- Retries can make a hanging test outlast the job's 35-minute limit, whose cancellation would print none of the
+  captured output. Bazel and then the drill stop at a deadline 26 minutes after the test step starts
+  (`timeout --signal=INT --kill-after=60`); the step prints the captured output,
+  `::error::PRIVATE_DEADLINE_REACHED` and the summary, and fails. The steps before the test step took at most 6.4
+  minutes over the last 100 CI runs (step timings; p90 2.4 in the plan job and 1.3 in shards), and a workflow test
+  keeps deadline + 1 + 7 minutes within `timeout-minutes`.
 - `tools/bazel/ci/private_test_summary.py` reads the build event file and prints `PRIVATE_TEST_COUNTS ...` and one
   `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line per test that did not pass or ran more than once, also into the job
   summary ("Private tests"). `--map` maps hashes back locally and refuses to run in Actions.
@@ -32,7 +38,7 @@ Updated: 2026-12-04
    `gh api repos/ziyixi/todofy/actions/jobs/<id>/logs | grep -cE '@@?[^ /]*private//[A-Za-z0-9_]'` must print 0 on a
    passing job (about 240 per passing shard and 14 in single mode before). Confirm `PRIVATE_SHARD i/3 targets=` and a
    `PRIVATE_TEST_COUNTS targets=` line with the same count and passed+flaky equal to it, and the "Private tests" job
-   summary. If a test fails, confirm its output is printed.
+   summary. If a test fails, confirm its output is printed. No passing job should print `PRIVATE_DEADLINE_REACHED`.
 
 ## Merge order
 
@@ -51,6 +57,11 @@ Private Bazel plan job, rebase: this change touches only the test and drill step
   passing run still printed a flaky test's failed attempt with its label, `INFO: From ...` lines of noisy actions
   and `Executed N out of M` (`--test_summary=none` keeps that line). The step scripts printed no label on a passing
   run there.
+- The same workspace with a test that hangs, the step run with its deadline shortened: Bazel answered the interrupt
+  within a second, wrote the build event file (the hung test's summary is `aborted`, so it lists as `NO_STATUS`, its
+  timed-out attempts counted) and the step exited 124 after printing Bazel's output, the deadline code and the summary.
+  Bazel prints a test's logs only once all its attempts end, so an interrupted test's earlier attempts' logs are not
+  printed.
 
 ## After release
 
