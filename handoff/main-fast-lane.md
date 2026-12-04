@@ -7,11 +7,12 @@ Updated: 2026-12-04
 ## Done
 
 - Changes decides a fast lane before any Bazel step. A lookup-only probe of the exact repository cache key (main
-  pushes only, nothing downloaded) runs first; the baseline step, which needs no Bazel, now runs before the Bazel
-  set-up and takes the probe's `cache-hit`. `fast_lane` is `true` only on a `main` push in `tree` mode with scope
-  `full`, an exact probe hit, and a verified plan of this tree and base that leaves main nothing to run or release:
-  no `main_always` leaf (so no check), no recipe, no release with or without an artifact, and no `Release-All`
-  trailer over main's own range. Any other case, and any error reading the plan or the trailers, is `false`.
+  pushes only, the fast lane included, nothing downloaded; step `Probe the repository cache key (lookup only)`) runs
+  first; the baseline step, which needs no Bazel, now runs before the Bazel set-up and takes the probe's
+  `cache-hit`. `fast_lane` is `true` only on a `main` push in `tree` mode with scope `full`, an exact probe hit,
+  and a verified plan of this tree and base that leaves main nothing to run or release: no `main_always` leaf (so
+  no check), no recipe, no release with or without an artifact, and no `Release-All` trailer over main's own range.
+  Any other case, and any error reading the plan or the trailers, is `false`.
 - One fixed log line per Changes run: `REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>`
   (`NOT_MAIN_PUSH`, `SHA_MODE`, `SCOPE_NOT_FULL`, `REPOSITORY_CACHE_MISS`, `PLAN_HAS_CHECKS`,
   `PLAN_HAS_MAIN_ALWAYS`, `PLAN_HAS_RECIPES`, `PLAN_RELEASE_ALL`, `PLAN_HAS_ARTIFACTS`, `PLAN_HAS_RELEASES`,
@@ -35,8 +36,9 @@ Updated: 2026-12-04
 2. The lander's last commit archives this file to `docs/history/handoff/2026-12-04-main-fast-lane.md`
    (`Status: merged`, `Archived: 2026-12-04`) and folds the first-push check into
    `handoff/tree-reuse-switch-acceptance.md`: on the first `main` push with an empty `full` plan the Changes log shows
-   `REUSE_FAST_LANE=true` and no Bazel set-up, Target Determinator or repository cache step ran; the Changes time
-   drops; `CI gate` and the same SHA's `Personal cloud reconcile` pass.
+   `REUSE_FAST_LANE=true`; the Bazel set-up, the Target Determinator install and the repository cache restore and
+   save were skipped, and of the repository cache steps only `Probe the repository cache key (lookup only)` ran; the
+   Changes time drops; `CI gate` and the same SHA's `Personal cloud reconcile` pass.
 
 ## Merge order
 

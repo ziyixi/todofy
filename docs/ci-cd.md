@@ -229,12 +229,12 @@ and decides how much of it main reuses:
 
 | Scope | When | What main runs |
 | --- | --- | --- |
-| `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's. Proto compatibility is not compared again: the branch compared the same tree with the same base |
+| `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility is not compared again: the branch compared the same tree with the same base |
 | `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
 | `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
 
-Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that does not
-match this commit fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
+Main never copies `release_all`: it reads the `Release-All` trailer over its own range. A copied plan that fails these
+checks fails Changes, and so the gate, instead of guessing. Main still publishes its own cumulative releases
 and uses Bazel's test cache for whatever it runs. Only a `main` push whose lockfile key missed the shared repository
 cache saves it, and `full` scope analyzes nothing, so that push plans a `full` decision as `partial`
 (`REUSE_FULL_PLANS_PARTIAL` in the log): Target Determinator fetches every repository before the save, and the same
@@ -244,10 +244,14 @@ A `full` decision that leaves main nothing to run or release (no `main_always` l
 `Release-All` trailer: a docs-only or pin-only push, or a change whose branch checks passed and that releases nothing)
 takes the fast lane when a lookup-only probe finds the exact repository cache entry. Changes then skips the Bazel
 set-up, the Target Determinator install and the repository cache download and save, and writes the same empty
-full-scope plan without Bazel. Its baseline step decides this before any Bazel step and logs one line,
-`REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>` (for example `REPOSITORY_CACHE_MISS` or
-`PLAN_HAS_CHECKS`); any doubt is the normal path. The plan artifact, the Changes outputs (plus `fast_lane`), the gate
-and the private path are unchanged, and `CI_REUSE_MODE=sha` turns the fast lane off with tree reuse.
+full-scope plan without Bazel. Unlike the normal `full` path it checks only that the copied plan has this tree and
+base and is empty; it does not query this commit's release catalog and recipes again to compare them, because the
+tree is the one the branch run queried and an empty plan releases nothing. Its baseline step decides this before any
+Bazel step and logs one line, `REUSE_FAST_LANE=true` or `REUSE_FAST_LANE=false reason=<code>` (for example
+`REPOSITORY_CACHE_MISS` or `PLAN_HAS_CHECKS`); any doubt is the normal path. The lookup-only probe, the step
+`Probe the repository cache key (lookup only)`, runs on every `main` push, the fast lane included. The plan
+artifact, the Changes outputs (plus `fast_lane`), the gate and the private path are unchanged, and
+`CI_REUSE_MODE=sha` turns the fast lane off with tree reuse.
 
 Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
 selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
