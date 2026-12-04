@@ -30,6 +30,7 @@ runs:
         path: ${{ inputs.source-root }}/private
         ssh-key: ${{ inputs.private-ssh-key }}
         history: commit
+        branch: main
     - name: Generate private registration without exposing its contents
       working-directory: .
       env:

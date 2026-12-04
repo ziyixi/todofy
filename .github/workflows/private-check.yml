@@ -78,6 +78,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
+          branch: any
       - uses: ./.github/actions/private-checkout
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         with:
@@ -85,6 +86,7 @@ jobs:
           path: .private-baseline
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
+          branch: any
       - name: Import the pinned baseline ancestry locally
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         env:
@@ -341,6 +343,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: commit
+          branch: any
       - uses: ./.github/actions/setup-bazel
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

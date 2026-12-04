@@ -130,7 +130,9 @@ Ubuntu/Docker integration setup remains an explicit CI environment requirement.
 The reusable [Private Bazel](../.github/workflows/private-check.yml) workflow runs alongside public checks and is
 required by `CI gate` for builds with private access. It checks out the exact `private/` gitlink recorded by the
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
-private commit before updating the parent gitlink. Fork builds without private access skip this job; public checks
+private commit before updating the parent gitlink, and land it on the private repository's `main` before the parent
+change merges: the private release and the private catalogue step check out a gitlink only when it is already on that
+`main` and otherwise stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`, while these checks take any pushed commit. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.

@@ -58,6 +58,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: commit
+          branch: main
       - uses: ./.github/actions/setup-bazel
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

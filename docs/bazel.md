@@ -79,7 +79,9 @@ Private proto packages use the public code-generation rules with explicit packag
 runtime. Private JavaScript builds link the root's `tools/bazel/js-deps` importer; private Python dependencies are
 resolved in the root lock. No application source is copied into the public repository.
 
-Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out.
+Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out, and
+land it on the private `main` before the parent change merges; production jobs refuse a pinned commit that is not on
+that `main`.
 [CI/CD](ci-cd.md#private-checks) describes its separate check and cache boundary.
 
 ## Targets

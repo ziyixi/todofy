@@ -92,6 +92,8 @@
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。
 - 本地只用本地绑定与各应用 `.dev.vars`；D1 命令显式 `--local`，开发不得使用 `--remote`。
+- 更新 `private/` gitlink 的父 PR 合并前，私有提交须已合入私有仓库的 `main`；生产作业拒绝不在其 `main` 上的私有提交。
+- 代理不以 owner 身份批准 PR、部署审核或保护规则，也不改仓库规则集、分支保护和环境保护；这些只由 owner 本人操作。
 - 分支完整通过 `CI gate` 后合并同一 green SHA。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和

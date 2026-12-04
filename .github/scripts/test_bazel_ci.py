@@ -257,6 +257,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "ancestry",
+                "branch": "any",
             },
         )
         plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))
@@ -273,6 +274,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "commit",
+                "branch": "any",
             },
         )
         for job_name in ("plan", "shards"):

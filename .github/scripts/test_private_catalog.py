@@ -149,6 +149,7 @@ class PrivateCatalogue(unittest.TestCase):
                 "path": "${{ inputs.source-root }}/private",
                 "ssh-key": "${{ inputs.private-ssh-key }}",
                 "history": "commit",
+                "branch": "main",
             },
         )
         self.assertFalse(any(step.get("uses", "").startswith("actions/checkout@") for step in sequence))
