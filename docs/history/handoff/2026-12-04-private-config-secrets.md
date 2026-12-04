@@ -1,8 +1,8 @@
 # Private release settings become secrets
 
 Branch: claude/private-config-secrets-17964017029880
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -18,7 +18,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- Before merge, the owner creates the two `production` secrets with the variables' values (piped, never shown).
-  Merging selects a private release (the workflow is one of its inputs), which must find both.
-- After the merge release shows both settings masked, delete the two repository variables and the logs of the
-  earlier runs that printed them (owner's decision); unattended, those logs expire after about 30 days.
+- The owner created the two `production` secrets with the variables' values (piped, never shown) before the merge,
+  whose private release reads them.
+- After that release shows both settings masked, delete the two repository variables and the logs of the earlier
+  runs that printed them (owner's decision); unattended, those logs expire after about 30 days.
