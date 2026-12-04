@@ -29,11 +29,16 @@ and analytics access remain secrets; production credentials stay in publication 
 The read-only analytics credential is sent only to the fixed Cloudflare endpoints used by usage, inventory and
 drift observation. It is never a write credential or a page response.
 
-The optional `GITHUB_ACTIONS_TOKEN` (a manual Worker secret in Home's `DASHBOARD_WORKER_SECRETS` map, like the other
-manual ones) lets Home read GitHub Actions on `main` ([design §4.1](design.md#41-github-actions-on-main)). It is a
-fine-grained token whose only repository is this one and whose only permission is Actions read (metadata read comes with
-it); it is sent only with those GETs to `api.github.com`. Without it Home reads nothing and reports nothing. Its expiry
-is the owner's: once it expires the reads fail with 401 and `actions_unavailable` says so.
+The optional `GITHUB_ACTIONS_TOKEN` lets Home read GitHub Actions on `main` and the merges that touched CI or
+infrastructure ([design §4.1](design.md#41-github-actions-on-main), [§4.2](design.md#42-ci-and-infrastructure-merges)).
+It is a fine-grained token whose only repository is this one and whose only permission is Actions read (metadata read
+comes with it; the repository is public, so its commits need no further permission); it is sent only with those GETs to
+`api.github.com`. Put it in the GitHub environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, on its own like the analytics
+token, so nobody rebuilds the `DASHBOARD_WORKER_SECRETS` map for it (the deploy still takes a value from the map, but
+the scalar secret wins); the next Home release uploads it. Unset or empty, the deploy sends nothing and the Worker keeps
+what it had, so deleting the GitHub secret does not remove the Worker's: revoke the token on GitHub instead. Without it
+Home reads nothing, reports nothing and the brief's `infra_changes` is `not_configured`. Its expiry is the owner's: once
+it expires the reads fail with 401 and `actions_unavailable` says so.
 
 The optional `PLATFORM_OPS_TOKEN`, `PLATFORM_OPS_ACCESS_CLIENT_ID` and `PLATFORM_OPS_ACCESS_CLIENT_SECRET` (manual Worker
 secrets in the same map) let Home start the VPS applications' operations through the deployment daemon

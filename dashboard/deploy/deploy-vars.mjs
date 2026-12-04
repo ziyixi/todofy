@@ -8,8 +8,8 @@
 //   the passkey registration window closes, an RFC 3339 UTC instant in whole seconds at most
 //   PASSKEY_WINDOW_MAX_HOURS after this deploy; `closed`, unset, empty or an instant already past all send `closed`,
 //   so a deleted or stale variable can only keep the window shut);
-// - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses
-//   and the analytics token (GitHub environment secrets, masked in the public Actions log).
+// - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses, the analytics token
+//   and, when set, the read-only GitHub token (GitHub environment secrets, masked in the public Actions log).
 //
 // Wrangler silently DELETES a var that a deploy does not send (the config has no keep_vars), so this
 // wrapper refuses to run unless every value is present and valid. Messages name the setting, never a value.
@@ -24,7 +24,7 @@
 // optionally, only to warn when it is reused as the analytics token (it is never written).
 // deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
-// deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN
+// deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN
 import { mergeWorkerSecrets, workerSecretSpec } from '../../tools/cloud-config/worker-secrets.mjs'
 import { fitsWorkerSecret } from './worker-secret-size.mjs'
 import { spawnSync } from 'node:child_process'
@@ -38,6 +38,8 @@ export const CONFIG = fileURLToPath(new URL('../wrangler.toml', import.meta.url)
 const ACCESS_EMAIL = /^(?=[\x21-\x7e]+$)[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX_ALIASES = 8
 const MAX_LIST_CHARS = 2048
+// The read-only GitHub token as Home reads it (worker/src/github-actions.ts TOKEN), with a floor no real token is under.
+const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/
 
 export class SettingError extends Error {
   constructor(name) {
@@ -119,6 +121,10 @@ export function generateSecrets(env) {
     // Used only for the GraphQL Analytics API; should be an "Account Analytics: Read" token (docs/setup.md §4).
     CF_ANALYTICS_TOKEN: checked(env, 'DASHBOARD_CF_ANALYTICS_TOKEN', /^[A-Za-z0-9_-]{20,200}$/),
   }
+  // Optional (docs/setup.md): a fine-grained token, Actions read on this repository only, for Home's reads of GitHub
+  // (design §4.1, §4.2). Unset or empty sends nothing, so a value the map or an earlier deploy put stays as it was.
+  const github = typeof env.DASHBOARD_GITHUB_ACTIONS_TOKEN === 'string' ? env.DASHBOARD_GITHUB_ACTIONS_TOKEN : ''
+  if (github !== '') personal.GITHUB_ACTIONS_TOKEN = checked(env, 'DASHBOARD_GITHUB_ACTIONS_TOKEN', GITHUB_TOKEN)
   const secrets = mergeWorkerSecrets('home', env, personal, SettingError)
   // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
   if (!Object.values(secrets).every(fitsWorkerSecret)) throw new SettingError(workerSecretSpec('home').github_secret)
