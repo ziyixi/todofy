@@ -66,7 +66,7 @@ jobs:
       private_sha: ${{ steps.private.outputs.sha }}
       # Where the private release runs: old (here, then Home) or new (the Private lane after this run succeeds).
       private_lane: ${{ steps.lane.outputs.mode }}
-      # New mode on a main push or an `all` dispatch only: whether the pinned private source is not released yet.
+      # New mode on a main push only: whether the pinned private source is not released yet.
       private_pending: ${{ steps.pending.outputs.pending }}
       tree: ${{ steps.tree.outputs.tree }}
       # Per-application outputs keep the production dependency ordering explicit below.
@@ -114,14 +114,14 @@ jobs:
         run: python3 .github/scripts/private_lane.py mode --github-output "$GITHUB_OUTPUT"
       # In new mode Home deploys its own changes here unless the pinned private source is not released yet: then its
       # registry and policy would change before the private release, so Home is deferred to the lane. Any failure to
-      # read the released source counts as pending.
+      # read the released source counts as pending. Only a push: the lane follows CI push runs only, so a dispatch
+      # defers nothing to it.
       - name: Compare the pinned and released private sources
         id: pending
         if: >-
           steps.lane.outputs.mode == 'new'
           && github.ref == 'refs/heads/main'
-          && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))
+          && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           PRIVATE_SHA: ${{ steps.private.outputs.sha }}
@@ -812,7 +812,9 @@ jobs:
 
   # New mode's marks for the Private lane, which runs after this run succeeds: this run left the private release to
   # it, and also Home's deploy when the pinned private source is not released yet. They print and hold nothing; the
-  # lane reads the first as the run's mode and the second as a Home deploy it owes.
+  # lane reads the first as the run's mode and the second as a Home deploy it owes. Only on a push: the lane follows
+  # CI push runs only (a dispatch's completion does not say which application it deployed), so a new-mode dispatch of
+  # `all` releases nothing private and defers nothing.
   private-lane-marker:
     name: Private release in the private lane
     needs: [changes]
@@ -821,8 +823,7 @@ jobs:
       && github.repository == 'ziyixi/todofy'
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.private_lane == 'new'
-      && (github.event_name == 'push'
-        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}
+      && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -840,8 +841,7 @@ jobs:
       && needs.changes.outputs.private_lane == 'new'
       && needs.changes.outputs.dashboard_deploy == 'true'
       && needs.changes.outputs.private_pending == 'true'
-      && (github.event_name == 'push'
-        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}
+      && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -937,9 +937,7 @@ jobs:
             || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
         || (needs.changes.outputs.private_lane == 'new'
           && needs.changes.outputs.dashboard_deploy == 'true'
-          && !(needs.changes.outputs.private_pending == 'true'
-            && (github.event_name == 'push'
-              || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))))) }}
+          && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push'))) }}
     permissions:
       contents: read
       actions: read

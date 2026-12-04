@@ -2589,7 +2589,9 @@ CI_EVENTS = {
 
 # mode, event (push and `all`/`dashboard` dispatches on main, a branch push), private_pending, dashboard_deploy,
 # release_required | whether private-home-artifact (and the gate's HAS_PRIVATE_HOME_ARTIFACT), Private deploy,
-# Dashboard deploy, `Private release in the private lane` and `Defer Home to the private lane` run.
+# Dashboard deploy, `Private release in the private lane` and `Defer Home to the private lane` run. The lane follows
+# CI push runs only, so in new mode a dispatch of `all` marks nothing and defers no Home deploy (Changes computes
+# private_pending only for a push; a dispatch row's value stands for a stale or forged output and changes nothing).
 SWITCH_TABLE = """
 old  push   true  true  true  | 0 1 1 0 0
 old  push   true  true  false | 0 0 1 0 0
@@ -2631,14 +2633,14 @@ new  push   false true  true  | 0 0 1 1 0
 new  push   false true  false | 0 0 1 1 0
 new  push   false false true  | 0 0 0 1 0
 new  push   false false false | 0 0 0 1 0
-new  all    true  true  true  | 0 0 0 1 1
-new  all    true  true  false | 0 0 0 1 1
-new  all    true  false true  | 0 0 0 1 0
-new  all    true  false false | 0 0 0 1 0
-new  all    false true  true  | 0 0 1 1 0
-new  all    false true  false | 0 0 1 1 0
-new  all    false false true  | 0 0 0 1 0
-new  all    false false false | 0 0 0 1 0
+new  all    true  true  true  | 0 0 1 0 0
+new  all    true  true  false | 0 0 1 0 0
+new  all    true  false true  | 0 0 0 0 0
+new  all    true  false false | 0 0 0 0 0
+new  all    false true  true  | 0 0 1 0 0
+new  all    false true  false | 0 0 1 0 0
+new  all    false false true  | 0 0 0 0 0
+new  all    false false false | 0 0 0 0 0
 new  app    true  true  true  | 0 0 1 0 0
 new  app    true  true  false | 0 0 1 0 0
 new  app    true  false true  | 0 0 0 0 0
@@ -2849,7 +2851,7 @@ class PrivateLaneSwitch(unittest.TestCase):
                                 env={"PATH": os.environ["PATH"], **base}, check=False)
         self.assertNotEqual(result.returncode, 0)
 
-    def test_the_pending_comparison_runs_for_new_mode_main_releases_and_fails_closed(self):
+    def test_the_pending_comparison_runs_for_new_mode_main_pushes_and_fails_closed(self):
         step = next(step for step in self.jobs["changes"]["steps"] if step.get("id") == "pending")
         self.assertEqual(step["name"], "Compare the pinned and released private sources")
         self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}", "PRIVATE_SHA": "${{ steps.private.outputs.sha }}"})
@@ -2863,7 +2865,7 @@ class PrivateLaneSwitch(unittest.TestCase):
                            "inputs.app": app, "inputs.resume_vps_release": resume}
                 with self.subTest(mode=mode, event=event):
                     self.assertIs(job_condition({"if": step["if"]}, context, strict=True),
-                                  mode == "new" and event in ("push", "all"))
+                                  mode == "new" and event == "push")
         sha, gitlink = "b" * 40, "c" * 40
         for answer, status, pending in (("pending=false", 0, "false"), ("pending=true", 0, "true"),
                                         ("pending=false", 1, "true"), ("", 0, "true"), ("::error::X", 1, "true"),
