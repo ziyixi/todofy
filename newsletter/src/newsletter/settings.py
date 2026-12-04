@@ -9,7 +9,7 @@ import uuid
 import zoneinfo
 
 # The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another.
-DEFAULT_MODEL = "gpt-6.1-sol"
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 
 def _number_env[Number: (int, float)](
