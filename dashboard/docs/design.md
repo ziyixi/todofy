@@ -369,7 +369,10 @@ invalid (§13). A new identity opens a `new` item. A present condition refreshes
 last sighting, at most hourly (rows written are a daily quota). A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
 between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
-as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
+as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
+(`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a zero count, so its
+item recovers instead once a fresh status shows none of its own records left (for the side-effect batch, no delivery,
+packet or Notion record; interrupted activities and workflow attempts never warn, so they never hold it open). A shelved item returns to `needs_owner`
 when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
 item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
 makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A recovered
