@@ -251,10 +251,14 @@ image is never fetched from the branch run. With scope `none` an exact-SHA green
 still-available artifacts. Missing or expired artifacts are built again instead of being treated as reusable.
 
 The gate never weakens: every check and artifact main still selects is a required producer, and with scope `full` or
-`partial` the gate also requires the reused run's ID. Prepare private verification makes the same lookup; a `full`
-decision whose branch run passed Private Bazel marks the pinned private revision verified (the same tree pins the same
-gitlink, and the same base gives the same cumulative diff), as an exact-SHA green run already did. The private
-release, Home's private publication, observer access and production verification run as before.
+`partial` the gate also requires the reused run's ID. Prepare private verification makes the same lookup (its
+`REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
+revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
+exact-SHA green run already did. Private Bazel on `main` then runs verified: it still plans the private selection and
+its release inputs, but does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+private Workers' binding check. This is the one change on the private side; `sha` mode restores exact-SHA-only private
+verification. The private release, Home's private publication, observer access and production verification run as
+before.
 
 The repository variable `CI_REUSE_MODE` is the switch. Unset (or `tree`) means the rules above. `sha` turns tree
 reuse off and restores the exact-SHA rule exactly: main plans the whole cumulative diff and reuses only an exact-SHA
