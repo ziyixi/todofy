@@ -21,6 +21,10 @@ Archived: 2026-12-04
   in new mode a lane failure that stands fails them too while they compare everything, so the reconcile stays red
   until a lane run settles or defers. A lane run whose `admit` answered `ci_not_green` fails as well; the Require
   job's summary says to make that commit's CI green first.
+- In new mode the reconcile after the lane's own daily run (a lane run whose event is `schedule`) also compares every
+  Worker, as the daily run does: it is a decisive reconcile every day, so it fails on a Worker drift the daily run
+  found instead of clearing that run's failure. After a lane run CI or a dispatch started, Workers stay with CI's
+  release jobs.
 - Home already watches the reconcile (`actions_reconcile_failed`, decisive conclusions only, `workflow_run` counted),
   so a failed lane run alerts through it, up to about 90 minutes after the run ends. Home's code is unchanged and the
   lane is not added to its watch list.
@@ -58,8 +62,9 @@ Local only so far, on the branch commits:
   repository (every lane run in old mode and every CI push run in new mode skipped, a CI dispatch followed in both),
   the context step's rows (settled, deferred, ci_not_green, superseded, ci_busy, shadow, rehearsal, failed, cancelled
   before and after `admit`, newer runs queued, short of `admit`, past it, settled, failed or stopped, standing
-  failures), the standing step, the job list with the new job, the literal default equal to
-  `private_lane.DEFAULT_MODE`, and every mode reader on one variable.
+  failures), the standing step, the Workers job after lane runs (only after the lane's daily run, in new mode), the
+  job list with the new job, the literal default equal to `private_lane.DEFAULT_MODE`, and every mode reader on one
+  variable.
 - `private_revision` rows: settled at the pin, at an older pin, MATCHES_PIN without a settled run, deferral within and
   past 36 hours (35.9 and 36.1), a failed run at the pin after its deferral, runs in flight, lane missing (59 and 61
   minutes), old mode skipping marked CI runs, fixed output; `metrics.py lane` over a synthetic snapshot and a fake

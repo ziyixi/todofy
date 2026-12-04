@@ -11,7 +11,7 @@ locks, deployment ordering and live verification.
 | [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications, the private application and Home |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
-| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each successful `main` CI (with `PRIVATE_LANE=new`, after each Private lane run on `main` and each successful CI dispatch instead); daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; in new mode fails for a failed lane run ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
+| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each successful `main` CI (with `PRIVATE_LANE=new`, after each Private lane run on `main` and each successful CI dispatch instead); daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (in new mode also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; in new mode fails for a failed lane run ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
@@ -628,8 +628,10 @@ The existing bootstrap, draining, admission and persistence rules continue to ap
 After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
 production is running the revision or that drift is resolved.
-The reconcile after CI (or after the Private lane in new mode) does not compare Workers: CI's release jobs verify the
-Workers it publishes, and every Worker is compared in the daily run or a manual `check`.
+The reconcile after CI (or in new mode after a Private lane run that CI or a dispatch started) does not compare
+Workers: CI's release jobs verify the Workers it publishes, and every Worker is compared in the daily run, in new mode
+also after the lane's own daily run (a decisive reconcile every day, so it fails on the Worker drift the daily run
+found instead of clearing that run's failure), or in a manual `check`.
 
 ## Local use
 

@@ -214,9 +214,13 @@ jobs:
   workers:
     name: Compare or repair ${{ matrix.app }}
     needs: context
-    # Daily and on dispatch only: after CI, each Worker it published was already verified by its own release job.
+    # Daily, on dispatch, and after the lane's own daily run in new mode (a decisive reconcile run every day, like the
+    # daily run, so it compares as much): after CI, each Worker it published was already verified by its own release
+    # job.
     if: >-
-      ${{ needs.context.outputs.enabled == 'true' && github.event_name != 'workflow_run'
+      ${{ needs.context.outputs.enabled == 'true'
+      && (github.event_name != 'workflow_run'
+        || (github.event.workflow_run.name == 'Private lane' && github.event.workflow_run.event == 'schedule'))
       && needs.context.outputs.operation != 'resume' && needs.context.outputs.operation != 'record' }}
     strategy:
       fail-fast: false

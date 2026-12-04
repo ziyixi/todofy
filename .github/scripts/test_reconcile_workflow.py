@@ -562,6 +562,71 @@ class ReconcileFollowsTheMode(unittest.TestCase):
                  "github.event.workflow_run.name": None}
         self.assertEqual(self.ran(daily), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})
 
+    def test_workers_compare_after_the_lanes_daily_run_as_after_the_daily_run(self):
+        """In new mode the reconcile after the lane's own daily run is a decisive run every day, newer than the daily
+        run's on most days: it compares every Worker as the daily run does, so its success does not clear a Worker
+        failure the daily run found. The reconcile after a lane run that CI or a dispatch started, and a CI-triggered
+        one, still leave Workers to CI's release jobs. In old mode no lane run starts any job."""
+        workers = self.jobs["workers"]
+
+        def compares(event, name, run_event, enabled="true", operation="check", context="success"):
+            values = {"github.event_name": event, "github.event.workflow_run.name": name,
+                      "github.event.workflow_run.event": run_event, "needs.context.result": context,
+                      "needs.context.outputs.enabled": enabled, "needs.context.outputs.operation": operation}
+            return job_condition(workers, values, strict=True, jobs=self.jobs)
+
+        rows = (
+            # (event, source workflow, the source run's own event, enabled, operation, compares)
+            # New mode, the lane's daily run settled or deferred: as the daily run.
+            ("workflow_run", "Private lane", "schedule", "true", "check", True),
+            ("workflow_run", "Private lane", "schedule", "true", "repair", True),
+            # The lane's daily run failed, was passed over, or main moved on: nothing is compared.
+            ("workflow_run", "Private lane", "schedule", "false", "check", False),
+            # A lane run a CI push run started (its own event is workflow_run), and a lane dispatch.
+            ("workflow_run", "Private lane", "workflow_run", "true", "check", False),
+            ("workflow_run", "Private lane", "workflow_dispatch", "true", "check", False),
+            # CI-triggered runs, whatever CI's own event.
+            ("workflow_run", "CI and deploy", "push", "true", "check", False),
+            ("workflow_run", "CI and deploy", "workflow_dispatch", "true", "check", False),
+            ("workflow_run", "CI and deploy", "schedule", "true", "check", False),
+            # The daily run and a dispatch, as before.
+            ("schedule", None, None, "true", "check", True),
+            ("schedule", None, None, "true", "repair", True),
+            ("workflow_dispatch", None, None, "true", "check", True),
+            ("workflow_dispatch", None, None, "true", "resume", False),
+            ("workflow_dispatch", None, None, "true", "record", False),
+        )
+        for event, name, run_event, enabled, operation, expected in rows:
+            with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
+                self.assertIs(compares(event, name, run_event, enabled, operation), expected)
+        # Every combination against the rule.
+        for event, name, run_event, enabled, operation in itertools.product(
+            ("schedule", "workflow_dispatch", "workflow_run"),
+            ("CI and deploy", "Private lane", "Synthetic other workflow"),
+            ("push", "workflow_dispatch", "schedule", "workflow_run"),
+            ("true", "false", ""),
+            ("check", "repair", "resume", "record"),
+        ):
+            run = event == "workflow_run"
+            name, run_event = (name, run_event) if run else (None, None)
+            expected = enabled == "true" and operation in ("check", "repair") and (
+                not run or (name == "Private lane" and run_event == "schedule"))
+            with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
+                self.assertIs(compares(event, name, run_event, enabled, operation), expected)
+        # Old mode: the lane's daily run starts no reconcile job, so no Worker is compared after it.
+        for variable in (None, "", "old"):
+            with self.subTest(variable=variable):
+                self.assertIs(self.starts(variable=variable, name="Private lane", run_event="schedule"), False)
+                self.assertIs(compares("workflow_run", "Private lane", "schedule", "", "", context="skipped"), False)
+        self.assertIs(self.starts(variable="new", name="Private lane", run_event="schedule"), True)
+        # The whole run after the lane's daily run that settled: everything the daily run compares, and the lane result.
+        daily_lane = {**self.outputs("success", enabled="true"), "github.event.workflow_run.event": "schedule"}
+        self.assertEqual(self.ran(daily_lane), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})
+        after_ci = {**daily_lane, "github.event.workflow_run.event": "workflow_run"}
+        self.assertEqual(self.ran(after_ci), {"infra", "vps", "inventory", "infra-result", "lane-result"})
+        self.assertEqual(self.ran({**daily_lane, "needs.context.outputs.enabled": "false",
+                                   "needs.infra.result": "skipped"}), {"lane-result"})
+
     def test_the_lane_result_job_fails_unless_the_run_succeeded(self):
         job = self.jobs["lane-result"]
         self.assertEqual(job["name"], "Require the private lane result")
