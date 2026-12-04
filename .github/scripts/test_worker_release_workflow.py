@@ -209,9 +209,29 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         record = next(step for step in recipe if "control.py record " in step.get("run", ""))
         self.assertEqual(gate["if"], "inputs.app == 'model-router'")
         self.assertEqual(gate["working-directory"], ".release-source")
-        self.assertEqual(gate["env"], {"CLOUDFLARE_API_TOKEN": "${{ secrets.CF_API_TOKEN }}"})
+        self.assertEqual(gate["env"], {"CLOUDFLARE_API_TOKEN": "${{ secrets.CF_DEPLOY_TOKEN }}"})
         self.assertLess(recipe.index(upload), recipe.index(gate))
         self.assertLess(recipe.index(gate), recipe.index(record))
+
+    def test_releases_hold_only_the_deploy_token_and_the_broad_token_stays_with_infrastructure(self):
+        # A secret a job references reaches its runner, so a release job must not name the broad token
+        # even as a fallback: only CF_DEPLOY_TOKEN (Workers, D1, R2 read, routes) reaches Worker and website releases.
+        workflows = ROOT / ".github/workflows"
+        for path in [workflows / "worker-release.yml", workflows / "website-release.yml",
+                     *sorted((ROOT / ".github/actions").glob("release-*/action.yml"))]:
+            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+                text = path.read_text()
+                self.assertNotRegex(text, r"secrets\.CF_API_TOKEN\b")
+                self.assertNotIn("toJSON(secrets)", text)
+        self.assertEqual(self.release_text.count("secrets.CF_DEPLOY_TOKEN }}"), 17)
+        reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
+        holders = sorted(
+            name for name, job in reconcile.items()
+            if "secrets.CF_API_TOKEN }}" in str(job.get("steps", ""))
+        )
+        self.assertEqual(holders, ["infra"])
+        inventory = next(step for step in reconcile["inventory"]["steps"] if "inventory.py" in step.get("run", ""))
+        self.assertEqual(inventory["env"], {"CLOUDFLARE_API_TOKEN": "${{ secrets.CF_DEPLOY_TOKEN }}"})
 
     def test_source_selection_is_inside_the_app_lock_and_production_environment(self):
         for app in APPS:

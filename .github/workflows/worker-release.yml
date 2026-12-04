@@ -96,7 +96,7 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           RELEASE_APP: ${{ inputs.app }}
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
           RELEASE_REPAIR: ${{ inputs.repair }}
@@ -152,7 +152,7 @@ jobs:
         uses: ./.github/actions/release-todofy
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           todofy-access-owner: ${{ secrets.TODOFY_ACCESS_OWNER }}
           todofy-access-owner-aliases: ${{ secrets.TODOFY_ACCESS_OWNER_ALIASES }}
           todofy-core-worker-secrets: ${{ secrets.TODOFY_CORE_WORKER_SECRETS }}
@@ -174,7 +174,7 @@ jobs:
         uses: ./.github/actions/release-dashboard
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-cf-analytics-token: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
@@ -187,7 +187,7 @@ jobs:
         uses: ./.github/actions/release-links
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           links-worker-secrets: ${{ secrets.LINKS_WORKER_SECRETS }}
@@ -197,7 +197,7 @@ jobs:
         uses: ./.github/actions/release-tasks
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           tasks-worker-secrets: ${{ secrets.TASKS_WORKER_SECRETS }}
       - name: Release watch
         id: watch
@@ -205,7 +205,7 @@ jobs:
         uses: ./.github/actions/release-watch
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           watch-worker-secrets: ${{ secrets.WATCH_WORKER_SECRETS }}
@@ -215,7 +215,7 @@ jobs:
         uses: ./.github/actions/release-mailsort
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           mailsort-worker-secrets: ${{ secrets.MAILSORT_WORKER_SECRETS }}
@@ -225,7 +225,7 @@ jobs:
         uses: ./.github/actions/release-recall
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           recall-worker-secrets: ${{ secrets.RECALL_WORKER_SECRETS }}
@@ -235,7 +235,7 @@ jobs:
         uses: ./.github/actions/release-storage
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
@@ -245,7 +245,7 @@ jobs:
         uses: ./.github/actions/release-fleet
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           fleet-access-owner: ${{ secrets.FLEET_ACCESS_OWNER }}
           fleet-access-owner-aliases: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
           fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
@@ -256,7 +256,7 @@ jobs:
         uses: ./.github/actions/release-model-router
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           model-router-worker-secrets: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
       - name: Release personal-mcp
         id: personal_mcp
@@ -264,7 +264,7 @@ jobs:
         uses: ./.github/actions/release-personal-mcp
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           personal-mcp-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           personal-mcp-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           personal-mcp-worker-secrets: ${{ secrets.PERSONAL_MCP_WORKER_SECRETS }}
@@ -274,7 +274,7 @@ jobs:
         uses: ./.github/actions/release-newsletter-console
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
@@ -284,20 +284,20 @@ jobs:
         uses: ./.github/actions/release-website-relay
         with:
           required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_API_TOKEN }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           website-relay-worker-secrets: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
       - name: Require Model Router owner connections before releasing callers
         if: inputs.app == 'model-router'
         working-directory: .release-source
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: python3 model-router/tools/check_connections.py
       - name: Verify provider identities and record successful deployment
         if: steps.preflight.outputs.required == 'true'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           RELEASE_APP: ${{ inputs.app }}
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
         run: python3 tools/cloud-release/control.py record --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source
@@ -358,7 +358,7 @@ jobs:
       - name: Verify the running version and complete only its receipt
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           RELEASE_APP: ${{ inputs.app }}
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
           RELEASE_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
