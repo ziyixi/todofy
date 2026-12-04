@@ -242,8 +242,10 @@ leaves still drop out.
 
 Artifacts come from the same run. Worker archives (`worker-<app>-<tree>`) are reused all or nothing: only when every
 selected Worker's `Build artifact (worker, <app>)` job in that run succeeded and every one of those archives is still
-unexpired; otherwise main builds them all. Images and the Recall extension embed the commit, so they come from that
-run only when its head SHA is main's SHA, and main builds them otherwise. Image and extension publishers read their
+unexpired with at least 24 hours left; otherwise main builds them all. The margin keeps "Re-run failed jobs" on a
+`main` deploy working, since a re-run reuses the Changes outputs and downloads the archives again. Images and the
+Recall extension embed the commit, so they come from that run (with the same margin) only when its head SHA is main's
+SHA, and main builds them otherwise. Image and extension publishers read their
 own run IDs (`image_artifact_run_id`, `extension_artifact_run_id`), never the Worker archive run, so a main-built
 image is never fetched from the branch run. With scope `none` an exact-SHA green branch run can still supply its
 still-available artifacts. Missing or expired artifacts are built again instead of being treated as reusable.

@@ -1,6 +1,7 @@
 """Release selection follows declared Bazel targets and preserves publication boundaries."""
 
 import contextlib
+import datetime as dt
 import io
 import json
 import os
@@ -1359,8 +1360,11 @@ TREE_ARTIFACTS = [item for item in TREE_SELECTED if item["kind"] != "website"]
 class ArtifactWorld(World):
     """The reused branch run as `releases.py select` re-reads it: run record, commit tree, jobs and artifacts."""
 
-    def __init__(self, *, sha="a" * 40, failed=(), expired=(), missing=(), **run):
+    def __init__(self, *, sha="a" * 40, failed=(), expired=(), missing=(), expiring=(), named_sha=None, **run):
+        """`expiring` artifacts have 23 hours left; the others 6 days. `named_sha` names the commit-stamped
+        artifacts with another commit than the run's head (a branch run's own ci.yml can name them anything)."""
         super().__init__()
+        self.now = dt.datetime.now(dt.UTC)
         self.add(int(REUSE_RUN), sha=sha, **run)
         self.jobs[REUSE_RUN] += [
             {"name": job_name(item), "status": "completed",
@@ -1368,7 +1372,14 @@ class ArtifactWorld(World):
             for item in TREE_ARTIFACTS
         ]
         self.artifacts = [
-            {"name": artifact_name(item, sha, TREE), "expired": item["app"] + "/" + item["kind"] in expired}
+            {
+                "name": artifact_name(item, named_sha or sha, TREE),
+                "expired": item["app"] + "/" + item["kind"] in expired,
+                "expires_at": (
+                    self.now + (dt.timedelta(hours=23) if item["app"] + "/" + item["kind"] in expiring
+                                else dt.timedelta(days=6))
+                ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
             for item in TREE_ARTIFACTS
             if item["app"] + "/" + item["kind"] not in missing
         ]
@@ -1379,8 +1390,9 @@ class ArtifactWorld(World):
             return {"total_count": len(self.artifacts), "artifacts": self.artifacts}
         return super().get(path)
 
-    def reuse(self, sha=MAIN_SHA, artifacts=TREE_ARTIFACTS, run=REUSE_RUN):
-        return releases.tree_reusable_artifacts(REPOSITORY, CURRENT, run, sha, TREE, artifacts, self.get)
+    def reuse(self, sha=MAIN_SHA, artifacts=TREE_ARTIFACTS, run=REUSE_RUN, now=None):
+        return releases.tree_reusable_artifacts(REPOSITORY, CURRENT, run, sha, TREE, artifacts, self.get,
+                                                now=now or self.now)
 
 
 def built(values):
@@ -1435,6 +1447,52 @@ class TreeArtifactReuseTests(unittest.TestCase):
                 self.assertEqual(built(values), [("worker", "recall"), ("worker", "tasks")])
                 self.assertEqual(values["artifact_run_id"], "")
                 self.assertEqual(values["image_artifact_run_id"], REUSE_RUN)
+
+    def test_an_archive_with_less_than_a_day_left_rebuilds_its_kind(self):
+        """A re-run of a failed main deploy reuses the Changes outputs and downloads the archives again, so a reused
+        artifact must outlive the margin: one Worker archive with 23 hours left rebuilds every Worker on main."""
+        self.assertEqual(releases.REUSE_ARTIFACT_MARGIN, dt.timedelta(hours=24))
+        world = ArtifactWorld(sha=MAIN_SHA, expiring=("recall/worker",))
+        reused = world.reuse()
+        self.assertEqual(set(reused), {"image", "extension"})
+        values = self.outputs(reused)
+        self.assertEqual(built(values), [("worker", "recall"), ("worker", "tasks")])
+        self.assertEqual(values["artifact_run_id"], "")
+        # The margin applies to the commit-stamped kinds as well.
+        self.assertEqual(set(ArtifactWorld(sha=MAIN_SHA, expiring=("newsletter/image",)).reuse()),
+                         {"worker", "extension"})
+        # With every archive 6 days from expiry, a day later they still qualify; five and a half days later they do not.
+        world = ArtifactWorld(sha=MAIN_SHA)
+        self.assertEqual(set(world.reuse(now=world.now + dt.timedelta(days=1))), {"worker", "image", "extension"})
+        self.assertEqual(world.reuse(now=world.now + dt.timedelta(days=5, hours=12)), {})
+
+    def test_an_archive_without_a_readable_expiry_is_not_reused(self):
+        for value in (None, "", "soon", "2026-13-40T00:00:00Z", "2099-01-01T00:00:00", 1893456000):
+            with self.subTest(expires_at=value):
+                world = ArtifactWorld(sha=MAIN_SHA)
+                for item in world.artifacts:
+                    if item["name"].startswith("worker-tasks-"):
+                        if value is None:
+                            del item["expires_at"]
+                        else:
+                            item["expires_at"] = value
+                self.assertEqual(set(world.reuse()), {"image", "extension"})
+        self.assertTrue(releases.expires_after("2099-01-01T00:00:00+00:00", dt.datetime.now(dt.UTC)))
+        self.assertFalse(releases.expires_after("2000-01-01T00:00:00Z", dt.datetime.now(dt.UTC)))
+
+    def test_commit_stamped_artifacts_of_main_sha_in_another_commits_run_are_not_reused(self):
+        """A branch run of this tree at another commit may list artifacts named after main's SHA (its own ci.yml
+        names them); images and the extension still come only from a run whose head is this commit."""
+        world = ArtifactWorld(sha="a" * 40, named_sha=MAIN_SHA)
+        names = {item["name"] for item in world.artifacts}
+        self.assertTrue({"newsletter-image-" + MAIN_SHA, "recall-extensions-" + MAIN_SHA} <= names)
+        reused = world.reuse()
+        self.assertEqual(reused, {"worker": {"id": REUSE_RUN, "url": REUSE_URL}})
+        values = self.outputs(reused)
+        self.assertEqual(run_ids(values), {"artifact_run_id": REUSE_RUN, "image_artifact_run_id": "",
+                                           "extension_artifact_run_id": ""})
+        self.assertEqual(values["extension_artifact_run_url"], "")
+        self.assertEqual(built(values), [("extension", "recall"), ("image", "newsletter"), ("image", "platform")])
 
     def test_images_and_the_extension_are_each_all_or_nothing_too(self):
         for case, kept in (

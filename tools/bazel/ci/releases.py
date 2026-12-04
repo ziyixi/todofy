@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import io
 import json
 import os
@@ -55,6 +56,9 @@ SHADOW_PREFIX = "REUSE_SHADOW "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 # The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
 ARTIFACT_KINDS = ("worker", "image", "extension")
+# Tree reuse takes an artifact from the branch run only while it has at least this long left before GitHub expires it
+# (7 days after that run). "Re-run failed jobs" on a main deploy reuses the Changes outputs and downloads it again.
+REUSE_ARTIFACT_MARGIN = dt.timedelta(hours=24)
 
 
 def github_request(
@@ -292,6 +296,17 @@ def reusable_artifacts(
     return {}
 
 
+def expires_after(expires_at: object, deadline: dt.datetime) -> bool:
+    """Whether GitHub's `expires_at` (ISO 8601) lies after the deadline; a missing or malformed time does not."""
+    if not isinstance(expires_at, str):
+        return False
+    try:
+        moment = dt.datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and moment > deadline
+
+
 def tree_reusable_artifacts(
     repository: str,
     run_id: str,
@@ -300,14 +315,18 @@ def tree_reusable_artifacts(
     tree: str,
     artifacts: list[Release],
     get: Callable[[str], dict],
+    *,
+    now: dt.datetime | None = None,
 ) -> dict[str, dict]:
     """The artifact kinds main takes from the reused branch run of its code tree: {kind: {"id", "url"}}.
 
     The run is proven again from GitHub's records (this workflow, a successful branch push whose head commit has this
     tree and whose latest `CI gate` passed). Worker archives depend only on the tree: they are reused all or nothing,
-    when every selected Worker's build job in that run succeeded and every `worker-<app>-<tree>` artifact is unexpired;
+    when every selected Worker's build job in that run succeeded and every `worker-<app>-<tree>` artifact is listed;
     otherwise main builds them all. Images and the Recall extension embed the commit, so they are reused only when the
-    run built this very commit, under the same all-or-nothing rule per kind; otherwise main builds them.
+    run built this very commit, under the same all-or-nothing rule per kind; otherwise main builds them. An artifact
+    counts as listed only while unexpired with at least REUSE_ARTIFACT_MARGIN left, so a re-run of a failed main
+    deploy, which reuses these outputs, can still download it.
     """
     if not artifacts or not reuse_run.isdigit() or reuse_run == str(run_id):
         return {}
@@ -328,7 +347,12 @@ def tree_reusable_artifacts(
     listing = get(f"/repos/{repository}/actions/runs/{reuse_run}/artifacts?per_page=100")[
         "artifacts"
     ]
-    available = {item["name"] for item in listing if item.get("expired") is False}
+    deadline = (now or dt.datetime.now(dt.UTC)) + REUSE_ARTIFACT_MARGIN
+    available = {
+        item["name"]
+        for item in listing
+        if item.get("expired") is False and expires_after(item.get("expires_at"), deadline)
+    }
     source = {"id": reuse_run, "url": run["html_url"]}
     reused = {}
     for kind in ARTIFACT_KINDS:
