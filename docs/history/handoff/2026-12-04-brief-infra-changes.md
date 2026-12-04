@@ -1,8 +1,8 @@
 # The ops brief lists CI and infrastructure merges
 
 Branch: claude/brief-infra-changes-1796377417
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -16,7 +16,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- CI on the pull request, then merge (Home and the remote MCP Worker release; no private release).
+- None in this branch. It releases Home and the remote MCP Worker; no private release.
 
 ## Merge order
 
@@ -26,6 +26,8 @@ Independent of other branches.
 
 - Local: `infra-changes` (11) and `items-brief` unit tests, the runtime digest suite (10), tsc and eslint pass;
   `buf lint`, `buf format`, `buf breaking` and `profile_breaking.py` against `origin/main` pass.
+- Pull request CI green, including every Bazel shard and the private checks (the first run caught the missing Bazel
+  target for the new module).
 
 ## After release
 
