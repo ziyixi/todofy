@@ -28,6 +28,9 @@ on:
       deployment_id:
         type: string
         default: ''
+      require_ci_success:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,10 +76,12 @@ jobs:
           RELEASE_SOURCE: ${{ inputs.source_sha }}
           RELEASE_EXPECTED_MAIN: ${{ inputs.expected_main_sha }}
           RELEASE_REPAIR: ${{ inputs.repair }}
+          RELEASE_REQUIRE_CI_SUCCESS: ${{ inputs.require_ci_success }}
         run: |
           args=()
           if [ "$RELEASE_REPAIR" = true ]; then args+=(--repair); fi
           if [ -n "$RELEASE_EXPECTED_MAIN" ]; then args+=(--expected-main-sha "$RELEASE_EXPECTED_MAIN"); fi
+          if [ "$RELEASE_REQUIRE_CI_SUCCESS" = true ]; then args+=(--require-ci-success); fi
           python3 tools/cloud-release/control.py prepare --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" "${args[@]}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +111,10 @@ jobs:
           if [ "$RELEASE_REPAIR" = true ]; then args+=(--repair); fi
           if [ "$RELEASE_CHECK_ONLY" = true ]; then args+=(--check-only); fi
           python3 tools/cloud-release/control.py preflight --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source "${args[@]}"
+      # A release takes the newest released private source on the selected source's history. A repair restores the
+      # private commit its receipt recorded, or the selected source's gitlink for a receipt from before that record.
       - name: Generate Home registration from the selected private source
+        id: private_catalog
         if: inputs.app == 'dashboard' && steps.preflight.outputs.required == 'true'
         uses: ./.github/actions/private-catalog
         with:
@@ -114,6 +122,10 @@ jobs:
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/private-catalog.json
           ops-policy-file: ${{ runner.temp }}/ops-policy.json
+          source: ${{ inputs.repair && 'gitlink' || 'released' }}
+          github-token: ${{ github.token }}
+          source-sha: ${{ steps.source.outputs.source_sha }}
+          revision: ${{ steps.source.outputs.private_sha }}
       - name: Download the checked Worker archive
         if: steps.preflight.outputs.required == 'true' && !inputs.repair
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -300,6 +312,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           RELEASE_APP: ${{ inputs.app }}
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
+          RELEASE_PRIVATE_SOURCE: ${{ steps.private_catalog.outputs.revision }}
         run: python3 tools/cloud-release/control.py record --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" --source-root .release-source
       - name: Remove the generated private registration
         if: always() && inputs.app == 'dashboard'

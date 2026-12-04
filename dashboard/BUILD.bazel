@@ -12,6 +12,7 @@ filegroup(
         "//.github/actions:private-catalog/action.yml",
         "//.github/actions:private-checkout/action.yml",
         "//.github/scripts:private_catalog.py",
+        "//.github/scripts:private_source.py",
         "//dashboard/deploy:source_deploy_vars_mjs",
     ],
     tags = [

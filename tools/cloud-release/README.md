@@ -32,6 +32,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 1. `prepare` accepts the full source SHA from the successful CI caller. For repair, it selects
    the app's latest verified GitHub Deployment; a supplied SHA must equal that record's SHA.
    `--expected-main-sha` additionally checks that the reviewed main revision has not changed.
+   `--require-ci-success` (the workflow's `require_ci_success`, off by default and not set by CI or reconcile)
+   additionally requires the newest completed `main` push or dispatch run of CI at the source to have succeeded
+   (`RELEASE_CI_NOT_GREEN`).
 2. Check out `source_sha` under `.release-source`. Build code, dependencies, Wrangler configs,
    generated resource inventory, and secret declarations come from that checkout (each Worker's
    `tools/cloud-config/secrets/<worker>.json`, or the shared `worker-secrets.json` of a source from before the
@@ -58,9 +61,13 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    error. Any other failure fails the step at once. The website's own release does not use it.
 5. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
    `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
-   identities, then writes a GitHub Deployment and a `success` status.
+   identities, then writes a GitHub Deployment and a `success` status. Home's evidence also names the private commit
+   its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
+   completing a saved receipt copies the value it recorded.
 
-`prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`.
+`prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`. For Home it also appends
+`private_sha`: the private commit a repaired or completed receipt recorded, empty for a normal release (which reads
+the newest released private source) and for a receipt from before that field (the release reads the source's gitlink).
 `preflight` appends `required=true|false` to `GITHUB_OUTPUT`. GitHub makes the environment output
 available to subsequent steps. `--check-only` always returns `required=false`, so the workflow
 skips builds, migrations, deployments, and success records. Local temporary-file cleanup may run.

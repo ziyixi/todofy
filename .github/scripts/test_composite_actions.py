@@ -446,6 +446,29 @@ class CompositeActions(unittest.TestCase):
             with self.subTest(action=name):
                 self.assertIn(f'"//.github/actions:{name}/action.yml"', build)
 
+    def test_home_declares_every_script_its_private_registration_runs(self):
+        """The private catalogue action runs .github/scripts/private_catalog.py, which imports private_source.py to read
+        the released private source; a change to either selects Home's release."""
+        build = (ROOT / "dashboard/BUILD.bazel").read_text().split('name = "release"', 1)[1].split("\n)\n", 1)[0]
+        action = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")
+        scripts = set()
+        for step in action["runs"]["steps"]:
+            scripts.update(re.findall(r"python3 \.github/scripts/([a-z_]+\.py)\b", step.get("run", "")))
+        self.assertEqual(scripts, {"private_catalog.py"})
+        pending = list(scripts)
+        while pending:
+            script = pending.pop()
+            for module in re.findall(r"(?m)^import ([a-z_]+)$", (ROOT / ".github/scripts" / script).read_text()):
+                if (ROOT / ".github/scripts" / (module + ".py")).is_file() and module + ".py" not in scripts:
+                    scripts.add(module + ".py")
+                    pending.append(module + ".py")
+        self.assertEqual(scripts, {"private_catalog.py", "private_source.py"})
+        exported = (ROOT / ".github/scripts/BUILD.bazel").read_text().split("exports_files([", 1)[1].split("])", 1)[0]
+        for script in scripts:
+            with self.subTest(script=script):
+                self.assertIn(f'"//.github/scripts:{script}"', build)
+                self.assertIn(f'"{script}"', exported)
+
     def test_the_reader_selects_shared_steps_by_literal_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

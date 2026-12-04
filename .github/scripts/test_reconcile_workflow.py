@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
 from catalog import load_catalog  # noqa: E402
+from workflow_sources import workflow_data
 
 WORKFLOW = REPO / ".github/workflows/personal-cloud-reconcile.yml"
 
@@ -51,6 +52,22 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/private-catalog.json"', block)
         self.assertNotIn("secrets.PRIVATE_CATALOG", block)
         self.assertNotIn("upload-artifact", block)
+
+    def test_inventory_registers_the_newest_released_private_source_of_its_main(self):
+        """The registration comes from the private commit Home's release reads: the newest released private source on
+        the reconciled main's history, found with the job token; never a repair's recorded commit."""
+        steps = workflow_data(WORKFLOW)["jobs"]["inventory"]["steps"]
+        generate = next(step for step in steps if step.get("uses") == "./.github/actions/private-catalog")
+        self.assertEqual(generate["with"], {
+            "source-root": ".",
+            "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
+            "output-file": "${{ runner.temp }}/private-catalog.json",
+            "source": "released",
+            "github-token": "${{ github.token }}",
+            "source-sha": "${{ needs.context.outputs.source_sha }}",
+        })
+        checkout = steps[0]
+        self.assertEqual(checkout["with"]["ref"], generate["with"]["source-sha"])
 
     def test_scheduled_inventory_compares_live_private_sources_without_naming_them(self):
         block = job(self.text, "inventory")

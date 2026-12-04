@@ -1,5 +1,5 @@
 name: private-catalog
-description: Generate the selected source's private catalogue, and optionally its compiled ops policy, on the protected runner.
+description: Generate the selected private revision's catalogue, and optionally its compiled ops policy, on the protected runner.
 inputs:
   source-root:
     description: Checked parent source directory
@@ -14,16 +14,44 @@ inputs:
     description: New runner-local compiled ops policy file (OPS_POLICY); empty compiles none
     required: false
     default: ''
+  source:
+    description: "'gitlink' takes the source's exact private gitlink; 'released' the newest released private source on the source's history"
+    required: false
+    default: gitlink
+  github-token:
+    description: Job token that reads the private deployment records, only for 'released'
+    required: false
+    default: ''
+  source-sha:
+    description: The checked parent source commit (the source root's HEAD); required for 'released'
+    required: false
+    default: ''
+  revision:
+    description: Exact private commit a repair restores from its receipt; it takes the place of 'source'
+    required: false
+    default: ''
+outputs:
+  revision:
+    description: The private commit the catalogue and policy were generated from
+    value: ${{ steps.private_catalog_source.outputs.revision }}
 runs:
   using: composite
   steps:
+    # Only this step receives the token, to read the deployment records; the private generators below never do.
     - name: Read the selected private revision
       id: private_catalog_source
       working-directory: .
       env:
         PRIVATE_CATALOG_SOURCE: ${{ inputs.source-root }}
+        PRIVATE_CATALOG_SELECTION: ${{ inputs.source }}
+        PRIVATE_CATALOG_SOURCE_SHA: ${{ inputs.source-sha }}
+        PRIVATE_CATALOG_REVISION: ${{ inputs.revision }}
+        GH_TOKEN: ${{ inputs.github-token }}
       shell: bash -e {0}
-      run: python3 .github/scripts/private_catalog.py revision --source-root "$PRIVATE_CATALOG_SOURCE" >> "$GITHUB_OUTPUT"
+      run: |
+        python3 .github/scripts/private_catalog.py revision --source-root "$PRIVATE_CATALOG_SOURCE" \
+          --source "$PRIVATE_CATALOG_SELECTION" --source-sha "$PRIVATE_CATALOG_SOURCE_SHA" \
+          --revision "$PRIVATE_CATALOG_REVISION" >> "$GITHUB_OUTPUT"
     - uses: ./.github/actions/private-checkout
       with:
         revision: ${{ steps.private_catalog_source.outputs.revision }}
@@ -36,9 +64,12 @@ runs:
       env:
         PRIVATE_CATALOG_SOURCE: ${{ inputs.source-root }}
         PRIVATE_CATALOG_OUTPUT: ${{ inputs.output-file }}
+        PRIVATE_CATALOG_REVISION: ${{ steps.private_catalog_source.outputs.revision }}
       shell: bash -e {0}
-      run: python3 .github/scripts/private_catalog.py generate --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT"
-    # Only when asked, from the same checked private revision (the step above compared it with the gitlink). The
+      run: |
+        python3 .github/scripts/private_catalog.py generate --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" \
+          --revision "$PRIVATE_CATALOG_REVISION"
+    # Only when asked, from the same checked private revision (the step above compared it with the selected one). The
     # generator prints nothing, exits with its fixed code and writes a new 0600 file only.
     - name: Compile the ops policy without exposing its contents
       working-directory: .
