@@ -1,8 +1,8 @@
 # Let the private lane release and redeploy Home behind a switch
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -28,19 +28,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-1. Branch CI green.
-2. Owner dispatches of Private lane on this branch (rehearsals; nothing releases or deploys):
-   - `force_home=true`, other inputs empty. Expect: `select` reports `mode=new reason=rehearsal`, `plan` runs,
-     `PRIVATE_LANE_ADMIT rehearsal=true go=<b> ...` printed, `PRIVATE_LANE_HOME redeploy=true reason=force_home`,
-     `home-artifact` uploads `worker-dashboard-<tree>`, `Private lane settled` prints `PRIVATE_LANE_REHEARSED`, and
-     `Private deploy` and `Dashboard deploy` are skipped (not `main`).
-   - `compare_with=<OLDER_PRIVATE_SHA>` (an older commit on the private `main` whose catalogue or compiled policy
-     digest differs from Home's current one), other inputs empty. Expect both private-catalog steps to run,
-     `PRIVATE_LANE_HOME redeploy=true reason=digest`, `home-artifact` uploading and the same skips. A rehearsal with
-     `compare_with` never counts Home as owed; `reason=owed` or `reason=current` fails this rehearsal.
-3. After the squash merge, in old mode: the merge commit's CI run shows `Private deploy` and `Build Home artifact for
-   private publication` exactly as before for its plan, and both private lane jobs skipped; Changes prints
-   `PRIVATE_LANE_MODE mode=old`. The lane run it triggers takes old mode and reports `agree=true`.
+- None on this branch. The checks after the merge are in `handoff/private-lane-switch-acceptance.md`.
 
 ## Merge order
 
@@ -51,14 +39,18 @@ before it, nothing alerts on a failed or deferred lane release.
 
 ## Evidence
 
-Local only so far, on the branch commits:
-
 - CI truth tables over mode x event x pending x Home change x release required (64 explicit rows), and the old-mode
   conditions match the conditions before this change on 4320 combinations; the lane's release and Home deploy never
   run off `main`, off the admitted attempt or with a calibration input. Job conditions are evaluated with
   `success()` over the whole needs chain, as GitHub does.
 - The touched `.github/scripts` and metrics tests pass, except failures that already happen at the base under the
   system Python; Bazel audit, docs, handoff and CI-tool checks pass; no `release:` or `recipe:` target selected.
+- Branch CI green: Changes printed `PRIVATE_LANE_MODE mode=old`; Private Bazel `release=false`; no deploy selected.
+- Rehearsals dispatched on this branch, both green: `force_home=true` gave `mode=new reason=rehearsal`,
+  `PRIVATE_LANE_ADMIT rehearsal=true go=false reason=ci_not_green` (the branch CI was still running),
+  `redeploy=true reason=force_home`, Home's archive uploaded and `PRIVATE_LANE_REHEARSED`; `compare_with` at a private
+  commit from before the last policy change gave `go=true reason=ready`, `redeploy=true reason=digest`, the archive
+  and `PRIVATE_LANE_REHEARSED`. In both, `Private deploy` and `Dashboard deploy` were skipped.
 
 ## After release
 
