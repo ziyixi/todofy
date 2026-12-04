@@ -416,6 +416,11 @@ export const DRIFT_CALLS_PER_TICK = 12;
  * outboundPerTick() within MAX_OUTBOUND_PER_TICK, so it fits Workers Free's 50 subrequests and needs nothing of Paid.
  */
 export const ACTIONS_CALLS_PER_TICK = 1;
+/**
+ * CI and infrastructure merges on main (infra-changes.ts): at most this many REST requests per tick, one watched path's
+ * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
+ */
+export const CHANGES_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */
