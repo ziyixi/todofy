@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHANGES_CALLS_PER_TICK,
   CHANGES_ENTRIES_MAX,
+  CHANGES_MAX_RESPONSE_BYTES,
   CHANGES_PATHS,
   CHANGES_PER_PAGE,
   CHANGES_READ_INTERVAL_MS,
@@ -20,7 +21,6 @@ import {
   type ChangesDoc,
 } from '../src/infra-changes.ts';
 import type { ActionsFetch } from '../src/github-actions.ts';
-import { ACTIONS_MAX_RESPONSE_BYTES } from '../src/github-actions.ts';
 
 const NOW = Date.parse('2026-10-01T12:00:00Z');
 const MIN = 60_000;
@@ -155,8 +155,48 @@ describe('the reads', () => {
     expect(limited).toMatchObject({ outcome: 'rate_limited', doc: { next_read_at: later + 2 * HOUR } });
   });
 
+  it('read a full page of long squash merge messages, as GitHub lists them', async () => {
+    // Each listed commit carries its pull request's description: a page of the workflows measured about 330 KiB.
+    const body = (n: number) => `ci: a synthetic change (#${String(200 + n)})\n\n${'A long synthetic description. '.repeat(240)}`;
+    const rows = Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN, body(n + 1)));
+    const size = JSON.stringify(rows).length;
+    expect(size).toBeGreaterThan(330 * 1024);
+    expect(size).toBeLessThan(CHANGES_MAX_RESPONSE_BYTES);
+    const result = await pollChanges(ENV, NO_CHANGES, NOW, fake(ok(rows)).fetch);
+    expect(result.outcome).toBe('ok');
+    expect(result.doc.commits).toHaveLength(CHANGES_PER_PAGE);
+    expect(result.doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, truncated: true });
+  });
+
+  it('let a path whose reads keep failing wait behind the others, not hold them back', async () => {
+    const failing = () => new Response('{}', { status: 500 });
+    const asked: string[] = [];
+    let doc: ChangesDoc = NO_CHANGES;
+    let at = NOW;
+    // The workflows fail every time; the other paths answer one merge each.
+    for (let tick = 0; tick < 6; tick += 1) {
+      const { fetch, calls } = fake(() => {
+        const path = new URL(calls[0]?.url ?? '').searchParams.get('path') ?? '';
+        return path === '.github/workflows' ? failing() : ok([commit(CHANGES_PATHS.findIndex((entry) => entry.path === path), NOW - HOUR)])();
+      });
+      const result = await pollChanges(ENV, doc, at, fetch);
+      if (result.calls === 1) asked.push(new URL(calls[0]?.url ?? '').searchParams.get('path') ?? '');
+      doc = result.doc;
+      at = Math.max(at + 30 * MIN, doc.next_read_at);
+    }
+    expect(asked.slice(0, 5)).toEqual(['.github/workflows', '.github/actions', 'infra', 'platform/k3s', '.github/workflows']);
+    const view = changesView(doc, NOW - DAY, at);
+    expect(view.status).toBe('unavailable');
+    expect(view.entries.map((entry) => entry.areas[0])).toEqual(['actions', 'infra', 'cluster']);
+    // A document stored before the tries were kept reads its paths by their last successful read.
+    const stored = storedChanges({ version: 1, configured: true, paths: { '.github/workflows': { checked_at: NOW, truncated: false } }, commits: [], next_read_at: 0, consecutive_failures: 0 });
+    const next = fake(ok([]));
+    await pollChanges(ENV, stored, NOW + MIN, next.fetch);
+    expect(new URL(next.calls[0]?.url ?? '').searchParams.get('path')).toBe('.github/actions');
+  });
+
   it('refuse an answer that is too large or not a listing', async () => {
-    const large = await pollChanges(ENV, NO_CHANGES, NOW, fake(() => new Response('x'.repeat(ACTIONS_MAX_RESPONSE_BYTES + 1), { status: 200 })).fetch);
+    const large = await pollChanges(ENV, NO_CHANGES, NOW, fake(() => new Response('x'.repeat(CHANGES_MAX_RESPONSE_BYTES + 1), { status: 200 })).fetch);
     expect(large.outcome).toBe('too_large');
     const many = await pollChanges(ENV, NO_CHANGES, NOW, fake(ok(Array.from({ length: CHANGES_PER_PAGE + 1 }, (_unused, n) => commit(n, NOW)))).fetch);
     expect(many.outcome).toBe('invalid_response');

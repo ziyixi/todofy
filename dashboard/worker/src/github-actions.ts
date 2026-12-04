@@ -49,8 +49,8 @@ export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
 /** Runs asked for per read: enough to find the newest decisive one past cancelled, skipped and dispatched runs. */
 export const ACTIONS_RUNS_PER_PAGE = 10;
-/** A larger answer is a failed read (a run is about 11 KiB of JSON, so a full page is about 110 KiB). */
-export const ACTIONS_MAX_RESPONSE_BYTES = 256 * 1024;
+/** A larger answer is a failed read (a run is about 15 KiB of JSON, so a full page measured about 150 KiB). */
+export const ACTIONS_MAX_RESPONSE_BYTES = 1024 * 1024;
 export const ACTIONS_TIMEOUT_MS = 10_000;
 /** The first wait after a failed read (one tick); it doubles with each failure up to ACTIONS_BACKOFF_MAX_MS. */
 export const ACTIONS_BACKOFF_MS = 30 * MINUTE_MS;
