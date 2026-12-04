@@ -499,9 +499,14 @@ right after setting `new`, before the next daily reconcile (13:41 UTC, ahead of 
 **The drill.** The owner sets `new` only after it passes. Before step 1, with no CI or lane run in flight, check that
 nothing is pending, as in step 3 of the rollback above: the released private source at `main` is `main`'s gitlink,
 the `private_sha` of Home's newest receipt is that released commit, and no CI run on `main` after that receipt's
-commit ran `Defer Home to the private lane`. Hold merges to `main` from step 1 until step 4 has set `old` again: any CI
+commit ran `Defer Home to the private lane`. CI at `main`'s head must be green as well (the newest completed CI push or
+dispatch run at that commit succeeded): otherwise `admit` answers `ci_not_green` and step 1 fails `Private lane
+settled` with `PRIVATE_LANE_NOT_SETTLED`. Hold merges to `main` from step 1 until step 4 has set `old` again: any CI
 run in between runs in new mode, so a merge, a private pin above all, would get its release from the lane outside the
-owner's go.
+owner's go. Steps 2 and 3 must not straddle the lane's own daily run (`23 15 * * *`, 15:23 UTC, which GitHub often
+starts late): in new mode it settles, and its reconcile's success can replace step 2's failure before Home reads it.
+Start step 2 only after that day's scheduled lane run has completed and its reconcile concluded, and before step 3
+check that no scheduled lane run ran after step 2; if one did, repeat step 2.
 
 1. Set `PRIVATE_LANE=new` and dispatch Private lane on `main` without inputs: it runs in new mode, finds nothing to
    release and Home current, and settles; its reconcile passes and the private revision check reports the pin settled.

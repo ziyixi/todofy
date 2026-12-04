@@ -18,7 +18,12 @@ lane result` until a lane run settles or defers (`docs/history/handoff/2026-12-0
    Secrets and variables, Actions, Variables); each dispatch is the owner's or Claude's action, always of Private lane
    on `main`. Before step 1 confirm nothing is pending (`docs/ci-cd.md`, rollback step 3): the released private source
    at `main` is `main`'s gitlink, Home's newest receipt has that `private_sha`, and no CI run after it deferred Home.
-   Hold merges to `main` from step 1 until step 4 has set `old`.
+   CI at `main`'s head must be green (its newest completed CI push or dispatch run succeeded); otherwise `admit`
+   answers `ci_not_green` and step 1 fails with `PRIVATE_LANE_NOT_SETTLED`. Hold merges to `main` from step 1 until
+   step 4 has set `old`. Steps 2 and 3 must not straddle the lane's own daily run (cron `23 15 * * *`, 15:23 UTC,
+   often late; in new mode it settles, and its reconcile can clear step 2's failure before Home reads it): start
+   step 2 only after that day's scheduled lane run has completed and its reconcile concluded, and before step 3
+   check that no scheduled lane run ran after step 2 (if one did, repeat step 2).
    1. Set `PRIVATE_LANE=new`; dispatch with all inputs at their defaults (`force_home` false, `calibrate_base` and
       `compare_with` empty). Expect `PRIVATE_LANE_SELECT mode=new ...`, nothing to release, `PRIVATE_LANE_HOME
       redeploy=false reason=current` and `PRIVATE_LANE_SETTLED`; its reconcile runs its jobs green, prints
