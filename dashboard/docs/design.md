@@ -356,11 +356,14 @@ between; a harmless one when its signature changed or its verdict's validity end
 as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
 when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
 item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
-makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. An item in
-`new`, `in_progress`, `needs_owner` or `fixed_pending_verify` whose condition recovered and was last seen six hours ago
-(`RECOVERED_CLOSE_MS`, past a round and a full brief) is closed with the reason `recovered`: a problem that went away by
-itself needs no one to close it, and its return opens the item again. A security item stays the owner's, and nothing
-closes without a valid policy. A failed projection writes nothing and the digest goes on.
+makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A recovered
+condition's item records when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or
+`fixed_pending_verify` whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the
+reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself
+needs no one to close it, the owner could still have seen it, and its return opens the item again with its own
+evidence. A security item stays the owner's, an item the owner returned with a note waits for the round, an owner's
+question has no condition and never closes this way, and nothing closes without a valid policy. A failed projection
+writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -386,7 +389,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
             ─shelve (until)──────────────▶ shelved ─(ends: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
-new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: condition away 6 h)─▶ closed
+new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: away 6 h, after a full brief)─▶ closed
 ```
 
 Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one

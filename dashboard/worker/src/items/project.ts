@@ -17,9 +17,11 @@
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.
- * - An item in new, in_progress, needs_owner or fixed_pending_verify whose condition recovered and was last seen
- *   RECOVERED_CLOSE_MS ago is closed as recovered, unless `closable` keeps it (a security item stays the owner's). Its
- *   return opens it again like any closed item.
+ * - A recovered condition's item records when (its evidence's `recovered` time). An item in new, in_progress,
+ *   needs_owner or fixed_pending_verify whose condition has stayed away RECOVERED_CLOSE_MS since then is closed as
+ *   recovered, unless `closable` keeps it (HomeState's: a security item, an item the owner returned with a note, one no
+ *   full brief read has shown yet). An owner's question has no condition and is never closed. A return opens the item
+ *   again like any closed item, with the condition's own evidence.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AttentionItem, OpsSeverity } from '../api-types.ts';
@@ -33,10 +35,13 @@ import { newEtag, type ItemStore, type ItemUpdate } from './store.ts';
 export const SEEN_STEP_MS = HOUR_MS;
 
 /**
- * How long a recovered condition stays away before Home closes its item: past a round and a full brief, so a condition
- * that comes and goes within the hour (a sighting can be SEEN_STEP_MS old) is not closed and reopened between them.
+ * How long a recovered condition stays away before Home closes its item, timed from the projection that saw it recover
+ * (never from an old sighting: a source that could not be read for hours recovers only once read again).
  */
 export const RECOVERED_CLOSE_MS = 6 * HOUR_MS;
+
+/** The evidence time that records when the projection saw an item's condition recover. */
+export const RECOVERED_TIME = 'recovered';
 
 export interface Projection {
   readonly created: number;
@@ -157,10 +162,15 @@ export function projectItems(store: ItemStore, conditions: readonly InboxConditi
     }
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     for (const item of store.active()) {
-      if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) store.update(item, { active: false });
+      if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) {
+        const times = { ...item.evidence.times, [RECOVERED_TIME]: new Date(now).toISOString() };
+        store.update(item, { active: false, evidence: checkEvidence({ ...item.evidence, times }) ?? item.evidence });
+      }
     }
-    for (const item of store.recoveredSince(now - RECOVERED_CLOSE_MS)) {
-      if (!closable(item)) continue;
+    for (const item of store.recoveredOpen()) {
+      // An item that recovered before its time was recorded counts from its last sighting.
+      const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');
+      if (now - (Number.isFinite(at) ? at : item.last_seen) < RECOVERED_CLOSE_MS || !closable(item)) continue;
       if (apply(store, item, { kind: 'recovered' }, now) !== item) recovered++;
     }
     return { created, reopened, unavailable, recovered };

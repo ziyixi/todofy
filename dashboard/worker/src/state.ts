@@ -87,7 +87,7 @@ import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
 import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
-import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
+import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
 import {
   hashProof, PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView,
   type PasskeyView, type ProofCheck, type ProofRefusal, type ProofView, type RegistrationInput, type RequestOptions,
@@ -105,7 +105,7 @@ import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
-import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type PolicyState } from './ops-policy.ts';
+import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type OpsPolicy, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -353,6 +353,18 @@ interface AppliedRow extends Record<string, SqlStorageValue> {
   last_call_at: number | null;
   last_error: string | null;
   consecutive_failures: number;
+}
+
+/**
+ * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
+ * policy, never a security item (the owner's, on Home), never one the owner returned with a note for a new diagnosis
+ * (it waits for the round), and only once a full brief read came after it opened or turned critical, so the owner could
+ * have seen even an incident of the night.
+ */
+export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | null, item: Item): boolean {
+  if (policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code))) return false;
+  if (item.owner_note !== null && item.owner_note.at >= item.state_at) return false;
+  return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }
 
 export class HomeState extends DurableObject<Env> {
@@ -1648,12 +1660,9 @@ export class HomeState extends DurableObject<Env> {
       : app === 'dashboard' && GUARD_CODES.includes(code) ? true
       : code === VERIFY_DUE_CODE ? true
       : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
-    // Home closes an item whose condition recovered and stayed away, except a security item (the owner's, on Home) and
-    // none without a valid policy.
-    const closable = (item: { readonly app: string; readonly code: string }): boolean => {
-      const policy = this.policyState?.policy ?? null;
-      return policy !== null && !(securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code));
-    };
+    const policy = this.policyState?.policy ?? null;
+    const lastFull = this.inbox.lastFullRead();
+    const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item);
     try {
       const result = projectItems(this.inbox, items, now, recovered, closable);
       if (result.created + result.reopened + result.unavailable + result.recovered > 0) console.log(JSON.stringify({ event: 'items', ...result }));
