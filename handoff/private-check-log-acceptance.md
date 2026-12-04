@@ -19,6 +19,9 @@ private job.
 2. Through 2026-12-11, count `PRIVATE_TEST_FLAKY` lines and `retried=` totals in private job logs (counts only) and
    check 0 label lines on passing private jobs.
 3. If a private step fails meanwhile, confirm its full output, the failing tests' logs included, is in the log.
+4. On the next sharded run (a pin whose diff selects more than 30 private tests), the shards' `PRIVATE_SHARD`
+   counts add up to the plan's `count=` and each matches its `PRIVATE_TEST_COUNTS`, and the run's only private
+   artifact is `private-target-index-<sha>` (`gh api repos/ziyixi/todofy/actions/runs/<id>/artifacts`).
 
 ## After release
 

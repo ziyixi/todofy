@@ -1,8 +1,8 @@
 # Hand the private test shards positions in the private test list, not names
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -26,21 +26,6 @@ Updated: 2026-12-04
   release and deploy jobs, permissions and the gate are unchanged.
 - Docs: `docs/ci-cd.md` (Private checks) and `tools/bazel/ci/README.md`.
 - Deploys nothing: no release facade depends on a changed file (see Evidence).
-
-## Remaining
-
-1. Push and get branch CI green (`CI gate`). Without a gitlink move, Private Bazel plans this branch in skip mode,
-   so the new steps first run in the drill.
-2. Drill on this branch (the lander makes both commits): one commit moves the `private` gitlink to the revision
-   pinned by #224, so all three shards run; a later commit moves it back. In that run:
-   - each shard prints the pre-change values for that revision: `PRIVATE_SHARD 0/3 targets=63 list_sha256=19d7d448444b`,
-     `PRIVATE_SHARD 1/3 targets=63 list_sha256=28097bf660fd`, `PRIVATE_SHARD 2/3 targets=62 list_sha256=cb1d5b2a618b`,
-     and its `PRIVATE_TEST_COUNTS targets=` equals that count;
-   - every private plan and shard job passes and its log has 0 label lines
-     (`grep -cE '@@?[^ /]*private//[A-Za-z0-9_]'` prints 0);
-   - the run's artifacts (`gh api repos/ziyixi/todofy/actions/runs/<id>/artifacts`) list `private-target-index-<sha>`
-     and no other private artifact.
-3. Record the drill's results here, then archive this file in the last commit before merging.
 
 ## Merge order
 
@@ -71,13 +56,18 @@ the private release retry pin uses the same branch name afterwards.
   passed.
 - Release impact: `attr(tags, 'release:', //...) intersect rdeps(//..., set(<changed files and rules>))` and the
   same with `recipe` are empty, and no public input of the private release depends on a changed file.
+- Drill on this branch: a commit moved the `private` gitlink to the revision pinned by #224 and a later commit moved
+  it back. Against the current pin the planner selected 193 tests (more than the earlier drills' 188, because the
+  pin moved in #237, so their list digests do not apply). The shards printed `PRIVATE_SHARD i/3` with 65, 64 and 64
+  targets, the round robin of 193, each with a matching `PRIVATE_TEST_COUNTS` (all passed, `retried=0`); no index
+  step failed, so every shard's query matched the plan job's digest. Every private plan and shard job passed with 0
+  label lines, and the run's only artifacts were `private-target-index-<sha>` (1 day) and the public Bazel plan.
 
 ## After release
 
 - The `main` run deploys nothing; Private Bazel plans in skip mode unless the gitlink moves.
-- The next natural sharded run (a pin pull request whose diff selects more than 30 private tests) repeats the drill's
-  checks: matching `PRIVATE_SHARD` and `PRIVATE_TEST_COUNTS` counts, 0 label lines, only the index as a private
-  artifact.
+- The next natural sharded run repeats the drill's checks; that is item 4 of the `Branch: none` follow-up
+  `handoff/private-check-log-acceptance.md`.
 - A shard re-run downloads the plan job's index: after a day, re-run all jobs of the run (the plan job uploads a new
   index), not only the failed shard.
-- Rollback: revert the commits (weekday); nothing to undeploy.
+- Rollback: revert the squash commit (weekday); nothing to undeploy.
