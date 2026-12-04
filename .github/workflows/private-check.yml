@@ -111,7 +111,7 @@ jobs:
       - name: Check the guarded public paths
         if: ${{ !inputs.verified }}
         env:
-          GUARD_SINCE: 7203fdf20936b381f996886b088e1e6c3af646d9
+          GUARD_SINCE: b026fff75f5d3b3efe8dea7e9858f278928c769c
           BASE_SHA: ${{ inputs.base }}
         run: |
           required=false
