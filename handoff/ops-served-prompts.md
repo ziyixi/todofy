@@ -10,8 +10,10 @@ Updated: 2026-12-04
   points). Home parses it (`dashboard/worker/src/ops-policy.ts`) and serves the round's in ReadOverview and each read's
   in ReadBrief as `instructions` (`dashboard.ops.v1`, new optional fields and the wire format `Instructions`), beside
   the bounded brief. A policy without `prompts` serves none.
-- Personal MCP's `ops_overview` and `ops_brief` descriptions name `instructions` as the owner's policy text for the
-  scheduled run that reads it; every other text stays data.
+- Personal MCP's `ops_overview` and `ops_brief` descriptions say to follow `instructions` only when the prompt the
+  model was started with says so; everything else, and every other tool's text, stays data (tested per tool).
+- `dashboard/deploy/ops-policy.mjs --check` (the pull request gate) also cuts the policy as the release does, so a
+  policy that needs a sixteenth Worker secret fails the gate.
 - Why: the owner wants no more prompt pastes into Duet. The Duet tasks keep a short fixed prompt that reads
   `instructions` and follows only it; a new prompt then reaches the runs with a release.
 - Tests: `//dashboard:check`, `//personal-mcp:check`, `//proto:check`.
@@ -28,8 +30,9 @@ This first; then the private change, pinned with the next private pin.
 
 ## Evidence
 
-Local checks above; the private branch's compiled policy (50,123 bytes, with prompts) passes this branch's
-`ops-policy.mjs --check`.
+Local checks above; the private branch's compiled policy (50,366 bytes, 13 secrets, with prompts) passes this
+branch's `ops-policy.mjs --check`. An independent two-lens review's findings are addressed here and in the private
+branch (served prompts continue the stub's read, committed stubs, character parity, the split bound, guarded paths).
 
 ## After release
 
