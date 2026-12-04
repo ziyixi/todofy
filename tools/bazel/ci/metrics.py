@@ -9,10 +9,15 @@ workerd test times the planner packs shards by; that file is the only thing the 
 `python3 tools/bazel/ci/metrics.py reuse --runs 20` aggregates the tree reuse decisions recent main pushes logged
 (REUSE_SHADOW), the minutes a full-scope reuse would have saved, and whether main and the named branch run built the
 same Worker archive digests for one tree; it writes nothing.
+`python3 tools/bazel/ci/metrics.py lane` reports the private lane's adoption over the last 15 days: whether new-mode
+main pushes still ran a private release or private Home artifact job in CI (by pin class), the lane's releases and
+Home redeploys with their reasons, its deferrals and the runs that replayed them, and the acceptance criteria for
+removing CI's own private release; it writes nothing unless asked to save its snapshot.
 
 Runs, jobs, the Changes job log, compare and tree reads come from `gh api`; file lists and gitlinks come from
 read-only Git commands. Reports carry category labels, counts and public commit prefixes only (the reuse report
-also names public Worker apps and run IDs): never job names, commit titles, branch names or private revisions. A
+also names public Worker apps and run IDs, the lane report run IDs and fixed reason words): never job names, commit
+titles, branch names or private revisions. A
 private gitlink is kept only as a truncated hash (unsalted, so it hides nothing the public tree does not already
 show) so runs can be compared. The script refuses private repositories and any cache or snapshot path inside the
 repository.
@@ -1567,6 +1572,361 @@ def reuse_main(argv: list[str], *, github: GitHub | None = None, stdout=None) ->
     return 0
 
 
+# Private lane adoption (reads only) --------------------------------------------------------------------
+
+LANE_WORKFLOW = "private-deploy.yml"
+LANE_DAYS = 15
+# CI's two marker jobs in new mode, and the lane's jobs whose conclusions and fixed log lines the report reads.
+LANE_MARKER = "Private release in the private lane"
+LANE_HOME_MARKER = "Defer Home to the private lane"
+LANE_ADMIT = "Admit the private release"
+LANE_REPORT = "Report the shadow comparison"
+LANE_HOME_COMPARE = "Compare Home's private inputs"
+LANE_DEFERRED = "Private lane deferred"
+LANE_SETTLED = "Private lane settled"
+# The words private_lane.py prints; anything else on a line (a command echo, a variable) never matches.
+LANE_HOME_LINE = re.compile(
+    r"(?<![A-Za-z0-9_])PRIVATE_LANE_HOME redeploy=(true|false) reason=(force_home|owed|digest|current)$"
+)
+LANE_DEFERRED_LINE = re.compile(r"(?<![A-Za-z0-9_])PRIVATE_LANE_DEFERRED reason=(freeze|busy)$")
+LANE_HOME_REASONS = ("digest", "owed", "force_home")
+LANE_REQUIRED_PUSHES = 10
+LANE_REQUIRED_RELEASES = 2
+
+
+def ran(job: dict) -> bool:
+    return job.get("conclusion") not in NOT_RUN
+
+
+def log_match(text: str | None, pattern: re.Pattern) -> tuple[str, ...] | None:
+    """The groups of the last log line matching `pattern` after its timestamp; None when the log is gone or silent."""
+    found = None
+    for line in (text or "").splitlines():
+        match = pattern.search(LOG_TIME.sub("", line.lstrip("\ufeff"), count=1).rstrip())
+        if match:
+            found = match.groups()
+    return found
+
+
+def lane_ci_row(github: GitHub, git: Git, repo: str, raw: dict) -> dict:
+    """A completed CI push run on main: its mode (the marker job succeeded) and whether CI's own private release or
+    private Home artifact job ran."""
+    jobs = run_jobs(github, repo, raw["id"], scope="latest")
+
+    def succeeded(name: str) -> bool:
+        return any(job.get("name") == name and job.get("conclusion") == "success" for job in jobs)
+
+    return {
+        "id": int(raw["id"]),
+        "head_sha": raw["head_sha"],
+        "created_at": raw.get("created_at"),
+        "conclusion": raw.get("conclusion"),
+        "mode": "new" if succeeded(LANE_MARKER) else "old",
+        "private_release": any(classify_job(job.get("name") or "") == "private-release" and ran(job) for job in jobs),
+        "home_artifact": any(job.get("name") == HOME_ARTIFACT and ran(job) for job in jobs),
+        "home_deferred": succeeded(LANE_HOME_MARKER),
+        "pin_class": pin_class(git.first_parent_changed(raw["head_sha"])),
+    }
+
+
+def lane_run_row(github: GitHub, repo: str, raw: dict) -> dict:
+    """A Private lane run on main: its mode, whether it settled, deferred, released or redeployed Home, and the fixed
+    reasons its Home comparison and deferral printed. A run that concluded skipped did nothing and is not read."""
+    row = {
+        "id": int(raw["id"]),
+        "head_sha": raw["head_sha"],
+        "event": raw.get("event"),
+        "status": raw.get("status"),
+        "conclusion": raw.get("conclusion"),
+        "created_at": raw.get("created_at"),
+        "mode": None,
+        "settled": False,
+        "deferred": False,
+        "released": False,
+        "home_deployed": False,
+        "home_reason": None,
+        "deferral_reason": None,
+    }
+    if raw.get("conclusion") == "skipped":
+        return row
+    jobs = run_jobs(github, repo, raw["id"], scope="latest")
+
+    def named(name: str) -> list[dict]:
+        return [job for job in jobs if job.get("name") == name]
+
+    def succeeded(name: str) -> bool:
+        return any(job.get("conclusion") == "success" for job in named(name))
+
+    if any(ran(job) for name in (LANE_ADMIT, LANE_DEFERRED, LANE_SETTLED) for job in named(name)):
+        row["mode"] = "new"
+    elif any(ran(job) for job in named(LANE_REPORT)):
+        row["mode"] = "old"
+    row["settled"] = succeeded(LANE_SETTLED)
+    row["deferred"] = succeeded(LANE_DEFERRED)
+    row["released"] = any(
+        classify_job(job.get("name") or "") == "private-release" and job.get("conclusion") == "success" for job in jobs
+    )
+    row["home_deployed"] = succeeded(HOME_RELEASE)
+    if row["home_deployed"]:
+        for job in named(LANE_HOME_COMPARE):
+            found = log_match(github.text(f"repos/{repo}/actions/jobs/{job['id']}/logs"), LANE_HOME_LINE)
+            if found and found[0] == "true":
+                row["home_reason"] = found[1]
+    if row["deferred"]:
+        for job in named(LANE_DEFERRED):
+            found = log_match(github.text(f"repos/{repo}/actions/jobs/{job['id']}/logs"), LANE_DEFERRED_LINE)
+            if found:
+                row["deferral_reason"] = found[0]
+    return row
+
+
+def collect_lane(github: GitHub, git: Git, repo: str, since: str, until: str) -> dict:
+    """Completed CI push runs and Private lane runs on main created in the window, oldest first."""
+    ci = [
+        lane_ci_row(github, git, repo, raw)
+        for raw in list_runs(github, repo, "ci.yml", since, until)
+        if raw.get("head_branch") == "main" and raw.get("event") == "push" and raw.get("status") == "completed"
+    ]
+    lane = [
+        lane_run_row(github, repo, raw)
+        for raw in list_runs(github, repo, LANE_WORKFLOW, since, until)
+        if raw.get("head_branch") == "main"
+    ]
+    for rows in (ci, lane):
+        rows.sort(key=lambda row: (row["created_at"], row["id"]))
+    return {"schema": SCHEMA, "repo": repo, "window": {"since": since, "until": until}, "ci": ci, "lane": lane}
+
+
+def lane_mode_counts(rows: list[dict]) -> dict:
+    by_class = {}
+    for label in (*PIN_CLASSES, "unknown"):
+        members = [row for row in rows if (row["pin_class"] or "unknown") == label]
+        if members:
+            by_class[label] = {
+                "runs": len(members),
+                "private_release": sum(row["private_release"] for row in members),
+                "home_artifact": sum(row["home_artifact"] for row in members),
+            }
+    return {
+        "runs": len(rows),
+        "private_release": sum(row["private_release"] for row in rows),
+        "home_artifact": sum(row["home_artifact"] for row in rows),
+        "home_deferred": sum(row["home_deferred"] for row in rows),
+        "by_pin_class": by_class,
+    }
+
+
+def compute_lane(snapshot: dict) -> dict:
+    ci = sorted(snapshot["ci"], key=lambda row: (row["created_at"], row["id"]))
+    lane = sorted(snapshot["lane"], key=lambda row: (row["created_at"], row["id"]))
+    new = [row for row in ci if row["mode"] == "new"]
+    old = [row for row in ci if row["mode"] == "old"]
+    first_new = new[0]["created_at"] if new else None
+    pins = []
+    for row in ci:
+        if row["pin_class"] not in PIN_RUNS:
+            continue
+        # The lane run CI's completion started at the same commit.
+        follow = next(
+            (
+                run
+                for run in lane
+                if run["head_sha"] == row["head_sha"] and run["event"] == "workflow_run"
+                and (run["created_at"], run["id"]) > (row["created_at"], row["id"])
+            ),
+            None,
+        )
+        pins.append(
+            {
+                "run_id": row["id"],
+                "commit": row["head_sha"][:12],
+                "mode": row["mode"],
+                "pin_class": row["pin_class"],
+                "private_release": row["private_release"],
+                "home_artifact": row["home_artifact"],
+                "lane_run_id": follow["id"] if follow else None,
+                "lane_settled": follow["settled"] if follow else None,
+                "lane_released": follow["released"] if follow else None,
+                "lane_home": (follow["home_reason"] or "unknown") if follow and follow["home_deployed"] else None,
+            }
+        )
+    deployed = [run for run in lane if run["home_deployed"]]
+    reasons = Counter(run["home_reason"] or "unknown" for run in deployed)
+    deferrals = []
+    for run in lane:
+        if not run["deferred"]:
+            continue
+        replay = next(
+            (
+                later
+                for later in lane
+                if later["settled"] and (later["created_at"], later["id"]) > (run["created_at"], run["id"])
+            ),
+            None,
+        )
+        deferrals.append(
+            {
+                "run_id": run["id"],
+                "reason": run["deferral_reason"] or "unknown",
+                "replayed_by": replay["id"] if replay else None,
+                "replay_event": replay["event"] if replay else None,
+                "hours": rounded(minutes(run["created_at"], replay["created_at"]) / 60, 1) if replay else None,
+            }
+        )
+    quiet = [row for row in new if not row["private_release"] and not row["home_artifact"]]
+    released = sum(run["released"] for run in lane)
+    other = sum(count for reason, count in reasons.items() if reason not in LANE_HOME_REASONS)
+    return {
+        "schema": SCHEMA,
+        "window": snapshot["window"],
+        "ci": {"new": lane_mode_counts(new), "old": lane_mode_counts(old)},
+        "mode": {
+            "new_pushes": len(new),
+            "old_pushes": len(old),
+            "first_new": first_new,
+            "old_after_new": sum(row["created_at"] > first_new for row in old) if first_new else 0,
+        },
+        "pins": pins,
+        "lane": {
+            "runs": len(lane),
+            "new_mode": sum(run["mode"] == "new" for run in lane),
+            "old_mode": sum(run["mode"] == "old" for run in lane),
+            "settled": sum(run["settled"] for run in lane),
+            "deferred": len(deferrals),
+            "released": released,
+            "failed": sum(run["conclusion"] in (*FAILED, "startup_failure", "cancelled") for run in lane),
+            "by_event": dict(sorted(Counter(run["event"] for run in lane if run["mode"] == "new").items())),
+        },
+        "home_redeploys": {
+            "total": len(deployed),
+            "by_reason": {reason: reasons[reason] for reason in (*LANE_HOME_REASONS, "unknown") if reasons[reason]},
+        },
+        "deferrals": deferrals,
+        "criteria": {
+            "new_mode_pushes_without_private_jobs": {
+                "value": len(quiet),
+                "required": LANE_REQUIRED_PUSHES,
+                "with_private_jobs": len(new) - len(quiet),
+                "met": len(quiet) >= LANE_REQUIRED_PUSHES and len(quiet) == len(new),
+            },
+            "lane_releases": {
+                "value": released,
+                "required": LANE_REQUIRED_RELEASES,
+                "met": released >= LANE_REQUIRED_RELEASES,
+            },
+            "home_redeploys_on_digest_owed_or_force_home": {
+                "value": len(deployed) - other,
+                "other": other,
+                "met": other == 0,
+            },
+        },
+    }
+
+
+def render_lane(report: dict) -> str:
+    window = report["window"]
+    lines = [f"Private lane adoption, {window['since']} .. {window['until']}"]
+    for mode in ("new", "old"):
+        counts = report["ci"][mode]
+        lines.append(
+            f"  CI main pushes, {mode} mode: {counts['runs']} (private release job {counts['private_release']}, "
+            f"private Home artifact {counts['home_artifact']}, Home deferred {counts['home_deferred']})"
+        )
+        for label, values in counts["by_pin_class"].items():
+            lines.append(
+                f"    {label}: {values['runs']} (private release job {values['private_release']}, "
+                f"private Home artifact {values['home_artifact']})"
+            )
+    mode = report["mode"]
+    lines.append(f"  old-mode pushes after the first new-mode push: {mode['old_after_new']}")
+    for pin in report["pins"]:
+        lane = (
+            f"lane run {pin['lane_run_id']} settled {str(pin['lane_settled']).lower()}, released "
+            f"{str(pin['lane_released']).lower()}, Home {pin['lane_home'] or 'not redeployed'}"
+            if pin["lane_run_id"]
+            else "no lane run"
+        )
+        lines.append(
+            f"  pin {pin['commit']} ({pin['pin_class']}, {pin['mode']} mode, CI run {pin['run_id']}): private release "
+            f"job {str(pin['private_release']).lower()}, private Home artifact {str(pin['home_artifact']).lower()}; "
+            + lane
+        )
+    lane = report["lane"]
+    lines.append(
+        f"  lane runs on main: {lane['runs']} (new mode {lane['new_mode']}, old mode {lane['old_mode']}; settled "
+        f"{lane['settled']}, deferred {lane['deferred']}, released {lane['released']}, failed {lane['failed']})"
+    )
+    homes = report["home_redeploys"]
+    reasons = ", ".join(f"{reason} {count}" for reason, count in homes["by_reason"].items())
+    lines.append(f"  Home redeploys from the lane: {homes['total']}" + (f" ({reasons})" if reasons else ""))
+    for item in report["deferrals"]:
+        replay = (
+            f"replayed by run {item['replayed_by']} ({item['replay_event']}) after {number(item['hours'])} h"
+            if item["replayed_by"]
+            else "not replayed yet"
+        )
+        lines.append(f"  deferral run {item['run_id']} ({item['reason']}): {replay}")
+    for name, item in report["criteria"].items():
+        lines.append(f"  criterion {name}: {item['value']} ({'met' if item['met'] else 'not met'})")
+    return "\n".join(lines) + "\n"
+
+
+def lane_parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        prog="metrics.py lane",
+        description="Report the private lane's adoption and the criteria for removing CI's own private release.",
+    )
+    result.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    result.add_argument("--since", type=parse_time, help=f"window start (default: {LANE_DAYS} days before --until)")
+    result.add_argument("--until", type=parse_time, help="window end (default: now)")
+    result.add_argument("--json", action="store_true", help="print the report as JSON")
+    result.add_argument("--git-dir", help="local clone with origin/main fetched (default: the repository top level)")
+    result.add_argument("--save-snapshot", metavar="FILE", help="write the collected snapshot (outside the repository)")
+    result.add_argument("--snapshot", metavar="FILE", help="compute from a saved snapshot, without gh or Git")
+    return result
+
+
+def lane_main(
+    argv: list[str],
+    *,
+    github: GitHub | None = None,
+    git: Git | None = None,
+    roots: Callable[[str | None], list[Path]],
+    now: Callable[[], dt.datetime],
+    stdout=None,
+) -> int:
+    stdout = stdout or sys.stdout
+    try:
+        args = lane_parser().parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    try:
+        until = args.until or now()
+        since = args.since or until - dt.timedelta(days=LANE_DAYS)
+        if since >= until:
+            raise Refused("--since must be before --until")
+        if args.save_snapshot and inside(args.save_snapshot, roots(args.git_dir)):
+            raise Refused("metrics.py never writes inside the repository; choose a path outside it")
+        if args.snapshot:
+            snapshot = json.loads(Path(args.snapshot).read_text())
+        else:
+            github = github or GitHub()
+            assert_public(github, args.repo)
+            git = git or Git(Path(args.git_dir or os.getcwd()))
+            snapshot = collect_lane(github, git, args.repo, iso(since), iso(until))
+            if args.save_snapshot:
+                Path(args.save_snapshot).expanduser().write_text(json.dumps(snapshot, indent=1) + "\n")
+        report = compute_lane(snapshot)
+    except Refused as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 2
+    except (DataError, OSError, ValueError, KeyError) as error:
+        print(f"metrics.py: {error}", file=sys.stderr)
+        return 1
+    stdout.write(json.dumps(report, indent=2) + "\n" if args.json else render_lane(report))
+    return 0
+
+
 # Command line -----------------------------------------------------------------------------------------
 
 
@@ -1649,6 +2009,8 @@ def main(
         return durations_main(argv[1:], github=github, stdout=stdout)
     if argv[:1] == ["reuse"]:
         return reuse_main(argv[1:], github=github, stdout=stdout)
+    if argv[:1] == ["lane"]:
+        return lane_main(argv[1:], github=github, git=git, roots=roots, now=now, stdout=stdout)
     try:
         args = parser().parse_args(argv)
     except SystemExit as exit_:

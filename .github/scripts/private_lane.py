@@ -27,8 +27,11 @@ release (`busy`) in the same case.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
 redeployed, `report` prints the shadow comparison, `admit` and `settle` gate and check a new-mode run, and `mode` reads
-the variable. Every input arrives through the environment; dispatch inputs are validated here, and the GitHub API is
-read with private_source.GitHub (GET only, retried).
+the variable. `reconcile` is Personal cloud reconcile's reading of a completed lane run on `main` in new mode: a
+failure it reports, a settled or deferred run it reconciles, any other run it passes over (still reporting a failure
+no later lane run has decided past), and `standing` is the same report for a reconcile run the lane did not start.
+Every input arrives through the environment; dispatch inputs are validated here, and the GitHub API is read with
+private_source.GitHub (GET only, retried).
 """
 
 import argparse
@@ -112,6 +115,28 @@ SHA_OUTPUTS = ("revision", "released_parent", "released_private", "shadow_base",
                "home_revision")
 OUTPUTS = ("mode", "proceed", "reason", "freeze", "attempt", "force_home", "old_release", "old_home", "home_owed",
            *SHA_OUTPUTS)
+
+# This workflow and the jobs of its runs that reconciliation and the private revision check read.
+LANE_WORKFLOW = ".github/workflows/private-deploy.yml"
+ADMIT_JOB = "Admit the private release"
+REPORT_JOB = "Report the shadow comparison"
+DEFERRED_JOB = "Private lane deferred"
+SETTLED_JOB = "Private lane settled"
+# The newest lane runs on main read for the newest run that decided, newest first.
+LANE_RUNS = 30
+# The conclusions of a lane run that failed.
+LANE_FAILED = ("failure", "timed_out", "startup_failure")
+# What a lane run decided about the private release (decision): it failed, it settled or deferred the release, or it
+# is still running past admit, so its own completion decides.
+DECISIONS = ("failure", "settled", "deferred", "in_flight")
+# A job a run's listing does not hold (yet), unlike a listed job still running, whose conclusion is None.
+UNLISTED = "unlisted"
+# reconcile's answers. `failure`: the newest lane run on main that decided failed: this run (its conclusion, or
+# `cancelled` after admit answered) or another (`standing`); `success`: this run settled, or admit deferred its
+# release, and CI is green at its commit; `ignore`: any other run, passed over with one of IGNORED.
+RECONCILE_RESULTS = ("failure", "success", "ignore")
+IGNORED = ("newer_run", "not_proceeded", "superseded", "shadow", "stopped", "ci_not_green", "running")
+STANDING = "standing"
 
 # The files the home job generates (relative to RUNNER_TEMP): the lane's (r) and Home's current (h) inputs.
 HOME_FILES = {
@@ -325,6 +350,24 @@ def job_succeeded(api, repository, run_id, name):
                 return job.get("conclusion") == "success"
         if len(jobs) < JOBS_PER_PAGE:
             return False
+    raise Refused(UNAVAILABLE)
+
+
+def job_conclusions(api, repository, run_id, names, unlisted=None):
+    """The conclusion of each of `names` among run `run_id`'s jobs in their latest attempt (None for a listed job that
+    has not concluded, `unlisted` for a job not listed). Every page is read until all are found or the end; more than
+    JOB_PAGES pages fail closed."""
+    found = {}
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            if not isinstance(job.get("name"), str):
+                raise Refused(UNAVAILABLE)
+            if job["name"] in names and job["name"] not in found:
+                found[job["name"]] = job.get("conclusion")
+        if len(found) == len(names) or len(jobs) < JOBS_PER_PAGE:
+            return {name: found.get(name, unlisted) for name in names}
     raise Refused(UNAVAILABLE)
 
 
@@ -693,6 +736,139 @@ def report(values):
     return "PRIVATE_LANE_SHADOW " + " ".join(f"{key}={value}" for key, value in fields.items()), agree
 
 
+def lane_runs(api, repository):
+    """The newest LANE_RUNS lane runs on main, newest first (by id)."""
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/private-deploy.yml/runs?branch=main"
+                           f"&per_page={LANE_RUNS}"), "workflow_runs")
+    kept = []
+    for run in runs[:LANE_RUNS]:
+        identifier, status = run.get("id"), run.get("status")
+        if type(identifier) is not int or identifier <= 0 or not isinstance(status, str):
+            raise Refused(UNAVAILABLE)
+        if run.get("head_branch") == "main":
+            kept.append(run)
+    return sorted(kept, key=lambda run: run["id"], reverse=True)
+
+
+def decision(api, repository, run):
+    """What lane run `run` on main decided about the private release (one of DECISIONS), from its own jobs, or None.
+
+    - `failure`: it failed, timed out or never started, or it was cancelled after admit answered (`success` or
+      `failure`): it proceeded in new mode and did not finish;
+    - `settled` or `deferred`: it succeeded and `Private lane settled` or `Private lane deferred` succeeded;
+    - `in_flight`: it is queued or running and its admit job is listed, neither skipped nor cancelled: it proceeded,
+      and its own completion decides;
+    - None: it decided nothing. It concluded skipped (a CI completion the lane does not follow), was stopped by select
+      or superseded at admit, ran in old mode (the shadow), was cancelled before admit (a pending run another
+      replaced), or is still short of admit, which may yet skip it."""
+    status, conclusion = run.get("status"), run.get("conclusion")
+    if status != "completed":
+        admit_job = job_conclusions(api, repository, run["id"], (ADMIT_JOB,), unlisted=UNLISTED)[ADMIT_JOB]
+        return "in_flight" if admit_job not in (UNLISTED, "skipped", "cancelled") else None
+    if conclusion in LANE_FAILED:
+        return "failure"
+    if conclusion not in ("success", "cancelled"):
+        return None
+    jobs = job_conclusions(api, repository, run["id"], (ADMIT_JOB, DEFERRED_JOB, SETTLED_JOB))
+    if conclusion == "cancelled":
+        return "failure" if jobs[ADMIT_JOB] in ("success", "failure") else None
+    if jobs[SETTLED_JOB] == "success":
+        return "settled"
+    if jobs[DEFERRED_JOB] == "success":
+        return "deferred"
+    return None
+
+
+def newest_decision(api, repository, runs):
+    """The decision of the newest of `runs` (newest first) that decided something, or None."""
+    for run in runs:
+        found = decision(api, repository, run)
+        if found is not None:
+            return found
+    return None
+
+
+def reconcile(environment, api):
+    """(result, reason) for Personal cloud reconcile after a lane run on main completed (RECONCILE_RESULTS, IGNORED).
+
+    - succeeded with `Private lane settled` or `Private lane deferred`: `success` when the newest completed CI run at
+      its commit succeeded (else `ci_not_green`); no other run is read, since a newer run's own reconcile is newer;
+    - failed, timed out or failed to start, or cancelled after admit answered: `failure` (its conclusion, or
+      `cancelled`), unless a newer lane run on main decided (see decision): `newer_run` when that run settled,
+      deferred or is still running past admit, `standing` when it failed;
+    - any other run is passed over: superseded at admit (`superseded`), an old-mode shadow run (`shadow`), a run
+      select stopped (`stopped`: ci_busy, superseded, ci_not_green, the old-mode daily run), one cancelled before
+      admit (`not_proceeded`) or one running again (`running`, `Re-run all jobs`: its own completion is reconciled).
+      Such a run compares nothing, and its reconcile would otherwise conclude success over a failure that still
+      stands: when the newest lane run on main that decided (this one when it is running past admit) failed, the
+      answer is `failure` with `standing`."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    run_id = environment.get("LANE_RUN_ID", "")
+    sha = environment.get("LANE_RUN_SHA", "")
+    if not REPOSITORY.fullmatch(repository) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not _sha(sha):
+        raise Refused(INPUT_INVALID)
+    api = _Cached(api)
+    run = _get(api, f"/repos/{repository}/actions/runs/{run_id}")
+    if not isinstance(run, dict):
+        raise Refused(UNAVAILABLE)
+    path, head = run.get("path"), run.get("head_repository")
+    if (
+        not isinstance(path, str)
+        or path.split("@", 1)[0] != LANE_WORKFLOW
+        or run.get("id") != int(run_id)
+        or run.get("head_branch") != "main"
+        or run.get("head_sha") != sha
+        or not isinstance(head, dict)
+        or head.get("full_name") != repository
+    ):
+        raise Refused(EVENT_INVALID)
+    status, conclusion = run.get("status"), run.get("conclusion")
+    if status != "completed":
+        own, reason = decision(api, repository, run), "running"
+    elif conclusion in LANE_FAILED:
+        own, reason = "failure", conclusion
+    elif conclusion in ("cancelled", "success"):
+        jobs = job_conclusions(api, repository, run_id, (ADMIT_JOB, REPORT_JOB, DEFERRED_JOB, SETTLED_JOB))
+        if conclusion == "cancelled":
+            proceeded = jobs[ADMIT_JOB] in ("success", "failure")
+            own, reason = ("failure", "cancelled") if proceeded else (None, "not_proceeded")
+        elif jobs[SETTLED_JOB] == "success" or jobs[DEFERRED_JOB] == "success":
+            settled = "settled" if jobs[SETTLED_JOB] == "success" else "deferred"
+            return ("success", settled) if ci_green(api, repository, sha, "main") else ("ignore", "ci_not_green")
+        elif jobs[ADMIT_JOB] == "success":
+            own, reason = None, "superseded"
+        elif jobs[REPORT_JOB] == "success":
+            own, reason = None, "shadow"
+        else:
+            own, reason = None, "stopped"
+    else:
+        raise Refused(EVENT_INVALID)
+    runs = [listed for listed in lane_runs(api, repository) if listed["id"] != int(run_id)]
+    newest = newest_decision(api, repository, [listed for listed in runs if listed["id"] > int(run_id)])
+    if newest is None:
+        newest = own or newest_decision(api, repository, [listed for listed in runs if listed["id"] < int(run_id)])
+        if newest == "failure":
+            return "failure", reason if own == "failure" else STANDING
+    elif newest == "failure":
+        return "failure", STANDING
+    return "ignore", "newer_run" if own == "failure" else reason
+
+
+def standing(environment, api):
+    """(mode, failed) for a Personal cloud reconcile run the lane did not start (the daily run, or a CI completion it
+    follows): in new mode whether the newest lane run on main that decided (see decision) failed. Its reconcile then
+    fails too, so a run that compares only infrastructure never concludes success over a lane failure that stands.
+    Old mode reads nothing: the lane only shadows CI there."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    if not REPOSITORY.fullmatch(repository):
+        raise Refused(INPUT_INVALID)
+    lane_mode = mode(environment.get("PRIVATE_LANE", ""))
+    if lane_mode == "old":
+        return lane_mode, False
+    api = _Cached(api)
+    return lane_mode, newest_decision(api, repository, lane_runs(api, repository)) == "failure"
+
+
 def _write_outputs(path, values):
     for key, value in values.items():
         if "\n" in key + value:
@@ -713,7 +889,7 @@ def _home_inputs(environment):
 def main(argv=None, *, api=None, git=None, now=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("mode", "select", "home-plan", "home-compare", "report", "admit",
-                                              "settle"))
+                                              "settle", "reconcile", "standing"))
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
@@ -739,6 +915,18 @@ def main(argv=None, *, api=None, git=None, now=None, environment=None):
             print("PRIVATE_LANE_ADMIT " + ("rehearsal=true " if rehearsal else "") + " ".join(
                 f"{key}={values[key]}" for key in ("go", "reason", "release_required", "attempt")
             ))
+            return 0
+        if args.operation == "reconcile":
+            api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+            result, reason = reconcile(environment, api)
+            _write_outputs(args.github_output, {"result": result, "reason": reason})
+            print(f"PRIVATE_LANE_RECONCILE result={result} reason={reason}")
+            return 0
+        if args.operation == "standing":
+            api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+            lane_mode, failed = standing(environment, api)
+            _write_outputs(args.github_output, {"failed": _text(failed)})
+            print(f"PRIVATE_LANE_STANDING mode={lane_mode} failed={_text(failed)}")
             return 0
         if args.operation == "settle":
             line = settle({

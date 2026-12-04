@@ -997,8 +997,9 @@ class Workflow(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout, output),
                                  (1, "::error::PRIVATE_LANE_HOME_INVALID\n", ""))
 
-    def test_home_does_not_watch_the_lane_yet(self):
-        # Home reads the newest completed runs of its watched workflows; the lane joins them in a later change.
+    def test_home_does_not_watch_the_lane(self):
+        # Home reads the newest completed runs of its watched workflows. A failed lane run reaches it through Personal
+        # cloud reconcile, which follows the lane in new mode (test_reconcile_workflow), so the lane is not one of them.
         source = (ROOT / "dashboard/worker/src/github-actions.ts").read_text()
         table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
         self.assertNotIn(WORKFLOW.name, table)

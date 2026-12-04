@@ -1,12 +1,23 @@
 # Inspection is the default and routine repair is opt-in. Any other infrastructure change is applied only by
 # "Infra apply", with the expect line this run prints.
+#
+# After main's releases it follows where the private release runs (the repository variable PRIVATE_LANE, unset means
+# old; docs/ci-cd.md, "Private lane"): in old mode each successful CI run, in new mode each completed Private lane run
+# and each successful CI run the lane does not follow (a dispatch). In new mode a lane run that failed fails "Require
+# the private lane result", which Home reports, and so does every later daily, CI-triggered or passed-over lane run
+# here until a lane run settles or defers. Every event this run does not follow is decided at job level, so its run
+# concludes skipped and Home passes over it. A lane run it follows but then passes over (every `ignore` answer of
+# private_lane.py reconcile: an old-mode run, superseded at admit, stopped by select, settled or deferred with its
+# commit's CI no longer green, cancelled before admit, running again, or a failed run a newer lane run took over from)
+# compares nothing and concludes success, like the reconcile of a CI run on main that a newer push superseded, unless
+# a lane failure stands.
 name: Personal cloud reconcile
 
 on:
   schedule:
     - cron: '41 13 * * *'
   workflow_run:
-    workflows: [CI and deploy]
+    workflows: [CI and deploy, Private lane]
     branches: [main]
     types: [completed]
   workflow_dispatch:
@@ -40,20 +51,64 @@ env:
 jobs:
   context:
     name: Select current main and requested operation
+    # A dispatch or the daily run on main; a successful CI run on main in old mode, and in new mode one the lane does
+    # not follow (any event but push); a Private lane run on main in new mode that completed with a decision (success,
+    # failure, timed_out, startup_failure or cancelled). The mode's literal default is private_lane.DEFAULT_MODE.
     if: >-
       ${{ (github.event_name != 'workflow_run' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_run'
-        && github.event.workflow_run.name == 'CI and deploy'
-        && github.event.workflow_run.conclusion == 'success'
         && github.event.workflow_run.head_branch == 'main'
-        && github.event.workflow_run.head_repository.full_name == github.repository) }}
+        && github.event.workflow_run.head_repository.full_name == github.repository
+        && ((github.event.workflow_run.name == 'CI and deploy'
+            && github.event.workflow_run.conclusion == 'success'
+            && ((vars.PRIVATE_LANE || 'old') == 'old' || github.event.workflow_run.event != 'push'))
+          || (github.event.workflow_run.name == 'Private lane'
+            && (github.event.workflow_run.conclusion == 'success'
+              || github.event.workflow_run.conclusion == 'failure'
+              || github.event.workflow_run.conclusion == 'timed_out'
+              || github.event.workflow_run.conclusion == 'startup_failure'
+              || github.event.workflow_run.conclusion == 'cancelled')
+            && (vars.PRIVATE_LANE || 'old') == 'new'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: the lane's runs and their jobs, and CI's runs at a lane run's commit; contents: main's head.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       enabled: ${{ steps.context.outputs.enabled }}
       source_sha: ${{ steps.context.outputs.source_sha }}
       operation: ${{ steps.context.outputs.operation }}
+      lane_result: ${{ steps.context.outputs.lane_result }}
     steps:
+      - name: Check out main's scripts for the private lane's result
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_run'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # Whether the lane run failed (a newer lane run on main that decided takes over from a failed one), settled or
+      # deferred its release with CI green at its commit, or is one to pass over, which still reports a failure that
+      # stands; .github/scripts/private_lane.py reconcile.
+      - name: Read the private lane run
+        id: lane
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE_RUN_ID: ${{ github.event.workflow_run.id }}
+          LANE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 .github/scripts/private_lane.py reconcile --github-output "$GITHUB_OUTPUT"
+      # The daily run and a CI-triggered run: in new mode whether the newest lane run on main that decided failed, so
+      # this run cannot conclude success over it; old mode reads nothing. .github/scripts/private_lane.py standing.
+      - name: Read whether a private lane failure stands
+        id: standing
+        if: >-
+          github.event_name == 'schedule'
+          || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI and deploy')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_LANE: ${{ vars.PRIVATE_LANE }}
+        run: python3 .github/scripts/private_lane.py standing --github-output "$GITHUB_OUTPUT"
       - name: Require the triggering revision to still be current main
         id: context
         env:
@@ -61,7 +116,38 @@ jobs:
           EXPECTED_SOURCE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           REQUESTED_OPERATION: ${{ inputs.operation }}
           AUTO_REPAIR: ${{ vars.PERSONAL_CLOUD_AUTO_REPAIR }}
+          LANE_EVENT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane' }}
+          LANE_RESULT: ${{ steps.lane.outputs.result }}
+          LANE_STANDING: ${{ steps.standing.outputs.failed }}
         run: |
+          if [ "$LANE_EVENT" = true ]; then
+            case "$LANE_RESULT" in
+              failure)
+                # Nothing else runs; Require the private lane result fails this run.
+                echo 'lane_result=failure' >> "$GITHUB_OUTPUT"
+                echo 'enabled=false' >> "$GITHUB_OUTPUT"
+                echo 'The newest private lane run that decided failed; see Require the private lane result.' >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              ignore)
+                echo 'enabled=false' >> "$GITHUB_OUTPUT"
+                echo 'Reconciliation does not follow this private lane run; this event is skipped.' >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              success) echo 'lane_result=success' >> "$GITHUB_OUTPUT" ;;
+              *) exit 1 ;;
+            esac
+          else
+            # The comparisons below still run; Require the private lane result fails this run as well.
+            case "$LANE_STANDING" in
+              true)
+                echo 'lane_result=failure' >> "$GITHUB_OUTPUT"
+                echo 'The newest private lane run that decided failed; see Require the private lane result.' >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              false|'') ;;
+              *) exit 1 ;;
+            esac
+          fi
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [ "$EXPECTED_SOURCE" != "$main_sha" ]; then
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
@@ -132,9 +218,13 @@ jobs:
   workers:
     name: Compare or repair ${{ matrix.app }}
     needs: context
-    # Daily and on dispatch only: after CI, each Worker it published was already verified by its own release job.
+    # Daily, on dispatch, and after the lane's own daily run in new mode (a decisive reconcile run every day, like the
+    # daily run, so it compares as much): after CI, each Worker it published was already verified by its own release
+    # job.
     if: >-
-      ${{ needs.context.outputs.enabled == 'true' && github.event_name != 'workflow_run'
+      ${{ needs.context.outputs.enabled == 'true'
+      && (github.event_name != 'workflow_run'
+        || (github.event.workflow_run.name == 'Private lane' && github.event.workflow_run.event == 'schedule'))
       && needs.context.outputs.operation != 'resume' && needs.context.outputs.operation != 'record' }}
     strategy:
       fail-fast: false
@@ -248,11 +338,17 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: python3 tools/service-catalog/inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"
-      # Scheduled runs only; a private publication verifies the same identities before its post-merge run.
+      # Scheduled runs, and in new mode the run after each settled or deferred private lane run; CI's private
+      # publication (old mode) verifies the same identities before its post-merge run. The mode decides what settles a
+      # pin: a successful CI push run (old) or a settled lane run (new).
       - name: Compare the live private sources with the pinned gitlink
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.private_catalog.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled()
+          && (github.event_name == 'schedule' || needs.context.outputs.lane_result == 'success')
+          && steps.private_catalog.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PRIVATE_LANE: ${{ vars.PRIVATE_LANE }}
         run: python3 .github/scripts/private_revision.py --source-root . --catalog-file "$RUNNER_TEMP/private-catalog.json"
       - name: Remove the generated private registration
         if: always()
@@ -288,6 +384,31 @@ jobs:
             *)
               echo '基础设施核对未获得有效结果。请检查本次 Infrastructure job，修正后重新运行。' >> "$GITHUB_STEP_SUMMARY"
               echo '::error::Infrastructure reconciliation has no verified result.'
+              exit 1
+              ;;
+          esac
+
+  # A failed private lane run (new mode) fails this run, and every later daily, CI-triggered or passed-over lane run
+  # until a lane run settles or defers, so Home's reconcile alert reports it.
+  lane-result:
+    name: Require the private lane result
+    needs: context
+    if: needs.context.outputs.lane_result != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the private lane run settled or deferred its release
+        env:
+          LANE_RESULT: ${{ needs.context.outputs.lane_result }}
+        run: |
+          case "$LANE_RESULT" in
+            success)
+              echo 'Private lane run verified.' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo '私有通道最近一次做出决定的运行失败（不一定是触发本次对账的那次）。请在 Private lane 的运行记录里找到它，修正原因后在 main 上重新派发 Private lane（不要用 Re-run failed jobs）。若它的 admit 回答 ci_not_green，先让该提交的 CI 变绿（重跑失败的 job，或成功派发一次 CI）。' >> "$GITHUB_STEP_SUMMARY"
+              echo '::error::PRIVATE_LANE_FAILED'
               exit 1
               ;;
           esac
