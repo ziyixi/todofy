@@ -1,8 +1,8 @@
 # Run the private release lane in shadow
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -21,17 +21,7 @@ Updated: 2026-12-04
 
 ## Remaining
 
-1. Branch CI green (the lane itself cannot run on a branch push).
-2. After the squash merge, the merge commit's CI run triggers the lane: `select` proceeds with `reason=ready`, `plan`
-   reports `release=false`, `home` answers `redeploy=false`, the read-only private check is green, the report says
-   `agree=true`, and `GET deployments?environment=private` shows no new record. Queue no Private operations run while
-   that lane run is in flight. If `select` answers `private_busy`, wait for the next natural `main` run.
-3. Owner dispatches on `main` (exact inputs; the lander fills in the placeholders):
-   - `calibrate_base=<public parent of the last pin that really released>`, other inputs empty: expect
-     `lane_release=true` and `old_release=true`.
-   - `compare_with=<older private commit on the private main whose catalogue or policy digest differs>`: expect
-     `lane_home=true`.
-   - `force_home=true`: expect `home-artifact` to upload `worker-dashboard-<tree>`.
+- None on this branch. The checks after the merge are in `handoff/private-lane-shadow-acceptance.md`.
 
 ## Merge order
 
@@ -39,8 +29,6 @@ After the released-private-source change (#250) is on `main`, squash-merged on a
 The next lane step (release behind a switch, default `old`) waits for at least one green private check here.
 
 ## Evidence
-
-Local only so far, on the branch commits:
 
 - The new tests (lane, lane workflow, evaluator) pass, including the busy, superseded and attempt guards of the
   check; the touched and listed `.github/scripts` tests fail only as they already fail at the base under the system
@@ -50,6 +38,8 @@ Local only so far, on the branch commits:
 - `bazel query` finds no `release:` target and no recipe target among the changed files' reverse dependencies, and
   no path from `//dashboard:release` to `private_lane.py`.
 - actionlint was not available here; the workflow parses as YAML and the tests read its jobs.
+- Branch CI on the head rebased onto `756f0f05`: `CI gate` green; Private Bazel and the pin job passed; no Worker
+  build or deploy was selected. The lane itself does not run on a branch push.
 
 ## After release
 
