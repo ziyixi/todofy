@@ -1,8 +1,8 @@
 # Releases use a deploy-only Cloudflare token
 
 Branch: claude/cf-deploy-token-1796376993
-Status: blocked
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -17,21 +17,22 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- Owner: create the account-owned token with the README table's permissions (account and zone limited to the
-  production ones) and save it as the `production` environment secret `CF_DEPLOY_TOKEN`.
-- Merge only after that secret exists; a release without it stops at preflight with `PROVIDER_CREDENTIAL_MISSING`.
+- None in this branch. The owner created the account-owned token with the README table's permissions (account-wide
+  for the four account permissions, `ziyixi.science` only for the three zone ones, no expiry) and saved it as the
+  `production` environment secret `CF_DEPLOY_TOKEN` before the merge.
 
 ## Merge order
 
-Independent of other branches. Merge on a weekday after the secret is set.
+Independent of other branches. Merged on a weekday after the secret was set.
 
 ## Evidence
 
 - Local: the four workflow test modules pass, except one subtest that reads a checked-out private Worker config,
   which CI's public checks do not have.
+- Branch CI green before the merge with main; main merged in on 2026-12-04 (no conflicts).
 
 ## After release
 
 - Run Personal cloud reconcile with `check`: every Worker's check-only preflight and the inventory must pass with the
   new token.
-- The next Worker release and the next website release must finish green; then archive this file.
+- The next Worker release and the next website release must finish green with the new token.
