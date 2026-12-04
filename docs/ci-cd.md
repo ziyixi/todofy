@@ -142,17 +142,19 @@ Target Determinator work.
 
 Private Bazel output in the public log is limited to failures. Bazel names private targets even when everything
 passes, so the build, the tests and the pinned rollback drill write their output to a runner file that the step
-deletes: a passing step prints none of it (the drill only its fixed-code workflow commands), a failing one prints all
-of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The target list, progress
-lines, result paths and per-test summary are also switched off. Each shard prints its target count and a digest of its
-list (`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A failing private test is retried up to twice
+deletes: a passing step prints none of it (the drill only its own fixed-code notices and warnings,
+`<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing one prints all of it, failing tests' logs included
+(`--test_output=errors`), and keeps its exit status. The target list, progress lines, result paths and per-test
+summary are also switched off. Each shard prints its target count and a digest of its list
+(`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A failing private test is retried up to twice
 (`--flaky_test_attempts=3`). Retries can make a hanging test outlast the job's 35-minute limit, whose cancellation
-would print none of the captured output, so Bazel and then the drill stop at a deadline 26 minutes after the test step
-starts (an interrupt, then a kill a minute later): the step prints the captured output, `PRIVATE_DEADLINE_REACHED`
-and the summary, and fails. An interrupted test's earlier attempts' logs are not printed, as Bazel prints a test's
-logs only once all its attempts end; like every test the interrupt stopped, it is listed as
-`PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. From Bazel's build event file,
-`tools/bazel/ci/private_test_summary.py` prints
+would print none of the captured output, so Bazel and then the drill stop at a deadline 31 minutes after the job
+starts, as recorded by the job's first step (an interrupt, then a kill a minute later). The step then prints the
+captured output and, because Bazel prints a test's logs only once all its attempts end, the logs of the test attempts
+that failed during the step (`test_attempts/attempt_<N>.log`), then `PRIVATE_DEADLINE_REACHED` and the summary, and
+fails; every test the interrupt stopped is listed as `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed
+before the deadline prints its captured output and `PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build
+event file, `tools/bazel/ci/private_test_summary.py` prints
 `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one
 `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log
 and in the job summary's "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label
@@ -189,9 +191,8 @@ retries.
 Home and resource reconciliation generate their private catalogue from the selected source's exact gitlink.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
-public artifacts. Public logs carry private target names only in the output of a failing private check step (see
-above), and the short-lived shard handoff artifact still holds the selected private target labels until a follow-up
-gives the shards an index instead. Successful publication records its verified identity through GitHub Deployments.
+public artifacts and logs; public logs carry private target names only in the output of a failing private check step
+(see above). Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.

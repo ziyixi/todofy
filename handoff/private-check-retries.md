@@ -7,17 +7,20 @@ Updated: 2026-12-04
 ## Done
 
 - `.github/workflows/private-check.yml`: the private build, the private tests and the pinned rollback drill write
-  their output to a runner file that the step deletes. A passing step prints none of it (the drill only its fixed-code
-  workflow commands); a failing one prints all of it, failing tests' logs included (`--test_output=errors`), and keeps
-  its exit status. Progress, result paths and the per-test summary are off. Each shard prints
-  `PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>` instead of its target list. A failing private test runs
-  up to three times (`--flaky_test_attempts=3`). Step and job names are unchanged.
+  their output to a runner file that the step deletes. A passing step prints none of it (the drill only its own
+  `<PREFIX>_ROLLBACK_DRILL_<CODE>` notices and warnings); a failing one prints all of it, failing tests' logs included
+  (`--test_output=errors`), and keeps its exit status. Progress, result paths and the per-test summary are off. Each
+  shard prints `PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>` instead of its target list. A failing
+  private test runs up to three times (`--flaky_test_attempts=3`). Step and job names are unchanged; the plan and
+  shard jobs have a new first step, `Record the job start`.
 - Retries can make a hanging test outlast the job's 35-minute limit, whose cancellation would print none of the
-  captured output. Bazel and then the drill stop at a deadline 26 minutes after the test step starts
-  (`timeout --signal=INT --kill-after=60`); the step prints the captured output,
-  `::error::PRIVATE_DEADLINE_REACHED` and the summary, and fails. The steps before the test step took at most 6.4
-  minutes over the last 100 CI runs (step timings; p90 2.4 in the plan job and 1.3 in shards), and a workflow test
-  keeps deadline + 1 + 7 minutes within `timeout-minutes`.
+  captured output. Bazel and then the drill stop at a deadline 31 minutes after the job starts (a new first step,
+  `Record the job start`, writes `PRIVATE_JOB_START`; `timeout --signal=INT --kill-after=60`). The step prints the
+  captured output, the `test_attempts/attempt_<N>.log` files of test attempts that failed during the step (Bazel
+  prints a test's logs only once all its attempts end), `::error::PRIVATE_DEADLINE_REACHED` and the summary, and
+  fails. Exit status 137 before the deadline prints `::error::PRIVATE_COMMAND_KILLED` instead. A workflow test keeps
+  deadline + 1 (kill-after) + 1 (printing, summary, the drill's kill-after) minutes within `timeout-minutes` - 2,
+  whatever the earlier steps take (at most 6.4 minutes over the last 100 CI runs).
 - `tools/bazel/ci/private_test_summary.py` reads the build event file and prints `PRIVATE_TEST_COUNTS ...` and one
   `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line per test that did not pass or ran more than once, also into the job
   summary ("Private tests"). `--map` maps hashes back locally and refuses to run in Actions.
@@ -50,7 +53,8 @@ Private Bazel plan job, rebase: this change touches only the test and drill step
 
 - Unit tests: `tools/bazel/ci` (`test_private_*`, `test_metrics`) and `.github/scripts` (`test_bazel_ci`,
   `test_private_release_workflow`, `test_target_determinator_setup`); the workflow tests run the real step scripts
-  with a stub Bazel that prints label-bearing progress, INFO, WARNING and PASSED lines.
+  with a stub Bazel that prints label-bearing progress, INFO, WARNING and PASSED lines and keeps test and attempt
+  logs in a test logs directory.
 - A synthetic Bazel 9.3.1 workspace (a `local_repository` named `private`) confirmed the build event fields
   (`testSummary.overallStatus`, `attemptCount`, `testResult` `attempt`) and the label form
   `@@+local_repository+private//`. It also showed why the output must be captured: with only the quiet flags, a
@@ -60,8 +64,10 @@ Private Bazel plan job, rebase: this change touches only the test and drill step
 - The same workspace with a test that hangs, the step run with its deadline shortened: Bazel answered the interrupt
   within a second, wrote the build event file (the hung test's summary is `aborted`, so it lists as `NO_STATUS`, its
   timed-out attempts counted) and the step exited 124 after printing Bazel's output, the deadline code and the summary.
-  Bazel prints a test's logs only once all its attempts end, so an interrupted test's earlier attempts' logs are not
-  printed.
+- The same workspace with a test that fails its first attempt and then hangs (both test steps, deadline shortened):
+  Bazel named the failed attempt and its `test_attempts/attempt_1.log` but did not print the log; the step printed
+  that file under a header, then the deadline code and the summary (`NO_STATUS`, attempts=2), and no passing test's
+  `test.log`. A passing run with a flaky test printed only the counts and the `FLAKY` line.
 
 ## After release
 
