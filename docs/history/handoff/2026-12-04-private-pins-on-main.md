@@ -1,8 +1,8 @@
 # Production jobs take only private commits already on the private main branch
 
 Branch: claude/project-thread-ahgvcp
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -18,10 +18,6 @@ Updated: 2026-12-04
   requires it, so `CI gate` is red before the merge, not on `main` after it. CI/CD says how to recover.
 - Docs: [CI/CD](../docs/ci-cd.md#private-checks), [Bazel](../docs/bazel.md) and AGENTS say to land the private commit
   on its `main` before the parent change that pins it merges.
-
-## Remaining
-
-- Branch `CI gate` green on the final commit, then archive this file and merge.
 
 ## Merge order
 
@@ -41,6 +37,11 @@ its `main` turn red at the `pin` job after this merges; landing the private chan
   merge pinned a branch commit that the next merge replaced within the hour. Production jobs would now refuse a
   re-run at that one parent commit. The current pin is on the private `main`.
 
+- Branch run: the new `pin` job passed against the real private repository (the current pin is on its `main`), and
+  Private Bazel and `CI gate` passed. The last commit only archives this file.
+
 ## After release
 
-- The next private release or Home release passes its private checkout; a refusal prints only the fixed code.
+- The `main` run's private release and Home release pass their private checkouts with `branch: main`, and the
+  same-SHA `Personal cloud reconcile` is green; a refusal prints only the fixed code.
+- Rollback: revert this change; the action input and its callers go back together.
