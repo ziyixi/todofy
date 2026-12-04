@@ -11,7 +11,7 @@ locks, deployment ordering and live verification.
 | [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications, the private application and Home |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
-| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each successful `main` CI (with `PRIVATE_LANE=new`, after each Private lane run on `main` instead); daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; in new mode fails for a failed lane run ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
+| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each successful `main` CI (with `PRIVATE_LANE=new`, after each Private lane run on `main` and each successful CI dispatch instead); daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; in new mode fails for a failed lane run ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
@@ -32,14 +32,14 @@ locks, deployment ordering and live verification.
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Calibrate the private lane's shadow | Private lane on `main` with `calibrate_base`, `compare_with` or `force_home` ([Private lane](#private-lane)) |
-| Move the private release to the private lane, or back | Repository variable `PRIVATE_LANE=new`, set only on the owner's go after the drill in [Reconciliation follows the mode](#reconciliation-follows-the-mode); back with `old` and the rollback steps in [Private lane](#private-lane) |
+| Move the private release to the private lane, or back | Repository variable `PRIVATE_LANE=new`, set only on the owner's go after the drill in [Reconciliation follows the mode](#reconciliation-follows-the-mode), then at once a Private lane dispatch on `main` without inputs; back with `old` and the rollback steps in [Private lane](#private-lane) |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, with `force_home` or `compare_with`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs` |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 07:00 America/Los_Angeles |
-| Know a delivery is done | CI for the `main` SHA is green (its release jobs verify each Worker they publish), and Personal cloud reconcile for that same SHA ran (not skipped because `main` moved on) and passed, including Require resolved infrastructure drift; with `PRIVATE_LANE=new` that is the reconcile after the Private lane run at the SHA, including Require the private lane result |
+| Know a delivery is done | CI for the `main` SHA is green (its release jobs verify each Worker they publish), and Personal cloud reconcile for that same SHA ran (not skipped because `main` moved on) and passed, including Require resolved infrastructure drift; with `PRIVATE_LANE=new` that is the reconcile after the Private lane run at the SHA (after a CI dispatch, the reconcile after that CI run), including Require the private lane result |
 
 Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the
 [infra README](../infra/README.md#apply-p4).
@@ -257,13 +257,17 @@ switches it on. The repository variable `PRIVATE_LANE` is the switch:
 - anything else: CI's Changes job and its gate fail with `PRIVATE_LANE_MODE_INVALID`, so nothing deploys until the
   value is corrected.
 
-Set `new` only on the owner's go after the drill in [Reconciliation follows the mode](#reconciliation-follows-the-mode).
-Personal cloud reconcile follows the same variable: in new mode it runs after the lane instead of after CI, a failed
-lane run fails it, and Home's reconcile alert reports that.
+Set `new` only on the owner's go after the drill in [Reconciliation follows the mode](#reconciliation-follows-the-mode),
+and dispatch Private lane on `main` without inputs right after setting it. Personal cloud reconcile follows the same
+variable: in new mode it runs after the lane instead of after CI's push runs, a failed lane run fails it, and Home's
+reconcile alert reports that.
 
-Only CI's `Read the private lane mode` step and the lane's `select` step read the mode from the variable (the lane's
-concurrency group also reads it, only to keep an old-mode daily run out of `main`'s group); every other job reads the
-mode they wrote. To see which path a run took:
+The variable is read when a run starts: by CI's `Read the private lane mode` step, by the lane's `select` step (the
+lane's concurrency group also reads it, only to keep an old-mode daily run out of `main`'s group), and by Personal
+cloud reconcile's `Select current main and requested operation` job (its job-level condition and its `standing` step)
+and its private revision check. Every later job of a CI or lane run reads the mode those steps wrote, so the run keeps
+the mode it started with, while a reconcile follows or skips a completed run by the mode in force when the reconcile
+starts. Change the variable only with no CI or lane run in flight. To see which path a run took:
 
 - CI's Changes log prints `PRIVATE_LANE_MODE mode=<old|new>`. In an old-mode run on `main`, `Private deploy` and
   `Build Home artifact for private publication` run as before and the two private lane jobs are skipped. In a new-mode
@@ -414,29 +418,58 @@ To roll back this switch's change itself, revert it, and if `PRIVATE_LANE=new` w
 
 ### Reconciliation follows the mode
 
-Personal cloud reconcile reads the same `PRIVATE_LANE` variable, with the same default (`old` when unset), and its
-`Select current main and requested operation` job decides at job level which completions it follows, so every other
-one concludes `skipped` and Home passes over it:
+Personal cloud reconcile reads the same `PRIVATE_LANE` variable, with the same default (`old` when unset), when each
+of its runs starts, and its `Select current main and requested operation` job decides at job level which completions
+it follows, so every other one concludes `skipped` and Home passes over it:
 
 - `old`: each successful `CI and deploy` run on `main`, as before. A Private lane completion is skipped.
 - `new`: each Private lane run on `main` that concluded `success`, `failure`, `timed_out`, `startup_failure` or
-  `cancelled`. A CI completion is skipped.
+  `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a dispatch (one
+  application's or every application's publication, or a held VPS release resumed). A CI push completion is skipped;
+  the completion of the lane run it starts is followed instead.
 
-For a lane run the job reads its jobs and CI's runs (`.github/scripts/private_lane.py reconcile`, which prints
-`PRIVATE_LANE_RECONCILE result=<success|failure|ignore> reason=<reason>`):
+A completion is followed or skipped by the mode in force when its reconcile starts, not by the mode its run took, so
+the variable changes only with no CI or lane run in flight.
 
-- `failure`: the run failed, timed out or never started, or was cancelled after `admit` ran, and no newer lane run on
-  `main` has started since (a newer one takes over: `newer_run`; a cancelled run that never reached `admit`:
-  `not_proceeded`). Nothing else runs, and `Require the private lane result` fails with `PRIVATE_LANE_FAILED`.
+What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
+cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
+succeeded), or it is **still running past `admit`**, so its own completion decides. Any other run decided nothing: it
+skipped every job, `select` stopped it, `admit` found it superseded, it ran in old mode, it was cancelled before
+`admit`, or it is still short of `admit` (its `select` may yet skip or stop it).
+
+For a lane run the job runs `.github/scripts/private_lane.py reconcile`, which prints `PRIVATE_LANE_RECONCILE
+result=<success|failure|ignore> reason=<reason>`:
+
 - `success`: `Private lane settled` (`settled`) or `Private lane deferred` (`deferred`) succeeded and the newest
   completed CI run at the run's commit is green. The run then reconciles as one after CI does, from that commit while
   it is still `main`'s head.
-- `ignore`: any other run, which compares nothing: superseded at `admit` (`superseded`), an old-mode run (`shadow`), one
-  `select` stopped (`stopped`), or one whose commit's newest CI run is not green (`ci_not_green`).
+- `failure`: the run failed (`failure`, `timed_out`, `startup_failure`, or `cancelled` after `admit`) and no newer lane
+  run on `main` has decided since. Also `standing`: the newest lane run on `main` that decided failed, and this run is
+  an older failed run or one of those passed over below. Nothing else runs, and `Require the private lane result`
+  fails with `PRIVATE_LANE_FAILED`.
+- `ignore`: a failed run after which a newer lane run settled, deferred or got past `admit` (`newer_run`), and, while
+  no failure stands, a run superseded at `admit` (`superseded`), an old-mode run (`shadow`), one `select` stopped
+  (`stopped`), one cancelled before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred
+  one whose commit's newest CI run is no longer green (`ci_not_green`). Such a run compares nothing.
+
+The daily run and a run after a CI completion run `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING
+mode=<old|new> failed=<b>`: in new mode, when the newest lane run on `main` that decided failed, they still compare
+everything and `Require the private lane result` fails them too. So once a lane run fails, the reconcile stays red
+until a lane run settles or defers, and no reconcile run that compares only infrastructure clears it. Old mode reads
+nothing there.
+
+A lane run whose `admit` answered `ci_not_green` (the newest completed CI run at its commit, push or dispatch, did not
+succeed) fails `Private lane settled` and so fails the reconcile as well. Make that commit's CI green first (re-run the
+failed jobs of its push run, whose success starts the lane again, or dispatch CI there successfully), then dispatch
+the lane on `main`.
 
 Home watches Personal cloud reconcile, not the lane: a failed lane run raises `actions_reconcile_failed`. Home reads
 one watched workflow per 30-minute refresh, so the alert comes up to about 90 minutes after the lane run ends, and the
-next successful reconcile clears it.
+next successful reconcile clears it (in new mode once a lane run settled or deferred). Every completed `CI and deploy`
+run on `main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of
+the two starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and
+passes over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on
+`main` between two of its reads, where before the lane it took ten; Home then keeps the state it had.
 
 In new mode the private revision check (`.github/scripts/private_revision.py`, in the daily run and after each
 followed lane run) counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane
@@ -444,17 +477,32 @@ settled` succeeded is at a commit that pins the current gitlink (and, when the l
 release, on that release's history), even when the live sources already match the pin. Short of that, a deferral of
 this pin in the last 36 hours (`PRIVATE_REVISION_RELEASE_DEFERRED`) and then a CI or lane run in flight on `main`
 (`PRIVATE_REVISION_RELEASE_IN_FLIGHT`) are warnings, and anything else fails with `PRIVATE_REVISION_RELEASE_PENDING`.
-A successful CI push run on `main` that completed more than an hour ago with no lane run created since fails with
-`PRIVATE_REVISION_LANE_MISSING`. In old mode a CI push run whose `Private release in the private lane` succeeded
+The 36 hours count from the pin's first deferral since the settled run, and a deferral counts only while no lane run
+at the pin has failed since it (failed, or cancelled after `admit` answered): the release was then tried and did not
+settle. A successful CI push run on `main` that completed more than an hour ago with no lane run created since fails
+with `PRIVATE_REVISION_LANE_MISSING`. In old mode a CI push run whose `Private release in the private lane` succeeded
 settles nothing, since it left the release to the lane.
 
-**The drill.** The owner sets `new` only after it passes, with no CI or lane run in flight:
+**Setting `new`.** Old-mode lane runs never settle, so after the owner sets `new` (after the drill, and again when
+returning from a rollback) the private revision check fails with `PRIVATE_REVISION_RELEASE_PENDING` until a new-mode
+lane run settles the current pin, even when old-mode CI released it. Dispatch Private lane on `main` without inputs
+right after setting `new`, before the next daily reconcile (13:41 UTC, ahead of the lane's own daily run).
+
+**The drill.** The owner sets `new` only after it passes. Before step 1, with no CI or lane run in flight, check that
+nothing is pending, as in step 3 of the rollback above: the released private source at `main` is `main`'s gitlink,
+the `private_sha` of Home's newest receipt is that released commit, and no CI run on `main` after that receipt's
+commit ran `Defer Home to the private lane`. Hold merges to `main` from step 1 until step 4 has set `old` again: any CI
+run in between runs in new mode, so a merge, a private pin above all, would get its release from the lane outside the
+owner's go.
 
 1. Set `PRIVATE_LANE=new` and dispatch Private lane on `main` without inputs: it runs in new mode, finds nothing to
    release and Home current, and settles; its reconcile passes and the private revision check reports the pin settled.
-2. Dispatch it on `main` with `calibrate_base` set to any commit: `select` fails with
-   `PRIVATE_LANE_INPUT_SHADOW_ONLY`, its reconcile fails `Require the private lane result`, and Home raises
-   `actions_reconcile_failed` within about two hours.
+   If it releases or redeploys Home after all (`PRIVATE_LANE_SETTLED release=true` or `redeploy=true`), set `old`
+   again and stop the drill: check that release as any private release before starting over.
+2. Dispatch it on `main` with `calibrate_base` set to any full commit SHA on `main`'s history (other inputs at their
+   defaults): `select` fails with `PRIVATE_LANE_INPUT_SHADOW_ONLY`, its reconcile fails `Require the private lane
+   result`, and Home raises `actions_reconcile_failed` within about two hours. A value that is not such a SHA fails
+   with `PRIVATE_LANE_INPUT_INVALID` instead.
 3. Dispatch it again without inputs: it settles, its reconcile passes and Home clears the alert.
 4. Set `PRIVATE_LANE=old` and dispatch it once more: it runs in old mode and its reconcile concludes `skipped`.
 
