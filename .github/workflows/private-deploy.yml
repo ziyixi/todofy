@@ -1,0 +1,269 @@
+name: Private lane
+
+# The private release lane, in shadow (docs/ci-cd.md, "Private lane"). After each successful CI push run on main it
+# plans the private release and compares Home's private inputs as the lane would, runs the read-only private check,
+# and reports whether that agrees with what CI did (PRIVATE_LANE_SHADOW). It releases and deploys nothing: CI still
+# releases the private application and Home. .github/scripts/private_lane.py makes every decision; dispatch inputs
+# reach it only through the select step's environment.
+on:
+  workflow_run:
+    workflows: [CI and deploy]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      force_home:
+        description: Treat Home's private inputs as changed, so Home's artifact is built
+        type: boolean
+        default: false
+      calibrate_base:
+        description: Calibration only; a full public commit on the ref's history to plan the private release from
+        type: string
+        default: ''
+      compare_with:
+        description: Calibration only; a full private commit on the private main to compare Home's private inputs with
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One run per ref at a time, never cancelled; a dispatch on another ref never replaces a pending main run.
+concurrency:
+  group: private-lane-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select the private lane run
+    # A dispatch, or the successful completion of a CI push run on this repository's main at main's current head. A
+    # superseded, red, pull request or fork run skips every job, so the run concludes skipped.
+    if: >-
+      github.repository == 'ziyixi/todofy'
+      && (github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_branch == 'main'
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # actions: the CI and Private operations runs; deployments: the private release records and Home's receipts;
+    # contents: main's head, and the comparisons and gitlinks those records are checked against.
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      proceed: ${{ steps.select.outputs.proceed }}
+      reason: ${{ steps.select.outputs.reason }}
+      freeze: ${{ steps.select.outputs.freeze }}
+      attempt: ${{ steps.select.outputs.attempt }}
+      force_home: ${{ steps.select.outputs.force_home }}
+      old_release: ${{ steps.select.outputs.old_release }}
+      old_home: ${{ steps.select.outputs.old_home }}
+      revision: ${{ steps.select.outputs.revision }}
+      released_parent: ${{ steps.select.outputs.released_parent }}
+      released_private: ${{ steps.select.outputs.released_private }}
+      shadow_base: ${{ steps.select.outputs.shadow_base }}
+      home_before: ${{ steps.select.outputs.home_before }}
+      home_after: ${{ steps.select.outputs.home_after }}
+      home_revision: ${{ steps.select.outputs.home_revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the run's private sources
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          LANE_FORCE_HOME: ${{ inputs.force_home }}
+          LANE_CALIBRATE_BASE: ${{ inputs.calibrate_base }}
+          LANE_COMPARE_WITH: ${{ inputs.compare_with }}
+        run: python3 .github/scripts/private_lane.py select --github-output "$GITHUB_OUTPUT"
+
+  plan:
+    name: Plan the private release
+    needs: select
+    # Planned from the shadow base; from the source itself there is nothing to plan.
+    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.select.outputs.shadow_base != github.sha
+    uses: ./.github/workflows/private-check.yml
+    with:
+      revision: ${{ needs.select.outputs.revision }}
+      base: ${{ needs.select.outputs.shadow_base }}
+      verified: true
+    secrets:
+      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+    permissions:
+      contents: read
+      packages: read
+
+  home:
+    name: Compare Home's private inputs
+    needs: select
+    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      redeploy: ${{ steps.home.outputs.redeploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Decide whether Home's private inputs need a comparison
+        id: plan
+        env:
+          LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
+          LANE_HOME_BEFORE: ${{ needs.select.outputs.home_before }}
+          LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
+        run: python3 .github/scripts/private_lane.py home-plan --github-output "$GITHUB_OUTPUT"
+      # The lane's private commit (the released one, or compare_with) and Home's current one, each checked out under
+      # its own .lane source root; the catalogues and compiled policies are new 0600 runner files nothing prints.
+      - name: Generate the lane's Home inputs
+        if: steps.plan.outputs.compare == 'true'
+        uses: ./.github/actions/private-catalog
+        with:
+          source-root: .lane/r
+          private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+          output-file: ${{ runner.temp }}/lane-r-catalog.json
+          ops-policy-file: ${{ runner.temp }}/lane-r-policy.json
+          source: gitlink
+          github-token: ''
+          source-sha: ''
+          revision: ${{ needs.select.outputs.home_revision }}
+      - name: Generate Home's current inputs
+        if: steps.plan.outputs.compare == 'true'
+        uses: ./.github/actions/private-catalog
+        with:
+          source-root: .lane/h
+          private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+          output-file: ${{ runner.temp }}/lane-h-catalog.json
+          ops-policy-file: ${{ runner.temp }}/lane-h-policy.json
+          source: gitlink
+          github-token: ''
+          source-sha: ''
+          revision: ${{ needs.select.outputs.home_before }}
+      - name: Compare Home's private inputs by digest
+        id: home
+        env:
+          LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
+          LANE_HOME_BEFORE: ${{ needs.select.outputs.home_before }}
+          LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
+        run: python3 .github/scripts/private_lane.py home-compare --github-output "$GITHUB_OUTPUT"
+      - name: Remove the private checkouts and generated inputs
+        if: always()
+        run: |
+          rm -rf .lane
+          rm -f "$RUNNER_TEMP/lane-r-catalog.json" "$RUNNER_TEMP/lane-r-policy.json" \
+            "$RUNNER_TEMP/lane-h-catalog.json" "$RUNNER_TEMP/lane-h-policy.json"
+
+  home-artifact:
+    name: Build Home artifact for the private lane
+    needs: [select, home]
+    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.home.outputs.redeploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read the checked-out code tree
+        id: tree
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-bazel
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository
+          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          restore-keys: |
+            bazel-9.3.1-${{ runner.os }}-repository-
+      - name: Build the checked Home archive
+        run: |
+          python3 tools/cloud-release/artifact.py build --app dashboard --sha "$GITHUB_SHA" \
+            --target //dashboard --directory "$RUNNER_TEMP/worker-artifact"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: worker-dashboard-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifact
+          if-no-files-found: error
+          retention-days: 7
+
+  # The read-only private check, only after a CI run on main and outside the weekly freeze. It takes the private
+  # release lock that CI's private jobs and Private operations share, where a new entry cancels a waiting one, so it
+  # runs only when select found main still at this commit and nothing else at that lock (reason ready), and only in the
+  # attempt select decided in: `Re-run failed jobs` reuses an earlier select's answer and skips it. Its inputs are
+  # constants and the revision select read from main's gitlink, never a dispatch input.
+  identity:
+    name: Run the read-only private check
+    needs: select
+    if: >-
+      github.repository == 'ziyixi/todofy'
+      && github.event_name == 'workflow_run'
+      && github.ref == 'refs/heads/main'
+      && needs.select.outputs.mode == 'old'
+      && needs.select.outputs.proceed == 'true'
+      && needs.select.outputs.reason == 'ready'
+      && needs.select.outputs.freeze == 'false'
+      && needs.select.outputs.attempt == github.run_attempt
+    uses: ./.github/workflows/private-release.yml
+    with:
+      revision: ${{ needs.select.outputs.revision }}
+      operation: k3s-check
+    secrets:
+      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+    permissions:
+      contents: read
+      checks: read
+      packages: write
+      deployments: write
+      id-token: write
+
+  report:
+    name: Report the shadow comparison
+    needs: [select, plan, home]
+    if: >-
+      github.repository == 'ziyixi/todofy'
+      && !cancelled()
+      && needs.select.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A notice when the lane agrees with what CI did, a warning when it does not; only an unfinished plan or
+      # comparison fails the job.
+      - name: Report the shadow comparison
+        env:
+          LANE_PLAN_RESULT: ${{ needs.plan.result }}
+          LANE_RELEASE_REQUIRED: ${{ needs.plan.outputs.release_required }}
+          LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
+          LANE_HOME_RESULT: ${{ needs.home.result }}
+          LANE_REDEPLOY: ${{ needs.home.outputs.redeploy }}
+          LANE_OLD_RELEASE: ${{ needs.select.outputs.old_release }}
+          LANE_OLD_HOME: ${{ needs.select.outputs.old_home }}
+          LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
+          LANE_HOME_BEFORE: ${{ needs.select.outputs.home_before }}
+          LANE_HOME_AFTER: ${{ needs.select.outputs.home_after }}
+          LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
+        run: python3 .github/scripts/private_lane.py report --github-output "$GITHUB_OUTPUT"
