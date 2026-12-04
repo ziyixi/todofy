@@ -16,5 +16,6 @@ Updated: 2026-12-04
 - Newsletter: two Notion replica pages of 2026-11-19 (a material and that day's brief) are in body conflict
   (`NOTION_PROJECTION_CONFLICT`, 360 attempts by 2026-12-04); the reconcile cannot clear them and email is unaffected.
   Both pages hold exactly what the engine wrote. The engine now records where a body differs (#251,
-  `notion_entities.conflict`, shown on the console's backup page and by `notion_cli status`). Next: read it after the
-  next hourly read, then add a narrow equivalence (a Notion storage format) or align the page, and confirm Home clears.
+  `notion_entities.conflict`, shown on the console's backup page and by `notion_cli status`): both stop at a link
+  whose `source` query parameter the API leaves out on readback, now an accepted equivalence (#252). Next: confirm
+  both pages clear on the first hourly read after that release and Home no longer lists them.

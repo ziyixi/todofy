@@ -45,6 +45,9 @@ KEY = "material:offline-fixture"
 EUR_LEX_URL = (
     "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1689"
 )
+# Notion keeps this link's ``source`` parameter on the page but leaves it out
+# of the link the API returns (seen on the 2026-11-19 edition and material).
+SOURCE_URL = "https://www.example.gov/briefings/agreement/?source=example.com"
 DESTINATION = {
     "materials": "offline-materials",
     "editions": "offline-editions",
@@ -264,6 +267,39 @@ def test_eur_lex_colon_normalization_keeps_signature_and_blocks(
     ] == hashes
 
 
+BARE_URL = SOURCE_URL.removesuffix("?source=example.com")
+
+
+@pytest.mark.parametrize(
+    ("expected", "returned"),
+    [
+        (SOURCE_URL, BARE_URL),
+        (SOURCE_URL, BARE_URL + "?"),
+        (SOURCE_URL, SOURCE_URL),
+        (SOURCE_URL + "#part", BARE_URL + "#part"),
+        (BARE_URL + "?id=7&source=example.com", BARE_URL + "?id=7"),
+        (BARE_URL + "?source=example.com&id=7", BARE_URL + "?id=7"),
+    ],
+    ids=[
+        "no-query",
+        "empty-query",
+        "unchanged",
+        "fragment",
+        "other-param-after",
+        "other-param-before",
+    ],
+)
+def test_source_parameter_readback_keeps_signature_and_blocks(
+    expected, returned
+):
+    blocks = (linked_paragraph(expected), linked_paragraph(returned))
+    before = copy.deepcopy(blocks)
+    assert notion_sync.block_signature(
+        blocks[0]
+    ) == notion_sync.block_signature(blocks[1])
+    assert blocks == before
+
+
 @pytest.mark.parametrize(
     ("expected", "actual"),
     [
@@ -286,6 +322,10 @@ def test_eur_lex_colon_normalization_keeps_signature_and_blocks(
         (EUR_LEX_URL, EUR_LEX_URL.replace("/TXT/?", "/TXT?")),
         (EUR_LEX_URL, EUR_LEX_URL.replace("https:", "http:")),
         (EUR_LEX_URL, EUR_LEX_URL.replace("eur-lex.europa.eu", "example.org")),
+        (SOURCE_URL + "&id=7", SOURCE_URL),
+        (SOURCE_URL, SOURCE_URL.replace("?source=", "?sources=")),
+        (SOURCE_URL, SOURCE_URL.replace("?source=", "?Source=")),
+        (SOURCE_URL, SOURCE_URL.replace("/agreement/", "/agreement-2/")),
     ],
     ids=[
         "query-value",
@@ -304,6 +344,10 @@ def test_eur_lex_colon_normalization_keeps_signature_and_blocks(
         "non-root-slash",
         "scheme",
         "host",
+        "other-param-removed",
+        "similar-name",
+        "name-case",
+        "source-path",
     ],
 )
 def test_link_signature_does_not_hide_other_source_url_changes(
@@ -423,6 +467,83 @@ async def test_persisted_unknown_link_conflict_recovers_in_one_read_only_step(
     assert (rig.versions()[0]["blocks"], rig.versions()[0]["digest"]) == frozen
     await rig.drain()
     assert rig.api.count("create") == rig.api.count("append") == 1
+    assert rig.page()["blocks"] == body
+
+
+def strip_source_response(monkeypatch, api):
+    original = api._returned_block
+
+    def returned(block, page_id, index):
+        result = original(block, page_id, index)
+        for fragment in result[result["type"]].get("rich_text", []):
+            link = fragment["text"].get("link")
+            if link:
+                link["url"] = link["url"].replace("?source=example.com", "")
+        return result
+
+    monkeypatch.setattr(api, "_returned_block", returned)
+
+
+def source_linked(count):
+    blocks = [paragraph("Offline lead"), linked_paragraph(SOURCE_URL)]
+    blocks += [paragraph(f"Offline tail {i}") for i in range(count - 2)]
+    return dataclasses.replace(
+        projected(), blocks=blocks, digest=contracts.content_hash(blocks)
+    )
+
+
+async def test_source_parameter_append_is_acknowledged_without_reappend(
+    rig, monkeypatch
+):
+    projection = source_linked(4)
+    before = copy.deepcopy(projection)
+    strip_source_response(monkeypatch, rig.api)
+    rig.journal.enqueue("material", projection)
+    await rig.drain()
+    assert rig.versions()[0]["state"] == "done"
+    assert rig.journal.entity(KEY)["create_state"] == "ready"
+    assert json.loads(rig.versions()[0]["blocks"]) == before.blocks
+    assert rig.api.count("append") == 1
+    link = rig.page()["blocks"][1]["paragraph"]["rich_text"][0]["text"]["link"]
+    assert link["url"] == SOURCE_URL.removesuffix("?source=example.com")
+
+
+async def test_source_parameter_conflict_recovers_in_one_read_only_step(
+    rig, monkeypatch
+):
+    # As on 2026-11-19: a first version is done, the second one's append
+    # landed but read back without the parameter and was quarantined.
+    rig.journal.enqueue("material", projected(count=2))
+    await rig.drain()
+    strip_source_response(monkeypatch, rig.api)
+    rig.journal.enqueue("material", source_linked(5))
+    rig.api.fail("append", landed=True)
+    assert await rig.sync.step()
+    assert rig.versions()[1]["state"] == "unknown"
+    rig.journal.quarantine(
+        KEY,
+        "reason=notion_remote_body_conflict state=unknown observed=7 "
+        "expected=2+5 first=3 kind=paragraph link_query len=0/18 at=0 "
+        "char=end/other",
+    )
+    rig.journal.execute(
+        "UPDATE notion_entities SET error='NOTION_PROJECTION_CONFLICT'"
+    )
+    body = copy.deepcopy(rig.page()["blocks"])
+    rig.restart()
+    rig.due()
+    before = len(rig.api.calls)
+    assert await rig.sync.step()
+    assert [name for name, _ in rig.api.calls[before:]] == ["children"]
+    entity = rig.journal.entity(KEY)
+    assert (entity["create_state"], entity["error"], entity["conflict"]) == (
+        "ready",
+        "",
+        "",
+    )
+    assert [v["state"] for v in rig.versions()] == ["done", "done"]
+    await rig.drain()
+    assert rig.api.count("append") == 2
     assert rig.page()["blocks"] == body
 
 

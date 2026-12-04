@@ -281,24 +281,31 @@ def observed_signature(block: types.Payload) -> types.Payload:
 
 
 def _link_signature(url: str | None) -> str | None:
-    """Ignore Notion's colon escaping in query values, not distinct URLs.
+    """Ignore what Notion's readback changes in a link, not distinct URLs.
 
-    In particular EUR-Lex's ``uri=CELEX:...`` is stored as ``uri=CELEX%3A...``.
-    Keep this readback equivalence narrow: no decoding of paths, separators,
-    parameter names, fragments, plus signs, or reordering query parameters.
-    The source blocks, their hashes and the actual outgoing links stay intact.
+    Two observed differences: colon escaping in query values (EUR-Lex's
+    ``uri=CELEX:...`` reads back as ``uri=CELEX%3A...``), and a ``source``
+    query parameter, which the API leaves out of the link it returns
+    (``.../?source=example.com`` reads back without its query) although the
+    page keeps it. A query left empty counts as none. Keep this readback
+    equivalence narrow: no decoding of paths, separators, parameter names,
+    fragments, plus signs, or reordering query parameters. The source
+    blocks, their hashes and the actual outgoing links stay intact.
     """
     if url is None:
         return None
     base, fragment_mark, fragment = url.partition("#")
-    path, query_mark, query = base.partition("?")
+    path, _, query = base.partition("?")
     params = []
     for param in query.split("&"):
         name, equals, value = param.partition("=")
+        if name == "source":
+            continue
         params.append(
             name + equals + re.sub("%3a", ":", value, flags=re.IGNORECASE)
         )
-    return path + query_mark + "&".join(params) + fragment_mark + fragment
+    query = "&".join(params)
+    return path + ("?" + query if query else "") + fragment_mark + fragment
 
 
 def _rich_text(parts: list[types.Payload]) -> list[types.Payload]:
