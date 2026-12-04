@@ -37,9 +37,23 @@ on:
 permissions:
   contents: read
 
-# One run per ref at a time, never cancelled; a dispatch on another ref never replaces a pending main run.
+# One run per ref at a time, and a running one is never cancelled. GitHub puts every run in its group before any job
+# decides, and a run joining the group replaces the one pending there. A run that may release or redeploy Home joins
+# the ref's group: it works from what is released when it runs, so it covers a pending run it replaces. A run that
+# can do neither takes a group of its own, so it never replaces a pending run that owes a release: a CI completion
+# select skips (not a successful push run of main's head), the daily run in old mode, and a calibration dispatch
+# (release and Home's deploy refuse its inputs). A dispatch on another ref never replaces a pending main run.
 concurrency:
-  group: private-lane-${{ github.ref }}
+  group: >-
+    ${{ ((github.event_name == 'workflow_run'
+        && (github.event.workflow_run.conclusion != 'success'
+          || github.event.workflow_run.event != 'push'
+          || github.event.workflow_run.head_sha != github.sha
+          || github.event.workflow_run.head_repository.full_name != github.repository))
+      || (github.event_name == 'schedule' && vars.PRIVATE_LANE != 'new')
+      || (github.event_name == 'workflow_dispatch' && (inputs.calibrate_base != '' || inputs.compare_with != '')))
+      && format('private-lane-idle-{0}', github.run_id)
+      || format('private-lane-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:

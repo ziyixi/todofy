@@ -153,8 +153,8 @@ class Workflow(unittest.TestCase):
 
     def test_workflow_permissions_concurrency_and_jobs(self):
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
-        self.assertEqual(self.workflow["concurrency"],
-                         {"group": "private-lane-${{ github.ref }}", "cancel-in-progress": "false"})
+        self.assertEqual(set(self.workflow["concurrency"]), {"group", "cancel-in-progress"})
+        self.assertEqual(self.workflow["concurrency"]["cancel-in-progress"], "false")
         self.assertEqual(set(self.jobs), JOBS)
         names = {job.get("name") for job in self.jobs.values()}
         self.assertNotIn("CI gate", names)
@@ -240,6 +240,56 @@ class Workflow(unittest.TestCase):
         for event in ("push", "pull_request", "pull_request_target", "repository_dispatch"):
             with self.subTest(event=event):
                 self.assertFalse(self.runs("select", event_context(event)))
+
+    def group(self, context, variable=""):
+        """The concurrency group Actions puts a run in for `context`, with PRIVATE_LANE `variable`."""
+        return evaluate(self.workflow["concurrency"]["group"],
+                        {**context, "github.run_id": "4242", "vars.PRIVATE_LANE": variable}, strict=True)
+
+    def test_a_run_that_cannot_release_never_replaces_a_pending_one(self):
+        """GitHub groups a run before any job decides, and a run joining a group replaces the one pending there. A
+        run that may release or redeploy Home joins the ref's group; one that can do neither (a CI completion select
+        skips, the daily run in old mode, a calibration dispatch) takes a group of its own."""
+        main, idle = "private-lane-refs/heads/main", "private-lane-idle-4242"
+        workflow_runs = [
+            ({}, main),
+            ({"github.event.workflow_run.conclusion": "failure"}, idle),
+            ({"github.event.workflow_run.conclusion": "cancelled"}, idle),
+            ({"github.event.workflow_run.conclusion": "skipped"}, idle),
+            # A CI dispatch (of `all`, or of one app such as Home) or a pull request run on main.
+            ({"github.event.workflow_run.event": "workflow_dispatch"}, idle),
+            ({"github.event.workflow_run.event": "pull_request"}, idle),
+            # Superseded: main moved on before the event fired.
+            ({"github.event.workflow_run.head_sha": OTHER}, idle),
+            ({"github.event.workflow_run.head_repository.full_name": "synthetic-fork/todofy"}, idle),
+        ]
+        for changes, expected in workflow_runs:
+            for variable in ("", "old", "new"):
+                with self.subTest(changes=changes, variable=variable):
+                    context = event_context(**changes)
+                    self.assertEqual(self.group(context, variable), expected)
+                    # Exactly the CI completions select proceeds from join main's group.
+                    self.assertIs(self.runs("select", context), expected == main)
+        for variable, expected in (("", idle), ("old", idle), ("new", main), ("shadow", idle)):
+            with self.subTest(event="schedule", variable=variable):
+                self.assertEqual(self.group(event_context("schedule"), variable), expected)
+        dispatches = [
+            ({}, main),
+            ({"inputs.force_home": True}, main),
+            ({"inputs.calibrate_base": OTHER}, idle),
+            ({"inputs.compare_with": OTHER}, idle),
+            ({"inputs.calibrate_base": OTHER, "inputs.compare_with": OTHER, "inputs.force_home": True}, idle),
+            ({"github.ref": "refs/heads/feature"}, "private-lane-refs/heads/feature"),
+            ({"github.ref": "refs/heads/feature", "inputs.force_home": True}, "private-lane-refs/heads/feature"),
+            ({"github.ref": "refs/heads/feature", "inputs.compare_with": OTHER}, idle),
+        ]
+        for changes, expected in dispatches:
+            for variable in ("", "old", "new"):
+                with self.subTest(event="workflow_dispatch", changes=changes, variable=variable):
+                    group = self.group(event_context("workflow_dispatch", **changes), variable)
+                    self.assertEqual(group, expected)
+                    # A group is named by the ref or the run, never by an input.
+                    self.assertNotIn(OTHER, group)
 
     def test_no_job_reads_success_below_a_job_that_runs_past_a_skip(self):
         """GitHub's success(), stated or implied by a bare condition, reads the whole needs chain: a job below admit
@@ -833,17 +883,28 @@ class Workflow(unittest.TestCase):
             "LANE_COMPARE_WITH": "${{ inputs.compare_with }}",
         })
         # The inputs and the event appear nowhere else but in the release and Home deploy gates, which refuse the
-        # calibration inputs outright: not in another job, step, with-dict or script.
+        # calibration inputs outright, and in the concurrency group, which only picks a group with them: not in
+        # another job, step, with-dict or script.
         text = WORKFLOW.read_text()
-        self.assertEqual(len(re.findall(r"\binputs\.", text)), 7)
+        header, body = text.split("\njobs:\n", 1)
+        group = self.workflow["concurrency"]["group"]
+        self.assertIn(group.splitlines()[-1], header)
+        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", header), ["inputs.calibrate_base", "inputs.compare_with"])
+        self.assertEqual(re.findall(r"\bvars\.[A-Z_]+", header), ["vars.PRIVATE_LANE"])
+        self.assertEqual(sorted(set(re.findall(r"github\.event\.[a-z_.]+", header))), [
+            "github.event.workflow_run.conclusion", "github.event.workflow_run.event",
+            "github.event.workflow_run.head_repository.full_name", "github.event.workflow_run.head_sha"])
+        self.assertEqual(len(re.findall(r"\binputs\.", body)), 7)
+        self.assertEqual(len(re.findall(r"\binputs\.", text)), 9)
         for name in ("release", "home-deploy"):
             with self.subTest(job=name):
                 condition = self.jobs[name]["if"]
                 self.assertEqual(re.findall(r"\S*inputs\.\S+", condition), ["!inputs.calibrate_base", "!inputs.compare_with"])
                 self.assertNotIn("inputs.", json.dumps({key: value for key, value in self.jobs[name].items()
                                                         if key != "if"}))
-        self.assertEqual(len(re.findall(r"\bvars\.", text)), 1)
-        self.assertEqual(sorted(re.findall(r"github\.event\.[a-z_.]+", text)), sorted([
+        self.assertEqual(len(re.findall(r"\bvars\.", body)), 1)
+        self.assertEqual(len(re.findall(r"\bvars\.", text)), 2)
+        self.assertEqual(sorted(re.findall(r"github\.event\.[a-z_.]+", body)), sorted([
             "github.event.workflow_run.conclusion", "github.event.workflow_run.event",
             "github.event.workflow_run.head_branch", "github.event.workflow_run.head_repository.full_name",
             "github.event.workflow_run.head_sha", "github.event.workflow_run.id",
