@@ -32,7 +32,7 @@ locks, deployment ordering and live verification.
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Calibrate the private lane's shadow | Private lane on `main` with `calibrate_base`, `compare_with` or `force_home` ([Private lane](#private-lane)) |
-| Move the private release to the private lane, or back | Repository variable `PRIVATE_LANE=new`, or `old` with the rollback steps in [Private lane](#private-lane) |
+| Move the private release to the private lane, or back | Not yet: keep `PRIVATE_LANE` unset until reconciliation follows the private lane (a later change); then repository variable `PRIVATE_LANE=new`, or `old` with the rollback steps in [Private lane](#private-lane) |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, with `force_home` or `compare_with`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs` |
 | Update the website from Notion now | Home's 立即同步 |
@@ -251,24 +251,40 @@ switches it on. The repository variable `PRIVATE_LANE` is the switch:
 - anything else: CI's Changes job and its gate fail with `PRIVATE_LANE_MODE_INVALID`, so nothing deploys until the
   value is corrected.
 
-Only CI's `Read the private lane mode` step and the lane's `select` step read the variable; every other job reads the
+Keep `PRIVATE_LANE` unset until reconciliation follows the private lane, which is a later change. Until then nothing
+alerts on a lane run: Personal cloud reconcile starts only after `CI and deploy`, Home does not watch the lane, and
+reconcile's private revision check counts a green CI push run at the pin as settling it, which a new-mode run is even
+when the lane's release then fails or is deferred. Rehearse new mode on a branch instead ([New mode](#new-mode)).
+
+Only CI's `Read the private lane mode` step and the lane's `select` step read the mode from the variable (the lane's
+concurrency group also reads it, only to keep an old-mode daily run out of `main`'s group); every other job reads the
 mode they wrote. To see which path a run took:
 
 - CI's Changes log prints `PRIVATE_LANE_MODE mode=<old|new>`. In an old-mode run on `main`, `Private deploy` and
   `Build Home artifact for private publication` run as before and the two private lane jobs are skipped. In a new-mode
-  `main` push (or `all` dispatch) `Private release in the private lane` succeeds and those two are skipped.
-- In new mode Changes also prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not released
-  yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes still
-  deploy in CI's `Dashboard deploy`. When something is, `Defer Home to the private lane` runs instead and the lane
-  redeploys Home after the private release, so Home's registration and compiled ops policy change together with the
-  private release, as they do in old mode.
+  `main` push `Private release in the private lane` succeeds and those two are skipped.
+- The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a
+  new-mode CI dispatch of `all` releases nothing private, marks nothing and defers nothing: its `Dashboard deploy`
+  reads the released private source. A pinned source that is not released yet goes out with the next push, the daily
+  run or a lane dispatch on `main`; to publish the private application again, use Private operations `release`.
+- In a new-mode push Changes also prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
+  released yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes
+  still deploy in CI's `Dashboard deploy`. When something is, `Defer Home to the private lane` runs instead and the
+  lane redeploys Home after the private release, so Home's registration and compiled ops policy change together with
+  the private release, as they do in old mode.
 - A lane run started by CI takes that CI run's mode (new exactly when its `Private release in the private lane`
-  succeeded), so a switch while runs are in flight never leaves a release to both paths or to neither. The daily run
-  and a dispatch on `main` read the variable. `select` prints `PRIVATE_LANE_SELECT mode=<old|new> proceed=<b>
-  reason=<reason> ...`.
+  succeeded), so one CI run's release never goes to both paths. A release the lane deferred, or whose lane run never
+  ran or was replaced, before a switch back to `old` goes to neither: old-mode CI plans from the newest green `main`
+  push run, which a new-mode run is, and the old-mode daily run does nothing. The rollback steps below find and
+  repair it. The daily run and a dispatch on `main` read the variable. `select` prints `PRIVATE_LANE_SELECT
+  mode=<old|new> proceed=<b> reason=<reason> ...`.
 
 The lane starts when a `CI and deploy` push run on `main` succeeds at `main`'s current head (any other completion,
 including a pull request's or a fork's, skips every job), daily at 07:23 PST / 08:23 PDT, and on a manual dispatch.
+Runs on a ref share one concurrency group: a running one is never cancelled, and a newer one replaces a pending one,
+which it covers because it works from what is released when it runs. A run that can neither release nor redeploy
+Home (a CI completion it skips, the daily run in old mode, a calibration dispatch) takes a group of its own, so it
+never replaces a pending run.
 Its `select` job (`.github/scripts/private_lane.py`) stops the run with `proceed=false` when `main` no longer points at
 the run's commit (`superseded`), when a newer CI push run on `main` is queued or in progress (`ci_busy`; that run's own
 success starts the lane again) and, in old mode, on the daily run (`old_mode_schedule`). Otherwise it reads the run's
@@ -336,7 +352,8 @@ commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` 
 which requires `main` to still be the run's commit and CI to have succeeded there) for one of these reasons:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the run's commit (of the 30 newest, by the
-  checked-out history) ran `Defer Home to the private lane`; no such run in reach also counts as owed;
+  checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
+  reach the commit of Home's receipt, or that commit is not on the run's history;
 - `digest`: R's catalogue or compiled policy differs from those of Home's current private commit;
 - `force_home`: the dispatch asked for it.
 
@@ -346,14 +363,17 @@ the post-release R, Home's archive and deploy when Home was redeployed) and prin
 redeploy=<b> home=<reason>`; anything else, a failed or cancelled release included, fails it with
 `PRIVATE_LANE_NOT_SETTLED`. A run `admit` deferred prints `PRIVATE_LANE_DEFERRED reason=<freeze|busy>` from `Private
 lane deferred`, and neither a deferred nor a superseded run settles: the next CI run on `main`, the daily run or a
-dispatch on `main` picks the release up. A failed lane run surfaces through Home's reconcile alert.
+dispatch on `main` picks the release up. Nothing alerts on a failed lane run yet (see the switch above).
 
 `calibrate_base` and `compare_with` belong to the shadow and to rehearsals: a new-mode dispatch on `main` with either
 fails with `PRIVATE_LANE_INPUT_SHADOW_ONLY`, and neither ever reaches the release or Home's deploy.
 
 A dispatch on any other ref is a rehearsal: the new-mode logic for that ref's commit (`plan`, `admit` without the
 `superseded` check, `home`, Home's archive and `settle`), while the release and Home's deploy need `main` and are
-skipped. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`.
+skipped. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal with
+`compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs (`digest`
+when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a branch
+that does not hold the commit of Home's newest receipt reports `owed`.
 
 **Replaying a run.** Dispatch the lane on `main` or use `Re-run all jobs`; both decide afresh. Never use `Re-run failed
 jobs` on a lane run: it keeps the earlier `admit` answer, so the release and Home's deploy are skipped and `Private
@@ -376,10 +396,13 @@ can still run its own VPS deploy while the lane's private release rolls out. The
 2. Wait until every CI and lane run that started before the change has finished.
 3. Compare the released private source at `main` (`python3 .github/scripts/private_source.py released --source-sha
    <main SHA>`, with `GH_TOKEN` and `GITHUB_REPOSITORY` set) with `main`'s gitlink (`git ls-tree <main SHA> private`),
-   and the `private_sha` of Home's newest receipt with that released commit.
+   and the `private_sha` of Home's newest receipt with that released commit. Also check whether any CI run on `main`
+   after the commit of Home's newest receipt ran `Defer Home to the private lane`: Home's own changes then waited for
+   the lane too.
 4. If the release is behind: dispatch Private operations with `operation=release` (a fresh dispatch, never a re-run)
    on a weekday outside the freeze, then CI and deploy with `app=dashboard`.
-5. If only Home is behind: CI and deploy with `app=dashboard`.
+5. If only Home is behind (its receipt's `private_sha` is not the released commit, or a run deferred Home): CI and
+   deploy with `app=dashboard`.
 
 To roll back this switch's change itself, revert it, and if `PRIVATE_LANE=new` was set, set it back to `old` first.
 
