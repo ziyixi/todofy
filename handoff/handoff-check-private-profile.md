@@ -20,7 +20,9 @@ Updated: 2026-12-04
 ## Remaining
 
 - Branch CI: Changes green (the merged-branch handoff step included), every `*_deploy` false, Private Bazel's plan log
-  shows the skip message and `PRIVATE_PLAN_SUMMARY` with mode=skip and release=false, CI gate green.
+  shows the skip message and `PRIVATE_PLAN_SUMMARY` with mode=skip and release=false, CI gate green. Expect about 139
+  selected tests: any workflow change reaches them through the `//.github/workflows:files` glob filegroup; none is a
+  release or a Worker recipe check.
 
 ## Merge order
 
