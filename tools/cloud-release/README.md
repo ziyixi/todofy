@@ -83,8 +83,9 @@ pass `--check-only` to `preflight`. Use the workflow to execute the full sequenc
 
 The CLI runs only on `refs/heads/main`. It uses the runner's `GITHUB_REPOSITORY`, `GITHUB_SHA`,
 `GITHUB_RUN_ID`, `GITHUB_OUTPUT`, and `GITHUB_ENV`. `GH_TOKEN` authorizes GitHub requests;
-`CLOUDFLARE_API_TOKEN` authorizes provider reads during preflight and recording. Deployment
-steps use their existing app-specific credentials. Tokens are environment inputs, never CLI arguments.
+`CLOUDFLARE_API_TOKEN` (the production `CF_DEPLOY_TOKEN`) authorizes provider reads during preflight and
+recording. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
+arguments.
 The current owner pause and maintenance switches remain authoritative during repair.
 Normal releases apply the owner's GitHub operational variables. When changing a live switch manually,
 update its GitHub variable as documented in the app's runbook; check/repair stops on a mismatch.

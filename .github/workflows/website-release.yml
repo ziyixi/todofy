@@ -51,7 +51,7 @@ env:
   CI: "true"
   WRANGLER_SEND_METRICS: "false"
   # Static, public production values (website/docs/release.md); secrets come from the production
-  # environment: WEBSITE_NOTION_TOKEN, WEBSITE_NOTION_DATA_SOURCE_ID, CF_API_TOKEN.
+  # environment: WEBSITE_NOTION_TOKEN, WEBSITE_NOTION_DATA_SOURCE_ID, CF_DEPLOY_TOKEN.
   NOTION_API_VERSION: "2026-03-11"
   # The first release (operation bootstrap) continues this repository's last successful Vercel-era
   # release record: the content registry with slug history and feed GUIDs.
@@ -131,12 +131,12 @@ jobs:
         if: steps.gate.outputs.bootstrap_required != 'true' && inputs.operation == 'recovery'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: pnpm release recover
       - name: Verify production still serves the recorded baseline
         if: steps.gate.outputs.bootstrap_required != 'true' && inputs.operation == 'release'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: pnpm release check-baseline
       - name: Prepare the Notion snapshot
         id: prepare
@@ -174,7 +174,7 @@ jobs:
       - name: Check the wrangler.toml hostnames against production
         if: steps.decision.outputs.deploy_required == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           CF_GUARD_ALLOW_REMOVE: ""
           CF_GUARD_ALLOW_CONFLICT: ""
         run: pnpm release hostnames
@@ -182,7 +182,7 @@ jobs:
         id: upload
         if: steps.decision.outputs.deploy_required == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: pnpm release upload
       - name: Record the release in progress
         id: record
@@ -195,7 +195,7 @@ jobs:
         if: steps.decision.outputs.deploy_required == 'true'
         continue-on-error: true
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           CF_GUARD_ALLOW_REMOVE: ""
           CF_GUARD_ALLOW_CONFLICT: ""
         run: pnpm release deploy
@@ -219,7 +219,7 @@ jobs:
           (steps.deploy.outcome != 'success' || steps.live.outcome != 'success')
         continue-on-error: true
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: pnpm release rollback
       - name: Record the failure
         if: >-

@@ -30,6 +30,20 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 | Zone | Email Routing Rules Read / Write | 精确收信地址规则 |
 
 名称依据 [Cloudflare 权限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
+
+`secrets` 把这个 token 同时写入 `CF_API_TOKEN`、`CF_DEPLOY_TOKEN` 和 `MAIL_HERO_CF_API_TOKEN`。环境建好后，把
+`CF_DEPLOY_TOKEN` 换成只够发布的 account-owned token：Worker 与网站发布、它们的检查和修复、账户资源清单只读它，
+不再持有上表的 Access、Tunnel、DNS 写和邮件路由权限。
+
+| 范围 | 权限 | 用途 |
+| --- | --- | --- |
+| Account | Account Settings Read | Wrangler 识别目标账户 |
+| Account | Workers Scripts Edit | 部署已有 Worker、版本、secrets、cron 和 DO migration，读 Custom Domains |
+| Account | D1 Edit | 执行 migration、核对 ID |
+| Account | Workers R2 Storage Read | 核对桶身份 |
+| Zone | Zone Read | 核对域名与所属账户 |
+| Zone | Workers Routes Edit | Worker 自定义域名与 routes |
+| Zone | DNS Read | hostname guard 检查新自定义域名的现有记录 |
 bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的首次网页步骤。
 复用已有 token 时保留原权限、有效期和 IP 限制，只补缺项。无需 token 管理权限或 Global API key。
 

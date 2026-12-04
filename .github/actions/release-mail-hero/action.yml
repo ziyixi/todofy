@@ -49,7 +49,7 @@ runs:
         MAIL_HERO_ACCESS_OWNER_ALIASES: ${{ inputs.mail-hero-access-owner-aliases }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/mail-hero-secrets.json"
-    # Mail Hero's own token: this environment also holds Todofy's CF_API_TOKEN.
+    # Mail Hero's own token: this environment also holds the shared release token CF_DEPLOY_TOKEN.
     - name: Deploy and verify the Worker
       if: inputs.required == 'true'
       uses: ./.github/actions/worker-deploy

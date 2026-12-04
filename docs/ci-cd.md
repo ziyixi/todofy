@@ -276,6 +276,14 @@ guard, migrations and deploy, version and Access probes in `worker-deploy`) take
 inputs. Todofy's two Workers and the website relay keep their own recipes, and the three VPS images share
 `publish-image`.
 
+Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
+inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, D1, R2 read, the zone's Worker routes, zone
+and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
+comparison and the private release. Mail Hero keeps `MAIL_HERO_CF_API_TOKEN`, and Home's analytics keep their own
+read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
+reaches its runner. The deploy token's exact permissions are in
+[Cloudflare initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
+
 Explicit VPS resume continues the daemon's held immutable release. It never builds or publishes replacement images.
 The existing bootstrap, draining, admission and persistence rules continue to apply.
 
