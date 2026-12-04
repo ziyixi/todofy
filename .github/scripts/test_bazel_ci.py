@@ -258,7 +258,8 @@ class BazelCI(unittest.TestCase):
                 "history": "ancestry",
             },
         )
-        self.assertEqual(plan_steps[0]["with"]["fetch-depth"], "0")
+        plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))
+        self.assertEqual(plan_checkout["with"]["fetch-depth"], "0")
         shard_steps = workflow["jobs"]["shards"]["steps"]
         shard_checkout = next(
             step for step in shard_steps if step.get("with", {}).get("path") == "private"
@@ -285,17 +286,33 @@ class BazelCI(unittest.TestCase):
                 ["actions/cache/restore", "actions/cache/restore", "actions/cache/save"],
             )
 
-    # A stand-in for Bazel. It records its arguments and, like a real run, prints label-bearing progress, INFO,
-    # WARNING and PASSED lines even when everything passes; asked to fail a command, it adds a FAIL block with the
-    # test's log. Given --build_event_json_file, it writes a test summary per selected label. Asked to hang, it
-    # prints a first attempt's TIMEOUT block and records that attempt, then waits until it is interrupted (or, when
-    # it is stubborn, until it is killed).
+    # A stand-in for Bazel. It records its arguments and answers `info bazel-testlogs` with a directory where, like
+    # a real run, `test` keeps each test's test.log and moves a failed earlier attempt's log to
+    # test_attempts/attempt_<N>.log. Like a real run it prints label-bearing progress, INFO, WARNING and PASSED lines
+    # even when everything passes; asked to fail a command, it adds a FAIL block with the test's log. Given
+    # --build_event_json_file, it writes a test summary per selected label. Asked to hang (or to be killed), it
+    # names a first failed attempt without printing its log, as Bazel does until all attempts end, writes that
+    # attempt's log and records the attempt, then waits until it is interrupted (or, when it is stubborn, until it
+    # is killed), or kills itself at once.
     STUB_BAZEL = """
 import json, os, signal, sys, time
 args = sys.argv[1:]
 temporary = os.environ["RUNNER_TEMP"]
 with open(os.path.join(temporary, "bazel-args"), "a") as log:
     log.write(json.dumps(args) + "\\n")
+testlogs = os.path.join(temporary, "testlogs")
+if args[:2] == ["info", "bazel-testlogs"]:
+    print("INFO: synthetic info output", file=sys.stderr)
+    os.makedirs(testlogs, exist_ok=True)
+    print(testlogs)
+    sys.exit(0)
+def test_log(label, name, text):
+    repository, target = label[2:].split("//", 1)
+    path = os.path.join(testlogs, "external", repository, target.replace(":", "/"), name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as output:
+        output.write(text)
+    return path
 labels, events = [], None
 for argument in args:
     if argument.startswith("--target_pattern_file="):
@@ -306,33 +323,44 @@ for argument in args:
 canonical = [label.replace("@private//", "@@+local_repository+private//", 1) for label in labels]
 canonical = canonical or ["@@+local_repository+private//synthetic:build_only"]
 failing = os.environ.get("SYNTHETIC_FAIL") == args[0]
+killed = os.environ.get("SYNTHETIC_KILLED") == args[0]
+statuses = json.loads(os.environ.get("SYNTHETIC_STATUSES", "{}"))
+results = []
 for label in canonical:
     print(f"[1 / 4] Testing {label}; 0s linux-sandbox")
     print(f"INFO: From Testing {label}:", file=sys.stderr)
     print(f"WARNING: {label}: synthetic warning", file=sys.stderr)
     print(f"{label}  PASSED in 0.1s")
+    if args[0] == "test":
+        status, attempts = statuses.get(label.rsplit(":", 1)[1], ["FAILED", 3] if failing else ["PASSED", 1])
+        for attempt in range(1, attempts):
+            test_log(label, f"test_attempts/attempt_{attempt}.log", "synthetic earlier attempt log\\n")
+        test_log(label, "test.log", "synthetic final test log\\n")
+        results.append((label, status, attempts))
 if failing:
     print(f"FAIL: {canonical[0]} (see /synthetic/testlogs/test.log)", file=sys.stderr)
     print("synthetic private test log", file=sys.stderr)
-if os.environ.get("SYNTHETIC_HANG") == args[0]:
-    print(f"TIMEOUT: {canonical[0]} (attempt 1 of 3, see /synthetic/testlogs/test.log)", file=sys.stderr)
-    print("synthetic private test log", file=sys.stderr, flush=True)
+if os.environ.get("SYNTHETIC_HANG") == args[0] or killed:
+    if args[0] == "test":
+        path = test_log(canonical[0], "test_attempts/attempt_1.log", "synthetic earlier attempt log\\n")
+        print(f"FAIL: {canonical[0]} (Exit 1) (see {path})", file=sys.stderr, flush=True)
+        if events:
+            with open(events, "w") as output:
+                attempt = {"label": canonical[0], "run": 1, "shard": 1, "attempt": 1}
+                output.write(json.dumps({"id": {"testResult": attempt}, "testResult": {"status": "FAILED"}}) + "\\n")
     sys.stdout.flush()
-    if events:
-        with open(events, "w") as output:
-            attempt = {"label": canonical[0], "run": 1, "shard": 1, "attempt": 1}
-            output.write(json.dumps({"id": {"testResult": attempt}, "testResult": {"status": "TIMEOUT"}}) + "\\n")
+    sys.stderr.flush()
+    if killed:
+        os.kill(os.getpid(), signal.SIGKILL)
     def interrupted(*_):
         print("Bazel caught interrupt signal; cancelling pending invocation.", file=sys.stderr, flush=True)
         sys.exit(8)
     signal.signal(signal.SIGINT, signal.SIG_IGN if os.environ.get("SYNTHETIC_STUBBORN") else interrupted)
     time.sleep(120)
     sys.exit(99)
-statuses = json.loads(os.environ.get("SYNTHETIC_STATUSES", "{}"))
 if events:
     with open(events, "w") as output:
-        for label in canonical:
-            status, attempts = statuses.get(label.rsplit(":", 1)[1], ["FAILED", 3] if failing else ["PASSED", 1])
+        for label, status, attempts in results:
             summary = {"overallStatus": status, "attemptCount": attempts}
             output.write(json.dumps({"id": {"testSummary": {"label": label}}, "testSummary": summary}) + "\\n")
 sys.exit((1 if args[0] == "build" else 3) if failing else 0)
@@ -357,7 +385,7 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             ["bash", "-e", "-c", script],
             cwd=ROOT,
             env={
-                **os.environ,
+                **{key: value for key, value in os.environ.items() if not key.startswith("PRIVATE_")},
                 "PATH": f"{temporary / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "HOME": str(temporary),
@@ -381,7 +409,8 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
 
     def test_private_bazel_prints_private_output_only_for_failures(self):
         """A passing private build and test print counts and timings but no line of Bazel's output, which names
-        private targets; a failing one prints all of it, with the exit status preserved."""
+        private targets; a failing one prints all of it, with the exit status preserved. Bazel prints a failing
+        test's logs itself, so outside the deadline the step prints no test log or earlier attempt's log."""
         script = self.private_step("plan", "Build and test private targets")
         for failing, expected in (("", 0), ("build", 1), ("test", 3)):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
@@ -392,7 +421,13 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 )
                 self.assertEqual(result.returncode, expected, "exit status")
                 self.assertNotIn("@private//synthetic:test", combined, "the target list reached the log")
-                self.assertEqual([call[0] for call in calls], ["build"] if failing == "build" else ["build", "test"])
+                commands = [call[0] for call in calls]
+                self.assertEqual(commands, ["build"] if failing == "build" else ["build", "info", "test"])
+                self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log was printed")
+                self.assertNotIn("synthetic final test log", combined, "a test log was printed")
+                self.assertNotIn("synthetic info output", combined, "bazel info's output was printed")
+                self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
+                self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
                 build = calls[0]
                 self.assertEqual(build[:2], ["build", "@private//:private"])
                 self.assertLessEqual({"--noshow_progress", "--show_result=0"}, set(build))
@@ -409,7 +444,12 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                         result.stdout,
                     )
                 if failing != "build":
-                    test = calls[1]
+                    self.assertEqual(calls[1][:2], ["info", "bazel-testlogs"])
+                    test = calls[2]
+                    self.assertEqual(calls[1][2:], test[-2:], "bazel info and bazel test use different options")
+                    if failing == "test":
+                        attempts = sorted((temporary / "testlogs").rglob("attempt_*.log"))
+                        self.assertEqual([path.name for path in attempts], ["attempt_1.log", "attempt_2.log"])
                     self.assertLessEqual(
                         {"--flaky_test_attempts=3", "--test_summary=none", "--noshow_progress", "--show_result=0"},
                         set(test),
@@ -421,9 +461,10 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 if failing == "test":
                     digest = self.label_hash("private//synthetic:test")
                     self.assertIn(f"PRIVATE_TEST_FAILED {digest} attempts=3\n", result.stdout)
-                # Neither Bazel's output nor the build event file outlives the step.
+                # Neither Bazel's output, the build event file nor the attempt logs' anchor outlives the step.
                 self.assertFalse((temporary / "private-bazel.log").exists())
                 self.assertFalse((temporary / "private-bep.json").exists())
+                self.assertFalse((temporary / "private-test-anchor").exists())
 
     def test_private_shard_prints_counts_not_target_labels(self):
         script = self.private_step("shards", "Build and test private targets shard")
@@ -448,12 +489,17 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 self.assertIn(f"PRIVATE_SHARD {shard}/3 targets={count} list_sha256={digest}\n", result.stdout)
                 for label in labels:
                     self.assertNotIn(label, combined, "the target list reached the log")
+                self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log was printed")
+                self.assertNotIn("synthetic final test log", combined, "a test log was printed")
+                self.assertFalse((temporary / "private-test-anchor").exists())
                 if failing:
                     self.assertIn("synthetic private test log", combined, "failing output is missing")
                     continue
                 self.assertNotIn("synthetic/shard", combined, "a private label reached a passing log")
                 self.assertNotIn("private//", combined, "a private label reached a passing log")
-                self.assertEqual([call[0] for call in calls], ["test"])
+                self.assertEqual([call[0] for call in calls], ["info", "test"])
+                # The flaky test's failed attempt left its log, which a passing step never prints.
+                self.assertEqual(len(list((temporary / "testlogs").rglob("test_attempts/attempt_1.log"))), 1)
                 self.assertIn(
                     "PRIVATE_TEST_COUNTS targets=2 passed=1 flaky=1 failed=0 timeout=0 other=0 retried=1\n",
                     result.stdout,
@@ -469,12 +515,17 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             self.private_step("plan", "Build and test private targets"),
             self.private_step("shards", "Build and test private targets shard"),
         ]
-        for prefix in ("quiet=", "retry=", "deadline=", 'echo "PRIVATE_DEADLINE=', "left()", "failed()"):
+        for prefix in (
+            "quiet=", "retry=", "log=", "anchor=", "trap ", "deadline=", 'echo "PRIVATE_DEADLINE=', "testlogs=",
+            ': > "$anchor"',
+        ):
             definitions = [
                 [line.strip() for line in script.splitlines() if line.strip().startswith(prefix)] for script in scripts
             ]
             self.assertEqual(len(definitions[0]), 1, prefix)
             self.assertEqual(definitions[0], definitions[1], prefix)
+        for function in ("left", "attempt_logs", "failed"):
+            self.assertEqual(self.shell_function(scripts[0], function), self.shell_function(scripts[1], function))
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         self.assertNotIn('cat "$RUNNER_TEMP/private', text)
         self.assertIsNone(re.search(r"\b(cat|head|tail|tee)\b[^\n]*private-(shard-)?targets\.txt", text))
@@ -491,58 +542,128 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 self.assertIn('"${retry[@]}"', line)
         drills = [line.strip() for line in text.splitlines() if "private/ci/rollback_drill.py >" in line]
         self.assertEqual(drills, [deadline + 'python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?'] * 2)
-        # The deadline, a minute for Bazel to stop and the earlier steps (under 7 minutes, measured) fit the job's
-        # limit, so the job never cancels a step that holds captured output.
-        budget = next(line.strip() for line in scripts[0].splitlines() if line.strip().startswith("deadline="))
-        minutes = int(re.fullmatch(r"deadline=\$\(\(\$\(date \+%s\) \+ (\d+) \* 60\)\)", budget).group(1))
-        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        for job in ("plan", "shards"):
-            self.assertLessEqual(minutes + 1 + 7, int(workflow["jobs"][job]["timeout-minutes"]), job)
+        # The test logs directory is resolved before Bazel runs the tests, bounded, and its output never printed.
+        infos = [line.strip() for line in text.splitlines() if "bazel info" in line]
+        self.assertEqual(
+            infos, ['testlogs=$(timeout 60 bazel info bazel-testlogs "${options[@]}" 2>/dev/null || true)'] * 2
+        )
+        for script in scripts:
+            self.assertLess(script.index("testlogs=$("), script.index(': > "$anchor"'))
+            self.assertLess(script.index(': > "$anchor"'), script.index("bazel test "))
 
     @staticmethod
-    def with_short_deadline(script):
-        """The step with its deadline one second after it starts and Bazel killed one second after the interrupt."""
-        for old, new in (("+ 26 * 60))", "+ 1))"), ("--kill-after=60 ", "--kill-after=1 ")):
-            if old not in script:
-                raise AssertionError(f"the step has no {old!r}")
-            script = script.replace(old, new)
-        return script
+    def shell_function(script, name):
+        """A shell function's definition in a step script, as stripped lines."""
+        lines = [line.strip() for line in script.splitlines()]
+        start = next(index for index, line in enumerate(lines) if line.startswith(name + "() {"))
+        return lines[start : (start + 1 if lines[start].endswith("}") else lines.index("}", start) + 1)]
+
+    @staticmethod
+    def deadline_minutes(script):
+        """The minutes from the job's start to the deadline in a private test step."""
+        budget = next(line.strip() for line in script.splitlines() if line.strip().startswith("deadline="))
+        match = re.fullmatch(r"deadline=\$\(\(\$\{PRIVATE_JOB_START:-\$\(date \+%s\)\} \+ (\d+) \* 60\)\)", budget)
+        if not match:
+            raise AssertionError(f"unexpected deadline line {budget!r}")
+        return int(match.group(1))
+
+    def test_private_deadline_counts_from_the_job_start_and_fits_the_job_limit(self):
+        """Each private job records its start in its first step, and the test steps' deadline counts from it, so it
+        holds however long the steps before them take. The deadline, a minute for Bazel to stop after the interrupt
+        and a minute to print the output and the summary (and for the drill's own kill) leave two minutes of the
+        job's limit, so the job never cancels a step that holds captured output."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        record = {"name": "Record the job start", "run": 'echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"'}
+        steps = {
+            "plan": "Build and test private targets",
+            "shards": "Build and test private targets shard",
+        }
+        for job, name in steps.items():
+            with self.subTest(job=job):
+                self.assertEqual(workflow["jobs"][job]["steps"][0], record)
+                self.assertTrue(workflow["jobs"][job]["steps"][1]["uses"].startswith("actions/checkout@"))
+                minutes = self.deadline_minutes(self.private_step(job, name))
+                self.assertLessEqual(minutes + 1 + 1, int(workflow["jobs"][job]["timeout-minutes"]) - 2)
+        with tempfile.TemporaryDirectory() as directory:
+            environment = Path(directory) / "github-env"
+            before = int(time.time())
+            subprocess.run(
+                ["bash", "-e", "-c", record["run"]], env={**os.environ, "GITHUB_ENV": str(environment)}, check=True
+            )
+            match = re.fullmatch(r"PRIVATE_JOB_START=(\d+)\n", environment.read_text())
+            self.assertIsNotNone(match)
+            self.assertLessEqual(before, int(match.group(1)))
+            self.assertLessEqual(int(match.group(1)), time.time())
+
+    def with_short_deadline(self, script):
+        """The step with Bazel killed one second after the interrupt, and an environment in which its job started
+        so long ago that its deadline is one second away."""
+        if "--kill-after=60 " not in script:
+            raise AssertionError("the step has no --kill-after=60")
+        start = int(time.time()) + 1 - self.deadline_minutes(script) * 60
+        return script.replace("--kill-after=60 ", "--kill-after=1 "), {"PRIVATE_JOB_START": str(start)}
 
     def test_private_bazel_stops_at_the_deadline_and_still_prints_the_failure(self):
         """A private test that hangs through its retries would outlast the job's limit, whose cancellation prints
-        nothing of the captured output. At the step's deadline Bazel is interrupted (and killed if it ignores the
-        interrupt), and the step prints the captured output, a fixed deadline code and the summary, then fails."""
+        nothing of the captured output. At the deadline Bazel is interrupted (and killed if it ignores the
+        interrupt), and the step prints the captured output, the logs of the test attempts that failed during the
+        step (Bazel prints a test's logs only once all its attempts end), a fixed deadline code and the summary,
+        then fails. It never prints a test.log or an attempt log from before the step."""
         labels = [f"@private//synthetic/hang:t{index}_test" for index in range(4)]
         single, second_of_two = "Build and test private targets", {"SHARD_INDEX": "1", "SHARD_COUNT": "2"}
         cases = (
             # job, step, shard environment, hanging command, ignores the interrupt, Bazel calls, exit status
-            ("plan", single, {}, "test", False, ["build", "test"], 124),
+            ("plan", single, {}, "test", False, ["build", "info", "test"], 124),
             ("plan", single, {}, "build", False, ["build"], 124),
-            ("shards", single + " shard", second_of_two, "test", True, ["test"], 137),
+            ("shards", single + " shard", second_of_two, "test", True, ["info", "test"], 137),
         )
         for job, name, shard, hanging, stubborn, commands, expected in cases:
             with self.subTest(job=job, hanging=hanging), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
                 (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                # An earlier invocation's attempt log, older than the step.
+                stale = temporary / "testlogs/external/+local_repository+private/synthetic/old"
+                stale = stale / "test_attempts/attempt_1.log"
+                stale.parent.mkdir(parents=True)
+                stale.write_text("synthetic stale attempt log\n")
+                os.utime(stale, (time.time() - 3600, time.time() - 3600))
+                script, environment = self.with_short_deadline(self.private_step(job, name))
                 started = time.monotonic()
                 result, combined, calls = self.run_private_step(
-                    self.with_short_deadline(self.private_step(job, name)),
+                    script,
                     temporary,
                     BUILD_REQUIRED="true",
                     SYNTHETIC_HANG=hanging,
                     SYNTHETIC_STUBBORN="1" if stubborn else "",
+                    **environment,
                     **shard,
                 )
                 self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging command")
                 self.assertEqual(result.returncode, expected, "exit status")
-                self.assertIn("synthetic private test log", combined, "the captured output is missing")
-                self.assertIn("TIMEOUT: ", combined, "the captured output is missing")
+                self.assertIn("Testing @@+local_repository+private//", combined, "the captured output is missing")
                 self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
-                self.assertRegex((temporary / "github-env").read_text(), r"\APRIVATE_DEADLINE=\d+\n\Z")
+                self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
+                minutes = self.deadline_minutes(self.private_step(job, name))
+                self.assertEqual(
+                    (temporary / "github-env").read_text(),
+                    f"PRIVATE_DEADLINE={int(environment['PRIVATE_JOB_START']) + minutes * 60}\n",
+                )
                 self.assertEqual([call[0] for call in calls], commands)
+                self.assertNotIn("synthetic stale attempt log", combined, "an attempt log from before the step")
+                self.assertNotIn("synthetic final test log", combined, "a test log was printed")
                 if hanging == "test":
                     selected = labels[1::2] if shard else labels
                     first = selected[0].replace("@private//", "private//")
+                    # Bazel named the failed first attempt but did not print its log; the step prints it.
+                    self.assertIn("FAIL: @@+local_repository+private//", combined, "the captured output is missing")
+                    package = selected[0].split("//", 1)[1].replace(":", "/")
+                    attempt = f"external/+local_repository+private/{package}/test_attempts/attempt_1.log"
+                    header = f"==> {attempt} <==\nsynthetic earlier attempt log\n"
+                    self.assertEqual(result.stdout.count("synthetic earlier attempt log"), 1)
+                    self.assertIn(header, result.stdout)
+                    self.assertLess(
+                        result.stdout.index(header), result.stdout.index("::error::PRIVATE_DEADLINE_REACHED")
+                    )
                     self.assertIn(
                         f"PRIVATE_TEST_COUNTS targets={len(selected)} passed=0 flaky=0 failed=0 timeout=0 "
                         f"other={len(selected)} retried=0\n",
@@ -552,8 +673,46 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                     self.assertRegex(result.stdout, r"PRIVATE_(SHARD_1_)?TEST_SECONDS=\d+\n")
                 else:
                     self.assertNotIn("PRIVATE_TEST_COUNTS", result.stdout)
+                    self.assertNotIn("==> ", result.stdout)
                 self.assertFalse((temporary / "private-bazel.log").exists())
                 self.assertFalse((temporary / "private-bep.json").exists())
+                self.assertFalse((temporary / "private-test-anchor").exists())
+
+    def test_private_bazel_reports_a_kill_before_the_deadline_as_a_kill(self):
+        """Exit status 137 is the deadline only once the deadline has passed: a Bazel killed earlier (by the system,
+        say) prints its captured output and PRIVATE_COMMAND_KILLED, no deadline code and no attempt log."""
+        labels = [f"@private//synthetic/killed:t{index}_test" for index in range(4)]
+        single, second_of_two = "Build and test private targets", {"SHARD_INDEX": "1", "SHARD_COUNT": "2"}
+        cases = (
+            # job, step, shard environment, killed command, Bazel calls
+            ("plan", single, {}, "test", ["build", "info", "test"]),
+            ("plan", single, {}, "build", ["build"]),
+            ("shards", single + " shard", second_of_two, "test", ["info", "test"]),
+        )
+        for job, name, shard, killed, commands in cases:
+            with self.subTest(job=job, killed=killed), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                result, combined, calls = self.run_private_step(
+                    self.private_step(job, name),
+                    temporary,
+                    BUILD_REQUIRED="true",
+                    SYNTHETIC_KILLED=killed,
+                    PRIVATE_JOB_START=str(int(time.time())),
+                    **shard,
+                )
+                self.assertEqual(result.returncode, 137, "exit status")
+                self.assertEqual([call[0] for call in calls], commands)
+                self.assertIn("Testing @@+local_repository+private//", combined, "the captured output is missing")
+                self.assertIn("::error::PRIVATE_COMMAND_KILLED\n", result.stdout)
+                self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
+                self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log was printed")
+                if killed == "test":
+                    self.assertRegex(result.stdout, r"PRIVATE_TEST_COUNTS targets=\d+ ")
+                    self.assertRegex(result.stdout, r"PRIVATE_(SHARD_1_)?TEST_SECONDS=\d+\n")
+                self.assertFalse((temporary / "private-bazel.log").exists())
+                self.assertFalse((temporary / "private-bep.json").exists())
+                self.assertFalse((temporary / "private-test-anchor").exists())
 
     def test_private_handoff_deny_list_runs_on_branch_pushes_only(self):
         """The pinned private revision's deny-list scans the public handoff files on branch pushes, never on main or
@@ -706,8 +865,10 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             self.assertIn('python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?\n', step["run"])
 
     def test_rollback_drill_prints_only_workflow_commands_when_it_passes(self):
-        """The drill's Bazel output names a private target on every run: a passing drill shows only its fixed-code
-        workflow commands, a failing one shows everything, and the exit status and cleanup hold either way."""
+        """The drill's Bazel output names a private target on every run: a passing drill shows only its own
+        fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), not any other upper-case workflow command,
+        a failing one shows everything, and the exit status and cleanup hold either way. Exit status 137 is the
+        deadline only once the deadline has passed."""
         scripts = {self.private_step(job, "Run the pinned rollback drill") for job in ("plan", "shards")}
         self.assertEqual(len(scripts), 1)
         script = scripts.pop()
@@ -717,14 +878,22 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             'print("INFO: Running command line: bazel-bin/external/+local_repository+private/synthetic/drill")\n'
             'print("Target @@+local_repository+private//synthetic:drill up-to-date", file=sys.stderr)\n'
             'print("::notice::@@+local_repository+private//synthetic:drill", flush=True)\n'
+            'print("::warning::SYNTHETIC_TARGET_NAME", flush=True)\n'
             'status = os.environ["SYNTHETIC_STATUS"]\n'
+            'if status == "killed":\n'
+            "    os.kill(os.getpid(), signal.SIGKILL)\n"
             'if status == "hang":\n'
             "    signal.signal(signal.SIGINT, lambda *_: sys.exit(130))\n"
+            'if status == "stubborn":\n'
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            'if status in ("hang", "stubborn"):\n'
             "    time.sleep(120)\n"
-            'print("::notice::SYNTHETIC_DRILL_PASSED" if status == "0" else "::error::SYNTHETIC_DRILL_FAILED")\n'
+            'print("::notice::SYNTHETIC_ROLLBACK_DRILL_PASSED" if status == "0" else\n'
+            '      "::error::SYNTHETIC_ROLLBACK_DRILL_FAILED")\n'
             "sys.exit(int(status))\n"
         )
-        for status, expected in (("0", 0), ("1", 1), ("hang", 124)):
+        cases = (("0", 0), ("1", 1), ("hang", 124), ("stubborn", 137), ("killed", 137))
+        for status, expected in cases:
             with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
                 (temporary / "drill.py").write_text(drill)
@@ -738,7 +907,7 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                     "SYNTHETIC_STATUS": status,
                 }
                 environment.pop("PRIVATE_DEADLINE", None)
-                if status == "hang":
+                if status in ("hang", "stubborn"):
                     # The test step's deadline, one second away.
                     environment["PRIVATE_DEADLINE"] = str(int(time.time()) + 1)
                 started = time.monotonic()
@@ -752,15 +921,24 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging drill")
                 combined = result.stdout + result.stderr
                 self.assertEqual(result.returncode, expected, "exit status")
-                if status == "hang":
+                if status in ("hang", "stubborn"):
                     self.assertIn("synthetic:drill up-to-date", combined, "the captured output is missing")
                     self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
+                    self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
+                elif status == "killed":
+                    # Killed before the deadline (here the five-minute default): not the deadline.
+                    self.assertIn("synthetic:drill up-to-date", combined, "the captured output is missing")
+                    self.assertIn("::error::PRIVATE_COMMAND_KILLED\n", result.stdout)
+                    self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
                 elif status == "1":
                     self.assertIn("synthetic:drill up-to-date", combined, "failing output is missing")
-                    self.assertIn("::error::SYNTHETIC_DRILL_FAILED", combined)
+                    self.assertIn("::error::SYNTHETIC_ROLLBACK_DRILL_FAILED", combined)
                     self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
+                    self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
                 else:
-                    self.assertEqual(combined, "::notice::SYNTHETIC_DRILL_PASSED\n", "a passing drill printed more")
+                    self.assertEqual(
+                        combined, "::notice::SYNTHETIC_ROLLBACK_DRILL_PASSED\n", "a passing drill printed more"
+                    )
                 self.assertFalse((temporary / "rollback-drill.log").exists())
 
     def test_public_planning_skips_private_submodule_initialization(self):

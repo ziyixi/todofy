@@ -39,6 +39,9 @@ jobs:
       run_mode: ${{ steps.plan.outputs.run_mode }}
       shard_matrix: ${{ steps.plan.outputs.shard_matrix }}
     steps:
+      # The private test steps' deadline counts from here, so it holds however long the steps before them take.
+      - name: Record the job start
+        run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -198,19 +201,36 @@ jobs:
         # (--test_output=errors). Progress, result paths and the per-test summary are off. A failing test runs up to
         # three times; non-passing and retried tests are listed by label hash from the build event file.
         # Captured output is lost if the job's 35-minute limit cancels the step, and a test that hangs through its
-        # retries can outlast it, so Bazel (and then the rollback drill) gets a deadline 26 minutes after this step
+        # retries can outlast it, so Bazel (and then the rollback drill) gets a deadline 31 minutes after the job
         # starts: an interrupt (SIGINT, then SIGKILL 60 s later) ends it as a failure that prints its output and
-        # the summary. The steps before this one take under 7 minutes.
+        # the summary. Bazel prints a test's logs only once all its attempts end, so at the deadline the step also
+        # prints the logs of the attempts that failed during this step (test_attempts/attempt_<N>.log). A kill
+        # before the deadline is PRIVATE_COMMAND_KILLED, not PRIVATE_DEADLINE_REACHED.
         run: |
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
           quiet=(--noshow_progress --show_result=0)
           retry=(--flaky_test_attempts=3 --test_summary=none "--build_event_json_file=$RUNNER_TEMP/private-bep.json")
           log="$RUNNER_TEMP/private-bazel.log"
-          trap 'rm -f "$log" "$RUNNER_TEMP/private-bep.json"' EXIT
-          deadline=$(($(date +%s) + 26 * 60))
+          anchor="$RUNNER_TEMP/private-test-anchor"
+          trap 'rm -f "$log" "$anchor" "$RUNNER_TEMP/private-bep.json"' EXIT
+          deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
           echo "PRIVATE_DEADLINE=$deadline" >> "$GITHUB_ENV"
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
-          failed() { cat "$log"; if [ "$1" = 124 ] || [ "$1" = 137 ]; then echo "::error::PRIVATE_DEADLINE_REACHED"; fi; }
+          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test).
+          attempt_logs() {
+            [ -d "$testlogs" ] || return 0
+            find -L "$testlogs" -type f -path '*/test_attempts/attempt_*.log' -newer "$anchor" 2>/dev/null | sort |
+              while IFS= read -r file; do echo "==> ${file#"$testlogs"/} <=="; tail -n 2000 "$file" || true; done
+          }
+          failed() {
+            cat "$log"
+            if [ "$1" = 124 ] || { [ "$1" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
+              attempt_logs
+              echo "::error::PRIVATE_DEADLINE_REACHED"
+            elif [ "$1" = 137 ]; then
+              echo "::error::PRIVATE_COMMAND_KILLED"
+            fi
+          }
           if [ "$BUILD_REQUIRED" = true ]; then
             t0=$(date +%s)
             status=0
@@ -219,6 +239,8 @@ jobs:
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-targets.txt" ]; then
+            testlogs=$(timeout 60 bazel info bazel-testlogs "${options[@]}" 2>/dev/null || true)
+            : > "$anchor"
             t1=$(date +%s)
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
@@ -232,9 +254,10 @@ jobs:
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its
-        # workflow commands (fixed codes), a failing one prints all of its output. It ends at the test step's
-        # deadline (five minutes from now if that step set none), so a hanging drill still prints its output.
+        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its own
+        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one prints all of its output.
+        # It ends at the test step's deadline (five minutes from now if that step set none), so a hanging drill
+        # still prints its output.
         run: |
           log="$RUNNER_TEMP/rollback-drill.log"
           trap 'rm -f "$log"' EXIT
@@ -243,10 +266,14 @@ jobs:
           status=0
           timeout --signal=INT --kill-after=60 "$(left)" python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?
           if [ "$status" = 0 ]; then
-            grep -E '^::(notice|warning|error)::[A-Z0-9_]+$' "$log" || true
+            grep -E '^::(notice|warning)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
           else
             cat "$log"
-            if [ "$status" = 124 ] || [ "$status" = 137 ]; then echo "::error::PRIVATE_DEADLINE_REACHED"; fi
+            if [ "$status" = 124 ] || { [ "$status" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
+              echo "::error::PRIVATE_DEADLINE_REACHED"
+            elif [ "$status" = 137 ]; then
+              echo "::error::PRIVATE_COMMAND_KILLED"
+            fi
           fi
           exit "$status"
       - name: Compact Bazel disk cache
@@ -273,6 +300,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}
     steps:
+      - name: Record the job start
+        run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -314,20 +343,35 @@ jobs:
           SHARD_COUNT: ${{ matrix.shards }}
           BUILD_REQUIRED: ${{ needs.plan.outputs.build_required }}
         # As in single mode: the shard's targets are a count and a digest of its list, Bazel's output reaches the
-        # log only when the build or a test fails, and Bazel and the drill share a deadline 26 minutes after this
-        # step starts.
+        # log only when the build or a test fails, and Bazel and the drill share a deadline 31 minutes after the
+        # job starts, at which the step also prints the logs of the test attempts that failed before it.
         run: |
-          deadline=$(($(date +%s) + 26 * 60))
+          deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
           echo "PRIVATE_DEADLINE=$deadline" >> "$GITHUB_ENV"
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
-          failed() { cat "$log"; if [ "$1" = 124 ] || [ "$1" = 137 ]; then echo "::error::PRIVATE_DEADLINE_REACHED"; fi; }
+          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test).
+          attempt_logs() {
+            [ -d "$testlogs" ] || return 0
+            find -L "$testlogs" -type f -path '*/test_attempts/attempt_*.log' -newer "$anchor" 2>/dev/null | sort |
+              while IFS= read -r file; do echo "==> ${file#"$testlogs"/} <=="; tail -n 2000 "$file" || true; done
+          }
+          failed() {
+            cat "$log"
+            if [ "$1" = 124 ] || { [ "$1" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
+              attempt_logs
+              echo "::error::PRIVATE_DEADLINE_REACHED"
+            elif [ "$1" = 137 ]; then
+              echo "::error::PRIVATE_COMMAND_KILLED"
+            fi
+          }
           awk -v i="$SHARD_INDEX" -v n="$SHARD_COUNT" 'NF && (c++)%n == i' "$RUNNER_TEMP/private-targets.txt" > "$RUNNER_TEMP/private-shard-targets.txt"
           echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(sha256sum < "$RUNNER_TEMP/private-shard-targets.txt" | cut -c1-12)"
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
           quiet=(--noshow_progress --show_result=0)
           retry=(--flaky_test_attempts=3 --test_summary=none "--build_event_json_file=$RUNNER_TEMP/private-bep.json")
           log="$RUNNER_TEMP/private-bazel.log"
-          trap 'rm -f "$log" "$RUNNER_TEMP/private-bep.json"' EXIT
+          anchor="$RUNNER_TEMP/private-test-anchor"
+          trap 'rm -f "$log" "$anchor" "$RUNNER_TEMP/private-bep.json"' EXIT
           # Private browser checks (named *browser_test) use the pinned Chromium archive and need its OS libraries.
           if grep -q 'browser_test$' "$RUNNER_TEMP/private-shard-targets.txt"; then
             bazel run //tools/bazel/browser:install_chromium_dependencies "${options[@]}"
@@ -340,6 +384,8 @@ jobs:
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-shard-targets.txt" ]; then
+            testlogs=$(timeout 60 bazel info bazel-testlogs "${options[@]}" 2>/dev/null || true)
+            : > "$anchor"
             t1=$(date +%s)
             status=0
             timeout --signal=INT --kill-after=60 "$(left)" bazel test --target_pattern_file="$RUNNER_TEMP/private-shard-targets.txt" --local_test_jobs=4 --verbose_failures "${quiet[@]}" "${retry[@]}" "${options[@]}" > "$log" 2>&1 || status=$?
@@ -353,9 +399,10 @@ jobs:
         if: matrix.shard == 0
         env:
           GH_TOKEN: ${{ github.token }}
-        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its
-        # workflow commands (fixed codes), a failing one prints all of its output. It ends at the test step's
-        # deadline (five minutes from now if that step set none), so a hanging drill still prints its output.
+        # The drill's Bazel output names a private target even when it passes: a passing drill prints only its own
+        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one prints all of its output.
+        # It ends at the test step's deadline (five minutes from now if that step set none), so a hanging drill
+        # still prints its output.
         run: |
           log="$RUNNER_TEMP/rollback-drill.log"
           trap 'rm -f "$log"' EXIT
@@ -364,10 +411,14 @@ jobs:
           status=0
           timeout --signal=INT --kill-after=60 "$(left)" python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?
           if [ "$status" = 0 ]; then
-            grep -E '^::(notice|warning|error)::[A-Z0-9_]+$' "$log" || true
+            grep -E '^::(notice|warning)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
           else
             cat "$log"
-            if [ "$status" = 124 ] || [ "$status" = 137 ]; then echo "::error::PRIVATE_DEADLINE_REACHED"; fi
+            if [ "$status" = 124 ] || { [ "$status" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
+              echo "::error::PRIVATE_DEADLINE_REACHED"
+            elif [ "$status" = 137 ]; then
+              echo "::error::PRIVATE_COMMAND_KILLED"
+            fi
           fi
           exit "$status"
       - name: Compact Bazel disk cache
