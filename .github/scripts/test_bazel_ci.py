@@ -364,9 +364,9 @@ class BazelCI(unittest.TestCase):
                 if code is not None:
                     (work / "private/ci").mkdir(parents=True)
                     (work / "private/ci/handoff_privacy.py").write_text(stub.format(code=code))
-                # Actions runs a `run` block with bash --noprofile --norc -eo pipefail.
+                # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
                 result = subprocess.run(
-                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+                    ["bash", "-e", "-c", step["run"]],
                     cwd=work,
                     capture_output=True,
                     text=True,

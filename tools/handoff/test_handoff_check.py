@@ -509,8 +509,14 @@ class HandoffCheck(unittest.TestCase):
             mock.patch.object(handoff_check, "ROOT_RULES_ENFORCED", True),
             mock.patch.object(handoff_check, "PRIVATE_ROOT_RULES_ENFORCED", False),
         ):
-            self.assertEqual(handoff_check.split(findings, profile="private"), ([], findings))
-            self.assertEqual(handoff_check.split(findings, profile="public"), (findings, []))
+            expected = sorted((finding.rule, finding.line) for finding in findings)
+            for profile, errors, warnings in (("private", [], expected), ("public", expected, [])):
+                found = handoff_check.split(findings, profile=profile)
+                self.assertEqual(
+                    tuple(sorted((finding.rule, finding.line) for finding in part) for part in found),
+                    (errors, warnings),
+                    "split() sorted the root findings into the wrong part",
+                )
             status, printed = run("private")
             self.assertEqual(status, 0)
             self.assertIn("warning: HANDOFF.md: R1", printed)
