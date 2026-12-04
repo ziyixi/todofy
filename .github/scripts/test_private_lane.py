@@ -129,6 +129,18 @@ class FakeGit:
         return older in ORDER and newer in ORDER and ORDER.index(older) <= ORDER.index(newer)
 
 
+class AnyAncestorGit(FakeGit):
+    """A parent whose history answers yes for every value asked about; it records what was asked."""
+
+    def __init__(self):
+        super().__init__()
+        self.ancestry = []
+
+    def is_ancestor(self, older, newer):
+        self.ancestry.append(older)
+        return True
+
+
 def workflow_run(**changes):
     value = {
         "GITHUB_EVENT_NAME": "workflow_run",
@@ -252,6 +264,17 @@ class Select(unittest.TestCase):
                                                    42: [{"state": "inactive"}, {"state": "success"}]})
         values = self.select(workflow_run(), api)
         self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A2, A4, "true"))
+        # Another creator's record in the receipt format is skipped, as the newest one and as the one before the run.
+        for receipts, expected in (
+            ([receipt(45, OLDER, LATER, creator="synthetic-person"), receipt(41, A4, LATER), receipt(40, A3, EARLIER)],
+             (A3, A4)),
+            ([receipt(45, OLDER, LATER, creator="synthetic-person"), receipt(40, A3, EARLIER)], (A3, A3)),
+            ([receipt(41, A4, LATER), receipt(40, OLDER, EARLIER, creator="synthetic-person"),
+              receipt(39, A2, EARLIER)], (A2, A4)),
+        ):
+            with self.subTest(receipts=[item["id"] for item in receipts]):
+                values = self.select(workflow_run(), FakeApi(receipts=receipts))
+                self.assertEqual((values["home_before"], values["home_after"]), expected)
         # Not a receipt of a release: another format, or another creator; none at all leaves both empty.
         for receipts in ([receipt(45, A4, LATER, payload={"format": "other"})], []):
             with self.subTest(receipts=len(receipts)):
@@ -343,6 +366,25 @@ class Select(unittest.TestCase):
         values = self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)
         self.assertEqual((values["proceed"], values["reason"]), ("true", "rehearsal"))
         self.assertFalse(api.read("/actions/"))
+
+    def test_malformed_calibration_inputs_are_refused_by_their_format_not_by_ancestry(self):
+        # A history in which every value is an ancestor (as `git merge-base` resolves HEAD~1 or main): only the 40-hex
+        # check can refuse these, and it does before ancestry is asked.
+        for environment in (
+            dispatch(LANE_CALIBRATE_BASE="1" * 39),
+            dispatch(LANE_CALIBRATE_BASE="A" * 40),
+            dispatch(LANE_CALIBRATE_BASE=P1 + "\n"),
+            dispatch(LANE_CALIBRATE_BASE="synthetic-ref"),
+            dispatch(LANE_CALIBRATE_BASE="HEAD~1"),
+            dispatch(LANE_CALIBRATE_BASE="main"),
+            dispatch(LANE_COMPARE_WITH="main"),
+            dispatch(LANE_COMPARE_WITH="E" * 40),
+            dispatch(LANE_COMPARE_WITH="HEAD~1"),
+        ):
+            with self.subTest(environment=environment):
+                api, git = FakeApi(), AnyAncestorGit()
+                self.assert_refused(private_lane.INPUT_INVALID, environment, api, git)
+                self.assertEqual((api.requests, git.ancestry), ([], []))
 
     def test_invalid_inputs_are_refused_with_one_fixed_code(self):
         for environment in (

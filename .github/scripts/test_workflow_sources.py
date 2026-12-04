@@ -123,6 +123,9 @@ class Operators(unittest.TestCase):
         self.assertIs(value("true || false && false"), True)
         self.assertIs(value("(true || false) && false"), False)
         self.assertIs(value("!false == true"), True)
+        # Operands that tell (!a) == b from !(a == b): false == 'b' and false == 1 are both false.
+        self.assertIs(value("!'a' == 'b'"), False)
+        self.assertIs(value("!3 == 1"), False)
         self.assertIs(value("!(1 == 1) || 2 > 1"), True)
         self.assertIs(value("1 < 2 == true"), True)
 
