@@ -256,6 +256,14 @@ class WorkflowContract(unittest.TestCase):
                 self.assertEqual(metrics.classify_job(name), "recipe-check")
                 self.assertIsNone(metrics.WORKER_RELEASE_JOB.match(name))
         self.assertEqual(metrics.classify_job("Bazel (${{ matrix.group }})"), "public-check")
+        # The private lane's markers are their own private category; Private deploy keeps its historical one.
+        for name in ("Private release in the private lane", "Defer Home to the private lane"):
+            with self.subTest(name=name):
+                self.assertIn(name, names)
+                self.assertEqual(metrics.classify_job(name), "private-lane")
+                self.assertIn("private-lane", metrics.PRIVATE_CATEGORIES)
+        self.assertEqual(metrics.classify_job("Private deploy"), "private-release")
+        self.assertEqual(metrics.classify_job("Private deploy / Release pinned private sources"), "private-release")
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
 
     def test_step_names_the_metrics_rely_on_exist(self):

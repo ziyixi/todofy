@@ -60,6 +60,9 @@ JOB_RULES = [
         (r"^Prepare private verification$", "private-check"),
         (r"^Private Bazel( / .*)?$", "private-check"),
         (r"^Private deploy( / .*)?$", "private-release"),
+        # The private lane's two echo-only markers in new mode: the run left its private release, or Home's deploy,
+        # to the Private lane. They release nothing themselves.
+        (r"^(Private release in the private lane|Defer Home to the private lane)$", "private-lane"),
         (
             (
                 r"^(Observer workload access( / .*)?|Newsletter image publish|Platform image|Codex gateway image"
@@ -75,7 +78,7 @@ JOB_RULES = [
         (r"^CI gate$", "gate"),
     )
 ]
-PRIVATE_CATEGORIES = frozenset({"private-check", "private-release"})
+PRIVATE_CATEGORIES = frozenset({"private-check", "private-release", "private-lane"})
 # Failed step names are reported only for these public categories.
 PUBLIC_STEP_CATEGORIES = frozenset(
     {"plan", "public-check", "artifact", "recipe-check", "worker-release", "extension", "website", "gate"}
