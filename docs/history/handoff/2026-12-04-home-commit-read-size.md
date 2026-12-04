@@ -1,8 +1,8 @@
 # Home reads a full page of infrastructure commits
 
 Branch: claude/project-thread-ahgvcp
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
