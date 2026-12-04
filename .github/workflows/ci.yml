@@ -36,9 +36,11 @@ jobs:
     name: Changes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # deployments: the private release records the pinned and released private sources are compared with.
     permissions:
       contents: read
       actions: read
+      deployments: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_checks: ${{ steps.plan.outputs.has_work }}
@@ -62,6 +64,10 @@ jobs:
       # true only on the fast lane: full scope with nothing to run or release on main, so Changes used no Bazel.
       fast_lane: ${{ steps.baseline.outputs.fast_lane }}
       private_sha: ${{ steps.private.outputs.sha }}
+      # Where the private release runs: old (here, then Home) or new (the Private lane after this run succeeds).
+      private_lane: ${{ steps.lane.outputs.mode }}
+      # New mode on a main push only: whether the pinned private source is not released yet.
+      private_pending: ${{ steps.pending.outputs.pending }}
       tree: ${{ steps.tree.outputs.tree }}
       # Per-application outputs keep the production dependency ordering explicit below.
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
@@ -98,6 +104,35 @@ jobs:
         run: |
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      # PRIVATE_LANE (owner-held; unset means old) says where the private release runs: old keeps it in this workflow
+      # (Private deploy, then Home), new leaves it to the Private lane after this run succeeds. Any other value fails
+      # here with PRIVATE_LANE_MODE_INVALID, and the gate refuses a missing mode. Only this step reads the variable.
+      - name: Read the private lane mode
+        id: lane
+        env:
+          PRIVATE_LANE: ${{ vars.PRIVATE_LANE }}
+        run: python3 .github/scripts/private_lane.py mode --github-output "$GITHUB_OUTPUT"
+      # In new mode Home deploys its own changes here unless the pinned private source is not released yet: then its
+      # registry and policy would change before the private release, so Home is deferred to the lane. Any failure to
+      # read the released source counts as pending. Only a push: the lane follows CI push runs only, so a dispatch
+      # defers nothing to it.
+      - name: Compare the pinned and released private sources
+        id: pending
+        if: >-
+          steps.lane.outputs.mode == 'new'
+          && github.ref == 'refs/heads/main'
+          && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_SHA: ${{ steps.private.outputs.sha }}
+        run: |
+          pending=true
+          if answer=$(python3 .github/scripts/private_source.py pending --source-sha "$GITHUB_SHA" --gitlink "$PRIVATE_SHA") \
+            && [ "$answer" = pending=false ]; then
+            pending=false
+          fi
+          printf 'pending=%s\n' "$pending" >> "$GITHUB_OUTPUT"
+          echo "PRIVATE_LANE_PENDING pending=$pending"
       # Whether main's repository cache holds this exact lockfile key, without downloading it. Only a hit allows the
       # fast lane; a miss (a changed lockfile) keeps the normal path below, which restores and saves the entry. It
       # runs on every main push, the fast lane included; the name tells it apart from the real restore in the log.
@@ -399,7 +434,8 @@ jobs:
       && needs.changes.outputs.private_sha != ''
       && needs.changes.outputs.dashboard_deploy != 'true'
       && (github.event_name == 'push'
-        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}
+        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))
+      && needs.changes.outputs.private_lane == 'old' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -442,12 +478,18 @@ jobs:
           PRIVATE: ${{ needs.private.result }}
           HAS_PRIVATE: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.private_sha != '' }}
           PRIVATE_HOME_ARTIFACT: ${{ needs.private-home-artifact.result }}
-          HAS_PRIVATE_HOME_ARTIFACT: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.private_sha != '' && needs.changes.outputs.dashboard_deploy != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}
+          HAS_PRIVATE_HOME_ARTIFACT: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.private_sha != '' && needs.changes.outputs.dashboard_deploy != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) && needs.changes.outputs.private_lane == 'old' }}
           REUSE_SCOPE: ${{ needs.changes.outputs.reuse_scope }}
           REUSE_RUN: ${{ needs.changes.outputs.reuse_run_id }}
+          PRIVATE_LANE_MODE: ${{ needs.changes.outputs.private_lane }}
         run: |
           test "$CHANGES" = success
           test "$PRIVATE_PREP" = success
+          # The private lane mode Changes read; without one, no job knows where the private release runs.
+          case "$PRIVATE_LANE_MODE" in
+            old|new) ;;
+            *) echo "::error::PRIVATE_LANE_MODE_INVALID"; exit 1 ;;
+          esac
           if [ "$HAS_CHECKS" = true ]; then test "$CHECKS" = success; fi
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
@@ -768,6 +810,45 @@ jobs:
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
 
+  # New mode's marks for the Private lane, which runs after this run succeeds: this run left the private release to
+  # it, and also Home's deploy when the pinned private source is not released yet. They print and hold nothing; the
+  # lane reads the first as the run's mode and the second as a Home deploy it owes. Only on a push: the lane follows
+  # CI push runs only (a dispatch's completion does not say which application it deployed), so a new-mode dispatch of
+  # `all` releases nothing private and defers nothing.
+  private-lane-marker:
+    name: Private release in the private lane
+    needs: [changes]
+    if: >-
+      ${{ needs.changes.result == 'success'
+      && github.repository == 'ziyixi/todofy'
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.private_lane == 'new'
+      && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Leave the private release to the private lane
+        run: echo "PRIVATE_LANE_RELEASE mode=new"
+
+  home-lane-marker:
+    name: Defer Home to the private lane
+    needs: [changes]
+    if: >-
+      ${{ needs.changes.result == 'success'
+      && github.repository == 'ziyixi/todofy'
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.private_lane == 'new'
+      && needs.changes.outputs.dashboard_deploy == 'true'
+      && needs.changes.outputs.private_pending == 'true'
+      && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Leave Home's deploy to the private lane
+        run: echo "PRIVATE_LANE_HOME deferred=true"
+
   private-deploy:
     name: Private deploy
     needs: [changes, gate, private, observer-access, newsletter-deploy, platform-image, codex-gateway-image, vps-bootstrap-bundle, vps-deploy, codex-gateway-deploy, todofy-deploy, mail-hero-deploy, links-deploy, tasks-deploy, watch-deploy, mailsort-deploy, recall-deploy, fleet-deploy, model-router-deploy, personal-mcp-deploy, newsletter-console-deploy, storage-deploy, website-deploy, website-relay-deploy]
@@ -803,7 +884,8 @@ jobs:
       && github.ref == 'refs/heads/main'
       && (github.event_name == 'push'
         || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))
-      && needs.private.outputs.release_required == 'true' }}
+      && needs.private.outputs.release_required == 'true'
+      && needs.changes.outputs.private_lane == 'old' }}
     permissions:
       contents: read
       checks: read
@@ -842,15 +924,20 @@ jobs:
       && (needs.website-relay-deploy.result == 'success' || needs.website-relay-deploy.result == 'skipped')
       && (needs.storage-deploy.result == 'success' || needs.storage-deploy.result == 'skipped')
       && (needs.newsletter-console-deploy.result == 'success' || needs.newsletter-console-deploy.result == 'skipped')
-      && (needs.private-deploy.result == 'success'
+      && (needs.changes.outputs.private_lane == 'new'
+        || (needs.private-deploy.result == 'success'
         || !(needs.private.outputs.release_required == 'true'
           && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))))
+            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
       && github.ref == 'refs/heads/main'
-      && (needs.changes.outputs.dashboard_deploy == 'true'
+      && ((needs.changes.outputs.private_lane == 'old'
+        && (needs.changes.outputs.dashboard_deploy == 'true'
         || (needs.private.outputs.release_required == 'true'
           && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))) }}
+            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
+        || (needs.changes.outputs.private_lane == 'new'
+          && needs.changes.outputs.dashboard_deploy == 'true'
+          && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push'))) }}
     permissions:
       contents: read
       actions: read

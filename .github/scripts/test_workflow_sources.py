@@ -6,7 +6,8 @@ Each case states GitHub's documented semantics, so a truth table built on the ev
 import math
 import unittest
 
-from workflow_sources import ExpressionError, evaluate, job_condition, to_number, truthy, uses_status_function
+from workflow_sources import (ExpressionError, evaluate, job_condition, needs_chain, reads_success, success_gaps,
+                              to_number, truthy, uses_status_function)
 
 
 def value(expression, context=None, **options):
@@ -182,6 +183,56 @@ class JobConditions(unittest.TestCase):
         self.assertTrue(job_condition({"needs": "select"}, context))
         self.assertFalse(job_condition({"needs": ["select", "plan"]}, context))
         self.assertTrue(job_condition({}, context))
+
+    def test_given_the_workflow_the_status_functions_read_the_whole_needs_chain(self):
+        # plan is skipped; admit runs past it; release, below admit, has no status function of its own.
+        jobs = {
+            "select": {},
+            "plan": {"needs": "select", "if": "github.ref == 'refs/heads/main'"},
+            "admit": {"needs": ["select", "plan"], "if": "!cancelled() && needs.plan.result != 'failure'"},
+            "release": {"needs": ["select", "admit"], "if": "github.ref == 'refs/heads/main'"},
+            "stated": {"needs": ["admit"], "if": "success() && github.ref == 'refs/heads/main'"},
+            "explicit": {"needs": ["admit"], "if": "!cancelled() && needs.admit.result == 'success'"},
+            "report": {"needs": ["admit"], "if": "failure()"},
+        }
+        self.assertEqual(needs_chain(jobs, jobs["release"]), ["select", "admit", "plan"])
+        self.assertEqual(needs_chain(jobs, jobs["select"]), [])
+        context = {"github.ref": "refs/heads/main", "needs.select.result": "success", "needs.plan.result": "skipped",
+                   "needs.admit.result": "success"}
+        # Reading the direct needs alone, release would run; GitHub skips it (actions/runner#491, #2205).
+        self.assertTrue(job_condition(jobs["release"], context))
+        self.assertFalse(job_condition(jobs["release"], context, jobs=jobs))
+        self.assertFalse(job_condition(jobs["stated"], context, jobs=jobs))
+        self.assertTrue(job_condition(jobs["explicit"], context, jobs=jobs))
+        self.assertTrue(job_condition(jobs["release"], {**context, "needs.plan.result": "success"}, jobs=jobs))
+        # failure() is true for a failed ancestor too.
+        failed = {**context, "needs.plan.result": "failure"}
+        self.assertFalse(job_condition(jobs["report"], failed))
+        self.assertTrue(job_condition(jobs["report"], failed, jobs=jobs))
+        # Strictly, every ancestor's result must be set.
+        with self.assertRaises(ExpressionError):
+            job_condition(jobs["release"], {key: value for key, value in context.items() if "plan" not in key},
+                          strict=True, jobs=jobs)
+
+    def test_success_gaps_name_a_job_that_reads_success_below_one_that_runs_past_a_skip(self):
+        self.assertTrue(reads_success({}))
+        self.assertTrue(reads_success({"if": "github.ref == 'refs/heads/main'"}))
+        self.assertTrue(reads_success({"if": "success() && true"}))
+        self.assertFalse(reads_success({"if": "!cancelled() && true"}))
+        self.assertFalse(reads_success({"if": "always()"}))
+        # A context value named like the function is not a call.
+        self.assertFalse(reads_success({"if": "always() && needs.success.result == 'success'"}))
+        jobs = {
+            "select": {},
+            "plan": {"needs": "select", "if": "github.ref == 'refs/heads/main'"},
+            "admit": {"needs": ["select", "plan"], "if": "!cancelled()"},
+            "release": {"needs": ["select", "admit"], "if": "github.ref == 'refs/heads/main'"},
+            "explicit": {"needs": ["admit"], "if": "!cancelled() && needs.admit.result == 'success'"},
+            "after": {"needs": ["plan"]},
+        }
+        self.assertEqual(success_gaps(jobs), [("release", "admit", "plan")])
+        jobs["release"]["if"] = "!cancelled() && needs.admit.result == 'success'"
+        self.assertEqual(success_gaps(jobs), [])
 
 
 if __name__ == "__main__":

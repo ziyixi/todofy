@@ -40,6 +40,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.changes.outputs.artifact_run_id": "checked-branch-run",
             # The pinned private commit Changes reads on main; an unset output would be null (GitHub's semantics).
             "needs.changes.outputs.private_sha": "c" * 40,
+            # Changes always reads the private lane mode; old keeps the private release and Home in this workflow.
+            "needs.changes.outputs.private_lane": "old",
         }
 
     def condition(self, job, expression=None, *, cancelled=False):
