@@ -947,6 +947,15 @@ class ReuseShadow(unittest.TestCase):
                     "total": 17.0,
                     "per_full_run": {"n": 1, "p50": 17.0, "p90": 17.0},
                 },
+                # Every decision here is a sha-mode shadow: main acted on none of them.
+                "still_ran_minutes": {
+                    "full_runs": 0,
+                    "public_checks": 0,
+                    "worker_artifacts": 0,
+                    "private_tests": 0,
+                    "total": 0,
+                    "per_full_run": {"n": 0, "p50": None, "p90": None},
+                },
                 "archives": {
                     "checked": True,
                     "decisions_to_compare": 2,
@@ -985,6 +994,8 @@ class ReuseShadow(unittest.TestCase):
         self.assertIn("4 main push runs, 3 with a decision", text)
         self.assertIn("scope: full 1 (33.3%), partial 1, none 1", text)
         self.assertIn("would-be saved on 1 full-scope runs: 17 runner min", text)
+        self.assertIn("sha mode (shadow), would-be saved on 1 full-scope runs: 17 runner min", text)
+        self.assertIn("tree mode (acted on), still ran on 0 full-scope runs: 0 runner min", text)
         self.assertIn("1 of 2 full or partial decisions compared digests (1 without:", text)
         self.assertIn("1 match, 1 mismatch, 1 invalid, 1 unreadable, 1 expired, 2 unpaired", text)
         self.assertIn("mismatch: storage (main run 301, branch run 201)", text)
@@ -1057,6 +1068,35 @@ class ReuseShadow(unittest.TestCase):
         text = metrics.render_reuse(report)
         self.assertIn("0 of 2 full or partial decisions compared digests (2 without:", text)
         self.assertIn("reasons: REUSE_LOOKUP_FAILED 1", text)
+
+    def test_full_scope_minutes_are_split_by_mode(self):
+        """In sha mode a full decision is a shadow, so its jobs are what main would have skipped; in tree mode main
+        acted on it, so they are what main still ran. A window spanning the switch reports the two apart."""
+        def row(run_id, mode, minutes):
+            decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "mode": mode}
+            return {"run_id": run_id, "decision": decision, "archives": [],
+                    "saved": {"public_checks": minutes, "worker_artifacts": 1.0, "private_tests": 2.0}}
+
+        none = {**self.decision("none", "NO_GREEN_TREE_RUN", self.TREE_A), "mode": "tree"}
+        rows = [row(301, "sha", 20.0), row(302, "sha", 4.0), row(303, "tree", 0.0),
+                {"run_id": 304, "decision": none, "saved": None, "archives": []}]
+        report = metrics.compute_reuse_shadow(rows)
+        self.assertEqual(report["modes"], {"sha": 2, "tree": 2})
+        self.assertEqual(report["scopes"], {"full": 3, "partial": 0, "none": 1})
+        self.assertEqual(
+            report["would_save_minutes"],
+            {"full_runs": 2, "public_checks": 24.0, "worker_artifacts": 2.0, "private_tests": 4.0, "total": 30.0,
+             "per_full_run": {"n": 2, "p50": 15.0, "p90": 21.4}},
+        )
+        self.assertEqual(
+            report["still_ran_minutes"],
+            {"full_runs": 1, "public_checks": 0.0, "worker_artifacts": 1.0, "private_tests": 2.0, "total": 3.0,
+             "per_full_run": {"n": 1, "p50": 3.0, "p90": 3.0}},
+        )
+        text = metrics.render_reuse(report)
+        self.assertIn("sha mode (shadow), would-be saved on 2 full-scope runs: 30 runner min (public checks 24,", text)
+        self.assertIn("tree mode (acted on), still ran on 1 full-scope runs: 3 runner min (public checks 0, "
+                      "Worker archives 1, private tests 2); per run p50 3, p90 3", text)
 
     def test_the_parser_reads_exactly_what_the_baseline_step_prints(self):
         decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "private_check": True}

@@ -94,7 +94,9 @@
 - 本地只用本地绑定与各应用 `.dev.vars`；D1 命令显式 `--local`，开发不得使用 `--remote`。
 - 更新 `private/` gitlink 的父 PR 合并前，私有提交须已合入私有仓库的 `main`；生产作业拒绝不在其 `main` 上的私有提交。
 - 代理不以 owner 身份批准 PR、部署审核或保护规则，也不改仓库规则集、分支保护和环境保护；这些只由 owner 本人操作。
-- 分支完整通过 `CI gate` 后合并同一 green SHA。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
+- 分支完整通过 `CI gate` 后合并；main 的代码树须与该绿色分支运行相同。main 在代码树相同、分支运行与其 `CI gate` 成功、
+  且计划基点等于 main 最近一次成功基点时复用分支结果，只重跑 `main_always` 检查；否则运行剩余计划。
+  回退开关是仓库变量 `CI_REUSE_MODE=sha`。Rebase 或追加提交后重跑受影响检查；pending、cancelled 不是 green。
   正式发布只走授权的 `main` Actions；PR 不接触生产凭据，各应用保留独立 concurrency group。
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和
   `Require resolved infrastructure drift` 均通过；本次发布的 Worker 由 CI 各自的发布 job 当场核验。

@@ -138,6 +138,7 @@ copied_source_files(
         "home-read-golden.test.ts",
         "http.test.ts",
         "idl.test.ts",
+        "infra-changes.test.ts",
         "items-brief.test.ts",
         "items-fixture.ts",
         "items-machine.test.ts",
@@ -576,6 +577,20 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "infra-changes_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":infra-changes.test.ts"],
+    deps = [
+        "//dashboard/worker/src:github-actions",
+        "//dashboard/worker/src:infra-changes",
+    ],
+)
+
+proto_vitest_test(
     name = "items-brief_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [":items-fixture.ts"],
@@ -584,6 +599,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":items-brief.test.ts"],
     deps = [
+        "//dashboard/worker/src:infra-changes",
         "//dashboard/worker/src:items/audit",
         "//dashboard/worker/src:items/brief",
         "//dashboard/worker/src:items/schema",

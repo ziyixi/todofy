@@ -36,7 +36,7 @@ Off 不执行；Shadow 记录判断但不改 Gmail；Live 应用判断。部署�
 
 日备份保留完整数据和恢复能力，恢复不重放 Gmail 写入。Home 可经 Ops 的 `backup_now` 另做一份手动备份（只留最新一份，
 不占 30 份定时轮转，复制期间流水线暂停）；经 owner 批准还可用 `mode_off`、`mode_live` 改 owner 的模式（与设置相同、
-不会自动恢复；`mode_live` 只能由 owner 在 Home 上发起；生效模式仍不超过部署变量 `MAILSORT_MODE`，上限低于正式时 `mode_live` 被拒绝）。正常发布走同一 green SHA 的 Actions，完成实际配置对账；
+不会自动恢复；`mode_live` 只能由 owner 在 Home 上发起；生效模式仍不超过部署变量 `MAILSORT_MODE`，上限低于正式时 `mode_live` 被拒绝）。正常发布走 main Actions（分支通过 `CI gate`，main 代码树与之相同），完成实际配置对账；
 不会改变已保存模型、模式、提示词、额度或已有邮件。
 
 - [设计与错误处理](docs/design.md)、[协作规则](AGENTS.md)

@@ -138,7 +138,8 @@ TOGGLES = {
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }
-# The single non-toggle CI variable: main's reuse rule (unset means sha), read only by `releases.py baseline`.
+# The single non-toggle CI variable: main's reuse rule (unset means tree, sha is the rollback), read only by
+# `releases.py baseline`.
 CI_VARIABLE = "CI_REUSE_MODE"
 # Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
 # check_only for many apps and deploys nothing (test_worker_release_workflow covers it).

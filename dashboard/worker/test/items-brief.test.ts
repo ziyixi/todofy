@@ -10,6 +10,7 @@ import {
   type SpeakReason,
 } from '../src/items/brief.ts';
 import type { Item } from '../src/items/schema.ts';
+import { CHANGES_ENTRIES_MAX, type InfraChangeEntry, type InfraChangesView } from '../src/infra-changes.ts';
 import { DAY, item, NOW, option, plan, text } from './items-fixture.ts';
 
 const MINUTE = 60_000;
@@ -40,6 +41,11 @@ const health = (overrides: Partial<BriefInput['health']>): BriefInput['health'] 
 const headline = (overrides: Partial<BriefInput['headline']>): BriefInput['headline'] => ({ ...input().headline, ...overrides });
 const waiting = (overrides: Partial<Item> = {}): Item => item({ state: 'needs_owner', plan: plan(), opened_at: SINCE - DAY, ...overrides });
 const critical = (overrides: Partial<Item> = {}): Item => item({ severity: 'critical', state: 'new', opened_at: SINCE + HOUR, ...overrides });
+/** A synthetic merge `n` minutes before NOW that changed the workflows. */
+function merge(n: number, overrides: Partial<InfraChangeEntry> = {}): InfraChangeEntry {
+  return { at: new Date(NOW - n * MINUTE).toISOString(), commit: n.toString(16).padStart(40, 'a'), pull_request: 100 + n, areas: ['workflows'], ...overrides };
+}
+const merges = (entries: InfraChangeEntry[], overrides: Partial<InfraChangesView> = {}): InfraChangesView => ({ status: 'ok', entries, omitted: 0, truncated: false, ...overrides });
 function row(n: number, overrides: Partial<ActivityRow> = {}): ActivityRow {
   return { at: NOW - n * 60_000, via: 'ops', item: n, app: 'mail-hero', code: 'backup_stale', op: 'start', result: 'ok', verify: null, ...overrides };
 }
@@ -83,6 +89,8 @@ describe('when Duet speaks', () => {
     ['the brief was never read', { health: health({ last_read_at: null }) }, [], []],
     ['a change holds until the owner restores it', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: null, undo: 'resume_checks' }] }, ['change_until_restored'], []],
     ['a change expires by itself', { changes: [{ id: 'c-1', app: 'watch', op: 'pause_checks', until: NOW + HOUR, undo: 'resume_checks' }] }, [], []],
+    ['a CI or infrastructure merge came before the window', { infra_changes: merges([merge(12 * 60)]) }, [], []],
+    ['no merge changed CI or infrastructure, though reads failed lately', { infra_changes: merges([], { status: 'unavailable' }) }, [], []],
     ['several at once', { items: [waiting(), critical({ number: 2 })], activity_counts: { fix_merged: 1 }, health: health({ agent_missing: true }) },
       ['owner_action_open', 'new_critical', 'fix_merged', 'agent_missing'], ['new_critical', 'agent_missing']],
   ];
@@ -214,6 +222,35 @@ describe('what the brief lists', () => {
   });
 });
 
+describe("the window's CI and infrastructure merges", () => {
+  it('lists them newest first within the window, with their pull requests and areas, and counts what it left out', () => {
+    const listed = [merge(5, { areas: ['workflows', 'infra'] }), merge(30, { pull_request: null, areas: ['cluster'] }), merge(12 * 60)];
+    const brief = buildBrief(input({ infra_changes: merges(listed, { omitted: 2, truncated: true }) }));
+    expect(brief.infra_changes).toEqual({ status: 'ok', entries: listed.slice(0, 2), omitted: 3, truncated: true });
+  });
+
+  it('is information only: a full read reports it without a reason, a light read never speaks for it', () => {
+    const changed = { infra_changes: merges([merge(5)]) };
+    const silent = { ...POLICY, speak: { full: [] as SpeakReason[], light: SPEAK_REASONS } };
+    const brief = buildBrief(input({ ...changed, policy: silent }));
+    expect(brief.speak).toEqual({ level: 'report', reasons: [] });
+    expect(brief.infra_changes.entries).toHaveLength(1);
+    expect(buildBrief(input({ ...changed, items: [waiting()] })).speak).toEqual({ level: 'report', reasons: ['owner_action_open'] });
+    expect(buildBrief(input({ ...changed, mode: 'light', policy: silent })).speak).toEqual({ level: 'none', reasons: [] });
+    expect(buildBrief(input({ ...changed, mode: 'light', policy: NO_POLICY })).speak).toEqual({ level: 'none', reasons: [] });
+  });
+
+  it('says not_configured without a source, and keeps only entries in their closed formats', () => {
+    expect(buildBrief(input()).infra_changes).toEqual({ status: 'not_configured', entries: [], omitted: 0, truncated: false });
+    const bad = [merge(1, { commit: 'not-a-sha' }), merge(2, { pull_request: 0 }), merge(3, { areas: [] }), merge(4, { at: 'yesterday' }), merge(5)];
+    const brief = buildBrief(input({ infra_changes: merges(bad) }));
+    expect(brief.infra_changes.entries).toEqual([merge(5)]);
+    expect(brief.infra_changes.omitted).toBe(4);
+    const many = Array.from({ length: CHANGES_ENTRIES_MAX + 3 }, (_unused, n) => merge(n + 1));
+    expect(buildBrief(input({ infra_changes: merges(many) })).infra_changes).toMatchObject({ entries: many.slice(0, CHANGES_ENTRIES_MAX), omitted: 3 });
+  });
+});
+
 describe('its size', () => {
   it(`stays within ${String(BRIEF_MAX_BYTES)} bytes of JSON for the largest input, leaving out the least urgent parts first`, () => {
     const id = (prefix: string, n: number) => `${prefix}-${String(n)}-${'x'.repeat(60)}`.slice(0, 64);
@@ -230,14 +267,16 @@ describe('its size', () => {
       changes: Array.from({ length: 30 }, (_unused, n) => ({ id: id('c', n), app: 'codex-gateway', op: 'pause_the_longest_operation_code', until: null, undo: 'resume_the_longest_operation_code' })),
       health: health({ renewal_due: Array.from({ length: 40 }, (_unused, n) => `connection_${String(n)}`) }),
       headline: { usage: { row: 'workers_ai_neurons', days_left: 1 }, backups_overdue: 12, private: Array.from({ length: 40 }, (_unused, n) => ({ code: `headline_${String(n)}`, value: 1e15 })) },
+      infra_changes: merges(Array.from({ length: CHANGES_ENTRIES_MAX }, (_unused, n) => merge(n + 1, { areas: ['workflows', 'actions', 'infra', 'cluster'] })), { omitted: 1_000_000 }),
     });
     const brief = buildBrief(largest);
     const size = new TextEncoder().encode(JSON.stringify(brief)).byteLength;
     expect(size).toBeLessThanOrEqual(BRIEF_MAX_BYTES);
-    // The activity went first, then the changes, then the items needing the owner beyond the first ones.
+    // The activity went first, then the changes, then the merges, then the items needing the owner beyond the first ones.
     expect(brief.activity).toMatchObject({ entries: [], truncated: true });
     expect(brief.changes.entries).toEqual([]);
     expect(brief.changes.omitted).toBe(30);
+    expect(brief.infra_changes).toMatchObject({ entries: [], omitted: 1_000_000 + CHANGES_ENTRIES_MAX });
     expect(brief.needs_owner.items.length).toBeGreaterThan(0);
     expect(brief.needs_owner.items.length + brief.needs_owner.omitted).toBe(40);
     expect(brief.speak.reasons).toContain('owner_action_open');

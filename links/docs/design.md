@@ -215,7 +215,7 @@ of the file. The page's text is Chinese; the short-link side's own pages (previe
 ## 11. Publication and recovery
 
 The root [CI/CD](../../docs/ci-cd.md) workflow checks the affected targets, publishes the exact compiled artifact
-from the same green SHA, applies declared migrations and verifies provider identity, redirects and Access paths.
+of the green run with main's code tree, applies declared migrations and verifies provider identity, redirects and Access paths.
 [Infrastructure](../../infra/README.md) owns Access and storage existence; Wrangler owns the Worker/domain.
 
 A failed upload, live provider identity and authenticated owner behavior are separate observations. Keep recovery

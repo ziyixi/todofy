@@ -116,10 +116,16 @@ class RecallExtensionRelease(unittest.TestCase):
     def test_it_publishes_the_checked_zip_without_rebuilding(self):
         block = workflow_jobs()[self.JOB]
         self.assertIn("name: recall-extensions-${{ github.sha }}\n", block)
+        # The extension embeds the commit: its own run ID names another run only when it built this very commit.
         self.assertIn(
-            "run-id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}\n",
+            "run-id: ${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}\n",
             block,
         )
+        self.assertIn(
+            "REUSED_RUN_URL: ${{ needs.changes.outputs.extension_artifact_run_url }}\n",
+            block,
+        )
+        self.assertNotIn("needs.changes.outputs.artifact_run_", block)
         producer = workflow_jobs()["artifacts"]
         self.assertIn('bazel build "$RELEASE_TARGET" "${options[@]}"', producer)
         self.assertIn('options=(--stamp "--embed_label=$GITHUB_SHA"', producer)
