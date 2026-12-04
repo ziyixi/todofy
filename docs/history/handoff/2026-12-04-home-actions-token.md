@@ -1,8 +1,8 @@
 # Home's GitHub token gets its own secret
 
 Branch: claude/home-actions-token-179639852029301
-Status: ready-to-merge
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
