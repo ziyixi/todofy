@@ -12,17 +12,18 @@ parent's history, not the gitlink. Home's receipt evidence carries `private_sha`
 
 ## Remaining
 
-1. On the landing `main` push: `Dashboard deploy` is green and the newest `dashboard` deployment record's evidence has
-   `private_sha` equal to the private commit in the newest successful private release record at or before that push.
-2. The same push releases Newsletter console as the recipe canary and runs the read-only `Recipe check (<app>)` legs
-   for the other recipe users, all green, none reaching an upload or a `Release <app>` step. Note what this shows for
-   item 1 of `handoff/recipe-canary-acceptance.md` (that item asks for a push that changes only the recipe).
-3. The `Personal cloud reconcile` run after that push is green, with its inventory reading the released source.
+Items 1 to 3 were observed on the landing push `8092c7f9` (2026-12-04): `Dashboard deploy` green with `private_sha`
+`3a020080` in the record, equal to the newest private release record (parent `f7f97344`); Newsletter console released
+as the canary while the 12 `Recipe check (<app>)` legs only selected the source, read its tree and compared the
+configuration (for `handoff/recipe-canary-acceptance.md` item 1: Home also released, for its own change); the
+`Personal cloud reconcile` run after it was green. Two later pushes each released the private application and Home
+recorded the newly released commit.
+
 4. On the next `main` push that moves the gitlink without a private release (`release=false`), Home keeps reading the
    previously released private commit, not the new pin.
 
 ## After release
 
-Archive this file once items 1 to 4 are observed. Rollback: first complete any pending Home receipt through the
+Archive this file once item 4 is observed. Rollback: first complete any pending Home receipt through the
 reconcile `record` operation, or confirm that the newest `dashboard` deployment record is a success; then revert the
 squash commit, after which Home and reconcile read the gitlink again.

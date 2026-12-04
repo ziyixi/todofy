@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from test_private_checkout import run_checkout
-from workflow_sources import workflow_data
+from workflow_sources import evaluate, job_condition, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 ENTRY_STEP = "Run the pinned private release entry point"
@@ -38,32 +38,20 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.private.result": "success",
             "needs.private.outputs.release_required": "true",
             "needs.changes.outputs.artifact_run_id": "checked-branch-run",
+            # The pinned private commit Changes reads on main; an unset output would be null (GitHub's semantics).
+            "needs.changes.outputs.private_sha": "c" * 40,
         }
 
     def condition(self, job, expression=None, *, cancelled=False):
-        """Evaluate only the boolean/string expressions these three callers use."""
-        expression = (expression or self.jobs[job]["if"]).strip()
-        expression = expression.removeprefix("${{").removesuffix("}}").strip()
-        results = [self.context.get(f"needs.{name}.result", "skipped")
-                   for name in self.jobs[job]["needs"]]
-        expression = re.sub(
-            r"contains\(needs\.\*\.result, '([^']+)'\)",
-            lambda match: repr(match[1] in results), expression,
-        )
-        expression = expression.replace("cancelled()", repr(cancelled))
-
-        def value(match):
-            name = match[0]
-            fallback = "skipped" if name.endswith(".result") else "false"
-            return repr(self.context.get(name, fallback))
-
-        expression = re.sub(
-            r"needs\.[a-z-]+\.(?:result|outputs\.[a-z_]+)|(?:github|inputs|vars)\.[A-Za-z_]+",
-            value, expression,
-        )
-        expression = re.sub(r"!(?!=)", " not ", expression)
-        expression = expression.replace("&&", " and ").replace("||", " or ")
-        return eval("(" + expression.strip() + ")", {"__builtins__": {}}, {})
+        """Whether Actions runs `job` (workflow_sources.job_condition), or the value of another `expression` of it
+        (workflow_sources.evaluate), with GitHub's semantics; a result of the job's needs a test leaves unset is
+        `skipped`, and any other unset value is null."""
+        definition = self.jobs[job]
+        needs = [definition["needs"]] if isinstance(definition["needs"], str) else definition["needs"]
+        context = {f"needs.{name}.result": "skipped" for name in needs} | self.context
+        if expression is None:
+            return job_condition(definition, context, cancelled=cancelled)
+        return evaluate(expression, context, needs=needs, cancelled=cancelled)
 
     def test_private_release_waits_for_public_services_and_keeps_the_extension_independent(self):
         release = self.jobs["private-deploy"]
