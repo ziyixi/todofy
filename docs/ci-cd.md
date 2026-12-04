@@ -67,10 +67,11 @@ to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.g
 keeps the documentation checks: migration names, documented `wrangler dev` commands, the docs/history.md rollback
 note, the account-ID and email scan of infra's docs, and the private-name scan (word and substring) of every
 document. Editing HANDOFF.md, `handoff/` or the handoff archives selects only `docs_test` and `//handoff:check`,
-never a release. Other documentation selects `docs_test` plus the app tests that read that document (for example
-Home's design and limits docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a
-release input, such as Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"`
-before treating a documentation change as release-free.
+never a release. The private submodule runs the same check on its own handoff files with `--profile private`. Other
+documentation selects `docs_test` plus the app tests that read that document (for example Home's design and limits
+docs, `mailsort/docs/backup.md` and the ops-v1 contract README). Some Markdown is still a release input, such as
+Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file label>)"` before treating a
+documentation change as release-free.
 
 The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
 `worker-release.yml`, the setup, prepare and deploy actions, the release probes, cf-guard and the shared deploy and
@@ -130,7 +131,9 @@ The reusable [Private Bazel](../.github/workflows/private-check.yml) workflow ru
 required by `CI gate` for builds with private access. It checks out the exact `private/` gitlink recorded by the
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
 private commit before updating the parent gitlink. Fork builds without private access skip this job; public checks
-use the same public graph without an initialized submodule.
+use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
+revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
+a revision without it is skipped.
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
