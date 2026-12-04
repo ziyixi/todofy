@@ -352,35 +352,52 @@ class BazelCI(unittest.TestCase):
         self.assertLess(checkout, index)
         self.assertLess(index, setup)
 
-        stub = (
-            "import sys\n"
-            "print('synthetic deny-list arguments: ' + ' '.join(sys.argv[1:]))\n"
-            "print('synthetic deny-list finding', file=sys.stderr)\n"
-            "raise SystemExit({code})\n"
-        )
+        # A python3 stub first on PATH stands in for the deny-list: under Bazel the test's own Python environment
+        # would leak into a real system python3, and the step's job is only the guard and passing the verdict through.
         for code in (None, 0, 1, 2):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
-                work = Path(directory)
+                temporary = Path(directory)
+                work = temporary / "work"
+                work.mkdir()
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                stub = tools / "python3"
+                stub.write_text(
+                    "#!/bin/sh\n"
+                    f'echo "python3 $*" >> "{calls}"\n'
+                    'echo "synthetic deny-list arguments: $*"\n'
+                    "echo 'synthetic deny-list finding' >&2\n"
+                    f"exit {code or 0}\n"
+                )
+                stub.chmod(0o755)
                 if code is not None:
                     (work / "private/ci").mkdir(parents=True)
-                    (work / "private/ci/handoff_privacy.py").write_text(stub.format(code=code))
+                    (work / "private/ci/handoff_privacy.py").write_text("")
                 # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
                     cwd=work,
+                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
                     capture_output=True,
                     text=True,
                     check=False,
                 )
+                logged = calls.read_text().splitlines() if calls.exists() else []
                 if code is None:
                     self.assertEqual(
-                        (result.returncode, result.stdout, result.stderr),
-                        (0, "The pinned private revision has no handoff deny-list.\n", ""),
+                        (result.returncode, result.stdout, result.stderr, logged),
+                        (0, "The pinned private revision has no handoff deny-list.\n", "", []),
                     )
                 else:
                     self.assertEqual(
-                        (result.returncode, result.stdout, result.stderr),
-                        (code, "synthetic deny-list arguments: --public-root .\n", "synthetic deny-list finding\n"),
+                        (result.returncode, result.stdout, result.stderr, logged),
+                        (
+                            code,
+                            "synthetic deny-list arguments: private/ci/handoff_privacy.py --public-root .\n",
+                            "synthetic deny-list finding\n",
+                            ["python3 private/ci/handoff_privacy.py --public-root ."],
+                        ),
                     )
 
     def test_private_check_holds_the_private_workers_to_homes_ops_bindings(self):
