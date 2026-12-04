@@ -243,7 +243,7 @@ class BazelCI(unittest.TestCase):
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         self.assertEqual(set(workflow["on"]), {"workflow_call"})
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for job_name in ("plan", "shards", "check"):
+        for job_name in ("plan", "shards", "pin", "check"):
             self.assertNotIn("environment", workflow["jobs"][job_name])
         plan_steps = workflow["jobs"]["plan"]["steps"]
         plan_checkout = next(
@@ -257,7 +257,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "ancestry",
-                "branch": "any",
+                "branch": "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}",
             },
         )
         plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))
@@ -274,7 +274,7 @@ class BazelCI(unittest.TestCase):
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "commit",
-                "branch": "any",
+                "branch": "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}",
             },
         )
         for job_name in ("plan", "shards"):
@@ -288,6 +288,59 @@ class BazelCI(unittest.TestCase):
                 cache_actions,
                 ["actions/cache/restore", "actions/cache/restore", "actions/cache/save"],
             )
+
+    def test_branch_pushes_require_the_pinned_private_commit_on_the_private_main(self):
+        """A main run checks out the pinned private commit only once it is on the private main, so code off that main
+        never runs where main-scoped caches are saved. A branch push checks the same thing in its own job, and the
+        private check, and so the gate, fails until the private change has landed; a main run or a dispatch never
+        waits for that job."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        branch_push = "github.event_name == 'push' && github.ref != 'refs/heads/main'"
+        pin = workflow["jobs"]["pin"]
+        self.assertEqual(pin["if"], branch_push)
+        self.assertNotIn("needs", pin)
+        self.assertNotIn("permissions", pin)
+        self.assertEqual(int(pin["timeout-minutes"]), 10)
+        self.assertEqual(
+            [step["uses"].split("@")[0] for step in pin["steps"]], ["actions/checkout", "./.github/actions/private-checkout"]
+        )
+        self.assertEqual(pin["steps"][0]["with"], {"persist-credentials": "false"})
+        self.assertEqual(
+            pin["steps"][1]["with"],
+            {
+                "revision": "${{ inputs.revision }}",
+                "path": ".private-main",
+                "ssh-key": "${{ secrets.private_ssh_key }}",
+                "history": "commit",
+                "branch": "main",
+            },
+        )
+        check = workflow["jobs"]["check"]
+        self.assertEqual(check["needs"], ["plan", "shards", "pin"])
+        self.assertEqual(check["if"], "always()")
+        step = check["steps"][0]
+        self.assertEqual(step["env"]["PIN_RESULT"], "${{ needs.pin.result }}")
+        self.assertEqual(step["env"]["PIN_REQUIRED"], "${{ " + branch_push + " }}")
+        cases = [
+            ("true", "success", 0),
+            ("true", "failure", 1),
+            ("true", "cancelled", 1),
+            ("true", "skipped", 1),
+            ("false", "skipped", 0),
+        ]
+        for required, result, status in cases:
+            with self.subTest(required=required, result=result):
+                environment = {
+                    **os.environ,
+                    "PLAN_RESULT": "success",
+                    "SHARDS_RESULT": "skipped",
+                    "RUN_MODE": "single",
+                    "VERIFIED": "false",
+                    "PIN_RESULT": result,
+                    "PIN_REQUIRED": required,
+                }
+                completed = subprocess.run(["bash", "-e", "-c", step["run"]], env=environment, capture_output=True)
+                self.assertEqual(completed.returncode, status)
 
     # A stand-in for Bazel. It records its arguments and answers `info output_path` with a directory (bazel-out) in
     # whose configuration's testlogs (SYNTHETIC_CONFIG, k8-fastbuild by default), like a real run, `test` keeps each

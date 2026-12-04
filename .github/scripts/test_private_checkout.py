@@ -164,6 +164,7 @@ class PrivateCheckout(unittest.TestCase):
                 "private-check.yml",
                 "private-check.yml",
                 "private-check.yml",
+                "private-check.yml",
                 "private-release.yml",
             ],
         )
@@ -171,9 +172,18 @@ class PrivateCheckout(unittest.TestCase):
             with self.subTest(caller=name, path=values["path"]):
                 self.assertEqual(set(values), {"revision", "path", "ssh-key", "history", "branch"})
                 self.assertIn(values["history"], {"commit", "ancestry"})
-                # Production callers (the private release and the Home registration it feeds) take only commits
-                # already on the private main branch; the branch verification takes the pinned commit wherever it is.
-                self.assertEqual(values["branch"], "any" if name == "private-check.yml" else "main")
+                # Production callers (the private release and the Home registration it feeds), the main run's private
+                # check (which saves the caches production restores) and a branch push's pin job take only commits
+                # already on the private main branch. A branch push's private check takes the pinned commit wherever
+                # it is, and the baseline is a commit the parent's main has already pinned.
+                if name != "private-check.yml" or values["path"] == ".private-main":
+                    expected = "main"
+                elif values["path"] == "private":
+                    expected = "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}"
+                else:
+                    self.assertEqual(values["path"], ".private-baseline")
+                    expected = "any"
+                self.assertEqual(values["branch"], expected)
                 self.assertIn(values["ssh-key"], {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"})
         self.assertIn("git@github.com:" + REPOSITORY + ".git", ACTION.read_text())
 

@@ -626,8 +626,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(len(private_checkouts), 2)
         for step in private_checkouts:
             self.assertEqual(step["with"]["history"], "ancestry")
-            self.assertEqual(step["with"]["branch"], "any")
             self.assertEqual(step["with"]["ssh-key"], "${{ secrets.private_ssh_key }}")
+        # A main run takes the pinned commit only from the private main; a branch push, simulated below, takes any.
+        self.assertEqual(private_checkouts[0]["with"]["branch"],
+                         "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}")
+        self.assertEqual(private_checkouts[1]["with"]["branch"], "any")
         self.assertEqual(private_checkouts[0]["with"]["revision"], "${{ inputs.revision }}")
         self.assertEqual(private_checkouts[0]["with"]["path"], "private")
         self.assertEqual(private_checkouts[1]["with"]["revision"], "${{ steps.baseline.outputs.revision }}")
@@ -673,7 +676,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 # The workflow's own quiet fetch, served from the synthetic source instead of GitHub.
                 result, calls, _ = run_checkout(parent, temporary, source, revision=revision,
                                                 path=step["with"]["path"], history=step["with"]["history"],
-                                                branch=step["with"]["branch"])
+                                                branch="any")
                 self.assertEqual((result.returncode, result.stdout + result.stderr, len(calls)), (0, "", 1))
                 checkout = parent / step["with"]["path"]
                 self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), revision)

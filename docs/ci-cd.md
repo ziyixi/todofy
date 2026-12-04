@@ -131,8 +131,12 @@ The reusable [Private Bazel](../.github/workflows/private-check.yml) workflow ru
 required by `CI gate` for builds with private access. It checks out the exact `private/` gitlink recorded by the
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
 private commit before updating the parent gitlink, and land it on the private repository's `main` before the parent
-change merges: the private release and the private catalogue step check out a gitlink only when it is already on that
-`main` and otherwise stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`, while these checks take any pushed commit. Fork builds without private access skip this job; public checks
+change merges. The private release, the private catalogue step and a `main` run of these checks (whose caches
+production restores) check out a gitlink only when it is already on that `main` and otherwise stop with
+`PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
+same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
+Land the private change, then re-run the failed jobs; on a `main` run that already failed this way, land it or merge a
+re-pin to a commit on the private `main`. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.
