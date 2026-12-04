@@ -295,7 +295,8 @@ class BazelCI(unittest.TestCase):
     # be killed), it names a first failed attempt without printing its log, as Bazel does until all attempts end,
     # writes that attempt's log (SYNTHETIC_ATTEMPT_LINES numbered lines, if given) and an undeclared output log
     # beside it and records the attempt, then waits until it is interrupted (or, when it is stubborn, until it is
-    # killed), or kills itself at once.
+    # killed), or kills itself at once. `query` lists SYNTHETIC_UNIVERSE's labels in the canonical spelling, in
+    # reverse order, after label-bearing WARNING lines on stderr; asked to, it fails or hangs instead.
     STUB_BAZEL = """
 import json, os, signal, sys, time
 args = sys.argv[1:]
@@ -304,6 +305,26 @@ with open(os.path.join(temporary, "bazel-args"), "a") as log:
     log.write(json.dumps(args) + "\\n")
 output_path = os.path.join(temporary, "bazel-out")
 testlogs = os.path.join(output_path, os.environ.get("SYNTHETIC_CONFIG") or "k8-fastbuild", "testlogs")
+if args[:1] == ["query"]:
+    universe = json.loads(os.environ.get("SYNTHETIC_UNIVERSE") or "[]")
+    universe = [label.replace("@private//", "@@+local_repository+private//", 1) for label in universe]
+    print("Loading: 0 packages loaded", file=sys.stderr)
+    for label in universe:
+        print(f"WARNING: {label}: synthetic query warning", file=sys.stderr)
+    if os.environ.get("SYNTHETIC_FAIL") == "query":
+        print("ERROR: synthetic query failure", file=sys.stderr)
+        sys.exit(7)
+    if os.environ.get("SYNTHETIC_HANG") == "query":
+        sys.stderr.flush()
+        def stopped(*_):
+            print("Bazel caught interrupt signal; cancelling pending invocation.", file=sys.stderr, flush=True)
+            sys.exit(8)
+        signal.signal(signal.SIGINT, stopped)
+        time.sleep(120)
+        sys.exit(99)
+    for label in sorted(universe, reverse=True):
+        print(label)
+    sys.exit(0)
 if args[:2] == ["info", "output_path"]:
     print("INFO: synthetic info output", file=sys.stderr)
     if os.environ.get("SYNTHETIC_INFO") == "fail":
@@ -414,6 +435,61 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         calls = [json.loads(line) for line in arguments.read_text().splitlines()] if arguments.exists() else []
         return result, result.stdout + result.stderr, calls
 
+    INDEX_STEP = "Index the selected private tests for the shards"
+    SELECT_STEP = "Select this shard's private targets"
+    # Private tests the planner did not select; the private test query lists them too.
+    UNSELECTED = tuple(f"@private//synthetic/unselected:u{index}_test" for index in range(5))
+
+    def select_shard(
+        self, labels, shard_index, shard_count, *, shard_universe=None, shard_environment=None, **environment
+    ):
+        """Run the plan job's index step on the planner's list (`labels`) and then, on another runner that has only
+        the uploaded index, one shard's selection step, as the workflow does. The private test query lists `labels`
+        and UNSELECTED, or `shard_universe` in the shard; `environment` reaches both steps and `shard_environment`
+        the shard's alone. The result holds both steps' results and Bazel calls, the index and the shard's list (None
+        when missing), each runner's home and the files each runner kept."""
+        universe = json.dumps(sorted(set(labels) | set(self.UNSELECTED)))
+        with tempfile.TemporaryDirectory() as plan_directory, tempfile.TemporaryDirectory() as shard_directory:
+            plan, shard = Path(plan_directory), Path(shard_directory)
+            (plan / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+            indexed = self.run_private_step(
+                self.private_step("plan", self.INDEX_STEP), plan, SYNTHETIC_UNIVERSE=universe, **environment
+            )
+            index = plan / "private-target-index.json"
+            document = index.read_bytes() if index.exists() else None
+            if document is not None:
+                # The artifact: upload-artifact's one file, downloaded to the shard's runner.temp.
+                (shard / index.name).write_bytes(document)
+            selected = self.run_private_step(
+                self.private_step("shards", self.SELECT_STEP),
+                shard,
+                SHARD_INDEX=str(shard_index),
+                SHARD_COUNT=str(shard_count),
+                SYNTHETIC_UNIVERSE=json.dumps(shard_universe) if shard_universe is not None else universe,
+                **{**environment, **(shard_environment or {})},
+            )
+            listing = shard / "private-shard-targets.txt"
+            kept = {
+                "plan": sorted(path.name for path in plan.iterdir()),
+                "shard": sorted(path.name for path in shard.iterdir()),
+            }
+            return {
+                "index": indexed,
+                "select": selected,
+                "document": document,
+                "listing": listing.read_bytes() if listing.exists() else None,
+                "homes": {"plan": str(plan), "shard": str(shard)},
+                "kept": kept,
+            }
+
+    def write_shard_targets(self, temporary, labels, shard_index, shard_count):
+        """Leave in `temporary` the shard's list the workflow's index and selection steps write for the planner's
+        list `labels`."""
+        listing = self.select_shard(labels, shard_index, shard_count)["listing"]
+        if listing is None:
+            raise AssertionError("the selection step wrote no shard list")
+        (temporary / "private-shard-targets.txt").write_bytes(listing)
+
     @staticmethod
     def label_hash(label):
         return hashlib.sha256(label.encode()).hexdigest()[:10]
@@ -483,7 +559,7 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         for shard, failing, expected in ((1, "", 0), (1, "test", 3), (0, "build", 1)):
             with self.subTest(shard=shard, failing=failing), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
-                (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                self.write_shard_targets(temporary, labels, shard, 3)
                 result, combined, calls = self.run_private_step(
                     script,
                     temporary,
@@ -635,7 +711,10 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         for job, name, shard, hanging, stubborn, configuration, commands, expected in cases:
             with self.subTest(job=job, hanging=hanging), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
-                (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                if shard:
+                    self.write_shard_targets(temporary, labels, int(shard["SHARD_INDEX"]), int(shard["SHARD_COUNT"]))
+                else:
+                    (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
                 # An earlier invocation's attempt log, older than the step.
                 stale = temporary / "bazel-out/k8-fastbuild/testlogs/external/+local_repository+private/synthetic/old"
                 stale = stale / "test_attempts/attempt_1.log"
@@ -711,7 +790,11 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             for info in ("", "fail", "extra"):
                 with self.subTest(job=job, info=info), tempfile.TemporaryDirectory() as directory:
                     temporary = Path(directory)
-                    (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                    if shard:
+                        numbers = (int(shard["SHARD_INDEX"]), int(shard["SHARD_COUNT"]))
+                        self.write_shard_targets(temporary, labels, *numbers)
+                    else:
+                        (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
                     script, environment = self.with_short_deadline(self.private_step(job, name))
                     result, combined, calls = self.run_private_step(
                         script,
@@ -754,7 +837,10 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         for job, name, shard, killed, commands in cases:
             with self.subTest(job=job, killed=killed), tempfile.TemporaryDirectory() as directory:
                 temporary = Path(directory)
-                (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                if shard:
+                    self.write_shard_targets(temporary, labels, int(shard["SHARD_INDEX"]), int(shard["SHARD_COUNT"]))
+                else:
+                    (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
                 result, combined, calls = self.run_private_step(
                     self.private_step(job, name),
                     temporary,
@@ -775,6 +861,202 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 self.assertFalse((temporary / "private-bazel.log").exists())
                 self.assertFalse((temporary / "private-bep.json").exists())
                 self.assertFalse((temporary / "private-test-anchor").exists())
+
+    # The shards' former selection: awk's round robin over the non-blank lines of the planner's list.
+    AWK_ROUND_ROBIN = "NF && (c++)%n == i"
+    QUERY = (
+        "bazel query 'tests(@private//:check)' --output=label "
+        '"--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"'
+    )
+
+    def awk_shard(self, labels, shard_index, shard_count):
+        awk = subprocess.run(
+            ["awk", "-v", f"i={shard_index}", "-v", f"n={shard_count}", self.AWK_ROUND_ROBIN],
+            input="".join(label + "\n" for label in labels).encode(),
+            capture_output=True,
+            check=True,
+        )
+        return awk.stdout
+
+    def test_private_shards_receive_positions_not_target_names(self):
+        """In sharded mode the plan job uploads only the index of its selection, kept one day: no step uploads or
+        downloads the planner's target list. The index step follows the planner and precedes the upload; each shard
+        downloads the index and selects its targets before its test step, which no longer reads the planner's list."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        text = (ROOT / ".github/workflows/private-check.yml").read_text()
+        sharded = "${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}"
+        artifact = "private-target-index-${{ github.sha }}"
+        transfers = [
+            (job, step)
+            for job, body in workflow["jobs"].items()
+            for step in body["steps"]
+            if "upload-artifact@" in step.get("uses", "") or "download-artifact@" in step.get("uses", "")
+        ]
+        self.assertEqual(
+            [(job, step["uses"].split("@")[0], step["with"]) for job, step in transfers],
+            [
+                (
+                    "plan",
+                    "actions/upload-artifact",
+                    {
+                        "name": artifact,
+                        "path": "${{ runner.temp }}/private-target-index.json",
+                        "retention-days": "1",
+                    },
+                ),
+                ("shards", "actions/download-artifact", {"name": artifact, "path": "${{ runner.temp }}"}),
+            ],
+        )
+        self.assertNotIn("private-targets-", text, "the planner's list is still an artifact")
+        self.assertNotIn("awk -v i=", text, "a shard still selects from the planner's list")
+        plan = workflow["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in plan]
+        upload = next(index for index, step in enumerate(plan) if "upload-artifact@" in step.get("uses", ""))
+        self.assertEqual(plan[upload]["if"], sharded)
+        self.assertEqual(names[upload - 1], self.INDEX_STEP)
+        self.assertEqual(plan[upload - 1]["if"], sharded)
+        self.assertLess(names.index("Select the pinned private checks and release inputs"), upload - 1)
+        shards = workflow["jobs"]["shards"]["steps"]
+        names = [step.get("name") for step in shards]
+        download = next(index for index, step in enumerate(shards) if "download-artifact@" in step.get("uses", ""))
+        self.assertEqual(names[download + 1 : download + 3], [self.SELECT_STEP, "Build and test private targets shard"])
+        self.assertNotIn("if", shards[download + 1])
+        self.assertEqual(
+            shards[download + 1]["env"], {"SHARD_INDEX": "${{ matrix.shard }}", "SHARD_COUNT": "${{ matrix.shards }}"}
+        )
+        self.assertNotIn("private-targets.txt", self.private_step("shards", "Build and test private targets shard"))
+        # Both steps run the planner's private test query with the planner's flags, bounded by the test steps'
+        # deadline, Bazel's output in runner files the step deletes.
+        for job, name in (("plan", self.INDEX_STEP), ("shards", self.SELECT_STEP)):
+            with self.subTest(step=name):
+                script = self.private_step(job, name)
+                queries = [line.strip() for line in script.splitlines() if "bazel query" in line]
+                self.assertEqual(
+                    queries,
+                    [
+                        'timeout --signal=INT --kill-after=60 "$(left)" ' + self.QUERY
+                        + ' > "$universe" 2> "$log" || status=$?'
+                    ],
+                )
+                self.assertEqual(
+                    self.deadline_minutes(script),
+                    self.deadline_minutes(self.private_step("shards", "Build and test private targets shard")),
+                )
+                self.assertIn("trap 'rm -f \"$universe\" \"$log\"' EXIT", script)
+
+    def test_private_index_reproduces_the_awk_round_robin_for_every_shard(self):
+        """The plan job's index and each shard's selection, the real step scripts on separate runners, give every
+        shard the very list awk gave it from the planner's list, so its PRIVATE_SHARD count and digest do not change;
+        with more shards than tests some shards get an empty list. Neither step prints anything on success, though
+        Bazel's query output names every private test, and neither runner keeps the query's output or log."""
+        order = (7, 2, 10, 0, 5, 8, 1, 9, 3, 6, 4)
+        labels = [f"@private//synthetic/round:t{index}_test" for index in order]
+        cases = [(index, 3) for index in range(3)] + [(index, 14) for index in (0, 10, 11, 13)]
+        for shard_index, shard_count in cases:
+            with self.subTest(shard_index=shard_index, shard_count=shard_count):
+                selection = self.select_shard(labels, shard_index, shard_count)
+                for step in ("index", "select"):
+                    result, combined, calls = selection[step]
+                    self.assertEqual(result.returncode, 0, "exit status")
+                    self.assertEqual(combined, "", "a passing step printed output")
+                    home = selection["homes"]["plan" if step == "index" else "shard"]
+                    self.assertEqual(
+                        calls,
+                        [
+                            [
+                                "query",
+                                "tests(@private//:check)",
+                                "--output=label",
+                                f"--repository_cache={home}/.cache/personal-cloud-bazel/repository",
+                            ]
+                        ],
+                    )
+                listing = selection["listing"]
+                self.assertEqual(listing, self.awk_shard(labels, shard_index, shard_count), "a shard's list changed")
+                self.assertEqual(listing == b"", shard_index >= len(labels))
+                document = selection["document"].decode()
+                self.assertNotIn("synthetic", document, "a private label reached the index")
+                self.assertNotIn("private", document, "a private label reached the index")
+                self.assertEqual(
+                    set(json.loads(document)), {"version", "universe_sha256", "universe_count", "selected"}
+                )
+                tools = ["bazel-args", "bazel-stub.py", "bin"]
+                self.assertEqual(
+                    selection["kept"],
+                    {
+                        "plan": sorted([*tools, "private-target-index.json", "private-targets.txt"]),
+                        "shard": sorted([*tools, "private-shard-targets.txt", "private-target-index.json"]),
+                    },
+                )
+
+    def test_private_target_query_failure_prints_bazel_output_and_its_code(self):
+        """A failing private test query fails the index or selection step with PRIVATE_TARGET_QUERY_FAILED after
+        printing Bazel's captured output; nothing is indexed or selected and the runner keeps no query output."""
+        labels = [f"@private//synthetic/query:t{index}_test" for index in range(4)]
+        for scope in ("both", "shard"):
+            with self.subTest(scope=scope):
+                failure = {"SYNTHETIC_FAIL": "query"}
+                selection = (
+                    self.select_shard(labels, 0, 3, **failure)
+                    if scope == "both"
+                    else self.select_shard(labels, 0, 3, shard_environment=failure)
+                )
+                steps = ("index", "select") if scope == "both" else ("select",)
+                for step in steps:
+                    result, combined, _ = selection[step]
+                    self.assertEqual(result.returncode, 1, "exit status")
+                    self.assertIn("ERROR: synthetic query failure", combined, "Bazel's output is missing")
+                    self.assertIn("WARNING: @@+local_repository+private//", combined, "Bazel's output is missing")
+                    self.assertTrue(result.stdout.endswith("::error::PRIVATE_TARGET_QUERY_FAILED\n"))
+                if scope == "shard":
+                    self.assertEqual(selection["index"][0].returncode, 0, "exit status")
+                    self.assertIsNotNone(selection["document"])
+                else:
+                    self.assertIsNone(selection["document"], "a failed query left an index")
+                self.assertIsNone(selection["listing"], "a failed query left a shard list")
+                for runner in ("plan", "shard"):
+                    self.assertNotIn("private-universe.txt", selection["kept"][runner])
+                    self.assertNotIn("private-query.log", selection["kept"][runner])
+
+    def test_private_selection_refuses_a_different_private_test_list(self):
+        """A shard whose query lists other private tests than the plan job's fails with the index's fixed code and
+        selects nothing; the log names no private test."""
+        labels = [f"@private//synthetic/drift:t{index}_test" for index in range(4)]
+        universe = sorted(set(labels) | set(self.UNSELECTED) | {"@private//synthetic/drift:added_test"})
+        selection = self.select_shard(labels, 1, 3, shard_universe=universe)
+        self.assertEqual(selection["index"][0].returncode, 0, "exit status")
+        result, combined, _ = selection["select"]
+        self.assertEqual(result.returncode, 1, "exit status")
+        self.assertEqual(combined, "PRIVATE_TARGET_INDEX_UNIVERSE_MISMATCH\n")
+        self.assertIsNone(selection["listing"], "a refused index left a shard list")
+
+    def test_private_target_query_stops_at_the_deadline(self):
+        """The query that the index and selection steps add runs before the deadline-bounded test step and is bounded
+        by the same deadline: a query that hangs is interrupted there, prints its captured output and fails with its
+        fixed code before the job's limit."""
+        for job, name in (("plan", self.INDEX_STEP), ("shards", self.SELECT_STEP)):
+            with self.subTest(step=name), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                script, environment = self.with_short_deadline(self.private_step(job, name))
+                started = time.monotonic()
+                result, combined, calls = self.run_private_step(
+                    script,
+                    temporary,
+                    SYNTHETIC_HANG="query",
+                    SYNTHETIC_UNIVERSE=json.dumps(self.UNSELECTED),
+                    SHARD_INDEX="0",
+                    SHARD_COUNT="3",
+                    **environment,
+                )
+                self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging query")
+                self.assertEqual(result.returncode, 1, "exit status")
+                self.assertEqual([call[0] for call in calls], ["query"])
+                self.assertIn("Bazel caught interrupt signal", combined, "the captured output is missing")
+                self.assertTrue(result.stdout.endswith("::error::PRIVATE_TARGET_QUERY_FAILED\n"))
+                self.assertFalse((temporary / "private-universe.txt").exists())
+                self.assertFalse((temporary / "private-query.log").exists())
+                self.assertFalse((temporary / "private-target-index.json").exists())
+                self.assertFalse((temporary / "private-shard-targets.txt").exists())
 
     def test_private_handoff_deny_list_runs_on_branch_pushes_only(self):
         """The pinned private revision's deny-list scans the public handoff files on branch pushes, never on main or

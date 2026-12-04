@@ -161,12 +161,32 @@ jobs:
           python3 private/ops/generate.py generate --output "$RUNNER_TEMP/gate-ops-policy.json"
           bazel build //dashboard:ops_policy_cli "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
           node bazel-bin/dashboard/tools/ops-policy.mjs --check "$RUNNER_TEMP/gate-ops-policy.json" "$RUNNER_TEMP/gate-private-catalog.json"
+      # The shards receive positions in the private test list, not names: the planner's own query lists every private
+      # test, and the index holds that list's digest and size and the positions of the selected tests in it, in the
+      # planner's order (tools/bazel/ci/private_target_index.py). Bazel's output names private targets, so it goes to a
+      # runner file printed only when the query fails; the query stops at the test steps' deadline.
+      - name: Index the selected private tests for the shards
+        if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
+        run: |
+          deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
+          left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
+          universe="$RUNNER_TEMP/private-universe.txt"
+          log="$RUNNER_TEMP/private-query.log"
+          trap 'rm -f "$universe" "$log"' EXIT
+          status=0
+          timeout --signal=INT --kill-after=60 "$(left)" bazel query 'tests(@private//:check)' --output=label "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" > "$universe" 2> "$log" || status=$?
+          if [ "$status" != 0 ]; then
+            cat "$log"
+            echo "::error::PRIVATE_TARGET_QUERY_FAILED"
+            exit 1
+          fi
+          python3 tools/bazel/ci/private_target_index.py encode --universe "$universe" --targets "$RUNNER_TEMP/private-targets.txt" --output "$RUNNER_TEMP/private-target-index.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
         with:
-          name: private-targets-${{ github.sha }}
-          path: ${{ runner.temp }}/private-targets.txt
-          retention-days: 7
+          name: private-target-index-${{ github.sha }}
+          path: ${{ runner.temp }}/private-target-index.json
+          retention-days: 1
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
@@ -340,8 +360,30 @@ jobs:
             bazel-9.3.1-${{ runner.os }}-private-shard-${{ matrix.shard }}-
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: private-targets-${{ github.sha }}
+          name: private-target-index-${{ github.sha }}
           path: ${{ runner.temp }}
+      # The plan job's index names positions in the private test list: the shard runs the planner's query again, checks
+      # the list's digest and writes its share of the selection, the same round robin as before (p % n == i over the
+      # planner's order). Bazel's output goes to a runner file printed only when the query fails; the query stops at
+      # the test step's deadline.
+      - name: Select this shard's private targets
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ matrix.shards }}
+        run: |
+          deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
+          left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
+          universe="$RUNNER_TEMP/private-universe.txt"
+          log="$RUNNER_TEMP/private-query.log"
+          trap 'rm -f "$universe" "$log"' EXIT
+          status=0
+          timeout --signal=INT --kill-after=60 "$(left)" bazel query 'tests(@private//:check)' --output=label "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" > "$universe" 2> "$log" || status=$?
+          if [ "$status" != 0 ]; then
+            cat "$log"
+            echo "::error::PRIVATE_TARGET_QUERY_FAILED"
+            exit 1
+          fi
+          python3 tools/bazel/ci/private_target_index.py decode --universe "$universe" --index "$RUNNER_TEMP/private-target-index.json" --shard-index "$SHARD_INDEX" --shard-count "$SHARD_COUNT" --output "$RUNNER_TEMP/private-shard-targets.txt"
       - name: Build and test private targets shard
         env:
           SHARD_INDEX: ${{ matrix.shard }}
@@ -374,7 +416,6 @@ jobs:
               echo "::error::PRIVATE_COMMAND_KILLED"
             fi
           }
-          awk -v i="$SHARD_INDEX" -v n="$SHARD_COUNT" 'NF && (c++)%n == i' "$RUNNER_TEMP/private-targets.txt" > "$RUNNER_TEMP/private-shard-targets.txt"
           echo "PRIVATE_SHARD ${SHARD_INDEX}/${SHARD_COUNT} targets=$(grep -c . "$RUNNER_TEMP/private-shard-targets.txt") list_sha256=$(sha256sum < "$RUNNER_TEMP/private-shard-targets.txt" | cut -c1-12)"
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
           quiet=(--noshow_progress --show_result=0)
