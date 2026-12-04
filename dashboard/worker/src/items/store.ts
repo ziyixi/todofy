@@ -182,6 +182,15 @@ export class ItemStore {
     return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE active = 1 ORDER BY number').map(fromRow);
   }
 
+  /**
+   * The open items Home may close as recovered at `before`: in new, in_progress, needs_owner or fixed_pending_verify,
+   * their condition recovered and last seen at or before `before` (not Home's self-test item).
+   */
+  recoveredSince(before: number): Item[] {
+    return this.readRows<ItemRow>(`SELECT * FROM ops_items WHERE active = 0 AND state IN ('new', 'in_progress', 'needs_owner', 'fixed_pending_verify')
+      AND last_seen <= ? AND ${NOT_SELFTEST} ORDER BY number`, before).map(fromRow);
+  }
+
   /** The items with expected signals of an operation. */
   expecting(): Item[] {
     return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE expects IS NOT NULL ORDER BY number').map(fromRow);

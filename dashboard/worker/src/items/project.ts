@@ -17,6 +17,9 @@
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.
+ * - An item in new, in_progress, needs_owner or fixed_pending_verify whose condition recovered and was last seen
+ *   RECOVERED_CLOSE_MS ago is closed as recovered, unless `closable` keeps it (a security item stays the owner's). Its
+ *   return opens it again like any closed item.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AttentionItem, OpsSeverity } from '../api-types.ts';
@@ -29,11 +32,21 @@ import { newEtag, type ItemStore, type ItemUpdate } from './store.ts';
 /** A present condition with nothing new writes its sighting at most this often: rows written are a daily quota. */
 export const SEEN_STEP_MS = HOUR_MS;
 
+/**
+ * How long a recovered condition stays away before Home closes its item: past a round and a full brief, so a condition
+ * that comes and goes within the hour (a sighting can be SEEN_STEP_MS old) is not closed and reopened between them.
+ */
+export const RECOVERED_CLOSE_MS = 6 * HOUR_MS;
+
 export interface Projection {
   readonly created: number;
   readonly reopened: number;
   readonly unavailable: number;
+  readonly recovered: number;
 }
+
+/** Whether Home may close `item` once its condition recovered; the default keeps every item. */
+export type Closable = (item: Item) => boolean;
 
 /** Whether a condition that is no longer reported has recovered, by fresh evidence. */
 export type Resolved = (app: string, code: string) => boolean;
@@ -89,9 +102,10 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
 }
 
 /** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
-export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved): Projection {
+export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved,
+  closable: Closable = () => false): Projection {
   return store.transaction(() => {
-    let created = 0, reopened = 0, unavailable = 0;
+    let created = 0, reopened = 0, unavailable = 0, recovered = 0;
     for (const item of store.shelvedUntil(now)) apply(store, item, { kind: 'unshelve' }, now);
     // The signals operations expect; expectations past their time are dropped.
     const expected = new Map<string, { readonly number: number; readonly until: number }>();
@@ -145,6 +159,10 @@ export function projectItems(store: ItemStore, conditions: readonly InboxConditi
     for (const item of store.active()) {
       if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) store.update(item, { active: false });
     }
-    return { created, reopened, unavailable };
+    for (const item of store.recoveredSince(now - RECOVERED_CLOSE_MS)) {
+      if (!closable(item)) continue;
+      if (apply(store, item, { kind: 'recovered' }, now) !== item) recovered++;
+    }
+    return { created, reopened, unavailable, recovered };
   });
 }

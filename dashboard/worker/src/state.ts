@@ -85,6 +85,7 @@ import {
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
+import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Via } from './items/schema.ts';
 import {
@@ -104,7 +105,7 @@ import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
-import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, type PolicyState } from './ops-policy.ts';
+import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -1638,8 +1639,8 @@ export class HomeState extends DurableObject<Env> {
    * The inbox's items from the digest's conditions, the strip's observed reasons and Home's own conditions of its policy
    * and its guardrails (items/project.ts), an absent one recovered by the strip's own `resolved` (projectAttention's,
    * with the same present conditions), the policy's once a valid policy is loaded, the guardrails' by Home's own state
-   * (guardrails/conditions.ts). It writes nothing the strip or readHome read; a failure writes nothing and the digest
-   * goes on.
+   * (guardrails/conditions.ts). An item whose condition recovered and stayed away is closed (project.ts), a security
+   * item excepted. It writes nothing the strip or readHome read; a failure writes nothing and the digest goes on.
    */
   private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
     const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
@@ -1647,9 +1648,15 @@ export class HomeState extends DurableObject<Env> {
       : app === 'dashboard' && GUARD_CODES.includes(code) ? true
       : code === VERIFY_DUE_CODE ? true
       : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
+    // Home closes an item whose condition recovered and stayed away, except a security item (the owner's, on Home) and
+    // none without a valid policy.
+    const closable = (item: { readonly app: string; readonly code: string }): boolean => {
+      const policy = this.policyState?.policy ?? null;
+      return policy !== null && !(securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code));
+    };
     try {
-      const result = projectItems(this.inbox, items, now, recovered);
-      if (result.created + result.reopened + result.unavailable > 0) console.log(JSON.stringify({ event: 'items', ...result }));
+      const result = projectItems(this.inbox, items, now, recovered, closable);
+      if (result.created + result.reopened + result.unavailable + result.recovered > 0) console.log(JSON.stringify({ event: 'items', ...result }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
     }

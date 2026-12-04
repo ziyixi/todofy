@@ -356,14 +356,17 @@ between; a harmless one when its signature changed or its verdict's validity end
 as recovered only by the strip's own rule, with the same present conditions. A shelved item returns to `needs_owner`
 when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
 item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
-makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A failed
-projection writes nothing and the digest goes on.
+makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. An item in
+`new`, `in_progress`, `needs_owner` or `fixed_pending_verify` whose condition recovered and was last seen six hours ago
+(`RECOVERED_CLOSE_MS`, past a round and a full brief) is closed with the reason `recovered`: a problem that went away by
+itself needs no one to close it, and its return opens the item again. A security item stays the owner's, and nothing
+closes without a valid policy. A failed projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
 `plan_changed`, `not_approvable`, `target_mismatch`, `op_not_allowed`, `condition_present`, `invalid_input`, and the policy's
 `rule_mismatch`, `policy_unavailable`, `policy_draft` of §13). The agent writes through
-`ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end) are actor `system`, never a
+`ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end, a recovered close) are actor `system`, never a
 connection, and leave no audit row (the item's times record them). `verified` needs the condition to have recovered,
 or the closed item would hide a persisting condition until its signature changed. A failed verification voids the
 approval it used: one approval, one run. A runtime operation of a plan acts on the item's own app, or on the app the
@@ -383,6 +386,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
             ─shelve (until)──────────────▶ shelved ─(ends: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
+new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: condition away 6 h)─▶ closed
 ```
 
 Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one

@@ -33,6 +33,7 @@ const EVENTS: Readonly<Record<EventKind, ItemEvent>> = {
   close: { kind: 'close', reason: 'not_worth_fixing' },
   unshelve: { kind: 'unshelve' },
   reopen: { kind: 'reopen' },
+  recovered: { kind: 'recovered' },
 };
 
 /** An item in `state` as the machine finds it there: with a plan, its shelving ended, its condition recovered. */
@@ -59,6 +60,10 @@ describe('the diagram', () => {
       'shelved -unshelve/system-> needs_owner',
       'closed -reopen/system-> new',
       'harmless -reopen/system-> new',
+      'new -recovered/system-> closed',
+      'in_progress -recovered/system-> closed',
+      'needs_owner -recovered/system-> closed',
+      'fixed_pending_verify -recovered/system-> closed',
     ]);
   });
 
@@ -247,6 +252,17 @@ describe("the agent's verdicts and Home's own events", () => {
     expect(judge(at('shelved', { shelved_until: NOW + 1 }), EVENTS.unshelve, 'system', NOW)).toEqual({ ok: false, code: 'invalid_transition' });
     expect(judge(at('shelved', { shelved_until: NOW }), EVENTS.unshelve, 'system', NOW)).toEqual({ ok: true,
       changes: { state: 'needs_owner', state_at: NOW, shelved_until: null } });
+  });
+
+  it('closes an item as recovered only once its condition recovered, keeping its plan and approval as a record', () => {
+    for (const state of ['new', 'in_progress', 'needs_owner', 'fixed_pending_verify'] as const) {
+      expect(judge(at(state, { active: true }), EVENTS.recovered, 'system', NOW), state).toEqual({ ok: false, code: 'condition_present' });
+      expect(judge(at(state, { approved: APPROVAL }), EVENTS.recovered, 'system', NOW), state).toEqual({ ok: true,
+        changes: { state: 'closed', state_at: NOW, reason: 'recovered' } });
+    }
+    for (const state of ['approved_pending_fix', 'shelved', 'harmless', 'closed'] as const) {
+      expect(judge(at(state), EVENTS.recovered, 'system', NOW), state).toEqual({ ok: false, code: 'invalid_transition' });
+    }
   });
 
   it('reopens a closed or harmless item as new: a new episode, without the old verdict or approval', () => {

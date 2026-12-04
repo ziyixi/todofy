@@ -3,7 +3,8 @@
  * an event of EDGES, from that edge's state, by that edge's actor. Anything else is refused with a code and changes
  * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
  * owner through Duet's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a closed or
- * harmless item again when its condition changes and returns a shelved item when the shelving ends (project.ts). Pure:
+ * harmless item again when its condition changes, returns a shelved item when the shelving ends and closes an item whose
+ * condition recovered and stayed away (project.ts: nobody has to close a problem that went away by itself). Pure:
  * `decide` answers the changes and the store writes them (store.ts). The bounds come from the ops policy (`context`):
  * without one, a harmless verdict, a shelving and an approval are refused (`policy_unavailable`); while it is a draft an
  * approval is decided only on Home's self-test items (`policy_draft`).
@@ -31,7 +32,8 @@ export type ItemEvent =
   | { readonly kind: 'shelve'; readonly until: number }
   | { readonly kind: 'close'; readonly reason: string }
   | { readonly kind: 'unshelve' }
-  | { readonly kind: 'reopen' };
+  | { readonly kind: 'reopen' }
+  | { readonly kind: 'recovered' };
 export type EventKind = ItemEvent['kind'];
 
 export interface Edge {
@@ -65,7 +67,15 @@ export const EDGES: readonly Edge[] = [
   { event: 'unshelve', from: 'shelved', to: 'needs_owner', actor: 'system' },
   { event: 'reopen', from: 'closed', to: 'new', actor: 'system' },
   { event: 'reopen', from: 'harmless', to: 'new', actor: 'system' },
+  // A condition that recovered and stayed away closes its item, whoever held it: its return opens the item again.
+  { event: 'recovered', from: 'new', to: 'closed', actor: 'system' },
+  { event: 'recovered', from: 'in_progress', to: 'closed', actor: 'system' },
+  { event: 'recovered', from: 'needs_owner', to: 'closed', actor: 'system' },
+  { event: 'recovered', from: 'fixed_pending_verify', to: 'closed', actor: 'system' },
 ];
+
+/** The reason Home writes when it closes an item whose condition recovered (`recovered`). */
+export const RECOVERED_REASON = 'recovered';
 /** The events EDGES knows; any other kind is `invalid_input`. */
 export const EVENT_KINDS: readonly EventKind[] = Array.from(new Set(EDGES.map((edge) => edge.event)));
 
@@ -206,5 +216,8 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
       return { ok: true, changes: { ...base, shelved_until: null } };
     case 'reopen':
       return { ok: true, changes: { ...base, opened_at: now, approved: null, harmless_until: null, shelved_until: null, reason: null } };
+    case 'recovered':
+      // The plan and any approval stay on the closed item as a record, as after `verified`.
+      return item.active ? refuse('condition_present') : { ok: true, changes: { ...base, reason: RECOVERED_REASON } };
   }
 }
