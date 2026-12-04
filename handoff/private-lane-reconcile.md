@@ -35,6 +35,8 @@ Updated: 2026-12-04
   private release.
 - `docs/ci-cd.md`: "Reconciliation follows the mode" (with the halved lookback of Home's 10-run page, setting `new`
   and the drill), every reader of the variable, and the sentences that said nothing alerts on a lane run.
+- `handoff/private-lane-switch-acceptance.md` ("After release") points at this handoff: `new` only on the owner's go
+  after this drill, with a lane dispatch on `main` right after it.
 
 ## Remaining
 
@@ -60,16 +62,13 @@ Updated: 2026-12-04
       to conclude `skipped`.
    The owner then sets `new` only on their go after this drill, and dispatches the lane on `main` without inputs
    right after setting it (until a new-mode lane run settles, the private revision check is `RELEASE_PENDING`).
-4. On the rebased branch: in `handoff/private-lane-switch-acceptance.md` ("After release"), replace "(a later
-   change)" with a pointer to this handoff, keeping that `new` is set only on the owner's go after its drill. Drop the
-   branch's edit of the now archived `handoff/private-lane-switch.md` and its revert; together they change nothing.
-5. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
+4. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
    lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 
 ## Merge order
 
-After the private lane switch change (#258) is on `main`; squash-merged on a weekday outside the weekly freeze. It
-deploys nothing and needs no secret or environment change. Before the drill and before any `new`, the variable stays
+Rebased on `main` after the private lane switch change (#258) and the secrets change (#256); squash-merged on a
+weekday outside the weekly freeze. It deploys nothing and needs no secret or environment change. Before the drill and before any `new`, the variable stays
 unset. Rollback: revert the squash commit; once `new` is in use, the owner first sets `PRIVATE_LANE=old`.
 
 ## Evidence
