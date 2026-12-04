@@ -547,6 +547,9 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             probe["with"], {"path": restore["with"]["path"], "key": restore["with"]["key"], "lookup-only": "true"}
         )
         self.assertEqual(probe["if"], "github.event_name == 'push' && github.ref == 'refs/heads/main'")
+        # The probe runs on the fast lane too, so its name must tell it apart from the real (unnamed) restore.
+        self.assertEqual(probe["name"], "Probe the repository cache key (lookup only)")
+        self.assertNotEqual(probe["name"], restore.get("name"))
         self.assertEqual(baseline["env"]["REPOSITORY_CACHE_PROBE"], "${{ steps.repository-probe.outputs.cache-hit }}")
         order = [probe, baseline, setup, install, restore, plan_step, release_step, upload, save]
         self.assertEqual([steps.index(step) for step in order], sorted(steps.index(step) for step in order))

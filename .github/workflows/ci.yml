@@ -99,8 +99,10 @@ jobs:
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
       # Whether main's repository cache holds this exact lockfile key, without downloading it. Only a hit allows the
-      # fast lane; a miss (a changed lockfile) keeps the normal path below, which restores and saves the entry.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # fast lane; a miss (a changed lockfile) keeps the normal path below, which restores and saves the entry. It
+      # runs on every main push, the fast lane included; the name tells it apart from the real restore in the log.
+      - name: Probe the repository cache key (lookup only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository-probe
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
