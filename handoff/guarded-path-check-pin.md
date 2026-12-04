@@ -5,8 +5,9 @@ Status: in-progress
 Updated: 2026-12-04
 
 ## Done
-- Shared guarded-path cases: `dashboard/worker/test/fixtures/guarded-path-cases.json` (28 synthetic cases, the 21
-  former inline ones plus 7), read by Home's guardrails test and by the private check's `--cases`.
+- Shared guarded-path cases: `dashboard/worker/test/fixtures/guarded-path-cases.json` (30 synthetic cases, the 21
+  former inline ones plus 9, two of them a `*` meeting \r and U+2028), read by Home's guardrails test and by the
+  private check's `--cases`.
 - Private Bazel plan job: `Check the guarded public paths`, right after the submodule revision is verified, unverified
   runs only, env `GUARD_SINCE` (the private commit that adds the check) and `BASE_SHA`. A pinned revision that
   descends from `GUARD_SINCE` must contain the check (`GUARDED_PATHS_CHECK_MISSING` otherwise); an older one is

@@ -1871,7 +1871,7 @@ describe('properties', () => {
 
   it('covers a guarded path by segments: a double star any number of them, a star within one, and everything under a match', () => {
     // Shared with the private guarded-path check in Private Bazel (its --cases), so both read the same semantics.
-    expect(guardedPathCases.cases.length).toBeGreaterThanOrEqual(28);
+    expect(guardedPathCases.cases.length).toBeGreaterThanOrEqual(30);
     for (const { pattern, path, covered } of guardedPathCases.cases) expect(coversPath(pattern, path), `${pattern} ${path}`).toBe(covered);
   });
 

@@ -28,6 +28,8 @@
     {"pattern": "synthetic/[a]*", "path": "synthetic/ab", "covered": false},
     {"pattern": "synthetic/**", "path": "synthetic", "covered": true},
     {"pattern": "**", "path": "a/b/c.ts", "covered": true},
-    {"pattern": "synthetic/*", "path": "synthetic/a/b.ts", "covered": true}
+    {"pattern": "synthetic/*", "path": "synthetic/a/b.ts", "covered": true},
+    {"pattern": "synthetic/a*", "path": "synthetic/a\rb", "covered": false},
+    {"pattern": "synthetic/*b", "path": "synthetic/\u2028b", "covered": false}
   ]
 }
