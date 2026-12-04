@@ -53,5 +53,7 @@ trailer: the recipe change does not alter what other Workers deploy, and Home re
 
 ## After release
 
-- Rollback: revert the squash commit; Home and reconcile read the gitlink again and repairs use it. Receipts that
-  carry `private_sha` stay valid.
+- Rollback: first complete any pending Home receipt through the reconcile `record` operation, or confirm that the
+  newest `dashboard` deployment record is a success; the reverted record step cannot complete a pending receipt that
+  carries `private_sha`. Then revert the squash commit; Home and reconcile read the gitlink again and repairs use it.
+  Completed receipts that carry `private_sha` stay valid.
