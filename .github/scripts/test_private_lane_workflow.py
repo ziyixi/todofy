@@ -580,7 +580,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(release["with"]), set(caller["with"]))
         self.assertEqual(release["secrets"], caller["secrets"])
         self.assertEqual(release["permissions"], caller["permissions"])
-        self.assertEqual(len(release["secrets"]), 6)
+        self.assertEqual(len(release["secrets"]), 8)
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets")})
         self.assertNotIn("inputs.", text)

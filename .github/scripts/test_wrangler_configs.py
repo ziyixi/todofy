@@ -1065,6 +1065,8 @@ class Workflow(unittest.TestCase):
         # value that is public by design; anything private (the private release's settings) is a secret.
         reviewed = TOGGLES | {
             "VPS_DEPLOY_ENABLED", CI_VARIABLE, "PERSONAL_CLOUD_AUTO_REPAIR", "WEBSITE_BOOTSTRAP_APPROVAL",
+            # The private lane switch (old or new, docs/ci-cd.md).
+            "PRIVATE_LANE",
             # The owner's CMS recipient certificate (a public key) and the website's former repository name.
             "VPS_BOOTSTRAP_CERT", "WEBSITE_LEGACY_REPOSITORY",
         }
