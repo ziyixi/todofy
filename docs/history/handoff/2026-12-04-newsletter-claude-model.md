@@ -1,8 +1,8 @@
 # Newsletter and the Router move from Codex to Claude
 
 Branch: claude/project-thread-fnpplh
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Why
 
@@ -25,15 +25,9 @@ owner chose Claude Sonnet 5.5 for the Newsletter.
 - The external Newsletter token may call Codex and Claude models (still no other provider, no embeddings).
 - Newsletter default model and the k3s `NEWSLETTER_MODEL` value are `claude-sonnet-5-5`; docs updated.
 - Checks: Router tsc, eslint and vitest (210 tests, including a workerd runtime test of a two-turn Claude research
-  context with R2 history and close) passed locally.
+  context with R2 history and close) passed locally; the branch `CI gate` passed.
 
 ## Remaining
 
-- Branch `CI gate` green, merge `main` in, rerun, squash-merge, same-SHA reconcile.
-- After merge: one live Claude research context through the Router, then the first scheduled Newsletter run on
-  Claude; compare cost and quality with the Codex runs.
-- Mailsort and Todofy pick their model in their own settings pages (runtime, not code); switch them there.
-
-## Merge order
-
-Independent of the other open branches. Merge on a weekday; the VPS release drains the Newsletter first.
+None on this branch. The branch's `CI gate` passed before this archive commit (no private release was planned).
+Live checks after the release continue in `handoff/newsletter-claude-acceptance.md`.
