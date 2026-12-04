@@ -137,7 +137,13 @@ a revision without it is skipped.
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
-`plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work.
+`plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
+receive the positions of the selected tests in the private test list, not their names: the plan job runs the
+planner's own query (`bazel query 'tests(@private//:check)'`) and uploads only an index of those positions with the
+sorted list's SHA-256 and size (`tools/bazel/ci/private_target_index.py`, artifact `private-target-index-<sha>`, kept
+1 day). Each shard runs the same query, refuses a list with another digest and takes its share of the selection in
+the planner's order, the same round robin as before. The query's output stays in a runner file that the step prints
+only when the query fails (`PRIVATE_TARGET_QUERY_FAILED`), and the query stops at the test steps' deadline.
 
 Private Bazel output in the public log is limited to failures. Bazel names private targets even when everything
 passes, so the build, the tests and the pinned rollback drill write their output to a runner file that the step
