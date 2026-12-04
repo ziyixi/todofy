@@ -39,9 +39,9 @@ Updated: 2026-12-04
    pull request's code commits without this file, plus the `private` gitlink at the revision pinned by #224 (its diff
    to the #234 revision selected all three shards). For each private shard and plan job:
    `gh api repos/ziyixi/todofy/actions/jobs/<id>/logs | grep -cE '@@?[^ /]*private//[A-Za-z0-9_]'` must print 0 on a
-   passing job (about 240 per passing shard and 14 in single mode before). Confirm `PRIVATE_SHARD i/3 targets=` and a
-   `PRIVATE_TEST_COUNTS targets=` line with the same count and passed+flaky equal to it, and the "Private tests" job
-   summary. If a test fails, confirm its output is printed. No passing job should print `PRIVATE_DEADLINE_REACHED`.
+   passing job. Confirm `PRIVATE_SHARD i/3 targets=` and a `PRIVATE_TEST_COUNTS targets=` line with the same count and
+   passed+flaky equal to it, and the "Private tests" job summary. If a test fails, confirm its output is printed. No
+   passing job should print `PRIVATE_DEADLINE_REACHED`.
 
 ## Merge order
 
@@ -67,7 +67,10 @@ Private Bazel plan job, rebase: this change touches only the test and drill step
 - The same workspace with a test that fails its first attempt and then hangs (both test steps, deadline shortened):
   Bazel named the failed attempt and its `test_attempts/attempt_1.log` but did not print the log; the step printed
   that file under a header, then the deadline code and the summary (`NO_STATUS`, attempts=2), and no passing test's
-  `test.log`. A passing run with a flaky test printed only the counts and the `FLAKY` line.
+  `test.log`. A passing run with a flaky test printed only the counts and the `FLAKY` line. Rerun with a test that has
+  an incoming configuration transition (its logs under `bazel-out/k8-fastbuild-ST-<hash>/testlogs`, outside
+  `bazel-testlogs`) and a test whose failed attempt wrote `server.log` to its undeclared outputs: the step printed
+  both attempt logs and not the `server.log`.
 
 ## After release
 

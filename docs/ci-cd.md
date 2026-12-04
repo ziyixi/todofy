@@ -137,8 +137,7 @@ a revision without it is skipped.
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
-`plan` job and hands the affected target list to test shards via a short-lived Actions artifact so shards skip repeated
-Target Determinator work.
+`plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work.
 
 Private Bazel output in the public log is limited to failures. Bazel names private targets even when everything
 passes, so the build, the tests and the pinned rollback drill write their output to a runner file that the step
