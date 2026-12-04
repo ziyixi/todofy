@@ -237,6 +237,20 @@ Plan and Worker artifacts are kept for 7 days, so run it within a week of the pu
 not read its own tree logs it empty with `REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the
 downloads and `--json` prints JSON; it writes nothing.
 
+`metrics.py lane` (the last 15 days by default, or `--since`/`--until`) reports the private lane's adoption from the
+completed `main` push runs of CI and the Private lane runs on `main`. For CI it counts the pushes in each mode (new
+when the run's `Private release in the private lane` job succeeded) by pin class, and whether CI's own private release
+or private Home artifact job still ran. Each pin run is listed with the lane run its completion started at the same
+commit: whether that run settled, released and redeployed Home. For the lane it counts settled, deferred, released and
+failed runs, Home redeploys by the reason the `Compare Home's private inputs` log printed (`digest`, `owed`,
+`force_home`, or `unknown` once the log has expired), and each deferral with its reason (`freeze` or `busy`, from
+the `Private lane deferred` log) and the next settled run that replayed it.
+Its criteria for removing CI's own private release: at least 10 new-mode pushes and none with a private release or
+private Home artifact job in CI, at least 2 lane releases, and every lane Home redeploy on `digest`, `owed` or
+`force_home`; it also counts old-mode pushes after the first new-mode one. It reads only job conclusions and those two
+fixed log lines, names run IDs and public commit prefixes, and writes nothing except a `--save-snapshot` outside the
+repository (`--snapshot` recomputes one offline).
+
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
 is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the file untouched when it
@@ -250,6 +264,7 @@ python3 tools/bazel/ci/metrics.py --cache-dir   # no --since/--until: the last 8
 python3 tools/bazel/ci/metrics.py --since 2026-11-25 --until 2026-12-03 --json --save-snapshot "$TMPDIR/ci.json" > "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py --snapshot "$TMPDIR/ci.json" --details --compare "$TMPDIR/before.json"
 python3 tools/bazel/ci/metrics.py reuse --runs 20
+python3 tools/bazel/ci/metrics.py lane --json
 ```
 
 ## Release-All with plan reuse

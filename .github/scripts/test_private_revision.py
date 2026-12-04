@@ -1,9 +1,11 @@
 """The scheduled reconciliation compares live private source identities with the pinned gitlink."""
 
 import contextlib
+import datetime
 import http.server
 import io
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -12,13 +14,19 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
+import private_lane
 import private_revision
 from private_revision import Refused
 
 PINNED, RELEASED, OTHER = "a" * 40, "b" * 40, "c" * 40
 SOURCE, PARENT, SETTLED, NEWER = "d" * 40, "e" * 40, "1" * 40, "2" * 40
+MARKED, LANE_OLD, LANE_NEW = "3" * 40, "4" * 40, "5" * 40
 HOST = "synthetic-private.example.invalid"
 REPOSITORY = "synthetic-owner/synthetic-repository"
+BASE = "/repos/" + REPOSITORY
+# Successful CI runs' IDs by commit; a run whose marker job succeeded left the private release to the lane.
+RUN_IDS = {SETTLED: 601, NEWER: 602, MARKED: 603}
+NOW = datetime.datetime(2026, 12, 4, 12, 0, tzinfo=datetime.UTC)
 
 
 def catalogue(*statuses, domains=(HOST,)):
@@ -198,6 +206,12 @@ class Comparison(unittest.TestCase):
         self.settled_on_source = {"status": "ahead"}
         self.release_before_settled = {"status": "ahead"}
         self.settled_contents = {"type": "submodule", "sha": PINNED}
+        # The settled run's jobs: no `Private release in the private lane` job, so CI released the private
+        # application itself (old mode).
+        self.settled_jobs = {"jobs": [{"name": "Private deploy / Release pinned private sources",
+                                       "conclusion": "success"}]}
+        self.marked_jobs = {"jobs": [{"name": private_lane.MARKER, "conclusion": "success"}]}
+        self.marked_on_source = {"status": "ahead"}
 
         def git(root, *arguments):
             self.assertEqual(root, "selected-source")
@@ -210,7 +224,8 @@ class Comparison(unittest.TestCase):
 
     @staticmethod
     def ci_run(head, **extra):
-        return {"head_sha": head, "head_branch": "main", "event": "push", "conclusion": "success", **extra}
+        return {"id": RUN_IDS.get(head, 699), "head_sha": head, "head_branch": "main", "event": "push",
+                "conclusion": "success", **extra}
 
     def api(self, path):
         self.calls.append(path)
@@ -225,6 +240,9 @@ class Comparison(unittest.TestCase):
             base + f"/compare/{SETTLED}...{SOURCE}?per_page=1": self.settled_on_source,
             base + f"/compare/{PARENT}...{SETTLED}?per_page=1": self.release_before_settled,
             base + f"/contents/private?ref={SETTLED}": self.settled_contents,
+            base + "/actions/runs/601/jobs?filter=latest&per_page=100&page=1": self.settled_jobs,
+            base + "/actions/runs/603/jobs?filter=latest&per_page=100&page=1": self.marked_jobs,
+            base + f"/compare/{MARKED}...{SOURCE}?per_page=1": self.marked_on_source,
         }
         value = responses[path]
         if isinstance(value, Exception):
@@ -240,7 +258,7 @@ class Comparison(unittest.TestCase):
 
         try:
             code = private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                          api=self.api, probe=probe)
+                                          lane_mode="old", api=self.api, probe=probe, now=NOW)
         except Refused as refused:
             code = str(refused)
         self.assertEqual(probes, ["https://" + HOST + "/healthz"])
@@ -252,7 +270,9 @@ class Comparison(unittest.TestCase):
 
     def test_an_unpublished_pin_matches_the_newest_verified_release_on_this_main(self):
         self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
-        self.assertEqual(len(self.calls), 8)
+        # Eight reads, and the settled run's jobs: a run that left the release to the private lane settles nothing.
+        self.assertEqual(len(self.calls), 9)
+        self.assertIn(BASE + "/actions/runs/601/jobs?filter=latest&per_page=100&page=1", self.calls)
         self.calls.clear()
         self.statuses = [{"state": "inactive"}, {"state": "success"}]
         self.comparison = {"status": "identical"}
@@ -281,8 +301,29 @@ class Comparison(unittest.TestCase):
                 finally:
                     setattr(self, name, original)
 
+    def test_old_mode_skips_ci_runs_that_left_the_release_to_the_private_lane(self):
+        # A newer run on this main whose marker job succeeded released nothing; the older run settles the pin.
+        self.runs = {"workflow_runs": [self.ci_run(MARKED), self.ci_run(SETTLED)]}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        self.assertIn(BASE + "/actions/runs/603/jobs?filter=latest&per_page=100&page=1", self.calls)
+        self.assertNotIn(BASE + f"/contents/private?ref={MARKED}", self.calls)
+        # With only marked runs, nothing settled the pin.
+        self.runs = {"workflow_runs": [self.ci_run(MARKED)]}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RELEASE_PENDING")
+        # A marker job that did not succeed left the release with CI.
+        self.marked_jobs = {"jobs": [{"name": private_lane.MARKER, "conclusion": "skipped"}]}
+        self.settled_jobs = self.marked_jobs
+        self.runs = {"workflow_runs": [self.ci_run(SETTLED)]}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        # A jobs answer that cannot be read fails closed.
+        for value in ({}, {"jobs": [{"conclusion": "success"}]}, OSError("synthetic-private-host")):
+            with self.subTest(value=value):
+                self.settled_jobs = value
+                self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RECORD_INVALID")
+
     def test_malformed_run_answers_are_invalid(self):
         for value in ({}, {"workflow_runs": [{"head_sha": SETTLED}]}, {"workflow_runs": [self.ci_run(7)]},
+                      {"workflow_runs": [self.ci_run(SETTLED, id="601")]},
                       {"workflow_runs": [self.ci_run(SETTLED, event="workflow_dispatch")]},
                       {"workflow_runs": [self.ci_run(SETTLED, conclusion="failure")]}):
             with self.subTest(value=value):
@@ -328,20 +369,376 @@ class Comparison(unittest.TestCase):
     def test_source_and_catalogue_failures_have_fixed_codes(self):
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
             private_revision.check("selected-source", self.catalogue, repository="not a repository",
-                                   api=self.api, probe=lambda url: {PINNED})
+                                   lane_mode="old", api=self.api, probe=lambda url: {PINNED})
+        with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_MODE_INVALID$"):
+            private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
+                                   lane_mode="shadow", api=self.api, probe=lambda url: {PINNED})
         self.catalogue.write_text("{")
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_CATALOG_INVALID$"):
             private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                   api=self.api, probe=lambda url: {PINNED})
+                                   lane_mode="old", api=self.api, probe=lambda url: {PINNED})
         with patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")):
             with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
                 private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                       api=self.api, probe=lambda url: {PINNED})
+                                       lane_mode="old", api=self.api, probe=lambda url: {PINNED})
+        self.assertEqual(self.calls, [])
+
+
+class LaneMode(unittest.TestCase):
+    """New mode: the private lane settles the pin."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.catalogue = Path(directory.name) / "catalogue.json"
+        self.catalogue.write_text(json.dumps(catalogue(health())))
+        self.calls = []
+        # Newest first: a settled run at this source, an older settled run and a newer main's run.
+        self.lane = [self.lane_run(901, SOURCE, hours=1)]
+        self.jobs = {901: self.lane_jobs(settled="success")}
+        # Commits on this source's history, and those after the newest private release record's parent.
+        self.history = {SOURCE, LANE_OLD}
+        self.after_release = {SOURCE, LANE_OLD}
+        self.gitlinks = {SOURCE: PINNED, LANE_OLD: PINNED, LANE_NEW: PINNED, PARENT: RELEASED}
+        # The newest successful CI push run on main started 80 minutes ago and completed 70 minutes ago, before the
+        # lane run was created.
+        self.ci = [{"id": 601, "head_sha": SOURCE, "head_branch": "main", "event": "push", "conclusion": "success",
+                    "run_started_at": self.stamp(hours=80 / 60), "updated_at": self.stamp(hours=70 / 60)}]
+        self.active = {}
+
+        def git(root, *arguments):
+            return {("ls-tree", "HEAD", "private"): f"160000 commit {PINNED}\tprivate",
+                    ("rev-parse", "HEAD"): SOURCE}[arguments]
+
+        patcher = patch.object(private_revision.private_catalog, "git", side_effect=git)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def stamp(hours):
+        return (NOW - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def lane_run(self, identifier, head, hours, status="completed", conclusion="success"):
+        return {"id": identifier, "head_sha": head, "head_branch": "main", "status": status,
+                "conclusion": conclusion, "created_at": self.stamp(hours)}
+
+    @staticmethod
+    def lane_jobs(settled=None, deferred=None):
+        jobs = [{"name": "Select the private lane run", "conclusion": "success"},
+                {"name": "Admit the private release", "conclusion": "success"}]
+        if settled:
+            jobs.append({"name": private_lane.SETTLED_JOB, "conclusion": settled})
+        if deferred:
+            jobs.append({"name": private_lane.DEFERRED_JOB, "conclusion": deferred})
+        return {"jobs": jobs}
+
+    def api(self, path):
+        self.calls.append(path)
+        if path == BASE + "/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30":
+            value = self.lane if not isinstance(self.lane, list) else {"workflow_runs": self.lane}
+        elif path == BASE + "/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=5":
+            value = self.ci if not isinstance(self.ci, list) else {"workflow_runs": self.ci}
+        elif match := re.fullmatch(re.escape(BASE) + r"/actions/runs/(\d+)/jobs\?filter=latest&per_page=100&page=1",
+                                   path):
+            value = self.jobs[int(match[1])]
+        elif match := re.fullmatch(re.escape(BASE) + r"/compare/(\w+)\.\.\.(\w+)\?per_page=1", path):
+            older, newer = match[1], match[2]
+            if older == PARENT:
+                value = {"status": "ahead" if newer in self.after_release else "behind"}
+            else:
+                self.assertEqual(newer, SOURCE)
+                value = {"status": "identical" if older == SOURCE else "ahead" if older in self.history
+                         else "behind"}
+        elif match := re.fullmatch(re.escape(BASE) + r"/contents/private\?ref=(\w+)", path):
+            value = {"type": "submodule", "sha": self.gitlinks[match[1]]}
+        elif match := re.fullmatch(re.escape(BASE) + r"/actions/workflows/(ci\.yml|private-deploy\.yml)/runs"
+                                   r"\?branch=main&status=(\w+)&per_page=100", path):
+            value = {"workflow_runs": self.active.get((match[1], match[2]), [])}
+        elif path == BASE + "/deployments?environment=private&per_page=1":
+            value = [{"id": 41, "sha": PARENT, "payload": {"private_sha": RELEASED, "parent_sha": PARENT}}]
+        elif path == BASE + "/deployments/41/statuses?per_page=10":
+            value = [{"state": "success"}]
+        else:
+            raise AssertionError("unexpected read")
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def check(self, live=PINNED, lane_mode="new"):
+        try:
+            return private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
+                                          lane_mode=lane_mode, api=self.api, probe=lambda url: {live}, now=NOW)
+        except Refused as refused:
+            return str(refused)
+
+    def reads_active_runs(self):
+        return any("/runs?branch=main&status=" in path for path in self.calls)
+
+    def test_a_settled_run_at_the_pin_matches(self):
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.assertFalse(self.reads_active_runs())
+        # The live sources at the newest release match once a settled run on its history pins the gitlink.
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        # Old mode with live sources at the pin reads nothing.
+        self.calls.clear()
+        self.assertEqual(self.check(lane_mode="old"), "PRIVATE_REVISION_MATCHES_PIN")
+        self.assertEqual(self.calls, [])
+
+    def test_matches_pin_still_needs_a_settled_run_at_the_pin(self):
+        self.jobs[901] = self.lane_jobs()
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        # No lane run at all, with the CI run completed within the hour.
+        self.ci[0]["updated_at"] = self.stamp(hours=0.5)
+        self.lane = []
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_a_settled_run_at_an_older_pin_is_pending(self):
+        self.gitlinks[SOURCE] = OTHER
+        # An older run settled at the pin does not count past a newer one that settled another pin.
+        self.lane.append(self.lane_run(900, LANE_OLD, hours=3))
+        self.jobs[900] = self.lane_jobs(settled="success")
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        self.assertNotIn(BASE + "/actions/runs/900/jobs?filter=latest&per_page=100&page=1", self.calls)
+        self.assertTrue(self.reads_active_runs())
+
+    def test_a_release_after_the_settled_run_is_pending(self):
+        # A later run published the release but failed to settle; the older settled run is not on its history.
+        self.lane = [self.lane_run(902, SOURCE, hours=1, conclusion="failure"), self.lane_run(900, LANE_OLD, hours=3)]
+        self.jobs = {900: self.lane_jobs(settled="success")}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        self.after_release = {SOURCE}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_runs_that_neither_settled_nor_describe_this_main_are_passed_over(self):
+        self.lane = [
+            # A newer main's settled run, a superseded run, a failed run and one in progress.
+            self.lane_run(905, LANE_NEW, hours=0.5),
+            self.lane_run(904, SOURCE, hours=1),
+            self.lane_run(903, SOURCE, hours=2, conclusion="failure"),
+            self.lane_run(902, SOURCE, hours=2.5, status="in_progress", conclusion=None),
+            self.lane_run(900, LANE_OLD, hours=3),
+        ]
+        self.jobs = {905: self.lane_jobs(settled="success"), 904: self.lane_jobs(), 903: self.lane_jobs(),
+                     900: self.lane_jobs(settled="success")}
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        for skipped in (903, 902):
+            self.assertNotIn(BASE + f"/actions/runs/{skipped}/jobs?filter=latest&per_page=100&page=1", self.calls)
+        self.assertNotIn(BASE + "/actions/runs/905/jobs?filter=latest&per_page=100&page=1", self.calls)
+        # A settled run whose job failed did not settle.
+        self.jobs[900] = self.lane_jobs(settled="failure")
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def deferred_lane(self, *hours):
+        """Deferred runs of this pin (newest first), after a run that settled another pin."""
+        self.gitlinks[LANE_OLD] = OTHER
+        self.lane = [self.lane_run(910 + index, SOURCE, hours=age) for index, age in enumerate(hours)]
+        self.lane.append(self.lane_run(900, LANE_OLD, hours=max(hours) + 1))
+        self.jobs = {910 + index: self.lane_jobs(deferred="success") for index in range(len(hours))}
+        self.jobs[900] = self.lane_jobs(settled="success")
+        # The newest CI run started and completed before the newest deferral's run was created.
+        self.ci[0]["run_started_at"] = self.stamp(min(hours) + 0.5)
+        self.ci[0]["updated_at"] = self.stamp(min(hours) + 0.25)
+
+    def test_a_recent_deferral_of_the_pin_is_a_warning(self):
+        self.deferred_lane(2)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+        self.deferred_lane(2, 30)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+
+    def test_a_deferral_older_than_the_window_fails(self):
+        # Counted from the pin's first deferral since the settled run, however recent the latest one is.
+        self.deferred_lane(2, 37)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        self.deferred_lane(40)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        # A deferral of another pin does not explain this one.
+        self.deferred_lane(2)
+        self.gitlinks[SOURCE] = OTHER
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_the_deferral_window_is_36_hours(self):
+        for age, expected in ((35.9, "PRIVATE_REVISION_RELEASE_DEFERRED"), (36.1, "PRIVATE_REVISION_RELEASE_PENDING")):
+            with self.subTest(age=age):
+                self.deferred_lane(age)
+                self.assertEqual(self.check(), expected)
+                self.deferred_lane(2, age)
+                self.assertEqual(self.check(), expected)
+
+    def test_a_failed_run_at_the_pin_after_its_deferral_ends_the_warning(self):
+        """The release was tried after it was deferred and did not settle: pending (or in flight), never deferred."""
+        select = {"name": "Select the private lane run", "conclusion": "success"}
+        for label, conclusion, jobs in (
+            ("failed", "failure", None),
+            ("timed out", "timed_out", None),
+            ("failed to start", "startup_failure", None),
+            ("cancelled after admit answered", "cancelled", self.lane_jobs()),
+            ("cancelled while admit failed", "cancelled",
+             {"jobs": [select, {"name": "Admit the private release", "conclusion": "failure"}]}),
+        ):
+            with self.subTest(run=label):
+                self.deferred_lane(3)
+                self.lane.insert(0, self.lane_run(920, SOURCE, hours=1, conclusion=conclusion))
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+                self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RELEASE_PENDING")
+                # Every deferral since the settled run is ended, the oldest included.
+                self.deferred_lane(3, 30)
+                self.lane.insert(0, self.lane_run(920, SOURCE, hours=1, conclusion=conclusion))
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+                # A run still in flight on main is the warning left.
+                self.active = {("private-deploy.yml", "in_progress"): [
+                    {"id": 950, "run_number": 12, "event": "workflow_dispatch", "status": "in_progress"}]}
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
+                self.active = {}
+
+    def test_a_deferral_still_counts_past_runs_that_did_not_try_this_pin(self):
+        select = {"name": "Select the private lane run", "conclusion": "success"}
+        for label, run, jobs in (
+            # Cancelled before admit (a pending run another replaced), a failure on a newer main, one at another pin,
+            # one in progress, and one older than the deferral.
+            ("cancelled before admit", self.lane_run(920, SOURCE, hours=1, conclusion="cancelled"), {"jobs": [select]}),
+            ("a newer main", self.lane_run(920, LANE_NEW, hours=1, conclusion="failure"), None),
+            ("another pin", self.lane_run(920, LANE_OLD, hours=1, conclusion="failure"), None),
+            ("in progress", self.lane_run(920, SOURCE, hours=1, status="in_progress", conclusion=None), None),
+        ):
+            with self.subTest(run=label):
+                self.deferred_lane(3)
+                self.lane.insert(0, run)
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+        # A failure between two deferrals: the newest deferral is still waiting, counted from the first.
+        self.deferred_lane(2, 30)
+        self.lane.insert(1, self.lane_run(920, SOURCE, hours=10, conclusion="failure"))
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+        self.deferred_lane(2, 37)
+        self.lane.insert(1, self.lane_run(920, SOURCE, hours=10, conclusion="failure"))
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_a_run_in_flight_on_main_is_a_warning(self):
+        self.jobs[901] = self.lane_jobs()
+        for workflow, state in (("ci.yml", "queued"), ("ci.yml", "in_progress"), ("private-deploy.yml", "waiting"),
+                                ("private-deploy.yml", "in_progress")):
+            with self.subTest(workflow=workflow, state=state):
+                self.active = {(workflow, state): [{"id": 950, "run_number": 12, "event": "push", "status": state}]}
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
+        # A run listed in flight that has completed since does not count.
+        self.active = {("ci.yml", "queued"): [{"id": 950, "run_number": 12, "event": "push", "status": "completed"}]}
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        # A recent deferral is reported first.
+        self.deferred_lane(2)
+        self.active = {("ci.yml", "queued"): [{"id": 950, "run_number": 12, "event": "push", "status": "queued"}]}
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+
+    def test_a_successful_ci_run_no_lane_run_followed_is_missing(self):
+        # The lane run was created before the CI run started 80 minutes ago (it completed 70 minutes ago), so nothing
+        # followed it.
+        self.lane = [self.lane_run(901, SOURCE, hours=1.5)]
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_LANE_MISSING")
+        # Within the hour it may still come.
+        self.ci[0]["updated_at"] = self.stamp(hours=50 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.ci[0]["updated_at"] = self.stamp(hours=59 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.ci[0]["updated_at"] = self.stamp(hours=61 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        # A lane run created at most two minutes before the CI run started followed it (the clocks differ).
+        self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 1 / 60)
+        self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 1 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 3 / 60)
+        self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 3 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to follow.
+        self.lane.insert(0, self.lane_run(902, SOURCE, hours=0.5, conclusion="skipped"))
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.lane.pop(0)
+        self.ci = []
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+
+    def test_a_later_updated_at_only_delays_the_missing_check(self):
+        """GitHub moves a completed run's `updated_at` (deleting its logs, for one): the lane run its completion created
+        still followed it, since that lane run came after the CI run started."""
+        # The CI run started 3 hours ago and its completion created a lane run 2.9 hours ago, which settled the pin.
+        self.ci[0]["run_started_at"] = self.stamp(hours=3)
+        self.lane = [self.lane_run(901, SOURCE, hours=2.9)]
+        for updated in (2.9, 2, 1.5, 61 / 60):
+            with self.subTest(updated=updated):
+                # updated_at moved hours after the lane run was created, and more than the grace ago.
+                self.ci[0]["updated_at"] = self.stamp(hours=updated)
+                self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+                self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        # Not settled after all: pending, still not missing.
+        self.jobs[901] = self.lane_jobs()
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_only_a_lane_run_created_since_the_ci_run_started_follows_it(self):
+        self.ci[0]["run_started_at"] = self.stamp(hours=3)
+        self.ci[0]["updated_at"] = self.stamp(hours=2.9)
+        # The newest lane run was created three minutes before the CI run started, past the allowance: it followed an
+        # earlier run, and none followed this one.
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 3 / 60)]
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_LANE_MISSING")
+        # However late its updated_at moved, once that is past the grace.
+        self.ci[0]["updated_at"] = self.stamp(hours=61 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        # Within the grace from its updated_at the check waits.
+        self.ci[0]["updated_at"] = self.stamp(hours=59 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        # One minute before the start is within the allowance for the two clocks.
+        self.ci[0]["updated_at"] = self.stamp(hours=2.9)
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 1 / 60)]
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        # Only the newest successful CI push run is followed: an older one's start does not count.
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 3 / 60)]
+        self.ci.append({**self.ci[0], "id": 600, "run_started_at": self.stamp(hours=4)})
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+
+    def test_malformed_answers_are_invalid(self):
+        cases = [
+            ("lane", {}),
+            ("lane", [{**self.lane_run(901, SOURCE, hours=1), "id": "901"}]),
+            ("lane", [{**self.lane_run(901, SOURCE, hours=1), "head_sha": SOURCE.upper()}]),
+            ("lane", [{**self.lane_run(901, SOURCE, hours=1), "head_branch": "feature"}]),
+            ("lane", [{**self.lane_run(901, SOURCE, hours=1), "created_at": "yesterday"}]),
+            ("lane", [{**self.lane_run(901, SOURCE, hours=1), "status": None}]),
+            ("lane", OSError("synthetic-private-host")),
+            ("ci", [{**self.ci[0], "updated_at": None}]),
+            ("ci", [{key: value for key, value in self.ci[0].items() if key != "run_started_at"}]),
+            ("ci", [{**self.ci[0], "run_started_at": None}]),
+            ("ci", [{**self.ci[0], "run_started_at": "yesterday"}]),
+            # Read up front: within the grace, and on an older run.
+            ("ci", [{**self.ci[0], "updated_at": self.stamp(hours=0.5), "run_started_at": None}]),
+            ("ci", [self.ci[0], {**self.ci[0], "id": 600, "run_started_at": None}]),
+            ("ci", [{**self.ci[0], "event": "workflow_dispatch"}]),
+            ("jobs", {901: {"jobs": [{"conclusion": "success"}]}}),
+            ("jobs", {901: {}}),
+            ("gitlinks", {SOURCE: PINNED.upper()}),
+        ]
+        for name, value in cases:
+            with self.subTest(name=name, value=value):
+                original = getattr(self, name)
+                setattr(self, name, value)
+                try:
+                    self.assertEqual(self.check(), "PRIVATE_REVISION_RECORD_INVALID")
+                finally:
+                    setattr(self, name, original)
+        self.jobs[901] = self.lane_jobs()
+        self.active = {("ci.yml", "queued"): [{"id": "950", "run_number": 12, "event": "push", "status": "queued"}]}
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RECORD_INVALID")
 
 
 class PublicOutput(unittest.TestCase):
-    def run_main(self, outcome):
+    def run_main(self, outcome, lane_variable=""):
+        modes = []
+
         def check(*args, **kwargs):
+            modes.append(kwargs["lane_mode"])
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
@@ -349,8 +746,10 @@ class PublicOutput(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         argv = ["private_revision.py", "--source-root", ".", "--catalog-file", "synthetic.json"]
         with (patch.object(private_revision, "check", side_effect=check), patch("sys.argv", argv),
+              patch.dict("os.environ", {"PRIVATE_LANE": lane_variable}),
               contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr)):
             status = private_revision.main()
+        self.modes = modes
         return status, stdout.getvalue() + stderr.getvalue()
 
     def test_only_fixed_codes_reach_the_log(self):
@@ -361,6 +760,26 @@ class PublicOutput(unittest.TestCase):
                          (1, "::error::PRIVATE_REVISION_MISMATCH\n"))
         self.assertEqual(self.run_main(RuntimeError("https://" + HOST + "/healthz")),
                          (1, "::error::PRIVATE_REVISION_CHECK_FAILED\n"))
+        self.assertEqual(self.run_main(Refused("PRIVATE_REVISION_LANE_MISSING")),
+                         (1, "::error::PRIVATE_REVISION_LANE_MISSING\n"))
+
+    def test_the_lane_has_yet_to_settle_is_a_warning(self):
+        for code in ("PRIVATE_REVISION_RELEASE_DEFERRED", "PRIVATE_REVISION_RELEASE_IN_FLIGHT"):
+            with self.subTest(code=code):
+                self.assertEqual(self.run_main(Refused(code), "new"), (0, "::warning::" + code + "\n"))
+        self.assertEqual(private_revision.WARNINGS,
+                         ("PRIVATE_REVISION_RELEASE_DEFERRED", "PRIVATE_REVISION_RELEASE_IN_FLIGHT"))
+
+    def test_the_mode_is_the_private_lane_variable(self):
+        self.run_main("PRIVATE_REVISION_MATCHES_PIN")
+        self.assertEqual(self.modes, [private_lane.DEFAULT_MODE])
+        for mode in ("old", "new"):
+            with self.subTest(mode=mode):
+                self.run_main("PRIVATE_REVISION_MATCHES_PIN", mode)
+                self.assertEqual(self.modes, [mode])
+        self.assertEqual(self.run_main("PRIVATE_REVISION_MATCHES_PIN", "New"),
+                         (1, "::error::PRIVATE_REVISION_MODE_INVALID\n"))
+        self.assertEqual(self.modes, [])
 
 
 if __name__ == "__main__":
