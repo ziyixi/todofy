@@ -227,7 +227,8 @@ and preserved mode/prompt/budget history. CPU tests must reach the active batche
 use the shared Python wire codec, a fake SDK and offline pinned-feature inspection. Frozen contract fixtures
 remain unchanged and readable.
 
-Pass the full branch CI gate; deploy the same SHA through main Actions and record actual Worker/Deployment identity.
+Pass the full branch CI gate; deploy through main Actions (main's code tree equals that green branch run's) and
+record actual Worker/Deployment identity.
 The gateway has its own image/workload release. Process `/healthz` reports the image's baked source identity and
 release request ID. Code deployment, native provider configuration, a real synthetic model call and actual Gmail classification are
 separate evidence. No existing mail is automatically reclassified by this rollout.

@@ -105,7 +105,7 @@ PURE_PIN = frozenset({"pin-only", "pin+md"})
 REUSE_VALUES = r"sha|tree|none|partial|full"
 RUN_URL = r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+"
 # Only these Changes outputs are read; any other log line (artifact_matrix JSON, commands, errors) is ignored.
-# `releases.py baseline` emits reuse_scope, reuse_run_id and reuse_run_url (none and empty until tree reuse is on);
+# `releases.py baseline` emits reuse_scope, reuse_run_id and reuse_run_url (none and empty in sha mode, the rollback);
 # reuse_basis and reused_run_id stay reserved.
 # recipe_check_matrix is the one JSON value read, and only as a list of Worker app names.
 RECIPE_CHECK_MATRIX = r'(?<=recipe_check_matrix=)\{"include":\[(?:\{"app":"[a-z][a-z0-9-]*"\}(?:,\{"app":"[a-z][a-z0-9-]*"\})*)?\]\}'
@@ -1291,6 +1291,8 @@ LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # With full scope main would still run these check groups (their leaves are main_always), its images, the extension
 # and Home's archive; the estimate counts the other public check groups, the Worker archives and the private test
 # shards of that main run. A main_always leaf in another group would keep that group too, so this is an upper bound.
+# In tree mode main acts on a full decision, so the figure is what that run still ran of those jobs: near zero, and
+# Worker archive minutes only when it rebuilt them.
 MAIN_ALWAYS_GROUPS = frozenset({"cpu", "container"})
 PUBLIC_CHECK_JOB = re.compile(r"Bazel \((.+)\)")
 WORKER_ARTIFACT_JOB = re.compile(r"Build artifact \(worker, [a-z][a-z-]*\)")
