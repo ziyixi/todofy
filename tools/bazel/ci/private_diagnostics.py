@@ -91,6 +91,46 @@ RETRY_REASONS = frozenset(
     {"http_429", "http_500", "http_502", "http_503", "http_504", "connection", "timeout", "command"}
 )
 
+# The private cluster session's scope and its failed commands, in fixed words only. They carry no phase: they are
+# evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows K3S,SCOPE,REHEARSAL
+# and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION.
+K3S_SCOPES = frozenset({"administrator", "rehearsal", "release"})
+K3S_OPERATIONS = frozenset(
+    {
+        "auth_whoami",
+        "auth_can_i",
+        "rollout_status",
+        "get",
+        "create",
+        "delete",
+        "wait",
+        "patch",
+        "apply",
+        "apply_kustomize",
+        "diff",
+        "kustomize",
+        "other",
+    }
+)
+K3S_REASONS = frozenset(
+    {
+        "oidc_context",
+        "oidc_response",
+        "oidc_expired",
+        "oidc_request",
+        "certificate",
+        "permission",
+        "credential",
+        "handshake",
+        "progress_deadline",
+        "timeout",
+        "conflict",
+        "transport",
+        "process",
+        "other",
+    }
+)
+
 
 def count(value, maximum):
     return type(value) is int and 0 <= value <= maximum
@@ -114,11 +154,23 @@ def release_retry(event):
     return {("RELEASE", "RETRY", f"{dependency}_{operation}_{reason}".upper())}
 
 
+def cluster_access(event):
+    if event.get("event") == "k3s_identity":
+        scope = event.get("scope")
+        return {("K3S", "SCOPE", scope.upper())} if allowed(scope, K3S_SCOPES) else set()
+    operation, reason = event.get("operation"), event.get("reason")
+    if not (allowed(operation, K3S_OPERATIONS) and allowed(reason, K3S_REASONS)):
+        return set()
+    return {("K3S", "FAILURE", f"{operation}_{reason}".upper())}
+
+
 def observations(event):
     if not isinstance(event, dict):
         return set()
     if event.get("event") == "private_release_retry":
         return release_retry(event)
+    if event.get("event") in {"k3s_identity", "k3s_kubectl_failure"}:
+        return cluster_access(event)
     phase = event.get("phase")
     if not isinstance(phase, str) or phase not in PHASES:
         return set()

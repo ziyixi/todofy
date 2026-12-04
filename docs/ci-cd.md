@@ -200,7 +200,10 @@ from fixed words: dependency `github`, `registry`, `cloudflare`, `collector`, `w
 `login`; reason `http_429`, `http_500`, `http_502`, `http_503`, `http_504`, `connection`, `timeout` or `command`.
 A run prints each distinct notice once however often it retried, so measure retries as runs with at least one
 `PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. The projection does nothing until the pinned private revision reports
-retries.
+retries. The private cluster session reports the fixed scope it ran with as `PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>`
+(`ADMINISTRATOR`, `REHEARSAL` or `RELEASE`, described in the private repository's K3s README) and each failed cluster
+command as `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example
+`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them.
 
 Home and resource reconciliation generate their private catalogue from the selected source's exact gitlink.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
