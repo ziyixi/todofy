@@ -2,7 +2,7 @@
 (the shadow), in new mode (release, Home redeploy, settle) and in a rehearsal.
 
 Job gates are evaluated with workflow_sources.job_condition (GitHub's expression semantics, the implied success()
-included), strictly: every truth table sets each context value it reads for each event.
+included, over the whole needs chain), strictly: every truth table sets each context value it reads for each event.
 """
 
 import json
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 import private_lane
-from workflow_sources import ROOT, evaluate, job_condition, workflow_data
+from workflow_sources import ROOT, evaluate, job_condition, success_gaps, workflow_data
 
 WORKFLOW = ROOT / ".github/workflows/private-deploy.yml"
 SHA = "d" * 40
@@ -126,7 +126,8 @@ class Workflow(unittest.TestCase):
         self.ci = workflow_data(ROOT / ".github/workflows/ci.yml")
 
     def runs(self, job, context, **options):
-        return job_condition(self.jobs[job], context, strict=True, **options)
+        """Whether Actions runs `job`, its status functions reading every job in its needs chain as GitHub does."""
+        return job_condition(self.jobs[job], context, strict=True, jobs=self.jobs, **options)
 
     def steps(self, job):
         return self.jobs[job].get("steps", [])
@@ -239,6 +240,18 @@ class Workflow(unittest.TestCase):
         for event in ("push", "pull_request", "pull_request_target", "repository_dispatch"):
             with self.subTest(event=event):
                 self.assertFalse(self.runs("select", event_context(event)))
+
+    def test_no_job_reads_success_below_a_job_that_runs_past_a_skip(self):
+        """GitHub's success(), stated or implied by a bare condition, reads the whole needs chain: a job below admit
+        or home (which run past a skipped plan or release) states !cancelled() and its needs' results instead."""
+        self.assertEqual(success_gaps(self.jobs), [])
+        self.assertEqual(success_gaps(self.ci["jobs"]), [])
+        for name in ("release", "home-artifact", "home-deploy", "deferred"):
+            with self.subTest(job=name):
+                condition = re.sub(r"\s+", " ", self.jobs[name]["if"])
+                self.assertTrue(condition.startswith("!cancelled() && github.repository == 'ziyixi/todofy'"))
+                for need in self.jobs[name]["needs"]:
+                    self.assertIn(f"needs.{need}.result == 'success'", condition)
 
     def test_every_job_is_gated_on_this_repository(self):
         for name in JOBS - {"select"}:
@@ -413,12 +426,29 @@ class Workflow(unittest.TestCase):
 
     def test_home_artifact_builds_only_when_home_would_redeploy(self):
         self.assertEqual(self.jobs["home-artifact"]["needs"], ["select", "home"])
+        # The shadow (a force_home calibration's archive included): admit and release were skipped above home.
         self.assertTrue(self.runs("home-artifact", lane_context(**{"needs.home.outputs.redeploy": "true"})))
+        self.assertTrue(self.runs("home-artifact", lane_context("workflow_dispatch", **{
+            "inputs.force_home": True, "needs.select.outputs.force_home": "true", "needs.home.outputs.redeploy": "true",
+            "needs.plan.result": "skipped"})))
+        # New mode with nothing to release (Home owed, its inputs differ, or forced), from the source itself too,
+        # and a rehearsal: the skipped release and plan above home do not skip Home's archive.
+        no_release = {"needs.release.result": "skipped", "needs.admit.outputs.release_required": "false"}
+        for context in (new_context(**no_release), new_context(**no_release, **{"needs.plan.result": "skipped"}),
+                        new_context("schedule", **no_release),
+                        new_context("workflow_dispatch", **no_release, **{"inputs.force_home": True}),
+                        new_context(), rehearsal_context(), rehearsal_context(**{"inputs.compare_with": OTHER})):
+            with self.subTest(context=context):
+                self.assertTrue(self.runs("home-artifact", context))
         for changes in ({"needs.home.outputs.redeploy": "false"},
                         {"needs.home.outputs.redeploy": "true", "needs.home.result": "failure"},
-                        {"needs.home.outputs.redeploy": "true", "needs.select.outputs.proceed": "false"}):
+                        {"needs.home.outputs.redeploy": "true", "needs.home.result": "skipped"},
+                        {"needs.home.outputs.redeploy": "true", "needs.select.outputs.proceed": "false"},
+                        {"needs.home.outputs.redeploy": "true", "needs.select.result": "failure"}):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("home-artifact", lane_context(**changes)))
+        self.assertFalse(self.runs("home-artifact", lane_context(**{"needs.home.outputs.redeploy": "true"}),
+                                   cancelled=True))
         # The same archive and name as ci.yml's private Home artifact.
         steps = self.steps("home-artifact")
         ci_steps = self.ci["jobs"]["private-home-artifact"]["steps"]
@@ -483,6 +513,7 @@ class Workflow(unittest.TestCase):
         ):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("release", new_context(**changes)))
+        self.assertFalse(self.runs("release", new_context(), cancelled=True))
         for inputs in ({"inputs.calibrate_base": OTHER}, {"inputs.compare_with": OTHER}):
             with self.subTest(inputs=inputs):
                 self.assertFalse(self.runs("release", new_context("workflow_dispatch", **inputs)))
@@ -533,8 +564,14 @@ class Workflow(unittest.TestCase):
         deploy = self.jobs["home-deploy"]
         self.assertEqual(deploy["needs"], ["select", "admit", "home", "home-artifact"])
         self.assertTrue(self.runs("home-deploy", new_context()))
-        self.assertTrue(self.runs("home-deploy", new_context(**{"needs.release.result": "skipped",
-                                                                 "needs.admit.outputs.release_required": "false"})))
+        # Nothing to release (Home owed a deferred deploy, its inputs differ, or forced): the skipped release, and a
+        # plan skipped from the source itself, above home do not skip Home's deploy.
+        no_release = {"needs.release.result": "skipped", "needs.admit.outputs.release_required": "false"}
+        for context in (new_context(**no_release), new_context(**no_release, **{"needs.plan.result": "skipped"}),
+                        new_context("schedule", **no_release),
+                        new_context("workflow_dispatch", **no_release, **{"inputs.force_home": True})):
+            with self.subTest(context=context):
+                self.assertTrue(self.runs("home-deploy", context))
         self.assertTrue(self.runs("home-deploy", new_context("schedule")))
         self.assertTrue(self.runs("home-deploy", new_context("workflow_dispatch", **{"inputs.force_home": True})))
         for changes in (
@@ -551,9 +588,13 @@ class Workflow(unittest.TestCase):
             {"needs.home.result": "failure"},
             {"needs.home-artifact.result": "failure"},
             {"needs.home-artifact.result": "skipped"},
+            {"needs.home-artifact.result": "cancelled"},
+            {"needs.home.result": "skipped"},
+            {"needs.admit.result": "skipped", "needs.admit.outputs.go": ""},
         ):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("home-deploy", new_context(**changes)))
+        self.assertFalse(self.runs("home-deploy", new_context(), cancelled=True))
         for inputs in ({"inputs.calibrate_base": OTHER}, {"inputs.compare_with": OTHER}):
             with self.subTest(inputs=inputs):
                 self.assertFalse(self.runs("home-deploy", new_context("workflow_dispatch", **inputs)))
@@ -672,6 +713,11 @@ class Workflow(unittest.TestCase):
         self.assertFalse(self.runs("deferred", lane_context(**{"needs.admit.outputs.reason": "busy"})))
         self.assertFalse(self.runs("deferred", new_context(**{"needs.admit.result": "failure",
                                                               "needs.admit.outputs.reason": "busy"})))
+        # A deferral is reported whether or not the plan ran (from the source itself it is skipped).
+        self.assertTrue(self.runs("deferred", new_context(**{"needs.plan.result": "skipped",
+                                                             "needs.admit.outputs.reason": "busy",
+                                                             "needs.admit.outputs.go": "false"})))
+        self.assertFalse(self.runs("deferred", new_context(**{"needs.admit.outputs.reason": "busy"}), cancelled=True))
         self.assertEqual(set(private_lane.DEFERRALS), {"freeze", "busy"})
         step = deferred["steps"][0]
         self.assertEqual(step["env"], {"LANE_ADMIT_REASON": "${{ needs.admit.outputs.reason }}"})

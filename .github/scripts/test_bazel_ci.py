@@ -2661,8 +2661,8 @@ SWITCHED = ("private-home-artifact", "private-deploy", "dashboard-deploy", "priv
 
 class PrivateLaneSwitch(unittest.TestCase):
     """The PRIVATE_LANE switch in CI: old keeps the private release and Home's redeploy here, new leaves them to the
-    Private lane. Conditions are evaluated with workflow_sources (GitHub's semantics, implied success() included),
-    strictly: every context value a condition reads is set."""
+    Private lane. Conditions are evaluated with workflow_sources (GitHub's semantics, implied success() included, over
+    the whole needs chain), strictly: every context value a condition reads is set."""
 
     def setUp(self):
         self.workflow = workflow_data(ROOT / ".github/workflows/ci.yml")
@@ -2694,7 +2694,7 @@ class PrivateLaneSwitch(unittest.TestCase):
             job = self.jobs[name]
             if original:
                 job = {**job, "if": ORIGINAL[name]}
-            return job_condition(job, value, cancelled=cancelled, strict=True)
+            return job_condition(job, value, cancelled=cancelled, strict=True, jobs=self.jobs)
         decision = {name: runs(name, context) for name in ("private-home-artifact", "private-deploy")}
         if "needs.private-deploy.result" not in context or context["needs.private-deploy.result"] == "skipped":
             context = {**context, "needs.private-deploy.result": "success" if decision["private-deploy"] else "skipped"}

@@ -379,10 +379,12 @@ def _child(value, key):
 
 
 class _Evaluation:
-    def __init__(self, context, needs, cancelled, strict):
+    def __init__(self, context, needs, cancelled, strict, chain=None):
         self.context = context
         self.lowered = {str(name).lower(): name for name in context}
         self.needs, self.cancelled, self.strict = needs, cancelled, strict
+        # The jobs whose results success() and failure() read: the direct needs, or the whole needs chain.
+        self.chain = needs if chain is None else chain
 
     def lookup(self, parts, *, required=True):
         """A flat dotted key, or the longest flat prefix descended into; null when absent (an error when strict)."""
@@ -479,9 +481,9 @@ class _Evaluation:
         return order is not None and {"<": order < 0, "<=": order <= 0, ">": order > 0, ">=": order >= 0}[operator]
 
     def results(self):
-        if self.needs is None:
+        if self.chain is None:
             raise ExpressionError("a status function needs the job's needs")
-        return [self.lookup(["needs", name, "result"]) for name in self.needs]
+        return [self.lookup(["needs", name, "result"]) for name in self.chain]
 
     def call(self, name, arguments):
         lowered = name.lower()
@@ -546,21 +548,66 @@ def evaluate(expression, context, *, needs=None, cancelled=False, strict=False):
     return _Evaluation(context, needs, cancelled, strict).value(_tree(expression))
 
 
-def uses_status_function(expression):
-    """Whether the expression calls success(), failure(), always() or cancelled()."""
+def _calls(expression, names):
+    """Whether the expression calls one of `names` (a context value named like one is not a call)."""
     tokens = _tokens(_strip(expression))
     return any(
-        kind == "name" and value.lower() in STATUS_FUNCTIONS and following == ("operator", "(")
+        kind == "name" and value.lower() in names and following == ("operator", "(")
         for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)])
     )
 
 
-def job_condition(job, context, *, cancelled=False, strict=False):
-    """Whether Actions runs a job: its `if` (none means `success()`), with `success() &&` in front when the
-    expression calls no status function, as GitHub applies it. The status functions read the job's direct needs."""
+def uses_status_function(expression):
+    """Whether the expression calls success(), failure(), always() or cancelled()."""
+    return _calls(expression, STATUS_FUNCTIONS)
+
+
+def _direct_needs(job):
     needs = job.get("needs", [])
-    needs = [needs] if isinstance(needs, str) else list(needs)
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def needs_chain(jobs, job):
+    """Every job in `job`'s needs chain: its needs, their needs and so on, each once, nearest first."""
+    chain, pending = [], _direct_needs(job)
+    while pending:
+        name = pending.pop(0)
+        if name not in chain:
+            chain.append(name)
+            pending.extend(_direct_needs(jobs[name]))
+    return chain
+
+
+def reads_success(job):
+    """Whether a job's condition reads success(): it calls it, or calls no status function, so GitHub adds it."""
+    expression = job.get("if", "success()")
+    return not uses_status_function(expression) or _calls(expression, ("success",))
+
+
+def success_gaps(jobs):
+    """(job, need, ancestor) for each job that reads success() and has a direct need that does not, above which an
+    ancestor has a condition of its own. That ancestor can be skipped while the need still runs; GitHub's success()
+    then skips the job too (it reads the whole needs chain), which a reading of the direct needs alone would miss."""
+    gaps = []
+    for name, job in jobs.items():
+        if not reads_success(job):
+            continue
+        for need in _direct_needs(job):
+            if reads_success(jobs[need]):
+                continue
+            gaps.extend((name, need, ancestor) for ancestor in needs_chain(jobs, jobs[need]) if "if" in jobs[ancestor])
+    return gaps
+
+
+def job_condition(job, context, *, cancelled=False, strict=False, jobs=None):
+    """Whether Actions runs a job: its `if` (none means `success()`), with `success() &&` in front when the
+    expression calls no status function, as GitHub applies it. `needs.*` lists the job's direct needs. success() and
+    failure() read the direct needs' results or, given the workflow's `jobs`, those of every job in the needs chain
+    (each must be set in `context`): on GitHub a skipped or failed ancestor fails success() even when every job
+    between ran (actions/runner#491, #2205), so a job below one that runs past a skip states its own status function."""
+    needs = _direct_needs(job)
+    chain = needs if jobs is None else needs_chain(jobs, job)
     expression = job.get("if", "success()")
     if not uses_status_function(expression):
         expression = "success() && (" + _strip(expression) + ")"
-    return truthy(evaluate(expression, context, needs=needs, cancelled=cancelled, strict=strict))
+    return truthy(_Evaluation(context, needs, cancelled, strict, chain).value(_tree(expression)))

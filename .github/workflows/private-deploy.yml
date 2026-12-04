@@ -158,11 +158,17 @@ jobs:
   # The private release in new mode: CI's private release caller's revision, permissions and secrets, through the
   # same private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
   # earlier admit and skips it), never with a calibration input, and only when the plan selected a release.
+  # Every job from here on states !cancelled() and its needs' results: a bare condition gets GitHub's implicit
+  # success(), which reads the whole needs chain and so would skip it after a skipped plan or release that admit or
+  # home ran past (actions/runner#491, #2205).
   release:
     name: Private deploy
     needs: [select, admit]
     if: >-
-      github.repository == 'ziyixi/todofy'
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
       && github.ref == 'refs/heads/main'
       && needs.select.outputs.mode == 'new'
       && needs.select.outputs.proceed == 'true'
@@ -277,7 +283,13 @@ jobs:
   home-artifact:
     name: Build Home artifact for the private lane
     needs: [select, home]
-    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.home.outputs.redeploy == 'true'
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.home.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+      && needs.home.outputs.redeploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -315,7 +327,12 @@ jobs:
     name: Dashboard deploy
     needs: [select, admit, home, home-artifact]
     if: >-
-      github.repository == 'ziyixi/todofy'
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
+      && needs.home.result == 'success'
+      && needs.home-artifact.result == 'success'
       && github.ref == 'refs/heads/main'
       && needs.select.outputs.mode == 'new'
       && needs.select.outputs.proceed == 'true'
@@ -413,7 +430,10 @@ jobs:
     name: Private lane deferred
     needs: [select, admit]
     if: >-
-      github.repository == 'ziyixi/todofy'
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
       && needs.select.outputs.mode == 'new'
       && (needs.admit.outputs.reason == 'freeze' || needs.admit.outputs.reason == 'busy')
     runs-on: ubuntu-24.04
