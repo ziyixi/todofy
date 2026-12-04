@@ -27,6 +27,7 @@ test_suite(
     tests = [
         ":metrics_test",
         ":private_diagnostics_test",
+        ":private_target_index_test",
         ":private_test_summary_test",
         ":release_tests",
         ":tests",
@@ -90,6 +91,22 @@ py_test(
     legacy_create_init = False,
     main = "test_private_test_summary.py",
     deps = [":private_test_summary"],
+)
+
+# The Private Bazel plan job indexes its selection against the private test list
+# (`python3 tools/bazel/ci/private_target_index.py encode`) and each shard decodes its share; it prints fixed codes only.
+py_library(
+    name = "private_target_index",
+    srcs = ["private_target_index.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "private_target_index_test",
+    srcs = ["test_private_target_index.py"],
+    legacy_create_init = False,
+    main = "test_private_target_index.py",
+    deps = [":private_target_index"],
 )
 
 py_test(
