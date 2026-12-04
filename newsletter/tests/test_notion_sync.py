@@ -1668,6 +1668,12 @@ async def test_ops_respect_the_closed_deployment_gate(rig):
             "newline",
             "first=1 kind=paragraph text len=30/29 at=29 char=U+000A/end",
         ),
+        (
+            "zero_width",
+            "first=1 kind=paragraph text len=30/29 at=29 char=U+200B/end",
+        ),
+        # A tag character spells a letter ("k"), so it is not named.
+        ("tag", "first=1 kind=paragraph text len=30/29 at=29 char=other/end"),
         ("kind", "first=1 kind=heading_2/paragraph"),
         ("mention", "first=1 kind=paragraph unreadable=rich_mention"),
         ("bold", "first=1 kind=paragraph annotations=bold"),
@@ -1681,8 +1687,13 @@ async def test_conflict_records_where_and_how_without_content(
     await rig.drain()
     rig.journal.enqueue("material", projected(count=2, prefix="Second"))
     blocks = rig.page()["blocks"]
+    text = blocks[1]["paragraph"]["rich_text"][0]["text"]
     if edit == "newline":
-        blocks[1]["paragraph"]["rich_text"][0]["text"]["content"] += "\n"
+        text["content"] += "\n"
+    elif edit == "zero_width":
+        text["content"] += "\u200b"
+    elif edit == "tag":
+        text["content"] += chr(0xE006B)
     elif edit == "kind":
         blocks[1]["type"] = "heading_2"
         blocks[1]["heading_2"] = blocks[1].pop("paragraph")
@@ -1737,6 +1748,70 @@ async def test_conflict_detail_names_the_differing_link_part(rig):
         "link_query len=26/20 at=18 char=other/other"
     )
     assert "CELEX" not in detail and "eur-lex" not in detail
+
+
+async def test_conflict_detail_compares_a_link_that_does_not_parse(rig):
+    blocks = [linked_paragraph(EUR_LEX_URL) for _ in range(2)]
+    projection = dataclasses.replace(
+        projected(), blocks=blocks, digest=contracts.content_hash(blocks)
+    )
+    rig.journal.enqueue("material", projection)
+    assert await rig.sync.step()
+    rig.api.fail("append", landed=True)
+    assert await rig.sync.step()
+    link = rig.page()["blocks"][1]["paragraph"]["rich_text"][0]["text"]["link"]
+    # A full-width colon in the host makes urlsplit refuse the link.
+    link["url"] = "https://eur-lex.europa.eu\uff1a443/x"
+    rig.due()
+    assert await rig.sync.step()
+    detail = rig.journal.entity(KEY)["conflict"]
+    assert detail == (
+        "reason=notion_remote_body_conflict state=unknown observed=2 "
+        "expected=0+2 first=1 kind=paragraph "
+        "link len=31/68 at=25 char=other/U+002F"
+    )
+
+
+def test_conflict_detail_places_a_difference_it_cannot_describe():
+    wanted = notion_sync.block_signature(paragraph("Offline content"))
+    odd = notion_sync.observed_signature(
+        {
+            "type": "paragraph",
+            "paragraph": {
+                "rich_text": [{"type": "text", "text": {"content": 5}}]
+            },
+        }
+    )
+    assert notion_sync.body_difference([odd], [wanted]) == (
+        "observed=1 expected=1+0 first=0 kind=paragraph aspect=unknown"
+    )
+    listed = {"type": "paragraph", "paragraph": {"rich_text": [{"type": []}]}}
+    assert notion_sync.observed_signature(listed) == {"unreadable": "rich_?"}
+
+
+async def test_recovery_keeps_the_reason_a_conflict_began_with(rig):
+    rig.journal.enqueue("material", projected())
+    rig.api.extra_lookup = [
+        {"id": "first-copy", "kind": "material", "key": KEY},
+        {"id": "second-copy", "kind": "material", "key": KEY},
+    ]
+    assert await rig.sync.step()
+    reason = "reason=notion_duplicate_sync_key"
+    assert rig.journal.entity(KEY)["conflict"] == reason
+    # The hourly read cannot settle an identity conflict and says so with a
+    # generic code; the reason it began with stays.
+    rig.due()
+    assert await rig.sync.step()
+    entity = rig.journal.entity(KEY)
+    assert (entity["create_state"], entity["conflict"]) == ("conflict", reason)
+    # Quarantined before the diagnostic existed: the generic code is recorded.
+    rig.journal.execute("UPDATE notion_entities SET conflict=''")
+    rig.due()
+    assert await rig.sync.step()
+    assert rig.journal.entity(KEY)["conflict"] == (
+        "reason=notion_unresolved_projection_conflict"
+    )
+    assert [name for name, _ in rig.api.calls] == ["lookup"]
 
 
 async def test_conflict_detail_clears_once_the_body_matches_again(rig):
@@ -1809,12 +1884,24 @@ def test_conflict_detail_keeps_only_fixed_codes(error, expected):
 def test_conflict_column_is_added_to_an_existing_journal(tmp_path):
     path = tmp_path / "newsletter.sqlite3"
     store = newsletter_store.Store(path, "mock")
-    notion_journal.NotionJournal(store, DESTINATION)
+    journal = notion_journal.NotionJournal(store, DESTINATION)
+    journal.enqueue("material", projected())
+    journal.quarantine(KEY, "reason=notion_duplicate_sync_key")
+    assert notion_cli.status(path)["conflicts"] == [
+        {
+            "kind": "material",
+            "conflict": "reason=notion_duplicate_sync_key",
+            "count": 1,
+        }
+    ]
     store.db.execute("ALTER TABLE notion_entities DROP COLUMN conflict")
     store.db.commit()
+    # The read-only status still answers before the column is added.
+    assert notion_cli.status(path)["conflicts"] == [
+        {"kind": "material", "conflict": "", "count": 1}
+    ]
     store.close()
     store = newsletter_store.Store(path, "mock")
     journal = notion_journal.NotionJournal(store, DESTINATION)
-    journal.enqueue("material", projected())
     assert journal.entity(KEY)["conflict"] == ""
     store.close()

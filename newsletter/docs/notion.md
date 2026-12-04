@@ -211,9 +211,11 @@ workflow attempt 照常。
 `reason=notion_remote_body_conflict state=unknown observed=32 expected=9+23 first=24 kind=paragraph link_query len=274/270 at=263 char=U+0025/U+003A`：
 读到 32 块，日志预期页面已有 9 块再加一次未确认的 23 块；第一处不同在第 24 块（从 0 数），是段落，链接的 query 部分
 长度不同，从第 263 个字符起不同，那里一边是 `%`、一边是 `:`。文字差异写成 `text len=… at=… char=…`，字符只对空白、
-控制、格式字符和 ASCII 标点写出码点，字母数字一律记作 `other`；接口返回不支持的块或富文本（如 mention）写成
+控制字符、一组固定的不可见格式字符（零宽字符、方向标记、BOM 等）和 ASCII 标点写出码点，字母数字一律记作 `other`，
+国旗里逐个拼出字母的 Unicode 标签字符也一样；解析不了的链接按整条比较（`link len=…`），说不清差在哪的形状写成 `aspect=unknown`；接口返回不支持的块或富文本（如 mention）写成
 `unreadable=rich_mention_…`；多出或缺少的块写成 `extra`、`missing`。不是正文的冲突只记固定原因，例如
-`reason=notion_duplicate_sync_key`，或正文已全部写完后的 `reason=notion_unresolved_projection_conflict`。
+`reason=notion_duplicate_sync_key`。之后的只读核对读不出结论时（页面未绑定，或正文已全部写完）保留最初记下的原因；
+只有本字段出现前就已隔离的这类页面记作 `reason=notion_unresolved_projection_conflict`。
 恢复一致后它被清空。它只帮助判断是 Notion 的等价存储格式（应补等价规则）还是页面真的被改动；同步从不据此改写页面。
 
 不要直接修改程序生成的正文，手工笔记放在另一个页面并链接材料或刊期；Notion 修改不会反向影响下一封邮件或本地冻结内容。可在 Notion 界面自行增加以下视图，不需要改变采编代码：

@@ -452,16 +452,21 @@ class NotionJournal:
             (key,),
         )
 
-    def quarantine(self, key: str, detail: str = "") -> None:
+    def quarantine(
+        self, key: str, detail: str = "", *, keep: bool = False
+    ) -> None:
         """Keep conflicting material out of automatic mutation paths.
 
         ``detail`` is the latest read's safe diagnostic
         (``notion_sync.conflict_detail``): codes, counts and positions only.
+        With ``keep`` an already recorded diagnostic stays: a recovery pass
+        that cannot judge the conflict must not hide why it began.
         """
         self.execute(
-            "UPDATE notion_entities SET create_state='conflict',conflict=? "
+            "UPDATE notion_entities SET create_state='conflict',"
+            "conflict=CASE WHEN ? AND conflict!='' THEN conflict ELSE ? END "
             "WHERE key=?",
-            (detail, key),
+            (keep, detail, key),
         )
 
     def record_upload(self, sequence: int, upload_id: str, at: float) -> None:

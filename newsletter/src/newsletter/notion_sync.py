@@ -31,6 +31,16 @@ logger = logging.getLogger(__name__)
 _LABEL = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
 _CODE = re.compile(r"notion_[a-z_]{1,60}\Z")
 DETAIL_LIMIT = 300
+# Invisible format characters a copy or an editor may add or drop: soft
+# hyphen, Arabic letter mark, zero-width and direction marks, embeddings and
+# isolates, word joiner and invisible operators, byte order mark.
+_NAMED_FORMAT = frozenset(
+    {0x00AD, 0x061C, 0xFEFF}
+    | set(range(0x200B, 0x2010))
+    | set(range(0x202A, 0x202F))
+    | set(range(0x2060, 0x2065))
+    | set(range(0x2066, 0x206A))
+)
 # Text block kinds the projection writes; any other kind is a conflict.
 _BODY_KINDS = frozenset(
     {
@@ -59,6 +69,18 @@ class BodyConflictError(ValueError):
         self.detail = detail
 
 
+class UnresolvedConflictError(ValueError):
+    """Conflict recovery cannot decide by reading; the cause stays as found.
+
+    Raised for an unbound page or one whose versions are all written, where
+    the quarantine came from identity or properties, not the body: the
+    journal keeps the reason recorded when it first happened.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("notion_unresolved_projection_conflict")
+
+
 def conflict_detail(error: BaseException) -> str:
     """The safe diagnostic stored with a quarantined entity.
 
@@ -83,15 +105,20 @@ def _label(value: object) -> str:
 def _char(text: str, index: int) -> str:
     """Name a character only if it cannot be content.
 
-    Whitespace, control and format code points and ASCII punctuation are
-    named by code point; letters, digits and the rest are just "other".
+    Whitespace and control code points, a fixed list of invisible format
+    characters and ASCII punctuation are named by code point; letters, digits
+    and the rest are just "other". Format characters are listed, not taken by
+    category, because Unicode tag characters (U+E0020-U+E007F, in subdivision
+    flags) each spell an ASCII letter or digit.
     """
     if index >= len(text):
         return "end"
     character = text[index]
-    if unicodedata.category(character) in {"Cc", "Cf", "Zs", "Zl", "Zp"}:
-        return f"U+{ord(character):04X}"
-    if character.isascii() and not character.isalnum():
+    if (
+        unicodedata.category(character) in {"Cc", "Zs", "Zl", "Zp"}
+        or ord(character) in _NAMED_FORMAT
+        or (character.isascii() and not character.isalnum())
+    ):
         return f"U+{ord(character):04X}"
     return "other"
 
@@ -116,7 +143,12 @@ def _link_difference(seen: str | None, wanted: str | None) -> str:
     """Which part of a link differs (scheme, host, path, query, fragment)."""
     if seen is None or wanted is None:
         return "link=" + ("missing" if seen is None else "unexpected")
-    a, b = parse.urlsplit(seen), parse.urlsplit(wanted)
+    try:
+        a, b = parse.urlsplit(seen), parse.urlsplit(wanted)
+    except ValueError:
+        # Hosts that do not parse (an unbalanced bracket, a full-width colon)
+        # are still compared, as whole links.
+        return _text_difference("link", seen, wanted)
     for part in ("scheme", "netloc", "path", "query", "fragment"):
         if getattr(a, part) != getattr(b, part):
             return _text_difference(
@@ -193,9 +225,12 @@ def body_difference(
         zip(observed, expected, strict=False)
     ):
         if seen != wanted:
-            return (
-                detail + f" first={index} " + _block_difference(seen, wanted)
-            )[:DETAIL_LIMIT]
+            try:
+                how = _block_difference(seen, wanted)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                # A shape the comparison cannot describe still has a place.
+                how = f"kind={_label(wanted.get('type'))} aspect=unknown"
+            return (detail + f" first={index} " + how)[:DETAIL_LIMIT]
     if len(observed) > len(expected):
         extra = observed[len(expected)]
         kind = _label(extra.get("type")) if "unreadable" not in extra else "?"
@@ -220,11 +255,12 @@ def _unreadable(block: object) -> str:
         for part in parts if isinstance(parts, list) else []:
             if isinstance(part, dict) and part.get("type", "text") != "text":
                 # A mention also names its own kind (page, date, link_preview).
-                inner = part.get(part.get("type"))
+                rich = part.get("type")
+                inner = part.get(rich) if isinstance(rich, str) else None
                 subtype = inner.get("type") if isinstance(inner, dict) else None
                 return (
                     "rich_"
-                    + _label(part.get("type"))
+                    + _label(rich)
                     + ("_" + _label(subtype) if subtype else "")
                 )
     if kind not in _BODY_KINDS:
@@ -538,7 +574,7 @@ class NotionSync:
             if v["state"] != "done"
         ]
         if not entity["page_id"] or not versions:
-            raise ValueError("notion_unresolved_projection_conflict")
+            raise UnresolvedConflictError
         version = versions[0]
         if version["state"] == "unknown":
             await self._reconcile_unknown(entity, version)
@@ -556,7 +592,7 @@ class NotionSync:
                     "state=pending " + body_difference(observed, prefix, chunk)
                 )
         else:
-            raise ValueError("notion_unresolved_projection_conflict")
+            raise UnresolvedConflictError
         self.journal.resolve_conflict(entity["key"])
 
     async def _append(
@@ -788,7 +824,11 @@ class NotionSync:
                     j.retry(key, exc.code)
                     logger.warning("Notion projection deferred: %s", exc.code)
                 except (ValueError, KeyError, TypeError) as exc:
-                    j.quarantine(key, conflict_detail(exc))
+                    j.quarantine(
+                        key,
+                        conflict_detail(exc),
+                        keep=isinstance(exc, UnresolvedConflictError),
+                    )
                     j.retry(key, "NOTION_PROJECTION_CONFLICT")
                     diagnostics.record_failure(
                         logger,
