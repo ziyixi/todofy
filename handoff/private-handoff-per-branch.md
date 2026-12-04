@@ -23,8 +23,10 @@ release expected.
 
 1. Push the private change first, then move the `private` gitlink in this branch to its head. Nothing else changes.
 2. Push and check the branch CI as listed under Evidence.
-3. Merge the private change only after that run is green with release=false. Its merge commit's first parent must
-   be the private main this pin started from; otherwise treat the next step as a new pin and read release= again.
+3. The private change's last commit archives its own handoff file: move the gitlink to that head and check the
+   branch CI again. Merge the private change only after the run on its final head is green with release=false. Its
+   merge commit's first parent must be the private main this pin started from; otherwise treat the next step as a new
+   pin and read release= again.
 4. Re-pin `private` at that merge commit (the same tree) and check the branch CI again.
 5. The last commit archives this file as `docs/history/handoff/<merge date>-private-handoff-per-branch.md` with
    `Status: merged` and `Archived:` that date, saying only that the private submodule is pinned at the merge of its
