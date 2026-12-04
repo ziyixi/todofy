@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+import control
 from api import Api, ReleaseError
 from cloudflare import (
     binding_differences,
@@ -18,7 +19,7 @@ from cloudflare import (
     routes_differences,
     verify_resources,
 )
-from control import WORKERS, declared_tree, operational_values, prepare
+from control import WORKERS, declared_tree, operational_values, prepare, select_source
 from deployments import APPS, last_good, record_success, release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
@@ -198,6 +199,104 @@ class ReleaseTests(unittest.TestCase):
             prepare(
                 "tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1"
             )
+
+    def test_home_repairs_and_receipts_select_their_recorded_private_commit(self):
+        private = "c" * 40
+        environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}
+
+        def saved(payload):
+            return {"id": 1, "sha": SHA, "task": "deploy:dashboard", "environment": "production",
+                    "payload": {"format": "personal-cloud-release-v1", **payload}}
+
+        with patch.dict(os.environ, environment):
+            for payload, expected in (
+                ({"private_sha": private}, private),
+                ({}, ""),
+                ({"private_sha": private.upper()}, ""),
+                ({"private_sha": 7}, ""),
+            ):
+                with self.subTest(payload=payload):
+                    # A repair: the last verified receipt.
+                    api = FakeApi([[saved(payload)], [{"state": "success"}]])
+                    self.assertEqual(select_source("dashboard", "", True, api),
+                                     {"source_sha": SHA, "private_sha": expected})
+                    # Receipt completion: the saved receipt, after its source and gate checks.
+                    with patch("control._checked_receipt_source") as checked:
+                        api = FakeApi([{"object": {"sha": "b" * 40}}, saved(payload)])
+                        self.assertEqual(
+                            select_source("dashboard", "", False, api, "b" * 40, record_only=True, deployment_id="1"),
+                            {"source_sha": SHA, "private_sha": expected},
+                        )
+                    checked.assert_called_once()
+            # Another app never carries one, and a normal release reads the newest released source instead.
+            api = FakeApi([[{**saved({"private_sha": private}), "task": "deploy:watch"}], [{"state": "success"}]])
+            self.assertEqual(select_source("watch", "", True, api), {"source_sha": SHA, "private_sha": ""})
+            self.assertEqual(select_source("dashboard", "b" * 40, False, FakeApi([])),
+                             {"source_sha": "b" * 40, "private_sha": ""})
+
+    def test_require_ci_success_needs_the_newest_completed_main_run_to_succeed(self):
+        environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": SHA}
+
+        def run(identifier, conclusion, **changes):
+            return {"id": identifier, "head_sha": SHA, "head_branch": "main", "event": "push",
+                    "status": "completed", "conclusion": conclusion, **changes}
+
+        for name, runs, green in (
+            ("success", [run(7, "success")], True),
+            ("dispatch", [run(7, "success", event="workflow_dispatch")], True),
+            ("failure", [run(7, "failure")], False),
+            ("cancelled", [run(7, "cancelled")], False),
+            ("newest run failed", [run(7, "success"), run(9, "failure")], False),
+            ("older run failed", [run(9, "success"), run(7, "failure")], True),
+            ("no run", [], False),
+            # Runs that are not this source's completed main push or dispatch never count.
+            ("other runs only", [run(7, "success", head_sha="b" * 40), run(8, "success", head_branch="feature"),
+                                 run(10, "success", event="pull_request"), run(11, "success", status="in_progress"),
+                                 run(12, "success", id="12")], False),
+            ("newer other run", [run(7, "success"), run(9, "failure", event="pull_request")], True),
+        ):
+            api = FakeApi([{"workflow_runs": runs}])
+            with self.subTest(name=name), patch.dict(os.environ, environment):
+                if green:
+                    self.assertEqual(prepare("dashboard", SHA, False, api, require_ci_success=True), SHA)
+                else:
+                    with self.assertRaisesRegex(ReleaseError, "^RELEASE_CI_NOT_GREEN$"):
+                        prepare("dashboard", SHA, False, api, require_ci_success=True)
+                self.assertEqual(api.requests, [(
+                    "/repos/example/cloud/actions/workflows/ci.yml/runs?head_sha=" + SHA
+                    + "&branch=main&status=completed&per_page=50", {})])
+        for listing in ({}, {"workflow_runs": {}}, []):
+            with (
+                self.subTest(listing=listing),
+                patch.dict(os.environ, environment),
+                self.assertRaisesRegex(ReleaseError, "^RELEASE_CI_NOT_GREEN$"),
+            ):
+                prepare("dashboard", SHA, False, FakeApi([listing]), require_ci_success=True)
+        # Without the option nothing is read; a repair or a receipt completion cannot ask for it.
+        with patch.dict(os.environ, environment):
+            api = FakeApi([])
+            self.assertEqual(prepare("dashboard", SHA, False, api), SHA)
+            self.assertEqual(api.requests, [])
+            for repair, record_only in ((True, False), (False, True)):
+                with self.subTest(repair=repair, record_only=record_only), self.assertRaisesRegex(
+                    ReleaseError, "^RELEASE_MODE_INVALID$"
+                ):
+                    prepare("dashboard", "", repair, FakeApi([]), "b" * 40, record_only=record_only,
+                            deployment_id="1" if record_only else "", require_ci_success=True)
+
+    def test_require_ci_success_is_only_a_prepare_option(self):
+        for operation in ("preflight", "record"):
+            output = io.StringIO()
+            with (
+                self.subTest(operation=operation),
+                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
+                patch.object(sys, "argv", ["control.py", operation, "--app", "dashboard", "--source-sha", SHA,
+                                           "--require-ci-success"]),
+                patch("control.Api", side_effect=AssertionError("no provider client")),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(control.main(), 1)
+            self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
 
     def test_record_only_reads_every_job_page_of_a_rerun_main_run(self):
         saved = {"id": 1, "sha": SHA, "task": "deploy:tasks", "environment": "production",

@@ -1787,6 +1787,137 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertIn("ops-policy.mjs --check", logged[3])
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 
+    def test_private_check_holds_the_guarded_public_paths(self):
+        """The pinned private revision's guarded-path check runs right after the submodule revision is verified, with a
+        pinned GUARD_SINCE and the run's base only: required from GUARD_SINCE on (missing -> a fixed error), skipped
+        for an older revision, refused when the revision carries the check without GUARD_SINCE in its history (a stale
+        GUARD_SINCE), and the check's verdict and output pass through with the shared cases file."""
+        name = "Check the guarded public paths"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        matching = [index for index, step in enumerate(steps) if step.get("name") == name]
+        self.assertEqual(len(matching), 1)
+        index = matching[0]
+        step = steps[index]
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertEqual(set(step["env"]), {"GUARD_SINCE", "BASE_SHA"})
+        self.assertRegex(step["env"]["GUARD_SINCE"], r"\A[0-9a-f]{40}\Z")
+        self.assertEqual(step["env"]["BASE_SHA"], "${{ inputs.base }}")
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        self.assertEqual(step["run"].count("python3 private/ops/check_paths.py"), 1)
+        self.assertEqual(index, names.index("Verify the parent submodule revision") + 1)
+        self.assertLess(index, names.index("Check the public handoff files against the private deny-list"))
+        setup = next(
+            position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
+        )
+        self.assertLess(index, setup)
+        cases = re.findall(r"--cases ([^\s)]+)", step["run"])
+        self.assertEqual(cases, ["dashboard/worker/test/fixtures/guarded-path-cases.json"])
+        self.assertTrue((ROOT / cases[0]).is_file(), "the shared cases file is missing")
+
+        # A python3 stub first on PATH stands in for the check (the step's job is the GUARD_SINCE rule, the arguments
+        # and passing the verdict through). Git is real, on a synthetic private history: A, then B adds the check,
+        # then C drops it; B' adds the check on A again, as a rebase or a squash merge of B would.
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            work = temporary / "work"
+            private = work / "private"
+            private.mkdir(parents=True)
+            tools = temporary / "bin"
+            tools.mkdir()
+            calls = temporary / "calls.log"
+            stub = tools / "python3"
+            stub.write_text(
+                "#!/bin/sh\n"
+                f'echo "python3 $*" >> "{calls}"\n'
+                "echo 'synthetic check output'\n"
+                'exit "$SYNTHETIC_STATUS"\n'
+            )
+            stub.chmod(0o755)
+            empty = temporary / "gitconfig"
+            empty.write_text("")
+            git_environment = {
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": str(empty),
+                "GIT_AUTHOR_NAME": "Synthetic",
+                "GIT_AUTHOR_EMAIL": "synthetic@example.com",
+                "GIT_COMMITTER_NAME": "Synthetic",
+                "GIT_COMMITTER_EMAIL": "synthetic@example.com",
+            }
+
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", "-C", str(private), *arguments],
+                    env={**os.environ, **git_environment},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            (private / "synthetic.txt").write_text("synthetic\n")
+            git("add", "--all")
+            git("commit", "-qm", "Synthetic A")
+            first = git("rev-parse", "HEAD")
+            (private / "ops").mkdir()
+            (private / "ops/check_paths.py").write_text("")
+            git("add", "--all")
+            git("commit", "-qm", "Synthetic B")
+            since = git("rev-parse", "HEAD")
+            git("rm", "-q", "ops/check_paths.py")
+            git("commit", "-qm", "Synthetic C")
+            dropped = git("rev-parse", "HEAD")
+            git("checkout", "-q", first)
+            (private / "ops").mkdir()
+            (private / "ops/check_paths.py").write_text("")
+            git("add", "--all")
+            git("commit", "-qm", "Synthetic B rewritten")
+            rewritten = git("rev-parse", "HEAD")
+            command = (
+                "python3 private/ops/check_paths.py --parent . "
+                "--cases dashboard/worker/test/fixtures/guarded-path-cases.json"
+            )
+            with_base = f"{command} --base {'a' * 40}"
+            skipped = (0, "GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN\n", "", [])
+            stale = (1, "::error::GUARDED_PATHS_GUARD_SINCE_STALE\n", "", [])
+            cases = [
+                (first, "f" * 40, "a" * 40, 0, skipped),
+                (first, since, "a" * 40, 0, skipped),
+                (dropped, since, "a" * 40, 0, (1, "::error::GUARDED_PATHS_CHECK_MISSING\n", "", [])),
+                (since, "f" * 40, "a" * 40, 0, stale),
+                (rewritten, since, "a" * 40, 0, stale),
+                (since, dropped, "", 0, stale),
+                *(
+                    (since, since, "a" * 40, code, (code, "synthetic check output\n", "", [with_base]))
+                    for code in (0, 1, 2)
+                ),
+                (since, since, "", 0, (0, "synthetic check output\n", "", [command])),
+            ]
+            for head, guard_since, base, code, expected in cases:
+                with self.subTest(head=head, guard_since=guard_since, base=base, code=code):
+                    git("checkout", "-q", head)
+                    calls.unlink(missing_ok=True)
+                    # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        cwd=work,
+                        env={
+                            **os.environ,
+                            **git_environment,
+                            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                            "GUARD_SINCE": guard_since,
+                            "BASE_SHA": base,
+                            "SYNTHETIC_STATUS": str(code),
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    logged = calls.read_text().splitlines() if calls.exists() else []
+                    self.assertEqual((result.returncode, result.stdout, result.stderr, logged), expected)
+
     def test_rollback_drill_delegates_to_private_entrypoint(self):
         """The private check delegates the rollback drill to private/ci/rollback_drill.py
         without exposing private paths or Bazel targets in public workflow YAML."""

@@ -123,6 +123,7 @@ copied_source_files(
         "drift.test.ts",
         "drift-fixture.ts",
         "evaluate.test.ts",
+        "fixtures/guarded-path-cases.json",
         "fixtures/model-router-ok.json",
         "fixtures/newsletter-console-ok.json",
         "fixtures/personal-mcp-ok.json",
@@ -656,6 +657,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
+        ":fixtures/guarded-path-cases.json",
         ":fixtures/ops-policy.json",
         ":guardrails-fixture.ts",
         ":ops-policy-fixture.ts",

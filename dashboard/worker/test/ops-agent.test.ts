@@ -317,6 +317,17 @@ describe("Home's self-test item", () => {
     expect(brief.speak).toEqual({ level: 'report', reasons: ['new_critical', 'home_tick_stale'] });
   });
 
+  it("serves the policy's instructions for the round in the overview and for each read in the brief, and none without them", async () => {
+    const prompts = { ops_round: '## 步骤\n\n1. 先签到。', duet_full: '完整汇报的说明。', duet_light: '轻读的说明。' };
+    const c = await setUp((value) => { value.prompts = prompts; });
+    expect((await call(c, 'agent', 'readOverview', {})).instructions).toBe(prompts.ops_round);
+    expect((await call(c, 'owner', 'readBrief', { mode: 'full' }, ROUND + 2 * MINUTE)).instructions).toBe(prompts.duet_full);
+    expect((await call(c, 'owner', 'readBrief', { mode: 'light' }, ROUND + 3 * MINUTE)).instructions).toBe(prompts.duet_light);
+    const none = await setUp();
+    expect((await call(none, 'agent', 'readOverview', {})).instructions).toBeUndefined();
+    expect((await call(none, 'owner', 'readBrief', { mode: 'light' }, ROUND + 2 * MINUTE)).instructions).toBeUndefined();
+  });
+
   it('is never pruned, evicted or rewritten by the digest but for its condition', async () => {
     const c = await setUp();
     setSwitches(c.h, 'read_only', 'read_only');

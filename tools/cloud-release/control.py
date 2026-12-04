@@ -20,6 +20,10 @@ WORKERS = {unit: paths for unit, paths in release_units(ROOT).items() if unit !=
 BUILD_IDENTITIES = {"BUILD_SHA", "BUILD_TREE"}
 # A receipt reads at most this many 100-job pages of one CI run.
 MAX_JOB_PAGES = 5
+SHA = re.compile(r"[0-9a-f]{40}")
+# Home registers the private application from a private commit (.github/actions/private-catalog); its receipt records
+# that commit as `private_sha`, so a repair restores the same private inputs.
+PRIVATE_SOURCE_APP = "dashboard"
 MANUAL = {
     "SECRET_MISSING",
     "BINDING_TYPE_CHANGED",
@@ -245,7 +249,42 @@ def _checked_receipt_source(github, repository, sha, main_sha):
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
 
 
-def prepare(
+def _require_ci_success(github, repository, sha):
+    """The newest completed main push or dispatch run of CI at the source must have succeeded."""
+    listing = github.call(
+        "/repos/"
+        + repository
+        + "/actions/workflows/ci.yml/runs?head_sha="
+        + sha
+        + "&branch=main&status=completed&per_page=50"
+    )
+    if not isinstance(listing, dict) or not isinstance(
+        listing.get("workflow_runs"), list
+    ):
+        raise ReleaseError("RELEASE_CI_NOT_GREEN")
+    runs = [
+        value
+        for value in listing["workflow_runs"]
+        if isinstance(value, dict)
+        and type(value.get("id")) is int
+        and value["id"] > 0
+        and value.get("head_sha") == sha
+        and value.get("head_branch") == "main"
+        and value.get("event") in {"push", "workflow_dispatch"}
+        and value.get("status") == "completed"
+    ]
+    if not runs or max(runs, key=lambda value: value["id"]).get("conclusion") != "success":
+        raise ReleaseError("RELEASE_CI_NOT_GREEN")
+
+
+def _recorded_private_sha(app, saved):
+    """The private commit Home's receipt recorded, or empty for any other app or a receipt from before it did."""
+    payload = saved.get("payload")
+    value = payload.get("private_sha") if app == PRIVATE_SOURCE_APP and isinstance(payload, dict) else None
+    return value if isinstance(value, str) and SHA.fullmatch(value) else ""
+
+
+def select_source(
     app,
     source_sha,
     repair,
@@ -254,8 +293,14 @@ def prepare(
     *,
     record_only=False,
     deployment_id="",
+    require_ci_success=False,
 ):
+    """The release's source, {"source_sha", "private_sha"}: `private_sha` is Home's recorded private commit for a
+    repair or a receipt (empty when the receipt has none, so the release reads the source's gitlink instead), and
+    empty for a normal release, which reads the newest released private source."""
     repository = os.environ["GITHUB_REPOSITORY"]
+    if require_ci_success and (repair or record_only):
+        raise ReleaseError("RELEASE_MODE_INVALID")
     if expected_main_sha:
         identity(repository, app, expected_main_sha)
         current = github.call("/repos/" + repository + "/git/ref/heads/main")
@@ -272,16 +317,23 @@ def prepare(
         if source_sha and source_sha != saved["sha"]:
             raise ReleaseError("DEPLOYMENT_EVIDENCE_MISMATCH")
         _checked_receipt_source(github, repository, saved["sha"], expected_main_sha)
-        return saved["sha"]
+        return {"source_sha": saved["sha"], "private_sha": _recorded_private_sha(app, saved)}
     if repair:
         record = last_good(github, repository, app)
         if source_sha and source_sha != record["sha"]:
             raise ReleaseError("REPAIR_TARGET_CHANGED")
-        return record["sha"]
+        return {"source_sha": record["sha"], "private_sha": _recorded_private_sha(app, record)}
     identity(repository, app, source_sha)
     if source_sha != os.environ["GITHUB_SHA"]:
         raise ReleaseError("RELEASE_SOURCE_UNCHECKED")
-    return source_sha
+    if require_ci_success:
+        _require_ci_success(github, repository, source_sha)
+    return {"source_sha": source_sha, "private_sha": ""}
+
+
+def prepare(app, source_sha, repair, github, expected_main_sha="", **options):
+    """The release's source SHA; see select_source."""
+    return select_source(app, source_sha, repair, github, expected_main_sha, **options)["source_sha"]
 
 
 def preflight(source, app, sha, repair, cloud, github, check_only=False):
@@ -359,7 +411,15 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
     return not check_only and (not repair or bool(changes))
 
 
-def record(source, app, sha, cloud, github, *, resume_id=None):
+def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None):
+    """Verify the release and write its receipt. Home's names the private commit it was registered from; a resumed
+    receipt keeps what it recorded, which a receipt from before that record does not have."""
+    if private_sha is not None and (
+        app != PRIVATE_SOURCE_APP or not isinstance(private_sha, str) or not SHA.fullmatch(private_sha)
+    ):
+        raise ReleaseError("RELEASE_PRIVATE_SOURCE_INVALID")
+    if app == PRIVATE_SOURCE_APP and private_sha is None and resume_id is None:
+        raise ReleaseError("RELEASE_PRIVATE_SOURCE_INVALID")
     profile, resources, configs, desired = release_inputs(source, app)
     evidence = []
     persistent = verify_resources(cloud, resources, configs)
@@ -389,12 +449,15 @@ def record(source, app, sha, cloud, github, *, resume_id=None):
         + "/actions/runs/"
         + os.environ["GITHUB_RUN_ID"]
     )
+    proof = {"workers": evidence, "persistent_resources": persistent}
+    if private_sha is not None:
+        proof["private_sha"] = private_sha
     identifier = record_success(
         github,
         profile["repository"],
         app,
         sha,
-        {"workers": evidence, "persistent_resources": persistent},
+        proof,
         run_url,
         **({"resume_id": resume_id} if resume_id is not None else {}),
     )
@@ -417,6 +480,8 @@ def main():
     parser.add_argument("--expected-main-sha", default="")
     parser.add_argument("--record-only", action="store_true")
     parser.add_argument("--deployment-id", default="")
+    # Opt-in for a release started outside CI: the newest completed CI run at the source must have succeeded.
+    parser.add_argument("--require-ci-success", action="store_true")
     args = parser.parse_args()
     try:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
@@ -427,9 +492,11 @@ def main():
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
         if args.deployment_id and not args.record_only:
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
+        if args.require_ci_success and args.operation != "prepare":
+            raise ReleaseError("RELEASE_MODE_INVALID")
         github = Api("github", os.environ.get("GH_TOKEN", ""))
         if args.operation == "prepare":
-            sha = prepare(
+            selected = select_source(
                 args.app,
                 args.source_sha,
                 args.repair,
@@ -437,8 +504,11 @@ def main():
                 args.expected_main_sha,
                 record_only=args.record_only,
                 deployment_id=args.deployment_id,
+                require_ci_success=args.require_ci_success,
             )
-            output = {"source_sha": sha}
+            output = {"source_sha": selected["source_sha"]}
+            if args.app == PRIVATE_SOURCE_APP:
+                output["private_sha"] = selected["private_sha"]
         else:
             identity(os.environ["GITHUB_REPOSITORY"], args.app, args.source_sha)
             cloud = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
@@ -454,8 +524,11 @@ def main():
                 )
                 output = {"required": str(required).lower()}
             else:
+                # A new receipt names the private commit the release step registered (Home only); completing a
+                # saved receipt copies the commit it recorded.
+                private_sha = os.environ.get("RELEASE_PRIVATE_SOURCE") or None
                 if args.record_only:
-                    prepare(
+                    saved = select_source(
                         args.app,
                         args.source_sha,
                         False,
@@ -464,6 +537,7 @@ def main():
                         record_only=True,
                         deployment_id=args.deployment_id,
                     )
+                    private_sha = saved["private_sha"] or None
                 print(
                     json.dumps(
                         record(
@@ -472,6 +546,7 @@ def main():
                             args.source_sha,
                             cloud,
                             github,
+                            private_sha=private_sha,
                             **(
                                 {"resume_id": int(args.deployment_id)}
                                 if args.record_only

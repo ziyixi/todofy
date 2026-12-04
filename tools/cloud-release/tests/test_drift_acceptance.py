@@ -22,6 +22,8 @@ from control import ROOT, preflight, record, release_inputs
 SHA = "a" * 40
 # The selected source's code tree; control.source_tree is replaced, so no test needs a git checkout.
 TREE = "c" * 40
+# The private commit Home's receipt records (control.PRIVATE_SOURCE_APP).
+PRIVATE = "e" * 40
 VERSION = "a1234567-1234-4234-8234-123456789abc"
 
 
@@ -408,6 +410,87 @@ class DriftAcceptance(unittest.TestCase):
         )
         self.assertTrue(all(method == "GET" for _, method, _ in fixture.requests))
 
+    def test_home_receipt_names_the_private_commit_it_registered(self):
+        fixture = self.fixture("dashboard")
+        self.assertEqual(fixture.deployments[0]["payload"]["private_sha"], PRIVATE)
+        self.assertNotIn("private_sha", self.fixture("watch").deployments[0]["payload"])
+        # A new Home receipt needs the commit; no other receipt takes one. Both fail before any provider read.
+        for app, value in (("dashboard", None), ("dashboard", ""), ("dashboard", PRIVATE.upper()),
+                           ("dashboard", PRIVATE[:39]), ("dashboard", 7), ("watch", PRIVATE)):
+            fixture = ProviderFixture(app)
+            with self.subTest(app=app, value=value), self.assertRaisesRegex(
+                ReleaseError, "^RELEASE_PRIVATE_SOURCE_INVALID$"
+            ):
+                record(ROOT, app, SHA, fixture.cloud, fixture.github, private_sha=value)
+            self.assertEqual(fixture.requests, [])
+
+    def run_record_cli(self, fixture, arguments, environment):
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", **environment}),
+            patch.object(
+                control,
+                "Api",
+                side_effect=lambda provider, token: (
+                    fixture.github if provider == "github" else fixture.cloud
+                ),
+            ),
+            patch.object(sys, "argv", ["control.py", "record", *arguments, "--source-sha", SHA,
+                                       "--source-root", str(ROOT)]),
+            redirect_stdout(output),
+        ):
+            code = control.main()
+        return code, output.getvalue()
+
+    def test_home_record_cli_takes_the_private_commit_from_the_release_step(self):
+        fixture = self.fixture("dashboard")
+        other = "f" * 40
+        code, _ = self.run_record_cli(fixture, ["--app", "dashboard"], {"RELEASE_PRIVATE_SOURCE": other})
+        self.assertEqual(code, 0)
+        self.assertEqual(fixture.deployments[-1]["payload"]["private_sha"], other)
+        for app, value in (("dashboard", ""), ("dashboard", "synthetic-private-value"), ("watch", other)):
+            fixture = ProviderFixture(app)
+            with self.subTest(app=app, value=value):
+                code, output = self.run_record_cli(fixture, ["--app", app], {"RELEASE_PRIVATE_SOURCE": value})
+                self.assertEqual((code, output), (1, json.dumps({"error_code": "RELEASE_PRIVATE_SOURCE_INVALID"}) + "\n"))
+                self.assertEqual(fixture.deployments, [])
+        # Other apps record exactly what they did before when the step left it empty.
+        fixture = ProviderFixture("watch")
+        code, _ = self.run_record_cli(fixture, ["--app", "watch"], {"RELEASE_PRIVATE_SOURCE": ""})
+        self.assertEqual(code, 0)
+        self.assertNotIn("private_sha", fixture.deployments[-1]["payload"])
+
+    def test_home_receipt_completion_copies_the_saved_private_commit(self):
+        """A receipt-only run completes Home's saved receipt with the commit it recorded, and one from before that
+        record without it; a stray release-step value changes neither."""
+        for saved in (PRIVATE, None):
+            fixture = self.fixture("dashboard")
+            if saved is None:
+                del fixture.deployments[0]["payload"]["private_sha"]
+            fixture.statuses[1] = []
+            repository, main_sha = fixture.profile["repository"], "b" * 40
+            prefix = "/repos/" + repository
+            fixture.github_values = {
+                prefix + "/git/ref/heads/main": {"object": {"sha": main_sha}},
+                prefix + "/compare/" + SHA + "..." + main_sha: {"status": "ahead", "merge_base_commit": {"sha": SHA}},
+                prefix + "/actions/workflows/ci.yml/runs": {"workflow_runs": [
+                    {"id": 7, "head_sha": SHA, "head_branch": "main", "event": "push", "status": "completed",
+                     "conclusion": "success"}]},
+                prefix + "/actions/runs/7/jobs": {"total_count": 1, "jobs": [
+                    {"id": 8, "name": "CI gate", "status": "completed", "conclusion": "success"}]},
+            }
+            payload = deepcopy(fixture.deployments[0]["payload"])
+            with self.subTest(saved=saved):
+                code, _ = self.run_record_cli(
+                    fixture,
+                    ["--record-only", "--app", "dashboard", "--expected-main-sha", main_sha, "--deployment-id", "1"],
+                    {"GITHUB_SHA": main_sha, "RELEASE_PRIVATE_SOURCE": "f" * 40},
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(len(fixture.deployments), 1)
+                self.assertEqual(fixture.deployments[0]["payload"], payload)
+                self.assertEqual(fixture.statuses[1][0]["state"], "success")
+
     def test_resume_rejects_wrong_receipt_identity_or_proof_without_any_write(self):
         for changed in ("sha", "config_hash", "version_id", "failure", "app"):
             fixture = self.fixture("tasks")
@@ -451,7 +534,8 @@ class DriftAcceptance(unittest.TestCase):
         active = patch.dict(os.environ, environment)
         active.start()
         self.addCleanup(active.stop)
-        record(ROOT, app, SHA, fixture.cloud, fixture.github)
+        record(ROOT, app, SHA, fixture.cloud, fixture.github,
+               private_sha=PRIVATE if app == control.PRIVATE_SOURCE_APP else None)
         fixture.requests.clear()
         return fixture
 

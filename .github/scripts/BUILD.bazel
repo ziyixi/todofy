@@ -7,6 +7,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "infra_guard.py",
     "private_catalog.py",
+    "private_source.py",
     "test_infra_guard.py",
 ])
 

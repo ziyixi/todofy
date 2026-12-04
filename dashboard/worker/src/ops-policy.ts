@@ -6,8 +6,8 @@
  * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release splits the compiled text into the
  * ordered secrets OPS_POLICY_CHUNK_NAMES of at most OPS_POLICY_CHUNK_BYTES each (splitOpsPolicy), always all of them,
  * the unused ones a single space (a deploy's secrets file only adds or replaces); Home joins them again
- * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, `reserved_apps`, `rules`,
- * `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
+ * (joinOpsPolicy). The text is one compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`,
+ * `reserved_apps`, `rules`, `sha256`, `status`, `version`) and `sha256` over the rest, exactly as the generator serializes it, at most OPS_POLICY_MAX_BYTES, so a
  * missing, stale or reordered part fails its hash. Home reads it strictly:
  * the text must be that serialization of what it parses (no other spacing, key order, escape or duplicate key), the
  * hash must match, every object is closed (an unknown field refuses the policy) and every value has its format and a
@@ -24,7 +24,7 @@ import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/das
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
-import { isCode, isId, isSource, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
+import { isCode, isId, isSource, isText, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
 import { REGISTRY } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
@@ -191,6 +191,19 @@ export interface PolicySection {
   readonly speak: { readonly light: readonly SpeakReason[]; readonly full: readonly SpeakReason[] };
 }
 
+/**
+ * The scheduled runs' instructions as the private policy compiled them from its prompts: Home serves the round's in
+ * ReadOverview and Duet's in ReadBrief, so a new prompt reaches the runs with a release and no one pastes it.
+ */
+export interface OpsPrompts {
+  readonly ops_round: string;
+  readonly duet_full: string;
+  readonly duet_light: string;
+}
+
+/** A prompt's bound in code points (the wire format Instructions). */
+export const PROMPT_MAX = 6000;
+
 export interface OpsPolicy {
   readonly version: 1;
   /** `approved` only once the owner approved all of the private documents. */
@@ -205,6 +218,8 @@ export interface OpsPolicy {
    * binding gives: no operation or rule names one, and none is an app Home reaches over an Ops binding.
    */
   readonly reserved_apps: readonly string[];
+  /** The scheduled runs' instructions; null when the policy carries none. */
+  readonly prompts: OpsPrompts | null;
 }
 
 /** What Home has: no secret, a refused one, or a parsed policy and its status. */
@@ -481,6 +496,16 @@ function condition(value: unknown): PolicyCondition {
   return { metric: code(object.metric), op: oneOf(object.op, ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] as const), value: object.value };
 }
 
+/** Each prompt is plain text of 1 to PROMPT_MAX code points, newlines allowed, no control, format or invisible character. */
+function prompts(value: unknown): OpsPrompts {
+  const object = closed(value, ['ops_round', 'duet_full', 'duet_light']);
+  const text = (entry: unknown): string => {
+    need(isText(entry, PROMPT_MAX, true));
+    return entry;
+  };
+  return { ops_round: text(object.ops_round), duet_full: text(object.duet_full), duet_light: text(object.duet_light) };
+}
+
 function rule(value: unknown): PolicyRule {
   const object = closed(value, ['id', 'app', 'source', 'security', 'signals', 'disposition'], ['conditions', 'explained_by']);
   need(isId(object.id) && typeof object.security === 'boolean');
@@ -577,7 +602,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
     const value: unknown = JSON.parse(raw);
     // Exactly the generator's serialization: no other spacing, order or escape, and no duplicate key.
     need(canonicalJson(value) === raw);
-    const object = closed(value, ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256']);
+    const object = closed(value, ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256'], ['prompts']);
     need(object.version === 1 && typeof object.sha256 === 'string' && /^[0-9a-f]{64}$/.test(object.sha256));
     const content = { ...object };
     delete content.sha256;
@@ -590,6 +615,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
       ops: list(object.ops, operation, 1),
       rules: list(object.rules, rule, 1),
       reserved_apps: list(object.reserved_apps, app, 0, true),
+      prompts: object.prompts === undefined ? null : prompts(object.prompts),
     };
     crossCheck(policy, registry);
     return policy;
