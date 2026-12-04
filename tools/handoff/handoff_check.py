@@ -47,7 +47,8 @@ from pathlib import Path
 
 ROOT_MAX_BYTES = 6144
 HANDOFF_MAX_BYTES = 8192
-# R1/R2 are errors; False makes them advisory again (rollback only).
+# R1/R2 are errors; False makes them advisory again (rollback only; test_root_rules_are_enforced asserts True,
+# so update it in the same change).
 ROOT_RULES_ENFORCED = True
 # The same switch for --profile private (the private submodule's root); flipped on its own, after the public one.
 PRIVATE_ROOT_RULES_ENFORCED = False
