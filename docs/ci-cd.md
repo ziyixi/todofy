@@ -15,6 +15,7 @@ locks, deployment ordering and live verification.
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
+| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; manual | In shadow: plans the private release and compares Home's private inputs as the lane would, runs a read-only private check and reports `PRIVATE_LANE_SHADOW`; releases and deploys nothing ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 
 | I want to | Use |
@@ -30,6 +31,7 @@ locks, deployment ordering and live verification.
 | Apply an infrastructure change | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile; `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
+| Calibrate the private lane's shadow | Private lane on `main` with `calibrate_base`, `compare_with` or `force_home` ([Private lane](#private-lane)) |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
@@ -233,6 +235,45 @@ public artifacts and logs; public logs carry private target names only in the ou
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.
+
+## Private lane
+
+[Private lane](../.github/workflows/private-deploy.yml) is where the private release will run after CI, and for now it
+runs in shadow: it releases and deploys nothing, and CI still releases the private application and Home as described
+above. It starts when a `CI and deploy` push run on `main` succeeds at `main`'s current head (any other completion,
+including a pull request's or a fork's, skips every job) and on a manual dispatch. Its `select` job
+(`.github/scripts/private_lane.py`) stops the run with `proceed=false` while a newer CI push run on `main` is queued or
+in progress, since that run's own completion starts the lane again. Otherwise it reads the run's private gitlink, the
+newest released private source as it stood before the triggering CI run (the shadow base) and now, and Home's receipts
+from before and after that run. `plan` then runs Private Bazel's plan from the shadow base (verified, so no private
+tests run; skipped when the base is the source itself), and `home` generates Home's private catalogue and compiled ops
+policy from the newly released private commit and from the one Home ran before, compares their SHA-256 digests on the
+runner and removes the files; `home-artifact` builds Home's archive when they differ. Only after a CI run on `main`,
+outside the weekly freeze (Saturday 16:00 to Sunday 06:00 America/Los_Angeles) and with no newer CI run in flight, a
+read-only private check runs through Private release with fixed inputs.
+
+The `report` job prints one line:
+
+```text
+PRIVATE_LANE_SHADOW old_release=<b> lane_release=<b> old_home=<b> lane_home=<b> truth_home=<b> agree=<b>
+```
+
+- `old_release`: CI released the private application for this event (a release newer than the shadow base);
+  `lane_release`: the lane's plan selects a private release.
+- `old_home`: CI redeployed Home in that run; `lane_home`: Home's private inputs differ, so the lane would redeploy
+  Home; `truth_home`: Home's private inputs really changed over the CI run (`false` on a dispatch, `unknown` when
+  Home's receipt after the run names neither compared commit).
+- `agree`: the two release decisions match and the lane redeploys Home whenever its private inputs really changed (a
+  redeploy that changes nothing still agrees). Agreement is a notice and a disagreement a warning; the shadow never
+  fails a run for it. An unfinished plan or comparison fails `report` with `PRIVATE_LANE_SHADOW_INCOMPLETE`, and an
+  invalid input or a failed GitHub read fails `select` with a fixed `PRIVATE_LANE_*` or `PRIVATE_SOURCE_*` code. The
+  log shows only these codes, booleans and SHAs.
+
+A dispatch on `main` calibrates the shadow: `calibrate_base` (a full public commit on `main`'s history) plans from that
+commit instead, `compare_with` (a full private commit on the private `main`) compares Home's inputs with that commit
+instead of the released one, and `force_home` treats Home's inputs as changed, so its archive is built. A dispatch on
+another ref is a rehearsal, and no dispatch runs the private check. To roll the lane back while it runs in shadow,
+revert its change or disable the workflow.
 
 ## Checked artifacts
 
