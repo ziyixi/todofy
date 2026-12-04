@@ -210,18 +210,20 @@ counts as a Worker release.
 
 `metrics.py reuse` (`--runs 20` by default) reads the last completed `main` push runs. From each Changes job log it
 takes the `REUSE_SHADOW` line (a run from before the shadow or with an expired log counts as without a decision) and
-counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes main would have skipped:
-that run's public check groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive
-builds and its private test shards. A `main_always` leaf in another group would keep that group, so this is an upper
-bound. For each `full` or `partial` decision it downloads the `worker-<app>-<tree>` artifacts that both the main run
-and the named branch run built and compares their manifests' `archive_sha256`, after checking that each manifest
-names that app and tree and matches its own archive: `match`, `mismatch`, `invalid`, `unreadable`, `expired` when
-either run's artifact is listed as expired, or `unpaired` for an app only one run built. Differences name the app and
-both run IDs. Only `match` and `mismatch` are evidence: the report also counts the `full` or `partial` decisions where
-no digest was compared (archives expired, never built or unreadable). Plan and Worker artifacts are kept for 7 days,
-so run it within a week of the pushes it should check. A step that could not read its own tree logs it empty with
-`REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the downloads and `--json` prints JSON; it
-writes nothing.
+counts decisions by mode, scope and reason. For `full` scope it adds up the runner minutes of that run's public check
+groups other than `cpu` and `container` (whose leaves are `main_always`), its Worker archive builds and its private test
+shards, separately per mode. In `sha` mode (the shadow) they are the minutes main would have skipped; a `main_always`
+leaf in another group would keep that group, so this is an upper bound. In `tree` mode main acted on the decision, so
+they are the minutes it still ran: near zero, Worker archive minutes when it rebuilt them, and the whole plan after a
+repository cache miss turned `full` into `partial`. For each `full` or `partial` decision it downloads the
+`worker-<app>-<tree>` artifacts that both the main run and the named branch run built and compares their manifests'
+`archive_sha256`, after checking that each manifest names that app and tree and matches its own archive: `match`,
+`mismatch`, `invalid`, `unreadable`, `expired` when either run's artifact is listed as expired, or `unpaired` for an app
+only one run built. Differences name the app and both run IDs. Only `match` and `mismatch` are evidence: the report also
+counts the `full` or `partial` decisions where no digest was compared (archives expired, never built or unreadable).
+Plan and Worker artifacts are kept for 7 days, so run it within a week of the pushes it should check. A step that could
+not read its own tree logs it empty with `REUSE_LOOKUP_FAILED`, which counts as that reason. `--no-archives` skips the
+downloads and `--json` prints JSON; it writes nothing.
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write

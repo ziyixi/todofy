@@ -1291,8 +1291,9 @@ LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # With full scope main would still run these check groups (their leaves are main_always), its images, the extension
 # and Home's archive; the estimate counts the other public check groups, the Worker archives and the private test
 # shards of that main run. A main_always leaf in another group would keep that group too, so this is an upper bound.
-# In tree mode main acts on a full decision, so the figure is what that run still ran of those jobs: near zero, and
-# Worker archive minutes only when it rebuilt them.
+# The same jobs are counted for both modes but reported apart: in sha mode (the shadow) they are what main would have
+# skipped; in tree mode main acted on the decision, so they are what it still ran (near zero, Worker archive minutes
+# only when it rebuilt them, and the whole plan after a cache miss turned full into partial).
 MAIN_ALWAYS_GROUPS = frozenset({"cpu", "container"})
 PUBLIC_CHECK_JOB = re.compile(r"Bazel \((.+)\)")
 WORKER_ARTIFACT_JOB = re.compile(r"Build artifact \(worker, [a-z][a-z-]*\)")
@@ -1439,11 +1440,21 @@ def collect_reuse(github: GitHub, repo: str, workflow: str, count: int, *, archi
     return rows
 
 
+def full_scope_minutes(rows: list[dict]) -> dict:
+    """The counted jobs' runner minutes over full-scope rows (skipped_minutes), by part, in total and per run."""
+    parts = {part: round(sum(row["saved"][part] for row in rows), 2) for part in SAVED_PARTS}
+    return {
+        "full_runs": len(rows),
+        **parts,
+        "total": round(sum(parts.values()), 2),
+        "per_full_run": summary([sum(row["saved"].values()) for row in rows]),
+    }
+
+
 def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
     decided = [row for row in rows if row["decision"]]
     scopes = Counter(row["decision"]["scope"] for row in decided)
     full = [row for row in decided if row["decision"]["scope"] == "full"]
-    saved = {part: round(sum(row["saved"][part] for row in full), 2) for part in SAVED_PARTS}
     compared = [(row, item) for row in rows for item in row["archives"]]
     statuses = Counter(item["status"] for _, item in compared)
     reusable = [row for row in decided if row["decision"]["scope"] in ("full", "partial")]
@@ -1456,12 +1467,9 @@ def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
         "scopes": {scope: scopes.get(scope, 0) for scope in SCOPES},
         "reasons": dict(sorted(Counter(row["decision"]["reason"] for row in decided).items())),
         "full_share": share(scopes.get("full", 0), len(decided)),
-        "would_save_minutes": {
-            "full_runs": len(full),
-            **saved,
-            "total": round(sum(saved.values()), 2),
-            "per_full_run": summary([sum(row["saved"].values()) for row in full]),
-        },
+        # sha mode: what main would have skipped. tree mode: main skipped them already, so what it still ran.
+        "would_save_minutes": full_scope_minutes([row for row in full if row["decision"]["mode"] == "sha"]),
+        "still_ran_minutes": full_scope_minutes([row for row in full if row["decision"]["mode"] == "tree"]),
         "archives": {
             "checked": archives,
             "decisions_to_compare": len(reusable),
@@ -1486,6 +1494,7 @@ def compute_reuse_shadow(rows: list[dict], *, archives: bool = True) -> dict:
 def render_reuse(report: dict) -> str:
     scopes = report["scopes"]
     saved = report["would_save_minutes"]
+    ran = report["still_ran_minutes"]
     archives = report["archives"]
     lines = [
         f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
@@ -1494,10 +1503,14 @@ def render_reuse(report: dict) -> str:
         f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
         f"none {scopes['none']}",
         "  reasons: " + (", ".join(f"{reason} {count}" for reason, count in report["reasons"].items()) or "none"),
-        f"  would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} runner min "
-        f"(public checks {number(saved['public_checks'])}, Worker archives {number(saved['worker_artifacts'])}, "
-        f"private tests {number(saved['private_tests'])}); per run p50 {number(saved['per_full_run']['p50'])}, "
-        f"p90 {number(saved['per_full_run']['p90'])}",
+        f"  sha mode (shadow), would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} "
+        f"runner min (public checks {number(saved['public_checks'])}, Worker archives "
+        f"{number(saved['worker_artifacts'])}, private tests {number(saved['private_tests'])}); per run p50 "
+        f"{number(saved['per_full_run']['p50'])}, p90 {number(saved['per_full_run']['p90'])}",
+        f"  tree mode (acted on), still ran on {ran['full_runs']} full-scope runs: {number(ran['total'])} runner min "
+        f"(public checks {number(ran['public_checks'])}, Worker archives {number(ran['worker_artifacts'])}, "
+        f"private tests {number(ran['private_tests'])}); per run p50 {number(ran['per_full_run']['p50'])}, "
+        f"p90 {number(ran['per_full_run']['p90'])}",
     ]
     if archives["checked"]:
         lines.append(
