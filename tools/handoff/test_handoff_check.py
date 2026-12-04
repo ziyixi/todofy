@@ -47,11 +47,16 @@ class Tree:
         else:
             target.write_text(text, encoding="utf-8")
 
-    def findings(self) -> list[handoff_check.Finding]:
+    def findings(self, profile: str = "public") -> list[handoff_check.Finding]:
         root, handoffs, archives, handoff_entries, archive_entries = handoff_check.from_repo(self.root)
         return handoff_check.check(
-            root, handoffs, archives, handoff_entries=handoff_entries, archive_entries=archive_entries
+            root, handoffs, archives, handoff_entries=handoff_entries, archive_entries=archive_entries, profile=profile
         )
+
+    def masked(self, profile: str = "public") -> list[tuple[str, str, int]]:
+        """(rule, path, line) with the path masked as printed, so a failing assertion never spells the private name."""
+        findings = self.findings(profile)
+        return sorted((finding.rule, handoff_check.shown(finding.path), finding.line) for finding in findings)
 
     def rules(self) -> list[tuple[str, str, int]]:
         return sorted((finding.rule, finding.path, finding.line) for finding in self.findings())
@@ -356,6 +361,173 @@ class HandoffCheck(unittest.TestCase):
             self.assertEqual(handoff_check.main(["--root-file", "HANDOFF.md", "--handoff", "--archive"]), 0)
             self.assertEqual(handoff_check.main(["--root-file", "HANDOFF.md", "--handoff", "", "--archive", ""]), 0)
         self.assertEqual(output.getvalue().count("handoff check: 1 files, 0 errors, 0 warnings"), 2)
+
+    # The private profile. Failing assertions here never print the private term: each test checks printed output for
+    # it first, with a fixed message, and compares findings only as (rule, masked path, line).
+
+    def test_private_profile_allows_the_private_repositorys_own_identifiers(self):
+        lines = [
+            f"The {PRIVATE} work.",  # 9 the name in text
+            "Account 0123456789abcdef0123456789ABCDEF.",  # 10 32-hex
+            "Version 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b.",  # 11 UUID-like
+            "[notes](private/notes.md)",  # 12 a link into private/
+        ]
+        text = "\n".join(lines) + "\n"
+        self.tree.write("handoff/own-identifiers.md", handoff(body="## Done\n\n" + text))
+        self.assertEqual(
+            self.tree.masked("public"), [("R8", "handoff/own-identifiers.md", line) for line in (9, 10, 11, 12)]
+        )
+        self.assertEqual(self.tree.masked("private"), [])
+        self.tree.write("HANDOFF.md", ROOT + text)
+        self.tree.write("docs/history/handoff/2026-12-02-own-identifiers-kept.md", archive(body="## Done\n\n" + text))
+        self.tree.write("docs/history/handoff-2026-11-01.md", text)
+        self.assertEqual(self.tree.masked("private"), [])
+
+    def test_private_profile_keeps_emails_run_links_and_file_names(self):
+        run = "https://github.com/example/repo/actions/runs/1"
+        self.tree.write("handoff/mail-notes.md", handoff(body="## Done\n\nMail owner@gmail.example.net.\n"))
+        self.tree.write("handoff/run-notes.md", handoff(body=f"## Done\n\nSee {run}.\n"))
+        self.tree.write("docs/history/handoff/2026-12-02-run-kept.md", archive(body=f"## Evidence\n\nSee {run}.\n"))
+        self.tree.write(f"handoff/{PRIVATE.lower()}-notes.md", handoff())
+        self.assertEqual(
+            self.tree.masked("private"),
+            [
+                ("R8", "handoff/***-notes.md", 0),
+                ("R8", "handoff/mail-notes.md", 9),
+                ("R8", "handoff/run-notes.md", 9),
+            ],
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = handoff_check.main(["--repo", str(self.tree.root), "--profile", "private"])
+        printed = output.getvalue()
+        self.assertFalse(PRIVATE.lower() in printed.lower(), "private term printed")
+        self.assertEqual(status, 1)
+        self.assertIn("error: handoff/***-notes.md: R8", printed)
+        self.assertIn("handoff check: 5 files, 3 errors, 0 warnings", printed)
+
+    def test_private_profile_from_the_command_line(self):
+        self.tree.write("handoff/own-name.md", handoff(body=f"## Done\n\nThe {PRIVATE} work.\n"))
+        files = ["--root-file", "HANDOFF.md", "--handoff", "handoff/own-name.md", "--archive"]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            statuses = [
+                handoff_check.main(["--repo", str(self.tree.root)]),
+                handoff_check.main(["--repo", str(self.tree.root), "--profile", "private"]),
+            ]
+            with contextlib.chdir(self.tree.root):
+                statuses += [
+                    handoff_check.main(files),
+                    handoff_check.main([*files, "--profile", "private"]),
+                    handoff_check.main(["--profile", "private", *files]),
+                ]
+        printed = output.getvalue()
+        self.assertFalse(PRIVATE.lower() in printed.lower(), "private term printed")
+        self.assertEqual(statuses, [1, 0, 1, 0, 0])
+        self.assertEqual(printed.count("error: handoff/own-name.md:9: R8"), 2)
+        self.assertEqual(printed.count("handoff check: 2 files, 0 errors, 0 warnings"), 3)
+
+    def test_unknown_profile_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            handoff_check.main(["--repo", str(self.tree.root), "--profile", "other"])
+        self.assertEqual(raised.exception.code, 2)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            handoff_check.main(["--root-file", str(self.tree.root / "HANDOFF.md"), "--profile", "other"])
+        self.assertEqual(raised.exception.code, 2)
+        root, handoffs, archives, _, _ = handoff_check.from_repo(self.tree.root)
+        with self.assertRaises(ValueError):
+            handoff_check.check(root, handoffs, archives, profile="other")
+        with self.assertRaises(ValueError):
+            handoff_check.split([], profile="other")
+
+    def test_explicit_paths_are_relative_to_the_root_file(self):
+        # Bazel passes an external repository's files as ../<repository>/... from the main repository's runfiles
+        # directory, so the paths are classified relative to the root file's directory, not the working directory.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        tree = Tree(Path(directory.name) / "external")
+        runfiles = Path(directory.name) / "_main"
+        runfiles.mkdir()
+        tree.write("handoff/synthetic-work.md", handoff())
+        tree.write("docs/history/handoff/2026-11-30-synthetic-work.md", archive(archived="2026-11-30"))
+        tree.write("docs/history/handoff-2026-11-01.md", "# Daily\n")
+        tree.write("handoff/notes.txt", "stray\n")
+        archives = [
+            "--archive",
+            "../external/docs/history/handoff/2026-11-30-synthetic-work.md",
+            "../external/docs/history/handoff-2026-11-01.md",
+        ]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.chdir(runfiles):
+            status = handoff_check.main(
+                [
+                    "--root-file",
+                    "../external/HANDOFF.md",
+                    "--handoff",
+                    "../external/handoff/synthetic-work.md",
+                    *archives,
+                ]
+            )
+        self.assertEqual(status, 1)
+        self.assertIn("error: handoff/synthetic-work.md: R7", output.getvalue())
+        self.assertIn("handoff check: 4 files, 1 errors, 0 warnings", output.getvalue())
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.chdir(runfiles):
+            status = handoff_check.main(
+                [
+                    "--root-file",
+                    "../external/HANDOFF.md",
+                    "--handoff",
+                    "../external/handoff/BUILD.bazel",
+                    "../external/handoff/notes.txt",
+                    "--archive",
+                    "../external/docs/history/handoff-2026-11-01.md",
+                ]
+            )
+        self.assertEqual(status, 1)
+        self.assertIn("error: handoff/notes.txt: R3", output.getvalue())
+        self.assertIn("handoff check: 3 files, 1 errors, 0 warnings", output.getvalue())
+        self.assertNotIn("../", output.getvalue())
+
+    def test_private_root_rules_have_their_own_switch(self):
+        self.tree.write(
+            "HANDOFF.md", ROOT + "Branch: claude/synthetic\nStatus: in-progress\n" + "x" * handoff_check.ROOT_MAX_BYTES
+        )
+        findings = self.tree.findings("private")
+        self.assertEqual(
+            sorted((finding.rule, finding.line) for finding in findings), [("R1", 0), ("R2", 12), ("R2", 13)]
+        )
+
+        def run(profile: str) -> tuple[int, str]:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = handoff_check.main(["--repo", str(self.tree.root), "--profile", profile])
+            return status, output.getvalue()
+
+        with (
+            mock.patch.object(handoff_check, "ROOT_RULES_ENFORCED", True),
+            mock.patch.object(handoff_check, "PRIVATE_ROOT_RULES_ENFORCED", False),
+        ):
+            self.assertEqual(handoff_check.split(findings, profile="private"), ([], findings))
+            self.assertEqual(handoff_check.split(findings, profile="public"), (findings, []))
+            status, printed = run("private")
+            self.assertEqual(status, 0)
+            self.assertIn("warning: HANDOFF.md: R1", printed)
+            self.assertIn("(advisory until PRIVATE_ROOT_RULES_ENFORCED)", printed)
+            self.assertIn("handoff check: 1 files, 0 errors, 3 warnings", printed)
+            status, printed = run("public")
+            self.assertEqual(status, 1)
+            self.assertIn("error: HANDOFF.md: R1", printed)
+            self.assertIn("handoff check: 1 files, 3 errors, 0 warnings", printed)
+        with (
+            mock.patch.object(handoff_check, "ROOT_RULES_ENFORCED", False),
+            mock.patch.object(handoff_check, "PRIVATE_ROOT_RULES_ENFORCED", True),
+        ):
+            self.assertEqual(run("private")[0], 1)
+            status, printed = run("public")
+            self.assertEqual(status, 0)
+            self.assertIn("(advisory until ROOT_RULES_ENFORCED)", printed)
 
 
 if __name__ == "__main__":
