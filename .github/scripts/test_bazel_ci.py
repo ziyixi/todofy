@@ -2368,7 +2368,10 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(job["environment"], "production")
         environment = next(step for step in job["steps"]
                            if step.get("name") == "Run the pinned private release entry point")["env"]
-        self.assertEqual(environment["K3S_CLUSTER_CA"], "${{ vars.K3S_CLUSTER_CA }}")
+        self.assertEqual(environment["K3S_CLUSTER_CA"], "${{ secrets.K3S_CLUSTER_CA }}")
+        self.assertEqual(environment["PRIVATE_DEPLOY_VARS"], "${{ secrets.PRIVATE_DEPLOY_VARS }}")
+        # Actions prints a step's env in the public log and masks only secrets, so the publisher reads no variable.
+        self.assertNotIn("vars.", (ROOT / ".github/workflows/private-release.yml").read_text())
         self.assertNotIn("KUBECONFIG", environment)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"][

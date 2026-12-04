@@ -1046,6 +1046,22 @@ class Workflow(unittest.TestCase):
         # A repository gate cannot inject private runtime values into a Worker.
         self.assertIn("&& vars.VPS_DEPLOY_ENABLED == 'true'", effective_ci())
 
+    def test_every_workflow_reads_only_reviewed_public_variables(self):
+        # Actions prints a step's env, with and run text in the public log with variables substituted and masks only
+        # secrets, so a variable read anywhere in a workflow or action is public. Each one here holds a switch or a
+        # value that is public by design; anything private (the private release's settings) is a secret.
+        reviewed = TOGGLES | {
+            "VPS_DEPLOY_ENABLED", CI_VARIABLE, "PERSONAL_CLOUD_AUTO_REPAIR", "WEBSITE_BOOTSTRAP_APPROVAL",
+            # The owner's CMS recipient certificate (a public key) and the website's former repository name.
+            "VPS_BOOTSTRAP_CERT", "WEBSITE_LEGACY_REPOSITORY",
+        }
+        sources = sorted([*(REPO / ".github/workflows").glob("*.yml"), *(REPO / ".github/actions").rglob("*.yml")])
+        self.assertTrue(sources)
+        # (A file name such as deploy-vars.mjs is not a variable.)
+        read = {match for path in sources for match in re.findall(r"(?<![\w./-])vars\.([A-Za-z_]\w*)", path.read_text())}
+        self.assertLessEqual(read, reviewed, sorted(read - reviewed))
+        self.assertNotIn("toJSON(vars)", "".join(path.read_text() for path in sources))
+
     def test_personal_values_come_only_from_secrets_or_placeholders(self):
         for job_name, job in self.jobs.items():
             for step in steps(job):

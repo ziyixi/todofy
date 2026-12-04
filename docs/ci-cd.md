@@ -208,6 +208,12 @@ selected public publications pass, [Private release](../.github/workflows/privat
 publishes once. A private-only selection builds Home's public archive without private credentials. Branch checks
 never deploy. An explicit `all` dispatch follows the same order; app-specific dispatches retain their scope.
 
+Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
+private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
+`production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
+public switches. `release`, `finish-worker` and the migration cutover and rollback refuse to start without either
+setting (`PRIVATE_DEPLOY_VARS_MISSING`, `K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
+
 The private release's own output stays in a runner file too; the public log gets fixed codes only, among them the
 deduplicated `PRIVATE_DIAGNOSTIC=<phase>,<source>,<code>` notices of `tools/bazel/ci/private_diagnostics.py`. A
 dependency read or registry login that the private release retried after a transient failure appears as

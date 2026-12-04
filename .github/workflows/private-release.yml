@@ -28,6 +28,10 @@ on:
         required: true
       PLATFORM_ACCESS_CLIENT_SECRET:
         required: true
+      PRIVATE_DEPLOY_VARS:
+        required: true
+      K3S_CLUSTER_CA:
+        required: true
 
 permissions:
   contents: read
@@ -94,8 +98,8 @@ jobs:
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
           PRIVATE_INFRA_EXPECT: ${{ inputs.expect }}
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
-          PRIVATE_DEPLOY_VARS: ${{ vars.PRIVATE_DEPLOY_VARS }}
-          K3S_CLUSTER_CA: ${{ vars.K3S_CLUSTER_CA }}
+          PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
+          K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -106,6 +110,17 @@ jobs:
         # Every operation's output names private resources, so it stays in a runner file; the public log shows fixed
         # codes, the exit status, fixed runtime diagnostics and bounded plan results in their reviewed shapes.
         run: |
+          # Both settings are production secrets, since Actions prints a step's env in the public log and masks only
+          # secrets. An operation that installs the private workload refuses to run without them, before any action:
+          # empty deploy settings would change the workload silently, and no cluster CA fails only after publishing.
+          # Settings meant to be empty are the JSON object {}.
+          case "$PRIVATE_RELEASE_OPERATION" in
+            release|finish-worker|private-migration-cutover|private-migration-rollback)
+              for setting in PRIVATE_DEPLOY_VARS K3S_CLUSTER_CA; do
+                if [ -z "${!setting}" ]; then echo "::error::${setting}_MISSING"; exit 1; fi
+              done
+              ;;
+          esac
           log="$RUNNER_TEMP/private-operation.log"
           trap 'rm -f "$log"' EXIT
           case "$PRIVATE_RELEASE_OPERATION" in
