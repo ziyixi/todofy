@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
 import { fixture } from './harness.ts';
+import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -175,7 +176,7 @@ describe('GitHub Actions on main', () => {
   /** One completed run a push started on main, as GitHub lists it (synthetic ids and times). */
   const listing = (conclusion: string, id: number, at: string) => () =>
     Response.json({ total_count: 1, workflow_runs: [{ id, workflow_id: 7001, event: 'push', head_branch: 'main', status: 'completed', conclusion, updated_at: at, display_title: 'synthetic' }] });
-  const github = (harness: FlowHarness): string[] => harness.outboundLog.filter((sent) => sent.startsWith('https://api.github.com/'));
+  const github = (harness: FlowHarness): string[] => harness.outboundLog.filter((sent) => sent.startsWith(`https://api.github.com/repos/${REPOSITORY}/actions/`));
 
   it('reads nothing without the token', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY } });
@@ -201,5 +202,24 @@ describe('GitHub Actions on main', () => {
     await h.tick('2026-09-29T11:30:00Z');
     expect(github(h)).toHaveLength(4);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
+  });
+
+  it('reads the CI and infrastructure merges one watched path a tick, keeps them for the brief, and reports no item', async () => {
+    h = await startFlows({ queueProbe: true, opsAgent: true, bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY, GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' } });
+    const sha = 'c'.repeat(40);
+    const ticks = ['2026-09-29T10:00:00Z', '2026-09-29T10:30:00Z', '2026-09-29T11:00:00Z', '2026-09-29T11:30:00Z'];
+    const asked = CHANGES_PATHS.map(({ path }, n) => commitsUrl(REPOSITORY, path, Date.parse(ticks[n] ?? '') - CHANGES_RETENTION_MS));
+    for (const sent of asked) h.routes.set(sent, () => Response.json([]));
+    h.routes.set(asked[2] ?? '', () => Response.json([{ sha, commit: { message: 'infra: synthetic (#42)', committer: { date: '2026-09-29T09:10:00Z' } } }]));
+    for (const at of ticks) await h.tick(at);
+    expect(h.outboundLog.filter((sent) => sent.includes('/commits?'))).toEqual(asked);
+    expect(await (await h.queue()).probeDoc('infra_changes')).toMatchObject({
+      configured: true, consecutive_failures: 0, commits: [{ sha, at: Date.parse('2026-09-29T09:10:00Z'), pr: 42, areas: ['infra'] }],
+    });
+    expect((await items(h)).filter((item) => item.includes('infra'))).toEqual([]);
+    // The brief reads the worker's own clock, long after these ticks: its list is connected, but stale, so unavailable
+    // (the window and its entries: test/items-brief.test.ts and test/infra-changes.test.ts).
+    const brief = await h.ops('OWNER', 'readBrief', { mode: 'full' });
+    expect((brief.ok as { infra_changes: unknown }).infra_changes).toEqual({ status: 'unavailable', entries: [], omitted: 0, truncated: false });
   });
 });

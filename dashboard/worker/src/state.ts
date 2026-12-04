@@ -85,6 +85,7 @@ import {
 } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './github-actions.ts';
+import { changesView, pollChanges, storedChanges } from './infra-changes.ts';
 import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
@@ -449,6 +450,7 @@ export class HomeState extends DurableObject<Env> {
       putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
       fixRunsOpen: FIX_RUNS_OPEN,
       usageHeadline: (now) => headlineOf(this.todaysForecast(now)?.forecasts ?? []),
+      infraChanges: (since, now) => changesView(storedChanges(this.doc<unknown>('infra_changes')), since, now),
     });
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
@@ -527,10 +529,10 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, guard, canary, digest,
-   * cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one armed later than a run waiting
-   * in the queue or a second copy due (the first after the release that bound it), never runs the queue, calls R2 or
-   * copies itself, and does nothing while a restore is unfinished.
+   * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
+   * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
+   * armed later than a run waiting in the queue or a second copy due (the first after the release that bound it), never
+   * runs the queue, calls R2 or copies itself, and does nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
@@ -564,6 +566,7 @@ export class HomeState extends DurableObject<Env> {
         return { outcome: 'exception', calls: 0 };
       });
       const actions = await this.readActions(now);
+      const infraChanges = await this.readChanges(now);
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
@@ -581,6 +584,7 @@ export class HomeState extends DurableObject<Env> {
           drift: drift.outcome,
           drift_calls: drift.calls,
           actions,
+          infra_changes: infraChanges,
           guard: guard.desired.level,
           guard_calls: guard.calls,
           canary: canary,
@@ -1388,6 +1392,17 @@ export class HomeState extends DurableObject<Env> {
     const raw = this.doc<unknown>('actions');
     const result = await pollActions(this.env, storedActions(raw), now);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('actions', result.doc, now);
+    return result.outcome;
+  }
+
+  /**
+   * The tick's read of the CI and infrastructure merges on main (infra-changes.ts): at most one request, its document
+   * rewritten only when it changed. Returns the outcome's code for the tick's log.
+   */
+  private async readChanges(now: number): Promise<string> {
+    const raw = this.doc<unknown>('infra_changes');
+    const result = await pollChanges(this.env, storedChanges(raw), now);
+    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('infra_changes', result.doc, now);
     return result.outcome;
   }
 
