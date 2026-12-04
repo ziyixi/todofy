@@ -97,6 +97,16 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:private)" = "$PRIVATE_REVISION"
           test "$(git -C private rev-parse HEAD)" = "$PRIVATE_REVISION"
+      # The pinned private revision's deny-list (names, hosts, identifiers) over HANDOFF.md, handoff/ and the handoff
+      # archives: the log gets only path:line and a rule id. Branch pushes only, so it never blocks a main deploy.
+      - name: Check the public handoff files against the private deny-list
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: |
+          if [ ! -f private/ci/handoff_privacy.py ]; then
+            echo "The pinned private revision has no handoff deny-list."
+            exit 0
+          fi
+          python3 private/ci/handoff_privacy.py --public-root .
       # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
       # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
       - name: Check the private Workers' bindings of Home

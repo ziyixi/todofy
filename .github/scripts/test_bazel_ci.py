@@ -325,6 +325,81 @@ class BazelCI(unittest.TestCase):
                     self.assertIn("PRIVATE_BUILD_SECONDS=", combined)
                     self.assertIn("PRIVATE_TEST_SECONDS=", combined)
 
+    def test_private_handoff_deny_list_runs_on_branch_pushes_only(self):
+        """The pinned private revision's deny-list scans the public handoff files on branch pushes, never on main or
+        a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes through."""
+        name = "Check the public handoff files against the private deny-list"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        matching = [index for index, step in enumerate(steps) if step.get("name") == name]
+        self.assertEqual(len(matching), 1)
+        index = matching[0]
+        step = steps[index]
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
+        self.assertNotIn("env", step)
+        self.assertNotIn("with", step)
+        self.assertNotIn("uses", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("${{", step["run"])
+        self.assertIn("[ ! -f private/ci/handoff_privacy.py ]", step["run"])
+        self.assertEqual(step["run"].count("python3 private/ci/handoff_privacy.py --public-root ."), 1)
+        checkout = next(
+            position for position, entry in enumerate(steps) if entry.get("with", {}).get("path") == "private"
+        )
+        self.assertEqual(steps[checkout]["uses"], "./.github/actions/private-checkout")
+        setup = next(
+            position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
+        )
+        self.assertLess(checkout, index)
+        self.assertLess(index, setup)
+
+        # A python3 stub first on PATH stands in for the deny-list: under Bazel the test's own Python environment
+        # would leak into a real system python3, and the step's job is only the guard and passing the verdict through.
+        for code in (None, 0, 1, 2):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                work = temporary / "work"
+                work.mkdir()
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                stub = tools / "python3"
+                stub.write_text(
+                    "#!/bin/sh\n"
+                    f'echo "python3 $*" >> "{calls}"\n'
+                    'echo "synthetic deny-list arguments: $*"\n'
+                    "echo 'synthetic deny-list finding' >&2\n"
+                    f"exit {code or 0}\n"
+                )
+                stub.chmod(0o755)
+                if code is not None:
+                    (work / "private/ci").mkdir(parents=True)
+                    (work / "private/ci/handoff_privacy.py").write_text("")
+                # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=work,
+                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                logged = calls.read_text().splitlines() if calls.exists() else []
+                if code is None:
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr, logged),
+                        (0, "The pinned private revision has no handoff deny-list.\n", "", []),
+                    )
+                else:
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr, logged),
+                        (
+                            code,
+                            "synthetic deny-list arguments: private/ci/handoff_privacy.py --public-root .\n",
+                            "synthetic deny-list finding\n",
+                            ["python3 private/ci/handoff_privacy.py --public-root ."],
+                        ),
+                    )
+
     def test_private_check_holds_the_private_workers_to_homes_ops_bindings(self):
         """The pinned private revision's Worker configs are checked with ops_bindings.py (only an app's own OpsReportApi
         binding to Home) before the private targets run; it prints no finding, the log being public."""
