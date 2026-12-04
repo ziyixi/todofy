@@ -1,8 +1,8 @@
 # Let the private submodule reuse the handoff check
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -17,17 +17,14 @@ Updated: 2026-12-04
 - Tests: six new handoff check tests (the existing ones unchanged, their private-term assertions now use fixed
   messages) and a behavioural test of the new workflow step. `docs/ci-cd.md` describes both.
 
-## Remaining
+## Evidence
 
-- Branch CI: Changes green (the merged-branch handoff step included), every `*_deploy` false, Private Bazel's plan log
-  shows the skip message and `PRIVATE_PLAN_SUMMARY` with mode=skip and release=false, CI gate green. Expect about 139
-  selected tests: any workflow change reaches them through the `//.github/workflows:files` glob filegroup; none is a
-  release or a Worker recipe check.
-
-## Merge order
-
-Merge before the private per-branch handoff pin opens: its private check passes `--profile private`.
+No release or Worker recipe target is selected. Any workflow change selects about 140 tests through the
+`//.github/workflows:files` glob filegroup; none of them is a release. Locally the handoff tests (43), the workflow
+tests and the docs tests pass, and the private profile reports only root R1/R2 warnings on the pinned private
+revision.
 
 ## After release
 
-Main's CI gate and the same-SHA Personal cloud reconcile green with no deploy job; then archive this file.
+The private per-branch handoff change and its pin use `--profile private`; the public root rules stay advisory until
+that pin lands (the `handoff-root-rules` follow-up).
