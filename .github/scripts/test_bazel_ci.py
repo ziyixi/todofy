@@ -5,6 +5,7 @@ from graphlib import TopologicalSorter
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -402,8 +403,21 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         return next(step["run"] for step in workflow["jobs"][job]["steps"] if step.get("name") == name)
 
+    # A stand-in for Git that answers the private checkout's tree id (SYNTHETIC_PRIVATE_TREE; empty fails, printing
+    # nothing, as `rev-parse --verify --quiet` does) and hands every other command to the real Git.
+    STUB_GIT = """#!/bin/sh
+if [ "$#" = 6 ] && [ "$1 $2 $3 $4 $5" = "-C private rev-parse --verify --quiet" ] && [ "$6" = 'HEAD^{tree}' ]; then
+  [ -n "$SYNTHETIC_PRIVATE_TREE" ] || exit 128
+  printf '%s\\n' "$SYNTHETIC_PRIVATE_TREE"
+  exit 0
+fi
+exec "$SYNTHETIC_GIT" "$@"
+"""
+    # The synthetic private checkout's tree id, the index's key.
+    PRIVATE_TREE = hashlib.sha1(b"synthetic private tree").hexdigest()
+
     def run_private_step(self, script, temporary, **environment):
-        """Run a private check step from the repository root with the stub Bazel and the test's own Python."""
+        """Run a private check step from the repository root with the stub Bazel and Git and the test's own Python."""
         (temporary / "bazel-stub.py").write_text(self.STUB_BAZEL)
         for name, command in (
             ("bazel", '"$SYNTHETIC_PYTHON" "$SYNTHETIC_BAZEL" "$@"'),
@@ -413,6 +427,8 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
             tool.parent.mkdir(exist_ok=True)
             tool.write_text(f"#!/bin/sh\nexec {command}\n")
             tool.chmod(0o755)
+        (temporary / "bin" / "git").write_text(self.STUB_GIT)
+        (temporary / "bin" / "git").chmod(0o755)
         result = subprocess.run(
             ["bash", "-e", "-c", script],
             cwd=ROOT,
@@ -425,6 +441,8 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 "GITHUB_ENV": str(temporary / "github-env"),
                 "SYNTHETIC_PYTHON": sys.executable,
                 "SYNTHETIC_BAZEL": str(temporary / "bazel-stub.py"),
+                "SYNTHETIC_GIT": shutil.which("git") or "git-not-installed",
+                "SYNTHETIC_PRIVATE_TREE": self.PRIVATE_TREE,
                 **environment,
             },
             capture_output=True,
@@ -926,10 +944,27 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         )
         self.assertNotIn("private-targets.txt", self.private_step("shards", "Build and test private targets shard"))
         # Both steps run the planner's private test query with the planner's flags, bounded by the test steps'
-        # deadline, Bazel's output in runner files the step deletes.
-        for job, name in (("plan", self.INDEX_STEP), ("shards", self.SELECT_STEP)):
+        # deadline, Bazel's output in runner files the step deletes. Before it, they read the private checkout's tree
+        # id, the index's key, which reaches only the index script: no export, no step env, no output.
+        for job, name, command in (("plan", self.INDEX_STEP, "encode"), ("shards", self.SELECT_STEP, "decode")):
             with self.subTest(step=name):
                 script = self.private_step(job, name)
+                lines = [line.strip() for line in script.splitlines()]
+                key = "if ! key=$(git -C private rev-parse --verify --quiet 'HEAD^{tree}' 2> /dev/null); then"
+                self.assertEqual(
+                    lines[lines.index(key) : lines.index(key) + 4],
+                    [key, 'echo "::error::PRIVATE_TARGET_INDEX_KEY_FAILED"', "exit 1", "fi"],
+                )
+                self.assertLess(lines.index(key), next(i for i, line in enumerate(lines) if "bazel query" in line))
+                self.assertEqual([line for line in lines if "$key" in line], [lines[-1]])
+                self.assertTrue(
+                    lines[-1].startswith(
+                        f'PRIVATE_TARGET_INDEX_KEY="$key" python3 tools/bazel/ci/private_target_index.py {command} '
+                    )
+                )
+                self.assertNotIn("export", script)
+                step = next(step for step in workflow["jobs"][job]["steps"] if step.get("name") == name)
+                self.assertNotIn("PRIVATE_TARGET_INDEX_KEY", json.dumps(step.get("env", {})))
                 queries = [line.strip() for line in script.splitlines() if "bazel query" in line]
                 self.assertEqual(
                     queries,
@@ -977,9 +1012,8 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
                 document = selection["document"].decode()
                 self.assertNotIn("synthetic", document, "a private label reached the index")
                 self.assertNotIn("private", document, "a private label reached the index")
-                self.assertEqual(
-                    set(json.loads(document)), {"version", "universe_sha256", "universe_count", "selected"}
-                )
+                self.assertNotIn(self.PRIVATE_TREE, document, "the key reached the index")
+                self.assertEqual(set(json.loads(document)), {"version", "universe_hmac", "universe_count", "selected"})
                 tools = ["bazel-args", "bazel-stub.py", "bin"]
                 self.assertEqual(
                     selection["kept"],
@@ -1029,6 +1063,43 @@ sys.exit((1 if args[0] == "build" else 3) if failing else 0)
         self.assertEqual(result.returncode, 1, "exit status")
         self.assertEqual(combined, "PRIVATE_TARGET_INDEX_UNIVERSE_MISMATCH\n")
         self.assertIsNone(selection["listing"], "a refused index left a shard list")
+
+    def test_private_selection_refuses_another_private_tree(self):
+        """The index's order and digest are keyed with the private checkout's tree id: a shard on another private tree
+        refuses the index though its query lists the same tests, and the log names neither a test nor a tree."""
+        labels = [f"@private//synthetic/tree:t{index}_test" for index in range(4)]
+        other = hashlib.sha256(b"another synthetic private tree").hexdigest()
+        selection = self.select_shard(labels, 0, 3, shard_environment={"SYNTHETIC_PRIVATE_TREE": other})
+        self.assertEqual(selection["index"][0].returncode, 0, "exit status")
+        result, combined, _ = selection["select"]
+        self.assertEqual(result.returncode, 1, "exit status")
+        self.assertEqual(combined, "PRIVATE_TARGET_INDEX_UNIVERSE_MISMATCH\n")
+        self.assertIsNone(selection["listing"], "a refused index left a shard list")
+        # The same tree on both runners selects as before.
+        same = self.select_shard(labels, 0, 3, shard_environment={"SYNTHETIC_PRIVATE_TREE": self.PRIVATE_TREE})
+        self.assertEqual(same["listing"], self.awk_shard(labels, 0, 3), "a shard's list changed")
+
+    def test_private_index_key_failure_stops_before_the_query(self):
+        """Without the private checkout's tree id the index and selection steps fail with
+        PRIVATE_TARGET_INDEX_KEY_FAILED alone, before any Bazel command, and write nothing."""
+        for job, name in (("plan", self.INDEX_STEP), ("shards", self.SELECT_STEP)):
+            with self.subTest(step=name), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                (temporary / "private-targets.txt").write_text("@private//synthetic/key:t0_test\n")
+                result, combined, calls = self.run_private_step(
+                    self.private_step(job, name),
+                    temporary,
+                    SYNTHETIC_PRIVATE_TREE="",
+                    SYNTHETIC_UNIVERSE=json.dumps(self.UNSELECTED),
+                    SHARD_INDEX="0",
+                    SHARD_COUNT="3",
+                )
+                self.assertEqual(result.returncode, 1, "exit status")
+                self.assertEqual(combined, "::error::PRIVATE_TARGET_INDEX_KEY_FAILED\n")
+                self.assertEqual(calls, [], "Bazel ran without the key")
+                for kept in ("private-universe.txt", "private-query.log", "private-target-index.json"):
+                    self.assertFalse((temporary / kept).exists())
+                self.assertFalse((temporary / "private-shard-targets.txt").exists())
 
     def test_private_target_query_stops_at_the_deadline(self):
         """The query that the index and selection steps add runs before the deadline-bounded test step and is bounded

@@ -2,19 +2,35 @@
 
 import contextlib
 import hashlib
+import hmac
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import private_target_index as index
 
 CANONICAL = "@@+local_repository+private//"
 SHORT = "@private//"
 SYNTHETIC = [f"synthetic/{package}:{name}_test" for package in ("a", "b", "c") for name in ("one", "two", "three")]
+# Synthetic private tree ids, a SHA-1 and a SHA-256 Git object id.
+KEY = hashlib.sha1(b"synthetic private tree").hexdigest()
+OTHER_KEY = hashlib.sha256(b"another synthetic private tree").hexdigest()
+
+
+def keyed(key, purpose, text):
+    """The index's HMAC-SHA256 under `key` (the tree id's text) of `purpose`, a NUL and `text`."""
+    return hmac.new(key.encode(), purpose + b"\0" + text.encode(), hashlib.sha256).hexdigest()
+
+
+def keyed_universe(labels, key):
+    """The universe in the key's order: by each label's HMAC, then by the label."""
+    return sorted(set(labels), key=lambda label: (keyed(key, b"position", label), label))
 
 
 def awk_shard(lines, shard_index, shard_count):
@@ -38,6 +54,9 @@ class PrivateTargetIndexTests(unittest.TestCase):
         self.targets = self.directory / "private-targets.txt"
         self.index = self.directory / "private-target-index.json"
         self.shard = self.directory / "private-shard-targets.txt"
+        environment = mock.patch.dict(os.environ, {index.KEY_VARIABLE: KEY})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def run_main(self, *arguments):
         """Status, stdout and stderr of the command line; a usage error's SystemExit status counts as its status."""
@@ -113,16 +132,16 @@ class PrivateTargetIndexTests(unittest.TestCase):
                             "a shard's list differs from the awk round robin",
                         )
 
-    def test_the_index_holds_sorted_positions_in_the_planners_order(self):
-        """The document is the digest of the sorted distinct universe, its size and each selected label's position
-        in it, in the planner's order; it holds no label."""
+    def test_the_index_holds_keyed_positions_in_the_planners_order(self):
+        """The document is the keyed digest of the distinct universe in the key's order, its size and each selected
+        label's position in that order, in the planner's order; it holds no label and not the key."""
         query = [CANONICAL + label for label in reversed(SYNTHETIC)] + [SHORT + SYNTHETIC[0]]
         targets = [SHORT + SYNTHETIC[5], SHORT + SYNTHETIC[1], SHORT + SYNTHETIC[7]]
         self.assertEqual(self.encode(query, targets), (0, "", ""))
-        ordered = sorted(SHORT + label for label in SYNTHETIC)
+        ordered = keyed_universe([SHORT + label for label in SYNTHETIC], KEY)
         expected = {
             "version": 1,
-            "universe_sha256": hashlib.sha256("\n".join(ordered).encode()).hexdigest(),
+            "universe_hmac": keyed(KEY, b"universe", "\n".join(ordered)),
             "universe_count": len(SYNTHETIC),
             "selected": [ordered.index(target) for target in targets],
         }
@@ -130,8 +149,64 @@ class PrivateTargetIndexTests(unittest.TestCase):
         self.assertEqual(json.loads(text), expected, "unexpected index document")
         self.assertNotIn("synthetic", text, "a label reached the index")
         self.assertNotIn("private", text, "a label reached the index")
+        self.assertNotIn(KEY, text, "the key reached the index")
         self.assertEqual(self.decode(0, 1), (0, "", ""))
         self.assertEqual(self.shard.read_text(), "".join(target + "\n" for target in targets), "order was lost")
+
+    def test_without_the_key_a_known_list_names_no_position(self):
+        """The order and the digest depend on the key: for the whole list, selected in name order, the positions
+        are not the names' sorted positions, another key gives other positions and another digest, and the plain
+        SHA-256 of the list confirms nothing. Decoding with another key is a different universe."""
+        labels = [SHORT + label for label in SYNTHETIC]
+        everything = sorted(labels)
+        documents = {}
+        for key in (KEY, OTHER_KEY):
+            with mock.patch.dict(os.environ, {index.KEY_VARIABLE: key}):
+                self.assertEqual(self.encode([CANONICAL + label for label in SYNTHETIC], everything), (0, "", ""))
+            documents[key] = json.loads(self.index.read_text())
+        for key, document in documents.items():
+            self.assertEqual(sorted(document["selected"]), list(range(len(labels))), "not every position")
+            self.assertNotEqual(document["selected"], list(range(len(labels))), "positions follow the names")
+            self.assertEqual(document["selected"], [keyed_universe(labels, key).index(label) for label in everything])
+            for plain in ("\n".join(everything), "\n".join(everything) + "\n"):
+                self.assertNotEqual(document["universe_hmac"], hashlib.sha256(plain.encode()).hexdigest())
+        self.assertNotEqual(documents[KEY]["selected"], documents[OTHER_KEY]["selected"], "the key changes nothing")
+        self.assertNotEqual(documents[KEY]["universe_hmac"], documents[OTHER_KEY]["universe_hmac"])
+        # The index on disk is OTHER_KEY's; this test's environment decodes with KEY.
+        self.assert_quiet_failure(self.decode(0, 1), index.UNIVERSE_MISMATCH, labels)
+        self.assertFalse(self.shard.exists(), "a failed decode wrote a shard list")
+        with mock.patch.dict(os.environ, {index.KEY_VARIABLE: OTHER_KEY}):
+            self.assertEqual(self.decode(0, 1), (0, "", ""))
+        self.assertEqual(self.shard.read_text(), "".join(label + "\n" for label in everything))
+
+    def test_a_missing_or_malformed_key_fails_before_any_file_is_written(self):
+        """The key is a Git object id in the environment; anything else fails with its fixed code, printing neither
+        the key nor a label, and writes no index or shard list."""
+        labels = [CANONICAL + label for label in SYNTHETIC]
+        self.assertEqual(self.encode(labels, [SHORT + SYNTHETIC[0]]), (0, "", ""))
+        document = self.index.read_bytes()
+        keys = {
+            "empty": "",
+            "upper": KEY.upper(),
+            "short": KEY[:39],
+            "long": KEY + "0",
+            "not hex": "g" * 40,
+            "spaced": KEY + "\n",
+            "between lengths": OTHER_KEY[:50],
+        }
+        for name, key in keys.items():
+            with self.subTest(key=name), mock.patch.dict(os.environ, {index.KEY_VARIABLE: key}):
+                self.index.write_bytes(document)
+                self.shard.unlink(missing_ok=True)
+                self.assert_quiet_failure(self.decode(0, 1), index.KEY_INVALID, labels)
+                self.assertFalse(self.shard.exists(), "a failed decode wrote a shard list")
+                self.index.unlink()
+                self.assert_quiet_failure(self.encode(labels, [SHORT + SYNTHETIC[0]]), index.KEY_INVALID, labels)
+                self.assertFalse(self.index.exists(), "a failed encode left an index")
+        with mock.patch.dict(os.environ):
+            del os.environ[index.KEY_VARIABLE]
+            self.assert_quiet_failure(self.encode(labels, [SHORT + SYNTHETIC[0]]), index.KEY_INVALID, labels)
+        self.assertEqual(list(self.directory.glob(".private-target-index-*")), [], "a temporary file was left")
 
     def test_an_empty_selection_and_an_empty_shard_write_empty_files(self):
         self.assertEqual(self.encode([CANONICAL + label for label in SYNTHETIC], []), (0, "", ""))
@@ -192,9 +267,14 @@ class PrivateTargetIndexTests(unittest.TestCase):
             "version float": {**valid, "version": 1.0},
             "no version": {key: value for key, value in valid.items() if key != "version"},
             "extra key": {**valid, "labels": []},
-            "digest not hex": {**valid, "universe_sha256": "z" * 64},
-            "digest short": {**valid, "universe_sha256": valid["universe_sha256"][:12]},
-            "digest upper": {**valid, "universe_sha256": valid["universe_sha256"].upper()},
+            "digest not hex": {**valid, "universe_hmac": "z" * 64},
+            "digest short": {**valid, "universe_hmac": valid["universe_hmac"][:12]},
+            "digest upper": {**valid, "universe_hmac": valid["universe_hmac"].upper()},
+            "digest as a number": {**valid, "universe_hmac": 0},
+            "former digest name": {
+                **{key: value for key, value in valid.items() if key != "universe_hmac"},
+                "universe_sha256": valid["universe_hmac"],
+            },
             "count as text": {**valid, "universe_count": str(count)},
             "count true": {**valid, "universe_count": True},
             "count negative": {**valid, "universe_count": -1},
@@ -283,7 +363,11 @@ class PrivateTargetIndexTests(unittest.TestCase):
 
         def run(*arguments):
             return subprocess.run(
-                [sys.executable, script, *map(str, arguments)], capture_output=True, text=True, check=False
+                [sys.executable, script, *map(str, arguments)],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, index.KEY_VARIABLE: KEY},
             )
 
         duplicate = run("encode", "--universe", self.universe, "--targets", self.targets, "--output", self.index)

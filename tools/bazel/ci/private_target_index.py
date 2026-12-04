@@ -4,29 +4,33 @@ In sharded mode the Private Bazel plan job lists every private test with the pla
 planner's selection against that list:
 
     bazel query 'tests(@private//:check)' --output=label ... > UNIVERSE
-    python3 tools/bazel/ci/private_target_index.py encode --universe UNIVERSE --targets TARGETS --output INDEX
+    PRIVATE_TARGET_INDEX_KEY=KEY python3 tools/bazel/ci/private_target_index.py encode \\
+        --universe UNIVERSE --targets TARGETS --output INDEX
 
-INDEX is the only file the job uploads for the shards: `{"version": 1, "universe_sha256": <hex>, "universe_count":
-<n>, "selected": [<positions>]}`, where the universe is the sorted list of distinct labels, its digest is the SHA-256
-of those labels joined by newlines, and `selected` holds each selected test's 0-based position in it, in the
-planner's order. Each shard runs the same query and
+INDEX is the only file the job uploads for the shards: `{"version": 1, "universe_hmac": <hex>, "universe_count":
+<n>, "selected": [<positions>]}`. KEY is the pinned private checkout's tree id (`git -C private rev-parse
+'HEAD^{tree}'`), which only a private checkout has. The universe is the list of distinct labels ordered by each
+label's HMAC-SHA256 under KEY, its digest is the HMAC-SHA256 under KEY of that list joined by newlines, and
+`selected` holds each selected test's 0-based position in it, in the planner's order: without the tree id the
+positions name no test and the digest confirms no list. Each shard runs the same query and, with the same KEY,
 
-    python3 tools/bazel/ci/private_target_index.py decode --universe UNIVERSE --index INDEX \\
-        --shard-index I --shard-count N --output SHARD_TARGETS
+    PRIVATE_TARGET_INDEX_KEY=KEY python3 tools/bazel/ci/private_target_index.py decode \\
+        --universe UNIVERSE --index INDEX --shard-index I --shard-count N --output SHARD_TARGETS
 
 checks the digest and writes, one per line, the labels whose place p in `selected` has p % N == I: the round robin
 `awk 'NF && (c++)%n == i'` applies to the planner's list, so each shard tests what it tested before.
 
 Labels are normalized as the private planner normalizes them: a private label in any spelling (`@private//`,
 `@@+local_repository+private//` and the like) becomes `@private//<rest>`, and blank lines are skipped. Nothing here
-prints a label, a file's content or a position: success prints nothing, a failure prints one fixed code on stderr and
-exits with status 1, and a usage error exits with status 2.
+prints a label, a file's content, the key or a position: success prints nothing, a failure prints one fixed code on
+stderr and exits with status 1, and a usage error exits with status 2.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -34,8 +38,11 @@ import sys
 import tempfile
 
 VERSION = 1
-KEYS = ("version", "universe_sha256", "universe_count", "selected")
+KEYS = ("version", "universe_hmac", "universe_count", "selected")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+# The key: a Git object id, SHA-1 or SHA-256, from the environment so that no command line carries it.
+KEY_VARIABLE = "PRIVATE_TARGET_INDEX_KEY"
+KEY = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 UNREADABLE = "PRIVATE_TARGET_INDEX_UNREADABLE"
 UNWRITABLE = "PRIVATE_TARGET_INDEX_UNWRITABLE"
@@ -45,6 +52,7 @@ UNIVERSE_MISMATCH = "PRIVATE_TARGET_INDEX_UNIVERSE_MISMATCH"
 INVALID = "PRIVATE_TARGET_INDEX_INVALID"
 FAILED = "PRIVATE_TARGET_INDEX_FAILED"
 SHARD_INVALID = "PRIVATE_TARGET_INDEX_SHARD_INVALID"
+KEY_INVALID = "PRIVATE_TARGET_INDEX_KEY_INVALID"
 
 
 class Failure(Exception):
@@ -75,10 +83,23 @@ def read_labels(path):
         raise Failure(UNREADABLE) from None
 
 
-def universe(path):
-    """The sorted distinct normalized labels of a query's output and their digest."""
-    labels = sorted(set(read_labels(path)))
-    return labels, hashlib.sha256("\n".join(labels).encode("utf-8")).hexdigest()
+def read_key(environment):
+    """The index key, the private checkout's tree id, from `environment`; anything else is KEY_INVALID."""
+    value = environment.get(KEY_VARIABLE, "")
+    if not KEY.fullmatch(value):
+        raise Failure(KEY_INVALID)
+    return value.encode("ascii")
+
+
+def keyed(key, purpose, text):
+    """The hex HMAC-SHA256 under `key` of `text`, separated by `purpose` from the key's other uses."""
+    return hmac.new(key, purpose + b"\0" + text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def universe(path, key):
+    """The distinct normalized labels of a query's output in the key's order and the list's keyed digest."""
+    labels = sorted(set(read_labels(path)), key=lambda label: (keyed(key, b"position", label), label))
+    return labels, keyed(key, b"universe", "\n".join(labels))
 
 
 def write(path, text):
@@ -100,9 +121,9 @@ def write(path, text):
         raise Failure(UNWRITABLE) from None
 
 
-def encode(universe_path, targets_path):
-    """The index document of the planner's selection against the query's universe."""
-    labels, digest = universe(universe_path)
+def encode(universe_path, targets_path, key):
+    """The index document of the planner's selection against the query's universe, keyed with `key`."""
+    labels, digest = universe(universe_path, key)
     positions = {label: position for position, label in enumerate(labels)}
     selected, seen = [], set()
     for label in read_labels(targets_path):
@@ -112,7 +133,7 @@ def encode(universe_path, targets_path):
             raise Failure(DUPLICATE)
         seen.add(label)
         selected.append(positions[label])
-    return {"version": VERSION, "universe_sha256": digest, "universe_count": len(labels), "selected": selected}
+    return {"version": VERSION, "universe_hmac": digest, "universe_count": len(labels), "selected": selected}
 
 
 def integer(value):
@@ -133,7 +154,7 @@ def read_index(path):
     count, selected = document["universe_count"], document["selected"]
     if not (integer(document["version"]) and document["version"] == VERSION):
         raise Failure(INVALID)
-    if not (isinstance(document["universe_sha256"], str) and DIGEST.fullmatch(document["universe_sha256"])):
+    if not (isinstance(document["universe_hmac"], str) and DIGEST.fullmatch(document["universe_hmac"])):
         raise Failure(INVALID)
     if not (integer(count) and count >= 0 and isinstance(selected, list)):
         raise Failure(INVALID)
@@ -144,11 +165,11 @@ def read_index(path):
     return document
 
 
-def decode(universe_path, index_path, shard_index, shard_count):
-    """The labels of shard `shard_index` of `shard_count`, in the planner's order."""
+def decode(universe_path, index_path, shard_index, shard_count, key):
+    """The labels of shard `shard_index` of `shard_count`, in the planner's order; `key` must be the encoder's."""
     document = read_index(index_path)
-    labels, digest = universe(universe_path)
-    if document["universe_sha256"] != digest:
+    labels, digest = universe(universe_path, key)
+    if not hmac.compare_digest(document["universe_hmac"], digest):
         raise Failure(UNIVERSE_MISMATCH)
     if document["universe_count"] != len(labels):
         raise Failure(INVALID)
@@ -178,11 +199,12 @@ def main(argv=None):
     if arguments.command == "decode" and not 0 <= arguments.shard_index < arguments.shard_count:
         command_line.error(SHARD_INVALID)
     try:
+        key = read_key(os.environ)
         if arguments.command == "encode":
-            document = encode(arguments.universe, arguments.targets)
+            document = encode(arguments.universe, arguments.targets, key)
             write(arguments.output, json.dumps(document, separators=(",", ":")) + "\n")
         else:
-            labels = decode(arguments.universe, arguments.index, arguments.shard_index, arguments.shard_count)
+            labels = decode(arguments.universe, arguments.index, arguments.shard_index, arguments.shard_count, key)
             write(arguments.output, "".join(label + "\n" for label in labels))
     except Failure as failure:
         print(failure.code, file=sys.stderr)
