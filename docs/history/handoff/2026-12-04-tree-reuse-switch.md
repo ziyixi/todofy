@@ -1,8 +1,8 @@
 # Main reuses a green branch run of the same code tree
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -34,23 +34,8 @@ Updated: 2026-12-04
 
 ## Remaining
 
-1. Branch CI: the full `CI gate` passes on this branch.
-2. The last commit before merging archives this file (`Status: merged`) and adds the `tree-reuse-switch-acceptance`
-   follow-up (`Branch: none`, `Status: follow-up`) with items 3 to 5, so nothing on `main` names this branch.
-3. On the first `main` pushes check in the Changes log and step summary:
-   - the decision is `full` with `SAME_TREE_SAME_BASE`, and `reuse_run_id` names the branch run;
-   - no `Build artifact (worker, <app>)` job ran (archives came from the branch run); an image or the extension is
-     rebuilt only when the branch head SHA differs from main's SHA (always after a squash merge);
-   - only `main_always` leaves ran (the `cpu` and `container` groups, and any leaf tagged `main_always`), Private
-     Bazel ran verified, and `CI gate` passed;
-   - the selected Worker, image and private deploys passed, and the `Personal cloud reconcile` of that SHA passed.
-4. `python3 tools/bazel/ci/metrics.py reuse --runs N`, with N no larger than the pushes since the switch: the
-   `tree mode (acted on), still ran` line should be near zero. A larger window also shows the `sha`-mode shadow
-   decisions on their own line.
-5. Rollback, if a decision looks wrong or a deploy fetches the wrong artifact: set the repository variable
-   `CI_REUSE_MODE=sha` (Settings, Secrets and variables, Actions, Variables) and re-run or push; delete it to turn
-   tree reuse back on. A `full` plan that does not match fails Changes on its own (fail closed), and the same
-   variable gets main going again.
+None on this branch. The branch's `CI gate` passed at the head before this archive commit. The first-push checks
+and the rollback continue in `handoff/tree-reuse-switch-acceptance.md`.
 
 ## Merge order
 
@@ -72,5 +57,4 @@ canary); no private change and no release.
 
 ## After release
 
-The last commit before merging archives this file; the first-push checks and the rollback continue as the
-`tree-reuse-switch-acceptance` follow-up.
+See `handoff/tree-reuse-switch-acceptance.md`.
