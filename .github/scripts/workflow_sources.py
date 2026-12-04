@@ -1,11 +1,13 @@
 """Read local composite steps for the repository's existing workflow safety tests.
 
-This is a test reader, not a workflow generator or a GitHub expression interpreter.
-Only explicit local action calls, scalar inputs, steps a composite selects by literal inputs and exact app
-selectors are expanded. Native job gates, permissions and concurrency remain in the real workflow and are
-tested separately.
+This is a test reader, not a workflow generator. Only explicit local action calls, scalar inputs, steps a composite
+selects by literal inputs and exact app selectors are expanded. Native job gates, permissions and concurrency remain in
+the real workflow and are tested separately, with `evaluate` and `job_condition` below: an evaluator of the GitHub
+expressions those gates use, with GitHub's semantics.
 """
 
+import json
+import math
 import re
 from pathlib import Path
 
@@ -168,3 +170,391 @@ def effective_ci():
             "  " + name + ":\n" + caller, "  " + name + ":\n" + replacement
         )
     return source
+
+
+# GitHub Actions expressions (https://docs.github.com/actions/reference/workflows-and-actions/expressions), as the job
+# and step gates use them: literals, dotted and indexed context properties (an absent one is null), `*` filters, `!`,
+# `<`, `<=`, `>`, `>=`, `==`, `!=`, `&&`, `||`, parentheses, the status functions and the string and JSON functions.
+# A context is a flat mapping of dotted names ("github.event.workflow_run.head_sha", "needs.select.outputs.proceed",
+# "inputs.force_home", "vars.X") to values; a value may also be a nested dictionary or list.
+STATUS_FUNCTIONS = ("success", "failure", "always", "cancelled")
+_TOKENS = re.compile(
+    r"\s*(?:(?P<string>'(?:[^']|'')*')"
+    r"|(?P<number>(?:0x[0-9a-fA-F]+|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![A-Za-z0-9_]))"
+    r"|(?P<operator>==|!=|<=|>=|&&|\|\||[!<>()\[\],.*])"
+    r"|(?P<name>[A-Za-z_][A-Za-z0-9_-]*))"
+)
+_NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+class ExpressionError(ValueError):
+    """An expression this evaluator does not read: an Actions gate it would misjudge fails the test instead."""
+
+
+def _tokens(expression):
+    tokens, position = [], 0
+    expression = expression.strip()
+    while position < len(expression):
+        match = _TOKENS.match(expression, position)
+        if match is None or match.end() == position:
+            raise ExpressionError("unreadable expression at " + str(position))
+        kind = match.lastgroup
+        tokens.append((kind, match.group(kind)))
+        position = match.end()
+    return tokens
+
+
+def _kind(value):
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    return "object"
+
+
+def to_number(value):
+    """GitHub's coercion: null 0, booleans 1 and 0, a JSON number string its value ('' is 0), anything else NaN."""
+    kind = _kind(value)
+    if kind == "null":
+        return 0
+    if kind in ("boolean", "number"):
+        return int(value) if kind == "boolean" else value
+    if kind == "string":
+        text = value.strip()
+        if text == "":
+            return 0
+        if re.fullmatch(r"0x[0-9a-fA-F]+", text):
+            return int(text, 16)
+        if _NUMBER.fullmatch(text):
+            return float(text)
+        return math.nan
+    return math.nan
+
+
+def to_string(value):
+    kind = _kind(value)
+    if kind == "null":
+        return ""
+    if kind == "boolean":
+        return "true" if value else "false"
+    if kind == "number":
+        return str(int(value)) if float(value).is_integer() else repr(value)
+    if kind == "string":
+        return value
+    return "Array" if isinstance(value, list) else "Object"
+
+
+def truthy(value):
+    """Falsy are false, 0, -0, NaN, '' and null; everything else (the string 'false' included) is truthy."""
+    kind = _kind(value)
+    if kind == "number":
+        return value != 0 and not math.isnan(value)
+    if kind == "string":
+        return value != ""
+    return kind == "object" or bool(value)
+
+
+def _compare(left, right):
+    """-1, 0 or 1, or None when unordered: same kinds compare as such (strings ignoring case), others as numbers."""
+    kinds = (_kind(left), _kind(right))
+    if kinds == ("string", "string"):
+        left, right = left.upper(), right.upper()
+    elif kinds[0] == kinds[1] == "object":
+        return 0 if left is right else None
+    elif kinds[0] == kinds[1] in ("null", "boolean"):
+        left, right = int(bool(left)), int(bool(right))
+    else:
+        left, right = to_number(left), to_number(right)
+        if math.isnan(left) or math.isnan(right):
+            return None
+    return (left > right) - (left < right)
+
+
+def _equal(left, right):
+    return _compare(left, right) == 0
+
+
+class _Parser:
+    def __init__(self, tokens):
+        self.tokens, self.position = tokens, 0
+
+    def peek(self, value=None):
+        token = self.tokens[self.position] if self.position < len(self.tokens) else (None, None)
+        return token if value is None else token[1] == value and token[0] == "operator"
+
+    def take(self, value=None):
+        token = self.peek()
+        if token[0] is None or (value is not None and not self.peek(value)):
+            raise ExpressionError("expected " + str(value))
+        self.position += 1
+        return token
+
+    def parse(self):
+        node = self.binary(0)
+        if self.position != len(self.tokens):
+            raise ExpressionError("unexpected trailing tokens")
+        return node
+
+    # Lowest first: ||, &&, then equality, then ordering; ! binds tighter than all of them.
+    LEVELS = (("||",), ("&&",), ("==", "!="), ("<", "<=", ">", ">="))
+
+    def binary(self, level):
+        if level == len(self.LEVELS):
+            return self.unary()
+        node = self.binary(level + 1)
+        while self.peek()[0] == "operator" and self.peek()[1] in self.LEVELS[level]:
+            operator = self.take()[1]
+            node = ("binary", operator, node, self.binary(level + 1))
+        return node
+
+    def unary(self):
+        if self.peek("!"):
+            self.take("!")
+            return ("not", self.unary())
+        return self.postfix()
+
+    def postfix(self):
+        node = self.primary()
+        while True:
+            if self.peek("."):
+                self.take(".")
+                kind, value = self.take()
+                if kind == "name":
+                    node = ("property", node, value)
+                elif (kind, value) == ("operator", "*"):
+                    node = ("filter", node)
+                else:
+                    raise ExpressionError("bad property")
+            elif self.peek("["):
+                self.take("[")
+                index = self.binary(0) if not self.peek("*") else ("star",)
+                if index == ("star",):
+                    self.take("*")
+                self.take("]")
+                node = ("filter", node) if index == ("star",) else ("index", node, index)
+            else:
+                return node
+
+    def primary(self):
+        kind, value = self.take()
+        if kind == "string":
+            return ("literal", value[1:-1].replace("''", "'"))
+        if kind == "number":
+            if value.startswith("0x"):
+                return ("literal", int(value, 16))
+            return ("literal", int(value) if value.isdigit() else float(value))
+        if kind == "operator" and value == "(":
+            node = self.binary(0)
+            self.take(")")
+            return node
+        if kind == "name":
+            if value in ("true", "false"):
+                return ("literal", value == "true")
+            if value == "null":
+                return ("literal", None)
+            if self.peek("("):
+                self.take("(")
+                arguments = []
+                while not self.peek(")"):
+                    arguments.append(self.binary(0))
+                    if not self.peek(")"):
+                        self.take(",")
+                self.take(")")
+                return ("call", value, arguments)
+            return ("context", value)
+        raise ExpressionError("unexpected token")
+
+
+def _child(value, key):
+    if isinstance(value, dict):
+        return next((item for name, item in value.items() if str(name).lower() == str(key).lower()), None)
+    if isinstance(value, list) and _kind(key) == "number" and not math.isnan(key) and float(key).is_integer():
+        return value[int(key)] if 0 <= int(key) < len(value) else None
+    return None
+
+
+class _Evaluation:
+    def __init__(self, context, needs, cancelled, strict):
+        self.context = context
+        self.lowered = {str(name).lower(): name for name in context}
+        self.needs, self.cancelled, self.strict = needs, cancelled, strict
+
+    def lookup(self, parts, *, required=True):
+        """A flat dotted key, or the longest flat prefix descended into; null when absent (an error when strict)."""
+        for cut in range(len(parts), 0, -1):
+            name = self.lowered.get(".".join(str(part) for part in parts[:cut]).lower())
+            if name is not None:
+                value = self.context[name]
+                for part in parts[cut:]:
+                    value = _child(value, part)
+                return value
+        if self.strict and required:
+            raise ExpressionError("unset context value " + ".".join(str(part) for part in parts))
+        return None
+
+    def children(self, parts):
+        """What a `*` filter over a context path lists: `needs.*` lists the job's needs."""
+        if [str(part).lower() for part in parts] == ["needs"] and self.needs is not None:
+            return list(self.needs)
+        nested = self.lookup(parts, required=False)
+        if isinstance(nested, dict):
+            return list(nested)
+        if isinstance(nested, list):
+            return list(range(len(nested)))
+        prefix = ".".join(str(part) for part in parts).lower() + "."
+        names = []
+        for name in self.context:
+            lowered = str(name).lower()
+            if lowered.startswith(prefix) and lowered[len(prefix):].split(".", 1)[0] not in names:
+                names.append(lowered[len(prefix):].split(".", 1)[0])
+        return names
+
+    def paths(self, node):
+        """The context paths a property chain names (several after a `*` filter), or None for any other node."""
+        kind = node[0]
+        if kind == "context":
+            return [[node[1]]]
+        if kind in ("property", "filter", "index"):
+            parents = self.paths(node[1])
+            if parents is None:
+                return None
+            if kind == "property":
+                return [path + [node[2]] for path in parents]
+            if kind == "filter":
+                return [path + [child] for path in parents for child in self.children(path)]
+            key = self.value(node[2])
+            return [path + [key] for path in parents]
+        return None
+
+    def value(self, node):
+        kind = node[0]
+        if kind == "literal":
+            return node[1]
+        paths = self.paths(node)
+        if paths is not None:
+            if self.filtered(node):
+                return [self.lookup(path) for path in paths]
+            return self.lookup(paths[0])
+        if kind == "property":
+            return _child(self.value(node[1]), node[2])
+        if kind == "index":
+            return _child(self.value(node[1]), self.value(node[2]))
+        if kind == "filter":
+            parent = self.value(node[1])
+            return list(parent.values()) if isinstance(parent, dict) else parent if isinstance(parent, list) else []
+        if kind == "not":
+            return not truthy(self.value(node[1]))
+        if kind == "binary":
+            return self.binary(node)
+        if kind == "call":
+            return self.call(node[1], node[2])
+        raise ExpressionError("unknown node")
+
+    @staticmethod
+    def filtered(node):
+        while node[0] in ("property", "index", "filter"):
+            if node[0] == "filter":
+                return True
+            node = node[1]
+        return False
+
+    def binary(self, node):
+        _, operator, left_node, right_node = node
+        left = self.value(left_node)
+        if operator == "&&":
+            return self.value(right_node) if truthy(left) else left
+        if operator == "||":
+            return left if truthy(left) else self.value(right_node)
+        right = self.value(right_node)
+        order = _compare(left, right)
+        if operator == "==":
+            return order == 0
+        if operator == "!=":
+            return order != 0
+        return order is not None and {"<": order < 0, "<=": order <= 0, ">": order > 0, ">=": order >= 0}[operator]
+
+    def results(self):
+        if self.needs is None:
+            raise ExpressionError("a status function needs the job's needs")
+        return [self.lookup(["needs", name, "result"]) for name in self.needs]
+
+    def call(self, name, arguments):
+        lowered = name.lower()
+        if lowered in STATUS_FUNCTIONS:
+            if arguments:
+                raise ExpressionError("status functions take no arguments")
+            if lowered == "always":
+                return True
+            if lowered == "cancelled":
+                return bool(self.cancelled)
+            if lowered == "failure":
+                return "failure" in self.results()
+            return not self.cancelled and all(result == "success" for result in self.results())
+        values = [self.value(argument) for argument in arguments]
+        if lowered == "contains" and len(values) == 2:
+            search, item = values
+            if isinstance(search, list):
+                return any(_equal(element, item) for element in search)
+            return to_string(item).upper() in to_string(search).upper()
+        if lowered in ("startswith", "endswith") and len(values) == 2:
+            text, affix = to_string(values[0]).upper(), to_string(values[1]).upper()
+            return text.startswith(affix) if lowered == "startswith" else text.endswith(affix)
+        if lowered == "format" and values:
+            def piece(text):
+                if text in ("{{", "}}"):
+                    return text[0]
+                if re.fullmatch(r"\{[0-9]+\}", text):
+                    return to_string(values[1 + int(text[1:-1])])
+                return text
+            return "".join(piece(text) for text in re.split(r"(\{\{|\}\}|\{[0-9]+\})", to_string(values[0])))
+        if lowered == "join" and len(values) in (1, 2):
+            separator = to_string(values[1]) if len(values) == 2 else ","
+            items = values[0] if isinstance(values[0], list) else [values[0]]
+            return separator.join(to_string(item) for item in items)
+        if lowered == "tojson" and len(values) == 1:
+            return json.dumps(values[0], indent=2)
+        if lowered == "fromjson" and len(values) == 1:
+            return json.loads(to_string(values[0]))
+        raise ExpressionError("unsupported function " + name)
+
+
+def _strip(expression):
+    expression = expression.strip()
+    if expression.startswith("${{") and expression.endswith("}}") and expression.count("${{") == 1:
+        expression = expression[3:-2]
+    elif "${{" in expression:
+        raise ExpressionError("an embedded expression is not a condition")
+    return expression.strip()
+
+
+def evaluate(expression, context, *, needs=None, cancelled=False, strict=False):
+    """The value of an Actions expression (with or without its `${{ }}`) in `context`; `needs` is the job's needs
+    list, which `needs.*` and the status functions read, and `cancelled` whether the run was cancelled. With `strict`,
+    every context value the expression reads must be set in `context` (None for a null one), so a truth table names
+    each value for each event instead of relying on absence."""
+    tree = _Parser(_tokens(_strip(expression))).parse()
+    return _Evaluation(context, needs, cancelled, strict).value(tree)
+
+
+def uses_status_function(expression):
+    """Whether the expression calls success(), failure(), always() or cancelled()."""
+    tokens = _tokens(_strip(expression))
+    return any(
+        kind == "name" and value.lower() in STATUS_FUNCTIONS and following == ("operator", "(")
+        for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)])
+    )
+
+
+def job_condition(job, context, *, cancelled=False, strict=False):
+    """Whether Actions runs a job: its `if` (none means `success()`), with `success() &&` in front when the
+    expression calls no status function, as GitHub applies it. The status functions read the job's direct needs."""
+    needs = job.get("needs", [])
+    needs = [needs] if isinstance(needs, str) else list(needs)
+    expression = job.get("if", "success()")
+    if not uses_status_function(expression):
+        expression = "success() && (" + _strip(expression) + ")"
+    return truthy(evaluate(expression, context, needs=needs, cancelled=cancelled, strict=strict))

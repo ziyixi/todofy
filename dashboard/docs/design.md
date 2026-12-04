@@ -119,7 +119,7 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 ### 4.1 GitHub Actions on main
 
 With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
-only) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
+only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
 (`ACTIONS_CALLS_PER_TICK`, in `outboundPerTick()`) of GitHub's REST API: the latest completed runs on `main` of one
 workflow of the allowlist in [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so
 each is read every few ticks. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
@@ -493,9 +493,10 @@ outbound calls are unchanged; the workerd suite also calls it over real service 
 
 The ops agent's policy lives in the private submodule; Home reads only its compiled form, `OPS_POLICY`
 (`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
-The release compiles it on the protected runner from the selected source's exact private gitlink (the private
-catalogue action, `ops-policy-file`), and Home's own parser and registry, bundled into the checked archive
-(`deploy/ops-policy.mjs`), check it before the deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
+The release compiles it on the protected runner from the private commit its registration comes from, the newest
+released private source on the selected source's history (the private catalogue action, `ops-policy-file`), and
+Home's own parser and registry, bundled into the checked archive (`deploy/ops-policy.mjs`), check it before the
+deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
 of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
 the release instead of reaching Home. The private policy documents and their generator are inputs of the private
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.

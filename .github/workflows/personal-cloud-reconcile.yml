@@ -233,6 +233,7 @@ jobs:
         with:
           ref: ${{ needs.context.outputs.source_sha }}
           persist-credentials: false
+      # The newest released private source on this main's history, as Home's release reads it.
       - name: Generate registration from the selected private source
         id: private_catalog
         uses: ./.github/actions/private-catalog
@@ -240,6 +241,9 @@ jobs:
           source-root: .
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/private-catalog.json
+          source: released
+          github-token: ${{ github.token }}
+          source-sha: ${{ needs.context.outputs.source_sha }}
       - name: Compare actual Worker, D1, DO and R2 identities
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
