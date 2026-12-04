@@ -21,7 +21,8 @@ import urllib.request
 
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-# The workflow token's identity: only a workflow's own release writes a private deployment record.
+# Private release records are written with the workflow token, so their creator is github-actions[bot]; a record by
+# any other creator is skipped.
 CREATOR = "github-actions[bot]"
 RECORDS = 100
 STATUSES = 10
