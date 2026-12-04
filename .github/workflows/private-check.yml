@@ -102,6 +102,32 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:private)" = "$PRIVATE_REVISION"
           test "$(git -C private rev-parse HEAD)" = "$PRIVATE_REVISION"
+      # The pinned private revision's guarded-path check: every guarded-path entry of the ops policy must still cover a
+      # tracked file of this tree or of the pinned private checkout, and a rename since the base must not leave a covered
+      # file uncovered, with Home's path semantics (checked first against the shared cases file). The log gets fixed
+      # codes and counts only. A revision from before the check (GUARD_SINCE not in its history) is skipped.
+      - name: Check the guarded public paths
+        if: ${{ !inputs.verified }}
+        env:
+          GUARD_SINCE: 7203fdf20936b381f996886b088e1e6c3af646d9
+          BASE_SHA: ${{ inputs.base }}
+        run: |
+          required=false
+          if git -C private cat-file -e "${GUARD_SINCE}^{commit}" 2> /dev/null \
+            && git -C private merge-base --is-ancestor "$GUARD_SINCE" HEAD 2> /dev/null; then
+            required=true
+          fi
+          if [ ! -f private/ops/check_paths.py ]; then
+            if [ "$required" = true ]; then
+              echo "::error::GUARDED_PATHS_CHECK_MISSING"
+              exit 1
+            fi
+            echo "GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN"
+            exit 0
+          fi
+          args=(--parent . --cases dashboard/worker/test/fixtures/guarded-path-cases.json)
+          if [ -n "$BASE_SHA" ]; then args+=(--base "$BASE_SHA"); fi
+          python3 private/ops/check_paths.py "${args[@]}"
       # The pinned private revision's deny-list (names, hosts, identifiers) over HANDOFF.md, handoff/ and the handoff
       # archives: the log gets only path:line and a rule id. Branch pushes only, so it never blocks a main deploy.
       - name: Check the public handoff files against the private deny-list
