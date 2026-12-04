@@ -49,6 +49,23 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
+/**
+ * The Newsletter status counters of records that may hide an email, a packet or a Notion write: Fleet's side-effect
+ * kinds (fleet/worker/src/health.ts DELIVERY_KINDS and NOTION_KINDS) as its `unknown_<kind>` counters.
+ */
+const SIDE_EFFECT_COUNTERS = ['unknown_delivery', 'unknown_packets', 'unknown_notion_entities', 'unknown_notion_versions'] as const;
+/**
+ * Whether a Newsletter batch's own records are gone, by the counters of a fresh status: the inbox's recovery of a batch
+ * item (state.ts projectInbox). The strip keeps a dismissed batch through a zero count instead (state.ts
+ * attentionResolved), and other records never end a side-effect batch: interrupted activities and workflow attempts
+ * alone never warn. A status that does not classify its records counts every one, as Fleet does.
+ */
+export function newsletterBatchCleared(code: string, counters: Readonly<Record<string, number>>): boolean {
+  if (code === 'newsletter_side_effect_unknown' && SIDE_EFFECT_COUNTERS.every((key) => typeof counters[key] === 'number')) {
+    return SIDE_EFFECT_COUNTERS.every((key) => counters[key] === 0);
+  }
+  return counters.unknown_count === 0;
+}
 /** A workflow's failures on main: a new start (failures after a success the reads missed) is a new occurrence. */
 const ACTIONS_FAILED_CODES: readonly string[] = ACTIONS_WORKFLOWS.map((workflow) => workflow.code);
 /** A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it. */

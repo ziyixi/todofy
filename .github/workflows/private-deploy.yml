@@ -1,15 +1,24 @@
 name: Private lane
 
-# The private release lane, in shadow (docs/ci-cd.md, "Private lane"). After each successful CI push run on main it
-# plans the private release and compares Home's private inputs as the lane would, runs the read-only private check,
-# and reports whether that agrees with what CI did (PRIVATE_LANE_SHADOW). It releases and deploys nothing: CI still
-# releases the private application and Home. .github/scripts/private_lane.py makes every decision; dispatch inputs
-# reach it only through the select step's environment.
+# The private release lane (docs/ci-cd.md, "Private lane"). It runs after each successful CI push run on main, daily
+# as a backstop and on a dispatch. The repository variable PRIVATE_LANE (unset means old) says where the private
+# release runs:
+# - old: CI releases the private application and Home; this lane plans the release and compares Home's private inputs
+#   as it would, runs the read-only private check and reports whether that agrees with what CI did
+#   (PRIVATE_LANE_SHADOW). It releases and deploys nothing, and its daily run does nothing.
+# - new: CI leaves the private release to this lane (and Home's deploy when the pinned private source is not released
+#   yet). The lane plans the release, admits it, releases, redeploys Home when Home needs it, and settles.
+# A CI-triggered run follows the triggering run's mode; a dispatch on another ref is a rehearsal that releases and
+# deploys nothing. .github/scripts/private_lane.py makes every decision; dispatch inputs reach it only through the
+# select step's environment, and every later job reads select's validated outputs.
 on:
   workflow_run:
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
+  # Daily at 07:23 PST / 08:23 PDT: picks up a release a freeze or a busy lock deferred.
+  schedule:
+    - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
       force_home:
@@ -28,19 +37,34 @@ on:
 permissions:
   contents: read
 
-# One run per ref at a time, never cancelled; a dispatch on another ref never replaces a pending main run.
+# One run per ref at a time, and a running one is never cancelled. GitHub puts every run in its group before any job
+# decides, and a run joining the group replaces the one pending there. A run that may release or redeploy Home joins
+# the ref's group: it works from what is released when it runs, so it covers a pending run it replaces. A run that
+# can do neither takes a group of its own, so it never replaces a pending run that owes a release: a CI completion
+# select skips (not a successful push run of main's head), the daily run in old mode, and a calibration dispatch
+# (release and Home's deploy refuse its inputs). A dispatch on another ref never replaces a pending main run.
 concurrency:
-  group: private-lane-${{ github.ref }}
+  group: >-
+    ${{ ((github.event_name == 'workflow_run'
+        && (github.event.workflow_run.conclusion != 'success'
+          || github.event.workflow_run.event != 'push'
+          || github.event.workflow_run.head_sha != github.sha
+          || github.event.workflow_run.head_repository.full_name != github.repository))
+      || (github.event_name == 'schedule' && vars.PRIVATE_LANE != 'new')
+      || (github.event_name == 'workflow_dispatch' && (inputs.calibrate_base != '' || inputs.compare_with != '')))
+      && format('private-lane-idle-{0}', github.run_id)
+      || format('private-lane-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   select:
     name: Select the private lane run
-    # A dispatch, or the successful completion of a CI push run on this repository's main at main's current head. A
-    # superseded, red, pull request or fork run skips every job, so the run concludes skipped.
+    # A dispatch, the daily backstop, or the successful completion of a CI push run on this repository's main at
+    # main's current head. A superseded, red, pull request or fork run skips every job, so the run concludes skipped.
     if: >-
       github.repository == 'ziyixi/todofy'
       && (github.event_name == 'workflow_dispatch'
+        || github.event_name == 'schedule'
         || (github.event_name == 'workflow_run'
           && github.event.workflow_run.conclusion == 'success'
           && github.event.workflow_run.event == 'push'
@@ -64,6 +88,7 @@ jobs:
       force_home: ${{ steps.select.outputs.force_home }}
       old_release: ${{ steps.select.outputs.old_release }}
       old_home: ${{ steps.select.outputs.old_home }}
+      home_owed: ${{ steps.select.outputs.home_owed }}
       revision: ${{ steps.select.outputs.revision }}
       released_parent: ${{ steps.select.outputs.released_parent }}
       released_private: ${{ steps.select.outputs.released_private }}
@@ -77,10 +102,13 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # The mode comes from the triggering CI run's marker job; the daily run and a dispatch on main read
+      # PRIVATE_LANE; a dispatch on another ref is a rehearsal.
       - name: Select the run's private sources
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          PRIVATE_LANE: ${{ vars.PRIVATE_LANE }}
           LANE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
           LANE_FORCE_HOME: ${{ inputs.force_home }}
           LANE_CALIBRATE_BASE: ${{ inputs.calibrate_base }}
@@ -90,7 +118,7 @@ jobs:
   plan:
     name: Plan the private release
     needs: select
-    # Planned from the shadow base; from the source itself there is nothing to plan.
+    # Planned from the shadow base (in new mode, the released parent); from the source itself there is nothing to plan.
     if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.select.outputs.shadow_base != github.sha
     uses: ./.github/workflows/private-check.yml
     with:
@@ -103,16 +131,109 @@ jobs:
       contents: read
       packages: read
 
+  # New mode and rehearsals: whether this run may release now. Main still at this commit (not asked in a rehearsal),
+  # the newest completed CI run here green and, when the plan selected a release, no weekly freeze and nothing else at
+  # the private release lock. It records the attempt it decided in.
+  admit:
+    name: Admit the private release
+    needs: [select, plan]
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+      && needs.select.outputs.mode == 'new'
+      && (needs.plan.result == 'success' || needs.plan.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # actions: the CI and Private operations runs; contents: main's head.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      go: ${{ steps.admit.outputs.go }}
+      reason: ${{ steps.admit.outputs.reason }}
+      attempt: ${{ steps.admit.outputs.attempt }}
+      release_required: ${{ steps.admit.outputs.release_required }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Admit the private release
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE_PLAN_RESULT: ${{ needs.plan.result }}
+          LANE_RELEASE_REQUIRED: ${{ needs.plan.outputs.release_required }}
+          LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
+        run: python3 .github/scripts/private_lane.py admit --github-output "$GITHUB_OUTPUT"
+
+  # The private release in new mode: CI's private release caller's revision, permissions and secrets, through the
+  # same private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
+  # earlier admit and skips it), never with a calibration input, and only when the plan selected a release.
+  # Every job from here on states !cancelled() and its needs' results: a bare condition gets GitHub's implicit
+  # success(), which reads the whole needs chain and so would skip it after a skipped plan or release that admit or
+  # home ran past (actions/runner#491, #2205).
+  release:
+    name: Private deploy
+    needs: [select, admit]
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.select.outputs.mode == 'new'
+      && needs.select.outputs.proceed == 'true'
+      && needs.admit.outputs.go == 'true'
+      && needs.admit.outputs.attempt == github.run_attempt
+      && needs.admit.outputs.release_required == 'true'
+      && !inputs.calibrate_base
+      && !inputs.compare_with
+    uses: ./.github/workflows/private-release.yml
+    with:
+      revision: ${{ needs.select.outputs.revision }}
+    secrets:
+      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+    permissions:
+      contents: read
+      checks: read
+      packages: write
+      deployments: write
+      id-token: write
+
+  # Whether Home is redeployed, against R: the gitlink when this run released it, else the newest released private
+  # commit (or compare_with in a rehearsal). In old mode it runs as the shadow; in new mode once admit went (a
+  # rehearsal once admit answered) and after the release when one was needed.
   home:
     name: Compare Home's private inputs
-    needs: select
-    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true'
+    needs: [select, admit, release]
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+      && (needs.select.outputs.mode == 'old'
+        || (needs.select.outputs.mode == 'new'
+          && needs.admit.result == 'success'
+          && (needs.admit.outputs.go == 'true' || needs.select.outputs.reason == 'rehearsal')
+          && (needs.release.result == 'success'
+            || (needs.release.result == 'skipped'
+              && (needs.admit.outputs.release_required == 'false' || needs.select.outputs.reason == 'rehearsal')))))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
     outputs:
       redeploy: ${{ steps.home.outputs.redeploy }}
+      reason: ${{ steps.home.outputs.reason }}
+      revision: ${{ steps.plan.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,12 +242,16 @@ jobs:
       - name: Decide whether Home's private inputs need a comparison
         id: plan
         env:
+          LANE_MODE: ${{ needs.select.outputs.mode }}
+          LANE_RELEASE_RESULT: ${{ needs.release.result }}
+          LANE_GITLINK: ${{ needs.select.outputs.revision }}
           LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
           LANE_HOME_BEFORE: ${{ needs.select.outputs.home_before }}
+          LANE_HOME_OWED: ${{ needs.select.outputs.home_owed }}
           LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
         run: python3 .github/scripts/private_lane.py home-plan --github-output "$GITHUB_OUTPUT"
-      # The lane's private commit (the released one, or compare_with) and Home's current one, each checked out under
-      # its own .lane source root; the catalogues and compiled policies are new 0600 runner files nothing prints.
+      # The lane's private commit R and Home's current one, each checked out under its own .lane source root; the
+      # catalogues and compiled policies are new 0600 runner files nothing prints.
       - name: Generate the lane's Home inputs
         if: steps.plan.outputs.compare == 'true'
         uses: ./.github/actions/private-catalog
@@ -138,7 +263,7 @@ jobs:
           source: gitlink
           github-token: ''
           source-sha: ''
-          revision: ${{ needs.select.outputs.home_revision }}
+          revision: ${{ steps.plan.outputs.revision }}
       - name: Generate Home's current inputs
         if: steps.plan.outputs.compare == 'true'
         uses: ./.github/actions/private-catalog
@@ -154,8 +279,12 @@ jobs:
       - name: Compare Home's private inputs by digest
         id: home
         env:
+          LANE_MODE: ${{ needs.select.outputs.mode }}
+          LANE_RELEASE_RESULT: ${{ needs.release.result }}
+          LANE_GITLINK: ${{ needs.select.outputs.revision }}
           LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
           LANE_HOME_BEFORE: ${{ needs.select.outputs.home_before }}
+          LANE_HOME_OWED: ${{ needs.select.outputs.home_owed }}
           LANE_FORCE_HOME: ${{ needs.select.outputs.force_home }}
         run: python3 .github/scripts/private_lane.py home-compare --github-output "$GITHUB_OUTPUT"
       - name: Remove the private checkouts and generated inputs
@@ -168,7 +297,13 @@ jobs:
   home-artifact:
     name: Build Home artifact for the private lane
     needs: [select, home]
-    if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.home.outputs.redeploy == 'true'
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.home.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+      && needs.home.outputs.redeploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -198,6 +333,40 @@ jobs:
           path: ${{ runner.temp }}/worker-artifact
           if-no-files-found: error
           retention-days: 7
+
+  # Home's redeploy in new mode, from the archive home-artifact uploaded: ci.yml's Dashboard deploy permissions and
+  # recipe, with main required to still be this commit and CI to have succeeded here. Only on main, only when admit
+  # went in this attempt, and never with a calibration input.
+  home-deploy:
+    name: Dashboard deploy
+    needs: [select, admit, home, home-artifact]
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
+      && needs.home.result == 'success'
+      && needs.home-artifact.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.select.outputs.mode == 'new'
+      && needs.select.outputs.proceed == 'true'
+      && needs.admit.outputs.go == 'true'
+      && needs.admit.outputs.attempt == github.run_attempt
+      && needs.home.outputs.redeploy == 'true'
+      && !inputs.calibrate_base
+      && !inputs.compare_with
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: dashboard
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ github.run_id }}
+      expected_main_sha: ${{ github.sha }}
+      require_ci_success: true
+    secrets: inherit
 
   # The read-only private check, only after a CI run on main and outside the weekly freeze. It takes the private
   # release lock that CI's private jobs and Private operations share, where a new entry cancels a waiting one, so it
@@ -244,6 +413,7 @@ jobs:
       && !cancelled()
       && needs.select.result == 'success'
       && needs.select.outputs.proceed == 'true'
+      && needs.select.outputs.mode == 'old'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -269,3 +439,74 @@ jobs:
           LANE_HOME_AFTER: ${{ needs.select.outputs.home_after }}
           LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
         run: python3 .github/scripts/private_lane.py report --github-output "$GITHUB_OUTPUT"
+
+  # A release admit deferred for the weekly freeze or a busy private release lock; the next CI run, the daily run or
+  # a dispatch picks it up.
+  deferred:
+    name: Private lane deferred
+    needs: [select, admit]
+    if: >-
+      !cancelled()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.admit.result == 'success'
+      && needs.select.outputs.mode == 'new'
+      && (needs.admit.outputs.reason == 'freeze' || needs.admit.outputs.reason == 'busy')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Report the deferral
+        env:
+          LANE_ADMIT_REASON: ${{ needs.admit.outputs.reason }}
+        run: |
+          case "$LANE_ADMIT_REASON" in
+            freeze|busy) echo "::notice::PRIVATE_LANE_DEFERRED reason=$LANE_ADMIT_REASON" ;;
+            *) echo "::error::PRIVATE_LANE_INPUT_INVALID"; exit 1 ;;
+          esac
+
+  # A new-mode run that proceeded settles: every step it needed ran and succeeded (private_lane.py settle), or the run
+  # fails with PRIVATE_LANE_NOT_SETTLED; a cancelled release fails it too. A superseded or deferred run never settles.
+  # A rehearsal evaluates the same table with its release and Home deploy skipped (PRIVATE_LANE_REHEARSED).
+  settle:
+    name: Private lane settled
+    needs: [select, plan, admit, release, home, home-artifact, home-deploy]
+    if: >-
+      always()
+      && github.repository == 'ziyixi/todofy'
+      && needs.select.result == 'success'
+      && needs.select.outputs.proceed == 'true'
+      && needs.select.outputs.mode == 'new'
+      && (needs.select.outputs.reason == 'rehearsal'
+        || (needs.admit.outputs.reason != 'superseded'
+          && needs.admit.outputs.reason != 'freeze'
+          && needs.admit.outputs.reason != 'busy'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Settle the private lane run
+        id: settle
+        env:
+          LANE_MODE: ${{ needs.select.outputs.mode }}
+          LANE_REASON: ${{ needs.select.outputs.reason }}
+          LANE_PLAN_RESULT: ${{ needs.plan.result }}
+          LANE_RELEASE_REQUIRED: ${{ needs.plan.outputs.release_required }}
+          LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
+          LANE_ADMIT_RESULT: ${{ needs.admit.result }}
+          LANE_ADMIT_GO: ${{ needs.admit.outputs.go }}
+          LANE_RELEASE_RESULT: ${{ needs.release.result }}
+          LANE_GITLINK: ${{ needs.select.outputs.revision }}
+          LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
+          LANE_HOME_RESULT: ${{ needs.home.result }}
+          LANE_HOME_USED: ${{ needs.home.outputs.revision }}
+          LANE_REDEPLOY: ${{ needs.home.outputs.redeploy }}
+          LANE_HOME_REASON: ${{ needs.home.outputs.reason }}
+          LANE_HOME_ARTIFACT_RESULT: ${{ needs.home-artifact.result }}
+          LANE_HOME_DEPLOY_RESULT: ${{ needs.home-deploy.result }}
+        run: python3 .github/scripts/private_lane.py settle --github-output "$GITHUB_OUTPUT"

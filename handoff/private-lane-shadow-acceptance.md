@@ -13,19 +13,18 @@ would, runs the read-only private check when nothing else holds the private rele
 
 ## Remaining
 
-1. After the squash merge, the merge commit's CI run triggers the lane: `select` proceeds with `reason=ready`, `plan`
-   reports `release=false`, `home` answers `redeploy=false`, the read-only private check is green, the report says
-   `agree=true`, and `GET deployments?environment=private` shows no new record. Queue no Private operations run while
-   that lane run is in flight. If `select` answers `private_busy`, wait for the next natural `main` run.
-2. Dispatches on `main`, by Claude where it may dispatch or else by the owner (exact inputs; fill in the SHAs):
-   - `calibrate_base=<public parent of the last pin that really released>`, other inputs empty: expect
-     `lane_release=true` and `old_release=true`.
-   - `compare_with=<older private commit on the private main whose catalogue or policy digest differs>`: expect
-     `lane_home=true`.
-   - `force_home=true`: expect `home-artifact` to upload `worker-dashboard-<tree>`.
+Items 1 and 2 were observed on 2026-12-04. The landing push `930b409d` and the next push `1df3bc92` each started the
+lane: `reason=ready`, `release=false`, `redeploy=false`, the read-only private check green in under 20 s,
+`agree=true`, and no new private release record (the second push changed Home's own code: `old_home=true`,
+`lane_home=false`, `truth_home=false`). Dispatches on `main`: `force_home=true` built Home's archive
+(`lane_home=true`); `calibrate_base=b9908359` (the parent of the last pin that released) planned a release
+(`old_release=true`, `lane_release=true`); `compare_with` at a private commit from before the last policy change gave
+`redeploy=true` and built the archive, while one after it gave `redeploy=false`. Every report said `agree=true`. A
+dispatch that `main` overtook before `select` ran answered `superseded` and ran nothing else.
+
+1. More natural `main` runs: at least three with `agree=true` in all (two so far) and one with `truth_home=true`.
 
 ## After release
 
-Record the shadow lines of the natural `main` runs (at least three with `agree=true`, one with `truth_home=true`) for
-the go/no-go of the default flip. Rollback while the lane runs in shadow: revert the squash commit, or disable the
-workflow.
+Archive this file once item 1 is observed; its counts feed the go/no-go of the default flip. Rollback while the lane
+runs in shadow: revert the squash commit, or disable the workflow.

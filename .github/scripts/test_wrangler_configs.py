@@ -141,6 +141,9 @@ TOGGLES = {
 # The single non-toggle CI variable: main's reuse rule (unset means tree, sha is the rollback), read only by
 # `releases.py baseline`.
 CI_VARIABLE = "CI_REUSE_MODE"
+# Where the private release runs (old: in CI; new: the Private lane). Changes' mode step is its only reader; every
+# other job reads the mode that step wrote.
+LANE_VARIABLE = "PRIVATE_LANE"
 # Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
 # check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
 DEPLOY_JOBS = tuple(name for name, block in source_jobs(WORKFLOW.read_text()).items()
@@ -928,7 +931,9 @@ class Workflow(unittest.TestCase):
         before = {name: block for name, block in self.jobs.items() if name == "gate" or "gate" not in needs(block)}
         self.assertEqual(
             set(before),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact", "gate"},
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact", "gate",
+             # The private lane's two echo-only markers wait for Changes alone and hold nothing.
+             "private-lane-marker", "home-lane-marker"},
         )
         for name, block in before.items():
             with self.subTest(job=name):
@@ -1039,10 +1044,18 @@ class Workflow(unittest.TestCase):
     def test_github_variables_are_only_the_switches(self):
         used = set(re.findall(r"\bvars\.([A-Z0-9_]+)", effective_ci()))
         # CI_REUSE_MODE is CI's own rule for reusing a green branch run, never a Worker var: no deploy reads it.
-        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED", CI_VARIABLE})
+        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED", CI_VARIABLE, LANE_VARIABLE})
         self.assertNotIn(CI_VARIABLE, TOGGLES)
         for job_name in DEPLOY_JOBS:
             self.assertNotIn(CI_VARIABLE, self.jobs[job_name])
+        # PRIVATE_LANE is no Worker var either, and only Changes' mode step reads it.
+        self.assertNotIn(LANE_VARIABLE, TOGGLES)
+        for job_name in DEPLOY_JOBS:
+            self.assertNotIn(LANE_VARIABLE, self.jobs[job_name])
+        readers = [(job_name, step["name"]) for job_name, job in self.jobs.items() for step in steps(job)
+                   if "vars." + LANE_VARIABLE in "\n".join([step["run"], *step["env"].values()])]
+        self.assertEqual(readers, [("changes", "Read the private lane mode")])
+        self.assertEqual(len(re.findall(r"\bvars\." + LANE_VARIABLE + r"\b", effective_ci())), 1)
         # A repository gate cannot inject private runtime values into a Worker.
         self.assertIn("&& vars.VPS_DEPLOY_ENABLED == 'true'", effective_ci())
 
