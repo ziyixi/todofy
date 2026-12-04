@@ -482,9 +482,12 @@ this pin in the last 36 hours (`PRIVATE_REVISION_RELEASE_DEFERRED`) and then a C
 (`PRIVATE_REVISION_RELEASE_IN_FLIGHT`) are warnings, and anything else fails with `PRIVATE_REVISION_RELEASE_PENDING`.
 The 36 hours count from the pin's first deferral since the settled run, and a deferral counts only while no lane run
 at the pin has failed since it (failed, or cancelled after `admit` answered): the release was then tried and did not
-settle. A successful CI push run on `main` that completed more than an hour ago with no lane run created since fails
-with `PRIVATE_REVISION_LANE_MISSING`. In old mode a CI push run whose `Private release in the private lane` succeeded
-settles nothing, since it left the release to the lane.
+settle. When the newest successful CI push run on `main` was last updated more than an hour ago and no lane run was
+created since that run started, the check fails with `PRIVATE_REVISION_LANE_MISSING`. It measures the hour from the
+run's `updated_at`, which GitHub also moves after the run completed (when its logs are deleted, for one), so a later
+value only delays the check; and it counts a lane run created at or after the run's `run_started_at` (less two minutes
+for the two clocks), since the lane run a CI completion creates always comes after that run started. In old mode a CI
+push run whose `Private release in the private lane` succeeded settles nothing, since it left the release to the lane.
 
 **Setting `new`.** Old-mode lane runs never settle, so after the owner sets `new` (after the drill, and again when
 returning from a rollback) the private revision check fails with `PRIVATE_REVISION_RELEASE_PENDING` until a new-mode

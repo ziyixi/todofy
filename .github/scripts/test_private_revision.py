@@ -400,9 +400,10 @@ class LaneMode(unittest.TestCase):
         self.history = {SOURCE, LANE_OLD}
         self.after_release = {SOURCE, LANE_OLD}
         self.gitlinks = {SOURCE: PINNED, LANE_OLD: PINNED, LANE_NEW: PINNED, PARENT: RELEASED}
-        # The newest successful CI push run on main completed 70 minutes ago, before the lane run was created.
+        # The newest successful CI push run on main started 80 minutes ago and completed 70 minutes ago, before the
+        # lane run was created.
         self.ci = [{"id": 601, "head_sha": SOURCE, "head_branch": "main", "event": "push", "conclusion": "success",
-                    "updated_at": self.stamp(hours=70 / 60)}]
+                    "run_started_at": self.stamp(hours=80 / 60), "updated_at": self.stamp(hours=70 / 60)}]
         self.active = {}
 
         def git(root, *arguments):
@@ -534,7 +535,8 @@ class LaneMode(unittest.TestCase):
         self.lane.append(self.lane_run(900, LANE_OLD, hours=max(hours) + 1))
         self.jobs = {910 + index: self.lane_jobs(deferred="success") for index in range(len(hours))}
         self.jobs[900] = self.lane_jobs(settled="success")
-        # The newest CI run completed before the newest deferral's run was created.
+        # The newest CI run started and completed before the newest deferral's run was created.
+        self.ci[0]["run_started_at"] = self.stamp(min(hours) + 0.5)
         self.ci[0]["updated_at"] = self.stamp(min(hours) + 0.25)
 
     def test_a_recent_deferral_of_the_pin_is_a_warning(self):
@@ -632,7 +634,8 @@ class LaneMode(unittest.TestCase):
         self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
 
     def test_a_successful_ci_run_no_lane_run_followed_is_missing(self):
-        # The lane run was created before the CI run completed 70 minutes ago, so nothing followed it.
+        # The lane run was created before the CI run started 80 minutes ago (it completed 70 minutes ago), so nothing
+        # followed it.
         self.lane = [self.lane_run(901, SOURCE, hours=1.5)]
         self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
         self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_LANE_MISSING")
@@ -643,10 +646,12 @@ class LaneMode(unittest.TestCase):
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
         self.ci[0]["updated_at"] = self.stamp(hours=61 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
-        # A lane run created at most two minutes before the CI run's completion followed it (the clocks differ).
+        # A lane run created at most two minutes before the CI run started followed it (the clocks differ).
         self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 1 / 60)
+        self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 1 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
         self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 3 / 60)
+        self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 3 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
         # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to follow.
         self.lane.insert(0, self.lane_run(902, SOURCE, hours=0.5, conclusion="skipped"))
@@ -654,6 +659,45 @@ class LaneMode(unittest.TestCase):
         self.lane.pop(0)
         self.ci = []
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+
+    def test_a_later_updated_at_only_delays_the_missing_check(self):
+        """GitHub moves a completed run's `updated_at` (deleting its logs, for one): the lane run its completion created
+        still followed it, since that lane run came after the CI run started."""
+        # The CI run started 3 hours ago and its completion created a lane run 2.9 hours ago, which settled the pin.
+        self.ci[0]["run_started_at"] = self.stamp(hours=3)
+        self.lane = [self.lane_run(901, SOURCE, hours=2.9)]
+        for updated in (2.9, 2, 1.5, 61 / 60):
+            with self.subTest(updated=updated):
+                # updated_at moved hours after the lane run was created, and more than the grace ago.
+                self.ci[0]["updated_at"] = self.stamp(hours=updated)
+                self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+                self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+        # Not settled after all: pending, still not missing.
+        self.jobs[901] = self.lane_jobs()
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
+    def test_only_a_lane_run_created_since_the_ci_run_started_follows_it(self):
+        self.ci[0]["run_started_at"] = self.stamp(hours=3)
+        self.ci[0]["updated_at"] = self.stamp(hours=2.9)
+        # The newest lane run was created three minutes before the CI run started, past the allowance: it followed an
+        # earlier run, and none followed this one.
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 3 / 60)]
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_LANE_MISSING")
+        # However late its updated_at moved, once that is past the grace.
+        self.ci[0]["updated_at"] = self.stamp(hours=61 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
+        # Within the grace from its updated_at the check waits.
+        self.ci[0]["updated_at"] = self.stamp(hours=59 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        # One minute before the start is within the allowance for the two clocks.
+        self.ci[0]["updated_at"] = self.stamp(hours=2.9)
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 1 / 60)]
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        # Only the newest successful CI push run is followed: an older one's start does not count.
+        self.lane = [self.lane_run(901, SOURCE, hours=3 + 3 / 60)]
+        self.ci.append({**self.ci[0], "id": 600, "run_started_at": self.stamp(hours=4)})
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
 
     def test_malformed_answers_are_invalid(self):
         cases = [
@@ -665,6 +709,12 @@ class LaneMode(unittest.TestCase):
             ("lane", [{**self.lane_run(901, SOURCE, hours=1), "status": None}]),
             ("lane", OSError("synthetic-private-host")),
             ("ci", [{**self.ci[0], "updated_at": None}]),
+            ("ci", [{key: value for key, value in self.ci[0].items() if key != "run_started_at"}]),
+            ("ci", [{**self.ci[0], "run_started_at": None}]),
+            ("ci", [{**self.ci[0], "run_started_at": "yesterday"}]),
+            # Read up front: within the grace, and on an older run.
+            ("ci", [{**self.ci[0], "updated_at": self.stamp(hours=0.5), "run_started_at": None}]),
+            ("ci", [self.ci[0], {**self.ci[0], "id": 600, "run_started_at": None}]),
             ("ci", [{**self.ci[0], "event": "workflow_dispatch"}]),
             ("jobs", {901: {"jobs": [{"conclusion": "success"}]}}),
             ("jobs", {901: {}}),

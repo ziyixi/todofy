@@ -31,9 +31,12 @@ Archived: 2026-12-04
 - `private_revision.py` reads the mode with `private_lane.mode`. New mode: the newest lane run on this `main`'s history
   whose `Private lane settled` succeeded must pin the current gitlink, even when the live sources match the pin; else
   a deferral of this pin within 36 hours that no failed lane run at the pin followed, or a CI or lane run in flight on
-  `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`; a successful CI push run with no lane run
-  created within an hour is `LANE_MISSING`. Old mode skips CI runs whose `Private release in the private lane`
-  succeeded. It runs on schedule and after each followed lane run.
+  `main`, is a warning (exit 0) and anything else is `RELEASE_PENDING`; the newest successful CI push run on `main`,
+  last updated (`updated_at`) more than an hour ago with no lane run created since it started (`run_started_at`, less
+  two minutes for the two clocks), is `LANE_MISSING`. GitHub moves `updated_at` after a run completed (deleting its
+  logs, for one), so a later value only delays the check, and the lane run a CI completion creates always comes after
+  that run started. Old mode skips CI runs whose `Private release in the private lane` succeeded and reads no
+  `run_started_at`. It runs on schedule and after each followed lane run.
 - `metrics.py lane`: CI's private jobs per mode and pin class, each pin with the lane run that followed it, lane
   releases, Home redeploys by reason, deferrals and their replays, and the acceptance criteria for removing CI's own
   private release.
@@ -67,8 +70,9 @@ Local only so far, on the branch commits:
   variable.
 - `private_revision` rows: settled at the pin, at an older pin, MATCHES_PIN without a settled run, deferral within and
   past 36 hours (35.9 and 36.1), a failed run at the pin after its deferral, runs in flight, lane missing (59 and 61
-  minutes), old mode skipping marked CI runs, fixed output; `metrics.py lane` over a synthetic snapshot and a fake
-  collection.
+  minutes from `updated_at`, a lane run one or three minutes before `run_started_at`, an `updated_at` moved hours
+  after a lane run that settled the pin, `run_started_at` missing or invalid), old mode skipping marked CI runs, fixed
+  output; `metrics.py lane` over a synthetic snapshot and a fake collection.
 - Direct and Bazel test runs as listed in the pull request; no `release:` or `recipe:` target selected.
 
 ## After release

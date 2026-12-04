@@ -13,8 +13,8 @@ private_lane.mode). In old mode it is a successful main push run of CI that rele
 (not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
 history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
 current gitlink. Short of that, a recent deferral of this pin that no failed lane run at the pin followed, or a CI or
-lane run still in flight on main, is a warning, and a successful CI run that no lane run followed within an hour is
-`PRIVATE_REVISION_LANE_MISSING`.
+lane run still in flight on main, is a warning, and the newest successful CI push run on main, last updated more than
+an hour ago with no lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
@@ -41,8 +41,8 @@ RETRY_SECONDS = 10
 # The workflow whose successful main push runs select private publications; see tools/bazel/ci/releases.py.
 CI_WORKFLOW = "ci.yml"
 SETTLING_RUNS = 5
-# New mode: the private lane's runs on main, how long a deferred release may wait, and how soon after a successful CI
-# run its lane run must exist (created after the CI run completed, allowing for the two clocks).
+# New mode: the private lane's runs on main, how long a deferred release may wait, and how long after a successful CI
+# run was last updated its lane run must exist (created after the CI run started, allowing for the two clocks).
 LANE_WORKFLOW = "private-deploy.yml"
 LANE_RUNS = 30
 DEFERRAL_WINDOW = datetime.timedelta(hours=36)
@@ -249,8 +249,9 @@ def released_source(api, repository, source_sha):
     return private_sha, parent_sha
 
 
-def _ci_runs(api, base):
-    """The newest successful main push runs of CI, newest first."""
+def _ci_runs(api, base, started=False):
+    """The newest successful main push runs of CI, newest first; with `started` (new mode), each also names when its
+    latest attempt started (`run_started_at`)."""
     query = urllib.parse.urlencode(
         {"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS}
     )
@@ -262,6 +263,7 @@ def _ci_runs(api, base):
             or run["head_branch"] != "main"
             or run["event"] != "push"
             or run["conclusion"] != "success"
+            or (started and private_lane._timestamp(run["run_started_at"]) is None)
         ):
             raise Refused(RECORD_INVALID)
     return runs
@@ -309,8 +311,12 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
     settled pin, a deferral of this pin no older than DEFERRAL_WINDOW (counted from its first deferral since the
     settled run) and then a CI or lane run in flight on main are warnings; anything else is pending. A deferral counts
     only while no lane run at this pin has failed since it (private_lane.decision: failed, or cancelled after admit
-    answered): the release was then tried and did not settle. A successful CI push run on main that completed more
-    than LANE_GRACE ago with no lane run created since fails first.
+    answered): the release was then tried and did not settle.
+
+    `PRIVATE_REVISION_LANE_MISSING` fails first: the newest successful CI push run on main was last updated
+    (`updated_at`) more than LANE_GRACE ago and no lane run was created at or after that run started (`run_started_at`,
+    less LANE_ALLOWANCE for the two clocks). The lane run a CI completion creates always comes after the run started.
+    GitHub moves `updated_at` after a run completed (deleting its logs, for one), which only delays the check.
     """
     base = "/repos/" + repository
     query = urllib.parse.urlencode({"branch": "main", "per_page": LANE_RUNS})
@@ -325,13 +331,16 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
             ):
                 raise Refused(RECORD_INVALID)
             _created(run)
-        ci = _ci_runs(api, base)
+        ci = _ci_runs(api, base, started=True)
         if ci:
-            completed = private_lane._timestamp(ci[0]["updated_at"])
-            if completed is None:
+            # GitHub moves `updated_at` after a run completed (deleting its logs, for one), so it only starts the
+            # grace; the lane run a CI completion creates always comes after that CI run started.
+            updated = private_lane._timestamp(ci[0]["updated_at"])
+            if updated is None:
                 raise Refused(RECORD_INVALID)
-            if now - completed > LANE_GRACE and not any(
-                _created(run) >= completed - LANE_ALLOWANCE for run in runs
+            started = private_lane._timestamp(ci[0]["run_started_at"])
+            if now - updated > LANE_GRACE and not any(
+                _created(run) >= started - LANE_ALLOWANCE for run in runs
             ):
                 raise Refused(LANE_MISSING)
         gitlinks = {}
