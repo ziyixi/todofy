@@ -3,8 +3,6 @@
 Read [AGENTS](AGENTS.md), this page and the handoff files that concern your target, then the target application's
 README and rules. Documentation entrypoints are in [docs/README](docs/README.md). This page is static: it changes only
 when the handoff process or the operating boundaries change, never for a branch, a release or an owner step.
-Until [handoff-root-rules](handoff/handoff-root-rules.md) closes, the private application's automated runs may still
-append notes here; move them into handoff files when you touch them.
 
 ## Where current work is
 
@@ -14,7 +12,8 @@ append notes here; move them into handoff files when you touch them.
   [handoff/](handoff/) on `main`.
 - Finished files move to `docs/history/handoff/<YYYY-MM-DD>-<slug>.md`. The older dated archives are listed in
   [History](docs/history.md#archived-handoffs).
-- Private application work, operating limits and owner follow-ups are recorded only in [private/HANDOFF.md](private/HANDOFF.md).
+- Private application work, operating limits and owner follow-ups are recorded only in the private repository's own
+  handoff files, starting from [private/HANDOFF.md](private/HANDOFF.md).
 - The latest verified release is the newest `main` commit whose `CI gate` and same-SHA `Personal cloud reconcile`
   both passed ([CI/CD](docs/ci-cd.md#workflows-at-a-glance)). It is read from Actions, not recorded here.
 
