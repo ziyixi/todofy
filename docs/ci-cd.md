@@ -142,6 +142,19 @@ use the same public graph without an initialized submodule. On branch pushes the
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.
 
+The plan job also checks the guarded paths of the pinned private ops policy against this tree: every guarded-path
+entry must still cover a tracked file of the parent or of the pinned private checkout, and a file renamed or moved
+since the comparison base must stay covered. It uses Home's path semantics (`coversPath`) and first runs the
+synthetic cases in `dashboard/worker/test/fixtures/guarded-path-cases.json`, which Home's guardrails test reads too.
+The log shows only `GUARDED_PATHS_OK` or a fixed code with a count (`GUARDED_PATHS_MISSING`,
+`GUARDED_PATHS_UNCOVERED`, `GUARDED_PATHS_SEMANTICS_MISMATCH`, `GUARDED_PATHS_CHECK_FAILED`). A pinned revision from
+before the check is skipped (`GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN`); a later one without it fails
+(`GUARDED_PATHS_CHECK_MISSING`). So a pull request that renames, moves or removes a guarded file, or changes the path
+semantics, pins the matching private change in the same pull request: that is a full private release, merged on a
+weekday. The step names the private commit that added the check (`GUARD_SINCE`); a pinned revision that carries the
+check without that commit in its history fails (`GUARDED_PATHS_GUARD_SINCE_STALE`), since the commit was rewritten or
+squash-merged, so the pull request that pins such a revision updates `GUARD_SINCE` too.
+
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
 `plan` job and hands its selection to the test shards so shards skip repeated Target Determinator work. The shards
