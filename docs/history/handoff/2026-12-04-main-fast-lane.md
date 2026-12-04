@@ -1,8 +1,8 @@
 # Fast lane for main pushes whose reused plan is empty
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-04
+Status: merged
+Archived: 2026-12-04
 
 ## Done
 
@@ -31,14 +31,9 @@ Updated: 2026-12-04
 
 ## Remaining
 
-1. Branch CI: `CI gate` green at the head of `claude/project-thread-gvj3gz` (a branch push never takes the fast lane;
-   its Changes log shows `REUSE_FAST_LANE=false reason=NOT_MAIN_PUSH`).
-2. The lander's last commit archives this file to `docs/history/handoff/2026-12-04-main-fast-lane.md`
-   (`Status: merged`, `Archived: 2026-12-04`) and folds the first-push check into
-   `handoff/tree-reuse-switch-acceptance.md`: on the first `main` push with an empty `full` plan the Changes log shows
-   `REUSE_FAST_LANE=true`; the Bazel set-up, the Target Determinator install and the repository cache restore and
-   save were skipped, and of the repository cache steps only `Probe the repository cache key (lookup only)` ran; the
-   Changes time drops; `CI gate` and the same SHA's `Personal cloud reconcile` pass.
+None on this branch. The branch's `CI gate` passed at the head before this archive commit (its Changes log showed
+`REUSE_FAST_LANE=false reason=NOT_MAIN_PUSH`). The first-push check continues in
+`handoff/tree-reuse-switch-acceptance.md`.
 
 ## Merge order
 
