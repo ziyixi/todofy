@@ -170,6 +170,16 @@ selected public publications pass, [Private release](../.github/workflows/privat
 publishes once. A private-only selection builds Home's public archive without private credentials. Branch checks
 never deploy. An explicit `all` dispatch follows the same order; app-specific dispatches retain their scope.
 
+The private release's own output stays in a runner file too; the public log gets fixed codes only, among them the
+deduplicated `PRIVATE_DIAGNOSTIC=<phase>,<source>,<code>` notices of `tools/bazel/ci/private_diagnostics.py`. A
+dependency read or registry login that the private release retried after a transient failure appears as
+`PRIVATE_DIAGNOSTIC=RELEASE,RETRY,<DEPENDENCY>_<OPERATION>_<REASON>` (for example `REGISTRY_READ_HTTP_503`), built only
+from fixed words: dependency `github`, `registry`, `cloudflare`, `collector`, `worker` or `other`; operation `read` or
+`login`; reason `http_429`, `http_500`, `http_502`, `http_503`, `http_504`, `connection`, `timeout` or `command`.
+A run prints each distinct notice once however often it retried, so measure retries as runs with at least one
+`PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. The projection does nothing until the pinned private revision reports
+retries.
+
 Home and resource reconciliation generate their private catalogue from the selected source's exact gitlink.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
