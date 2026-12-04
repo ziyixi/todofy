@@ -12,8 +12,9 @@ What settles a pin follows where the private release runs (the repository variab
 private_lane.mode). In old mode it is a successful main push run of CI that released the private application itself
 (not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
 history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
-current gitlink. Short of that, a recent deferral of this pin or a CI or lane run still in flight on main is a
-warning, and a successful CI run that no lane run followed within an hour is `PRIVATE_REVISION_LANE_MISSING`.
+current gitlink. Short of that, a recent deferral of this pin that no failed lane run at the pin followed, or a CI or
+lane run still in flight on main, is a warning, and a successful CI run that no lane run followed within an hour is
+`PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
@@ -306,8 +307,10 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
     pins the current gitlink and, when the live sources are an earlier release (`release_parent`), on that release's
     history. A run that neither settled nor deferred (superseded at admit, an old-mode run) is passed over. Short of a
     settled pin, a deferral of this pin no older than DEFERRAL_WINDOW (counted from its first deferral since the
-    settled run) and then a CI or lane run in flight on main are warnings; anything else is pending. A successful CI
-    push run on main that completed more than LANE_GRACE ago with no lane run created since fails first.
+    settled run) and then a CI or lane run in flight on main are warnings; anything else is pending. A deferral counts
+    only while no lane run at this pin has failed since it (private_lane.decision: failed, or cancelled after admit
+    answered): the release was then tried and did not settle. A successful CI push run on main that completed more
+    than LANE_GRACE ago with no lane run created since fails first.
     """
     base = "/repos/" + repository
     query = urllib.parse.urlencode({"branch": "main", "per_page": LANE_RUNS})
@@ -338,11 +341,17 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
                 gitlinks[head] = _gitlink(api, base, head)
             return gitlinks[head]
 
-        deferrals = []
+        deferrals, failed = [], False
         for run in runs:
             head = run["head_sha"]
             # A run that did not succeed never settled; one for a main newer than this source does not describe it.
-            if run["status"] != "completed" or run.get("conclusion") != "success":
+            conclusion = run.get("conclusion")
+            if run["status"] != "completed" or conclusion not in ("success", "cancelled", *private_lane.LANE_FAILED):
+                continue
+            if conclusion != "success":
+                # Newer than every deferral counted so far (runs come newest first): a failed try at this pin ends them.
+                if not deferrals and not failed and _on_history(api, base, head, source_sha):
+                    failed = private_lane.decision(api, repository, run) == "failure" and gitlink(head) == pinned
                 continue
             if not _on_history(api, base, head, source_sha):
                 continue
@@ -355,7 +364,7 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
                 ):
                     return True
                 break
-            if jobs[private_lane.DEFERRED_JOB] == "success" and gitlink(head) == pinned:
+            if jobs[private_lane.DEFERRED_JOB] == "success" and not failed and gitlink(head) == pinned:
                 deferrals.append(_created(run))
         if deferrals and now - min(deferrals) <= DEFERRAL_WINDOW:
             raise Refused(RELEASE_DEFERRED)

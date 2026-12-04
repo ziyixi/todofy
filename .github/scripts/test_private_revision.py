@@ -554,6 +554,68 @@ class LaneMode(unittest.TestCase):
         self.gitlinks[SOURCE] = OTHER
         self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
 
+    def test_the_deferral_window_is_36_hours(self):
+        for age, expected in ((35.9, "PRIVATE_REVISION_RELEASE_DEFERRED"), (36.1, "PRIVATE_REVISION_RELEASE_PENDING")):
+            with self.subTest(age=age):
+                self.deferred_lane(age)
+                self.assertEqual(self.check(), expected)
+                self.deferred_lane(2, age)
+                self.assertEqual(self.check(), expected)
+
+    def test_a_failed_run_at_the_pin_after_its_deferral_ends_the_warning(self):
+        """The release was tried after it was deferred and did not settle: pending (or in flight), never deferred."""
+        select = {"name": "Select the private lane run", "conclusion": "success"}
+        for label, conclusion, jobs in (
+            ("failed", "failure", None),
+            ("timed out", "timed_out", None),
+            ("failed to start", "startup_failure", None),
+            ("cancelled after admit answered", "cancelled", self.lane_jobs()),
+            ("cancelled while admit failed", "cancelled",
+             {"jobs": [select, {"name": "Admit the private release", "conclusion": "failure"}]}),
+        ):
+            with self.subTest(run=label):
+                self.deferred_lane(3)
+                self.lane.insert(0, self.lane_run(920, SOURCE, hours=1, conclusion=conclusion))
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+                self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RELEASE_PENDING")
+                # Every deferral since the settled run is ended, the oldest included.
+                self.deferred_lane(3, 30)
+                self.lane.insert(0, self.lane_run(920, SOURCE, hours=1, conclusion=conclusion))
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+                # A run still in flight on main is the warning left.
+                self.active = {("private-deploy.yml", "in_progress"): [
+                    {"id": 950, "run_number": 12, "event": "workflow_dispatch", "status": "in_progress"}]}
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
+                self.active = {}
+
+    def test_a_deferral_still_counts_past_runs_that_did_not_try_this_pin(self):
+        select = {"name": "Select the private lane run", "conclusion": "success"}
+        for label, run, jobs in (
+            # Cancelled before admit (a pending run another replaced), a failure on a newer main, one at another pin,
+            # one in progress, and one older than the deferral.
+            ("cancelled before admit", self.lane_run(920, SOURCE, hours=1, conclusion="cancelled"), {"jobs": [select]}),
+            ("a newer main", self.lane_run(920, LANE_NEW, hours=1, conclusion="failure"), None),
+            ("another pin", self.lane_run(920, LANE_OLD, hours=1, conclusion="failure"), None),
+            ("in progress", self.lane_run(920, SOURCE, hours=1, status="in_progress", conclusion=None), None),
+        ):
+            with self.subTest(run=label):
+                self.deferred_lane(3)
+                self.lane.insert(0, run)
+                if jobs is not None:
+                    self.jobs[920] = jobs
+                self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+        # A failure between two deferrals: the newest deferral is still waiting, counted from the first.
+        self.deferred_lane(2, 30)
+        self.lane.insert(1, self.lane_run(920, SOURCE, hours=10, conclusion="failure"))
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+        self.deferred_lane(2, 37)
+        self.lane.insert(1, self.lane_run(920, SOURCE, hours=10, conclusion="failure"))
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+
     def test_a_run_in_flight_on_main_is_a_warning(self):
         self.jobs[901] = self.lane_jobs()
         for workflow, state in (("ci.yml", "queued"), ("ci.yml", "in_progress"), ("private-deploy.yml", "waiting"),
@@ -577,6 +639,10 @@ class LaneMode(unittest.TestCase):
         # Within the hour it may still come.
         self.ci[0]["updated_at"] = self.stamp(hours=50 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.ci[0]["updated_at"] = self.stamp(hours=59 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        self.ci[0]["updated_at"] = self.stamp(hours=61 / 60)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
         # A lane run created at most two minutes before the CI run's completion followed it (the clocks differ).
         self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 1 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
