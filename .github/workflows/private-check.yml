@@ -216,11 +216,16 @@ jobs:
           deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
           echo "PRIVATE_DEADLINE=$deadline" >> "$GITHUB_ENV"
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
-          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test).
+          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test), from
+          # every configuration's test logs (a test with a configuration transition logs outside bazel-testlogs), and
+          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/).
           attempt_logs() {
-            [ -d "$testlogs" ] || return 0
-            find -L "$testlogs" -type f -path '*/test_attempts/attempt_*.log' -newer "$anchor" 2>/dev/null | sort |
-              while IFS= read -r file; do echo "==> ${file#"$testlogs"/} <=="; tail -n 2000 "$file" || true; done
+            [ -d "$bazel_out" ] || return 0
+            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9]+\.log' -newer "$anchor" \
+              2>/dev/null | sort | while IFS= read -r file; do
+                echo "==> ${file#"$bazel_out"/} <=="
+                tail -n 2000 "$file" || true
+              done
           }
           failed() {
             cat "$log"
@@ -239,7 +244,7 @@ jobs:
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-targets.txt" ]; then
-            testlogs=$(timeout 60 bazel info bazel-testlogs "${options[@]}" 2>/dev/null || true)
+            bazel_out=$(timeout 60 bazel info output_path "${options[@]}" 2>/dev/null || true)
             : > "$anchor"
             t1=$(date +%s)
             status=0
@@ -349,11 +354,16 @@ jobs:
           deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
           echo "PRIVATE_DEADLINE=$deadline" >> "$GITHUB_ENV"
           left() { local now; now=$(date +%s); echo $((deadline > now ? deadline - now : 1)); }
-          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test).
+          # The logs of the test attempts that failed since the anchor (Bazel moved them aside to retry the test), from
+          # every configuration's test logs (a test with a configuration transition logs outside bazel-testlogs), and
+          # not the files a failed attempt left beside them (test_attempts/attempt_<N>.outputs/).
           attempt_logs() {
-            [ -d "$testlogs" ] || return 0
-            find -L "$testlogs" -type f -path '*/test_attempts/attempt_*.log' -newer "$anchor" 2>/dev/null | sort |
-              while IFS= read -r file; do echo "==> ${file#"$testlogs"/} <=="; tail -n 2000 "$file" || true; done
+            [ -d "$bazel_out" ] || return 0
+            find -L "$bazel_out"/*/testlogs -type f -regex '.*/test_attempts/attempt_[0-9]+\.log' -newer "$anchor" \
+              2>/dev/null | sort | while IFS= read -r file; do
+                echo "==> ${file#"$bazel_out"/} <=="
+                tail -n 2000 "$file" || true
+              done
           }
           failed() {
             cat "$log"
@@ -384,7 +394,7 @@ jobs:
             echo "PRIVATE_BUILD_SECONDS=$(($(date +%s) - t0))"
           fi
           if [ -s "$RUNNER_TEMP/private-shard-targets.txt" ]; then
-            testlogs=$(timeout 60 bazel info bazel-testlogs "${options[@]}" 2>/dev/null || true)
+            bazel_out=$(timeout 60 bazel info output_path "${options[@]}" 2>/dev/null || true)
             : > "$anchor"
             t1=$(date +%s)
             status=0
