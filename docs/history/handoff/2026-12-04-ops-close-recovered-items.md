@@ -1,8 +1,9 @@
 # Home closes inbox items whose condition recovered
 
 Branch: claude/ops-close-recovered
-Status: in-progress
+Status: merged
 Updated: 2026-12-04
+Archived: 2026-12-04
 
 ## Done
 
@@ -21,9 +22,8 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- `//dashboard:check` and `CI gate`.
-- The private round prompt stops escalating cleared items and ends a round `ok` when only item writes were refused
-  (private repository, its own handoff file).
+None on this branch. The private round prompt version 3 (private #158, pinned here) stops escalating cleared items;
+the owner's Duet round task takes it with one paste (private follow-up `ops-duet-round-prompt`).
 
 ## Merge order
 
@@ -31,7 +31,7 @@ Independent; the private prompt change can land before or after.
 
 ## Evidence
 
-Pending.
+`//dashboard:check` 107/107 and `//handoff:check` locally before the merge; branch `CI gate` before the merge.
 
 ## After release
 
