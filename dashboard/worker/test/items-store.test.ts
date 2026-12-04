@@ -16,16 +16,18 @@ import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import type { Env } from '../src/env.ts';
 import { auditCounts, auditWindow, type AuditRef, type ReadRows } from '../src/items/audit.ts';
 import type { ItemEvent } from '../src/items/machine.ts';
-import { evidenceOf, observedConditions, projectItems, SEEN_STEP_MS } from '../src/items/project.ts';
-import { ITEMS_MAX, type InboxPolicy, type Item } from '../src/items/schema.ts';
+import { evidenceOf, observedConditions, projectItems, RECOVERED_CLOSE_MS, SEEN_STEP_MS } from '../src/items/project.ts';
+import { BRIEF_READS_KEY } from '../src/items/store.ts';
+import { ITEMS_MAX, NO_EVIDENCE, type InboxPolicy, type Item } from '../src/items/schema.ts';
 import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
 import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
-import { POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
-import { HomeState } from '../src/state.ts';
+import { parseOpsPolicy, POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
+import { REGISTRY } from '../src/registry.ts';
+import { HomeState, recoveredClosable } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
-import { bounds, DAY, HARMLESS_DAYS, HARMLESS_RULE, NOW, plan } from './items-fixture.ts';
+import { bounds, DAY, HARMLESS_DAYS, HARMLESS_RULE, item, NOW, plan } from './items-fixture.ts';
 import { POLICY_RAW } from './ops-policy-fixture.ts';
 
 afterEach(() => {
@@ -162,7 +164,7 @@ describe('attempts', () => {
     // Closed, its condition recovered, then back: the same item, opened again, with its attempts.
     items.update(before, { state: 'closed', state_at: NOW - DAY });
     projectItems(items, [], NOW - DAY, () => true);
-    expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual({ created: 0, reopened: 1, unavailable: 0 });
+    expect(projectItems(items, [condition('backup_stale')], NOW, () => false)).toEqual({ created: 0, reopened: 1, unavailable: 0, recovered: 0 });
     const after = items.get(1);
     expect(after).toMatchObject({ number: 1, state: 'new', opened_at: NOW, first_seen: NOW - 11 * DAY, attempts: before.attempts });
     if (after === null) throw new Error('missing synthetic item');
@@ -178,7 +180,7 @@ describe('projection from the digest', () => {
     const { items } = inbox();
     const digest = finalizeItems(candidates(digestInput({ 'mail-hero': mailHeroDegraded as OpsStatus })), new Map(), NOW);
     expect(digest.map((entry) => entry.code)).toEqual(['endpoint_blocked', 'capacity_70']);
-    expect(projectItems(items, digest, NOW, () => false)).toEqual({ created: 2, reopened: 0, unavailable: 0 });
+    expect(projectItems(items, digest, NOW, () => false)).toEqual({ created: 2, reopened: 0, unavailable: 0, recovered: 0 });
     const open = items.open();
     expect(open.map((item) => [item.id, item.app, item.code, item.object, item.severity, item.critical_at, item.state])).toEqual([
       ['M-1', 'mail-hero', 'endpoint_blocked', '', 'critical', NOW, 'new'],
@@ -189,7 +191,7 @@ describe('projection from the digest', () => {
     // The same conditions later: no new item and no new etag. Changed evidence is written with its sighting; an unchanged
     // condition writes nothing until its sighting is SEEN_STEP_MS old.
     const later = digest.map((entry) => entry.code === 'capacity_70' ? { ...entry, metrics: { ...entry.metrics, percent: 74 } } : entry);
-    expect(projectItems(items, later, NOW + 1, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 0 });
+    expect(projectItems(items, later, NOW + 1, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 0, recovered: 0 });
     const again = items.open();
     expect(again.map((item) => item.etag)).toEqual(open.map((item) => item.etag));
     expect(again.map((item) => item.last_seen)).toEqual([NOW, NOW + 1]);
@@ -239,6 +241,47 @@ describe('projection from the digest', () => {
     expect(items.get(1)?.state).toBe('closed');
     projectItems(items, [condition('endpoint_blocked', { severity: 'critical' })], NOW + 8, () => false);
     expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW + 8, severity: 'critical' });
+  });
+
+  it('closes an item whose condition stayed away from its recovery on, when it is closable; its return opens it again', () => {
+    const { items } = inbox();
+    const stale = created(items, 'backup_stale');
+    const lag = created(items, 'second_copy_stale');
+    const held = created(items, 'endpoint_paused');
+    const started = items.transition(lag.number, lag.etag, { kind: 'start' }, AGENT, NOW + 1);
+    if (!started.ok) throw new Error(started.code);
+    const escalated = items.transition(lag.number, started.item.etag, { kind: 'escalate', plan: plan() }, AGENT, NOW + 2);
+    if (!escalated.ok) throw new Error(escalated.code);
+    const closable = (item: Item) => item.code !== 'endpoint_paused';
+    // Seen recovering only now, long after its last sighting: the recovery is recorded and nothing closes yet.
+    const recovery = NOW + 10 * RECOVERED_CLOSE_MS;
+    expect(projectItems(items, [], recovery, () => true, closable).recovered).toBe(0);
+    expect(items.get(stale.number)?.evidence.times).toEqual({ since: '2026-11-27T00:00:00.000Z', recovered: new Date(recovery).toISOString() });
+    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS - 1, () => true, closable).recovered).toBe(0);
+    // Stayed away: the closable ones close as recovered, whoever held them; the one `closable` keeps stays open.
+    expect(projectItems(items, [], recovery + RECOVERED_CLOSE_MS, () => true, closable).recovered).toBe(2);
+    expect(items.get(stale.number)).toMatchObject({ state: 'closed', reason: 'recovered', active: false });
+    expect(items.get(lag.number)).toMatchObject({ state: 'closed', reason: 'recovered', plan: plan() });
+    expect(items.get(held.number)).toMatchObject({ state: 'new', active: false });
+    // Without `closable` nothing closes; a closed item's return opens it again with the condition's own evidence.
+    const later = recovery + 2 * RECOVERED_CLOSE_MS;
+    expect(projectItems(items, [], later, () => true).recovered).toBe(0);
+    expect(projectItems(items, [condition('backup_stale')], later, () => false).reopened).toBe(1);
+    expect(items.get(stale.number)).toMatchObject({ state: 'new', active: true, reason: null, evidence: evidenceOf(condition('backup_stale')) });
+  });
+
+  it("closes an item that recovered before its time was recorded from its last sighting, and never an owner's question", () => {
+    const { items } = inbox();
+    const old = created(items, 'backup_stale');
+    items.update(old, { active: false });
+    const question = items.create({ app: 'dashboard', code: 'owner_question', object: '00000000-0000-4000-8000-000000000002', severity: 'info',
+      signature: 'q', evidence: NO_EVIDENCE, linked_to: null, linked_until: null }, NOW);
+    items.update(question, { active: false });
+    expect(projectItems(items, [], NOW + RECOVERED_CLOSE_MS - 1, () => true, () => true).recovered).toBe(0);
+    expect(projectItems(items, [], NOW + RECOVERED_CLOSE_MS, () => true, () => true).recovered).toBe(1);
+    expect(items.get(old.number)).toMatchObject({ state: 'closed', reason: 'recovered' });
+    expect(projectItems(items, [], NOW + 10 * RECOVERED_CLOSE_MS, () => true, () => true).recovered).toBe(0);
+    expect(items.get(question.number)).toMatchObject({ state: 'new', active: false });
   });
 
   it('keeps a harmless item until its signature changes or its verdict expires', () => {
@@ -322,15 +365,15 @@ describe('projection from the digest', () => {
     // Closed within the attempt window: its attempts would be lost, so it stays.
     insert.run('closed_recently', 'closed', 0, NOW - 9 * DAY + 1);
     for (let n = 3; n < ITEMS_MAX; n++) insert.run(`open_${String(n)}`, 'new', 1, 3);
-    expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(projectItems(items, [condition('first_new')], NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0, recovered: 0 });
     expect(items.find('watch', 'closed_recovered')).toBeNull();
     expect(items.find('watch', 'closed_present')).not.toBeNull();
     expect(items.count()).toBe(ITEMS_MAX);
-    expect(projectItems(items, [condition('second_new')], NOW, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 1 });
+    expect(projectItems(items, [condition('second_new')], NOW, () => false)).toEqual({ created: 0, reopened: 0, unavailable: 1, recovered: 0 });
     expect(items.find('mail-hero', 'second_new')).toBeNull();
     expect(items.find('watch', 'closed_recently')).not.toBeNull();
     // Once it closed a full window ago, it makes room.
-    expect(projectItems(items, [condition('second_new')], NOW + 1, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(projectItems(items, [condition('second_new')], NOW + 1, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0, recovered: 0 });
     expect(items.find('watch', 'closed_recently')).toBeNull();
   });
 });
@@ -466,7 +509,7 @@ describe('HomeState', () => {
     ]);
     expect(conditions).toEqual([{ source: 'cloudflare', code: 'error_rate', severity: 'critical', since: null, metrics: {}, observed: 'critical' }]);
     const { items } = inbox();
-    expect(projectItems(items, conditions, NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0 });
+    expect(projectItems(items, conditions, NOW, () => false)).toEqual({ created: 1, reopened: 0, unavailable: 0, recovered: 0 });
     expect(items.find('cloudflare', 'error_rate')).toMatchObject({ severity: 'critical', evidence: { codes: [], metrics: {}, times: {}, ids: {} } });
   });
 
@@ -484,6 +527,54 @@ describe('HomeState', () => {
     expect(logs.join('\n')).not.toContain(POLICY_RAW.slice(0, 40));
     await home(store, undefined, POLICY_RAW).tick(NOW + 60 * 60_000);
     expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
+  });
+
+  it('closes a recovered item only after a full brief read since it opened, never a security item, a returned one or without a policy', async () => {
+    const policy = await parseOpsPolicy(POLICY_RAW, REGISTRY);
+    const plain = item({ opened_at: NOW, state_at: NOW });
+    expect(recoveredClosable(null, NOW + 1, plain)).toBe(false);
+    expect(recoveredClosable(policy, null, plain)).toBe(false);
+    expect(recoveredClosable(policy, NOW, plain)).toBe(false);
+    expect(recoveredClosable(policy, NOW + 1, plain)).toBe(true);
+    // A rise to critical after it opened needs a full read after that rise.
+    expect(recoveredClosable(policy, NOW + 1, item({ opened_at: NOW, critical_at: NOW + 5 }))).toBe(false);
+    expect(recoveredClosable(policy, NOW + 6, item({ opened_at: NOW, critical_at: NOW + 5 }))).toBe(true);
+    // A security item by its rule or by its code's name, and one the owner returned with a note, stay open.
+    expect(recoveredClosable(policy, NOW + 1, item({ app: 'dashboard', code: 'synthetic_gap', opened_at: NOW }))).toBe(false);
+    expect(recoveredClosable(policy, NOW + 1, item({ code: 'oauth_token_expired', opened_at: NOW }))).toBe(false);
+    const note = { text: 'Synthetic note.', at: NOW + 1, relayed: true as const };
+    expect(recoveredClosable(policy, NOW + 9, item({ state: 'in_progress', opened_at: NOW, state_at: NOW + 1, owner_note: note }))).toBe(false);
+    expect(recoveredClosable(policy, NOW + 9, item({ state: 'in_progress', opened_at: NOW, state_at: NOW + 2, owner_note: note }))).toBe(true);
+  });
+
+  it('closes its own recovered item in a tick once it stayed away and a full brief read came after it opened', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+    const store = homeStore();
+    store.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(INCIDENTS_KEY,
+      JSON.stringify({ out_of_window: { first_at: NOW, last_at: NOW, count: 1 } }), NOW);
+    await home(store, undefined, POLICY_RAW).tick(NOW);
+    store.database.prepare('DELETE FROM state WHERE key = ?').run(INCIDENTS_KEY);
+    const recovery = NOW + 30 * 60_000;
+    await home(store, undefined, POLICY_RAW).tick(recovery);
+    const own = () => store.database.prepare('SELECT state, active, reason FROM ops_items WHERE app = ? AND code = ?').get('dashboard', OUT_OF_WINDOW_CODE);
+    // Stayed away, but no full brief read yet: it stays open.
+    await home(store, undefined, POLICY_RAW).tick(recovery + RECOVERED_CLOSE_MS);
+    expect(own()).toEqual({ state: 'new', active: 0, reason: null });
+    store.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(BRIEF_READS_KEY,
+      JSON.stringify({ last_read_at: recovery + 1, last_full_at: recovery + 1 }), recovery + 1);
+    await home(store, undefined, POLICY_RAW).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
+    expect(own()).toEqual({ state: 'closed', active: 0, reason: 'recovered' });
+    // Without a policy nothing closes.
+    const other = homeStore();
+    other.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(INCIDENTS_KEY,
+      JSON.stringify({ out_of_window: { first_at: NOW, last_at: NOW, count: 1 } }), NOW);
+    await home(other, undefined, POLICY_RAW).tick(NOW);
+    other.database.prepare('DELETE FROM state WHERE key = ?').run(INCIDENTS_KEY);
+    await home(other, undefined, POLICY_RAW).tick(recovery);
+    other.database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)').run(BRIEF_READS_KEY,
+      JSON.stringify({ last_read_at: recovery + 1, last_full_at: recovery + 1 }), recovery + 1);
+    await home(other).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
+    expect(other.database.prepare('SELECT state FROM ops_items WHERE app = ? AND code = ?').get('dashboard', OUT_OF_WINDOW_CODE)).toEqual({ state: 'new' });
   });
 
   it("opens Home's own items of the guardrails from their state, and their absence is recovery", async () => {

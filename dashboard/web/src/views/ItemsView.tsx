@@ -292,8 +292,8 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
   )
 }
 
-/** The evidence times with a Chinese name (a condition's `since`: items/project.ts evidenceOf). */
-const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于' }
+/** The evidence times with a Chinese name (a condition's `since`: items/project.ts evidenceOf; its `recovered`). */
+const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于', recovered: '恢复于' }
 
 function Evidence({ item, now }: { item: OpsItem; now: Date }) {
   const { codes, metrics, times, ids } = item.evidence

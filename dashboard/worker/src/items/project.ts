@@ -17,6 +17,11 @@
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.
+ * - A recovered condition's item records when (its evidence's `recovered` time). An item in new, in_progress,
+ *   needs_owner or fixed_pending_verify whose condition has stayed away RECOVERED_CLOSE_MS since then is closed as
+ *   recovered, unless `closable` keeps it (HomeState's: a security item, an item the owner returned with a note, one no
+ *   full brief read has shown yet). An owner's question has no condition and is never closed. A return opens the item
+ *   again like any closed item, with the condition's own evidence.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AttentionItem, OpsSeverity } from '../api-types.ts';
@@ -29,11 +34,24 @@ import { newEtag, type ItemStore, type ItemUpdate } from './store.ts';
 /** A present condition with nothing new writes its sighting at most this often: rows written are a daily quota. */
 export const SEEN_STEP_MS = HOUR_MS;
 
+/**
+ * How long a recovered condition stays away before Home closes its item, timed from the projection that saw it recover
+ * (never from an old sighting: a source that could not be read for hours recovers only once read again).
+ */
+export const RECOVERED_CLOSE_MS = 6 * HOUR_MS;
+
+/** The evidence time that records when the projection saw an item's condition recover. */
+export const RECOVERED_TIME = 'recovered';
+
 export interface Projection {
   readonly created: number;
   readonly reopened: number;
   readonly unavailable: number;
+  readonly recovered: number;
 }
+
+/** Whether Home may close `item` once its condition recovered; the default keeps every item. */
+export type Closable = (item: Item) => boolean;
 
 /** Whether a condition that is no longer reported has recovered, by fresh evidence. */
 export type Resolved = (app: string, code: string) => boolean;
@@ -89,9 +107,10 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
 }
 
 /** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
-export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved): Projection {
+export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved,
+  closable: Closable = () => false): Projection {
   return store.transaction(() => {
-    let created = 0, reopened = 0, unavailable = 0;
+    let created = 0, reopened = 0, unavailable = 0, recovered = 0;
     for (const item of store.shelvedUntil(now)) apply(store, item, { kind: 'unshelve' }, now);
     // The signals operations expect; expectations past their time are dropped.
     const expected = new Map<string, { readonly number: number; readonly until: number }>();
@@ -143,8 +162,17 @@ export function projectItems(store: ItemStore, conditions: readonly InboxConditi
     }
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     for (const item of store.active()) {
-      if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) store.update(item, { active: false });
+      if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) {
+        const times = { ...item.evidence.times, [RECOVERED_TIME]: new Date(now).toISOString() };
+        store.update(item, { active: false, evidence: checkEvidence({ ...item.evidence, times }) ?? item.evidence });
+      }
     }
-    return { created, reopened, unavailable };
+    for (const item of store.recoveredOpen()) {
+      // An item that recovered before its time was recorded counts from its last sighting.
+      const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');
+      if (now - (Number.isFinite(at) ? at : item.last_seen) < RECOVERED_CLOSE_MS || !closable(item)) continue;
+      if (apply(store, item, { kind: 'recovered' }, now) !== item) recovered++;
+    }
+    return { created, reopened, unavailable, recovered };
   });
 }

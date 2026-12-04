@@ -182,6 +182,16 @@ export class ItemStore {
     return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE active = 1 ORDER BY number').map(fromRow);
   }
 
+  /**
+   * The open items Home may close as recovered: in new, in_progress, needs_owner or fixed_pending_verify, their
+   * condition recovered, and kept up by the projection (object '': an owner's question has no condition of its own and
+   * is never one of them, nor is Home's self-test item).
+   */
+  recoveredOpen(): Item[] {
+    return this.readRows<ItemRow>(`SELECT * FROM ops_items WHERE active = 0 AND object = ''
+      AND state IN ('new', 'in_progress', 'needs_owner', 'fixed_pending_verify') AND ${NOT_SELFTEST} ORDER BY number`).map(fromRow);
+  }
+
   /** The items with expected signals of an operation. */
   expecting(): Item[] {
     return this.readRows<ItemRow>('SELECT * FROM ops_items WHERE expects IS NOT NULL ORDER BY number').map(fromRow);
@@ -314,6 +324,13 @@ export class ItemStore {
     this.storage.sql.exec(`DELETE FROM ops_items WHERE state IN ('closed', 'harmless') AND active = 0 AND state_at < ? AND ${NOT_SELFTEST}`,
       now - policy.closed_item_ms);
     pruneAudit(this.storage.sql, now - policy.audit_ms);
+  }
+
+  /** The last full brief read, without recording one; null before the first. */
+  lastFullRead(): number | null {
+    const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
+    const stored = row === undefined ? {} : JSON.parse(row.doc) as { last_full_at?: number };
+    return stored.last_full_at ?? null;
   }
 
   /**
