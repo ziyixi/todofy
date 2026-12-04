@@ -216,6 +216,63 @@ class PrivateDiagnosticsTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""))
 
+    def test_cluster_scope_and_failed_commands_project_fixed_codes(self):
+        """The private cluster session's scope and failed commands leave the boundary only as fixed words; the
+        command's exit status, budget and anything else stay behind."""
+        for scope in ("administrator", "rehearsal", "release"):
+            with self.subTest(scope=scope):
+                self.assertEqual(
+                    diagnostics.observations({"event": "k3s_identity", "scope": scope, "host": "private.invalid"}),
+                    {("K3S", "SCOPE", scope.upper())},
+                )
+        failure = {
+            "event": "k3s_kubectl_failure",
+            "operation": "patch",
+            "reason": "permission",
+            "exit_code": 1,
+            "timed_out": False,
+            "timeout_seconds": 360,
+        }
+        self.assertEqual(diagnostics.observations(failure), {("K3S", "FAILURE", "PATCH_PERMISSION")})
+        self.assertEqual(
+            diagnostics.observations({**failure, "operation": "apply_kustomize", "reason": "progress_deadline"}),
+            {("K3S", "FAILURE", "APPLY_KUSTOMIZE_PROGRESS_DEADLINE")},
+        )
+        for changes in (
+            {"scope": "cluster-admin"},
+            {"scope": "REHEARSAL"},
+            {"scope": None},
+            {"event": "k3s_identity", "scope": ["rehearsal"]},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(diagnostics.observations({"event": "k3s_identity", **changes}))
+        for changes in (
+            {"operation": "exec"},
+            {"operation": "secret-canary"},
+            {"reason": "Forbidden: secret-canary"},
+            {"reason": None},
+            {"operation": ["patch"]},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(diagnostics.observations({**failure, **changes}))
+        content = "\n".join(
+            json.dumps(item)
+            for item in (
+                {"event": "k3s_identity", "scope": "rehearsal"},
+                failure,
+                failure,
+                {**failure, "operation": "get"},
+            )
+        )
+        self.assertEqual(
+            self.project(content.encode() + b"\n"),
+            {
+                ("K3S", "SCOPE", "REHEARSAL"),
+                ("K3S", "FAILURE", "PATCH_PERMISSION"),
+                ("K3S", "FAILURE", "GET_PERMISSION"),
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
