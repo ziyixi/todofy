@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
@@ -329,4 +330,77 @@ def source_coverage_placebo_audit(
     out = pd.DataFrame(rows)
     out.attrs["landmark_delisted_coverage"] = landmark_report
     out.attrs["delisted_positive_rows"] = int(exits_2y.sum())
+    return out
+
+
+EV8K_MODEL_MIX_COLUMNS: tuple[str, ...] = (
+    "year",
+    "extractor_version",
+    "model_id",
+    "rows",
+    "accessions",
+)
+
+
+def ev8k_model_mix(version: Any) -> pd.DataFrame:
+    """Count 8-K structured-event rows by filing year, extractor version and model.
+
+    Returns only counts and identifiers of the extraction run (no filing content). When an
+    accession carries rows from more than one extractor version, the 8-K event features sum
+    all of them; that case emits a warning (never raises) and is counted in
+    ``attrs["accessions_multi_extractor"]``.
+    """
+    from .extra_features import _read_optional_family
+
+    df, present = _read_optional_family(version, "sec_8k_events")
+    out = pd.DataFrame({c: pd.Series(dtype=object) for c in EV8K_MODEL_MIX_COLUMNS})
+    out.attrs["accessions_multi_extractor"] = 0
+    out.attrs["present"] = bool(present)
+    if df is None or df.empty:
+        return out
+    n = len(df)
+
+    def _text(col: str) -> pd.Series:
+        if col not in df.columns:
+            return pd.Series([""] * n, index=df.index, dtype=object)
+        return df[col].astype(object).where(df[col].notna(), "").astype(str).str.strip()
+
+    day_col = next(
+        (c for c in ("filing_date", "accepted_at", "available_at") if c in df.columns),
+        None,
+    )
+    if day_col is None:
+        years = pd.Series(np.full(n, -1, dtype=np.int64), index=df.index)
+    else:
+        stamps = pd.to_datetime(
+            df[day_col].astype(str).str.slice(0, 10), format="%Y-%m-%d", errors="coerce"
+        )
+        years = stamps.dt.year.fillna(-1).astype(np.int64)
+    work = pd.DataFrame(
+        {
+            "year": years,
+            "extractor_version": _text("extractor_version"),
+            "model_id": _text("model_id"),
+            "accession": _text("accession"),
+        }
+    )
+    grouped = (
+        work.groupby(["year", "extractor_version", "model_id"], sort=True)
+        .agg(rows=("accession", "size"), accessions=("accession", "nunique"))
+        .reset_index()
+    )
+    grouped["rows"] = grouped["rows"].astype(np.int64)
+    grouped["accessions"] = grouped["accessions"].astype(np.int64)
+    out = grouped[list(EV8K_MODEL_MIX_COLUMNS)].reset_index(drop=True)
+    named = work[work["accession"] != ""]
+    multi = int((named.groupby("accession")["extractor_version"].nunique() > 1).sum())
+    out.attrs["accessions_multi_extractor"] = multi
+    out.attrs["present"] = True
+    if multi:
+        warnings.warn(
+            f"EV8K_MULTI_EXTRACTOR: {multi} accession(s) carry rows from more than one "
+            "extractor_version; 8-K event features sum every row",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     return out

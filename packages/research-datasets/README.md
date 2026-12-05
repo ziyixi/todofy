@@ -118,6 +118,104 @@ answers `COLD_READ_BUSY` with `retry-after`; the client retries it like other 50
 reason. A cold copy the service has lost answers `COLD_COPY_LOST`, which the error also explains. Version selection,
 caching, verification and file formats are unchanged.
 
+### 2.9.0 return panels, residual labels and causal splits
+
+Everything below is opt-in. The default recipe, its SHA-256, prebuilt bundle files, the server bundle's column sets,
+metadata and values, the builder source of every 2.8.4 feature group, and the columns of a view built without the new
+arguments are unchanged from 2.8.4; a golden test pins them, with per-column value fingerprints on two synthetic
+fixtures.
+
+`view.daily_returns_panel(as_of=None, lookback_sessions=504, asset_ids=None, include_benchmark=True,
+min_obs_ratio=0.70, yang_zhang_window=None)` and `daily_returns_panel(price_store, *, as_of, ...)` return a frozen
+`DailyReturnsPanel`. `returns` is float64 `[T, M + 1]` from the store's `ret_1d`, with the benchmark in column 0 and
+`sessions` ending on or before `as_of`; compounding it reproduces the total-return levels used by the labels. A
+missing day or an invalid bar (including zero volume) is NaN with `valid_mask` false, never a zero. `coverage_ratio`
+is the valid share per column; assets below `min_obs_ratio` move to `dropped_asset_ids`, but the benchmark is always
+kept. `return_basis` names the basis of each column's values up to `as_of`: `total_return`, `vendor_adjusted`, or
+`unavailable` when the column has no finite return in the window. The store picks one basis per asset over its whole
+build horizon, so an asset whose total-return levels start after `as_of` has NaN (not vendor-adjusted) returns before
+then and may be dropped for coverage. On a view, `as_of` cannot pass the view's own (`LEAKAGE_GUARD`) and the default
+assets are the in-universe, non-benchmark names at the latest anchor session.
+
+`yang_zhang_volatility(price_store, *, window=21, min_periods=None)` is a causal float64 `[N, T]` Yang-Zhang
+volatility in daily units. The overnight term uses the adjusted `overnight_ret`; open-to-close, high and low terms use
+same-day raw ratios, so splits do not move it. Windows with fewer than `min_periods` valid days (default
+`max(10, ceil(0.8 * window))`) are NaN. `view.yang_zhang_at_anchors(window=21)` reads it at each row's signal session.
+
+`ds.training(..., residual_horizons=(21, 63, 126))` (also `slice_training_view`) appends float32 columns for each
+horizon `H` the bundle carries (`RESIDUAL_HORIZON_UNAVAILABLE` otherwise), computed on the client from the frozen
+bundle:
+
+- `h{H}_sector_beta_adj_return` and `h{H}_sector_beta_gauss_rank`: the beta-adjusted forward return minus the robust
+  mean of its FF12 sector on the same signal session; sectors with fewer than five names use the whole cross-section.
+- `h{H}_barra_resid_return` and `h{H}_barra_resid_gauss_rank`: the residual of one weighted least-squares fit per
+  signal session on same-day exposures (Welch beta, size and volatility scores, FF12 dummies, no intercept) with
+  `sqrt(market cap)` weights. Market caps outside `[1e6, MCAP_BOUND_USD]` (2e13 USD) count as missing.
+- `h{H}_fwd_capm_resid_vol` and `h{H}_fwd_sector_resid_vol`: realized CAPM and sector-factor residual volatility over
+  the label's own sessions.
+- `capm_resid_vol_{H}d` and `sector_resid_vol_{H}d`: the same volatilities over the trailing `max(H, 63)` sessions
+  ending at the signal session.
+
+Volatilities are daily standard deviations multiplied by `sqrt(H)`. Forward columns follow the maturity masking of the
+other forward labels, so rows whose label ends after the view's `as_of` are NaN; trailing columns stay populated.
+`view.transform_state["residual_labels"]` records the version, horizons, weight basis, skipped sessions, fallback
+rows and limitations: sectors come from SIC codes that may not be point in time, the risk-free rate is ignored, inputs
+are float32 price channels, and assets without total-return levels use vendor-adjusted closes.
+
+`causal_train_mask(anchors, labels, *, horizon, train_end, embargo_sessions=5)` keeps trainable rows whose
+`h{H}_exit_session` plus the embargo ends by `train_end`, so each horizon gets its own purge.
+`staggered_non_overlapping_folds(sessions, *, horizon_weeks)` splits sampled sessions into folds whose members are
+`horizon_weeks` apart; with `horizon_sessions` and a `calendar` it also drops members closer than that many sessions.
+`label_uniqueness_weights(anchors, labels, *, horizon, rows=None)` gives each row the average uniqueness of its label
+among the same asset's overlapping labels; `rows` (a boolean mask or row indices) limits the rows that count, and the
+others get 0. Views offer `causal_train_mask(horizon=..., train_end=...)`, `staggered_folds(horizon=...)` and
+`label_uniqueness_weights(horizon=..., train_end=None, embargo_sessions=5, rows=None)`; with `train_end` only the
+causal training rows count, so a walk-forward fit never reads label validity known after `train_end`. The functions are
+also exported from `research_datasets.training`.
+
+Two feature groups are new and off in the default recipe; enable them in a custom recipe:
+
+- `insider_opportunistic` (`INSIDER_OPP_COLUMNS`, also
+  `insider_opportunistic_features(version, candidates, *, time_policy, ...)`): each reporting owner is routine (a
+  trade in the same calendar month in each of the three years before the decision year), opportunistic (a trade in
+  each year, no common month) or unclassified, from open-market Form 4 trades public by the decision. Columns count
+  opportunistic and routine buyers, C-suite buys, the buy value over market cap and the net ratio.
+  `ins_opp_classifiable` is 1 only when insider source checks cover those three years, otherwise 0 with the other
+  columns NaN; with insider history from 2015 Q3 the first classifiable decision year is 2019. Only reporting-owner
+  CIKs and the officer flag are read; titles are matched by a pattern and never stored or returned.
+- `embedding_peer_relative` (`emb_rel_*` and `emb_rel_n_peers`): an issuer's earnings surprise, selected 8-K events,
+  margins, payout yield and filing text change minus the cosine-weighted mean of its peers, the issuers with an anchor
+  in the same session whose latest point-in-time 10-K Item 1 embedding from the same `model_id` is closest
+  (`top_k=10`, `min_cosine=0.25`). Peer values come from the already-verified parts of the source groups.
+
+A group can declare `depends_on` (`FeatureGroupSpec.depends_on`) and read those groups' verified parts through
+`GroupBuildContext.group_frame(name, columns)`; materialization orders enabled groups after their dependencies, a
+dependent group's cache key includes theirs, and per-group build notes appear under the report's `group_reports` key.
+`MCAP_BOUND_USD` (2e13) is exported as the shared market-cap bound.
+
+Raw diagnostics are computed on request and never enter `X`, labels, anchors or a server bundle.
+`raw_diagnostics(version, anchors, *, time_policy, columns=None, ...)` returns `RAW_DIAGNOSTIC_COLUMNS` for any
+anchors; `time_policy` is required and must match the anchors'. The columns are the point-in-time issuer CIK, market
+cap (NaN outside the plausible bounds), 21-session dollar volume, FF12 code (NaN when unknown), days to the next
+estimated earnings date and its basis, NT-filing and non-reliance vetoes, `raw_fq_restated` and the 8-K semantic
+`model_id` values of the last 90 days. A NaN veto is unknown, never a pass. `raw_fq_restated` is 1 when the latest
+fiscal quarter visible at the decision has a value in force at the decision that differs from its first report; a
+revision or revert published after the decision does not change it.
+
+On a view, `raw_missing_mask(packed=False)` is the `[rows, columns]` missingness of `X` before ranking, scaling and
+zero fill, and `raw_missing_summary()` gives each column's raw missing rate and basis: `exact`, `zero_heuristic`
+(ranked columns of a server bundle, whose missing values were filled with exactly 0), `partial` (exact for some rows)
+or `unavailable`. Binary columns never count a 0 as missing, and a forecast-only final anchor uses the same basis as
+the historical rows. `pack_missing_mask` and `unpack_missing_mask` convert the packed form.
+`view.raw_diagnostics(dataset=None, *, columns=None)` fills `BUNDLE_RAW_DIAGNOSTIC_COLUMNS` from the bundle alone; with
+the dataset it computes the rest under the time policy the bundle was built with, and a dataset with another id raises
+`RAW_DIAGNOSTICS_DATASET_MISMATCH`. Its report basis is `native` when every requested column was filled, otherwise
+`legacy_partial`.
+
+`diagnostics.ev8k_model_mix(version)` counts 8-K structured-event rows by filing year, extractor version and model
+(`EV8K_MODEL_MIX_COLUMNS`, no filing content) and warns `EV8K_MULTI_EXTRACTOR` when an accession carries rows from more
+than one extractor version.
+
 ### 2.0 reading rules
 
 - `time_policy` is required: `public_reconstructed` (training and live) or `observed_content` (audit).

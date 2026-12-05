@@ -34,6 +34,8 @@ class FeatureGroupSpec:
     dynamic_columns_fn: Callable[[Mapping[str, Any]], tuple[str, ...]] | None = None
     default_params: Mapping[str, Any] = field(default_factory=dict)
     description: str = ""
+    # Groups whose verified parts this group reads through ``GroupBuildContext.group_frame``.
+    depends_on: tuple[str, ...] = ()
 
     def resolve_columns(self, params: Mapping[str, Any]) -> tuple[str, ...]:
         merged = {**self.default_params, **params}
@@ -70,6 +72,7 @@ def register_feature_group(
     dynamic_columns_fn: Callable[[Mapping[str, Any]], tuple[str, ...]] | None = None,
     default_params: Mapping[str, Any] | None = None,
     description: str = "",
+    depends_on: Sequence[str] = (),
 ) -> Callable[
     [Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame]],
     Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame],
@@ -86,6 +89,7 @@ def register_feature_group(
             dynamic_columns_fn=dynamic_columns_fn,
             default_params=dict(default_params or {}),
             description=description,
+            depends_on=tuple(depends_on),
         )
         return fn
 
@@ -137,6 +141,38 @@ class GroupBuildContext:
         self._batches_cache: dict[
             tuple[int, int], list[tuple[list[str], np.ndarray]]
         ] = {}
+        # Group diagnostics surfaced in the materialize report (only when a group writes one).
+        self.report: dict[str, Any] = {}
+        # Set by materialize: reads an already-verified part of a built group, or None.
+        self.part_reader: Callable[[str, Sequence[str]], pd.DataFrame | None] | None = (
+            None
+        )
+
+    def group_frame(self, name: str, columns: Sequence[str]) -> pd.DataFrame:
+        """Columns of an already-built group's verified part, aligned to ``samples``.
+
+        A dependency that is not enabled in the recipe (or not built yet) yields all-NaN
+        columns and is recorded in ``report["missing_dependencies"]``.
+        """
+        cols = list(dict.fromkeys(map(str, columns)))
+        frame = self.part_reader(name, cols) if self.part_reader is not None else None
+        index = self.samples.index
+        if frame is None:
+            missing = self.report.setdefault("missing_dependencies", [])
+            if name not in missing:
+                missing.append(name)
+            return pd.DataFrame(
+                {c: np.full(len(index), np.nan, dtype=np.float32) for c in cols},
+                index=index,
+            )
+        out: dict[str, np.ndarray] = {}
+        for c in cols:
+            out[c] = (
+                pd.to_numeric(frame[c], errors="coerce").to_numpy(dtype=np.float32)
+                if c in frame.columns
+                else np.full(len(index), np.nan, dtype=np.float32)
+            )
+        return pd.DataFrame(out, index=index)
 
     @property
     def samples(self) -> pd.DataFrame:
@@ -294,6 +330,7 @@ class GroupBuildContext:
             return
         mcap_users = {
             "insider_flow",
+            "insider_opportunistic",
             "short_interest",
             "llm_release_guidance",
             "extraction_signals",

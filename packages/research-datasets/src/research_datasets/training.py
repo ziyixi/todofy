@@ -30,10 +30,23 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import candidates, clocks
+from . import candidates, clocks, risk
 from .client import DatasetError
-from .labels import gauss_rank_cross_section, norm_ppf_vec
+from .labels import (
+    RESIDUAL_FORWARD_SUFFIXES,
+    _weight_basis,
+    attach_residual_labels,
+    gauss_rank_cross_section,
+    norm_ppf_vec,
+    residual_label_columns,
+)
 from .materialize import MaterializedDataset, materialize, validate_recipe
+from .splits import (
+    _rows_mask,
+    causal_train_mask,
+    label_uniqueness_weights,
+    staggered_non_overlapping_folds,
+)
 from .stores import PRICE_CHANNELS, MacroStore, PriceStore
 
 TRAINING_BUNDLE_SCHEMA_VERSION = 1
@@ -160,6 +173,8 @@ _TYPE_C_BINARY_EXACT: frozenset[str] = frozenset(
         "guidance_eps_reaffirmed",
         "guidance_eps_initiated",
         "guidance_eps_withdrawn",
+        "ins_opp_classifiable",
+        "ins_opp_csuite_buy_90d",
     }
 )
 
@@ -185,6 +200,7 @@ _TYPE_C_SPARSE_EXACT: frozenset[str] = frozenset(
         "sec_events_21d",
         "sec_events_63d",
         "release_sessions_since",
+        "emb_rel_n_peers",
     }
 )
 _TYPE_C_SPARSE_PREFIXES: tuple[str, ...] = (
@@ -197,6 +213,8 @@ _TYPE_C_SPARSE_PREFIXES: tuple[str, ...] = (
     "ins_net_ratio_",
     "ins_net_value_mcap_",
     "ins_officer_buy_",
+    "ins_opp_",
+    "ins_routine_",
     "guidance_",
     "buyback_",
     "dividend_",
@@ -1394,6 +1412,72 @@ class _LoadedTrainingBundle:
     feature_semantics_version: int = TRAINING_FEATURE_SEMANTICS_VERSION
     recipe_sha256: str | None = None
     sampling: str | None = None
+    # Opt-in derived labels (residual labels), computed lazily once per horizon and kept
+    # out of labels_cols_order so the bundle's own label set never changes.
+    derived_labels_np: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
+    # Where pre-transform values can be re-read on request (raw_missing_mask, raw diagnostics):
+    # {"kind": "bundle_tier1" | "raw_parts", ...}; empty when unknown. Never read by default.
+    # An appended forecast tail adds "tail_start", "tail_rows", "tail_missing" and
+    # "tail_values" (see _raw_source_with_tail).
+    raw_source: dict[str, Any] = field(default_factory=dict, repr=False)
+    derived_label_meta: dict[str, Any] = field(default_factory=dict, repr=False)
+
+
+def _residual_horizon_list(
+    loaded: _LoadedTrainingBundle, horizons: Sequence[int]
+) -> tuple[int, ...]:
+    if isinstance(horizons, (int, np.integer)) and not isinstance(horizons, bool):
+        horizons = (int(horizons),)
+    out: list[int] = []
+    for h in horizons:
+        if isinstance(h, bool) or not isinstance(h, (int, np.integer)) or h < 1:
+            raise ValueError("residual_horizons must be positive integers")
+        if int(h) not in loaded.horizons:
+            raise ValueError(
+                f"RESIDUAL_HORIZON_UNAVAILABLE: horizon {int(h)} is not in the bundle "
+                f"horizons {list(loaded.horizons)}"
+            )
+        if int(h) not in out:
+            out.append(int(h))
+    return tuple(out)
+
+
+def _ensure_residual_labels(
+    loaded: _LoadedTrainingBundle, horizons: Sequence[int]
+) -> tuple[int, ...]:
+    """Compute residual labels once per missing horizon on the whole loaded bundle."""
+    wanted = _residual_horizon_list(loaded, horizons)
+    done = loaded.derived_label_meta.setdefault("residual_labels", {})
+    missing = [h for h in wanted if str(h) not in done.get("per_horizon", {})]
+    if not missing:
+        return wanted
+    anchors = loaded.anchors_df
+    size_score = None
+    if "market_cap_usd" not in anchors.columns:
+        size_score = loaded.x_cols_np.get("val_log_market_cap")
+    cols, meta = attach_residual_labels(
+        loaded.labels_cols_np,
+        anchors,
+        loaded.price_store,
+        loaded.ind_ff12,
+        horizons=missing,
+        sig_ordinals=loaded.sig_ordinals,
+        size_score=size_score,
+    )
+    loaded.derived_labels_np.update(cols)
+    per_h = dict(done.get("per_horizon", {}))
+    per_h.update(meta["per_horizon"])
+    done.update({k: v for k, v in meta.items() if k not in {"horizons", "per_horizon"}})
+    done["per_horizon"] = per_h
+    done["horizons"] = sorted(int(h) for h in per_h)
+    for key in ("sessions_skipped", "sector_fallback_rows", "mcap_invalid_rows"):
+        done[key] = int(sum(int(v.get(key, 0)) for v in per_h.values()))
+    done["weights"] = _weight_basis(per_h)
+    if "market_cap_usd" not in anchors.columns:
+        done["size_exposure"] = (
+            "val_log_market_cap" if size_score is not None else "unavailable"
+        )
+    return wanted
 
 
 def _compute_causal_macro_z(macro_store: MacroStore) -> dict[str, np.ndarray]:
@@ -1556,8 +1640,14 @@ def _materialize_final_anchor_tail(
     price_store: PriceStore,
     macro_store: MacroStore,
     horizons: tuple[int, ...],
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Materialize only the single final forecast anchor using preloaded Price/Macro stores."""
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+    """Materialize only the single final forecast anchor using preloaded Price/Macro stores.
+
+    The fourth item is the tail's exact pre-transform missingness per Tier-1 column (read
+    only by the on-request ``raw_missing_mask``; X and labels never use it).
+    """
+    from .raw_diagnostics import frame_raw_missing
+
     tail_mat = materialize(
         dataset,
         recipe_yaml=recipe_yaml,
@@ -1585,7 +1675,38 @@ def _materialize_final_anchor_tail(
             index=tail_labels.index,
             dtype=object,
         )
-    return tail_anc, tail_x, tail_labels
+    tail_missing = frame_raw_missing(tail_mat.X, list(tail_x.columns))
+    return tail_anc, tail_x, tail_labels, tail_missing
+
+
+def _raw_source_with_tail(
+    raw_source: Mapping[str, Any],
+    *,
+    tail_start: int,
+    tail_x: pd.DataFrame,
+    tail_missing: Mapping[str, np.ndarray] | None,
+    binary_cols: Sequence[str],
+) -> dict[str, Any]:
+    """A new ``raw_source`` that also covers appended forecast-tail rows.
+
+    Rows ``tail_start + k`` read ``tail_missing`` (exact pre-transform missingness) and the
+    Tier-1 binary values before zero fill, so the on-request raw accessors treat the live
+    row like the bundle's own rows. The base dict is never mutated.
+    """
+    out = dict(raw_source)
+    if not out:
+        return out
+    out["tail_start"] = int(tail_start)
+    out["tail_rows"] = len(tail_x)
+    out["tail_missing"] = {
+        str(c): np.asarray(m, dtype=bool) for c, m in (tail_missing or {}).items()
+    }
+    out["tail_values"] = {
+        str(c): pd.to_numeric(tail_x[c], errors="coerce").to_numpy(dtype=np.float64)
+        for c in binary_cols
+        if c in tail_x.columns
+    }
+    return out
 
 
 def _append_final_anchor_to_loaded(
@@ -1595,6 +1716,7 @@ def _append_final_anchor_to_loaded(
     tail_labels: pd.DataFrame,
     *,
     next_session: str | date,
+    tail_missing: Mapping[str, np.ndarray] | None = None,
 ) -> _LoadedTrainingBundle | None:
     """Return a new _LoadedTrainingBundle with one strictly later anchor appended."""
     if tail_anc.empty:
@@ -1614,6 +1736,10 @@ def _append_final_anchor_to_loaded(
         tail_labels = tail_labels.iloc[order].reset_index(drop=True)
         tail_sig_ords = tail_sig_ords[order]
         tail_a_idx = tail_a_idx[order]
+        if tail_missing:
+            tail_missing = {
+                c: np.asarray(m, dtype=bool)[order] for c, m in tail_missing.items()
+            }
 
     expected_x = set(base.x_tier1_cols)
     actual_x = {c for c in tail_x.columns if c != "ind_ff12_code"}
@@ -1780,6 +1906,13 @@ def _append_final_anchor_to_loaded(
         feature_semantics_version=base.feature_semantics_version,
         recipe_sha256=base.recipe_sha256,
         sampling=base.sampling,
+        raw_source=_raw_source_with_tail(
+            base.raw_source,
+            tail_start=n_base,
+            tail_x=tail_x,
+            tail_missing=tail_missing,
+            binary_cols=sorted(bin_set),
+        ),
     )
 
 
@@ -1810,14 +1943,16 @@ def load_training_bundle(
                 or cached_base.sampling == prefilter_sampling
             )
         ):
-            tail_anc, tail_x, tail_labels = _materialize_final_anchor_tail(
-                dataset,
-                last_day=prefilter_tail_day,
-                recipe_yaml=recipe_yaml,
-                next_session=next_session,
-                price_store=cached_base.price_store,
-                macro_store=cached_base.macro_store,
-                horizons=cached_base.horizons,
+            tail_anc, tail_x, tail_labels, tail_missing = (
+                _materialize_final_anchor_tail(
+                    dataset,
+                    last_day=prefilter_tail_day,
+                    recipe_yaml=recipe_yaml,
+                    next_session=next_session,
+                    price_store=cached_base.price_store,
+                    macro_store=cached_base.macro_store,
+                    horizons=cached_base.horizons,
+                )
             )
             combined = _append_final_anchor_to_loaded(
                 cached_base,
@@ -1825,6 +1960,7 @@ def load_training_bundle(
                 tail_x,
                 tail_labels,
                 next_session=next_session,
+                tail_missing=tail_missing,
             )
             if combined is not None:
                 return combined
@@ -1842,6 +1978,7 @@ def load_training_bundle(
         )
     bundle_recipe_sha: str | None = None
     bundle_sampling: str | None = None
+    raw_source: dict[str, Any] = {}
     loaded_from_server = False
     if (
         desc is not None
@@ -1889,10 +2026,14 @@ def load_training_bundle(
         )
         anc_df["decision_at"] = pd.to_datetime(anc_df["decision_at"], utc=True)
 
-        x_frames = [
-            pd.read_parquet(_get_path(p)) for p in arts.get("x_tier1_parts", ())
-        ]
+        x_paths = [_get_path(p) for p in arts.get("x_tier1_parts", ())]
+        x_frames = [pd.read_parquet(p) for p in x_paths]
         x_df = pd.concat(x_frames, ignore_index=True) if x_frames else pd.DataFrame()
+        raw_source = {
+            "kind": "bundle_tier1",
+            "x_tier1_paths": [str(p) for p in x_paths],
+            "rows": len(x_df),
+        }
         if "labels_parts" in arts:
             lbl_frames = [pd.read_parquet(_get_path(p)) for p in arts["labels_parts"]]
             labels_df = (
@@ -1957,14 +2098,16 @@ def load_training_bundle(
             )
         if reuse_mode == "append_final_anchor" and next_session is not None:
             assert tail_day is not None
-            tail_anc, tail_x, tail_labels = _materialize_final_anchor_tail(
-                dataset,
-                last_day=tail_day,
-                recipe_yaml=recipe_yaml,
-                next_session=next_session,
-                price_store=price_store,
-                macro_store=macro_store,
-                horizons=horizons,
+            tail_anc, tail_x, tail_labels, tail_missing = (
+                _materialize_final_anchor_tail(
+                    dataset,
+                    last_day=tail_day,
+                    recipe_yaml=recipe_yaml,
+                    next_session=next_session,
+                    price_store=price_store,
+                    macro_store=macro_store,
+                    horizons=horizons,
+                )
             )
             if (
                 not tail_anc.empty
@@ -1972,6 +2115,15 @@ def load_training_bundle(
                 and set(labels_df.columns).issubset(tail_labels.columns)
                 and set(anc_df.columns).issubset(tail_anc.columns)
             ):
+                if "row_id" in anc_df.columns:
+                    # Tail rows are found by row_id, which survives the sort below.
+                    raw_source = _raw_source_with_tail(
+                        raw_source,
+                        tail_start=len(anc_df),
+                        tail_x=tail_x,
+                        tail_missing=tail_missing,
+                        binary_cols=col_types.get("tier2_c_binary", ()),
+                    )
                 tail_anc_aligned = tail_anc.copy()
                 if "row_id" in anc_df.columns:
                     tail_anc_aligned["row_id"] = np.arange(
@@ -2028,6 +2180,11 @@ def load_training_bundle(
         feature_semantics_version = TRAINING_FEATURE_SEMANTICS_VERSION
         bundle_recipe_sha = mat.recipe_sha256
         bundle_sampling = str(mat.anchors.sampling)
+        raw_source = {
+            "kind": "raw_parts",
+            "ordered_groups": list(mat.report.get("ordered_groups") or ()),
+            "rows": len(mat.anchors.frame),
+        }
 
     sig_ords = np.array(
         [clocks.day(d).toordinal() for d in anc_df["signal_session"]], dtype=np.int32
@@ -2178,6 +2335,7 @@ def load_training_bundle(
         feature_semantics_version=feature_semantics_version,
         recipe_sha256=bundle_recipe_sha,
         sampling=bundle_sampling,
+        raw_source=raw_source,
     )
 
 
@@ -2312,6 +2470,43 @@ class TrainingView:
     _jax_cache: dict[tuple[Any, ...], JaxTrainingBatch] = field(
         default_factory=dict, repr=False
     )
+    # Trading sessions up to as_of (kept even when include_stores=False).
+    _sessions: tuple[date, ...] = field(default=(), repr=False)
+    # The loaded bundle this view was sliced from; read only by the on-request raw accessors.
+    _source_bundle: Any = field(default=None, repr=False, compare=False)
+    _raw_cache: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    def raw_missing_mask(self, *, packed: bool = False) -> np.ndarray:
+        """Missingness of ``X`` before GaussRank, sparse scaling and zero fill (on request).
+
+        Boolean ``[len(X), len(X.columns)]``, row- and column-aligned with ``X``; ``packed``
+        returns ``np.packbits(mask, axis=1, bitorder="little")``. Computing it never changes
+        ``X``, labels or anchors. ``raw_missing_summary()`` names each column's basis.
+        """
+        from .raw_diagnostics import pack_missing_mask, training_view_raw_missing
+
+        mask, _ = training_view_raw_missing(self)
+        return pack_missing_mask(mask) if packed else mask
+
+    def raw_missing_summary(self) -> pd.DataFrame:
+        """Per-column raw missing rate (all view rows and rows ``<= fit_end``) and its basis."""
+        from .raw_diagnostics import training_view_raw_missing
+
+        return training_view_raw_missing(self)[1]
+
+    def raw_diagnostics(
+        self, dataset: Any = None, *, columns: Sequence[str] | None = None
+    ) -> pd.DataFrame:
+        """Unranked diagnostic columns aligned with ``X``; never part of ``X`` (on request).
+
+        Without ``dataset`` only the bundle-backed columns are filled; pass the dataset to
+        compute the event, earnings and issuer columns point-in-time for these rows, under
+        the time policy the bundle was built with (also when the view has no stores). A
+        dataset with another id raises ``RAW_DIAGNOSTICS_DATASET_MISMATCH``.
+        """
+        from .raw_diagnostics import training_view_raw_diagnostics
+
+        return training_view_raw_diagnostics(self, dataset, columns=columns)
 
     def to_jax(
         self,
@@ -2537,6 +2732,186 @@ class TrainingView:
     def jax(self) -> JaxTrainingBatch:
         return self.to_jax(pad_to=self.pad_to, as_jax=False)
 
+    def _check_as_of(self, value: date | str | None, name: str) -> date:
+        found = self.as_of if value is None else clocks.day(value)
+        if found > self.as_of:
+            raise ValueError(
+                f"LEAKAGE_GUARD: {name} ({found}) cannot exceed view as_of ({self.as_of})"
+            )
+        return found
+
+    def _require_prices(self) -> PriceStore:
+        if self.price_store is None:
+            raise ValueError("PriceStore is unavailable on this training view")
+        return self.price_store
+
+    def daily_returns_panel(
+        self,
+        *,
+        as_of: date | str | None = None,
+        lookback_sessions: int = 504,
+        asset_ids: Sequence[str] | None = None,
+        include_benchmark: bool = True,
+        min_obs_ratio: float = 0.70,
+        yang_zhang_window: int | None = None,
+    ) -> risk.DailyReturnsPanel:
+        """Causal daily total-return panel on or before ``as_of`` (default: the view's).
+
+        Default assets are the in-universe, non-benchmark rows of the latest anchor
+        session on or before ``as_of``; with ``include_benchmark`` the benchmark is
+        column 0. See :func:`research_datasets.risk.daily_returns_panel`.
+        """
+        as_of_d = self._check_as_of(as_of, "as_of")
+        prices = self._require_prices()
+        if asset_ids is None:
+            af = self.anchors
+            sig = np.array(
+                [clocks.day(v).toordinal() for v in af["signal_session"]],
+                dtype=np.int64,
+            )
+            upto = sig <= as_of_d.toordinal()
+            ids: list[str] = []
+            if upto.any():
+                latest = upto & (sig == int(sig[upto].max()))
+                keep = (
+                    latest
+                    & af["in_universe"].fillna(True).to_numpy(dtype=bool)
+                    & ~af["is_benchmark"].fillna(False).to_numpy(dtype=bool)
+                )
+                a_idx = af["asset_idx"].to_numpy(dtype=np.int64)[keep]
+                ids = [
+                    str(prices.assets[i])
+                    for i in sorted(set(a_idx.tolist()))
+                    if 0 <= i < len(prices.assets)
+                ]
+            asset_ids = ids
+        return risk.daily_returns_panel(
+            prices,
+            as_of=as_of_d,
+            lookback_sessions=lookback_sessions,
+            asset_ids=asset_ids,
+            include_benchmark=include_benchmark,
+            min_obs_ratio=min_obs_ratio,
+            yang_zhang_window=yang_zhang_window,
+        )
+
+    def yang_zhang_at_anchors(
+        self, *, window: int = 21, min_periods: int | None = None
+    ) -> np.ndarray:
+        """Causal Yang-Zhang daily volatility at each anchor row (float64, NaN if unknown)."""
+        prices = self._require_prices()
+        ai = self.anchors["asset_idx"].to_numpy(dtype=np.int64)
+        si = self.anchors["session_idx"].to_numpy(dtype=np.int64)
+        out = np.full(len(ai), np.nan, dtype=np.float64)
+        ok = (
+            (ai >= 0)
+            & (ai < prices.data.shape[0])
+            & (si >= 0)
+            & (si < prices.data.shape[1])
+        )
+        if not ok.any():
+            return out
+        uniq, pos = np.unique(ai[ok], return_inverse=True)
+        vol = risk.yang_zhang_volatility(
+            prices, window=window, min_periods=min_periods, asset_rows=uniq
+        )
+        out[ok] = vol[pos, si[ok]]
+        return out
+
+    def causal_train_mask(
+        self,
+        *,
+        horizon: int,
+        train_end: date | str,
+        embargo_sessions: int = 5,
+    ) -> np.ndarray:
+        """Rows whose ``H``-session labels end ``embargo_sessions`` before ``train_end``.
+
+        Uses the view's trading calendar; see
+        :func:`research_datasets.splits.causal_train_mask`.
+        """
+        end_d = self._check_as_of(train_end, "train_end")
+        if end_d > self.fit_end:
+            warnings.warn(
+                f"train_end ({end_d}) is after the view fit_end ({self.fit_end}); "
+                "Tier-2 scaling was fitted on an earlier window.",
+                UserWarning,
+                stacklevel=2,
+            )
+        return causal_train_mask(
+            self.anchors,
+            self.y,
+            horizon=horizon,
+            train_end=end_d,
+            embargo_sessions=embargo_sessions,
+            calendar=self._sessions or None,
+        )
+
+    def staggered_folds(
+        self, *, horizon: int, rows: np.ndarray | Sequence[int] | None = None
+    ) -> list[np.ndarray]:
+        """Row indices of staggered folds whose ``H``-session labels never overlap.
+
+        Folds step over the sampled signal sessions ``ceil(H / step)`` apart, where
+        ``step`` is the median sampling step in sessions (5 for weekly anchors), and
+        strict mode drops a member that starts fewer than ``H`` sessions after the
+        previous one. ``rows`` (a boolean mask or row indices) restricts the rows used.
+        """
+        if isinstance(horizon, bool) or not isinstance(horizon, (int, np.integer)):
+            raise TypeError("horizon must be a positive integer")
+        if int(horizon) < 1:
+            raise ValueError("horizon must be a positive integer")
+        si = self.anchors["session_idx"].to_numpy(dtype=np.int64)
+        if rows is None:
+            chosen = np.arange(len(si), dtype=np.int64)
+        else:
+            arr = np.asarray(rows)
+            chosen = (
+                np.flatnonzero(arr)
+                if arr.dtype == bool
+                else arr.astype(np.int64).reshape(-1)
+            )
+        steps = np.diff(np.unique(si))
+        step = max(1, int(np.median(steps))) if len(steps) else 1
+        sessions = np.unique(si[chosen])
+        folds = staggered_non_overlapping_folds(
+            sessions.tolist(),
+            horizon_weeks=max(1, math.ceil(int(horizon) / step)),
+            horizon_sessions=int(horizon),
+            calendar=self._sessions,
+        )
+        return [chosen[np.isin(si[chosen], sessions[fold])] for fold in folds]
+
+    def label_uniqueness_weights(
+        self,
+        *,
+        horizon: int,
+        train_end: date | str | None = None,
+        embargo_sessions: int = 5,
+        rows: np.ndarray | Sequence[int] | None = None,
+    ) -> np.ndarray:
+        """Average uniqueness weights of the view's rows for horizon ``H``.
+
+        With ``train_end`` only ``causal_train_mask(horizon=H, train_end=train_end,
+        embargo_sessions=...)`` rows count (the same leakage guard and ``fit_end`` warning
+        apply) and every other row gets 0, so the weights of a walk-forward fit never read
+        label validity known only after ``train_end``. ``rows`` (a boolean mask or row
+        indices) restricts the rows further. Without either, every eligible view row counts.
+        """
+        mask: np.ndarray | None = None
+        if train_end is not None:
+            mask = self.causal_train_mask(
+                horizon=horizon,
+                train_end=train_end,
+                embargo_sessions=embargo_sessions,
+            )
+        if rows is not None:
+            chosen = _rows_mask(rows, len(self.anchors))
+            mask = chosen if mask is None else (mask & chosen)
+        return label_uniqueness_weights(
+            self.anchors, self.y, horizon=horizon, rows=mask
+        )
+
 
 def slice_training_view(
     loaded: _LoadedTrainingBundle,
@@ -2546,8 +2921,18 @@ def slice_training_view(
     pad_to: int = DEFAULT_PAD_TO,
     include_stores: bool = True,
     exclude_macro_from_X: bool = True,
+    residual_horizons: Sequence[int] | None = None,
 ) -> TrainingView:
-    """Execute Tier-2 causal slicing & <= fit_end fitting purely in RAM (< 50 ms)."""
+    """Execute Tier-2 causal slicing & <= fit_end fitting purely in RAM (< 50 ms).
+
+    ``residual_horizons`` (opt-in) adds the residual labels of
+    :func:`research_datasets.labels.attach_residual_labels` for those horizons to ``y``:
+    computed once per loaded bundle and masked by label maturity like the other forward
+    labels. Without it ``y`` is unchanged.
+    """
+    residual_list: tuple[int, ...] = ()
+    if residual_horizons is not None:
+        residual_list = _ensure_residual_labels(loaded, residual_horizons)
     max_sess_d = (
         loaded.price_store.sessions[-1]
         if loaded.price_store.sessions
@@ -2670,6 +3055,10 @@ def slice_training_view(
     y_out_cols: dict[str, np.ndarray] = {
         col: loaded.labels_cols_np[col][:n_cut] for col in loaded.labels_cols_order
     }
+    for h_r in residual_list:
+        fwd_cols, trail_cols = residual_label_columns(h_r)
+        for col in (*fwd_cols, *trail_cols):
+            y_out_cols[col] = loaded.derived_labels_np[col][:n_cut]
     for h in loaded.horizons:
         h_i = int(h)
         exit_ords = loaded.label_exit_ords[h_i][:n_cut]
@@ -2693,6 +3082,7 @@ def slice_training_view(
                 f"h{h_i}_fwd_rvol",
                 f"h{h_i}_fwd_max_dd",
                 f"h{h_i}_fwd_rel_dvol",
+                *(f"h{h_i}_{suffix}" for suffix in RESIDUAL_FORWARD_SUFFIXES),
             ):
                 if target_col in y_out_cols:
                     col_arr = y_out_cols[target_col].copy()
@@ -2799,6 +3189,26 @@ def slice_training_view(
             else "unknown_provenance"
         ),
     }
+    if residual_list:
+        res_meta = loaded.derived_label_meta.get("residual_labels", {})
+        per_h_meta = {
+            str(h): dict(res_meta.get("per_horizon", {}).get(str(h), {}))
+            for h in residual_list
+        }
+        transform_state["residual_labels"] = {
+            **{k: v for k, v in res_meta.items() if k != "per_horizon"},
+            "horizons": list(residual_list),
+            "per_horizon": per_h_meta,
+            "weights": _weight_basis(per_h_meta),
+            **{
+                key: int(sum(int(v.get(key, 0)) for v in per_h_meta.values()))
+                for key in (
+                    "sessions_skipped",
+                    "sector_fallback_rows",
+                    "mcap_invalid_rows",
+                )
+            },
+        }
     return TrainingView(
         dataset_id=loaded.dataset_id,
         bundle_id=loaded.bundle_id,
@@ -2820,4 +3230,6 @@ def slice_training_view(
         _x_cols_order=cs_cols_order,
         _macro_cols_np=macro_cols_np,
         _macro_cols_order=macro_cols_order,
+        _source_bundle=loaded,
+        _sessions=tuple(loaded.price_store.sessions[: max(0, max_s_idx + 1)]),
     )

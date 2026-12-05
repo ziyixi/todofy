@@ -750,6 +750,33 @@ def _compute_labels(
     )
 
 
+def _order_by_dependencies(
+    items: Sequence[tuple[str, Any]],
+) -> list[tuple[str, Any]]:
+    """Keep recipe order, moving a group after the enabled groups it ``depends_on``."""
+    names = {name for name, _ in items}
+    placed: list[tuple[str, Any]] = []
+    done: set[str] = set()
+    pending = list(items)
+    while pending:
+        rest: list[tuple[str, Any]] = []
+        for name, cfg in pending:
+            deps = [
+                d for d in FEATURE_GROUPS[name].depends_on if d in names and d != name
+            ]
+            if all(d in done for d in deps):
+                placed.append((name, cfg))
+                done.add(name)
+            else:
+                rest.append((name, cfg))
+        if len(rest) == len(pending):
+            raise ValueError(
+                "RECIPE_GROUP_DEPENDENCY_CYCLE: " + ", ".join(name for name, _ in rest)
+            )
+        pending = rest
+    return placed
+
+
 def _default_cache_root(version: Any, cache_dir: str | Path | None) -> Path:
     if cache_dir is not None:
         return Path(cache_dir)
@@ -1038,16 +1065,23 @@ def materialize(
         tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]
     ] = []
     all_cols: list[str] = []
-    for gname, gcfg in recipe["feature_groups"].items():
-        if not gcfg.get("enabled", True):
-            continue
+    op_hash_by_group: dict[str, str] = {}
+    for gname, gcfg in _order_by_dependencies(
+        [(g, c) for g, c in recipe["feature_groups"].items() if c.get("enabled", True)]
+    ):
         spec = FEATURE_GROUPS[gname]
         merged_params = {
             **spec.default_params,
             **{k: v for k, v in gcfg.items() if k != "enabled"},
         }
+        if spec.depends_on:
+            # A dependency's operator hash invalidates this group's cached part too.
+            merged_params["_deps"] = {
+                dep: op_hash_by_group.get(dep, "absent") for dep in spec.depends_on
+            }
         declared = list(group_columns(gname, merged_params))
         op_hash = spec.operator_hash(merged_params)
+        op_hash_by_group[gname] = op_hash
         p_path = _part_path(parts_dir, gname, op_hash)
         kept = [c for c in declared if c not in exclude_set]
         part_paths[gname] = str(p_path)
@@ -1075,6 +1109,23 @@ def materialize(
             else np.empty((n_rows, 0), dtype=np.float32)
         )
     col_offset = 0
+    built_parts: dict[str, tuple[Path, str, list[str]]] = {}
+
+    def _dependency_part(name: str, cols: Sequence[str]) -> pd.DataFrame | None:
+        info = built_parts.get(name)
+        if info is None:
+            return None
+        dep_path, dep_hash, dep_declared = info
+        return _read_verified_part(
+            dep_path,
+            group_name=name,
+            expected_rows=n_rows,
+            anchor_order_sha256=anchors.order_sha256,
+            manifest_sha256=str(version.manifest_sha256),
+            time_policy=eff_policy,
+            op_hash=dep_hash,
+            kept_columns=[c for c in cols if c in dep_declared],
+        )
 
     for idx_g, (
         gname,
@@ -1100,6 +1151,7 @@ def materialize(
                 kept_columns=kept if return_matrix else (),
             )
             cached_groups.append(gname)
+            built_parts[gname] = (p_path, op_hash, declared)
             if mat is not None:
                 for j, c in enumerate(kept):
                     mat[:, col_offset + j] = part_df[c].to_numpy(
@@ -1116,6 +1168,7 @@ def materialize(
                     benchmark_id=bench_id,
                     horizons=horizons,
                 )
+                ctx.part_reader = _dependency_part
             built = spec.builder(ctx, merged_params)
             missing_cols = [c for c in declared if c not in built.columns]
             if missing_cols:
@@ -1129,6 +1182,7 @@ def materialize(
                 time_policy=eff_policy,
                 op_hash=op_hash,
             )
+            built_parts[gname] = (p_path, op_hash, declared)
             if mat is not None:
                 for j, c in enumerate(kept):
                     mat[:, col_offset + j] = built[c].to_numpy(
@@ -1149,6 +1203,7 @@ def materialize(
         X = pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
     else:
         X = pd.DataFrame(index=anchors.frame.index)
+    group_reports = dict(ctx.report) if ctx is not None else {}
     del mat, ctx
     gc.collect()
     pa.default_memory_pool().release_unused()
@@ -1216,6 +1271,8 @@ def materialize(
     }
     if next_d is not None:
         report["next_session"] = next_d.isoformat()
+    if group_reports:
+        report["group_reports"] = group_reports
     return MaterializedDataset(
         dataset_id=str(version.id),
         manifest_sha256=str(version.manifest_sha256),
