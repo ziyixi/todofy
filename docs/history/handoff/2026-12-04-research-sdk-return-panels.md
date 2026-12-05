@@ -1,8 +1,9 @@
 # Research SDK 2.9.0: return panels, residual labels, causal splits and opt-in features
 
 Branch: claude/project-thread-ddvw2i
-Status: in-progress
+Status: merged
 Updated: 2026-12-04
+Archived: 2026-12-04
 
 ## Done
 
@@ -25,8 +26,8 @@ Updated: 2026-12-04
 
 ## Remaining
 
-- Branch CI, review fixes and merge.
-- The private application pins the new SDK in a later, separate pin.
+- The private application pins the new SDK in a later, separate pin; its details stay in the private repository's
+  handoff files.
 
 ## Merge order
 
@@ -37,8 +38,13 @@ Updated: 2026-12-04
 
 ## Evidence
 
-- Direct SDK unittest runs and `//packages/research-datasets:check` pass locally; the golden compatibility test
-  passes against the 2.8.4 capture.
+- Direct SDK unittest runs (25 modules, 306 tests) and `//packages/research-datasets:check` (30 targets) pass
+  locally; the golden compatibility test passes against the 2.8.4 capture, and a mutation of a default label makes it
+  fail.
+- An adversarial review confirmed eight issues, all fixed with regression tests: two point-in-time leaks in new opt-in
+  helpers, a defaulted time policy, return-basis labels, forecast-tail missingness, the golden test's blindness to
+  value changes and README gaps.
+- Branch CI on this pull request runs the SDK checks, the private checks that depend on the SDK and `CI gate`.
 
 ## After release
 
