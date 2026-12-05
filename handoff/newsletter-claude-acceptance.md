@@ -8,14 +8,15 @@ Updated: 2026-12-05
 
 - The next three scheduled runs after the Router change archived as
   `docs/history/handoff/2026-12-05-claude-schema-limits.md`: no writer or reviewer lost to `MODEL_INVALID_ANSWER`, and
-  published stories back near the Codex level (5-6 a day with one deep read in the 2026-12-01..04 runs). The owner
-  may switch the Newsletter model on cost; record the choice here and in `NEWSLETTER_MODEL`.
+  published stories back near the Codex level (5-6 a day with one deep read in the 2026-12-01..04 runs). From
+  2026-12-06 the runs use `claude-haiku-5-5` (owner's choice on cost, change archived as
+  `docs/history/handoff/2026-12-05-newsletter-haiku-model.md`): compare cost and published stories with the Sonnet run.
 - Mailsort and Todofy choose their model in their own settings pages (runtime, not code). On 2026-12-04 Mailsort moved
   to `claude-sonnet-5-5` (medium), Todofy's per-mail summaries to `claude-sonnet-5-5` and its daily report to
   `claude-opus-5-5`; check their per-call cost after a week (Mailsort keeps its own monthly Claude limit).
 - Only OpenAI has a Router-side monthly limit (`OPENAI_MONTHLY_LIMIT_USD`); Claude spend relies on the provider's
   limit. Decide whether Claude needs the same Router-side limit now that it carries the daily Newsletter (about
-  $5 a run on Sonnet).
+  $5 a run on Sonnet; Haiku expected near $1).
 
 ## Done
 
