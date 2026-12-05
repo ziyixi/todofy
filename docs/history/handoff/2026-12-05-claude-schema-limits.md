@@ -1,8 +1,8 @@
 # Claude sees the output limits its grammar cannot enforce
 
 Branch: claude/project-thread-fnpplh
-Status: in-progress
-Updated: 2026-12-05
+Status: merged
+Archived: 2026-12-05
 
 ## Done
 
@@ -18,4 +18,4 @@ Updated: 2026-12-05
 
 ## Remaining
 
-- Main CI, Router release and same-SHA reconcile.
+None on this branch. Live checks continue in `handoff/newsletter-claude-acceptance.md`.

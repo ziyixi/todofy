@@ -2,21 +2,31 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 ## Remaining
 
-- The first scheduled Newsletter run on `claude-sonnet-5-5`: completed and sent, every collection context's
-  observations accepted, at most one correction turn per context, and the run's Router cost compared with the
-  Codex runs before it (Codex was a subscription; Claude is billed per token, with web searches at $10 per thousand).
-- Mailsort and Todofy choose their model in their own settings pages (runtime, not code). They moved from the OpenAI
-  API to Claude Opus 5.5 on 2026-12-04; once Sonnet 5.5 is in the catalog, compare per-call cost (Mailsort keeps its
-  own monthly Claude limit) and choose per app.
+- The next three scheduled runs after the Router change archived as
+  `docs/history/handoff/2026-12-05-claude-schema-limits.md`: no writer or reviewer lost to `MODEL_INVALID_ANSWER`, and
+  published stories back near the Codex level (5-6 a day with one deep read in the 2026-12-01..04 runs). The owner
+  may switch the Newsletter model on cost; record the choice here and in `NEWSLETTER_MODEL`.
+- Mailsort and Todofy choose their model in their own settings pages (runtime, not code). On 2026-12-04 Mailsort moved
+  to `claude-sonnet-5-5` (medium), Todofy's per-mail summaries to `claude-sonnet-5-5` and its daily report to
+  `claude-opus-5-5`; check their per-call cost after a week (Mailsort keeps its own monthly Claude limit).
 - Only OpenAI has a Router-side monthly limit (`OPENAI_MONTHLY_LIMIT_USD`); Claude spend relies on the provider's
-  limit. Decide whether Claude needs the same Router-side limit now that it carries the daily Newsletter.
+  limit. Decide whether Claude needs the same Router-side limit now that it carries the daily Newsletter (about
+  $5 a run on Sonnet).
 
 ## Done
 
+- 2026-12-05 07:00 PT, first scheduled run on `claude-sonnet-5-5`: ready and delivered (provider accepted) in 11.9
+  min (Codex runs 12-01..04: 16.6-20.9 min). Router: 31 calls (Newsletter counts 28 model calls, one failed),
+  4.91M input of which 3.45M cache reads and 1.46M cache writes, 63K output, estimated $4.98 including web search;
+  cache writes are about 73% of it. The Router's reference estimate for the earlier Codex runs was $2.8-3.4.
+  Every collection context finished with at most one correction turn. 6 stories selected, 4 published as briefs, no
+  deep read; one was withheld by review (its facts could not be verified, also seen with Codex on 12-04), one writer
+  failed `MODEL_INVALID_ANSWER` after its correction turn (addressed by the change archived as
+  `docs/history/handoff/2026-12-05-claude-schema-limits.md`).
 - 2026-12-04 15:07 PT, released Router (main `fdf35928`), owner console identity, `claude-sonnet-5-5` research
   context on a public question: turn 1 searched and opened two pages (7 s, 93.5K input of which 50.0K cache reads and
   43.5K cache writes, 340 output); turn 2 corrected the answer from the kept history (3 s, 43.5K cache reads, 103
