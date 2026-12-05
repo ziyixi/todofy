@@ -43,7 +43,7 @@ spec:
                 name: newsletter-settings
           env:
             - name: NEWSLETTER_MODEL
-              value: claude-sonnet-5-5
+              value: claude-haiku-5-5
             - name: NEWSLETTER_DATA_DIR
               value: /var/lib/newsletter
             - name: NEWSLETTER_CONTENT_CONFIG_DIR
