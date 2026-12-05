@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 WORKFLOW = "Personal cloud reconcile"
+SOURCE_WORKFLOWS = ("CI and deploy", "Private lane")
 DNS = 'cloudflare_dns_record.platform["runtime"]'
 K3S_DNS = 'cloudflare_dns_record.platform["k3s-api"]'
 TUNNEL_CONFIG = "cloudflare_zero_trust_tunnel_cloudflared_config.platform"
@@ -172,7 +173,9 @@ def context_problem(env: dict[str, str]) -> str | None:
         payload = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
         run = payload["workflow_run"]
         expected_sha = env.get("INFRA_RECONCILE_SOURCE_SHA", env.get("GITHUB_SHA"))
-        valid = (run["name"] == "CI and deploy" and run["conclusion"] == "success" and run["head_branch"] == "main"
+        # A successful CI run, or (new private lane mode) a successful Private lane run whose release the reconcile's
+        # context job verified as settled or deferred; the workflow decides which of them it follows.
+        valid = (run["name"] in SOURCE_WORKFLOWS and run["conclusion"] == "success" and run["head_branch"] == "main"
                  and run["head_sha"] == expected_sha
                  and run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"])
     except (OSError, ValueError, TypeError, KeyError):
