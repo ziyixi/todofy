@@ -486,26 +486,31 @@ describe('Claude conversations', () => {
 });
 
 describe('Claude schema translation', () => {
-  it('drops keywords the grammar compiler rejects and loosens wide repeats', () => {
+  it('drops keywords the grammar compiler rejects, loosens wide repeats and states both in the description', () => {
     const translated = claudeSchema({
       type: 'object', additionalProperties: false, required: ['items'], minProperties: 1,
       properties: {
-        items: { type: 'array', minItems: 3, maxItems: 9, items: { type: 'string', minLength: 1, maxLength: 80, pattern: '^[a-z]{1,64}-\\d{2,4}$', format: 'uri' } },
-        score: { type: 'number', minimum: 0, maximum: 1 },
+        items: { type: 'array', minItems: 3, maxItems: 9, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 80, pattern: '^[a-z]{1,64}-\\d{2,4}$', format: 'uri' } },
+        score: { type: 'number', description: 'Synthetic confidence.', minimum: 0, maximum: 1 },
         tags: { anyOf: [{ type: 'string', format: 'synthetic-format' }, { type: 'null' }] },
-        one: { type: 'array', minItems: 1, items: { type: 'integer', multipleOf: 2 } },
+        one: { type: 'array', minItems: 1, uniqueItems: false, items: { type: 'integer', multipleOf: 2 } },
+        named: { type: 'object', additionalProperties: false, required: ['maxLength'], properties: { maxLength: { type: 'string' } } },
       },
       $defs: { reused: { type: 'string', maxLength: 4 } },
     });
     expect(translated).toEqual({
-      type: 'object', additionalProperties: false, required: ['items'],
+      type: 'object', additionalProperties: false, required: ['items'], description: 'Must also satisfy: minProperties 1.',
       properties: {
-        items: { type: 'array', items: { type: 'string', pattern: '^[a-z]+-\\d{2,4}$', format: 'uri' } },
-        score: { type: 'number' },
-        tags: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-        one: { type: 'array', minItems: 1, items: { type: 'integer' } },
+        items: {
+          type: 'array', description: 'Must also satisfy: minItems 3, maxItems 9, unique items.',
+          items: { type: 'string', pattern: '^[a-z]+-\\d{2,4}$', format: 'uri', description: 'Must also satisfy: minLength 1, maxLength 80, pattern ^[a-z]{1,64}-\\d{2,4}$.' },
+        },
+        score: { type: 'number', description: 'Synthetic confidence.\nMust also satisfy: minimum 0, maximum 1.' },
+        tags: { anyOf: [{ type: 'string', description: 'Must also satisfy: format synthetic-format.' }, { type: 'null' }] },
+        one: { type: 'array', minItems: 1, items: { type: 'integer', description: 'Must also satisfy: multipleOf 2.' } },
+        named: { type: 'object', additionalProperties: false, required: ['maxLength'], properties: { maxLength: { type: 'string' } } },
       },
-      $defs: { reused: { type: 'string' } },
+      $defs: { reused: { type: 'string', description: 'Must also satisfy: maxLength 4.' } },
     });
   });
 });

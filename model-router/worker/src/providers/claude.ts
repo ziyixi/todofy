@@ -112,21 +112,43 @@ function claudePattern(pattern: string): string {
   });
 }
 
-/** A copy of a caller schema in the vocabulary Claude's grammar compiler accepts. */
+/** A dropped limit as the model reads it in the field description (the grammar no longer enforces it). */
+function limitText(key: string, child: unknown): string | null {
+  if (key === 'uniqueItems') return child === true ? 'unique items' : null;
+  if (typeof child === 'number' || typeof child === 'string') return `${key} ${String(child)}`;
+  return null;
+}
+
+/**
+ * A copy of a caller schema in the vocabulary Claude's grammar compiler accepts. Each dropped limit moves into the
+ * node's description, as the Anthropic SDKs do, so the model still sees what the Router validates afterward.
+ */
 export function claudeSchema(node: unknown): unknown {
   const value = record(node);
   if (value === null) return node;
   const result: Record<string, unknown> = {};
+  const limits: string[] = [];
   for (const [key, child] of Object.entries(value)) {
-    if (UNSUPPORTED_KEYWORDS.has(key)) continue;
-    if (key === 'minItems' && !(child === 0 || child === 1)) continue;
-    if (key === 'format' && !(typeof child === 'string' && SUPPORTED_FORMATS.has(child))) continue;
-    if (key === 'pattern' && typeof child === 'string') result[key] = claudePattern(child);
-    else if (SCHEMA_MAPS.has(key) && record(child) !== null)
+    const dropped = UNSUPPORTED_KEYWORDS.has(key)
+      || (key === 'minItems' && !(child === 0 || child === 1))
+      || (key === 'format' && !(typeof child === 'string' && SUPPORTED_FORMATS.has(child)));
+    if (dropped) {
+      const limit = limitText(key, child);
+      if (limit !== null) limits.push(limit);
+      continue;
+    }
+    if (key === 'pattern' && typeof child === 'string') {
+      result[key] = claudePattern(child);
+      if (result[key] !== child) limits.push(`pattern ${child}`);
+    } else if (SCHEMA_MAPS.has(key) && record(child) !== null)
       result[key] = Object.fromEntries(Object.entries(child as Record<string, unknown>).map(([name, item]) => [name, claudeSchema(item)]));
     else if (SCHEMA_LISTS.has(key) && Array.isArray(child)) result[key] = child.map(claudeSchema);
     else if (SCHEMA_VALUES.has(key)) result[key] = Array.isArray(child) ? child.map(claudeSchema) : claudeSchema(child);
     else result[key] = child;
+  }
+  if (limits.length > 0 && !('$ref' in value) && (value['description'] === undefined || typeof value['description'] === 'string')) {
+    const note = `Must also satisfy: ${limits.join(', ')}.`;
+    result['description'] = typeof value['description'] === 'string' && value['description'] !== '' ? `${value['description']}\n${note}` : note;
   }
   return result;
 }
