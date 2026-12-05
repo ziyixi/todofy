@@ -1092,9 +1092,12 @@ class IssuerStateMachine:
         ]
         | None = None,
         update_ledger: bool = True,
+        record_revisions: bool = False,
     ) -> None:
         self.cik = cik
         self._split_factor_fn = split_factor_fn
+        # Opt-in: keep each later change of a ledger quarter as (available_ns, value).
+        self._record_revisions = bool(record_revisions)
         self._snapshot_callback = snapshot_callback
         self._update_ledger = bool(update_ledger)
         if target_views is None:
@@ -2153,6 +2156,8 @@ class IssuerStateMachine:
                         "available_at_latest": batch_clock,
                         "currency": pv.currency,
                     }
+                    if self._record_revisions:
+                        self.quarter_ledger[ledger_key]["revisions"] = []
                 else:
                     existing["fiscal_year_start"] = fy_start
                     existing["fiscal_quarter"] = q_num
@@ -2162,6 +2167,8 @@ class IssuerStateMachine:
                         existing["decimal_latest"] = pv.decimal_value
                         existing["value_latest"] = num
                         existing["available_at_latest"] = batch_clock
+                        if self._record_revisions:
+                            existing["revisions"].append((int(batch_clock), num))
 
     def _is_currently_annual_only(self) -> bool:
         has_annual = False
@@ -3334,6 +3341,29 @@ def fiscal_quarters(
     ciks: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """Point-in-time quarterly ledger recording first-known and latest values per quarter."""
+    return _fiscal_quarter_ledger(
+        version_or_material,
+        time_policy=time_policy,
+        concepts=concepts,
+        ciks=ciks,
+        record_revisions=False,
+    )
+
+
+def _fiscal_quarter_ledger(
+    version_or_material: Any,
+    *,
+    time_policy: str,
+    concepts: Sequence[str],
+    ciks: Sequence[str] | None,
+    record_revisions: bool,
+) -> pd.DataFrame:
+    """``fiscal_quarters``; ``record_revisions`` appends an object column ``revisions``.
+
+    ``revisions`` holds every later change of the quarter's value as a time-ordered tuple of
+    ``(available_ns, value)`` pairs, so a reader can rebuild the value in force at any
+    instant from facts public by then (``value_latest`` alone is end-of-history state).
+    """
     clocks.policy(time_policy)
     concept_list = tuple(dict.fromkeys(concepts))
     for name in concept_list:
@@ -3372,17 +3402,25 @@ def fiscal_quarters(
             issuer_versions = by_cik_buffer.pop(cik)
             issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
             machine = IssuerStateMachine(
-                cik, target_views=(), record_quarters=concept_list
+                cik,
+                target_views=(),
+                record_quarters=concept_list,
+                record_revisions=record_revisions,
             )
             machine.ingest(issuer_versions)
             for _, entry in sorted(machine.quarter_ledger.items()):
                 row = {col: entry[col] for col in FISCAL_QUARTER_COLUMNS}
+                if record_revisions:
+                    row["revisions"] = tuple(entry["revisions"])
                 ledger_rows.append(row)
             del issuer_versions, machine
         by_cik_buffer.clear()
 
+    out_columns = list(FISCAL_QUARTER_COLUMNS) + (
+        ["revisions"] if record_revisions else []
+    )
     if not ledger_rows:
-        empty = pd.DataFrame(columns=list(FISCAL_QUARTER_COLUMNS))
+        empty = pd.DataFrame(columns=out_columns)
         empty["available_at_first"] = pd.to_datetime(
             empty["available_at_first"], utc=True
         )
@@ -3399,7 +3437,7 @@ def fiscal_quarters(
         )
         return empty
 
-    out = pd.DataFrame(ledger_rows, columns=list(FISCAL_QUARTER_COLUMNS))
+    out = pd.DataFrame(ledger_rows, columns=out_columns)
     out["available_at_first"] = pd.to_datetime(
         out["available_at_first"], unit="ns", utc=True
     )

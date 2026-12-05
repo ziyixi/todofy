@@ -26,6 +26,7 @@ from .constants import (
     EXIT_TYPES,
     KEYS,
     MAX_HORIZON,
+    MCAP_BOUND_USD,
     NEUTRAL_MIN_GROUP,
     SIZE_GROUPS,
 )
@@ -1228,3 +1229,782 @@ def attach_risk_adjusted_labels(
         result[f"h{h_int}_fwd_rel_dvol"] = fwd_rel_dvol
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Multi-horizon residual labels (opt-in; computed from training bundle contents)
+# ---------------------------------------------------------------------------
+
+RESIDUAL_LABEL_VERSION = "residual-labels-v1"
+# Forward targets ``h{H}_<suffix>``: they read returns after the signal session and are
+# masked by label maturity in training views.
+RESIDUAL_FORWARD_SUFFIXES: tuple[str, ...] = (
+    "sector_beta_adj_return",
+    "sector_beta_gauss_rank",
+    "barra_resid_return",
+    "barra_resid_gauss_rank",
+    "fwd_capm_resid_vol",
+    "fwd_sector_resid_vol",
+)
+# Trailing causal inputs ``<prefix>_{H}d``: they read returns up to the signal session
+# only. The name ``resid_vol_{H}d`` is deliberately not used: ``resid_vol_63d`` already
+# names the floored daily-unit residual volatility of the compact labels.
+RESIDUAL_TRAILING_PREFIXES: tuple[str, ...] = ("capm_resid_vol", "sector_resid_vol")
+RESIDUAL_LIMITATIONS: tuple[str, ...] = (
+    "FF12 sectors come from SIC codes, which may not be point in time.",
+    "Daily residual volatilities ignore the risk-free rate (about 1e-6 per day).",
+    (
+        "Inputs are float32 price channels; assets without total-return levels use "
+        "vendor-adjusted closes."
+    ),
+    (
+        "Barra-style residuals use one weighted least-squares fit per signal session "
+        "(no pooling across sessions, no Huber weights)."
+    ),
+)
+FF12_UNKNOWN = 12
+MCAP_MIN_USD = 1e6
+_RESIDUAL_TRAILING_MIN_WINDOW = 63
+_CHUNK = 256
+
+
+def residual_label_columns(horizon: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """``(forward, trailing)`` residual label column names for one horizon."""
+    h = int(horizon)
+    forward = tuple(f"h{h}_{suffix}" for suffix in RESIDUAL_FORWARD_SUFFIXES)
+    trailing = tuple(f"{prefix}_{h}d" for prefix in RESIDUAL_TRAILING_PREFIXES)
+    return forward, trailing
+
+
+def _session_codes(values: Any) -> np.ndarray:
+    arr = np.asarray(values)
+    if np.issubdtype(arr.dtype, np.integer):
+        return arr.astype(np.int64, copy=False)
+    return pd.factorize(pd.Series(arr, dtype=object), sort=True)[0].astype(np.int64)
+
+
+def _ff12_codes(values: Any, n: int) -> np.ndarray:
+    if values is None:
+        return np.full(n, FF12_UNKNOWN, dtype=np.int64)
+    raw = pd.to_numeric(pd.Series(np.asarray(values).reshape(-1)), errors="coerce")
+    arr = raw.to_numpy(dtype=np.float64)
+    ok = np.isfinite(arr) & (arr >= 0) & (arr < FF12_UNKNOWN)
+    return np.where(ok, np.nan_to_num(arr), FF12_UNKNOWN).astype(np.int64)
+
+
+def _session_groups(codes: np.ndarray, rows: np.ndarray) -> list[np.ndarray]:
+    """Row indices of ``rows`` grouped by session code (ascending)."""
+    if len(rows) == 0:
+        return []
+    sub = codes[rows]
+    order = np.argsort(sub, kind="stable")
+    ordered = rows[order]
+    breaks = np.flatnonzero(sub[order][1:] != sub[order][:-1]) + 1
+    return np.split(ordered, breaks)
+
+
+def _robust_mean(values: np.ndarray) -> float:
+    """Mean after clipping to median +/- 3 * 1.4826 * MAD (no clipping when MAD is 0)."""
+    med = float(np.median(values))
+    scale = 1.4826 * float(np.median(np.abs(values - med)))
+    if scale > 0.0:
+        values = np.clip(values, med - 3.0 * scale, med + 3.0 * scale)
+    return float(np.mean(values))
+
+
+def sector_beta_adjusted(
+    base: np.ndarray,
+    session_codes: Any,
+    ff12: Any,
+    population: np.ndarray,
+    *,
+    min_group: int = NEUTRAL_MIN_GROUP,
+) -> tuple[np.ndarray, np.ndarray]:
+    """``base`` minus its FF12 sector's robust mean within each signal session.
+
+    The robust mean clips to median +/- 3 MAD-sigmas and averages with equal weights,
+    over ``population`` rows only. A sector with fewer than ``min_group`` rows, and the
+    unknown sector (code 12), use the session's robust mean over the whole population
+    instead (flagged in the second array). Rows outside the population are NaN.
+    """
+    vals = np.asarray(base, dtype=np.float64)
+    n = len(vals)
+    codes = _session_codes(session_codes)
+    sectors = _ff12_codes(ff12, n)
+    pop = np.asarray(population, dtype=bool) & np.isfinite(vals)
+    adj = np.full(n, np.nan, dtype=np.float64)
+    fallback = np.zeros(n, dtype=bool)
+    for rows in _session_groups(codes, np.flatnonzero(pop)):
+        sec = sectors[rows]
+        means = np.full(len(rows), _robust_mean(vals[rows]), dtype=np.float64)
+        used_session = np.ones(len(rows), dtype=bool)
+        for code in np.unique(sec):
+            if code >= FF12_UNKNOWN:
+                continue
+            members = sec == code
+            if int(members.sum()) >= int(min_group):
+                means[members] = _robust_mean(vals[rows[members]])
+                used_session[members] = False
+        adj[rows] = vals[rows] - means
+        fallback[rows] = used_session
+    return adj, fallback
+
+
+def _clip_pct(values: np.ndarray, pct: tuple[float, float]) -> np.ndarray:
+    lo, hi = np.percentile(values, [float(pct[0]), float(pct[1])])
+    return np.clip(values, lo, hi)
+
+
+def _weighted_zscore(raw: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """``(x - weighted mean) / equal-weight std`` clipped to +/-3; missing becomes 0."""
+    out = np.zeros(len(raw), dtype=np.float64)
+    fin = np.isfinite(raw)
+    if int(fin.sum()) < 2:
+        return out
+    x = raw[fin]
+    w = weights[fin]
+    mean = float(np.sum(w * x) / np.sum(w)) if np.sum(w) > 0 else float(np.mean(x))
+    std = float(np.std(x, ddof=1))
+    if not np.isfinite(std) or std <= 1e-12:
+        return out
+    out[fin] = np.clip((x - mean) / std, -3.0, 3.0)
+    return out
+
+
+def barra_residuals(
+    y: np.ndarray,
+    session_codes: Any,
+    ff12: Any,
+    beta: np.ndarray,
+    mcap_usd: np.ndarray | None,
+    rvol63: np.ndarray | None,
+    population: np.ndarray,
+    *,
+    min_group: int = NEUTRAL_MIN_GROUP,
+    winsor_pct: tuple[float, float] = (1.0, 99.0),
+    mcap_bound_usd: float = MCAP_BOUND_USD,
+    min_obs: int = 30,
+    size_score: np.ndarray | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Per-session weighted least-squares residuals on same-day causal exposures.
+
+    Exposures per signal session: Welch beta (clipped to the session's ``winsor_pct``
+    percentiles), size and volatility scores (log market cap and log trailing 63-day
+    volatility, centred on the weighted mean, divided by the equal-weight std, clipped
+    to +/-3, missing set to 0) and FF12 sector dummies. Sectors with fewer than
+    ``min_group`` rows share one pooled dummy. There is no intercept because the
+    dummies span it, so a session constant (benchmark leg, risk-free rate) does not
+    change the residual. Weights are ``sqrt(market cap)`` after bounding market cap to
+    ``[1e6, mcap_bound_usd]`` and winsorizing it to the session percentiles; a missing
+    market cap takes the median weight and a session without any uses equal weights
+    (``size_score`` then supplies the size exposure when given). The fit uses ``y``
+    winsorized to the session percentiles; the residual is the raw ``y`` minus the
+    fitted value. Sessions with fewer than ``max(min_obs, 3 * columns)`` rows stay NaN.
+    Huber weighting and cross-session pooling are out of scope.
+    """
+    yv_all = np.asarray(y, dtype=np.float64)
+    n = len(yv_all)
+    codes = _session_codes(session_codes)
+    sectors = _ff12_codes(ff12, n)
+    beta_all = np.asarray(beta, dtype=np.float64)
+    mcap_all = (
+        None if mcap_usd is None else np.asarray(mcap_usd, dtype=np.float64).copy()
+    )
+    rvol_all = None if rvol63 is None else np.asarray(rvol63, dtype=np.float64)
+    size_all = None if size_score is None else np.asarray(size_score, dtype=np.float64)
+    pop = (
+        np.asarray(population, dtype=bool) & np.isfinite(yv_all) & np.isfinite(beta_all)
+    )
+    resid = np.full(n, np.nan, dtype=np.float64)
+    meta: dict[str, Any] = {
+        "sessions_total": 0,
+        "sessions_fitted": 0,
+        "sessions_skipped": 0,
+        "sessions_equal_weight": 0,
+        "mcap_invalid_rows": 0,
+        "rows_fitted": 0,
+    }
+    for rows in _session_groups(codes, np.flatnonzero(pop)):
+        meta["sessions_total"] += 1
+        m = len(rows)
+        yv = yv_all[rows]
+        if mcap_all is not None:
+            mc = mcap_all[rows]
+            with np.errstate(invalid="ignore"):
+                mc_ok = np.isfinite(mc) & (mc >= MCAP_MIN_USD) & (mc <= mcap_bound_usd)
+            meta["mcap_invalid_rows"] += int((~mc_ok).sum())
+        else:
+            mc = np.full(m, np.nan)
+            mc_ok = np.zeros(m, dtype=bool)
+        size_raw = np.full(m, np.nan, dtype=np.float64)
+        if mc_ok.any():
+            mc_w = _clip_pct(mc[mc_ok], winsor_pct)
+            w = np.empty(m, dtype=np.float64)
+            w[mc_ok] = np.sqrt(mc_w)
+            w[~mc_ok] = float(np.median(w[mc_ok]))
+            size_raw[mc_ok] = np.log(mc_w)
+        else:
+            w = np.ones(m, dtype=np.float64)
+            meta["sessions_equal_weight"] += 1
+            if size_all is not None:
+                size_raw = size_all[rows].copy()
+        exposures = [
+            _clip_pct(beta_all[rows], winsor_pct),
+            _weighted_zscore(size_raw, w),
+        ]
+        if rvol_all is not None:
+            rv = rvol_all[rows]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                log_rv = np.where(np.isfinite(rv) & (rv > 0.0), np.log(rv), np.nan)
+            exposures.append(_weighted_zscore(log_rv, w))
+        columns = [col for col in exposures if float(np.var(col)) >= 1e-12]
+        sec = sectors[rows]
+        pooled = np.ones(m, dtype=bool)
+        for code in range(FF12_UNKNOWN + 1):
+            members = sec == code
+            if int(members.sum()) >= int(min_group):
+                columns.append(members.astype(np.float64))
+                pooled &= ~members
+        if pooled.any():
+            columns.append(pooled.astype(np.float64))
+        design = np.column_stack(columns)
+        if m < max(int(min_obs), 3 * design.shape[1]):
+            meta["sessions_skipped"] += 1
+            continue
+        y_fit = _clip_pct(yv, winsor_pct)
+        sw = np.sqrt(w)
+        coef = np.linalg.lstsq(sw[:, None] * design, sw * y_fit, rcond=None)[0]
+        resid[rows] = yv - design @ coef
+        meta["sessions_fitted"] += 1
+        meta["rows_fitted"] += m
+    return resid, meta
+
+
+def sector_factor_residuals(
+    ret: np.ndarray,
+    rm: np.ndarray,
+    beta_mat: np.ndarray,
+    sector_map: np.ndarray,
+    member_map: np.ndarray,
+    *,
+    min_group: int = NEUTRAL_MIN_GROUP,
+) -> np.ndarray:
+    """Leave-one-out FF12 sector mean of daily CAPM residuals, float64 ``[N, T]``.
+
+    The daily residual is ``e[b, d] = r[b, d] - beta[b, d - 1] * rm[d]`` (yesterday's
+    beta). A name counts on day ``d`` when it is a member with a known sector (< 12) and
+    a finite residual. A counted name's value excludes its own residual; a sector with
+    fewer than ``min_group`` other names, and the unknown sector, use the market-wide
+    mean of the other counted names instead.
+    """
+    r_all = np.asarray(ret, dtype=np.float64)
+    n_assets, n_sess = r_all.shape
+    out = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
+    if n_assets == 0 or n_sess == 0:
+        return out
+    rm_row = np.asarray(rm, dtype=np.float64)[:n_sess][None, :]
+    beta_all = np.asarray(beta_mat, dtype=np.float64)
+    sec_all = np.asarray(sector_map)
+    mem_all = np.asarray(member_map, dtype=bool)
+    day = np.arange(n_sess, dtype=np.int64)[None, :]
+
+    def residuals(a0: int, a1: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        prev = np.full((a1 - a0, n_sess), np.nan, dtype=np.float64)
+        prev[:, 1:] = beta_all[a0:a1, :-1]
+        e = r_all[a0:a1] - prev * rm_row
+        sec = sec_all[a0:a1].astype(np.int64)
+        known = (sec >= 0) & (sec < FF12_UNKNOWN)
+        counted = mem_all[a0:a1] & known & np.isfinite(e)
+        return e, np.where(known, sec, 0), counted
+
+    sums = np.zeros(FF12_UNKNOWN * n_sess, dtype=np.float64)
+    counts = np.zeros(FF12_UNKNOWN * n_sess, dtype=np.float64)
+    for a0 in range(0, n_assets, _CHUNK):
+        a1 = min(n_assets, a0 + _CHUNK)
+        e, sec, counted = residuals(a0, a1)
+        flat = (sec * n_sess + day)[counted]
+        sums += np.bincount(flat, weights=e[counted], minlength=len(sums))
+        counts += np.bincount(flat, minlength=len(counts)).astype(np.float64)
+    sums = sums.reshape(FF12_UNKNOWN, n_sess)
+    counts = counts.reshape(FF12_UNKNOWN, n_sess)
+    sum_all = sums.sum(axis=0)[None, :]
+    count_all = counts.sum(axis=0)[None, :]
+    for a0 in range(0, n_assets, _CHUNK):
+        a1 = min(n_assets, a0 + _CHUNK)
+        e, sec, counted = residuals(a0, a1)
+        known = (sec_all[a0:a1] >= 0) & (sec_all[a0:a1] < FF12_UNKNOWN)
+        own = np.where(counted, e, 0.0)
+        mine = counted.astype(np.float64)
+        n_sector = counts[sec, day] - mine
+        n_market = count_all - mine
+        with np.errstate(invalid="ignore", divide="ignore"):
+            sector_mean = (sums[sec, day] - own) / n_sector
+            market_mean = np.where(n_market >= 1.0, (sum_all - own) / n_market, np.nan)
+        out[a0:a1] = np.where(
+            known & (n_sector >= float(min_group)), sector_mean, market_mean
+        )
+    return out
+
+
+def _window_moment(
+    c: np.ndarray, sa: np.ndarray, sb: np.ndarray, sab: np.ndarray
+) -> np.ndarray:
+    return (sab - sa * sb / c) / (c - 1.0)
+
+
+def _prefix(arr: np.ndarray) -> np.ndarray:
+    pre = np.zeros((arr.shape[0], arr.shape[1] + 1), dtype=np.float64)
+    np.cumsum(arr, axis=1, out=pre[:, 1:])
+    return pre
+
+
+def _moment_prefixes(
+    y: np.ndarray, x_row: np.ndarray, z: np.ndarray
+) -> dict[str, np.ndarray]:
+    """Per-asset prefix sums for CAPM (``c*``) and CAPM + sector (``s*``) moments."""
+    ok_c = np.isfinite(y) & np.isfinite(x_row)
+    ok_s = ok_c & np.isfinite(z)
+    sums: dict[str, np.ndarray] = {}
+    for tag, ok in (("c", ok_c), ("s", ok_s)):
+        xv = np.where(ok, x_row, 0.0)
+        yv = np.where(ok, y, 0.0)
+        sums[f"{tag}n"] = _prefix(ok.astype(np.float64))
+        sums[f"{tag}x"] = _prefix(xv)
+        sums[f"{tag}y"] = _prefix(yv)
+        sums[f"{tag}xx"] = _prefix(xv * xv)
+        sums[f"{tag}yy"] = _prefix(yv * yv)
+        sums[f"{tag}xy"] = _prefix(xv * yv)
+        if tag == "s":
+            zv = np.where(ok, z, 0.0)
+            sums["sz"] = _prefix(zv)
+            sums["szz"] = _prefix(zv * zv)
+            sums["syz"] = _prefix(yv * zv)
+            sums["sxz"] = _prefix(xv * zv)
+    return sums
+
+
+def _window_vols(
+    sums: Mapping[str, np.ndarray],
+    loc: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    beta: np.ndarray,
+    rows_ok: np.ndarray,
+    *,
+    need: float,
+    horizon: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """CAPM and sector residual std over inclusive windows ``[lo, hi]``, times sqrt(H)."""
+    capm = np.full(len(lo), np.nan, dtype=np.float64)
+    sector = np.full(len(lo), np.nan, dtype=np.float64)
+    if not rows_ok.any():
+        return capm, sector
+    loc_k, lo_k, hi_k, b = loc[rows_ok], lo[rows_ok], hi[rows_ok], beta[rows_ok]
+
+    def win(name: str) -> np.ndarray:
+        pre = sums[name]
+        return pre[loc_k, hi_k + 1] - pre[loc_k, lo_k]
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cn, cx, cy = win("cn"), win("cx"), win("cy")
+        var_c = (
+            _window_moment(cn, cy, cy, win("cyy"))
+            + b**2 * _window_moment(cn, cx, cx, win("cxx"))
+            - 2.0 * b * _window_moment(cn, cx, cy, win("cxy"))
+        )
+        sn, sx, sy, sz = win("sn"), win("sx"), win("sy"), win("sz")
+        var_s = (
+            _window_moment(sn, sy, sy, win("syy"))
+            + b**2 * _window_moment(sn, sx, sx, win("sxx"))
+            - 2.0 * b * _window_moment(sn, sx, sy, win("sxy"))
+            + _window_moment(sn, sz, sz, win("szz"))
+            - 2.0 * _window_moment(sn, sy, sz, win("syz"))
+            + 2.0 * b * _window_moment(sn, sx, sz, win("sxz"))
+        )
+    scale = math.sqrt(float(horizon))
+    good_c = np.isfinite(b) & (cn >= need) & (cn >= 2.0)
+    good_s = np.isfinite(b) & (sn >= need) & (sn >= 2.0)
+    capm_k = np.full(len(lo_k), np.nan, dtype=np.float64)
+    sector_k = np.full(len(lo_k), np.nan, dtype=np.float64)
+    capm_k[good_c] = np.sqrt(np.maximum(var_c[good_c], 0.0)) * scale
+    sector_k[good_s] = np.sqrt(np.maximum(var_s[good_s], 0.0)) * scale
+    capm[rows_ok] = capm_k
+    sector[rows_ok] = sector_k
+    return capm, sector
+
+
+def residual_vol_labels(
+    ret: np.ndarray,
+    rm: np.ndarray,
+    bar_invalid: np.ndarray | None,
+    sr_loo: np.ndarray,
+    asset_idx: np.ndarray,
+    session_idx: np.ndarray,
+    beta_row: np.ndarray,
+    horizons: Sequence[int],
+    *,
+    last_idx: int,
+    exit_known: Mapping[int, np.ndarray] | None = None,
+) -> dict[str, np.ndarray]:
+    """CAPM and CAPM + sector residual volatilities per row, scaled to ``sqrt(H)``.
+
+    With ``y`` the asset's daily return, ``x`` the benchmark's and ``z`` the asset's
+    leave-one-out sector residual mean, and ``b`` the row's Welch beta::
+
+        var_capm   = Var(y) + b^2 Var(x) - 2 b Cov(x, y)
+        var_sector = var_capm + Var(z) - 2 Cov(y, z) + 2 b Cov(x, z)
+
+    (sample moments, ddof=1). CAPM moments use days with finite ``x`` and ``y``; sector
+    moments also need a finite ``z``. ``h{H}_fwd_capm_resid_vol`` and
+    ``h{H}_fwd_sector_resid_vol`` read the forward window ``[s + 1, s + H]`` (it must end
+    by ``last_idx`` and hold ``max(3, int(0.75 H))`` valid days, the rule of
+    ``h{H}_fwd_rvol``). ``capm_resid_vol_{H}d`` and ``sector_resid_vol_{H}d`` read the
+    trailing window ``[s - W + 1, s]`` with ``W = max(H, 63)`` and need
+    ``ceil(0.75 W)`` valid days. Every value is ``std * sqrt(H)``.
+    """
+    r_all = np.asarray(ret, dtype=np.float64)
+    n_assets, n_sess = r_all.shape
+    ai = np.asarray(asset_idx, dtype=np.int64)
+    si = np.asarray(session_idx, dtype=np.int64)
+    b_row = np.asarray(beta_row, dtype=np.float64)
+    n_rows = len(ai)
+    horizon_list = [int(h) for h in horizons]
+    out: dict[str, np.ndarray] = {}
+    for h in horizon_list:
+        fwd, trail = residual_label_columns(h)
+        for name in (fwd[4], fwd[5], *trail):
+            out[name] = np.full(n_rows, np.nan, dtype=np.float64)
+    in_bounds = (ai >= 0) & (ai < n_assets) & (si >= 0) & (si < n_sess)
+    if n_rows == 0 or n_sess == 0 or not in_bounds.any():
+        return out
+    x_row = np.asarray(rm, dtype=np.float64)[:n_sess][None, :]
+    z_all = np.asarray(sr_loo, dtype=np.float64)
+    inv = None if bar_invalid is None else np.asarray(bar_invalid, dtype=np.float64)
+    rows_all = np.flatnonzero(in_bounds)
+    rows_all = rows_all[np.argsort(ai[rows_all], kind="stable")]
+    row_assets = ai[rows_all]
+    end_cap = min(int(last_idx), n_sess - 1)
+    for a0 in range(0, n_assets, _CHUNK):
+        a1 = min(n_assets, a0 + _CHUNK)
+        lo_r, hi_r = np.searchsorted(row_assets, [a0, a1])
+        if lo_r == hi_r:
+            continue
+        rows = rows_all[lo_r:hi_r]
+        loc = ai[rows] - a0
+        s = si[rows]
+        b = b_row[rows]
+        y = r_all[a0:a1]
+        if inv is not None:
+            y = np.where(np.isfinite(inv[a0:a1]) & (inv[a0:a1] > 0.5), np.nan, y)
+        sums = _moment_prefixes(y, x_row, z_all[a0:a1])
+        for h in horizon_list:
+            fwd, trail = residual_label_columns(h)
+            f_ok = s + h <= end_cap
+            if exit_known is not None and h in exit_known:
+                f_ok &= np.asarray(exit_known[h], dtype=bool)[rows]
+            capm_f, sector_f = _window_vols(
+                sums,
+                loc,
+                np.minimum(s + 1, n_sess - 1),
+                np.minimum(s + h, n_sess - 1),
+                b,
+                f_ok,
+                need=float(max(3, int(0.75 * h))),
+                horizon=h,
+            )
+            out[fwd[4]][rows] = capm_f
+            out[fwd[5]][rows] = sector_f
+            w = max(h, _RESIDUAL_TRAILING_MIN_WINDOW)
+            capm_t, sector_t = _window_vols(
+                sums,
+                loc,
+                np.maximum(0, s - w + 1),
+                s,
+                b,
+                np.ones(len(rows), dtype=bool),
+                need=float(math.ceil(0.75 * w)),
+                horizon=h,
+            )
+            out[trail[0]][rows] = capm_t
+            out[trail[1]][rows] = sector_t
+        del sums
+    return out
+
+
+def rolling_std_causal(arr: np.ndarray, window: int, min_periods: int) -> np.ndarray:
+    """Trailing sample std (ddof=1) along axis 1 over finite values, 256-row chunks."""
+    a = np.asarray(arr, dtype=np.float64)
+    out = np.full(a.shape, np.nan, dtype=np.float64)
+    mp = max(2, int(min_periods))
+    for a0 in range(0, a.shape[0], _CHUNK):
+        sub = a[a0 : a0 + _CHUNK]
+        fin = np.isfinite(sub)
+        vals = np.where(fin, sub, 0.0)
+        cnt = _prefix_window_sums(fin.astype(np.float64), int(window))
+        s1 = _prefix_window_sums(vals, int(window))
+        s2 = _prefix_window_sums(vals * vals, int(window))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            var = (s2 - s1 * s1 / cnt) / (cnt - 1.0)
+        ok = cnt >= mp
+        block = np.full(sub.shape, np.nan, dtype=np.float64)
+        block[ok] = np.sqrt(np.maximum(var[ok], 0.0))
+        out[a0 : a0 + _CHUNK] = block
+    return out
+
+
+def _residual_horizons(values: Iterable[int]) -> list[int]:
+    found, _ = horizons(list(values))
+    return found
+
+
+def _weight_basis(per_horizon: Mapping[str, Mapping[str, Any]]) -> str:
+    total = sum(int(v.get("sessions_total", 0)) for v in per_horizon.values())
+    equal = sum(int(v.get("sessions_equal_weight", 0)) for v in per_horizon.values())
+    if equal == 0:
+        return "sqrt_market_cap"
+    return "equal" if equal == total else "mixed"
+
+
+def _label_array(labels: Any, name: str) -> np.ndarray | None:
+    if isinstance(labels, pd.DataFrame):
+        return labels[name].to_numpy() if name in labels.columns else None
+    value = labels.get(name) if isinstance(labels, Mapping) else None
+    return None if value is None else np.asarray(value)
+
+
+def _exit_known(values: np.ndarray) -> np.ndarray:
+    return np.array(
+        [
+            v is not None and not (isinstance(v, float) and math.isnan(v)) and v != ""
+            for v in values.tolist()
+        ],
+        dtype=bool,
+    )
+
+
+def sector_membership_maps(
+    anchors: pd.DataFrame, ind_ff12: Any, shape: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(sector_map int8 [N, T], member_map bool [N, T])`` forward-filled from anchors.
+
+    A member is an in-universe, non-benchmark anchor row; its FF12 code (12 = unknown)
+    holds from its signal session for at most twice the median sampling step in
+    sessions, so a name that leaves the anchors is not kept forever. Only anchors on or
+    before a day decide that day's value.
+    """
+    n_assets, n_sess = shape
+    ai = anchors["asset_idx"].to_numpy(dtype=np.int64)
+    si = anchors["session_idx"].to_numpy(dtype=np.int64)
+    in_uni = (
+        anchors["in_universe"].fillna(True).to_numpy(dtype=bool)
+        if "in_universe" in anchors.columns
+        else np.ones(len(ai), dtype=bool)
+    )
+    bench = (
+        anchors["is_benchmark"].fillna(False).to_numpy(dtype=bool)
+        if "is_benchmark" in anchors.columns
+        else np.zeros(len(ai), dtype=bool)
+    )
+    codes = _ff12_codes(ind_ff12, len(ai))
+    ok = (ai >= 0) & (ai < n_assets) & (si >= 0) & (si < n_sess)
+    steps = np.diff(np.unique(si[ok])) if ok.any() else np.array([], dtype=np.int64)
+    limit = 2 * max(1, int(np.median(steps))) if len(steps) else 2
+    value = np.full((n_assets, n_sess), -1, dtype=np.int8)
+    value[ai[ok], si[ok]] = np.where(
+        in_uni[ok] & ~bench[ok], codes[ok], FF12_UNKNOWN + 1
+    ).astype(np.int8)
+    day = np.arange(n_sess, dtype=np.int32)[None, :]
+    last = np.where(value >= 0, day, -1).astype(np.int32)
+    np.maximum.accumulate(last, axis=1, out=last)
+    filled = np.take_along_axis(value, np.maximum(last, 0), axis=1)
+    fresh = (last >= 0) & (day - last <= limit)
+    member = fresh & (filled >= 0) & (filled <= FF12_UNKNOWN)
+    sector = np.where(member & (filled < FF12_UNKNOWN), filled, FF12_UNKNOWN)
+    return sector.astype(np.int8), member
+
+
+def attach_residual_labels(
+    labels: Mapping[str, np.ndarray] | pd.DataFrame,
+    anchors: pd.DataFrame,
+    price_store: Any,
+    ind_ff12: Any,
+    *,
+    horizons: Sequence[int],
+    sig_ordinals: np.ndarray | None = None,
+    size_score: np.ndarray | None = None,
+    min_obs: int = 30,
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """Sector-adjusted, Barra-style and residual-volatility labels per horizon.
+
+    Returns float32 columns aligned with ``anchors`` and a metadata dict. For each
+    ``H`` in ``horizons`` (the compact labels must hold ``h{H}_exit_session``,
+    ``forward_excess_return_{H}d``, ``h{H}_beta_adj_return`` and ``trainable_{H}d``):
+
+    - ``h{H}_sector_beta_adj_return``: ``h{H}_beta_adj_return`` minus the robust mean of
+      its FF12 sector in the same signal session (session mean when the sector has fewer
+      than 5 names); ``h{H}_sector_beta_gauss_rank`` ranks that raw value, whereas
+      ``h{H}_gauss_rank`` ranks the beta-adjusted return divided by its volatility.
+    - ``h{H}_barra_resid_return`` / ``h{H}_barra_resid_gauss_rank``: the per-session
+      weighted least-squares residual of ``forward_excess_return_{H}d`` on same-day
+      exposures (see :func:`barra_residuals`).
+    - ``h{H}_fwd_capm_resid_vol`` / ``h{H}_fwd_sector_resid_vol`` (forward) and
+      ``capm_resid_vol_{H}d`` / ``sector_resid_vol_{H}d`` (trailing): see
+      :func:`residual_vol_labels`.
+
+    Leakage: every cross-sectional statistic is computed within one signal session and
+    label maturity is uniform within a session (the exit is the H-th session after the
+    signal), so computing once on a whole bundle and masking immature rows per
+    ``as_of`` reads nothing after ``as_of``. Daily inputs (betas, sector residual means,
+    membership) at day ``d`` use days up to ``d`` only.
+    """
+    horizon_list = _residual_horizons(horizons)
+    n = len(anchors)
+    ai = anchors["asset_idx"].to_numpy(dtype=np.int64)
+    si = anchors["session_idx"].to_numpy(dtype=np.int64)
+    in_uni = (
+        anchors["in_universe"].fillna(True).to_numpy(dtype=bool)
+        if "in_universe" in anchors.columns
+        else np.ones(n, dtype=bool)
+    )
+    bench = (
+        anchors["is_benchmark"].fillna(False).to_numpy(dtype=bool)
+        if "is_benchmark" in anchors.columns
+        else np.zeros(n, dtype=bool)
+    )
+    codes = si if sig_ordinals is None else np.asarray(sig_ordinals)
+    required: dict[int, dict[str, np.ndarray]] = {}
+    for h in horizon_list:
+        found = {}
+        for name in (
+            f"h{h}_exit_session",
+            f"forward_excess_return_{h}d",
+            f"h{h}_beta_adj_return",
+            f"trainable_{h}d",
+        ):
+            arr = _label_array(labels, name)
+            if arr is None or len(arr) != n:
+                raise ValueError(
+                    f"RESIDUAL_HORIZON_UNAVAILABLE: {name} is missing for horizon {h}"
+                )
+            found[name] = arr
+        required[h] = found
+
+    data = price_store.data
+    n_assets, n_sess = int(data.shape[0]), int(data.shape[1])
+    bar_inv = np.asarray(price_store.channel("bar_invalid"), dtype=np.float64)
+    bad = np.isfinite(bar_inv) & (bar_inv > 0.5)
+    del bar_inv
+    ret = np.asarray(price_store.channel("ret_1d"), dtype=np.float64)
+    ret[bad] = np.nan
+    del bad
+    b_idx = int(getattr(price_store, "benchmark_idx", -1))
+    if 0 <= b_idx < n_assets:
+        rm = ret[b_idx].copy()
+    else:
+        with np.errstate(invalid="ignore"):
+            rm = np.nanmean(ret, axis=0) if n_assets else np.zeros(n_sess)
+    in_bounds = (ai >= 0) & (ai < n_assets) & (si >= 0) & (si < n_sess)
+
+    beta_mat = welch_beta_252d(ret, rm, None, window=252, min_periods=200)
+    beta_label = _label_array(labels, "welch_beta_252d")
+    beta_row = np.full(n, np.nan, dtype=np.float64)
+    if beta_label is not None and len(beta_label) == n:
+        beta_row = pd.to_numeric(pd.Series(beta_label), errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+    else:
+        beta_row[in_bounds] = beta_mat[ai[in_bounds], si[in_bounds]]
+
+    rvol_row = np.full(n, np.nan, dtype=np.float64)
+    rvol_mat = rolling_std_causal(ret, 63, 50)
+    rvol_row[in_bounds] = rvol_mat[ai[in_bounds], si[in_bounds]]
+    del rvol_mat
+
+    sector_map, member_map = sector_membership_maps(
+        anchors, ind_ff12, (n_assets, n_sess)
+    )
+    sr_loo = sector_factor_residuals(ret, rm, beta_mat, sector_map, member_map)
+    del beta_mat, sector_map, member_map
+
+    exit_known = {
+        h: _exit_known(required[h][f"h{h}_exit_session"]) for h in horizon_list
+    }
+    vols = residual_vol_labels(
+        ret,
+        rm,
+        None,
+        sr_loo,
+        ai,
+        si,
+        beta_row,
+        horizon_list,
+        last_idx=n_sess - 1,
+        exit_known=exit_known,
+    )
+    del sr_loo, ret
+
+    mcap = (
+        pd.to_numeric(anchors["market_cap_usd"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+        if "market_cap_usd" in anchors.columns
+        else None
+    )
+    out: dict[str, np.ndarray] = {}
+    per_h: dict[str, dict[str, Any]] = {}
+    for h in horizon_list:
+        cols = required[h]
+        fwd, trail = residual_label_columns(h)
+        trainable = (
+            pd.Series(cols[f"trainable_{h}d"]).fillna(False).to_numpy(dtype=bool)
+        )
+        base_pop = trainable & in_uni & ~bench & in_bounds & exit_known[h]
+        beta_adj = pd.to_numeric(
+            pd.Series(cols[f"h{h}_beta_adj_return"]), errors="coerce"
+        ).to_numpy(dtype=np.float64)
+        excess = pd.to_numeric(
+            pd.Series(cols[f"forward_excess_return_{h}d"]), errors="coerce"
+        ).to_numpy(dtype=np.float64)
+        sec_adj, fallback = sector_beta_adjusted(beta_adj, codes, ind_ff12, base_pop)
+        sec_pop = base_pop & np.isfinite(sec_adj)
+        sec_rank = gauss_rank_cross_section(sec_adj, codes, sec_pop)
+        barra, barra_meta = barra_residuals(
+            excess,
+            codes,
+            ind_ff12,
+            beta_row,
+            mcap,
+            rvol_row,
+            base_pop,
+            size_score=size_score,
+            min_obs=min_obs,
+        )
+        barra_rank = gauss_rank_cross_section(
+            barra, codes, base_pop & np.isfinite(barra)
+        )
+        out[fwd[0]] = sec_adj.astype(np.float32)
+        out[fwd[1]] = sec_rank.astype(np.float32)
+        out[fwd[2]] = barra.astype(np.float32)
+        out[fwd[3]] = barra_rank.astype(np.float32)
+        out[fwd[4]] = vols[fwd[4]].astype(np.float32)
+        out[fwd[5]] = vols[fwd[5]].astype(np.float32)
+        out[trail[0]] = vols[trail[0]].astype(np.float32)
+        out[trail[1]] = vols[trail[1]].astype(np.float32)
+        per_h[str(h)] = {
+            **barra_meta,
+            "sector_fallback_rows": int((fallback & sec_pop).sum()),
+            "sector_rows": int(sec_pop.sum()),
+        }
+    meta: dict[str, Any] = {
+        "version": RESIDUAL_LABEL_VERSION,
+        "horizons": list(horizon_list),
+        "weights": _weight_basis(per_h),
+        "sessions_skipped": int(sum(v["sessions_skipped"] for v in per_h.values())),
+        "sector_fallback_rows": int(
+            sum(v["sector_fallback_rows"] for v in per_h.values())
+        ),
+        "mcap_invalid_rows": int(sum(v["mcap_invalid_rows"] for v in per_h.values())),
+        "per_horizon": per_h,
+        "limitations": list(RESIDUAL_LIMITATIONS),
+    }
+    return out, meta

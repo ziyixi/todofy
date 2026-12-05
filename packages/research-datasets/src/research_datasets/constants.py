@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import time, timedelta
 from types import MappingProxyType
 
-__version__ = "2.8.4"
+__version__ = "2.9.0"
 API = "v1"
 
 # The newest manifest layout this SDK reads; client_min_version is checked separately.
@@ -58,6 +58,9 @@ EXIT_TYPES = frozenset(
 # Neutralized labels fall back to the session mean below this many group members.
 NEUTRAL_MIN_GROUP = 5
 SIZE_GROUPS = 5
+# Physical sanity bound for a point-in-time market capitalization in USD (20 trillion):
+# larger values are data errors and are treated as missing by size-weighted helpers.
+MCAP_BOUND_USD = 2e13
 
 FIELDS: tuple[str, ...] = (
     "asset_id",

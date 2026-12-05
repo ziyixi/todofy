@@ -1087,11 +1087,13 @@ class Dataset:
         include_stores: bool = True,
         exclude_macro_from_X: bool = True,
         progress: bool | None = None,
+        residual_horizons: Sequence[int] | None = None,
     ) -> Any:
         """Causal training view; explicit next_session locally adds the last forecast-only anchor.
 
         Supply a confirmed next trading session to rebuild from frozen source families.
         The published training bundle and the default historical view remain unchanged.
+        ``residual_horizons`` (opt-in) adds the multi-horizon residual labels to ``y``.
         """
         from . import clocks
         from .training import load_training_bundle, slice_training_view
@@ -1125,6 +1127,7 @@ class Dataset:
             pad_to=pad_to,
             include_stores=include_stores,
             exclude_macro_from_X=exclude_macro_from_X,
+            residual_horizons=residual_horizons,
         )
 
     def _fetch_parts(self, items: Sequence[Mapping[str, Any]]) -> list[str]:
