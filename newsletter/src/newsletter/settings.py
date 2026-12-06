@@ -10,6 +10,10 @@ import zoneinfo
 
 # The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another.
 DEFAULT_MODEL = "claude-haiku-5-5"
+# Story writing and review (writer, reviewer and their repairs) use this one
+# unless NEWSLETTER_WRITING_MODEL names another; discovery and selection keep
+# DEFAULT_MODEL.
+DEFAULT_WRITING_MODEL = "claude-sonnet-5-5"
 
 
 def _number_env[Number: (int, float)](
@@ -65,6 +69,7 @@ class Settings:
     model_router_url: str = ""
     model_router_token: str = dataclasses.field(default="", repr=False)
     model: str = DEFAULT_MODEL
+    writing_model: str = DEFAULT_WRITING_MODEL
     todofy_backend: str = "disabled"
     todofy_base_url: str = "https://daily.ziyixi.science"
     todofy_user: str = dataclasses.field(default="", repr=False)
@@ -125,6 +130,9 @@ class Settings:
             model_router_url=os.getenv("NEWSLETTER_MODEL_ROUTER_URL", ""),
             model_router_token=os.getenv("NEWSLETTER_MODEL_ROUTER_TOKEN", ""),
             model=os.getenv("NEWSLETTER_MODEL", DEFAULT_MODEL),
+            writing_model=os.getenv(
+                "NEWSLETTER_WRITING_MODEL", DEFAULT_WRITING_MODEL
+            ),
             todofy_backend=os.getenv("NEWSLETTER_TODOFY", "disabled"),
             todofy_base_url=os.getenv(
                 "TODO_API_BASE", "https://daily.ziyixi.science"

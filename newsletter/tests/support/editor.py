@@ -190,12 +190,14 @@ def live_editor(
     tmp_path: pathlib.Path,
     *,
     model: str = settings.DEFAULT_MODEL,
+    writing_model: str | None = None,
     timeout_seconds: float = 840,
 ) -> editor.ModelEditor:
     """Build the production editor with an injected remote model client."""
     return editor.ModelEditor(
         model_client.configured_client(settings.Settings()),
         model,
+        writing_model=writing_model,
         timeout_seconds=timeout_seconds,
     )
 

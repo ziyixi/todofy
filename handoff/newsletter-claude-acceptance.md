@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-05
+Updated: 2026-12-06
 
 ## Remaining
 
@@ -20,6 +20,10 @@ Updated: 2026-12-05
 
 ## Done
 
+- 2026-12-06 07:00 PT, first run on `claude-haiku-5-5` (after the schema-limits change): ready and delivered in 16.3
+  min, estimated $1.82 (5.74M input of which 4.25M cache reads, 155K output; most calls in Haiku's above-100K price
+  tier). 6 stories selected, 2 published as briefs: three writers failed `MODEL_INVALID_ANSWER` on both turns (7 of
+  28 Router calls), one was withheld by review. Discovery, selection and review had no failures.
 - 2026-12-05 07:00 PT, first scheduled run on `claude-sonnet-5-5`: ready and delivered (provider accepted) in 11.9
   min (Codex runs 12-01..04: 16.6-20.9 min). Router: 31 calls (Newsletter counts 28 model calls, one failed),
   4.91M input of which 3.45M cache reads and 1.46M cache writes, 63K output, estimated $4.98 including web search;
