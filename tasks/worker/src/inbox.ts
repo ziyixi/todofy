@@ -21,7 +21,7 @@ import { commit, fingerprint, replay } from './receipts.ts';
 /** In UTF-16 code units, as Tasks validates a task. */
 const MAX_TITLE = 500;
 const MAX_DESCRIPTION = 16000;
-const SOURCES = ['home', 'watch'] as const;
+const SOURCES = ['home', 'watch', 'private-app'] as const;
 type Source = (typeof SOURCES)[number];
 // Reads the request's descriptors at global scope, outside every call's CPU time, as TasksApi's transcoder does.
 prepareWire(CreateInboxTaskRequestSchema);

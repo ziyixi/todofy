@@ -19,6 +19,7 @@ import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, star
 import { lastVerify, runVerify, startVerify, verifyDue, verifyFacts, verifying, verifyProgress } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
+import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import { restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 
 type Subscription = {
@@ -44,6 +45,7 @@ const SOURCE_INTERVAL_MS = 60_000;
 
 export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
+  readonly actions: ActionNoticeStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -87,6 +89,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       END;
     `);
     this.work = new WorkStore(ctx.storage, attention => { this.queueWorkNotice(attention); });
+    this.actions = new ActionNoticeStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(ctx.storage, {
       // A verification runs: a manual backup's cleanup could delete the manual backup it checks.
@@ -176,6 +179,12 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   private backupView() {
     return { backup: backupStatus(this.ctx.storage, this.env.BACKUPS).facts, restore: restoreView(restoreState(this.ctx.storage)) };
+  }
+
+  /** Reverse-bound source sync (PrivateActionBridge): refuses while a restore is unfinished. */
+  syncPrivateAction(source: PrivateActionSource, input: unknown): PrivateActionSyncResult {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    return this.actions.sync(source, input);
   }
 
   private async recordSubscriptionRequest(request: Request): Promise<SubscriptionRequest> {

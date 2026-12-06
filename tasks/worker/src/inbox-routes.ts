@@ -5,7 +5,7 @@ import { storage } from './errors.ts';
  * The project a source's tasks go to: its route's project while it is live and neither it nor a parent is archived,
  * else '' (the Inbox). The weekly review routes as 'review'.
  */
-export async function routedProject(db: D1Database, source: 'home' | 'watch' | 'review'): Promise<string> {
+export async function routedProject(db: D1Database, source: 'home' | 'watch' | 'review' | 'private-app'): Promise<string> {
   const row = await storage(() =>
     db
       .prepare(

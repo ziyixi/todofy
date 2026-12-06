@@ -285,6 +285,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "private-actions_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":private-actions.test.ts"],
+    deps = ["//personal-mcp/worker/src:private-actions"],
+)
+
+proto_vitest_test(
     name = "work_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,

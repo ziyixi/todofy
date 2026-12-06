@@ -25,6 +25,7 @@ const OWNER = 'owner@example.org';
 const SERVICE_TOKEN = 'synthetic-agent-client.access';
 /** The main connection's tools, exactly: no operations tool ever joins them. */
 const MAIN_TOOLS = [
+  'action_notice_confirm', 'action_notice_get',
   'cloud_status', 'connection_status', 'focus_get', 'mail_collect', 'mail_list', 'mail_read', 'plan_arrange', 'plan_get',
   'recall_activity', 'recall_read', 'recall_search', 'recall_view', 'send_test_event', 'tasks_add_steps', 'tasks_complete',
   'tasks_create_inbox', 'tasks_delete', 'tasks_get', 'tasks_list', 'tasks_update', 'watch_changes', 'watch_control',

@@ -6,6 +6,7 @@ import { SOURCE_NAMES } from './events.ts';
 import { registerWorkTools } from './work-tools.ts';
 import type { WorkStore } from './work-store.ts';
 import { registerWatchTools, type WatchToolEnv } from './watch.ts';
+import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -59,6 +60,7 @@ export type UnsubscribeParams = z.infer<typeof unsubscribeParamsSchema>;
 
 export interface GateApi extends TaskWriteState {
   readonly work: WorkStore;
+  readonly actions: ActionNoticeStore;
   refreshWorkSources(): Promise<Record<string, unknown>>;
   initializeWorkSources(): Promise<void>;
   subscribe(params: SubscribeParams): Promise<SubscribeResult>;
@@ -139,5 +141,6 @@ export function createServer(api: GateApi, buildSha: string, env: TaskToolEnv & 
   registerContentTools(server, env);
   registerWorkTools(server, api.work, () => api.refreshWorkSources(), () => api.initializeWorkSources());
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
+  registerActionNoticeTools(server, api.actions);
   return server;
 }

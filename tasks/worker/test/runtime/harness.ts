@@ -162,7 +162,7 @@ export async function startHarness(
         // Storage's BackupObjects, faked (@ziyixi/backup-copy/testing): GET /state lists its calls and objects.
         ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: '2026-09-08', script: await fakeBackupObjects() }] : []),
         // TaskInbox's callers: POST a CreateInboxTaskRequest, get its answer or {error: <ErrorCode>}.
-        ...['home', 'watch', 'unknown'].map((source) => ({
+        ...['home', 'watch', 'private-app', 'unknown'].map((source) => ({
           name: `tasks-inbox-${source}`,
           modules: true,
           compatibilityDate: '2026-09-08',
