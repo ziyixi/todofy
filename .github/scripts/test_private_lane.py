@@ -1138,27 +1138,23 @@ class Admit(unittest.TestCase):
                     environment = admission(LANE_RELEASE_REQUIRED="false")
                     self.assertEqual(self.answer(environment, api=api), ("true", "ready"))
 
-    def test_a_needed_release_is_deferred_in_the_weekly_freeze(self):
-        for moment, expected in (
-            (datetime.datetime(2026, 12, 5, 15, 59, tzinfo=LOS_ANGELES), ("true", "ready")),
-            (datetime.datetime(2026, 12, 5, 16, 0, tzinfo=LOS_ANGELES), ("false", "freeze")),
-            (datetime.datetime(2026, 12, 6, 5, 59, tzinfo=LOS_ANGELES), ("false", "freeze")),
-            (datetime.datetime(2026, 12, 6, 6, 0, tzinfo=LOS_ANGELES), ("true", "ready")),
-            (datetime.datetime(2026, 7, 11, 16, 0, tzinfo=LOS_ANGELES), ("false", "freeze")),
-            (datetime.datetime(2026, 7, 12, 6, 0, tzinfo=LOS_ANGELES), ("true", "ready")),
+    def test_a_needed_release_is_admitted_during_the_weekly_freeze(self):
+        for moment in (
+            datetime.datetime(2026, 12, 5, 15, 59, tzinfo=LOS_ANGELES),
+            datetime.datetime(2026, 12, 5, 16, 0, tzinfo=LOS_ANGELES),
+            datetime.datetime(2026, 12, 6, 5, 59, tzinfo=LOS_ANGELES),
+            datetime.datetime(2026, 12, 6, 6, 0, tzinfo=LOS_ANGELES),
+            datetime.datetime(2026, 7, 11, 16, 0, tzinfo=LOS_ANGELES),
+            datetime.datetime(2026, 7, 12, 6, 0, tzinfo=LOS_ANGELES),
         ):
             with self.subTest(moment=moment):
                 api = FakeApi()
-                self.assertEqual(self.answer(api=api, now=moment.astimezone(datetime.UTC)), expected)
-                if expected[1] == "freeze":
-                    # The lock is not read in the freeze.
-                    self.assertFalse(api.read("runs?branch=main&status="))
-                    self.assertFalse(api.read("private-ops.yml"))
+                self.assertEqual(self.answer(api=api, now=moment.astimezone(datetime.UTC)), ("true", "ready"))
                 self.assertEqual(self.answer(admission(LANE_RELEASE_REQUIRED="false"), FakeApi(),
                                              now=moment.astimezone(datetime.UTC)), ("true", "ready"))
-        # Frozen and busy: the freeze is the reason.
+        # During the former freeze window, an active release lock still defers as busy.
         saturday = datetime.datetime(2026, 12, 5, 17, 0, tzinfo=LOS_ANGELES).astimezone(datetime.UTC)
-        self.assertEqual(self.answer(api=FakeApi(ops_runs=[listed(12, "queued")]), now=saturday), ("false", "freeze"))
+        self.assertEqual(self.answer(api=FakeApi(ops_runs=[listed(12, "queued")]), now=saturday), ("false", "busy"))
 
     def test_a_plan_skipped_from_the_source_itself_needs_no_release(self):
         environment = admission(LANE_PLAN_RESULT="skipped", LANE_RELEASE_REQUIRED="", LANE_SHADOW_BASE=SOURCE)
