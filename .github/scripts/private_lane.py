@@ -632,10 +632,12 @@ def _main_inputs(environment):
     return repository, sha, ref, attempt
 
 
-def admit(environment, api, now):
+def admit(environment, api, now=None):
     """The admit job's outputs (go, reason, attempt, release_required) for a new-mode run or a rehearsal: main still at
     the run's commit (not asked in a rehearsal), the newest completed CI run there green and, when the plan selected a
-    release, no weekly freeze and nothing else at the private release lock. A rehearsal answers as main would."""
+    release, nothing else at the private release lock (new releases take priority over the weekly freeze window). A
+    rehearsal answers as main would."""
+    del now
     repository, sha, ref, attempt = _main_inputs(environment)
     required = _planned(environment.get("LANE_PLAN_RESULT", ""), environment.get("LANE_RELEASE_REQUIRED", ""),
                         environment.get("LANE_SHADOW_BASE", ""), sha, INPUT_INVALID)
@@ -644,8 +646,6 @@ def admit(environment, api, now):
         reason = "superseded"
     elif not ci_green(api, repository, sha, ref.removeprefix("refs/heads/")):
         reason = "ci_not_green"
-    elif required and freeze(now):
-        reason = "freeze"
     elif required and busy(api, repository):
         reason = "busy"
     else:
