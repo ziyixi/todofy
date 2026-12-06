@@ -170,10 +170,12 @@ async def _check_model_router(
     client = client or model_client.configured_client(settings)
     async with asyncio.timeout(MODEL_TIMEOUT):
         catalog = await client.list_models()
-    if not any(
-        item.configured and item.kind == "text" and item.id == settings.model
+    available = {
+        item.id
         for item in catalog.models
-    ):
+        if item.configured and item.kind == "text"
+    }
+    if not {settings.model, settings.writing_model} <= available:
         raise PreflightError("MODEL_UNAVAILABLE")
 
 

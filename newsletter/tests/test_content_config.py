@@ -192,6 +192,10 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
             settings, state, "2026-09-08"
         )
         assert snapshot["inputs"]["content_config"] == baseline
+        assert (
+            snapshot["inputs"]["model"],
+            snapshot["inputs"]["writing_model"],
+        ) == (settings.model, settings.writing_model)
         runs = repository.RunRepository(store)
         request = {
             "request_key": "config-isolation",

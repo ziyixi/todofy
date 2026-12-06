@@ -432,13 +432,29 @@ class ModelEditor:
         client: models.ModelClient,
         model: str = newsletter_settings.DEFAULT_MODEL,
         *,
+        writing_model: str | None = None,
         timeout_seconds: float = 840,
     ) -> None:
-        if not model.strip() or timeout_seconds <= 0:
+        if (
+            not model.strip()
+            or (writing_model is not None and not writing_model.strip())
+            or timeout_seconds <= 0
+        ):
             raise errors.EditorError("configuration")
         self.client = client
         self.model = model
+        # Writing and review may use a stronger model than discovery; without
+        # one, every job uses ``model``.
+        self.writing_model = writing_model or model
         self.timeout_seconds = timeout_seconds
+
+    def model_for_current_job(self) -> str:
+        """The model of the editorial job labelled on the current task."""
+        if newsletter_usage.current_purpose() in (
+            newsletter_usage.WRITING_PURPOSES
+        ):
+            return self.writing_model
+        return self.model
 
     async def execute(
         self,
@@ -454,10 +470,17 @@ class ModelEditor:
         sources = _approval_snapshot(approval_sources)
         if len(prompt.encode("utf-8")) > model_io.MAX_JSON_BYTES:
             raise errors.EditorError("invalid_input")
-        with newsletter_usage.model_usage(self.model) as usage:
+        model = self.model_for_current_job()
+        with newsletter_usage.model_usage(model) as usage:
             try:
                 return await self._execute(
-                    prompt, schema, instructions, workspace, usage, sources
+                    prompt,
+                    schema,
+                    instructions,
+                    workspace,
+                    usage,
+                    sources,
+                    model=model,
                 )
             except errors.EditorError as exc:
                 # The safe category only; a cancellation records nothing here
@@ -473,6 +496,8 @@ class ModelEditor:
         workspace: pathlib.Path,
         usage: newsletter_usage.ModelUsage,
         approval_sources: ApprovalSources | None = None,
+        *,
+        model: str,
     ) -> tuple[str, set[str], bool]:
         name = f"conversations/{uuid.uuid4()}"
         drain.register_model_context(name)
@@ -481,7 +506,7 @@ class ModelEditor:
                 await self.client.create_conversation(
                     models.CreateConversationRequest(
                         name=name,
-                        model=self.model,
+                        model=model,
                         instructions=(
                             models.Instruction(text=instructions, cache=True),
                         ),
