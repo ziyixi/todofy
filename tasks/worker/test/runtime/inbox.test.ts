@@ -65,8 +65,16 @@ test('creates one task with its subtasks in the Inbox, and a replay answers the 
 
   expect(await create('home', request)).toEqual({ ...created, replayed: true });
   expect(await create('home', { ...request, title: 'Other input' })).toEqual({ error: 'invalid_input' });
-  // The same request_id from the other source is other input too.
+  // The same request_id from another source is other input too.
   expect(await create('watch', request)).toEqual({ error: 'invalid_input' });
+  // Private-app source is also admitted under its own namespace and receipt scope.
+  const privateCreated = await create('private-app', {
+    request_id: randomUUID(),
+    title: 'Synthetic private-app reminder',
+    description: 'Bounded reminder body',
+    subtasks: [{ title: 'Check diff' }],
+  });
+  expect(privateCreated).toMatchObject({ replayed: false, subtask_ids: [expect.any(String)] });
 });
 
 test("stores each subtask's text exactly as given, in order", async () => {
