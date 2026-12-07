@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { Env } from '../src/env.ts';
 import type { DayRow } from '../src/gtd.ts';
 import type { JobsStatus } from '../src/jobs.ts';
-import { GTD_STALE_MS, Ops, REVIEW_OVERDUE_DAYS } from '../src/ops.ts';
+import { GTD_STALE_MS, Ops } from '../src/ops.ts';
 
 const NOW = Date.parse('2030-04-15T12:00:00Z');
 const DAY_MS = 24 * 3_600_000;
@@ -35,7 +35,6 @@ function sampleDayRow(overrides: Partial<DayRow> = {}): DayRow {
 interface FakeOpsOptions {
   sequence?: number;
   days?: DayRow[];
-  review?: { first: number | null; done: number | null };
   jobsStatus?: JobsStatus | Error;
   dbError?: boolean;
   /** The jobs object's runOp and getOpRun (jobs.ts); each call's argument is recorded in `calls`. */
@@ -78,7 +77,6 @@ function makeOps(options: FakeOpsOptions = {}): Ops {
         return Promise.resolve([
           { results: options.sequence !== undefined ? [{ sequence: options.sequence }] : [] },
           { results: options.days ?? [] },
-          { results: options.review ? [options.review] : [] },
         ]);
       },
     },
@@ -90,12 +88,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('Ops.status emits gtd_stale when GTD_STALE_MS is exceeded and review_overdue when REVIEW_OVERDUE_DAYS is exceeded', async () => {
+test('Ops.status emits gtd_stale when GTD_STALE_MS is exceeded, with the newest day\'s counters', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 
   const staleComputedAt = NOW - GTD_STALE_MS - 2 * 3_600_000; // 50 hours ago
-  const overdueReviewedAt = NOW - (REVIEW_OVERDUE_DAYS + 3) * DAY_MS; // 13 days ago
 
   const ops = makeOps({
     sequence: 42,
@@ -103,7 +100,6 @@ test('Ops.status emits gtd_stale when GTD_STALE_MS is exceeded and review_overdu
       sampleDayRow({ scope: 'all', computed_at: staleComputedAt, overdue: 4, completed_7d: 9 }),
       sampleDayRow({ scope: 'inbox', open: 3, oldest_days: 12 }),
     ],
-    review: { first: overdueReviewedAt - DAY_MS, done: overdueReviewedAt },
   });
 
   const status = await ops.status();
@@ -115,30 +111,25 @@ test('Ops.status emits gtd_stale when GTD_STALE_MS is exceeded and review_overdu
     inbox_oldest_days: 12,
     overdue: 4,
     completed_7d: 9,
-    review_age_days: 13,
   });
+  // The weekly review task is retired (2026-12-07): no review age, no review_overdue.
+  expect(status.counters).not.toHaveProperty('review_age_days');
   expect(status.signals).toEqual([
     {
       code: 'gtd_stale',
       severity: 'warning',
       metrics: { age_hours: 50 },
     },
-    {
-      code: 'review_overdue',
-      severity: 'info',
-      metrics: { days: 13 },
-    },
   ]);
 });
 
-test('Ops.status falls back to jobs.since for gtd_stale, review.first for review_overdue, and reports healthy when fresh', async () => {
+test('Ops.status falls back to jobs.since for gtd_stale, and reports healthy when fresh', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 
   const staleJobsSince = NOW - GTD_STALE_MS - 3_600_000; // 49 hours ago
   const staleOps = makeOps({
     days: [],
-    review: { first: NOW - (REVIEW_OVERDUE_DAYS + 1) * DAY_MS, done: null },
     jobsStatus: {
       since: staleJobsSince,
       backup: { status: 'ok', last_backup_at: NOW - 3_600_000, since: NOW - 3_600_000 },
@@ -147,17 +138,16 @@ test('Ops.status falls back to jobs.since for gtd_stale, review.first for review
     },
   });
   const degraded = await staleOps.status();
-  expect(degraded.signals.map((s) => s.code)).toEqual(['gtd_stale', 'review_overdue']);
+  expect(degraded.signals.map((s) => s.code)).toEqual(['gtd_stale']);
 
-  // Fresh state with only review_overdue (INFO) or no signals stays Health.OK even if JOBS RPC throws
+  // Fresh state with no signals stays Health.OK even if JOBS RPC throws
   const healthyOps = makeOps({
     days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
-    review: { first: NOW - 2 * DAY_MS, done: NOW - 2 * DAY_MS },
     jobsStatus: new Error('jobs DO restarting'),
   });
   const healthy = await healthyOps.status();
   expect(healthy.health).toBe('ok');
-  expect(healthy.counters.review_age_days).toBe(2);
+  expect(healthy.signals).toEqual([]);
 });
 
 test("Ops.status reports the last backup verification, and backup_verify_failed with each problem's count", async () => {
@@ -176,7 +166,6 @@ test("Ops.status reports the last backup verification, and backup_verify_failed 
   const status = (verify: JobsStatus['verify']) =>
     makeOps({
       days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
-      review: { first: NOW - 2 * DAY_MS, done: NOW - 2 * DAY_MS },
       jobsStatus: {
         since: NOW - DAY_MS,
         backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - DAY_MS },
@@ -211,7 +200,6 @@ test('Ops.status reports the second copy: its two counters, second_copy_failed a
   const status = (second_copy: JobsStatus['second_copy']) =>
     makeOps({
       days: [sampleDayRow({ scope: 'all', computed_at: NOW - 3_600_000 })],
-      review: { first: NOW - 2 * DAY_MS, done: NOW - 2 * DAY_MS },
       jobsStatus: {
         since: NOW - 5 * DAY_MS,
         backup: { status: 'ok', last_backup_at: NOW - 2 * 3_600_000, since: NOW - 5 * DAY_MS },

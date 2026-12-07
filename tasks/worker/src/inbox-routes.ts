@@ -1,11 +1,11 @@
-/** Where a machine writer's tasks go (task_inbox_routes): TaskInbox's sources and the weekly review. */
+/** Where a machine writer's tasks go (task_inbox_routes): TaskInbox's sources. */
 import { storage } from './errors.ts';
 
 /**
  * The project a source's tasks go to: its route's project while it is live and neither it nor a parent is archived,
- * else '' (the Inbox). The weekly review routes as 'review'.
+ * else '' (the Inbox). A leftover 'review' route (the retired weekly review task) is never read.
  */
-export async function routedProject(db: D1Database, source: 'home' | 'watch' | 'review' | 'private-app'): Promise<string> {
+export async function routedProject(db: D1Database, source: 'home' | 'watch' | 'private-app'): Promise<string> {
   const row = await storage(() =>
     db
       .prepare(
