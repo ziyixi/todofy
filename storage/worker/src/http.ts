@@ -2,7 +2,7 @@ import { createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/ed
 import { Code } from '@ziyixi/proto/rpc-status';
 import { MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
-import { PAGE, SCRIPT } from './ui.ts';
+import { SCRIPT, page } from './ui.ts';
 
 const verifier = createAccessVerifier();
 
@@ -30,7 +30,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         if (!csrf.ok) throw failure(Code.PERMISSION_DENIED, 'CSRF_FAILED');
       }
       if (url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
-        return withPrivateHeaders(new Response(request.method === 'HEAD' ? null : PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+        return withPrivateHeaders(new Response(request.method === 'HEAD' ? null : page(env.PUBLIC_HOST || url.hostname), { headers: { 'content-type': 'text/html; charset=utf-8' } }));
       }
       if (url.pathname === '/assets/storage.js' && (request.method === 'GET' || request.method === 'HEAD')) {
         return withPrivateHeaders(new Response(request.method === 'HEAD' ? null : SCRIPT, { headers: { 'content-type': 'text/javascript; charset=utf-8' } }));

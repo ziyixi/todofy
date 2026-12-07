@@ -6,7 +6,7 @@
  * builds the link from its own zone (appUrl), so no absolute URL enters a bundle (the apps' same-origin dist checks).
  */
 import type { Hue } from '@ziyixi/ui-tokens'
-import type { IconName } from './icons.ts'
+import type { IconName } from './icon-paths.ts'
 
 export type AppGroup = 'daily' | 'research' | 'ops'
 
@@ -44,8 +44,11 @@ export const APPS: readonly ShellApp[] = [
   { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/' },
 ]
 
-/** Where an app opens, in the zone of the page that links to it (`home.example.org` links to `tasks.example.org`). */
-export function appUrl(app: ShellApp, here: { readonly hostname: string } = location): string {
+/**
+ * Where an app opens, in the zone of the page that links to it (`home.example.org` links to `tasks.example.org`).
+ * `here` is the page's `location` in a browser, or the request URL on a server that renders the switcher.
+ */
+export function appUrl(app: ShellApp, here: { readonly hostname: string }): string {
   const labels = here.hostname.split('.')
   const zone = labels.length > 2 ? labels.slice(1).join('.') : here.hostname
   return `https://${app.host}.${zone}${app.path}`

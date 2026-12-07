@@ -5,3 +5,4 @@
 export { APPS, GROUPS, appName, appUrl, type AppGroup, type ShellApp } from './apps.ts'
 export { ICONS, icon, type IconName } from './icons.ts'
 export { mountAppSwitcher, type SwitcherOptions } from './switcher.ts'
+export { switcherHtml, type SwitcherHtmlOptions } from './markup.ts'

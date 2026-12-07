@@ -101,7 +101,10 @@ the same reason within a minute is written with the counters, so its time stays 
 
 ## Owner console and counters
 
-The console at `/` loads with one `GetOverview` call and never polls. 概览 shows the status, today's requests against
+The console at `/` loads with one `GetOverview` call and never polls. It wears the shared frame: the shared tokens and
+shell stylesheets (`@ziyixi/ui-tokens`, `@ziyixi/ui-shell`) are inlined as text before its own rules (Wrangler's `Text`
+rule for `*.css`), and the app bar carries the server-written app switcher (`switcherHtml`, links built from
+`PUBLIC_HOST`'s zone) and the tabs 概览 · 密钥 · 活动; the tab title reads `页 · 存储`. 概览 shows the status, today's requests against
 the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
 namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
 connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
