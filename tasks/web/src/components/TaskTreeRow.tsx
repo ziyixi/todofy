@@ -146,10 +146,23 @@ export function TaskTreeRow({
                   current.filter((item) => item.id !== child.id),
                 );
               },
+              // A child edited in place shows its new values here; one moved to another parent leaves this branch.
+              saveTask: async (draft, original, ...rest) => {
+                const saved = await actions.saveTask(draft, original, ...rest);
+                if (original)
+                  setChildren((current) =>
+                    saved.parentId === task.id
+                      ? current.map((item) =>
+                          item.id === saved.id ? saved : item,
+                        )
+                      : current.filter((item) => item.id !== saved.id),
+                  );
+                return saved;
+              },
             },
           }
         : row,
-    [row, actions],
+    [row, actions, task.id],
   );
   const deleteChild = childRow.menuActions?.deleteTask;
   return (

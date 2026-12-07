@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -12,6 +12,7 @@ import { type Catalog, type Task, describeError } from "../api";
 import { TaskMetadata } from "./TaskMetadata";
 import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
 import { Dialog } from "./Dialog";
+import { TaskQuickEdit } from "./TaskQuickEdit";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
 import {
   TaskMenuChooser,
@@ -76,6 +77,15 @@ export function TaskRow({
   );
   const [deleteError, setDeleteError] = useState("");
   const deleteRequest = useRef("");
+  // The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row.
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    opener.current?.focus();
+  }, [editing]);
   function openProperty(property: TaskMenuProperty) {
     const anchor =
       origin.current === "context" ? contextAnchor.current : more.current;
@@ -99,6 +109,7 @@ export function TaskRow({
     catalog,
     busy: busyIds.has(task.id),
     onOpen: () => onOpen(task.id),
+    onQuickEdit: () => setEditing(true),
     onProperty: openProperty,
     onSelect: () => onSelect(task.id),
     selected: selected.has(task.id),
@@ -172,6 +183,7 @@ export function TaskRow({
         </button>
       )}
       <button
+        ref={opener}
         className="task-open"
         onClick={(event) => {
           if (selected.size || event.metaKey || event.ctrlKey || event.shiftKey)
@@ -286,6 +298,25 @@ export function TaskRow({
       )}
     </div>
   );
+  if (editing && menuActions)
+    return (
+      <li className="task-branch">
+        <TaskQuickEdit
+          task={task}
+          catalog={catalog}
+          onSave={(draft, original) => menuActions.saveTask(draft, original)}
+          onClose={() => {
+            returnFocus.current = true;
+            setEditing(false);
+          }}
+          onOpenDetails={() => {
+            setEditing(false);
+            onOpen(task.id);
+          }}
+        />
+        {childContent}
+      </li>
+    );
   return (
     <li className="task-branch">
       <ContextMenu.Root disabled={!menuActions}>

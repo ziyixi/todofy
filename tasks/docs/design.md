@@ -85,6 +85,12 @@ Nested rows use indentation for parent context without repeating the parent titl
 row has one completion circle, with a tick on hover/focus. Select task in the menu, or Ctrl/Cmd/Shift-click,
 enters batch selection: its checkbox replaces that circle in the same slot. Clear exits selection.
 
+Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
+description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
+once for its full description and etag (the description stays disabled at its final height until then), and Save
+sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
+full editor; clicking a row still opens task details.
+
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
 project moves preserve descendants. Saved filters have no inferred drop semantics.

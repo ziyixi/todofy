@@ -1,0 +1,112 @@
+/* Inline quick edit (the row menu's Edit): a compact card in place of the row, Todoist style. */
+.task-quick-edit {
+  margin: 4px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+}
+.task-quick-edit:focus-within {
+  border-color: var(--accent);
+}
+.quick-edit-title,
+.quick-edit-description {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  outline: none;
+}
+/* The card's border shows focus; the fields inside need no second ring. */
+.quick-edit-title:focus-visible,
+.quick-edit-description:focus-visible {
+  outline: none;
+}
+.quick-edit-title {
+  padding: 10px 12px 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.quick-edit-description {
+  min-height: 44px;
+  padding: 2px 12px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  resize: vertical;
+}
+.quick-edit-description::placeholder,
+.quick-edit-title::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+.quick-edit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 10px;
+}
+/* The pickers are the details editor's, laid out as chips: no headings, compact bordered triggers. */
+.quick-edit-chips .property-heading,
+.quick-edit-footer .property-heading {
+  display: none;
+}
+.quick-edit-chips .label-property {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.quick-edit-chips .selected-labels {
+  margin: 0;
+}
+.quick-edit-chips .property-trigger,
+.quick-edit-footer .property-trigger {
+  width: auto;
+  max-width: 220px;
+  min-height: 28px;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.quick-edit-chips .property-value,
+.quick-edit-footer .property-value {
+  flex: 0 1 auto;
+}
+.quick-edit-error {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--danger);
+  font-size: 12px;
+}
+.quick-edit-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+.quick-edit-footer .task-property {
+  min-width: 0;
+  max-width: 50%;
+}
+.quick-edit-footer .property-trigger {
+  border-color: transparent;
+}
+.quick-edit-footer .primary-button,
+.quick-edit-footer .secondary-button {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .quick-edit-footer .task-property {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+}
