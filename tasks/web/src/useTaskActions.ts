@@ -123,6 +123,16 @@ export function useTaskActions(
     taskChanged();
     list.remove(task.id);
     setNotice("Task deleted");
+    // A deleted subtask or step changes its parent's counts, which only a re-read of the view shows.
+    if (task.parentId && !isPlanning(route.page) && route.page !== "catalog")
+      await list.refresh().catch(() => {});
+  }
+  /** A subtask or step added from a list's expanded branch: its parent's counts change. */
+  function childAdded() {
+    taskChanged();
+    setNotice("Task added");
+    if (!isPlanning(route.page) && route.page !== "catalog")
+      void list.refresh().catch(() => {});
   }
   /**
    * Completes or reopens the task. A completion from Plan or Focus brings its request ID and Focus day, whose
@@ -528,6 +538,7 @@ export function useTaskActions(
   return {
     saveTask,
     deleteTask,
+    childAdded,
     complete,
     finishTask,
     dropInList,

@@ -51,8 +51,13 @@ Existing project routes, menus, task counts and drag targets retain their contra
 
 Main lists also expose collapsed child branches. Expansion reads the existing parent query in bounded
 pages; the same row actions work for children. Today/search children already present in the root result
-are not duplicated. Ordinary lists/counts omit Steps; parent, explicit-ID and `all` reads retain them.
-Completed visibility follows the current view. Child refreshes retain the rendered
+are not duplicated. Ordinary lists omit Steps; parent, explicit-ID and `all` reads retain them, and a row's
+`n/m` child count includes them, so an expanded branch lists its Steps after its Subtasks as compact one-line
+rows (completion, date, estimate and a hover delete with an inline confirmation; ordered in the task editor,
+not dragged here). Nested rows are compact and leave the description and project to the parent row. A branch
+ends with an inline Add subtask composer (Subtask or Step with an estimate; Enter adds and stays open, Escape
+closes). Deleting a child from its row removes it from the branch at once and re-reads the view, so the parent's
+count follows. Completed visibility follows the current view. Child refreshes retain the rendered
 rows until their replacement arrives; collapsed branches make no background reads.
 
 Row metadata separates native `#...` properties from real labels with a divider and tag icons. Planning
