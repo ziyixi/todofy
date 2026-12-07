@@ -1,86 +1,85 @@
-/* The design tokens (docs/design.md "Home's pages", "Styles"). "暖纸墨蓝" (docs/design-v2.md §7): warm paper ground,
-   off-white cards, ink text, one ink-blue accent. Light only: Home has no dark scheme. Status colours appear only inside
-   a shape + word mark; the *-text variants are the word colours and reach 4.5:1 on --surface and --bg, the shape colours
-   3:1 (styles/tokens.test.ts measures both). No gradients, no shadows beyond a hairline. The base components
-   (base.css) and the pages use only these tokens. */
+/* Home's token names (docs/design.md "Home's pages", "Styles"), each a reference to the shared Personal Cloud tokens
+   (@ziyixi/ui-tokens, "暖纸墨蓝", imported first in main.tsx). Light only: Home has no dark scheme. Status colours
+   appear only inside a shape + word mark; the *-text variants are the word colours and reach 4.5:1 on --surface and
+   --bg, the shape colours 3:1 (styles/tokens.test.ts measures both through the shared values). No gradients, no
+   shadows beyond a hairline. The base components (base.css) and the pages use only these tokens. */
 :root {
   color-scheme: light;
-  --bg: #f3f1ec;
-  --surface: #fcfbf8;
-  --surface-2: #f6f4ef;
-  --fg: #1d2126;
-  --fg-2: #3a3f46;
-  --muted: #5a5f66;
-  --border: #dcd7cc;
-  --border-strong: #cfc9bc;
-  --line: #eeeae2;
-  --track: #e6e1d6;
-  --tick: #8c8578;
-  --accent: #2b5c8a;
-  --accent-bg: #e4ecf4;
-  --accent-fg: #234b72;
-  --on-accent: #fcfbf8;
+  --bg: var(--pc-bg);
+  --surface: var(--pc-surface);
+  --surface-2: var(--pc-surface-2);
+  --fg: var(--pc-fg);
+  --fg-2: var(--pc-fg-2);
+  --muted: var(--pc-muted);
+  --border: var(--pc-border);
+  --border-strong: var(--pc-border-strong);
+  --line: var(--pc-line);
+  --track: var(--pc-track);
+  --tick: var(--pc-tick);
+  --accent: var(--pc-accent);
+  --accent-bg: var(--pc-accent-bg);
+  --accent-fg: var(--pc-accent-fg);
+  --on-accent: var(--pc-on-accent);
 
-  --ok: #2e8a57;
-  --ok-text: #1e6b43;
-  --ok-bar: #3e8e63;
-  --ok-bg: #eaf4ee;
-  --ok-border: #a9cdb8;
-  --warn: #b07512;
-  --warn-text: #7a4b00;
-  --warn-bg: #fbf1dc;
-  --warn-border: #e2c27f;
-  --danger: #b8392e;
-  --danger-text: #9a2b21;
-  --danger-bg: #fbe8e5;
-  --danger-border: #e3a59d;
-  --info: #56657a;
-  --info-text: #46536a;
-  --info-bg: #e9edf2;
-  --info-border: #b8c2cf;
-  --neutral: #5a5f66;
-  --neutral-dash: #a8a194;
+  --ok: var(--pc-ok-mark);
+  --ok-text: var(--pc-ok);
+  --ok-bar: var(--pc-ok-bar);
+  --ok-bg: var(--pc-ok-bg);
+  --ok-border: var(--pc-ok-border);
+  --warn: var(--pc-warn-mark);
+  --warn-text: var(--pc-warn);
+  --warn-bg: var(--pc-warn-bg);
+  --warn-border: var(--pc-warn-border);
+  --danger: var(--pc-danger-mark);
+  --danger-text: var(--pc-danger);
+  --danger-bg: var(--pc-danger-bg);
+  --danger-border: var(--pc-danger-border);
+  --info: var(--pc-info-mark);
+  --info-text: var(--pc-info);
+  --info-bg: var(--pc-info-bg);
+  --info-border: var(--pc-info-border);
+  --neutral: var(--pc-neutral-mark);
+  --neutral-dash: var(--pc-neutral-dash);
 
   /* Launcher accents: [chip background, icon colour]. */
-  --accent-blue-bg: #e3ebf5;
-  --accent-blue-fg: #2b5c8a;
-  --accent-green-bg: #e0efe6;
-  --accent-green-fg: #1f6b45;
-  --accent-teal-bg: #dceeec;
-  --accent-teal-fg: #1b6a64;
-  --accent-rose-bg: #f5e3e8;
-  --accent-rose-fg: #9c3450;
-  --accent-violet-bg: #eae5f5;
-  --accent-violet-fg: #56419a;
-  --accent-slate-bg: #e5e8ec;
-  --accent-slate-fg: #46536a;
-  --accent-amber-bg: #f6ead3;
-  --accent-amber-fg: #855509;
+  --accent-blue-bg: var(--pc-hue-blue-bg);
+  --accent-blue-fg: var(--pc-hue-blue-fg);
+  --accent-green-bg: var(--pc-hue-green-bg);
+  --accent-green-fg: var(--pc-hue-green-fg);
+  --accent-teal-bg: var(--pc-hue-teal-bg);
+  --accent-teal-fg: var(--pc-hue-teal-fg);
+  --accent-rose-bg: var(--pc-hue-rose-bg);
+  --accent-rose-fg: var(--pc-hue-rose-fg);
+  --accent-violet-bg: var(--pc-hue-violet-bg);
+  --accent-violet-fg: var(--pc-hue-violet-fg);
+  --accent-slate-bg: var(--pc-hue-slate-bg);
+  --accent-slate-fg: var(--pc-hue-slate-fg);
+  --accent-amber-bg: var(--pc-hue-amber-bg);
+  --accent-amber-fg: var(--pc-hue-amber-fg);
 
-  --text-xs: 0.75rem;
-  --text-s: 0.8125rem;
-  --text-m: 0.9375rem;
-  --text-l: 1.125rem;
-  --text-xl: 1.375rem;
+  --text-xs: var(--pc-text-xs);
+  --text-s: var(--pc-text-s);
+  --text-m: var(--pc-text-m);
+  --text-l: var(--pc-text-l);
+  --text-xl: var(--pc-text-xl);
   /* A Stat's number. */
-  --text-num: 1.625rem;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei',
-    system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-num: var(--pc-text-num);
+  --font-sans: var(--pc-font-sans);
+  --font-mono: var(--pc-font-mono);
 
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
+  --space-1: var(--pc-space-1);
+  --space-2: var(--pc-space-2);
+  --space-3: var(--pc-space-3);
+  --space-4: var(--pc-space-4);
+  --space-5: var(--pc-space-5);
+  --space-6: var(--pc-space-6);
+  --space-7: var(--pc-space-7);
 
   /* The page's content width. */
-  --content: 1232px;
+  --content: var(--pc-content);
 
-  --radius: 12px;
-  --radius-m: 10px;
-  --radius-s: 8px;
-  --backdrop: rgb(29 33 38 / 45%);
+  --radius: var(--pc-radius-l);
+  --radius-m: var(--pc-radius-m);
+  --radius-s: var(--pc-radius-s);
+  --backdrop: var(--pc-backdrop);
 }
