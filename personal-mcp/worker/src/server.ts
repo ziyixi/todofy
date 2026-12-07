@@ -7,6 +7,7 @@ import { registerWorkTools } from './work-tools.ts';
 import type { WorkStore } from './work-store.ts';
 import { registerWatchTools, type WatchToolEnv } from './watch.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
+import { registerDayBrief } from './day-brief.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -142,5 +143,6 @@ export function createServer(api: GateApi, buildSha: string, env: TaskToolEnv & 
   registerWorkTools(server, api.work, () => api.refreshWorkSources(), () => api.initializeWorkSources());
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
   registerActionNoticeTools(server, api.actions);
+  registerDayBrief(server, env, api.actions);
   return server;
 }

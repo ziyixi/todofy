@@ -14,6 +14,7 @@ bazel build //personal-mcp
 - Watch：指派监视、读取变化证据和实际截图，关联 Work 后由 Dot 判断意义。
 - Tasks/Plan/Focus：经原生 API 收集、修改、安排和完成；不改变真实日期来实现日队列。
 - Mail/Recall/Home：授权范围内读取、收进 Inbox、检索活动、查看截图与内容无关状态。
+- 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
 
 具体工具与权限以目录及[Dot skill](plugin/skills/personal-cloud/SKILL.md)为准。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。

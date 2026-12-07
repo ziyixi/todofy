@@ -24,7 +24,7 @@ import {
   type EmbedRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateOpenAICost, timestamp } from './store.ts';
+import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type SpendProvider } from './store.ts';
 import { validateConfig, outputProblem, providerOutputSchema, callerOutput, budget, MAX_INPUT_BYTES } from './schema.ts';
 import { modelCatalog, providerFor, routeFor } from './catalog.ts';
 import { executorClient } from './executor.ts';
@@ -73,12 +73,29 @@ interface DailyPrune {
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
 const privateModels = new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']);
 
-interface OpenAISpendHooks {
-  readMonthCost(started: number, monthSuffix: string): Promise<number>;
-  recordMonthCost(monthSuffix: string, cost: number, recordedInD1: boolean): Promise<void> | void;
+/** The API providers whose recorded UTC-month estimate stops new calls at a configured amount. */
+const SPEND_LIMITS: Record<SpendProvider, { variable: 'OPENAI_MONTHLY_LIMIT_USD' | 'ANTHROPIC_MONTHLY_LIMIT_USD'; fallbackUsd: number; label: string }> = {
+  openai: { variable: 'OPENAI_MONTHLY_LIMIT_USD', fallbackUsd: 80, label: 'OpenAI' },
+  anthropic: { variable: 'ANTHROPIC_MONTHLY_LIMIT_USD', fallbackUsd: 150, label: 'Anthropic' },
+};
+
+function spendProvider(provider: string): SpendProvider | null {
+  return provider === 'openai' || provider === 'anthropic' ? provider : null;
 }
 
-let privateOpenAICache: { month: string; costMicrousd: number; syncedAt: number; unrecorded: number } | null = null;
+/** The limit in microusd: the configured amount, or the provider's fallback when it is missing or not positive. */
+export function spendLimitMicrousd(env: Env, provider: SpendProvider): number {
+  const { variable, fallbackUsd } = SPEND_LIMITS[provider];
+  const configured = Number(env[variable] ?? fallbackUsd);
+  return (Number.isFinite(configured) && configured > 0 ? configured : fallbackUsd) * 1_000_000;
+}
+
+interface SpendHooks {
+  readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
+  recordMonthCost(provider: SpendProvider, monthSuffix: string, cost: number, recordedInD1: boolean): Promise<void> | void;
+}
+
+const privateSpendCache: Partial<Record<SpendProvider, { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }>> = {};
 const PRIVATE_CACHE_SYNC_MS = 300_000;
 
 function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
@@ -100,7 +117,7 @@ async function executeGeneration(
   env: Env,
   store: Store,
   controller: AbortController,
-  openAIHooks: OpenAISpendHooks,
+  spendHooks: SpendHooks,
 ): Promise<Generation> {
   validateConfig(effective);
   const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
@@ -108,14 +125,13 @@ async function executeGeneration(
   allowModel(app, route.provider);
   const started = Date.now();
   const duration = Math.min(budget(req.timeoutMs), context ? context.expireMs - started : 840000);
-  let openaiMonthSuffix: string | null = null;
-  if (route.provider === 'openai') {
-    const configuredLimit = Number(env.OPENAI_MONTHLY_LIMIT_USD ?? 80);
-    const limitUsd = Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : 80;
-    openaiMonthSuffix = new Date(started).toISOString().slice(0, 7);
-    const monthCost = await openAIHooks.readMonthCost(started, openaiMonthSuffix);
-    if (monthCost >= limitUsd * 1_000_000)
-      throw new RpcError(Code.RESOURCE_EXHAUSTED, 'MODEL_SPEND_LIMIT', 'The Router monthly estimated OpenAI usage limit has been reached.');
+  const limited = spendProvider(route.provider);
+  let spendMonthSuffix: string | null = null;
+  if (limited) {
+    spendMonthSuffix = new Date(started).toISOString().slice(0, 7);
+    const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
+    if (monthCost >= spendLimitMicrousd(env, limited))
+      throw new RpcError(Code.RESOURCE_EXHAUSTED, 'MODEL_SPEND_LIMIT', `The Router monthly estimated ${SPEND_LIMITS[limited].label} usage limit has been reached.`);
   }
   const timer = setTimeout(() => controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError')), duration);
   let value = create(GenerationSchema, {
@@ -227,48 +243,50 @@ async function executeGeneration(
   trace.generation = value;
   trace.completedAt = timestamp(Date.now());
   trace.durationMs = Date.now() - started;
-  const cost = openaiMonthSuffix !== null ? (value.usage?.estimatedCostMicrousd ?? 0) : 0;
+  const cost = spendMonthSuffix !== null ? (value.usage?.estimatedCostMicrousd ?? 0) : 0;
   let recordedInD1 = true;
   if (app === PRIVATE_INFERENCE_APP) {
     recordedInD1 = await store.finishPrivate(trace);
   } else {
     await store.finish(trace, effective);
   }
-  if (openaiMonthSuffix !== null && cost > 0) {
-    await openAIHooks.recordMonthCost(openaiMonthSuffix, cost, recordedInD1);
+  if (limited && spendMonthSuffix !== null && cost > 0) {
+    await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1);
   }
   return value;
 }
 
-/** Stateless worker entrypoint for private-app generation: avoids Durable Object wall-clock duration while keeping OpenAI limits. */
+/** Stateless worker entrypoint for private-app generation: avoids Durable Object wall-clock duration while keeping the monthly API spend limits. */
 export async function handlePrivateInference(request: Request, env: Env): Promise<Response> {
   if (!allowsPrivateRoute(request))
     return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models or generate text.'), crypto.randomUUID(), request.method === 'HEAD');
   const store = new Store(env);
-  const hooks: OpenAISpendHooks = {
-    readMonthCost: async (started, monthSuffix) => {
+  const hooks: SpendHooks = {
+    readMonthCost: async (provider, started, monthSuffix) => {
       const now = Date.now();
-      const unrecorded = privateOpenAICache?.month === monthSuffix ? privateOpenAICache.unrecorded : 0;
-      if (!privateOpenAICache || privateOpenAICache.month !== monthSuffix || now - privateOpenAICache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
-        const d1Cost = await store.openaiMonthlyCost(started).catch(() => privateOpenAICache?.costMicrousd ?? 0);
-        const prevCost = privateOpenAICache?.month === monthSuffix ? privateOpenAICache.costMicrousd : 0;
-        privateOpenAICache = {
+      const cache = privateSpendCache[provider];
+      const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
+      if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
+        const d1Cost = await store.monthlyCost(provider, started).catch(() => cache?.costMicrousd ?? 0);
+        const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
+        privateSpendCache[provider] = {
           month: monthSuffix,
-          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateOpenAICost(monthSuffix) + unrecorded),
+          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix) + unrecorded),
           syncedAt: now,
           unrecorded,
         };
       }
-      return privateOpenAICache.costMicrousd;
+      return privateSpendCache[provider]?.costMicrousd ?? 0;
     },
-    recordMonthCost: (monthSuffix, cost, recordedInD1) => {
-      if (!privateOpenAICache || privateOpenAICache.month !== monthSuffix) {
-        privateOpenAICache = { month: monthSuffix, costMicrousd: cost, syncedAt: Date.now(), unrecorded: recordedInD1 ? 0 : cost };
+    recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
+      const cache = privateSpendCache[provider];
+      if (!cache || cache.month !== monthSuffix) {
+        privateSpendCache[provider] = { month: monthSuffix, costMicrousd: cost, syncedAt: Date.now(), unrecorded: recordedInD1 ? 0 : cost };
       } else {
-        privateOpenAICache = {
-          ...privateOpenAICache,
-          costMicrousd: privateOpenAICache.costMicrousd + cost,
-          unrecorded: privateOpenAICache.unrecorded + (recordedInD1 ? 0 : cost),
+        privateSpendCache[provider] = {
+          ...cache,
+          costMicrousd: cache.costMicrousd + cost,
+          unrecorded: cache.unrecorded + (recordedInD1 ? 0 : cost),
         };
       }
     },
@@ -425,28 +443,29 @@ export class RouterEngine extends DurableObject<Env> {
         timeoutMs: req.timeoutMs,
       });
     }
-    const hooks: OpenAISpendHooks = {
-      readMonthCost: async (started, monthSuffix) => {
-        const unrecorded = (await this.ctx.storage.get<number>(`openai_unrecorded:${monthSuffix}`)) ?? 0;
+    // Storage keys are <provider>_monthly:<month> and <provider>_unrecorded:<month>; OpenAI's keep their old names.
+    const hooks: SpendHooks = {
+      readMonthCost: async (provider, started, monthSuffix) => {
+        const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
         if (app === PRIVATE_INFERENCE_APP) {
-          const cacheKey = `openai_monthly:${monthSuffix}`;
+          const cacheKey = `${provider}_monthly:${monthSuffix}`;
           const cached = await this.ctx.storage.get<number>(cacheKey);
           if (cached === undefined) {
-            const monthCost = (await this.store.openaiMonthlyCost(started).catch(() => 0)) + unrecorded;
+            const monthCost = (await this.store.monthlyCost(provider, started).catch(() => 0)) + unrecorded;
             await this.ctx.storage.put(cacheKey, monthCost);
             return monthCost;
           }
           return cached;
         }
-        return (await this.store.openaiMonthlyCost(started)) + unrecorded;
+        return (await this.store.monthlyCost(provider, started)) + unrecorded;
       },
-      recordMonthCost: async (monthSuffix, cost, recordedInD1) => {
-        const cacheKey = `openai_monthly:${monthSuffix}`;
+      recordMonthCost: async (provider, monthSuffix, cost, recordedInD1) => {
+        const cacheKey = `${provider}_monthly:${monthSuffix}`;
         if (app === PRIVATE_INFERENCE_APP) {
           const prev = (await this.ctx.storage.get<number>(cacheKey)) ?? 0;
           await this.ctx.storage.put(cacheKey, prev + cost);
           if (!recordedInD1) {
-            const unrecKey = `openai_unrecorded:${monthSuffix}`;
+            const unrecKey = `${provider}_unrecorded:${monthSuffix}`;
             const prevUnrec = (await this.ctx.storage.get<number>(unrecKey)) ?? 0;
             await this.ctx.storage.put(unrecKey, prevUnrec + cost);
           }

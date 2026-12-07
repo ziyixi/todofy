@@ -25,6 +25,7 @@
 // deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN
+// deploy-vars-inputs secrets: DASHBOARD_ALERT_MAIL_API_KEY DASHBOARD_ALERT_MAIL_FROM
 import { mergeWorkerSecrets, workerSecretSpec } from '../../tools/cloud-config/worker-secrets.mjs'
 import { fitsWorkerSecret } from './worker-secret-size.mjs'
 import { spawnSync } from 'node:child_process'
@@ -40,6 +41,9 @@ const MAX_ALIASES = 8
 const MAX_LIST_CHARS = 2048
 // The read-only GitHub token as Home reads it (worker/src/github-actions.ts TOKEN), with a floor no real token is under.
 const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/
+// The fallback mail's sender (worker/src/alert-mail.ts): a Resend key and `addr@domain` or `Name <addr@domain>`.
+const ALERT_MAIL_KEY = /^re_[A-Za-z0-9_]{8,200}$/
+const ALERT_MAIL_FROM = /^(?=[\x20-\x7e]{3,200}$)(?:[^<>]{0,64} ?<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/
 
 export class SettingError extends Error {
   constructor(name) {
@@ -125,6 +129,12 @@ export function generateSecrets(env) {
   // (design §4.1, §4.2). Unset or empty sends nothing, so a value the map or an earlier deploy put stays as it was.
   const github = typeof env.DASHBOARD_GITHUB_ACTIONS_TOKEN === 'string' ? env.DASHBOARD_GITHUB_ACTIONS_TOKEN : ''
   if (github !== '') personal.GITHUB_ACTIONS_TOKEN = checked(env, 'DASHBOARD_GITHUB_ACTIONS_TOKEN', GITHUB_TOKEN)
+  // Optional (design §5.6): the owner's fallback mail, both or neither. Unset or empty sends nothing, like the token above.
+  const mail = ['DASHBOARD_ALERT_MAIL_API_KEY', 'DASHBOARD_ALERT_MAIL_FROM'].map((name) => typeof env[name] === 'string' ? env[name] : '')
+  if (mail.some((value) => value !== '')) {
+    personal.ALERT_MAIL_API_KEY = checked(env, 'DASHBOARD_ALERT_MAIL_API_KEY', ALERT_MAIL_KEY)
+    personal.ALERT_MAIL_FROM = checked(env, 'DASHBOARD_ALERT_MAIL_FROM', ALERT_MAIL_FROM)
+  }
   const secrets = mergeWorkerSecrets('home', env, personal, SettingError)
   // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
   if (!Object.values(secrets).every(fitsWorkerSecret)) throw new SettingError(workerSecretSpec('home').github_secret)

@@ -29,6 +29,20 @@ account, where Claude Duet also inherits account skills and connectors. The conn
 so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
+## Day brief
+
+`day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for Duet's morning brief and its light
+checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
+counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
+and the private apps' action notices. Each source is read on its own: one that fails is named in `unavailable` and the
+rest still answer. The answer holds short fields only, never a summary or a notice's items, and a `speak` level like
+the ops brief's: `report` for `mode: full`; for `mode: light`, `light` when a notice is due or mail that needs action
+arrived since `since` (default six hours), otherwise `none`. Its presentation rules travel with it as `instructions`,
+so they change with a deploy and need no skill upload; they never widen write authority. Operations items stay on
+`/ops-owner`. On a Sunday (Tasks' `today` is the first day of the planning week) the full read also reads Plan and adds
+`week`: the new week's ID and which areas already have a Bet, so the morning brief can mention the weekly review in one
+line. It never creates a review task or writes anything; the owner saves Bets with `plan_set_bet` when they choose.
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application

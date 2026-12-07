@@ -761,4 +761,20 @@ describe('Claude research contexts', () => {
     expect(harness.calls.some((call) => call.path.endsWith(':close'))).toBe(false)
     await expect(harness.newsletter.generate({ conversation: name, input: 'After close' })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
   })
+
+  it('stops new Claude calls at the monthly estimated Anthropic limit and leaves OpenAI on its own limit', async () => {
+    await harness.db.prepare('DELETE FROM requests').run()
+    harness.calls.length = 0
+    const haiku = 'claude-haiku-5-5'
+    const now = new Date()
+    await seedCost(harness, 150_000_000, { model: haiku, started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1 })
+    await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5' })
+    const below = await harness.models.generate({ model: haiku, input: 'Synthetic below-limit Claude request', timeoutMs: 300_000 })
+    expect(below.error, JSON.stringify(below.error)).toBeUndefined()
+    await expect(harness.models.generate({ model: haiku, input: 'Synthetic after-limit Claude request' })).rejects.toMatchObject({
+      status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT', message: 'The Router monthly estimated Anthropic usage limit has been reached.' },
+    })
+    expect((await harness.models.generate({ model: api, input: 'Synthetic OpenAI request under its own limit' })).error).toBeUndefined()
+    expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages', '/v1/responses'])
+  })
 })
