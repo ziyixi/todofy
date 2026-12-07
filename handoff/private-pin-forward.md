@@ -73,6 +73,7 @@ Updated: 2026-12-07
 - The lane at the merge commit: the plan passes the main and forward checks, `admit` goes, `Private deploy` prints
   `PRIVATE_RELEASE_MAIN_CURRENT` and releases, Home is owed and redeployed, `PRIVATE_LANE_SETTLED`; its reconcile is
   green, the private revision check reports the pin settled and `metrics.py lane` lists this pin.
-- Rollback: `PRIVATE_LANE=old` if the lane misbehaves. To remove the change, revert the workflow, test, docs and
-  comment changes and keep the gitlink (the forward check refuses a backward one); reverting Private release is
-  itself another full private release.
+- Rollback: `PRIVATE_LANE=old` if the lane misbehaves. To remove the change, revert only the workflow, test, docs and
+  comment changes and leave `private/` at its current commit (a plain revert of the squash would also move the
+  gitlink back, and the reverted workflows no longer check that); reverting Private release is itself another full
+  private release.
