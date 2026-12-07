@@ -1,5 +1,6 @@
 import { BellRing, Ellipsis, Gauge, HeartPulse, Inbox, Newspaper, Settings, TriangleAlert } from 'lucide-react'
-import type { ComponentType } from 'react'
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
+import { type ComponentType, useEffect, useRef } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { ApiError } from '../api/client'
 import { useOverview } from '../api/queries'
@@ -21,6 +22,8 @@ export const MORE_ITEMS: NavItem[] = [
   { to: '/setup', label: '设置', Icon: Settings, description: 'Mail Hero 接入、密钥状态与 Access' },
 ]
 const MORE: NavItem = { to: '/more', label: '更多', Icon: Ellipsis }
+/** The app bar's tabs from 720 px: the three phone tabs, then what 更多 holds on a phone. */
+const TABS: NavItem[] = [ATTENTION, EVENTS, DIGEST, ...MORE_ITEMS]
 
 function Count({ value }: { value: number | undefined }) {
   if (!value) return null
@@ -46,6 +49,32 @@ function Item({ item, count, active }: { item: NavItem; count?: number | undefin
       <span className="nav-label">{item.label}</span>
     </NavLink>
   )
+}
+
+function Tab({ item, count }: { item: NavItem; count?: number | undefined }) {
+  return (
+    <NavLink to={item.to} className="pc-tab">
+      {item.label}
+      {count ? (
+        <span className="tab-count" aria-label={`${count} 个需关注`}>
+          {count > 99 ? '99+' : count}
+        </span>
+      ) : null}
+    </NavLink>
+  )
+}
+
+/** The shared app switcher in place of the app's name: one click to every owner app. */
+function Brand() {
+  const slot = useRef<HTMLSpanElement>(null)
+  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'todofy' }) : undefined), [])
+  return <span ref={slot} className="pc-switcher" />
+}
+
+/** "关注 · 邮件 › 摘要": the page, then the app, as every app names its browser tab. */
+function pageTitle(pathname: string): string {
+  const page = [...TABS, MORE].find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
+  return page ? `${page.label} · ${appName('todofy')}` : appName('todofy')
 }
 
 function OverviewFailure({ error }: { error: unknown }) {
@@ -78,33 +107,26 @@ export function Shell() {
   const attention = overview.data?.attentionCount
   const inMore = pathname === MORE.to || MORE_ITEMS.some((item) => pathname.startsWith(item.to))
 
+  useEffect(() => {
+    document.title = pageTitle(pathname)
+  }, [pathname])
+
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
         跳到主要内容
       </a>
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Todofy
+      <header className="pc-appbar">
+        <div className="pc-appbar-inner">
+          <Brand />
+          <nav className="pc-tabs app-tabs" aria-label="主导航">
+            {TABS.map((item) => (
+              <Tab key={item.to} item={item} count={item === ATTENTION ? attention : undefined} />
+            ))}
+          </nav>
         </div>
-        <nav aria-label="主导航">
-          <Item item={ATTENTION} count={attention} />
-          <Item item={EVENTS} />
-          <Item item={DIGEST} />
-          <div className="nav-divider" role="separator" />
-          {MORE_ITEMS.map((item) => (
-            <Item key={item.to} item={item} />
-          ))}
-        </nav>
-      </aside>
+      </header>
       <div className="main-column">
-        <header className="topbar">
-          <span className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            Todofy
-          </span>
-        </header>
         {overview.isError && !overview.data ? <OverviewFailure error={overview.error} /> : <StatusBanner overview={overview.data} />}
         <main id="main" tabIndex={-1}>
           <Outlet />
