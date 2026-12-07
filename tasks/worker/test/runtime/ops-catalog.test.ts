@@ -120,7 +120,10 @@ test("a new object's backup_now runs a manual backup from the Alarm, then the fi
   const manual = await prefixes('manual/');
   expect(manual).toHaveLength(1);
   const manifest = await json<{ tasks: { tables: { name: string; rows: number }[] } }>(`${manual[0] ?? ''}${MANIFEST}`);
-  expect(manifest.tasks.tables.find((table) => table.name === 'tasks')?.rows).toBe(120);
+  // Sunday runs after 10:00 local time also create the weekly review task (121 instead of 120).
+  const taskRows = (await harness.db.prepare('SELECT count(*) AS n FROM tasks').first<{ n: number }>())?.n ?? 0;
+  expect(taskRows).toBeGreaterThanOrEqual(120);
+  expect(manifest.tasks.tables.find((table) => table.name === 'tasks')?.rows).toBe(taskRows);
   expect(done.counters.tables).toBe(manifest.tasks.tables.length);
   expect(done.counters.rows).toBe(manifest.tasks.tables.reduce((sum, table) => sum + table.rows, 0));
 
