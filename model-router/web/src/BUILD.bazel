@@ -226,6 +226,8 @@ js_library(
         ":src__api",
         ":src__components",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-shell",
+        "//model-router/web:node_modules/@ziyixi/ui-tokens",
         "//model-router/web:node_modules/lucide-react",
         "//model-router/web:node_modules/react",
     ],

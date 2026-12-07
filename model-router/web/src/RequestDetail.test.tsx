@@ -21,7 +21,7 @@ test('keeps the detail pane while loading another request and removes the previo
   expect(screen.getByRole('complementary', { name: '请求详情' })).toHaveClass('request-detail')
   expect(screen.getByText('正在读取此请求…')).toBeInTheDocument()
   expect(screen.queryByText('Synthetic input')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '复制到 Playground' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '复制到试运行' })).toBeDisabled()
   pending.resolve({ ...record, request: { ...record.request, input: 'Second synthetic input' } })
   expect(await screen.findByText('Second synthetic input')).toBeInTheDocument()
 })
@@ -40,7 +40,7 @@ test('expired content is hidden even if an inconsistent response still contains 
   expect(screen.queryByText('Hidden expired input')).not.toBeInTheDocument()
   expect(screen.queryByText('Hidden expired output')).not.toBeInTheDocument()
   expect(screen.queryByText('Synthetic instructions')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '复制到 Playground' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '复制到试运行' })).toBeDisabled()
   expect(screen.getByText('服务报告模型').nextElementSibling).toHaveTextContent('未提供')
 })
 
@@ -49,7 +49,7 @@ test('copy uses private retained inputs and preserves generic configuration', as
   const onCopy = vi.fn()
   const api = mockApi()
   renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={onCopy} />)
-  const copy = screen.getByRole('button', { name: '复制到 Playground' })
+  const copy = screen.getByRole('button', { name: '复制到试运行' })
   await waitFor(() => expect(copy).toBeEnabled())
   await user.click(copy)
   expect(onCopy).toHaveBeenCalledWith({

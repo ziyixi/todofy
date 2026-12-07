@@ -244,6 +244,8 @@ js_library(
         ":src__ResourcesView",
         ":src__api",
         "//fleet/web:node_modules/@tanstack/react-query",
+        "//fleet/web:node_modules/@ziyixi/ui-shell",
+        "//fleet/web:node_modules/@ziyixi/ui-tokens",
         "//fleet/web:node_modules/react",
         "//proto/fleet/ui/v1:ts",
         "//proto/ts:wire-json",

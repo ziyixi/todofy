@@ -301,6 +301,8 @@ js_library(
         ":src__format",
         ":src__route",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-shell",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-tokens",
         "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
         "//proto/ts:http-client",
