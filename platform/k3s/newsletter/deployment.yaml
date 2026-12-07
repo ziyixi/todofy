@@ -44,6 +44,8 @@ spec:
           env:
             - name: NEWSLETTER_MODEL
               value: claude-haiku-5-5
+            - name: NEWSLETTER_WRITING_MODEL
+              value: claude-sonnet-5-5
             - name: NEWSLETTER_DATA_DIR
               value: /var/lib/newsletter
             - name: NEWSLETTER_CONTENT_CONFIG_DIR

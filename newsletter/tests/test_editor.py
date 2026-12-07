@@ -303,6 +303,49 @@ async def test_generic_config_preserves_unspecified_effort(
 
 
 @pytest.mark.parametrize(
+    ("purpose", "expected"),
+    [
+        (None, "synthetic-research-model"),
+        ("discovery", "synthetic-research-model"),
+        ("selection", "synthetic-research-model"),
+        ("writer", "synthetic-writing-model"),
+        ("reviewer", "synthetic-research-model"),
+        ("repair_writer", "synthetic-writing-model"),
+        ("repair_reviewer", "synthetic-research-model"),
+    ],
+)
+async def test_writing_jobs_use_the_writing_model(
+    tmp_path, fake_router, purpose, expected
+):
+    adapter = editor.live_editor(
+        tmp_path,
+        model="synthetic-research-model",
+        writing_model="synthetic-writing-model",
+    )
+    if purpose is None:
+        await run(adapter, tmp_path / "job")
+    else:
+        with usage.purpose_scope(purpose):
+            await run(adapter, tmp_path / "job")
+    assert fake_router.config.model == expected
+
+
+async def test_without_a_writing_model_every_job_uses_the_model(
+    tmp_path, fake_router
+):
+    adapter = editor.live_editor(tmp_path, model="synthetic-research-model")
+    with usage.purpose_scope("writer"):
+        await run(adapter, tmp_path / "job")
+    assert fake_router.config.model == "synthetic-research-model"
+
+
+def test_blank_writing_model_is_a_configuration_error(tmp_path):
+    with pytest.raises(newsletter_errors.EditorError) as raised:
+        editor.live_editor(tmp_path, writing_model=" ")
+    assert raised.value.code == "configuration"
+
+
+@pytest.mark.parametrize(
     "raw",
     [
         '{"draft":{},"draft":{},"review":{},"supplemental_packets":[]}',
@@ -428,7 +471,31 @@ async def test_format_correction_reuses_research_and_context(
     assert opened == {EVIDENCE_URL} and searched
     assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
     assert "JSON Schema" in fake_router.prompts[1]["task"]
+    assert "problems" not in fake_router.prompts[1]
     assert fake_router.closed
+
+
+async def test_format_correction_names_the_router_problems(
+    tmp_path, fake_router, packet
+):
+    value = {"packets": [packet["content"]]}
+    problem = "/content/paragraphs: Array has too many items (5 > 2)."
+    fake_router.turns = [
+        editor.FakeTurn(
+            "",
+            failure={
+                **INVALID_ANSWER,
+                "message": "The model did not return the requested output "
+                f"format. {problem}",
+            },
+        ),
+        editor.FakeTurn(value, research=False),
+    ]
+    await editor.live_editor(tmp_path).execute(
+        "{}", {}, "synthetic", tmp_path / "job"
+    )
+    assert fake_router.prompts[1]["problems"] == problem
+    assert "逐条改正" in fake_router.prompts[1]["task"]
 
 
 @pytest.mark.parametrize(

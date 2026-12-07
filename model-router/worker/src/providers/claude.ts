@@ -165,13 +165,39 @@ function finalText(message: BetaMessage): string {
   return text;
 }
 
-/** Accept a fenced or narrated JSON answer when the JSON inside it parses; anything else is left for validation. */
+/** The first complete JSON object or array in text, found by matching brackets outside strings. */
+function firstJsonValue(text: string): string | null {
+  const start = Math.min(...['{', '['].map(open => text.indexOf(open)).filter(index => index >= 0));
+  if (!Number.isFinite(start)) return null;
+  let depth = 0;
+  let inString = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === '\\') index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '{' || char === '[') depth += 1;
+    else if (char === '}' || char === ']') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * Accept a fenced or narrated JSON answer when the JSON inside it parses, and a complete answer followed only by
+ * stray closing brackets (a slip seen from smaller models); anything else is left for validation.
+ */
 function jsonAnswer(text: string): string {
   const trimmed = text.trim();
   const fenced = /^```[a-zA-Z]*\n([\s\S]*?)\n?```$/.exec(trimmed);
   const candidate = fenced?.[1]?.trim() ?? trimmed;
+  const first = firstJsonValue(candidate);
+  const strayClose = first !== null && /^[\s\]}]*$/.test(candidate.slice(candidate.indexOf(first) + first.length));
   for (const value of [candidate, candidate.slice(Math.min(...['{', '['].map(open => candidate.indexOf(open)).filter(index => index >= 0)),
-    Math.max(candidate.lastIndexOf('}'), candidate.lastIndexOf(']')) + 1)]) {
+    Math.max(candidate.lastIndexOf('}'), candidate.lastIndexOf(']')) + 1), ...(strayClose ? [first] : [])]) {
     try {
       JSON.parse(value);
       return value;

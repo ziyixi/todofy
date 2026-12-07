@@ -33,7 +33,10 @@ def live(settings, tmp_path):
 @pytest.fixture
 def router(monkeypatch, live):
     state = types.SimpleNamespace(
-        requests=[], model=live.model, fail=False, hang=False
+        requests=[],
+        models=[live.model, live.writing_model],
+        fail=False,
+        hang=False,
     )
 
     class Client:
@@ -44,12 +47,9 @@ def router(monkeypatch, live):
             if state.hang:
                 await asyncio.Event().wait()
             return models.ListModelsResponse(
-                models=(
-                    models.Model(
-                        id=state.model,
-                        configured=True,
-                        kind="text",
-                    ),
+                models=tuple(
+                    models.Model(id=model, configured=True, kind="text")
+                    for model in state.models
                 )
             )
 
@@ -123,12 +123,16 @@ async def test_live_reads_router_capabilities_without_inference(live, router):
     assert "model_router_capabilities" in report.checks
 
 
-@pytest.mark.parametrize("failure", ["missing-model", "unavailable"])
+@pytest.mark.parametrize(
+    "failure", ["missing-model", "missing-writing-model", "unavailable"]
+)
 async def test_router_startup_failures_are_safe(live, router, failure):
     client, state = router
     state.fail = failure == "unavailable"
     if failure == "missing-model":
-        state.model = "models/missing"
+        state.models = ["models/missing"]
+    if failure == "missing-writing-model":
+        state.models = [live.model]
     with pytest.raises(preflight.PreflightError):
         await preflight.preflight(live, model_router=client)
 
