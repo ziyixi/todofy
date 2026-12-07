@@ -1,0 +1,21 @@
+{
+  "name": "@ziyixi/ui-tokens",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Shared Personal Cloud design tokens: one stylesheet of --pc-* custom properties and their values for code.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/tokens.css"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/ui-tokens:typecheck_tests",
+    "test": "bazel test //packages/ui-tokens:unit_tests",
+    "check": "bazel test //packages/ui-tokens:check"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

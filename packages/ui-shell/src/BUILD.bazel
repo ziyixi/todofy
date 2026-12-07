@@ -1,0 +1,49 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-shell:__subpackages__"])
+
+exports_files(
+    glob(
+        [
+            "*.ts",
+            "*.css",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-shell:__subpackages__"],
+)
+
+js_library(
+    name = "lib",
+    srcs = [
+        ":apps.ts",
+        ":icons.ts",
+        ":index.ts",
+        ":shell.css",
+        ":switcher.ts",
+    ],
+    types = [
+        ":apps.ts",
+        ":icons.ts",
+        ":index.ts",
+        ":switcher.ts",
+    ],
+    visibility = ["//visibility:public"],
+    deps = ["//packages/ui-shell:node_modules/@ziyixi/ui-tokens"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = [
+        "apps.ts",
+        "icons.ts",
+        "index.ts",
+        "switcher.ts",
+    ],
+)

@@ -8,14 +8,14 @@ verified private deployment record on this main's history and a successful main 
 pin since that record. The public log receives one fixed code; addresses, response bodies and provider output stay
 off it.
 
-What settles a pin follows where the private release runs (the repository variable `PRIVATE_LANE`, read with
-private_lane.mode). In old mode it is a successful main push run of CI that released the private application itself
-(not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
+What settles a pin follows where the private release runs (the repository variable `PRIVATE_LANE`, unset meaning new,
+read with private_lane.mode). In old mode it is a successful main push run of CI that released the private application
+itself (not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
 history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
 current gitlink. Short of that, a deferral of this pin while less than 36 hours have passed since its first deferral
 since the settled run (unless a lane run at the pin failed after its newest deferral), or a CI or lane run still in
-flight on main, is a warning, and the newest successful CI push run on main, last updated more than an hour ago with
-no lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
+flight on main, is a warning, and the newest successful CI push run on main, last updated more than an hour ago with no
+lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse

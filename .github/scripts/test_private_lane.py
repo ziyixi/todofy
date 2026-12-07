@@ -282,11 +282,15 @@ class Select(unittest.TestCase):
             self.select(environment, api, git)
         self.assertEqual(str(caught.exception), code)
 
-    def test_the_mode_is_old_until_a_later_change_flips_the_default(self):
-        self.assertEqual(private_lane.DEFAULT_MODE, "old")
+    def test_the_default_mode_is_new_and_old_stays_the_explicit_rollback(self):
+        self.assertEqual(private_lane.DEFAULT_MODE, "new")
         self.assertEqual(private_lane.MODES, ("old", "new"))
+        # A CI-triggered run takes the triggering run's mode, never the variable: this CI run has no marker.
         self.assertEqual(self.select(workflow_run())["mode"], "old")
-        self.assertEqual(self.select(dispatch())["mode"], "old")
+        # A dispatch on main reads the variable: unset or empty is new, and `old` set explicitly is old.
+        self.assertEqual(self.select(dispatch())["mode"], "new")
+        self.assertEqual(self.select(dispatch(PRIVATE_LANE=""))["mode"], "new")
+        self.assertEqual(self.select(dispatch(PRIVATE_LANE="old"))["mode"], "old")
 
     def test_a_ci_run_that_released_models_the_lane_from_the_release_before_it(self):
         api = FakeApi()
@@ -361,9 +365,11 @@ class Select(unittest.TestCase):
         values = self.select(workflow_run(), FakeApi(receipts=[receipt(41, A4, LATER), receipt(40, A3, EARLIER)],
                                                      statuses={41: [{"state": "in_progress"}]}))
         self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A3, A3, "false"))
-        # A dispatch has no CI run: Home's current receipt is both.
-        values = self.select(dispatch())
-        self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A4, A4, "false"))
+        # A dispatch has no CI run: Home's current receipt is both, in either mode.
+        for variable in ("", "old"):
+            with self.subTest(variable=variable):
+                values = self.select(dispatch(PRIVATE_LANE=variable))
+                self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A4, A4, "false"))
 
     def test_a_malformed_home_receipt_fails_closed(self):
         for changes in ({"id": "41"}, {"created_at": "yesterday"}, {"sha": "not-a-sha"}):
@@ -402,9 +408,12 @@ class Select(unittest.TestCase):
                     self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
                     # The shadow itself is unchanged.
                     self.assertEqual(values, {**self.select(workflow_run()), "reason": "private_busy"})
-        # A dispatch on main reads the same lock.
-        values = self.select(dispatch(), FakeApi(ops_runs=[listed(12, "in_progress", event="workflow_dispatch")]))
-        self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
+        # A dispatch on main reads the same lock, in either mode.
+        for variable in ("", "old"):
+            with self.subTest(dispatch=True, variable=variable):
+                values = self.select(dispatch(PRIVATE_LANE=variable),
+                                     FakeApi(ops_runs=[listed(12, "in_progress", event="workflow_dispatch")]))
+                self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
         # Finished runs, the triggering run itself (its state is the run's own answer) and a run the listing has not
         # yet seen finish are not at the lock.
         for api in (
@@ -424,8 +433,8 @@ class Select(unittest.TestCase):
             self.assertIn(f"{BASE}/actions/workflows/private-ops.yml/runs?status={status}&per_page=100", api.requests)
 
     def test_a_run_for_a_commit_main_has_moved_past_is_superseded(self):
-        for environment in (workflow_run(), dispatch()):
-            with self.subTest(event=environment["GITHUB_EVENT_NAME"]):
+        for environment in (workflow_run(), dispatch(), dispatch(PRIVATE_LANE="old")):
+            with self.subTest(event=environment["GITHUB_EVENT_NAME"], variable=environment.get("PRIVATE_LANE")):
                 api = FakeApi(main=NEWER)
                 values = self.select(environment, api)
                 self.assertEqual((values["proceed"], values["reason"]), ("false", "superseded"))
@@ -478,23 +487,29 @@ class Select(unittest.TestCase):
         self.assertEqual(self.select(workflow_run(), api)["reason"], "ready")
 
     def test_a_main_dispatch_plans_from_the_released_parent_or_the_calibration_base(self):
-        values = self.select(dispatch())
-        self.assertEqual((values["proceed"], values["reason"], values["shadow_base"], values["old_release"]),
-                         ("true", "ready", SOURCE, "false"))
-        # Calibration: from P1, the old path has released since (SOURCE's release).
-        values = self.select(dispatch(LANE_CALIBRATE_BASE=P1))
+        # Unset (new mode) and old alike plan a dispatch on main from the released parent.
+        for variable in ("", "old"):
+            with self.subTest(variable=variable):
+                values = self.select(dispatch(PRIVATE_LANE=variable))
+                self.assertEqual((values["proceed"], values["reason"], values["shadow_base"], values["old_release"]),
+                                 ("true", "ready", SOURCE, "false"))
+        # Calibration, in old mode (new mode refuses it, NewModeSelect): from P1, the old path has released since
+        # (SOURCE's release).
+        values = self.select(dispatch(PRIVATE_LANE="old", LANE_CALIBRATE_BASE=P1))
         self.assertEqual((values["shadow_base"], values["old_release"]), (P1, "true"))
         api = FakeApi(records=[private_record(3, P3, EARLIER)])
-        values = self.select(dispatch(LANE_CALIBRATE_BASE=P3), api)
+        values = self.select(dispatch(PRIVATE_LANE="old", LANE_CALIBRATE_BASE=P3), api)
         self.assertEqual((values["shadow_base"], values["old_release"]), (P3, "false"))
         # compare_with replaces the released private commit as the lane's Home input; force_home is passed on.
-        values = self.select(dispatch(LANE_COMPARE_WITH=OLDER, LANE_FORCE_HOME="true"))
+        values = self.select(dispatch(PRIVATE_LANE="old", LANE_COMPARE_WITH=OLDER, LANE_FORCE_HOME="true"))
         self.assertEqual((values["home_revision"], values["force_home"], values["released_private"]),
                          (OLDER, "true", A4))
-        # A dispatch on main while a CI push run is in flight waits for it.
-        api = FakeApi(ci_runs=[listed(3, "queued")])
-        self.assertEqual(self.select(dispatch(), api)["reason"], "ci_busy")
-        self.assertFalse(api.read("/actions/runs/"))
+        # A dispatch on main while a CI push run is in flight waits for it, in either mode.
+        for variable in ("", "old"):
+            with self.subTest(variable=variable, busy=True):
+                api = FakeApi(ci_runs=[listed(3, "queued")])
+                self.assertEqual(self.select(dispatch(PRIVATE_LANE=variable), api)["reason"], "ci_busy")
+                self.assertFalse(api.read("/actions/runs/"))
 
     def test_a_dispatch_on_another_ref_is_a_rehearsal_that_never_reads_cis_state(self):
         api = FakeApi(ci_runs=[listed(3, "queued")], ops_runs=[listed(12, "queued", event="workflow_dispatch")])
@@ -593,6 +608,7 @@ class Select(unittest.TestCase):
 class Mode(unittest.TestCase):
     def test_the_variable_is_old_or_new_and_unset_is_the_default(self):
         self.assertEqual(private_lane.mode(""), private_lane.DEFAULT_MODE)
+        self.assertEqual(private_lane.mode(""), "new")
         self.assertEqual(private_lane.mode("old"), "old")
         self.assertEqual(private_lane.mode("new"), "new")
         for value in ("OLD", "New", " old", "new\n", "shadow", "true", "false", "0", "old,new", "sha"):
@@ -656,10 +672,13 @@ class NewModeSelect(unittest.TestCase):
 
     def test_a_dispatch_and_the_daily_run_on_main_read_the_variable(self):
         for event in (dispatch, schedule):
-            for variable, expected in (("", "old"), ("old", "old"), ("new", "new")):
+            for variable, expected in (("", "new"), ("old", "old"), ("new", "new")):
                 with self.subTest(event=event.__name__, variable=variable):
                     values = self.select(event(PRIVATE_LANE=variable))
                     self.assertEqual(values["mode"], expected)
+            with self.subTest(event=event.__name__, variable="unset"):
+                # Unset (no value at all) is the default, new.
+                self.assertEqual(self.select(event())["mode"], "new")
             with self.subTest(event=event.__name__, variable="invalid"):
                 api = FakeApi()
                 self.assert_refused(private_lane.MODE_INVALID, event(PRIVATE_LANE="NEW"), api)
@@ -667,13 +686,17 @@ class NewModeSelect(unittest.TestCase):
 
     def test_the_daily_run_in_old_mode_only_logs_that_it_has_nothing_to_do(self):
         api = FakeApi()
-        values = self.select(schedule(), api)
+        values = self.select(schedule(PRIVATE_LANE="old"), api)
         self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("old", "false", "old_mode_schedule"))
         self.assertEqual(api.requests, [])
         self.assertEqual(values["shadow_base"], "")
-        # In new mode it is a backstop that proceeds like a dispatch on main.
+        # In new mode (also the default, unset) it is a backstop that proceeds like a dispatch on main.
         values = self.select(schedule(PRIVATE_LANE="new"))
         self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("new", "true", "ready"))
+        for environment in (schedule(), schedule(PRIVATE_LANE="")):
+            with self.subTest(variable=environment.get("PRIVATE_LANE")):
+                values = self.select(environment)
+                self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("new", "true", "ready"))
         values = self.select(schedule(PRIVATE_LANE="new"), FakeApi(main=NEWER))
         self.assertEqual(values["reason"], "superseded")
         values = self.select(schedule(PRIVATE_LANE="new"), FakeApi(ci_runs=[listed(3, "in_progress")]))
@@ -694,8 +717,12 @@ class NewModeSelect(unittest.TestCase):
                 api = FakeApi()
                 self.assert_refused(private_lane.SHADOW_ONLY, dispatch(PRIVATE_LANE="new", **changes), api)
                 self.assertEqual(api.requests, [])
+                # Unset is new mode, which refuses them the same way.
+                api = FakeApi()
+                self.assert_refused(private_lane.SHADOW_ONLY, dispatch(**changes), api)
+                self.assertEqual(api.requests, [])
                 # Old mode calibrates with them; a rehearsal uses them whatever the variable says.
-                self.assertEqual(self.select(dispatch(**changes))["mode"], "old")
+                self.assertEqual(self.select(dispatch(PRIVATE_LANE="old", **changes))["mode"], "old")
                 values = self.select(dispatch(PRIVATE_LANE="new", GITHUB_REF="refs/heads/claude/synthetic", **changes))
                 self.assertEqual((values["mode"], values["reason"]), ("new", "rehearsal"))
         # force_home is not a calibration: a new-mode dispatch on main may force Home's redeploy.
@@ -1387,9 +1414,11 @@ class MainNewMode(unittest.TestCase):
         return Main.run_main(self, operation, environment, **options)
 
     def test_the_mode_step_writes_the_mode_or_fails_with_one_code(self):
-        self.assertEqual(self.run_main("mode", {}), (0, "PRIVATE_LANE_MODE mode=old\n", "mode=old\n"))
-        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": ""}), (0, "PRIVATE_LANE_MODE mode=old\n", "mode=old\n"))
+        self.assertEqual(self.run_main("mode", {}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
+        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": ""}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
         self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": "new"}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
+        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": "old"}),
+                         (0, "PRIVATE_LANE_MODE mode=old\n", "mode=old\n"))
         for value in ("NEW", "synthetic-private-value", "old\nmode=new"):
             with self.subTest(value=value):
                 self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": value}),
@@ -1709,11 +1738,19 @@ class Standing(unittest.TestCase):
                                  ("new", failed))
 
     def test_old_mode_reads_nothing_and_a_bad_value_fails(self):
-        for value in ("", "old"):
+        failed = [{"id": 9003, "head_branch": "main", "status": "completed", "conclusion": "failure"}]
+        for value in ("old",):
             with self.subTest(value=value):
-                api = self.api([{"id": 9003, "head_branch": "main", "status": "completed", "conclusion": "failure"}])
+                api = self.api(failed)
                 self.assertEqual(private_lane.standing(standing_environment(PRIVATE_LANE=value), api), ("old", False))
                 self.assertEqual(api.requests, [])
+        # Unset or empty is the default, new: it reads the lane's runs and reports the failure that stands.
+        unset = {key: value for key, value in standing_environment().items() if key != "PRIVATE_LANE"}
+        for environment in (standing_environment(PRIVATE_LANE=""), unset):
+            with self.subTest(variable=environment.get("PRIVATE_LANE")):
+                api = self.api(failed)
+                self.assertEqual(private_lane.standing(environment, api), ("new", True))
+                self.assertTrue(api.requests)
         for changes, code in (({"PRIVATE_LANE": "bogus"}, private_lane.MODE_INVALID),
                               ({"GITHUB_REPOSITORY": "not a repository"}, private_lane.INPUT_INVALID)):
             with self.subTest(changes=changes), self.assertRaises(Refused) as caught:
@@ -1725,6 +1762,9 @@ class Standing(unittest.TestCase):
         self.assertEqual(Main.run_main(self, "standing", standing_environment(), api=self.api(failed)),
                          (0, "PRIVATE_LANE_STANDING mode=new failed=true\n", "failed=true\n"))
         self.assertEqual(Main.run_main(self, "standing", standing_environment(PRIVATE_LANE=""), api=self.api(failed)),
+                         (0, "PRIVATE_LANE_STANDING mode=new failed=true\n", "failed=true\n"))
+        self.assertEqual(Main.run_main(self, "standing", standing_environment(PRIVATE_LANE="old"),
+                                       api=self.api(failed)),
                          (0, "PRIVATE_LANE_STANDING mode=old failed=false\n", "failed=false\n"))
 
         def refusing(path):

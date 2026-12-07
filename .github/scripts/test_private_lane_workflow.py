@@ -249,7 +249,9 @@ class Workflow(unittest.TestCase):
     def test_a_run_that_cannot_release_never_replaces_a_pending_one(self):
         """GitHub groups a run before any job decides, and a run joining a group replaces the one pending there. A
         run that may release or redeploy Home joins the ref's group; one that can do neither (a CI completion select
-        skips, the daily run in old mode, a calibration dispatch) takes a group of its own."""
+        skips, the daily run with any value but new, ignoring case, a calibration dispatch) takes a group of its own.
+        Actions compares strings ignoring case, so a daily run with a case variant of new, which select refuses, joins
+        the ref's group. Unset, the variable is new (private_lane.DEFAULT_MODE)."""
         main, idle = "private-lane-refs/heads/main", "private-lane-idle-4242"
         workflow_runs = [
             ({}, main),
@@ -264,15 +266,19 @@ class Workflow(unittest.TestCase):
             ({"github.event.workflow_run.head_repository.full_name": "synthetic-fork/todofy"}, idle),
         ]
         for changes, expected in workflow_runs:
-            for variable in ("", "old", "new"):
+            for variable in ("", None, "old", "new"):
                 with self.subTest(changes=changes, variable=variable):
                     context = event_context(**changes)
                     self.assertEqual(self.group(context, variable), expected)
                     # Exactly the CI completions select proceeds from join main's group.
                     self.assertIs(self.runs("select", context), expected == main)
-        for variable, expected in (("", idle), ("old", idle), ("new", main), ("shadow", idle)):
+        for variable, expected in (("", main), (None, main), ("old", idle), ("new", main), ("shadow", idle),
+                                   ("NEW", main), ("Old", idle)):
             with self.subTest(event="schedule", variable=variable):
                 self.assertEqual(self.group(event_context("schedule"), variable), expected)
+        # The group's literal default is the lane's default mode.
+        self.assertEqual(re.findall(r"\(vars\.PRIVATE_LANE \|\| '([a-z]+)'\)", self.workflow["concurrency"]["group"]),
+                         [private_lane.DEFAULT_MODE])
         dispatches = [
             ({}, main),
             ({"inputs.force_home": True}, main),
@@ -284,12 +290,39 @@ class Workflow(unittest.TestCase):
             ({"github.ref": "refs/heads/feature", "inputs.compare_with": OTHER}, idle),
         ]
         for changes, expected in dispatches:
-            for variable in ("", "old", "new"):
+            for variable in ("", None, "old", "new"):
                 with self.subTest(event="workflow_dispatch", changes=changes, variable=variable):
                     group = self.group(event_context("workflow_dispatch", **changes), variable)
                     self.assertEqual(group, expected)
                     # A group is named by the ref or the run, never by an input.
                     self.assertNotIn(OTHER, group)
+
+    def test_old_mode_set_explicitly_groups_runs_as_before_the_default_flipped(self):
+        """With PRIVATE_LANE=old (or any value but new), every run takes the group the expression from before the
+        default flipped gave it; only an unset or empty variable moves, the daily run joining main's group."""
+        group = self.workflow["concurrency"]["group"]
+        clause = "(vars.PRIVATE_LANE || 'new') != 'new'"
+        self.assertEqual(group.count(clause), 1)
+        before = group.replace(clause, "vars.PRIVATE_LANE != 'new'")
+        contexts = [
+            event_context(), event_context(**{"github.event.workflow_run.conclusion": "failure"}),
+            event_context(**{"github.event.workflow_run.event": "workflow_dispatch"}),
+            event_context(**{"github.event.workflow_run.head_sha": OTHER}),
+            event_context("schedule"), event_context("schedule", **{"github.ref": "refs/heads/feature"}),
+            event_context("workflow_dispatch"), event_context("workflow_dispatch", **{"inputs.force_home": True}),
+            event_context("workflow_dispatch", **{"inputs.calibrate_base": OTHER}),
+            event_context("workflow_dispatch", **{"inputs.compare_with": OTHER, "github.ref": "refs/heads/feature"}),
+        ]
+        for context in contexts:
+            for variable in ("old", "OLD", "new", "shadow", "", None):
+                with self.subTest(event=context["github.event_name"], variable=variable):
+                    value = {**context, "github.run_id": "4242", "vars.PRIVATE_LANE": variable}
+                    now, then = evaluate(group, value, strict=True), evaluate(before, value, strict=True)
+                    if variable in ("", None) and context["github.event_name"] == "schedule":
+                        self.assertEqual((now, then),
+                                         (f"private-lane-{context['github.ref']}", "private-lane-idle-4242"))
+                    else:
+                        self.assertEqual(now, then)
 
     def test_no_job_reads_success_below_a_job_that_runs_past_a_skip(self):
         """GitHub's success(), stated or implied by a bare condition, reads the whole needs chain: a job below admit

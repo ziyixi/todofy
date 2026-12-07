@@ -1,4 +1,5 @@
-import { Gauge, RefreshCw } from 'lucide-react'
+import { mountAppSwitcher } from '@ziyixi/ui-shell'
+import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts'
 import { ApiError } from './api/client'
@@ -15,6 +16,13 @@ import { CloudflareView } from './views/CloudflareView'
 import { FlowsView } from './views/FlowsView'
 import { HomeView } from './views/HomeView'
 import { ItemsView } from './views/ItemsView'
+
+/** Home's name in its bar: the shared app switcher (@ziyixi/ui-shell), which opens every owner app. */
+function Brand() {
+  const slot = useRef<HTMLDivElement>(null)
+  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'home' }) : undefined), [])
+  return <div className="brand" ref={slot} />
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message
@@ -84,10 +92,7 @@ export function App() {
       </a>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand">
-            <Gauge size={22} aria-hidden="true" className="brand-icon" />
-            <span className="brand-name">个人控制台</span>
-          </div>
+          <Brand />
           <TabBar current={tab} badges={badges} />
           <TopRefresh shell={shell} home={home.data} now={now} />
         </div>

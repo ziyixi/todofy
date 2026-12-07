@@ -1,8 +1,8 @@
 """The private lane's decisions; the public log gets fixed codes, booleans and SHAs only.
 
 The Private lane workflow (.github/workflows/private-deploy.yml) runs after each successful `CI and deploy` push run
-on `main`, daily as a backstop and on a dispatch. The repository variable `PRIVATE_LANE` (`old` unless the owner sets
-`new`; anything else is `PRIVATE_LANE_MODE_INVALID`) says where the private release runs:
+on `main`, daily as a backstop and on a dispatch. The repository variable `PRIVATE_LANE` (`new` unless the owner sets
+`old`, the rollback; anything else is `PRIVATE_LANE_MODE_INVALID`) says where the private release runs:
 
 - `old`: CI releases the private application and Home as before, and the lane runs in shadow. It plans the private
   release from the released parent as the triggering CI run found it, compares Home's private inputs (catalogue and
@@ -11,9 +11,9 @@ on `main`, daily as a backstop and on a dispatch. The repository variable `PRIVA
 - `new`: CI marks its run (its `Private release in the private lane` job) and leaves the private release to the lane,
   and Home too when the pinned private source is not released yet (`Defer Home to the private lane`). The lane plans
   the release from the released parent, `admit` lets it go (main still at the run's commit, CI green there and, when
-  a release is needed, nothing else at the private release lock and no weekly freeze), it releases, then redeploys
-  Home when Home is owed a deferred deploy, Home's private inputs differ from the released ones or the dispatch forces
-  it, and `settle` checks that every step it needed did so.
+  a release is needed, nothing else at the private release lock; the weekly freeze no longer holds a release), it
+  releases, then redeploys Home when Home is owed a deferred deploy, Home's private inputs differ from the released
+  ones or the dispatch forces it, and `settle` checks that every step it needed did so.
 
 A CI-triggered run takes the triggering run's mode (new when its marker job succeeded), so a switch while runs are in
 flight follows what CI did; the daily run and a dispatch on `main` read the variable. A dispatch on another ref is a
@@ -46,8 +46,9 @@ from zoneinfo import ZoneInfo
 
 import private_source
 
-# The mode CI and the lane run in when the owner has not chosen one; a later change makes `new` the default here.
-DEFAULT_MODE = "old"
+# The mode CI and the lane run in when the owner has not chosen one; `old` stays the explicit rollback. The literal
+# defaults in the Private lane's concurrency group and Personal cloud reconcile's condition equal this value.
+DEFAULT_MODE = "new"
 MODES = ("old", "new")
 # The CI jobs that mark a new-mode run: the private release moved to the lane, and Home deferred to it.
 MARKER = "Private release in the private lane"
@@ -59,7 +60,8 @@ JOBS_PER_PAGE = 100
 OWED_RUNS = 30
 GREEN_RUNS = 50
 
-# The weekly freeze: no private production work from Saturday 16:00 to Sunday 06:00 in this zone (DST included).
+# The weekly freeze, Saturday 16:00 to Sunday 06:00 in this zone (DST included). select reports it, and only the
+# read-only private check stays out of it; admit no longer defers a release for it.
 FREEZE_ZONE = ZoneInfo("America/Los_Angeles")
 FREEZE_START = (5, datetime.time(16, 0))
 FREEZE_END = (6, datetime.time(6, 0))
@@ -102,8 +104,10 @@ CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVA
 # backstop in old mode, where CI releases).
 REASONS = ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green", "old_mode_schedule")
 PROCEEDS = ("ready", "rehearsal", "private_busy")
-# admit's answers: only `ready` goes. `busy` and `freeze` defer a needed release to the next CI run, the daily backstop
-# or a dispatch; `superseded` and `ci_not_green` leave the run to the newer commit or to the CI run's own repair.
+# admit's answers: only `ready` goes. `busy` defers a needed release to the next CI run, the daily backstop or a
+# dispatch; `superseded` and `ci_not_green` leave the run to the newer commit or to the CI run's own repair. admit no
+# longer answers `freeze` (a needed release goes ahead in the weekly freeze); it stays a valid answer and deferral so
+# the workflow's deferral and settle conditions and the lane metrics still read it.
 ADMIT_REASONS = ("ready", "superseded", "ci_not_green", "busy", "freeze")
 DEFERRALS = ("busy", "freeze")
 # Why Home is redeployed (or `current`, not), in this precedence.

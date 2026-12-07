@@ -18,6 +18,8 @@ packages:
   - "packages/edge-auth"
   - "packages/planning-ui"
   - "packages/task-dates"
+  - "packages/ui-shell"
+  - "packages/ui-tokens"
   - "personal-mcp/worker"
   - "proto"
   - "proto/ts"

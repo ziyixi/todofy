@@ -104,9 +104,10 @@ jobs:
         run: |
           revision=$(git ls-tree HEAD private | awk '$1 == "160000" {print $3}')
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
-      # PRIVATE_LANE (owner-held; unset means old) says where the private release runs: old keeps it in this workflow
-      # (Private deploy, then Home), new leaves it to the Private lane after this run succeeds. Any other value fails
-      # here with PRIVATE_LANE_MODE_INVALID, and the gate refuses a missing mode. Only this step reads the variable.
+      # PRIVATE_LANE (owner-held; unset means new) says where the private release runs: new leaves it to the Private
+      # lane after this run succeeds, old (the rollback) keeps it in this workflow (Private deploy, then Home). Any
+      # other value fails here with PRIVATE_LANE_MODE_INVALID, and the gate refuses a missing mode. Only this step
+      # reads the variable.
       - name: Read the private lane mode
         id: lane
         env:

@@ -259,13 +259,15 @@ respect IDL bounds. ETags combine the state revision and body hash excluding `ge
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
 The UI has six hash-routed tabs (§19): 首页, 事项, 应用 (one page per app), 用量 (the Cloudflare observations with the
-usage history, §20), 备份 and 流程. Only what the shown tab needs is read, every five minutes; registry is read once per
+usage history, §20), 备份 and 流程. Its name in the bar is the shared app switcher
+([`packages/ui-shell`](../../packages/ui-shell/README.md)), which opens every owner app. Only what the shown tab needs is read, every five minutes; registry is read once per
 load. Cards keep registry order. Status uses text plus status shapes; links use `noopener noreferrer`. A failing source
 affects its own evidence, not the entire layout.
 
-**Styles.** The design tokens are `web/src/styles/tokens.css`: paper `#f3f1ec`, cards `#fcfbf8`, ink `#1d2126`, muted
-text `#5a5f66` and accent `#2b5c8a`, one light scheme only. `styles/tokens.test.ts` measures 4.5:1 for every word colour
-on the grounds it is written on and 3:1 for every status shape and entry icon. The base components are
+**Styles.** The design tokens are `web/src/styles/tokens.css`: Home's token names, each a reference to the shared
+Personal Cloud tokens in [`packages/ui-tokens`](../../packages/ui-tokens/README.md) (paper `#f3f1ec`, cards `#fcfbf8`,
+ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`), one light scheme only. `styles/tokens.test.ts` measures 4.5:1
+for every word colour on the grounds it is written on and 3:1 for every status shape and entry icon. The base components are
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
 (shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
 button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the

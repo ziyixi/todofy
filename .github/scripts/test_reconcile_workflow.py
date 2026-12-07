@@ -409,16 +409,25 @@ class ReconcileFollowsTheMode(unittest.TestCase):
     def test_explicit_rows(self):
         rows = (
             # (variable, workflow, conclusion, branch, head repository, starts)
-            (None, "CI and deploy", "success", "main", REPOSITORY, True),
-            ("", "CI and deploy", "success", "main", REPOSITORY, True),
+            # New mode (the default, unset or empty): the lane follows CI push runs, so reconcile does not.
+            (None, "CI and deploy", "success", "main", REPOSITORY, False),
+            ("", "CI and deploy", "success", "main", REPOSITORY, False),
             ("old", "CI and deploy", "success", "main", REPOSITORY, True),
+            ("OLD", "CI and deploy", "success", "main", REPOSITORY, True),
             (None, "CI and deploy", "failure", "main", REPOSITORY, False),
+            ("old", "CI and deploy", "failure", "main", REPOSITORY, False),
             ("new", "CI and deploy", "success", "main", REPOSITORY, False),
             ("NEW", "CI and deploy", "success", "main", REPOSITORY, False),
-            # Old mode (the default): a lane-triggered run concludes skipped.
-            (None, "Private lane", "success", "main", REPOSITORY, False),
-            (None, "Private lane", "failure", "main", REPOSITORY, False),
+            # Old mode (the rollback, set explicitly): a lane-triggered run concludes skipped.
+            ("old", "Private lane", "success", "main", REPOSITORY, False),
+            ("old", "Private lane", "failure", "main", REPOSITORY, False),
             ("old", "Private lane", "cancelled", "main", REPOSITORY, False),
+            # Unset or empty is new mode: reconcile follows each lane run that decided.
+            (None, "Private lane", "success", "main", REPOSITORY, True),
+            (None, "Private lane", "failure", "main", REPOSITORY, True),
+            ("", "Private lane", "success", "main", REPOSITORY, True),
+            ("", "Private lane", "cancelled", "main", REPOSITORY, True),
+            (None, "Private lane", "skipped", "main", REPOSITORY, False),
             ("new", "Private lane", "success", "main", REPOSITORY, True),
             ("new", "Private lane", "failure", "main", REPOSITORY, True),
             ("new", "Private lane", "timed_out", "main", REPOSITORY, True),
@@ -448,6 +457,8 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         dispatched = (
             # (variable, conclusion, branch, head repository, starts): a CI dispatch run, which the lane never follows.
             (None, "success", "main", REPOSITORY, True),
+            ("", "success", "main", REPOSITORY, True),
+            (None, "failure", "main", REPOSITORY, False),
             ("old", "success", "main", REPOSITORY, True),
             ("new", "success", "main", REPOSITORY, True),
             ("new", "failure", "main", REPOSITORY, False),
@@ -485,6 +496,42 @@ class ReconcileFollowsTheMode(unittest.TestCase):
                 self.assertIs(self.starts(variable=variable, name=name, conclusion=conclusion, branch=branch,
                                           head_repository=head, run_event=run_event), expected)
 
+    def test_old_mode_set_explicitly_starts_exactly_as_before_the_lane(self):
+        """With PRIVATE_LANE=old (the rollback, in any spelling GitHub compares equal), the condition decides every
+        event as the condition from before reconcile followed the lane did; unset is new mode and differs."""
+        before = (
+            "${{ (github.event_name != 'workflow_run' && github.ref == 'refs/heads/main')"
+            " || (github.event_name == 'workflow_run'"
+            " && github.event.workflow_run.name == 'CI and deploy'"
+            " && github.event.workflow_run.conclusion == 'success'"
+            " && github.event.workflow_run.head_branch == 'main'"
+            " && github.event.workflow_run.head_repository.full_name == github.repository) }}"
+        )
+        rows = 0
+        for variable, event, name, run_event, conclusion, branch, head, ref in itertools.product(
+            ("old", "OLD", "Old"),
+            ("workflow_run", "schedule", "workflow_dispatch"),
+            ("CI and deploy", "Private lane", "Synthetic other workflow"),
+            ("push", "workflow_dispatch", "schedule", "workflow_run"),
+            CONCLUSIONS,
+            ("main", "claude/synthetic"),
+            (REPOSITORY, "synthetic-fork/todofy"),
+            ("refs/heads/main", "refs/heads/claude/synthetic"),
+        ):
+            context = event_context(event=event, name=name, conclusion=conclusion, branch=branch,
+                                    head_repository=head, ref=ref, variable=variable, run_event=run_event)
+            with self.subTest(variable=variable, event=event, name=name, run_event=run_event, conclusion=conclusion,
+                              branch=branch, head=head, ref=ref):
+                self.assertIs(evaluate(self.condition, context, strict=True) is True,
+                              evaluate(before, context, strict=True) is True)
+            rows += 1
+        self.assertEqual(rows, 3 * 3 * 3 * 4 * len(CONCLUSIONS) * 2 * 2 * 2)
+        # Unset is new mode: a CI push run on main no longer starts it, and a decided lane run does.
+        unset = event_context(variable=None)
+        self.assertIs(evaluate(before, unset, strict=True), True)
+        self.assertIs(self.starts(variable=None), False)
+        self.assertIs(self.starts(variable=None, name="Private lane"), True)
+
     def test_a_dispatch_or_the_daily_run_starts_on_main_in_either_mode(self):
         for event, variable, ref in itertools.product(("schedule", "workflow_dispatch"), (None, "old", "new", "bogus"),
                                                       ("refs/heads/main", "refs/heads/claude/synthetic")):
@@ -492,13 +539,15 @@ class ReconcileFollowsTheMode(unittest.TestCase):
                 self.assertIs(self.starts(event=event, variable=variable, ref=ref), ref == "refs/heads/main")
 
     def test_the_literal_default_is_the_lanes_default_mode(self):
-        """The flip to new by default changes private_lane.DEFAULT_MODE and this literal together."""
+        """The flip to new by default changed private_lane.DEFAULT_MODE and this literal together."""
         defaults = re.findall(r"\(vars\.PRIVATE_LANE \|\| '([a-z]+)'\)", self.condition)
         self.assertEqual(defaults, [private_lane.DEFAULT_MODE, private_lane.DEFAULT_MODE])
         self.assertEqual(len(re.findall(r"vars\.PRIVATE_LANE", self.condition)), 2)
         # Unset, the default applies: CI events start reconcile in old mode, lane events in new mode.
         self.assertIs(self.starts(variable=None, name="CI and deploy"), private_lane.DEFAULT_MODE == "old")
         self.assertIs(self.starts(variable=None, name="Private lane"), private_lane.DEFAULT_MODE == "new")
+        # The default is new: an unset variable follows lane runs, not CI push runs.
+        self.assertEqual(defaults, ["new", "new"])
 
     def test_every_mode_reader_reads_the_same_variable(self):
         """CI's mode step, the lane's select, reconcile's condition and the private revision check."""
@@ -613,12 +662,15 @@ class ReconcileFollowsTheMode(unittest.TestCase):
                 not run or (name == "Private lane" and run_event == "schedule"))
             with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
                 self.assertIs(compares(event, name, run_event, enabled, operation), expected)
-        # Old mode: the lane's daily run starts no reconcile job, so no Worker is compared after it.
-        for variable in (None, "", "old"):
+        # Old mode (set explicitly): the lane's daily run starts no reconcile job, so no Worker is compared after it.
+        for variable in ("old", "OLD"):
             with self.subTest(variable=variable):
                 self.assertIs(self.starts(variable=variable, name="Private lane", run_event="schedule"), False)
                 self.assertIs(compares("workflow_run", "Private lane", "schedule", "", "", context="skipped"), False)
-        self.assertIs(self.starts(variable="new", name="Private lane", run_event="schedule"), True)
+        # New mode, also unset or empty (the default): the reconcile after the lane's daily run starts.
+        for variable in (None, "", "new"):
+            with self.subTest(variable=variable):
+                self.assertIs(self.starts(variable=variable, name="Private lane", run_event="schedule"), True)
         # The whole run after the lane's daily run that settled: everything the daily run compares, and the lane result.
         daily_lane = {**self.outputs("success", enabled="true"), "github.event.workflow_run.event": "schedule"}
         self.assertEqual(self.ran(daily_lane), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})

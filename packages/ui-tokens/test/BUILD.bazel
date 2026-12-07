@@ -1,0 +1,53 @@
+load("@npm//packages/ui-tokens:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-tokens:__subpackages__"])
+
+exports_files(
+    glob(
+        ["*.ts"],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-tokens:__subpackages__"],
+)
+
+vitest_test(
+    name = "tokens_test",
+    data = [
+        "//packages/ui-tokens:package_metadata",
+        "//packages/ui-tokens/src:lib",
+    ],
+    project = "packages/ui-tokens",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":tokens.test.ts"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [":tokens_test"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/ui-tokens:types_typecheck_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":typecheck_tests",
+        ":unit_tests",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = [":tokens.test.ts"],
+)
