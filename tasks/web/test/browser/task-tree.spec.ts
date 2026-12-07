@@ -150,7 +150,9 @@ test("adding the first child in details makes its parent expandable in the main 
     name: "Task details",
     exact: true,
   });
-  await dialog.getByRole("button", { name: "Add subtask", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Add subtask", exact: true })
+    .click();
   await dialog
     .getByRole("textbox", { name: "New subtask", exact: true })
     .fill("Synthetic first added child");
@@ -380,32 +382,62 @@ test("saving directly opened tasks, subtasks and steps closes each editor and re
   request,
 }) => {
   const create = await creator(request);
-  const parent = await create({ title: `Synthetic saving parent ${crypto.randomUUID()}` });
-  const child = await create({ title: "Synthetic saving subtask", parent_id: parent.id });
-  const step = await create({ title: "Synthetic saving step", parent_id: parent.id, kind: "step", duration_minutes: 30 });
+  const parent = await create({
+    title: `Synthetic saving parent ${crypto.randomUUID()}`,
+  });
+  const child = await create({
+    title: "Synthetic saving subtask",
+    parent_id: parent.id,
+  });
+  const step = await create({
+    title: "Synthetic saving step",
+    parent_id: parent.id,
+    kind: "step",
+    duration_minutes: 30,
+  });
   let patches = 0;
   page.on("request", (r) => {
-    if (r.method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/tasks/"))
+    if (
+      r.method() === "PATCH" &&
+      new URL(r.url()).pathname.startsWith("/api/tasks/")
+    )
       patches++;
   });
-  for (const [task, role] of [[parent, "Task details"], [child, "Task details"], [step, "Step details"]] as const) {
+  for (const [task, role] of [
+    [parent, "Task details"],
+    [child, "Task details"],
+    [step, "Step details"],
+  ] as const) {
     const dialog = page.getByRole("dialog", { name: role, exact: true });
-    const title = dialog.getByRole("textbox", { name: "Task name", exact: true });
+    const title = dialog.getByRole("textbox", {
+      name: "Task name",
+      exact: true,
+    });
     for (const suffix of ["edited", "edited twice"]) {
       await page.goto(`/?task=${task.id}#/inbox`);
       await title.fill(`${task.title} ${suffix}`);
-      await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+      await dialog
+        .getByRole("button", { name: "Save changes", exact: true })
+        .click();
       await expect(dialog).not.toBeVisible();
-      expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title)
-        .toBe(`${task.title} ${suffix}`);
+      expect(
+        (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json())
+          .title,
+      ).toBe(`${task.title} ${suffix}`);
     }
-    const before = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+    const before = await (
+      await request.get(`/api/tasks/v1/tasks/${task.id}`)
+    ).json();
     const writes = patches;
     await page.goto(`/?task=${task.id}#/inbox`);
-    await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
     await expect(dialog).not.toBeVisible();
     expect(patches).toBe(writes);
-    expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).etag).toBe(before.etag);
+    expect(
+      (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).etag,
+    ).toBe(before.etag);
   }
 });
 
@@ -559,15 +591,18 @@ test("an expanded branch deletes subtasks and steps at once, updates the parent'
 
   // Delete the subtask from its own row menu, without opening it.
   await list
-    .getByRole("button", { name: `More actions for ${child.title}`, exact: true })
+    .getByRole("button", {
+      name: `More actions for ${child.title}`,
+      exact: true,
+    })
     .click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page.getByRole("button", { name: "Delete task", exact: true }).click();
   await expect(list.getByText(child.title, { exact: true })).toHaveCount(0);
   await expect(parentRow.getByText("0/1", { exact: true })).toBeVisible();
-  expect(
-    (await request.get(`/api/tasks/v1/tasks/${child.id}`)).status(),
-  ).toBe(404);
+  expect((await request.get(`/api/tasks/v1/tasks/${child.id}`)).status()).toBe(
+    404,
+  );
 
   // Delete the step with its inline confirmation.
   await list

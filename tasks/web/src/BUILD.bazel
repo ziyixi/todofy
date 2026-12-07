@@ -345,6 +345,7 @@ js_library(
 js_library(
     name = "src__components__TaskTreeRow",
     srcs = [
+        ":components/TaskTreeParts.tsx",
         ":components/TaskTreeRow.tsx",
         ":components/task-tree.css",
     ],
@@ -352,6 +353,9 @@ js_library(
         ":src__api",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
+        ":src__dates",
+        ":src__useDeleteConfirmation",
+        "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
 )

@@ -129,7 +129,8 @@ export function TaskTreeRow({
   let emptyMessage = "No subtasks or steps yet.";
   if (eligible.length)
     emptyMessage = "Subtasks are already listed in this view.";
-  else if (children.length) emptyMessage = "All subtasks and steps are completed.";
+  else if (children.length)
+    emptyMessage = "All subtasks and steps are completed.";
   const actions = row.menuActions;
   // A child deleted from this branch leaves it at once; the list's own refresh then updates the parent's counts.
   const childRow: RowContext = useMemo(
@@ -223,9 +224,7 @@ export function TaskTreeRow({
               !error &&
               !visible.length &&
               !steps.length &&
-              !nextPage && (
-                <li className="task-tree-status">{emptyMessage}</li>
-              )}
+              !nextPage && <li className="task-tree-status">{emptyMessage}</li>}
             {nextPage && (
               <li>
                 <button

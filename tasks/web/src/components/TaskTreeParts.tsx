@@ -97,9 +97,7 @@ export function TaskStepRow({
         </button>
         <span className="task-step-meta">
           {date && (
-            <span
-              className={date < today && !step.completed ? "overdue" : ""}
-            >
+            <span className={date < today && !step.completed ? "overdue" : ""}>
               <CalendarDays size={11} />
               {dateLabel(date, today)}
             </span>

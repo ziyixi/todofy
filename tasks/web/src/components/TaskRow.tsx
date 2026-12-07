@@ -186,21 +186,23 @@ export function TaskRow({
         <TaskMetadata task={task} catalog={catalog} today={today} />
       </button>
       {!nested && (
-      <span className="task-context">
-        {parentTitle && (
-          <span title={`Parent: ${parentTitle}`}>
-            <span className="task-context-name">{parentTitle}</span>
-            <ChevronRight size={11} />
+        <span className="task-context">
+          {parentTitle && (
+            <span title={`Parent: ${parentTitle}`}>
+              <span className="task-context-name">{parentTitle}</span>
+              <ChevronRight size={11} />
+            </span>
+          )}
+          <span title={project?.title || "Inbox"}>
+            <span className="task-context-name">
+              {project?.title || "Inbox"}
+            </span>
+            <span
+              className="project-dot"
+              style={{ background: project?.color || "#9a9a92" }}
+            />
           </span>
-        )}
-        <span title={project?.title || "Inbox"}>
-          <span className="task-context-name">{project?.title || "Inbox"}</span>
-          <span
-            className="project-dot"
-            style={{ background: project?.color || "#9a9a92" }}
-          />
         </span>
-      </span>
       )}
       {menuActions && (
         <Menu.Root
