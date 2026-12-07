@@ -207,6 +207,7 @@ js_library(
         ":src__components__CatalogMenu",
         ":src__components__TaskDrag",
         ":src__routes",
+        "//tasks/web:node_modules/@ziyixi/ui-shell",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -890,6 +891,8 @@ js_library(
     srcs = [":main.tsx"],
     deps = [
         ":src__App",
+        "//tasks/web:node_modules/@ziyixi/ui-shell",
+        "//tasks/web:node_modules/@ziyixi/ui-tokens",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/react-dom",
     ],

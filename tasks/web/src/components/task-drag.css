@@ -60,7 +60,7 @@
   gap: 4px;
   padding: 2px 5px;
   border-radius: 3px;
-  background: #fff;
+  background: var(--pc-surface);
   color: var(--accent);
   font-size: 10px;
   box-shadow: 0 0 0 1px var(--accent);
@@ -74,9 +74,9 @@
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
-  color: #202020;
-  box-shadow: 0 8px 24px #0002;
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  box-shadow: 0 8px 24px #00000022;
   font-size: 14px;
   cursor: grabbing;
 }

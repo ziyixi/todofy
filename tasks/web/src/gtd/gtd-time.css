@@ -1,7 +1,8 @@
 .gtd-time {
-  --gtd-time-work: #537d4b;
-  --gtd-time-personal: #a1b68d;
-  --gtd-time-unassigned: #b9bdb5;
+  /* Plan's own area colours (planning-ui --plus-area-*), so Work and Personal read the same on both pages. */
+  --gtd-time-work: #6387a3;
+  --gtd-time-personal: #a98369;
+  --gtd-time-unassigned: var(--pc-border-strong);
 }
 .gtd-time-metrics {
   display: grid;
@@ -101,20 +102,20 @@
   text-align: left;
 }
 .gtd-time [data-level="0"] {
-  background: #f0f5e9;
+  background: var(--pc-surface-2);
 }
 .gtd-time [data-level="1"] {
-  background: #e0edd1;
+  background: var(--pc-accent-bg);
 }
 .gtd-time [data-level="2"] {
-  background: #c6dfb1;
+  background: color-mix(in srgb, var(--pc-accent) 25%, var(--pc-surface));
 }
 .gtd-time [data-level="3"] {
-  background: #92bc7c;
+  background: color-mix(in srgb, var(--pc-accent) 45%, var(--pc-surface));
 }
 .gtd-time .gtd-time-month-day.is-outside,
 .gtd-time .gtd-time-month-day.is-future {
-  background: #f3f4f2;
+  background: var(--pc-surface-2);
   color: var(--muted);
 }
 .gtd-time .gtd-time-month-day.is-today {
@@ -241,7 +242,7 @@
   height: 8px;
   margin-top: 9px;
   border-radius: 2px;
-  background: #e7e8e4;
+  background: var(--pc-hover);
   overflow: hidden;
 }
 .gtd-time-task-bar > span {

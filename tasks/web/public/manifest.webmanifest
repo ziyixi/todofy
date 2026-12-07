@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
-  "background_color": "#ffffff",
-  "theme_color": "#f7f7f3",
+  "background_color": "#fcfbf8",
+  "theme_color": "#f3f1ec",
   "categories": ["productivity"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
