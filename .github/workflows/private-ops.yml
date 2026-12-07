@@ -28,6 +28,7 @@ on:
           - k3s-check
           - k3s-plan
           - k3s-apply
+          - k3s-cutover
       expect:
         description: Reviewed plan fingerprint or exact running source identity for checks
         type: string

@@ -272,6 +272,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "k3s-check",
             "k3s-plan",
             "k3s-apply",
+            "k3s-cutover",
             "restore-check",
             "runtime-restart",
             "runtime-terminate",
