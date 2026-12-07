@@ -1,7 +1,8 @@
 /**
  * A synthetic Todofy Mail entry (todofy.mail.v1 MailService) for the `MAIL` binding: the same transcoder Todofy's
- * gateway serves it with, over mail a test keeps in memory. MarkMailConverted and DeleteMailSummaries follow Todofy's
- * rules (runtime/mail.py): a compare-and-set on the pending mail, and a repeat for the same task answers as done.
+ * gateway serves it with, over mail a test keeps in memory. MarkMailConverted, DismissMailItems and DeleteMailSummaries
+ * follow Todofy's rules (runtime/mail.py): a compare-and-set on the pending mail, and a repeat for the same task answers
+ * as done.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
@@ -9,6 +10,7 @@ import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/prot
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
   DeleteMailSummariesResponseSchema,
+  DismissMailItemsResponseSchema,
   ListMailItemsResponseSchema,
   MailInboxSchema,
   MailItemSchema,
@@ -27,6 +29,8 @@ export interface SyntheticMail {
   pending?: boolean;
   /** Changes the etag, as an edit of the mail would. */
   version?: number;
+  /** False when its brief says the mail asks nothing; default true. */
+  needsAction?: boolean;
 }
 export interface FakeMail {
   mail: SyntheticMail[];
@@ -69,6 +73,7 @@ export function fakeMail(mail: SyntheticMail[] = []): FakeMail {
       taskId: mail.taskId ?? '',
       summary: summary ? (mail.summary ?? '') : '',
       pending: mail.pending !== false,
+      needsAction: mail.needsAction !== false,
     });
   /** One rpc's answer: recorded, and refused while a failure is set for it. */
   function answer<T>(rpc: string, work: () => T): Promise<T> {
@@ -83,10 +88,12 @@ export function fakeMail(mail: SyntheticMail[] = []): FakeMail {
     });
   }
   const handlers: ServiceHandlers<ShapeOf<typeof MailService>, undefined> = {
-    listMailItems: () =>
+    listMailItems: (input) =>
       answer('ListMailItems', () =>
         create(ListMailItemsResponseSchema, {
-          mailItems: fake.mail.filter((mail) => mail.pending !== false).map((mail) => item(mail)),
+          mailItems: fake.mail
+            .filter((mail) => mail.pending !== false && (!input.needsActionOnly || mail.needsAction !== false))
+            .map((mail) => item(mail)),
         }),
       ),
     getMailItem: (input) => answer('GetMailItem', () => item(find(input.name), true)),
@@ -100,6 +107,16 @@ export function fakeMail(mail: SyntheticMail[] = []): FakeMail {
         }
         if (mail.taskId === input.taskId) return item(mail);
         throw new RpcError(Code.FAILED_PRECONDITION, 'NOT_PENDING', 'the mail no longer awaits a decision');
+      }),
+    dismissMailItems: (input) =>
+      answer('DismissMailItems', () => {
+        const dismissed = fake.mail.filter((mail) => mail.pending !== false && input.eventIds.includes(mail.id));
+        for (const mail of dismissed) mail.pending = false;
+        const ids = new Set(dismissed.map((mail) => mail.id));
+        return create(DismissMailItemsResponseSchema, {
+          dismissedEventIds: input.eventIds.filter((id) => ids.has(id)),
+          keptEventIds: input.eventIds.filter((id) => !ids.has(id)),
+        });
       }),
     deleteMailSummaries: (input) =>
       answer('DeleteMailSummaries', () => {
@@ -117,6 +134,7 @@ export function fakeMail(mail: SyntheticMail[] = []): FakeMail {
         return create(MailInboxSchema, {
           name: 'mailInbox',
           pendingCount: pending.length,
+          needsActionCount: pending.filter((mail) => mail.needsAction !== false).length,
           carryoverCount: pending.filter((mail) => {
             const age = now - (mail.receivedAt ?? now);
             return age >= DAY && age <= 14 * DAY;

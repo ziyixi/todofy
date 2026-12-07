@@ -1,5 +1,6 @@
 """retention.tick on host SQLite: bounded deletes of expired rows, imported and
-recent rows kept, and mail_events and summaries never touched."""
+recent rows kept, mail_events never touched, and summaries kept: pending mail
+that needs no action is only dismissed."""
 
 import pytest
 
@@ -106,3 +107,54 @@ def test_legacy_text_retention_days_deletes_old_imported_text(probe: HostProbe) 
 
     assert probe.call("/retention/tick", now=NOW, vars={"LEGACY_TEXT_RETENTION_DAYS": "30"})["more"] is False
     assert [row["event_id"] for row in probe.sql("SELECT event_id FROM legacy_mail_text")] == ["legacy:young"]
+
+
+def test_pending_mail_that_needs_no_action_is_dismissed_after_72_hours(probe: HostProbe) -> None:
+    def mail(event_id: str, hours: int, brief: str | None, **columns: object) -> None:
+        probe.insert(
+            "summaries",
+            event_id=event_id,
+            created_at=NOW - hours * 3600,
+            subject="s",
+            summary="x",
+            model="m",
+            brief=brief,
+            **columns,
+        )
+
+    mail("receipt", 73, "订单已付款，无需操作。")
+    mail("promo", 100, "Synthetic promotion. No action needed.")
+    mail("young", 71, "订单已付款，无需操作。")
+    mail("bill", 200, "自动扣款未付清，需在周五前补缴40元。")
+    mail("unbriefed", 200, None)
+    mail("converted", 200, "订单已付款，无需操作。", task_id="t", triaged_at=5)
+    mail("imported", 200, "订单已付款，无需操作。", imported=1)
+
+    assert probe.call("/retention/tick", now=NOW)["more"] is False
+
+    rows = {row["event_id"]: row["triaged_at"] for row in probe.sql("SELECT event_id, triaged_at FROM summaries")}
+    assert rows == {
+        "receipt": NOW,
+        "promo": NOW,
+        "young": None,
+        "bill": None,
+        "unbriefed": None,
+        "converted": 5,
+        "imported": None,
+    }
+    assert count(probe, "summaries") == 7
+
+
+def test_a_large_no_action_backlog_is_dismissed_in_bounded_batches(probe: HostProbe) -> None:
+    statements = [
+        [
+            "INSERT INTO summaries (event_id, created_at, subject, summary, model, brief)"
+            " VALUES (?, ?, 's', 'x', 'm', ?)",
+            [f"mail-{index}", NOW - 5 * DAY - index, "无需操作。"],
+        ]
+        for index in range(120)
+    ]
+    probe.call("/d1", statements=statements)
+    assert probe.call("/retention/tick", now=NOW)["more"] is True
+    assert probe.call("/retention/tick", now=NOW)["more"] is False
+    assert probe.sql("SELECT count(*) AS n FROM summaries WHERE triaged_at IS NULL")[0]["n"] == 0

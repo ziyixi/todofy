@@ -93,7 +93,9 @@ contract fixtures.
 
 Reports use their bounded recent-mail window and optional pending-mail carryover. Precompute and on-demand work keep
 the existing daily/hourly caps and bounded retry. An unusable result is not served as an empty successful report.
-Only the owner deletes summaries; ordinary retention does not. Source constants and SQL own current bounds.
+Only the owner deletes summaries; ordinary retention does not. It only dismisses pending mail whose brief needs
+no action after 72 hours ([mail-api.md](mail-api.md#mail-that-needs-no-action)). Source constants and SQL own
+current bounds.
 
 ## 5. Gateway and current APIs
 

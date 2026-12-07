@@ -5,10 +5,20 @@ once Tasks converted it (or before the native cutover, by the task an older rele
 the brief and its 600-character fallback; the full text is read for one chosen mail.
 """
 
-from ..mailbox import BRIEF_SOURCE_CHARS
+from ..mailbox import BRIEF_SOURCE_CHARS, NO_ACTION, NO_ACTION_TRAILING
 from . import Query
 
 NATIVE_PENDING = "imported = 0 AND triaged_at IS NULL"
+
+
+def no_action(column: str) -> str:
+    """core/mailbox.needs_action's negation over a stored brief: it ends with a NO_ACTION phrase once the trailing
+    marks are trimmed. GLOB, not LIKE, so that the match is case-sensitive like Python's; no phrase holds a GLOB
+    wildcard, and SQLite's rtrim, like str.rstrip, trims characters, not bytes."""
+    trimmed = f"rtrim(coalesce({column},''),'{NO_ACTION_TRAILING}')"
+    return "(" + " OR ".join(f"{trimmed} GLOB '*{phrase}'" for phrase in NO_ACTION) + ")"
+
+
 # What a MailItem is made of; the received time is the event's, else the summary's (an imported row has no event).
 _ITEM = (
     "s.event_id,s.created_at,s.subject,s.task_id,s.triaged_at,s.imported,s.brief,"
@@ -23,6 +33,14 @@ NATIVE_ITEMS = Query(
     " ORDER BY s.created_at DESC,s.event_id DESC LIMIT ?",
     "summaries_pending",
 )
+# The same page, of the pending mail whose brief needs action only (ListMailItems' needs_action_only).
+NATIVE_ITEMS_NEEDING_ACTION = Query(
+    f"SELECT {_ITEM}"
+    " FROM summaries s LEFT JOIN mail_events e ON e.source_id=? AND e.event_id=s.event_id"
+    f" WHERE s.{NATIVE_PENDING} AND (s.created_at,s.event_id)<(?,?) AND NOT {no_action('s.brief')}"
+    " ORDER BY s.created_at DESC,s.event_id DESC LIMIT ?",
+    "summaries_pending",
+)
 # One mail by its ID, pending or not, with its full summary.
 ITEM = Query(
     f"SELECT {_ITEM},s.summary FROM summaries s LEFT JOIN mail_events e ON e.source_id=? AND e.event_id=s.event_id"
@@ -31,6 +49,12 @@ ITEM = Query(
 )
 NATIVE_COUNT = Query(
     f"SELECT count(*) AS n FROM summaries INDEXED BY summaries_pending WHERE {NATIVE_PENDING}",
+    "summaries_pending",
+)
+# Of the pending mail, how much needs action.
+NEEDS_ACTION_COUNT = Query(
+    f"SELECT count(*) AS n FROM summaries INDEXED BY summaries_pending"
+    f" WHERE {NATIVE_PENDING} AND NOT {no_action('brief')}",
     "summaries_pending",
 )
 # Pending mail that arrived in a window (bind its start and end): the morning brief's carryover pool without its cap.
@@ -44,6 +68,16 @@ PENDING_BETWEEN = Query(
 # old Plan left it; the mail category a conversion takes is Tasks' alone.
 MARK_CONVERTED = Query(
     f"UPDATE summaries SET task_id=?,triaged_at=? WHERE event_id=? AND task_id=? AND {NATIVE_PENDING}",
+    "sqlite_autoindex_summaries_1",
+)
+# Dismisses pending mail without a task: bind the time, then the IDs as a JSON array. The summary and the ledger stay.
+# PENDING_EVENTS, read just before it in the same batch, names the mail it dismisses.
+PENDING_EVENTS = Query(
+    f"SELECT event_id FROM summaries WHERE event_id IN (SELECT value FROM json_each(?)) AND {NATIVE_PENDING}",
+    "sqlite_autoindex_summaries_1",
+)
+DISMISS = Query(
+    f"UPDATE summaries SET triaged_at=? WHERE event_id IN (SELECT value FROM json_each(?)) AND {NATIVE_PENDING}",
     "sqlite_autoindex_summaries_1",
 )
 FORGET_EVENTS = Query(

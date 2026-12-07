@@ -120,8 +120,29 @@ def test_the_inbox_counts_pending_mail_and_its_carryover(stack):
         "name": "mailInbox",
         "pending_count": 3,
         "carryover_count": 1,
+        "needs_action_count": 3,
     }
     assert stack.call("GetMailInbox", name="mailInboxes") == {"error": "BAD_REQUEST"}
+
+
+def test_a_brief_ending_in_no_action_marks_the_mail_as_needing_none(stack):
+    stack.mail(E1, brief="订单已付款，收据金额为68元，无需操作。")
+    stack.mail(E2, brief="自动扣款未付清，需在周五前补缴40元。", received=NOW - 2 * 3600)
+    stack.mail(E3, received=NOW - 3 * 3600)  # an older summary without a stored brief
+    stack.mail("promo", brief="商家推广今晚结束的优惠 No action needed. ", received=NOW - 4 * 3600)
+    items = {item["id"]: item for item in stack.call("ListMailItems")["mail_items"]}
+    assert {event_id: item.get("needs_action", False) for event_id, item in items.items()} == {
+        E1: False,
+        E2: True,
+        E3: True,
+        "promo": False,
+    }
+    first = stack.call("ListMailItems", needs_action_only=True, page_size=1)
+    assert [item["id"] for item in first["mail_items"]] == [E2]
+    rest = stack.call("ListMailItems", needs_action_only=True, page_token=first["next_page_token"])
+    assert [item["id"] for item in rest["mail_items"]] == [E3] and "next_page_token" not in rest
+    inbox = stack.call("GetMailInbox", name="mailInbox")
+    assert (inbox["pending_count"], inbox["needs_action_count"]) == (4, 2)
 
 
 # ---- readiness ------------------------------------------------------------------------------------------------
@@ -259,8 +280,26 @@ def test_deleting_summaries_keeps_converted_mail_and_the_ledger(stack):
 
 
 @pytest.mark.parametrize("ids", [[], [E1, E1], [str(uuid.UUID(int=index)) for index in range(201)], ["tmp-x"]])
-def test_a_deletion_out_of_bounds_is_refused(stack, ids):
-    assert stack.call("DeleteMailSummaries", event_ids=ids) == {"error": "BAD_REQUEST"}
+@pytest.mark.parametrize("rpc", ["DeleteMailSummaries", "DismissMailItems"])
+def test_a_batch_out_of_bounds_is_refused(stack, rpc, ids):
+    assert stack.call(rpc, event_ids=ids) == {"error": "BAD_REQUEST"}
+
+
+def test_dismissing_takes_pending_mail_out_of_the_inbox_and_keeps_its_summary(stack):
+    stack.mail(E1, brief="订单已付款，无需操作。")
+    stack.mail(E2, task_id="filed", triaged_at=1)
+    request = {"event_ids": [E3, E1, E2]}
+    assert stack.call("DismissMailItems", **request) == {"dismissed_event_ids": [E1], "kept_event_ids": [E3, E2]}
+    assert stack.call("DismissMailItems", **request) == {"kept_event_ids": [E3, E1, E2]}
+    assert stack.row(E1)["triaged_at"] == NOW and stack.row(E1)["task_id"] == ""
+    assert (stack.row(E2)["task_id"], stack.row(E2)["triaged_at"]) == ("filed", 1)
+    assert stack.call("ListMailItems") == {}
+    assert stack.call("GetMailInbox", name="mailInbox") == {"name": "mailInbox"}
+    dismissed = stack.call("GetMailItem", name=f"mailItems/{E1}")
+    assert dismissed["summary"] == "Synthetic summary." and "pending" not in dismissed
+    marked = stack.call("MarkMailConverted", name=f"mailItems/{E1}", etag=dismissed["etag"], task_id="t1")
+    assert marked == {"error": "NOT_PENDING"}
+    assert {row[0] for row in stack.d1.db.execute("SELECT event_id FROM mail_events")} == {E1, E2}
 
 
 def test_writes_wait_in_maintenance_and_while_the_backup_holds_the_ledger(stack, monkeypatch):
@@ -270,10 +309,12 @@ def test_writes_wait_in_maintenance_and_while_the_backup_holds_the_ledger(stack,
     stack.core.env.MAINTENANCE_MODE = "true"
     assert stack.answer("MarkMailConverted", mark) == {"error": "MAINTENANCE", "retry_after": 300}
     assert stack.answer("DeleteMailSummaries", {"event_ids": [E1]}) == {"error": "MAINTENANCE", "retry_after": 300}
+    assert stack.answer("DismissMailItems", {"event_ids": [E1]}) == {"error": "MAINTENANCE", "retry_after": 300}
     assert [item["id"] for item in stack.call("ListMailItems")["mail_items"]] == [E1]
     stack.core.env.MAINTENANCE_MODE = "false"
     monkeypatch.setattr(stack.runtime.backup, "holds_ledger", lambda *_: True)
     assert stack.answer("MarkMailConverted", mark) == {"error": "UNAVAILABLE", "retry_after": 30}
+    assert stack.answer("DismissMailItems", {"event_ids": [E1]}) == {"error": "UNAVAILABLE", "retry_after": 30}
     assert stack.call("GetMailItem", name=f"mailItems/{E1}")["pending"] is True
     assert stack.row(E1)["triaged_at"] is None
 

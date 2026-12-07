@@ -78,8 +78,12 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 ## Mail、Recall 和服务状态
 
 - `mail_list` 读取待处理邮件及当前 etag；`mail_read(event_id)` 读取纯文本摘要，`available: false` 表示摘要当前不可用。
+  `needs_action: false` 表示摘要判定邮件无需操作（收据、确认、通知、推广），这类邮件 72 小时后自动移出列表，摘要仍在；
+  只看要处理的邮件时传 `needs_action_only: true`，翻页沿用。
   邮件保持在 Mail，只有明确授权收集时才调用 `mail_collect(event_id, etag, request_id)`，不要另建重复 Inbox 事项绕过
   收集决定。选择分类时同时传 `category_id` 和列表返回的 `categories_etag`。收集后待处理项被消耗，摘要仍可读取。
+- 用户明确要求清理邮件时（如“把收据和推广清掉”）才调用 `mail_dismiss(event_ids)`，一次至多 50 个列表里的 ID：只移出
+  待处理列表，不建任务、不删除摘要；`kept_event_ids` 是已不在待处理或不存在的邮件。没有指令时不要自行清理。
 - `recall_search` 把词句放在 `query`，站点、时间分别用 `site`、`start_time`、`end_time`。`recall_read` 的 `page` 使用
   返回的 `pages/...` 名称；可用 `document` 选同页快照，省略时读最新快照。`text_archived` 说明文本已转存归档；结合
   `text`、`content_error` 判断实际读取结果。`text_truncated` 是保存正文的截断，`search_truncated` 是索引截断；空文本或

@@ -16,10 +16,12 @@ Tasks' `TasksApi`:
 binding = "MAIL"
 service = "todofy"
 entrypoint = "Mail"
-props = { access = "read-write" }   # or "read": the GET methods only
+props = { access = "read-write" }   # or "read": the GET methods only; or "triage": those and DismissMailItems
 ```
 
-Any other binding, or a write on a `read` binding, is `PERMISSION_DENIED` (`FORBIDDEN`) before its body is read.
+Tasks binds `read-write`; the Personal MCP binds `triage`, so Duet and the other assistants can dismiss mail but never
+delete a summary. Any other binding, or a write the access does not cover, is `PERMISSION_DENIED` (`FORBIDDEN`)
+before its body is read.
 Requests and answers are the wire JSON profile through the shared transcoder; each request is one core RPC,
 `mail(method, request)` (`worker/todofy/runtime/mail.py`), whose answer the gateway sends as the core wrote it.
 
@@ -27,26 +29,44 @@ Requests and answers are the wire JSON profile through the shared transcoder; ea
 
 | rpc | HTTP | What it does |
 | --- | --- | --- |
-| `ListMailItems` | `GET /api/mail/v1/mailItems` | Pending mail, newest first, 25 by default and at most 50, by an opaque keyset `page_token`: ID, subject, one-sentence brief, receive time, etag and the task an older release linked. No summary. |
+| `ListMailItems` | `GET /api/mail/v1/mailItems` | Pending mail, newest first, 25 by default and at most 50, by an opaque keyset `page_token`: ID, subject, one-sentence brief, `needs_action`, receive time, etag and the task an older release linked. No summary. `needs_action_only=true` lists only the mail that needs action. |
 | `GetMailItem` | `GET /api/mail/v1/mailItems/{id}` | One mail, pending or not, with its full summary (at most 64 KiB; plain text a reader never interprets) and `pending`. |
 | `MarkMailConverted` | `POST /api/mail/v1/mailItems/{id}:markConverted` | `{etag, task_id}`: records the task Tasks made from a pending mail. |
+| `DismissMailItems` | `POST /api/mail/v1/mailItems:dismiss` | `{event_ids}` (1 to 200): takes pending mail out of the inbox without a task; its summary stays. A mail no longer pending, or unknown, is kept. |
 | `DeleteMailSummaries` | `POST /api/mail/v1/mailItems:deleteSummaries` | `{event_ids}` (1 to 200): deletes pending summaries; a mail no longer pending is kept. |
-| `GetMailInbox` | `GET /api/mail/v1/mailInbox` | The pending count, and of it the mail that arrived 1 to 14 days ago (the morning brief's carryover). |
+| `GetMailInbox` | `GET /api/mail/v1/mailInbox` | The pending count, and of it the mail that arrived 1 to 14 days ago (the morning brief's carryover) and the mail that needs action. |
 | `PollMailReady` | `GET /api/mail/v1/mailItems:pollReady` | At most 50 ledger transitions after a cursor and the pending mail among them, IDs and times only. |
 
 A mail is a completed Mail Hero event's `summaries` row; it is pending while it awaits a decision (`imported = 0 AND
-triaged_at IS NULL`, the index `summaries_pending` of migration `0010`): neither converted, deleted, nor decided on the
-event page. The imported archive is never pending.
+triaged_at IS NULL`, the index `summaries_pending` of migration `0010`): neither converted, dismissed, deleted, nor
+decided on the event page. The imported archive is never pending.
+
+## Mail that needs no action
+
+The summary prompt (`worker/todofy/core/prompts.py`) ends the first line with `无需操作。` when the mail asks nothing
+of the owner: a receipt, a confirmation, a notice, a promotion or a newsletter. A mail needs no action exactly when
+its stored brief (`summaries.brief`, the first line) ends with one of the phrases `core/mailbox.NO_ACTION`
+(`无需操作`, `无需处理`, `仅供阅读`, `No action needed` and a few more), after any trailing full stop, exclamation
+mark or space. Python (`core/mailbox.needs_action`) and the D1 filter (`core/sql/mailbox.no_action`, GLOB and
+`rtrim` over the same characters) agree by construction; an empty brief, an older summary without a stored brief, or
+one cut at 60 characters needs action, so a doubt keeps the mail in front of the owner.
+
+The daily retention tick (`runtime/retention.py`) dismisses pending mail that needs no action once its summary is
+72 hours old, at most 100 per tick, as the owner would with `DismissMailItems`. Nothing is deleted: the summary stays
+readable with `GetMailItem`, and only the owner deletes summaries.
 
 ## Writes without receipts
 
-Both writes are compare-and-sets in D1 alone and carry no request ID:
+The writes are compare-and-sets in D1 alone and carry no request ID:
 
 - `MarkMailConverted` checks the etag the task was made from (the mail's identity and its task link), then sets
   `summaries.task_id` and `triaged_at` where the mail is still pending and still links what it linked. The mail
   category the task took stays in Tasks; `summaries.category_id` keeps only what the retired Plan once wrote.
   The same task again answers the mail as it is, so a lost answer is repeated safely; another task is `NOT_PENDING`. A
   mail changed since its etag is `ETAG_MISMATCH`.
+- `DismissMailItems` sets `triaged_at` on the pending rows among the IDs, read in the same batch, and leaves
+  `task_id` empty; it answers the rest as kept, so a repeat answers every ID as kept. A dismissed mail cannot be
+  marked converted (`NOT_PENDING`).
 - `DeleteMailSummaries` deletes the pending rows among the IDs and answers the rest as kept; an ID already gone counts
   as deleted, so a repeat answers the same. `mail_events`, the ledger of IDs and states, keeps its rows, so a deleted
   mail is never summarised again. Only the owner deletes a summary; no retention does.
@@ -58,7 +78,7 @@ finishes it without a second task ([tasks/docs/design.md](../../tasks/docs/desig
 
 Besides the common reasons, `todofy.mail.v1.ErrorReason`: `ETAG_MISMATCH` (409), `NOT_PENDING` (400),
 `MAINTENANCE` (503, `Retry-After: 300`) and `CURSOR_RESET_REQUIRED` (400: a restored database is behind the reader's
-cursor; it starts again with `baseline=true`). `MAINTENANCE_MODE` refuses both writes in the gateway and the core;
+cursor; it starts again with `baseline=true`). `MAINTENANCE_MODE` refuses the writes in the gateway and the core;
 reads go on. While the daily backup holds the ledger, the writes answer `UNAVAILABLE` with `Retry-After: 30`. Logs
 carry IDs, counts and codes, never a subject, brief or summary.
 

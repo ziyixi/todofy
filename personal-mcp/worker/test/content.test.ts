@@ -172,6 +172,26 @@ it('retains Mail collection identity across a lost reply and exposes stale etags
   expect([...tasks.keys()]).toEqual(['native-inbox-task']);
 });
 
+it('lists only the mail that needs action and dismisses mail without deleting it, through generated routes', async () => {
+  const client = tools({
+    mail: request => request.path.endsWith(':dismiss')
+      ? Response.json({ dismissed_event_ids: ['receipt'], kept_event_ids: ['gone'] })
+      : Response.json({ mail_items: [{ name: 'mailItems/bill', id: 'bill', title: 'Synthetic bill', etag: 'current',
+        needs_action: true, pending: true }] }),
+    tasks: () => Response.json({ name: 'mailCategories', etag: 'categories-current' }),
+  });
+  const listed = await client.call('mail_list', { needs_action_only: true });
+  expect(listed.result?.structuredContent).toMatchObject({ mail_items: [{ id: 'bill', needs_action: true }] });
+  const dismissed = await client.call('mail_dismiss', { event_ids: ['receipt', 'gone'] });
+  expect(dismissed.result?.structuredContent).toEqual({ dismissed_event_ids: ['receipt'], kept_event_ids: ['gone'] });
+  expect(client.seen.map(request => [request.source, request.method, request.path, Object.fromEntries(request.query), request.body]))
+    .toEqual([
+      ['mail', 'GET', '/api/mail/v1/mailItems', { page_size: '25', needs_action_only: 'true' }, {}],
+      ['tasks', 'GET', '/api/tasks/v1/mailCategories', {}, {}],
+      ['mail', 'POST', '/api/mail/v1/mailItems:dismiss', {}, { event_ids: ['receipt', 'gone'] }],
+    ]);
+});
+
 it('maps bounded Recall selectors and preserves incomplete-search evidence', async () => {
   const client = tools({ recall: () => Response.json({ results: [{ page: PAGE, title: 'Synthetic reference',
     url: 'https://docs.example.com/guide', has_text: true }], next_page_token: 'next', candidates_capped: true }) });
@@ -271,6 +291,9 @@ it('rejects unknown or oversized inputs and cross-page snapshot reads before acc
     ['mail_list', { page_size: 51 }], ['mail_list', { arbitrary_rpc: 'DeleteMailSummaries' }],
     ['mail_collect', { event_id: 'synthetic', etag: 'current' }],
     ['mail_collect', { event_id: 'synthetic', etag: 'current', request_id: REQUEST_ID, category_id: '2' }],
+    ['mail_dismiss', { event_ids: [] }], ['mail_dismiss', { event_ids: ['a', 'a'] }],
+    ['mail_dismiss', { event_ids: Array.from({ length: 51 }, (_, index) => `event-${String(index)}`) }],
+    ['mail_dismiss', { event_ids: ['tmp-browser'] }], ['mail_list', { needs_action_only: 'yes' }],
     ['recall_search', { page_size: 11 }], ['recall_search', { query: 'x'.repeat(201) }],
     ['recall_read', { page: PAGE, document: DOCUMENT.replace('00000000000000000000000000000001', '00000000000000000000000000000003') }],
     ['cloud_status', { refresh: true }],
