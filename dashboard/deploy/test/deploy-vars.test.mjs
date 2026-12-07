@@ -31,7 +31,8 @@ test('the marker lists every input of each mode', () => {
   }
   assert.deepEqual(marked, {
     exec: INJECTED.map(({ from }) => from),
-    secrets: ['DASHBOARD_ACCESS_OWNER', 'DASHBOARD_ACCESS_OWNER_ALIASES', 'DASHBOARD_CF_ANALYTICS_TOKEN', 'DASHBOARD_GITHUB_ACTIONS_TOKEN'],
+    secrets: ['DASHBOARD_ACCESS_OWNER', 'DASHBOARD_ACCESS_OWNER_ALIASES', 'DASHBOARD_CF_ANALYTICS_TOKEN', 'DASHBOARD_GITHUB_ACTIONS_TOKEN',
+      'DASHBOARD_ALERT_MAIL_API_KEY', 'DASHBOARD_ALERT_MAIL_FROM'],
   })
 })
 
@@ -121,6 +122,27 @@ test('the read-only GitHub token is sent only when set, over the map, and refuse
   for (const value of ['short_token', 'github_pat_with-a-dash-0000000000', ` ${token}`, `${token}\n`, 'x'.repeat(256)]) {
     assert.throws(() => generateSecrets({ ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: value }),
       (error) => error instanceof SettingError && error.message === 'Invalid or missing deploy setting: DASHBOARD_GITHUB_ACTIONS_TOKEN')
+  }
+})
+
+test('the fallback mail sender is sent only when both are set, and refused when malformed or half set', () => {
+  const key = 're_synthetic_' + 'k'.repeat(20)
+  const from = 'Home <home@example.org>'
+  const secrets = generateSecrets({ ...environment(), DASHBOARD_ALERT_MAIL_API_KEY: key, DASHBOARD_ALERT_MAIL_FROM: from })
+  assert.equal(secrets.ALERT_MAIL_API_KEY, key)
+  assert.equal(secrets.ALERT_MAIL_FROM, from)
+  const unset = generateSecrets({ ...environment(), DASHBOARD_ALERT_MAIL_API_KEY: '', DASHBOARD_ALERT_MAIL_FROM: '' })
+  assert.ok(!Object.hasOwn(unset, 'ALERT_MAIL_API_KEY') && !Object.hasOwn(unset, 'ALERT_MAIL_FROM'))
+  const cases = [
+    ['DASHBOARD_ALERT_MAIL_FROM', { DASHBOARD_ALERT_MAIL_API_KEY: key }],
+    ['DASHBOARD_ALERT_MAIL_API_KEY', { DASHBOARD_ALERT_MAIL_FROM: from }],
+    ['DASHBOARD_ALERT_MAIL_API_KEY', { DASHBOARD_ALERT_MAIL_API_KEY: 'sk_not_resend_000000', DASHBOARD_ALERT_MAIL_FROM: from }],
+    ['DASHBOARD_ALERT_MAIL_FROM', { DASHBOARD_ALERT_MAIL_API_KEY: key, DASHBOARD_ALERT_MAIL_FROM: 'Home <home@example.org>\nBcc: x@example.org' }],
+    ['DASHBOARD_ALERT_MAIL_FROM', { DASHBOARD_ALERT_MAIL_API_KEY: key, DASHBOARD_ALERT_MAIL_FROM: 'not an address' }],
+  ]
+  for (const [name, extra] of cases) {
+    assert.throws(() => generateSecrets({ ...environment(), ...extra }),
+      (error) => error instanceof SettingError && error.message === `Invalid or missing deploy setting: ${name}`, name)
   }
 })
 

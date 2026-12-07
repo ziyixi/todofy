@@ -132,6 +132,13 @@ export interface Env extends OpsPolicySecrets {
    */
   readonly GITHUB_ACTIONS_TOKEN?: string;
   /**
+   * Optional: the owner's fallback mail (alert-mail.ts), a Resend key that can only send and the sender address on a
+   * domain verified there; mail goes only to ACCESS_OWNER. Sent only to api.resend.com; never logged, served or stored.
+   * Without both Home sends no mail.
+   */
+  readonly ALERT_MAIL_API_KEY?: string;
+  readonly ALERT_MAIL_FROM?: string;
+  /**
    * Optional: the deployment daemon's operations bearer and Home's service token for the operations path's Access
    * application (infra/platform.tf), sent only with platform-ops-client.ts's requests to PLATFORM_OPS_ORIGIN under
    * /api/ops/v1/; never logged, stored or sent elsewhere. Without all three the client is not configured and sends
