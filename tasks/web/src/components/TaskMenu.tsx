@@ -40,6 +40,7 @@ export type TaskMenuActions = Pick<
   | "deleteTask"
   | "setNotice"
   | "childAdded"
+  | "saveTask"
 >;
 
 function TaskMenuIcon({
@@ -92,6 +93,7 @@ export function TaskMenuItems({
   actions,
   busy,
   onOpen,
+  onQuickEdit,
   onProperty,
   onDelete,
   onSelect,
@@ -102,6 +104,8 @@ export function TaskMenuItems({
   actions: TaskMenuActions;
   busy: boolean;
   onOpen: () => void;
+  /** Where the row can edit in place: Edit opens the inline quick editor instead of task details. */
+  onQuickEdit?: () => void;
   onProperty: (property: TaskMenuProperty) => void;
   onDelete: () => void;
   onSelect?: () => void;
@@ -182,7 +186,11 @@ export function TaskMenuItems({
         ))}
       </div>
       <Menu.Separator className="task-menu-separator" />
-      <Menu.Item className="task-menu-item" onClick={onOpen}>
+      <Menu.Item
+        className="task-menu-item"
+        disabled={Boolean(onQuickEdit) && busy}
+        onClick={onQuickEdit ?? onOpen}
+      >
         <Pencil size={15} />
         Edit
       </Menu.Item>

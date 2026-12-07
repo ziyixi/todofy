@@ -82,8 +82,19 @@ targets are disabled; the existing Worker rejects cycles. Only drop saves a narr
 never pointer movement. No new backend method, schema or persistent drag state is needed.
 
 Nested rows use indentation for parent context without repeating the parent title at the right. A normal
-row has one completion circle, with a tick on hover/focus. Select task in the menu, or Ctrl/Cmd/Shift-click,
-enters batch selection: its checkbox replaces that circle in the same slot. Clear exits selection.
+row has one completion circle, with a tick on hover/focus. The header's Select button, Select task in the menu,
+or Ctrl/Cmd-click enters batch selection: checkboxes replace the circles in the same slot and a click selects.
+Shift-click adds every row between the last clicked one and this one; Select all takes every row the view shows,
+expanded branches included. The bar applies one action to the whole selection: Complete, Date, Priority, Add
+label, Move and Delete (confirmed). Complete, Move and Delete write only the topmost selected ancestor of a
+selected branch, since they carry its descendants; Date, Priority and Label write each selected task, and Priority
+and Label keep the selection for a next edit. Done or Escape leaves selection mode; a new view starts without it.
+
+Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
+description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
+once for its full description and etag (the description stays disabled at its final height until then), and Save
+sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
+full editor; clicking a row still opens task details.
 
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
