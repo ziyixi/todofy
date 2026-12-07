@@ -26,9 +26,13 @@ landed; since the private lane became the default, unset means `new`.
 
 ## Remaining
 
-1. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
+1. After the private lane became the default (`docs/history/handoff/2026-12-07-private-lane-default.md`): the squash
+   merge's CI shows `Private deploy` and `Build Home artifact for private publication` skipped and `Private release in
+   the private lane` succeeded; the lane run at the merge commit runs in new mode and settles (`PRIVATE_LANE_SETTLED`);
+   the reconcile that lane run starts is green and the private revision check reports the pin settled.
+2. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
    and the next settled or deferred lane run's reconcile clears it.
-2. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
+3. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
    lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 
 ## After release

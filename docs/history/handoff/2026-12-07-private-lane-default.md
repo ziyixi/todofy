@@ -1,8 +1,8 @@
 # Release the private application through the private lane by default
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-07
+Status: merged
+Archived: 2026-12-07
 
 ## Done
 
@@ -37,13 +37,9 @@ Updated: 2026-12-07
 
 ## Remaining
 
-1. Branch CI green.
-2. After the squash merge: the merge's CI shows `Private deploy` and `Build Home artifact for private publication`
-   skipped and `Private release in the private lane` succeeded; the lane run at the merge commit runs in new mode and
-   settles (`PRIVATE_LANE_SETTLED`); the reconcile that lane run starts is green and the private revision check
-   reports the pin settled.
-3. Then the next change of this series: require the pinned private revision on the private `main`, forward only, and
-   a current `main` at release time.
+- None on this branch. The checks after the squash merge are item 1 of
+  `handoff/private-lane-reconcile-acceptance.md`; the next change of this series requires the pinned private revision
+  on the private `main`, forward only, and a current `main` at release time.
 
 ## Merge order
 

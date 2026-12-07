@@ -24,7 +24,7 @@ overtook before `select` ran answered `superseded` and ran nothing else.
 
 - None. The third natural `agree=true` run and a natural run with `truth_home=true` can no longer be observed: the
   owner set `PRIVATE_LANE=new` on 2026-12-04 (21:37 PT) and waived the drill and the go/no-go these counts fed, and
-  the private lane is now the default (`handoff/private-lane-default.md`). The lane runs in shadow (its `report` job)
+  the private lane is now the default (`docs/history/handoff/2026-12-07-private-lane-default.md`). The lane runs in shadow (its `report` job)
   only after a rollback to `old`.
 
 ## After release

@@ -19,7 +19,7 @@ it triggered took old mode and reported `agree=true`.
   47710086257) concluded green, as `docs/ci-cd.md` describes.
 - The lane runs CI started since took new mode (CI's marker succeeded) and released when the plan selected a release,
   first in 47485699473 at 9f3cb2ae (`PRIVATE_LANE_SETTLED release=true redeploy=false home=current`); 47705161710 at
-  7826b94d also redeployed Home (`redeploy=true home=digest`). The full list is in `handoff/private-lane-default.md`.
+  7826b94d also redeployed Home (`redeploy=true home=digest`). The full list is in `docs/history/handoff/2026-12-07-private-lane-default.md`.
 
 ## Remaining
 
