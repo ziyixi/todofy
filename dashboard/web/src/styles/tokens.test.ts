@@ -1,27 +1,19 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { contrast as ratio, parseTokens, resolveToken } from '@ziyixi/ui-tokens'
 import { describe, expect, it } from 'vitest'
 
-// The design tokens (tokens.css) measured as WCAG 2.1 contrast: every word colour reaches 4.5:1 on each ground it is
-// written on, every status shape 3:1 (a non-text mark, always beside its word), and Home has one, light, scheme.
+// The design tokens (tokens.css, each a reference to the shared @ziyixi/ui-tokens) measured as WCAG 2.1 contrast:
+// every word colour reaches 4.5:1 on each ground it is written on, every status shape 3:1 (a non-text mark, always
+// beside its word), and Home has one, light, scheme.
 const here = import.meta.dirname
 const tokens = readFileSync(join(here, 'tokens.css'), 'utf8')
-const colours = Object.fromEntries([...tokens.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/g)].map((match) => [match[1] as string, match[2] as string]))
-
-function luminance(hex: string): number {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-}
+const home = parseTokens(tokens)
+const pc = parseTokens(readFileSync(createRequire(import.meta.url).resolve('@ziyixi/ui-tokens/tokens.css'), 'utf8'))
 
 function contrast(foreground: string, background: string): number {
-  const fg = colours[foreground]
-  const bg = colours[background]
-  if (fg === undefined || bg === undefined) throw new Error(`no token --${fg === undefined ? foreground : background}`)
-  const [light, dark] = [luminance(fg), luminance(bg)].sort((a, b) => b - a) as [number, number]
-  return (light + 0.05) / (dark + 0.05)
+  return ratio(resolveToken(foreground, home, pc), resolveToken(background, home, pc))
 }
 
 const GROUNDS = ['surface', 'bg', 'surface-2']
@@ -52,6 +44,13 @@ describe('design tokens', () => {
   it("give every entry's icon 3:1 on its chip", () => {
     for (const accent of ['blue', 'green', 'teal', 'rose', 'violet', 'slate', 'amber']) {
       expect(contrast(`accent-${accent}-fg`, `accent-${accent}-bg`), accent).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('name only shared tokens: every Home token is a reference to an existing --pc-* value', () => {
+    for (const [name, value] of Object.entries(home)) {
+      expect(value, `--${name}`).toMatch(/^var\(--pc-[a-z0-9-]+\)$/)
+      expect(() => resolveToken(name, home, pc), `--${name}`).not.toThrow()
     }
   })
 

@@ -1,0 +1,169 @@
+/* @ziyixi/ui-tokens: the shared design tokens of every Personal Cloud UI ("暖纸墨蓝": warm paper ground, off-white
+   cards, ink text, one ink-blue accent). Three layers: the primitive palette (--pc-paper-*, --pc-ink-*, ...) is used
+   only in this file; apps use the semantic tokens (--pc-bg, --pc-fg, --pc-accent, status, scales); a few component
+   tokens (--pc-control-h, --pc-radius-*) carry density. Values start from Home's tokens (dashboard/docs/design.md).
+   Rules: one accent, meaning "clickable / primary action"; status is a shape plus a word, colour only reinforces it;
+   borders instead of shadows (only overlays get --pc-shadow-overlay); no external fonts. Every word colour reaches
+   4.5:1 on --pc-bg, --pc-surface and --pc-surface-2, every status mark 3:1 (test/tokens.test.ts measures them).
+   Light only for now: the night scheme lands once every app is on these tokens. */
+:root {
+  color-scheme: light;
+
+  /* Primitive palette: only referenced below. */
+  --pc-paper-0: #fcfbf8;
+  --pc-paper-1: #f6f4ef;
+  --pc-paper-2: #f3f1ec;
+  --pc-paper-3: #eeeae2;
+  --pc-paper-4: #e6e1d6;
+  --pc-paper-5: #dcd7cc;
+  --pc-paper-6: #cfc9bc;
+  --pc-paper-7: #a8a194;
+  --pc-paper-8: #8c8578;
+  --pc-ink-900: #1d2126;
+  --pc-ink-700: #3a3f46;
+  --pc-ink-500: #5a5f66;
+  --pc-blue-700: #234b72;
+  --pc-blue-600: #2b5c8a;
+  --pc-blue-100: #e4ecf4;
+  --pc-green-800: #1e6b43;
+  --pc-green-600: #2e8a57;
+  --pc-green-500: #3e8e63;
+  --pc-green-200: #a9cdb8;
+  --pc-green-50: #eaf4ee;
+  --pc-amber-800: #7a4b00;
+  --pc-amber-600: #b07512;
+  --pc-amber-500: #d29a2c;
+  --pc-amber-200: #e2c27f;
+  --pc-amber-50: #fbf1dc;
+  --pc-red-800: #9a2b21;
+  --pc-red-600: #b8392e;
+  --pc-red-200: #e3a59d;
+  --pc-red-50: #fbe8e5;
+  --pc-slate-700: #46536a;
+  --pc-slate-600: #56657a;
+  --pc-slate-200: #b8c2cf;
+  --pc-slate-50: #e9edf2;
+
+  /* Grounds, text and lines. */
+  --pc-bg: var(--pc-paper-2);
+  --pc-surface: var(--pc-paper-0);
+  --pc-surface-2: var(--pc-paper-1);
+  --pc-fg: var(--pc-ink-900);
+  --pc-fg-2: var(--pc-ink-700);
+  --pc-muted: var(--pc-ink-500);
+  --pc-border: var(--pc-paper-5);
+  --pc-border-strong: var(--pc-paper-6);
+  --pc-line: var(--pc-paper-3);
+  --pc-track: var(--pc-paper-4);
+  --pc-tick: var(--pc-paper-8);
+  --pc-hover: var(--pc-paper-3);
+
+  /* The one accent. */
+  --pc-accent: var(--pc-blue-600);
+  --pc-accent-bg: var(--pc-blue-100);
+  --pc-accent-fg: var(--pc-blue-700);
+  --pc-on-accent: var(--pc-paper-0);
+  --pc-focus: var(--pc-blue-600);
+
+  /* Status: word colour (--pc-<tone>), mark colour (shape beside the word), bar, ground and border. */
+  --pc-ok: var(--pc-green-800);
+  --pc-ok-mark: var(--pc-green-600);
+  --pc-ok-bar: var(--pc-green-500);
+  --pc-ok-bg: var(--pc-green-50);
+  --pc-ok-border: var(--pc-green-200);
+  --pc-warn: var(--pc-amber-800);
+  --pc-warn-mark: var(--pc-amber-600);
+  --pc-warn-bar: var(--pc-amber-500);
+  --pc-warn-bg: var(--pc-amber-50);
+  --pc-warn-border: var(--pc-amber-200);
+  --pc-danger: var(--pc-red-800);
+  --pc-danger-mark: var(--pc-red-600);
+  --pc-danger-bar: var(--pc-red-600);
+  --pc-danger-bg: var(--pc-red-50);
+  --pc-danger-border: var(--pc-red-200);
+  --pc-info: var(--pc-slate-700);
+  --pc-info-mark: var(--pc-slate-600);
+  --pc-info-bar: var(--pc-slate-600);
+  --pc-info-bg: var(--pc-slate-50);
+  --pc-info-border: var(--pc-slate-200);
+  --pc-neutral-mark: var(--pc-ink-500);
+  --pc-neutral-dash: var(--pc-paper-7);
+
+  /* Identity hues (app.toml entry `accent`): only for an app's icon chip, [ground, icon]. */
+  --pc-hue-blue-bg: #e3ebf5;
+  --pc-hue-blue-fg: #2b5c8a;
+  --pc-hue-green-bg: #e0efe6;
+  --pc-hue-green-fg: #1f6b45;
+  --pc-hue-teal-bg: #dceeec;
+  --pc-hue-teal-fg: #1b6a64;
+  --pc-hue-rose-bg: #f5e3e8;
+  --pc-hue-rose-fg: #9c3450;
+  --pc-hue-violet-bg: #eae5f5;
+  --pc-hue-violet-fg: #56419a;
+  --pc-hue-slate-bg: #e5e8ec;
+  --pc-hue-slate-fg: #46536a;
+  --pc-hue-amber-bg: #f6ead3;
+  --pc-hue-amber-fg: #855509;
+
+  /* Chart series (same values as SERIES in index.ts) and the market pair (gain green, loss red), kept apart from
+     status colours. */
+  --pc-series-1: #2b5c8a;
+  --pc-series-2: #1b6a64;
+  --pc-series-3: #b07512;
+  --pc-series-4: #9c3450;
+  --pc-series-5: #56419a;
+  --pc-series-6: #2e8a57;
+  --pc-series-7: #6b7688;
+  --pc-series-8: #b9ae98;
+  --pc-gain: #1d7348;
+  --pc-loss: #a8322a;
+
+  /* Type. */
+  --pc-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --pc-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --pc-font-read: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+  --pc-text-xs: 0.75rem;
+  --pc-text-s: 0.8125rem;
+  --pc-text-m: 0.9375rem;
+  --pc-text-l: 1.125rem;
+  --pc-text-xl: 1.375rem;
+  --pc-text-num: 1.625rem;
+  --pc-leading: 1.5;
+
+  /* Space, shape and size. */
+  --pc-space-1: 4px;
+  --pc-space-2: 8px;
+  --pc-space-3: 12px;
+  --pc-space-4: 16px;
+  --pc-space-5: 24px;
+  --pc-space-6: 32px;
+  --pc-space-7: 48px;
+  --pc-radius-s: 6px;
+  --pc-radius-m: 8px;
+  --pc-radius-l: 12px;
+  --pc-control-h: 36px;
+  --pc-touch: 44px;
+  --pc-content-narrow: 768px;
+  --pc-content: 1232px;
+  --pc-shadow-overlay: 0 12px 32px rgb(29 33 38 / 16%);
+  --pc-backdrop: rgb(29 33 38 / 45%);
+  --pc-motion-fast: 120ms;
+  --pc-motion: 200ms;
+}
+
+/* Dense pages (tables, Quant, request lists): one stylesheet, smaller type and controls. */
+[data-density='compact'] {
+  --pc-text-s: 0.78125rem;
+  --pc-text-m: 0.875rem;
+  --pc-text-l: 1rem;
+  --pc-control-h: 32px;
+  --pc-radius-l: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --pc-motion-fast: 0ms;
+    --pc-motion: 0ms;
+  }
+}
