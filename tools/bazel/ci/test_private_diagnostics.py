@@ -226,6 +226,10 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             diagnostics.observations({"event": "private_step", "step": "access_boundary", "outcome": "failed"}),
             {("STEP", "ACCESS_BOUNDARY", "FAILED")},
         )
+        self.assertEqual(
+            diagnostics.observations({"event": "private_step", "step": "gateway_health", "outcome": "failed"}),
+            {("STEP", "GATEWAY_HEALTH", "FAILED")},
+        )
         for changes in (
             {"step": "synthetic-private-name"},
             {"step": "ROLLOUT"},

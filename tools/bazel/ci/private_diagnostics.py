@@ -143,6 +143,10 @@ STEPS = frozenset(
         "apply",
         "rollout",
         "access_boundary",
+        "gateway",
+        "gateway_health",
+        "snapshot",
+        "drill",
     }
 )
 STEP_OUTCOMES = frozenset({"ok", "failed"})

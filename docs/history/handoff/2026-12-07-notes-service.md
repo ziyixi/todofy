@@ -22,3 +22,4 @@ Archived: 2026-12-07
 ## After release
 
 - Dispatch `notes-infra-plan`, then `notes-infra-apply` with the plan line as `expect`, then `notes-release`.
+- Later private steps of `notes-release` report `GATEWAY`, `GATEWAY_HEALTH`, `SNAPSHOT` and `DRILL` the same way.
