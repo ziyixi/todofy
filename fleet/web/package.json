@@ -17,6 +17,8 @@
   "dependencies": {
     "@tanstack/react-query": "catalog:",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

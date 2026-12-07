@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { HUES } from '@ziyixi/ui-tokens'
 import { describe, expect, it } from 'vitest'
 import { APPS, GROUPS, ICONS, appUrl } from '../src/index.ts'
@@ -24,5 +26,22 @@ describe('app list', () => {
     expect(appUrl(tasks, { hostname: 'home.example.org' })).toBe('https://tasks.example.org/')
     expect(appUrl(links, { hostname: 'watch.example.org' })).toBe('https://s.example.org/_/')
     expect(appUrl(tasks, { hostname: 'localhost' })).toBe('https://tasks.localhost/')
+  })
+})
+
+describe('shell stylesheet', () => {
+  const css = readFileSync(join(import.meta.dirname, '..', 'src', 'shell.css'), 'utf8')
+
+  it('keeps tabs on one line in a row that scrolls, never a wrapped word', () => {
+    expect(css).toMatch(/\.pc-tabs\s*\{[^}]*overflow-x:\s*auto/)
+    expect(css).toMatch(/\.pc-tab\s*\{[^}]*white-space:\s*nowrap/)
+  })
+
+  it('draws only with shared tokens: no colour literal outside a token', () => {
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i)
+  })
+
+  it('gives every identity hue a chip class', () => {
+    for (const hue of Object.keys(HUES)) expect(css, hue).toContain(`.pc-hue-${hue} {`)
   })
 })

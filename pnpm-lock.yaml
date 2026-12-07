@@ -349,6 +349,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -708,6 +714,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
       lucide-react:
         specifier: 'catalog:'
         version: 1.48.0(react@19.3.0)
@@ -824,6 +836,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
       react:
         specifier: 'catalog:'
         version: 19.3.0
