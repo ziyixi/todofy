@@ -249,8 +249,9 @@ class Workflow(unittest.TestCase):
     def test_a_run_that_cannot_release_never_replaces_a_pending_one(self):
         """GitHub groups a run before any job decides, and a run joining a group replaces the one pending there. A
         run that may release or redeploy Home joins the ref's group; one that can do neither (a CI completion select
-        skips, the daily run in old mode or with a value select refuses, a calibration dispatch) takes a group of its
-        own. Unset, the variable is new (private_lane.DEFAULT_MODE)."""
+        skips, the daily run with any value but new, ignoring case, a calibration dispatch) takes a group of its own.
+        Actions compares strings ignoring case, so a daily run with a case variant of new, which select refuses, joins
+        the ref's group. Unset, the variable is new (private_lane.DEFAULT_MODE)."""
         main, idle = "private-lane-refs/heads/main", "private-lane-idle-4242"
         workflow_runs = [
             ({}, main),

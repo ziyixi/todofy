@@ -41,9 +41,11 @@ permissions:
 # decides, and a run joining the group replaces the one pending there. A run that may release or redeploy Home joins
 # the ref's group: it works from what is released when it runs, so it covers a pending run it replaces. A run that
 # can do neither takes a group of its own, so it never replaces a pending run that owes a release: a CI completion
-# select skips (not a successful push run of main's head), the daily run in old mode (or with a value select refuses),
-# and a calibration dispatch (release and Home's deploy refuse its inputs). A dispatch on another ref never replaces a
-# pending main run. The variable's literal default is private_lane.DEFAULT_MODE.
+# select skips (not a successful push run of main's head), the daily run in old mode (or with any other value Actions
+# does not compare equal to new; Actions compares strings ignoring case, so a case variant of new such as NEW, which
+# select refuses, still joins the ref's group), and a calibration dispatch (release and Home's deploy refuse its
+# inputs). A dispatch on another ref never replaces a pending main run. The variable's literal default is
+# private_lane.DEFAULT_MODE.
 concurrency:
   group: >-
     ${{ ((github.event_name == 'workflow_run'

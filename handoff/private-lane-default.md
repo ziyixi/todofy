@@ -9,7 +9,9 @@ Updated: 2026-12-07
 - `PRIVATE_LANE` unset or empty now means `new`: `private_lane.DEFAULT_MODE` is `new`, and the literal defaults kept
   equal to it change with it: Personal cloud reconcile's job-level condition (`(vars.PRIVATE_LANE || 'new')`, twice)
   and the Private lane's concurrency group (`(vars.PRIVATE_LANE || 'new') != 'new'`: an unset daily run joins
-  `main`'s group, as a new-mode one did; `old` and any value `select` refuses still take a group of their own).
+  `main`'s group, as a new-mode one did; `old` and any value Actions does not compare equal to `new` (it ignores
+  case) still take a group of their own, while a case variant such as `NEW`, which `select` refuses, joins `main`'s
+  group, as it did before).
 - CI's mode step, the lane's `select`, reconcile's `standing` step and the private revision check read the variable
   through `private_lane.mode`, so they follow the default. `old` stays a valid value and the rollback; any other value
   still fails `PRIVATE_LANE_MODE_INVALID`. CI's job conditions read the mode step's output (`old` or `new`), not the
