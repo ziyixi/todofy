@@ -773,6 +773,8 @@ class PublicOutput(unittest.TestCase):
     def test_the_mode_is_the_private_lane_variable(self):
         self.run_main("PRIVATE_REVISION_MATCHES_PIN")
         self.assertEqual(self.modes, [private_lane.DEFAULT_MODE])
+        # Unset (or empty) is new mode; `old` is read only when set.
+        self.assertEqual(self.modes, ["new"])
         for mode in ("old", "new"):
             with self.subTest(mode=mode):
                 self.run_main("PRIVATE_REVISION_MATCHES_PIN", mode)

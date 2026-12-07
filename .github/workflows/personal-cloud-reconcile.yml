@@ -2,15 +2,15 @@
 # "Infra apply", with the expect line this run prints.
 #
 # After main's releases it follows where the private release runs (the repository variable PRIVATE_LANE, unset means
-# old; docs/ci-cd.md, "Private lane"): in old mode each successful CI run, in new mode each completed Private lane run
-# and each successful CI run the lane does not follow (a dispatch). In new mode a lane run that failed fails "Require
-# the private lane result", which Home reports, and so does every later daily, CI-triggered or passed-over lane run
-# here until a lane run settles or defers. Every event this run does not follow is decided at job level, so its run
-# concludes skipped and Home passes over it. A lane run it follows but then passes over (every `ignore` answer of
-# private_lane.py reconcile: an old-mode run, superseded at admit, stopped by select, settled or deferred with its
-# commit's CI no longer green, cancelled before admit, running again, or a failed run a newer lane run took over from)
-# compares nothing and concludes success, like the reconcile of a CI run on main that a newer push superseded, unless
-# a lane failure stands.
+# new; docs/ci-cd.md, "Private lane"): in new mode each completed Private lane run and each successful CI run the lane
+# does not follow (a dispatch), in old mode (the rollback) each successful CI run. In new mode a lane run that failed
+# fails "Require the private lane result", which Home reports, and so does every later daily, CI-triggered or
+# passed-over lane run here until a lane run settles or defers. Every event this run does not follow is decided at job
+# level, so its run concludes skipped and Home passes over it. A lane run it follows but then passes over (every
+# `ignore` answer of private_lane.py reconcile: an old-mode run, superseded at admit, stopped by select, settled or
+# deferred with its commit's CI no longer green, cancelled before admit, running again, or a failed run a newer lane run
+# took over from) compares nothing and concludes success, like the reconcile of a CI run on main that a newer push
+# superseded, unless a lane failure stands.
 name: Personal cloud reconcile
 
 on:
@@ -61,14 +61,14 @@ jobs:
         && github.event.workflow_run.head_repository.full_name == github.repository
         && ((github.event.workflow_run.name == 'CI and deploy'
             && github.event.workflow_run.conclusion == 'success'
-            && ((vars.PRIVATE_LANE || 'old') == 'old' || github.event.workflow_run.event != 'push'))
+            && ((vars.PRIVATE_LANE || 'new') == 'old' || github.event.workflow_run.event != 'push'))
           || (github.event.workflow_run.name == 'Private lane'
             && (github.event.workflow_run.conclusion == 'success'
               || github.event.workflow_run.conclusion == 'failure'
               || github.event.workflow_run.conclusion == 'timed_out'
               || github.event.workflow_run.conclusion == 'startup_failure'
               || github.event.workflow_run.conclusion == 'cancelled')
-            && (vars.PRIVATE_LANE || 'old') == 'new'))) }}
+            && (vars.PRIVATE_LANE || 'new') == 'new'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # actions: the lane's runs and their jobs, and CI's runs at a lane run's commit; contents: main's head.
