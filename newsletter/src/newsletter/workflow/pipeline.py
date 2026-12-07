@@ -103,6 +103,7 @@ def freeze_workflow(
             "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "timeout_seconds": settings.workflow_timeout_seconds,
             "model": settings.model,
+            "writing_model": settings.writing_model,
             **({"content_config": configuration} if configuration else {}),
         },
     }
@@ -289,9 +290,11 @@ class DagPipeline:
                 return True
             # The frozen run's model, not a newly edited setting, owns this
             # attempt.
+            # Runs frozen before the writing model existed use one model.
             editor = newsletter_editor.ModelEditor(
                 self.editor.client,
                 model=snapshot["inputs"]["model"],
+                writing_model=snapshot["inputs"].get("writing_model"),
                 timeout_seconds=900,
             )
             handlers = story_nodes.StoryNodes(

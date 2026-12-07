@@ -192,6 +192,8 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     harness.geminiOutputs.push('{"wrong":true}')
     const answer = await harness.models.generate({ model: gemini, input: 'Synthetic schema input', outputSchemaJson: schema })
     expect(answer.error?.reason).toBe('MODEL_INVALID_ANSWER')
+    expect(answer.error?.message).toBe('The model did not return the requested output format. '
+      + '/: Instance does not have required property "answer". /: Property "wrong" does not match additional properties schema.')
     expect(answer.output).toBe('')
     expect(answer.usage?.inputTokens).toBe(12)
     expect((await harness.owner.getRequest({ name: answer.name })).state).toBe('failed')
@@ -327,6 +329,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const invalid = await harness.models.generate(request)
     expect(invalid.output).toBe('')
     expect(invalid.error?.reason).toBe('MODEL_INVALID_ANSWER')
+    expect(invalid.error?.message).toContain('/0: Instance does not have required property "title".')
     expect(invalid.usage).toMatchObject({ available: true, inputTokens: 100, outputTokens: 50 })
     expect((await harness.owner.getRequest({ name: invalid.name })).state).toBe('failed')
 

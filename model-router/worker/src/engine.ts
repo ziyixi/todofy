@@ -25,7 +25,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateOpenAICost, timestamp } from './store.ts';
-import { validateConfig, validateOutput, providerOutputSchema, callerOutput, budget, MAX_INPUT_BYTES } from './schema.ts';
+import { validateConfig, outputProblem, providerOutputSchema, callerOutput, budget, MAX_INPUT_BYTES } from './schema.ts';
 import { modelCatalog, providerFor, routeFor } from './catalog.ts';
 import { executorClient } from './executor.ts';
 import { generateClaude, type ClaudeHistory } from './providers/claude.ts';
@@ -184,11 +184,12 @@ async function executeGeneration(
       ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
     });
     trace.reportedModel = result.reportedModel;
-    if (!value.error && !validateOutput(effective, value.output)) {
+    const problem = value.error ? null : outputProblem(effective, value.output);
+    if (problem !== null) {
       value.error = create(ModelErrorSchema, {
         code: Code.INTERNAL,
         reason: 'MODEL_INVALID_ANSWER',
-        message: 'The model did not return the requested output format.',
+        message: `The model did not return the requested output format. ${problem}`.slice(0, 1000),
       });
     }
   } catch (error) {

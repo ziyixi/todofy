@@ -79,7 +79,9 @@ jobs:
     needs: validate
     if: needs.validate.outputs.validated == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Up to four reads, each of up to five attempts (publish_content_config.py
+    # RETRY_DELAYS), before its one write.
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

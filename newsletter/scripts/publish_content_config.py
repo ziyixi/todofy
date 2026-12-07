@@ -34,8 +34,9 @@ SERVICE_IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
 PUBLISH_JOB = "Newsletter image publish"
 # GitHub answers a slow read, such as a heavy CI run's job listing, with a
 # transient 5xx. A read is safe to repeat; a write (an ambiguous ref update)
-# is not. Three attempts in all, sleeping these seconds between them.
-RETRY_DELAYS = (2, 5)
+# is not. Five attempts in all, sleeping these seconds between them: three
+# within seven seconds still failed one run in sixty on 2026-12-04.
+RETRY_DELAYS = (2, 5, 15, 30)
 RETRY_STATUSES = frozenset({500, 502, 503, 504})
 # Job listings at 100 per page took over 8 s for a heavy run and sometimes
 # answered 502; six pages of 50 keep the same 300-job bound.
@@ -49,6 +50,10 @@ class ReleaseError(RuntimeError):
 
 class ResponseTooLargeError(ReleaseError):
     """A GitHub response that cannot be read completely within the bound."""
+
+
+# The failures whose text main() prints: each is built from fixed phrases.
+SAFE_ERRORS = (ReleaseError, ResponseTooLargeError)
 
 
 class NoRedirect(urllib_request.HTTPRedirectHandler):
@@ -149,7 +154,14 @@ class GitHub:
                     raise ReleaseError(
                         f"GitHub release request failed (HTTP {exc.code})"
                     ) from None
-            except (error.URLError, TimeoutError, ConnectionError):
+            except (
+                error.URLError,
+                TimeoutError,
+                ConnectionError,
+                # A connection lost mid-body (IncompleteRead) or a garbled
+                # status line, which urllib does not wrap in URLError.
+                http_client.HTTPException,
+            ):
                 if not waits:
                     raise ReleaseError(
                         "GitHub release request failed"
@@ -613,9 +625,12 @@ def main() -> int:
         TypeError,
         OSError,
         RecursionError,
-    ):
+    ) as exc:
+        # A ReleaseError's text is a fixed phrase (at most an HTTP status), so
+        # it is printed; any other error's text may carry remote content.
+        reason = f" ({exc})" if type(exc) in SAFE_ERRORS else ""
         print(
-            "Configuration release failed; "
+            f"Configuration release failed{reason}; "
             "inspect the configuration and CI engine status.",
             file=sys.stderr,
         )

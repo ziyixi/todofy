@@ -10,6 +10,8 @@ interface CompiledSchema {
   readonly providerSchema: string;
   readonly validator: Validator;
   readonly badPattern: string | undefined;
+  /** Built on first failure: reports every violation instead of stopping at the first. */
+  detail?: Validator;
 }
 const compiledSchemas = new Map<string, CompiledSchema>();
 const MAX_COMPILED_SCHEMAS = 16;
@@ -116,14 +118,32 @@ export function validateConfig(config: GenerateRequest): void {
       invalid('INVALID_SCHEMA', `Output schema pattern at ${compiled.badPattern} is not a valid Unicode (u flag) regular expression.`);
   }
 }
-export function validateOutput(config: GenerateRequest, output: string): boolean {
-  if (encoder.encode(output).length > 2 * 1024 * 1024) return false;
-  if (!config.outputSchemaJson) return !!output.trim();
+const MAX_REPORTED_PROBLEMS = 5;
+
+/**
+ * Why an answer misses the caller's format, or null when it fits. The text names schema locations and limits only,
+ * never answer content, so it is safe to log and to show the model in a correction turn.
+ */
+export function outputProblem(config: GenerateRequest, output: string): string | null {
+  if (encoder.encode(output).length > 2 * 1024 * 1024) return 'The answer is larger than 2 MiB.';
+  if (!config.outputSchemaJson) return output.trim() ? null : 'The answer is empty.';
+  let value: unknown;
   try {
-    return compiledSchema(config.outputSchemaJson).validator.validate(JSON.parse(output)).valid;
+    value = JSON.parse(output);
   } catch {
-    return false;
+    return 'The answer is not a single valid JSON value.';
   }
+  const compiled = compiledSchema(config.outputSchemaJson);
+  if (compiled.validator.validate(value).valid) return null;
+  compiled.detail ??= new Validator(JSON.parse(config.outputSchemaJson) as ConstructorParameters<typeof Validator>[0], '2019-09', false);
+  const errors = compiled.detail.validate(value).errors;
+  // Keep the innermost violations: a parent "does not match schema" entry only repeats its children, and a
+  // `false` subschema's own entry only repeats the keyword (such as additionalProperties) that points to it.
+  const leaves = errors.filter(error => error.keyword !== 'false' && !errors.some(other => other !== error
+    && other.keywordLocation.startsWith(`${error.keywordLocation}/`)));
+  const shown = leaves.slice(0, MAX_REPORTED_PROBLEMS).map(error => `${error.instanceLocation.replace(/^#/, '') || '/'}: ${error.error}`);
+  const more = leaves.length > shown.length ? ` (+${leaves.length - shown.length} more)` : '';
+  return shown.length ? `${shown.join(' ')}${more}` : 'The answer does not match the output schema.';
 }
 export function budget(value: number): number {
   const result = value || 110000;

@@ -32,6 +32,26 @@ _FORMAT_CORRECTION = (
     "保留事实、来源、引用和不确定性，不新增主张，不虚构检索、阅读或审核结果。"
     "无需重新进行整轮研究；无法核实的内容仍按原规则保留缺口或阻断。"
 )
+_FORMAT_PROBLEMS = (
+    "problems 列出校验器发现的问题（JSON Pointer 位置和限制），逐条改正："
+    "条目超过上限时合并或删去次要内容，不截断句子；只返回一个 JSON 值，"
+    "结尾不加多余的括号。"
+)
+# The Router's generic sentence before its validator detail.
+_INVALID_ANSWER_PREFIX = "The model did not return the requested output format."
+
+
+def _format_correction(message: str) -> str:
+    """The correction turn, naming what failed when the Router reported it."""
+    problems = message.removeprefix(_INVALID_ANSWER_PREFIX).strip()
+    if not problems:
+        return _json({"task": _FORMAT_CORRECTION})
+    return _json(
+        {
+            "task": f"{_FORMAT_CORRECTION}{_FORMAT_PROBLEMS}",
+            "problems": problems[:1000],
+        }
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -432,13 +452,29 @@ class ModelEditor:
         client: models.ModelClient,
         model: str = newsletter_settings.DEFAULT_MODEL,
         *,
+        writing_model: str | None = None,
         timeout_seconds: float = 840,
     ) -> None:
-        if not model.strip() or timeout_seconds <= 0:
+        if (
+            not model.strip()
+            or (writing_model is not None and not writing_model.strip())
+            or timeout_seconds <= 0
+        ):
             raise errors.EditorError("configuration")
         self.client = client
         self.model = model
+        # Writing and review may use a stronger model than discovery; without
+        # one, every job uses ``model``.
+        self.writing_model = writing_model or model
         self.timeout_seconds = timeout_seconds
+
+    def model_for_current_job(self) -> str:
+        """The model of the editorial job labelled on the current task."""
+        if newsletter_usage.current_purpose() in (
+            newsletter_usage.WRITING_PURPOSES
+        ):
+            return self.writing_model
+        return self.model
 
     async def execute(
         self,
@@ -454,10 +490,17 @@ class ModelEditor:
         sources = _approval_snapshot(approval_sources)
         if len(prompt.encode("utf-8")) > model_io.MAX_JSON_BYTES:
             raise errors.EditorError("invalid_input")
-        with newsletter_usage.model_usage(self.model) as usage:
+        model = self.model_for_current_job()
+        with newsletter_usage.model_usage(model) as usage:
             try:
                 return await self._execute(
-                    prompt, schema, instructions, workspace, usage, sources
+                    prompt,
+                    schema,
+                    instructions,
+                    workspace,
+                    usage,
+                    sources,
+                    model=model,
                 )
             except errors.EditorError as exc:
                 # The safe category only; a cancellation records nothing here
@@ -473,6 +516,8 @@ class ModelEditor:
         workspace: pathlib.Path,
         usage: newsletter_usage.ModelUsage,
         approval_sources: ApprovalSources | None = None,
+        *,
+        model: str,
     ) -> tuple[str, set[str], bool]:
         name = f"conversations/{uuid.uuid4()}"
         drain.register_model_context(name)
@@ -481,7 +526,7 @@ class ModelEditor:
                 await self.client.create_conversation(
                     models.CreateConversationRequest(
                         name=name,
-                        model=self.model,
+                        model=model,
                         instructions=(
                             models.Instruction(text=instructions, cache=True),
                         ),
@@ -511,7 +556,9 @@ class ModelEditor:
                             and result.error.code == 13
                             and result.error.reason == "MODEL_INVALID_ANSWER"
                         ):
-                            turn_prompt = _json({"task": _FORMAT_CORRECTION})
+                            turn_prompt = _format_correction(
+                                result.error.message or ""
+                            )
                             continue
                         raise errors.EditorError(
                             _error_category(

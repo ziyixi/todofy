@@ -64,16 +64,16 @@ jobs:
           history: commit
           branch: main
       - uses: ./.github/actions/setup-bazel
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.3.1-${{ runner.os }}-repository-
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           path: ~/.cache/personal-cloud-bazel/actions
           key: bazel-9.3.1-${{ runner.os }}-private-shard-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ github.sha }}
@@ -83,11 +83,11 @@ jobs:
             bazel-9.3.1-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
             bazel-9.3.1-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           node-version-file: .node-version
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
@@ -142,6 +142,12 @@ jobs:
                 0:true) echo "::notice::PRIVATE_K3S_PLAN_CHANGED" ;;
                 0:false) echo "::notice::PRIVATE_K3S_PLAN_UNCHANGED" ;;
               esac
+              ;;
+            k3s-cutover)
+              # The one irreversible step leaves this fixed line once it happened, even when a later check fails.
+              if grep -qxF '{"event":"k3s_cutover","binding":"removed"}' "$log"; then
+                echo "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED"
+              fi
               ;;
           esac
           # Only reviewed generic terminal codes may leave the private output boundary.

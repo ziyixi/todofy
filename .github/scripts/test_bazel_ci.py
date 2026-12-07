@@ -2387,7 +2387,7 @@ exec "$SYNTHETIC_GIT" "$@"
         choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"][
             "options"
         ]
-        self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply"} <= set(choices))
+        self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover"} <= set(choices))
         self.assertEqual(
             operations["jobs"]["operate"]["permissions"]["id-token"], "write"
         )
