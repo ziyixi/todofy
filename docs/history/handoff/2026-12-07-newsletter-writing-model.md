@@ -1,8 +1,8 @@
 # Newsletter writes stories with Sonnet; format failures get a specific correction
 
 Branch: claude/project-thread-fnpplh
-Status: in-progress
-Updated: 2026-12-07
+Status: merged
+Archived: 2026-12-07
 
 ## Done
 
@@ -30,4 +30,5 @@ Updated: 2026-12-07
 
 ## Remaining
 
-- Main CI, Router release, Newsletter image and VPS deploy, same-SHA reconcile.
+- Live checks (next runs: writers no longer lost to `MODEL_INVALID_ANSWER`, published count, cost on the provider
+  bill) are tracked in `handoff/newsletter-claude-acceptance.md`.
