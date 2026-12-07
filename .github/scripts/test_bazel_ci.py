@@ -2810,7 +2810,7 @@ class PrivateLaneSwitch(unittest.TestCase):
         self.assertEqual(changes["outputs"]["private_pending"], "${{ steps.pending.outputs.pending }}")
         self.assertEqual((ROOT / ".github/workflows/ci.yml").read_text().count("vars.PRIVATE_LANE"), 1)
         self.assertNotIn("if", changes)
-        # It reads the variable with the real script: unset and empty mean old; only `old` and `new` pass.
+        # It reads the variable with the real script: unset and empty mean new; only `old` and `new` pass.
         with tempfile.TemporaryDirectory() as temporary:
             shim = Path(temporary) / "bin" / "python3"
             shim.parent.mkdir()
@@ -2819,7 +2819,7 @@ class PrivateLaneSwitch(unittest.TestCase):
             output = Path(temporary) / "output"
             base = {key: value for key, value in os.environ.items() if key != "PRIVATE_LANE"}
             base["PATH"] = f"{shim.parent}{os.pathsep}{base['PATH']}"
-            for value, mode in ((None, "old"), ("", "old"), ("old", "old"), ("new", "new"), ("NEW", None),
+            for value, mode in ((None, "new"), ("", "new"), ("old", "old"), ("new", "new"), ("NEW", None),
                                 ("new ", None), (" old", None), ("shadow", None), ("true", None)):
                 with self.subTest(value=value):
                     output.write_text("")

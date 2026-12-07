@@ -1,13 +1,13 @@
 name: Private lane
 
 # The private release lane (docs/ci-cd.md, "Private lane"). It runs after each successful CI push run on main, daily
-# as a backstop and on a dispatch. The repository variable PRIVATE_LANE (unset means old) says where the private
+# as a backstop and on a dispatch. The repository variable PRIVATE_LANE (unset means new) says where the private
 # release runs:
-# - old: CI releases the private application and Home; this lane plans the release and compares Home's private inputs
-#   as it would, runs the read-only private check and reports whether that agrees with what CI did
-#   (PRIVATE_LANE_SHADOW). It releases and deploys nothing, and its daily run does nothing.
 # - new: CI leaves the private release to this lane (and Home's deploy when the pinned private source is not released
 #   yet). The lane plans the release, admits it, releases, redeploys Home when Home needs it, and settles.
+# - old (the rollback): CI releases the private application and Home; this lane plans the release and compares Home's
+#   private inputs as it would, runs the read-only private check and reports whether that agrees with what CI did
+#   (PRIVATE_LANE_SHADOW). It releases and deploys nothing, and its daily run does nothing.
 # A CI-triggered run follows the triggering run's mode; a dispatch on another ref is a rehearsal that releases and
 # deploys nothing. .github/scripts/private_lane.py makes every decision; dispatch inputs reach it only through the
 # select step's environment, and every later job reads select's validated outputs.
@@ -16,7 +16,7 @@ on:
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
-  # Daily at 07:23 PST / 08:23 PDT: picks up a release a freeze or a busy lock deferred.
+  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
   schedule:
     - cron: '23 15 * * *'
   workflow_dispatch:
@@ -41,8 +41,9 @@ permissions:
 # decides, and a run joining the group replaces the one pending there. A run that may release or redeploy Home joins
 # the ref's group: it works from what is released when it runs, so it covers a pending run it replaces. A run that
 # can do neither takes a group of its own, so it never replaces a pending run that owes a release: a CI completion
-# select skips (not a successful push run of main's head), the daily run in old mode, and a calibration dispatch
-# (release and Home's deploy refuse its inputs). A dispatch on another ref never replaces a pending main run.
+# select skips (not a successful push run of main's head), the daily run in old mode (or with a value select refuses),
+# and a calibration dispatch (release and Home's deploy refuse its inputs). A dispatch on another ref never replaces a
+# pending main run. The variable's literal default is private_lane.DEFAULT_MODE.
 concurrency:
   group: >-
     ${{ ((github.event_name == 'workflow_run'
@@ -50,7 +51,7 @@ concurrency:
           || github.event.workflow_run.event != 'push'
           || github.event.workflow_run.head_sha != github.sha
           || github.event.workflow_run.head_repository.full_name != github.repository))
-      || (github.event_name == 'schedule' && vars.PRIVATE_LANE != 'new')
+      || (github.event_name == 'schedule' && (vars.PRIVATE_LANE || 'new') != 'new')
       || (github.event_name == 'workflow_dispatch' && (inputs.calibrate_base != '' || inputs.compare_with != '')))
       && format('private-lane-idle-{0}', github.run_id)
       || format('private-lane-{0}', github.ref) }}
@@ -132,8 +133,8 @@ jobs:
       packages: read
 
   # New mode and rehearsals: whether this run may release now. Main still at this commit (not asked in a rehearsal),
-  # the newest completed CI run here green and, when the plan selected a release, no weekly freeze and nothing else at
-  # the private release lock. It records the attempt it decided in.
+  # the newest completed CI run here green and, when the plan selected a release, nothing else at the private release
+  # lock (the weekly freeze no longer holds a release). It records the attempt it decided in.
   admit:
     name: Admit the private release
     needs: [select, plan]
@@ -442,8 +443,8 @@ jobs:
           LANE_HOME_REVISION: ${{ needs.select.outputs.home_revision }}
         run: python3 .github/scripts/private_lane.py report --github-output "$GITHUB_OUTPUT"
 
-  # A release admit deferred for the weekly freeze or a busy private release lock; the next CI run, the daily run or
-  # a dispatch picks it up.
+  # A release admit deferred for a busy private release lock; the next CI run, the daily run or a dispatch picks it
+  # up. admit no longer answers `freeze`; this job and settle still accept it as a deferral.
   deferred:
     name: Private lane deferred
     needs: [select, admit]
