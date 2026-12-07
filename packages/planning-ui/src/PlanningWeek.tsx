@@ -315,6 +315,8 @@ export function PlanningWeek(props: Props) {
           return;
         const id = source.taskId;
         const from = days.find((day) => day.date === source.sourceDate);
+        // A step already queued this week moves only from its calendar card, never again from the tray.
+        if (!from && scheduledIds.has(id)) return;
         // The card shows in its new place at once and waits there until Tasks confirms.
         void run(() => actions.moveTaskToDay(id, from, day, target?.beforeId), {
           pending: [pendingStep(day.date, id)],
@@ -695,7 +697,9 @@ function Commitment({
  * One next step: a drag into a day plans it there, and one onto a sibling (the same parent and
  * project) puts it in that place in Todoist's order. A fixed 60px card: one line of title, whose
  * full text floats on hover or focus, and one of estimate and days. An estimate of two hours or
- * more is drawn in the warning colour, which is the whole cue.
+ * more is drawn in the warning colour, which is the whole cue. A step already queued on a day of
+ * this week is greyed out and cannot be dragged again (owner, 2026-12-07): it moves from its card
+ * in the calendar, so the tray never plans it a second time.
  */
 function TrayStep({
   task,
@@ -731,6 +735,11 @@ function TrayStep({
 }) {
   const timing = timer?.taskId === task.id;
   const title = displayedTitle(task.title);
+  const scheduled = days.filter(
+    (day) =>
+      day.taskIds.includes(task.id) && !day.completedTaskIds.includes(task.id),
+  );
+  const arranged = scheduled.length > 0;
   // A commitment that is its own one step has no sibling to trade places with.
   const siblings = task.parentId
     ? `${task.parentId}|${task.projectId}`
@@ -745,7 +754,7 @@ function TrayStep({
     plugins: [SortableKeyboardPlugin],
     collisionDetector: pointerIntersection,
     collisionPriority: 2,
-    disabled: busy || timing || pending,
+    disabled: busy || timing || pending || arranged,
     data: { taskId: task.id, title, siblings, position },
   });
   // A sibling dragged over this step draws the line where it will land: before it moving
@@ -761,15 +770,14 @@ function TrayStep({
         ? "before"
         : "after"
       : undefined;
-  const scheduled = days.filter(
-    (day) =>
-      day.taskIds.includes(task.id) && !day.completedTaskIds.includes(task.id),
-  );
   const text = words(language);
+  const plannedOn = scheduled
+    .map((day) => shortDay(day.date, language))
+    .join(", ");
   return (
     <article
       ref={ref}
-      className={`planning-tray-step ${isDragSource ? "is-dragging" : ""} ${pending ? "is-pending" : ""} ${insert ? `is-insert-${insert}` : ""}`}
+      className={`planning-tray-step ${isDragSource ? "is-dragging" : ""} ${pending ? "is-pending" : ""} ${insert ? `is-insert-${insert}` : ""}${arranged ? " is-arranged" : ""}`}
       data-task-id={task.id}
       aria-busy={pending || undefined}
       style={{ "--area-color": areaColor(task, tasks) } as CSSProperties}
@@ -779,16 +787,20 @@ function TrayStep({
         className="planning-drag-handle"
         {...dragHandle(language, dragHint)}
         // A waiting handle stays focusable, so a keyboard reorder keeps focus on the step.
-        disabled={busy || timing}
+        disabled={busy || timing || arranged}
         aria-disabled={pending || undefined}
         title={
           timing
             ? language === "zh"
               ? "先结束当前计时再移动"
               : "Stop the current session before moving this step"
-            : undefined
+            : arranged
+              ? language === "zh"
+                ? `已安排在 ${plannedOn}；在日历里移动它`
+                : `Already planned on ${plannedOn}; move it in the calendar`
+              : undefined
         }
-        aria-label={`${language === "zh" ? "拖动步骤" : "Drag step"}: ${title}${pending ? `, ${text.updating}` : ""}`}
+        aria-label={`${language === "zh" ? "拖动步骤" : "Drag step"}: ${title}${arranged ? (language === "zh" ? `，已安排在 ${plannedOn}` : `, already planned on ${plannedOn}`) : ""}${pending ? `, ${text.updating}` : ""}`}
       >
         <GripVertical size={14} />
       </button>
@@ -813,8 +825,8 @@ function TrayStep({
           ) : (
             text.unknown
           )}
-          {scheduled.length > 0 &&
-            ` · ${scheduled.map((day) => shortDay(day.date, language)).join(", ")}`}
+          {arranged &&
+            (language === "zh" ? ` · 已排 ${plannedOn}` : ` · Planned ${plannedOn}`)}
         </small>
       </button>
       {pending && <PendingMark language={language} />}
