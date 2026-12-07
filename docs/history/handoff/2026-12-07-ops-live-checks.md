@@ -1,8 +1,9 @@
 # Operations automation live checks
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-04
+Status: merged
+Updated: 2026-12-07
+Archived: 2026-12-07
 
 ## Done
 
@@ -13,8 +14,14 @@ Updated: 2026-12-04
   and both pages cleared at 08:18 PT; #257 lets Home recover a Newsletter batch once its own records are gone
   (`docs/history/handoff/2026-12-04-newsletter-batch-recovery.md`). The item recovered on the 10:30 PT tick and the
   ops round verified it.
+- 2026-12-07: the rounds run from Home's served instructions
+  (`docs/history/handoff/2026-12-07-ops-duet-stubs-paste.md`), and no item is open on Home.
 
-## Remaining
+## Not done, by decision
 
-- The service token stays unused while the round runs in Duet; fix runs answer `not_yet_available`; Mail Hero's second
-  copy waits for a rolling retention.
+These states are documented where they live, so they are not tracked here:
+
+- The round runs in Duet through the claude.ai connectors, so the operations agent's Access service token stays
+  unused (`personal-mcp/docs/connection.md`).
+- The fix runs' tools answer `not_yet_available` until a later release (`dashboard/docs/design.md` §16).
+- Mail Hero's second copy waits for a rolling retention (`docs/backup-second-copies.md`).
