@@ -55,6 +55,7 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
       GetMailItem: { ...ITEM, summary: '合成摘要' },
       MarkMailConverted: { ...ITEM, task_id: 'task-1', pending: false },
       DeleteMailSummaries: { deleted_event_ids: [EVENT] },
+      DismissMailItems: { dismissed_event_ids: [EVENT] },
       GetMailInbox: { name: 'mailInbox', pending_count: 3, carryover_count: 1 },
       PollMailReady: { cursor: '7' },
     };
@@ -65,6 +66,7 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     const marked = await mail.markMailConverted({ name: `mailItems/${EVENT}`, etag: 'e1', taskId: 'task-1' });
     expect([marked.taskId, marked.pending]).toEqual(['task-1', false]);
     expect((await mail.deleteMailSummaries({ eventIds: [EVENT] })).deletedEventIds).toEqual([EVENT]);
+    expect((await mail.dismissMailItems({ eventIds: [EVENT] })).dismissedEventIds).toEqual([EVENT]);
     expect((await mail.getMailInbox({ name: 'mailInbox' })).pendingCount).toBe(3);
     expect((await mail.pollMailReady({ baseline: true })).cursor).toBe('7');
     expect(core.map((call) => [call.instance, call.method, call.args[0], JSON.parse(String(call.args[1])) as unknown])).toEqual([
@@ -72,6 +74,7 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
       ['inbox-v1', 'mail', 'GetMailItem', { name: `mailItems/${EVENT}` }],
       ['inbox-v1', 'mail', 'MarkMailConverted', { name: `mailItems/${EVENT}`, etag: 'e1', task_id: 'task-1' }],
       ['inbox-v1', 'mail', 'DeleteMailSummaries', { event_ids: [EVENT] }],
+      ['inbox-v1', 'mail', 'DismissMailItems', { event_ids: [EVENT] }],
       ['inbox-v1', 'mail', 'GetMailInbox', { name: 'mailInbox' }],
       ['inbox-v1', 'mail', 'PollMailReady', { baseline: true }],
     ]);
@@ -91,7 +94,11 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     const mail = entry(env, 'read');
     expect((await mail.fetch(request('/api/mail/v1/mailItems'))).status).toBe(200);
     expect((await mail.fetch(request('/api/mail/v1/mailInbox'))).status).toBe(200);
-    for (const path of [`/api/mail/v1/mailItems/${EVENT}:markConverted`, '/api/mail/v1/mailItems:deleteSummaries']) {
+    for (const path of [
+      `/api/mail/v1/mailItems/${EVENT}:markConverted`,
+      '/api/mail/v1/mailItems:deleteSummaries',
+      '/api/mail/v1/mailItems:dismiss',
+    ]) {
       const refused = await mail.fetch(new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }));
       expect(refused.status).toBe(403);
       expect(await statusReason(refused)).toBe('FORBIDDEN');
@@ -99,7 +106,27 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     expect(core.map((call) => call.args[0])).toEqual(['ListMailItems', 'GetMailInbox']);
   });
 
-  it.each([undefined, 'write', 'READ', true])('refuses everything to a binding granting %s', async (access) => {
+  it('lets a triage binding read and dismiss, and refuses its other writes before the body is read', async () => {
+    const { env, core } = fakes({}, () => mailOk({}));
+    const mail = entry(env, 'triage');
+    expect((await mail.fetch(request('/api/mail/v1/mailItems?needs_action_only=true'))).status).toBe(200);
+    expect((await mail.fetch(request('/api/mail/v1/mailItems:dismiss', 'POST', { event_ids: [EVENT] }))).status).toBe(200);
+    for (const path of [
+      `/api/mail/v1/mailItems/${EVENT}:markConverted`,
+      '/api/mail/v1/mailItems:deleteSummaries',
+      '/api/mail/v1/mailItems:dismissX',
+    ]) {
+      const refused = await mail.fetch(new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }));
+      expect(refused.status).toBe(403);
+      expect(await statusReason(refused)).toBe('FORBIDDEN');
+    }
+    expect(core.map((call) => [call.args[0], JSON.parse(String(call.args[1])) as unknown])).toEqual([
+      ['ListMailItems', { needs_action_only: true }],
+      ['DismissMailItems', { event_ids: [EVENT] }],
+    ]);
+  });
+
+  it.each([undefined, 'write', 'READ', 'Triage', true])('refuses everything to a binding granting %s', async (access) => {
     const { env, core } = fakes({}, () => mailOk({}));
     const response = await entry(env, access).fetch(request('/api/mail/v1/mailItems'));
     expect(response.status).toBe(403);

@@ -55,7 +55,7 @@ props = { access = "read-write" }
 binding = "TODOFY_MAIL"
 service = "todofy"
 entrypoint = "Mail"
-props = { access = "read" }
+props = { access = "triage" }
 
 [[services]]
 binding = "RECALL"

@@ -1,6 +1,7 @@
 /**
  * Explicit Mail, Recall and cached Home tools. Scheduling and subscription cursors belong to the MCP store. Mail is read
- * on Todofy's Mail entry (todofy.mail.v1, a read-only binding); Tasks converts it and keeps its category shortcuts.
+ * and dismissed on Todofy's Mail entry (todofy.mail.v1, a `triage` binding: it cannot delete a summary); Tasks
+ * converts it and keeps its category shortcuts.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import { ReadHomeRequestSchema, ReadHomeResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
@@ -8,7 +9,12 @@ import type { HomeService, ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/
 import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailCategoriesSchema } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
-import { ListMailItemsResponseSchema, MailItemSchema, MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
+import {
+  DismissMailItemsResponseSchema,
+  ListMailItemsResponseSchema,
+  MailItemSchema,
+  MailService,
+} from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
 import { createTasksClient } from './tasks.ts';
@@ -17,7 +23,7 @@ import { registerRecallTools } from './recall.ts';
 export { createRecallClient } from './recall.ts';
 
 export interface ContentToolEnv {
-  /** Todofy's Mail entry, `props.access = "read"`. */
+  /** Todofy's Mail entry, `props.access = "triage"`: the reads and DismissMailItems. */
   TODOFY_MAIL: Fetcher;
   /** Tasks' generic API: Mail conversion and the category shortcuts. */
   TASKS: Fetcher;
@@ -29,7 +35,7 @@ const mailId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).refine(value => !value
 const etag = z.string().min(1).max(64);
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-/** Todofy's Mail entry: the list, one mail with its summary, and the readiness feed. */
+/** Todofy's Mail entry: the list, one mail with its summary, the readiness feed and dismissal. */
 export function createMailClient(env: Pick<ContentToolEnv, 'TODOFY_MAIL'>) {
   return createHttpClient(MailService, bindingTransport(env.TODOFY_MAIL, 'https://mail.internal'));
 }
@@ -50,13 +56,13 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
 
   server.registerTool('mail_list', {
     title: 'List pending Mail',
-    description: 'Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. Reading never creates tasks. Follow next_page_token for more.',
+    description: 'Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only.',
     inputSchema: z.strictObject({ page_size: z.number().int().min(1).max(50).default(25),
-      page_token: z.string().max(256).default('') }),
+      page_token: z.string().max(256).default(''), needs_action_only: z.boolean().default(false) }),
     annotations: readOnly,
   }, input => answer('MAIL', async () => {
     const [page, categories] = await Promise.all([
-      mail.listMailItems({ pageSize: input.page_size, pageToken: input.page_token }),
+      mail.listMailItems({ pageSize: input.page_size, pageToken: input.page_token, needsActionOnly: input.needs_action_only }),
       tasks.getMailCategories({ name: 'mailCategories' }),
     ]);
     const shortcuts = toWire(MailCategoriesSchema, categories);
@@ -92,6 +98,16 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
       categoryId: input.category_id ?? '', categoriesEtag: input.categories_etag ?? '' });
     return { event_id: input.event_id, task: toWire(TaskSchema, task) };
   }, true));
+
+  server.registerTool('mail_dismiss', {
+    title: 'Dismiss pending Mail',
+    description: 'Take pending mail out of the Mail list without creating a task, only on explicit owner instruction (for example "clear the receipts"). Summaries stay readable with mail_read; nothing is deleted. Up to 50 event IDs from mail_list; kept_event_ids were no longer pending or unknown. Repeating is safe.',
+    inputSchema: z.strictObject({ event_ids: z.array(mailId).min(1).max(50)
+      .refine(ids => new Set(ids).size === ids.length, 'List each event ID once.') }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, input => answer('MAIL', async () =>
+    toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
+  ));
 
   server.registerTool('cloud_status', {
     title: 'Read current cloud status',

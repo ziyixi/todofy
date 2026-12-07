@@ -15,14 +15,15 @@ from ziyixi_proto.wire_json import from_wire
 
 from tests.runtime.harness import Worker, start_gateway
 
-# A test-only primary Worker: /rw/<path> and /ro/<path> go to the gateway's Mail entrypoint through a read-write and
-# a read binding, the way Tasks' and the Personal MCP's bindings call it.
+# A test-only primary Worker: /rw/<path>, /ro/<path> and /tr/<path> go to the gateway's Mail entrypoint through a
+# read-write, a read and a triage binding, the way Tasks' and the Personal MCP's bindings call it.
 PROBE_SCRIPT = """\
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health') return new Response('ok');
-    const binding = url.pathname.startsWith('/ro/') ? env.MAIL_READ : env.MAIL;
+    const prefix = url.pathname.slice(0, 4);
+    const binding = prefix === '/ro/' ? env.MAIL_READ : prefix === '/tr/' ? env.MAIL_TRIAGE : env.MAIL;
     const body = request.method === 'GET' ? null : await request.text();
     return binding.fetch(`https://mail.internal${url.pathname.slice(3)}${url.search}`, {
       method: request.method, headers: { 'content-type': 'application/json' }, body,
@@ -48,6 +49,12 @@ binding = "MAIL_READ"
 service = "todofy-test"
 entrypoint = "Mail"
 props = { access = "read" }
+
+[[services]]
+binding = "MAIL_TRIAGE"
+service = "todofy-test"
+entrypoint = "Mail"
+props = { access = "triage" }
 """
 SOURCE = "mail-hero-personal"
 DAY = 86_400
@@ -161,3 +168,33 @@ def test_a_read_binding_reads_and_cannot_write(probe: Worker) -> None:
         assert refusal(response) == (403, "PERMISSION_DENIED", "FORBIDDEN"), path
     [row] = probe.d1(f"SELECT triaged_at FROM summaries WHERE event_id = '{event_id}'")
     assert row == {"triaged_at": None}
+
+
+def test_a_triage_binding_lists_what_needs_action_and_dismisses_the_rest(probe: Worker) -> None:
+    receipt, bill = str(uuid.uuid4()), str(uuid.uuid4())
+    now = int(time.time())
+    seed(probe, receipt, now - 120, "订单已付款，无需操作。", brief="订单已付款，无需操作。")
+    seed(probe, bill, now - 60, "需在周五前补缴40元。", brief="需在周五前补缴40元。")
+
+    listed = answer(probe.hooks.get("/tr/api/mail/v1/mailItems"), pb.ListMailItemsResponse).mail_items
+    flags = {item.id: item.needs_action for item in listed if item.id in (receipt, bill)}
+    assert flags == {receipt: False, bill: True}
+    acting = probe.hooks.get("/tr/api/mail/v1/mailItems", params={"needs_action_only": "true", "page_size": 50})
+    ids = [item.id for item in answer(acting, pb.ListMailItemsResponse).mail_items]
+    assert bill in ids and receipt not in ids
+    before = answer(probe.hooks.get("/tr/api/mail/v1/mailInbox"), pb.MailInbox)
+    assert before.needs_action_count == before.pending_count - 1
+
+    for path, body in (
+        (f"/tr/api/mail/v1/mailItems/{bill}:markConverted", {"etag": "e", "task_id": "task-1"}),
+        ("/tr/api/mail/v1/mailItems:deleteSummaries", {"event_ids": [bill]}),
+    ):
+        assert refusal(probe.hooks.post(path, content=json.dumps(body))) == (403, "PERMISSION_DENIED", "FORBIDDEN")
+    dismissed = probe.hooks.post("/tr/api/mail/v1/mailItems:dismiss", json={"event_ids": [receipt]})
+    assert answer(dismissed, pb.DismissMailItemsResponse) == pb.DismissMailItemsResponse(dismissed_event_ids=(receipt,))
+    after = answer(probe.hooks.get("/tr/api/mail/v1/mailInbox"), pb.MailInbox)
+    assert (after.pending_count, after.needs_action_count) == (before.pending_count - 1, before.needs_action_count)
+    kept = answer(probe.hooks.get(f"/tr/api/mail/v1/mailItems/{receipt}"), pb.MailItem)
+    assert (kept.pending, kept.summary) == (False, "订单已付款，无需操作。")
+    readonly = probe.hooks.post("/ro/api/mail/v1/mailItems:dismiss", content=json.dumps({"event_ids": [bill]}))
+    assert refusal(readonly) == (403, "PERMISSION_DENIED", "FORBIDDEN")
