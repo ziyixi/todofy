@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from test_private_checkout import run_checkout
-from workflow_sources import evaluate, job_condition, workflow_data
+from workflow_sources import evaluate, job_condition, truthy, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 ENTRY_STEP = "Run the pinned private release entry point"
@@ -664,9 +664,10 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         for step in private_checkouts:
             self.assertEqual(step["with"]["history"], "ancestry")
             self.assertEqual(step["with"]["ssh-key"], "${{ secrets.private_ssh_key }}")
-        # A main run takes the pinned commit only from the private main; a branch push, simulated below, takes any.
+        # A main run, and a caller that requires it, take the pinned commit only from the private main; a branch push,
+        # simulated below, takes any.
         self.assertEqual(private_checkouts[0]["with"]["branch"],
-                         "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}")
+                         "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}")
         self.assertEqual(private_checkouts[1]["with"]["branch"], "any")
         self.assertEqual(private_checkouts[0]["with"]["revision"], "${{ inputs.revision }}")
         self.assertEqual(private_checkouts[0]["with"]["path"], "private")
@@ -749,6 +750,230 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(output.read_text(), f"revision={expected}\n" if not status else "")
                 self.assertEqual(result.stdout + result.stderr, "PRIVATE_BASE_INVALID\n" if status else "")
+
+    def test_the_pinned_private_revision_moves_only_forward_from_the_bases_gitlink(self):
+        """Right after the baseline import, the forward check requires the base's gitlink to be the pinned commit or
+        one of its ancestors ('when-base' passes a base that pins none, 'required' refuses it), validates every value
+        and prints one fixed code; '' (the default) skips the step."""
+        check = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        declared = check["on"]["workflow_call"]["inputs"]["forward"]
+        self.assertEqual(declared, {"type": "string", "required": "false", "default": ""})
+        steps = check["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        name = "Require the pinned private revision forward of the base"
+        self.assertEqual(names.count(name), 1)
+        step = steps[names.index(name)]
+        self.assertEqual(names.index(name), names.index("Import the pinned baseline ancestry locally") + 1)
+        self.assertEqual(names.index(name) + 1, names.index("Verify the parent submodule revision"))
+        self.assertEqual(step["env"], {
+            "PRIVATE_PIN_FORWARD": "${{ inputs.forward }}",
+            "PRIVATE_REVISION": "${{ inputs.revision }}",
+            "BASE_PRIVATE_REVISION": "${{ steps.baseline.outputs.revision }}",
+        })
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        # It runs whether or not the plan is verified; only an empty `forward` skips it.
+        for forward, runs in (("", False), ("when-base", True), ("required", True), ("bogus", True)):
+            for verified in (False, True):
+                with self.subTest(forward=forward, verified=verified):
+                    context = {"inputs.forward": forward, "inputs.verified": verified}
+                    self.assertIs(truthy(evaluate(step["if"], context)), runs)
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / "work"
+            private = work / "private"
+            private.mkdir(parents=True)
+            environment = {
+                **os.environ,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_AUTHOR_NAME": "Synthetic",
+                "GIT_COMMITTER_NAME": "Synthetic",
+                "GIT_AUTHOR_EMAIL": "synthetic@example.invalid",
+                "GIT_COMMITTER_EMAIL": "synthetic@example.invalid",
+            }
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=private, env=environment,
+                                      capture_output=True, text=True, check=True).stdout.strip()
+
+            def commit(text):
+                (private / "source.txt").write_text(text)
+                git("add", "source.txt")
+                git("commit", "--quiet", "-m", "synthetic-private-subject")
+                return git("rev-parse", "HEAD")
+
+            git("init", "--quiet", "-b", "synthetic-private-main")
+            older = commit("older")
+            pinned = commit("pinned")
+            git("checkout", "--quiet", "-b", "synthetic-other", older)
+            divergent = commit("divergent")
+            git("checkout", "--quiet", "--detach", pinned)
+            rows = (
+                # forward, base gitlink, pinned commit -> exit status and the whole log
+                ("when-base", older, pinned, 0, "PRIVATE_PIN_FORWARD\n"),
+                ("required", older, pinned, 0, "PRIVATE_PIN_FORWARD\n"),
+                ("required", pinned, pinned, 0, "PRIVATE_PIN_FORWARD\n"),
+                ("when-base", pinned, older, 1, "::error::PRIVATE_PIN_NOT_FORWARD\n"),
+                ("required", pinned, older, 1, "::error::PRIVATE_PIN_NOT_FORWARD\n"),
+                ("when-base", divergent, pinned, 1, "::error::PRIVATE_PIN_NOT_FORWARD\n"),
+                ("required", "f" * 40, pinned, 1, "::error::PRIVATE_PIN_NOT_FORWARD\n"),
+                ("when-base", "", pinned, 0, "PRIVATE_PIN_FORWARD_NO_BASE\n"),
+                ("required", "", pinned, 1, "::error::PRIVATE_PIN_BASE_MISSING\n"),
+                ("when-base", older.upper(), pinned, 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("required", older[:12], pinned, 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("required", older, "HEAD", 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("when-base", "", "", 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("", older, pinned, 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("REQUIRED", older, pinned, 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+                ("true", older, pinned, 1, "::error::PRIVATE_PIN_INPUT_INVALID\n"),
+            )
+            for forward, base, revision, status, log in rows:
+                with self.subTest(forward=forward, base=base, revision=revision):
+                    # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", step["run"]], cwd=work,
+                        env={**environment, "PRIVATE_PIN_FORWARD": forward, "PRIVATE_REVISION": revision,
+                             "BASE_PRIVATE_REVISION": base},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (status, log))
+            # The check reads and writes no ref.
+            self.assertEqual(git("for-each-ref", "--format=%(refname)"),
+                             "refs/heads/synthetic-other\nrefs/heads/synthetic-private-main")
+
+    def test_the_callers_choose_the_forward_check_and_the_main_requirement(self):
+        """ci.yml's private check moves the pin only forward from its base when the base pins one, with its needs
+        unchanged; the Private lane's plan requires a base gitlink to move forward from and the pinned commit on the
+        private main. No other caller passes either input."""
+        ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
+        lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]
+        callers = {(name, workflow): job for workflow, jobs in (("ci.yml", ci), ("private-deploy.yml", lane))
+                   for name, job in jobs.items() if job.get("uses") == "./.github/workflows/private-check.yml"}
+        self.assertEqual(set(callers), {("private", "ci.yml"), ("plan", "private-deploy.yml")})
+        self.assertEqual(ci["private"]["needs"], "private-prep")
+        self.assertEqual(ci["private"]["with"], {
+            "revision": "${{ needs.private-prep.outputs.private_sha }}",
+            "base": "${{ needs.private-prep.outputs.base }}",
+            "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
+            "forward": "when-base",
+        })
+        self.assertEqual(lane["plan"]["with"], {
+            "revision": "${{ needs.select.outputs.revision }}",
+            "base": "${{ needs.select.outputs.shadow_base }}",
+            "verified": "true",
+            "require_on_main": "true",
+            "forward": "required",
+        })
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = workflow.read_text()
+            with self.subTest(workflow=workflow.name):
+                if workflow.name not in ("ci.yml", "private-deploy.yml", "private-check.yml"):
+                    self.assertNotIn("require_on_main", text)
+                    self.assertNotRegex(text, r"\bforward:")
+
+    def test_only_a_release_that_must_be_current_asks_for_main(self):
+        """private-release.yml's require_current_main defaults to false; the Private lane's release passes true,
+        Private operations passes it exactly for `release`, and every other caller keeps the default."""
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["require_current_main"],
+                         {"type": "boolean", "default": "false"})
+        passed = {}
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for name, job in workflow_data(workflow).get("jobs", {}).items():
+                if job.get("uses") == "./.github/workflows/private-release.yml":
+                    passed[(workflow.name, name)] = job.get("with", {}).get("require_current_main")
+        self.assertEqual(passed, {
+            ("ci.yml", "observer-access"): None,
+            ("ci.yml", "private-deploy"): None,
+            ("private-deploy.yml", "release"): "true",
+            ("private-deploy.yml", "identity"): None,
+            ("private-ops.yml", "operate"): "${{ inputs.operation == 'release' }}",
+        })
+        operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
+        expression = operations["jobs"]["operate"]["with"]["require_current_main"]
+        for operation in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
+            with self.subTest(operation=operation):
+                self.assertIs(evaluate(expression, {"inputs.operation": operation}), operation == "release")
+
+    def current_main(self, directory, answers, *, sha):
+        """Run the release's current-main step with a stub `gh` that answers `answers` in turn (a SHA, or an exit
+        status) and a stub sleep; returns the result, gh's calls and the sleeps."""
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        step = publisher["jobs"]["release"]["steps"][0]
+        temporary = Path(directory)
+        tools = temporary / "bin"
+        tools.mkdir(exist_ok=True)
+        calls, sleeps, queue = temporary / "gh-calls", temporary / "sleeps", temporary / "answers"
+        for path in (calls, sleeps):
+            path.unlink(missing_ok=True)
+        queue.write_text("".join(f"{answer}\n" for answer in answers))
+        gh = tools / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            f'echo "$*" >> "{calls}"\n'
+            f'answer=$(head -n 1 "{queue}")\n'
+            f'sed -i 1d "{queue}"\n'
+            'echo "synthetic-gh-diagnostic" >&2\n'
+            'case "$answer" in\n'
+            '  exit*) exit "${answer#exit}" ;;\n'
+            '  *) echo "$answer" ;;\n'
+            "esac\n"
+        )
+        gh.chmod(0o755)
+        sleep = tools / "sleep"
+        sleep.write_text(f'#!/bin/sh\necho "$@" >> "{sleeps}"\n')
+        sleep.chmod(0o755)
+        result = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                 "GITHUB_REPOSITORY": "ziyixi/todofy", "GITHUB_SHA": sha, "GH_TOKEN": "synthetic-token"},
+            capture_output=True, text=True, check=False,
+        )
+        logged = calls.read_text().splitlines() if calls.exists() else []
+        slept = [int(line) for line in sleeps.read_text().split()] if sleeps.exists() else []
+        return result, logged, slept
+
+    def test_a_release_that_must_be_current_refuses_once_main_has_moved(self):
+        """The release job's first step, inside the private-production lock and before the checkouts and the entry
+        point: when asked, it reads main's head (up to three times) and refuses with a fixed code unless it is the
+        caller's commit; otherwise it is skipped."""
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        self.assertEqual(publisher["concurrency"], {"group": "private-production", "cancel-in-progress": "false"})
+        job = publisher["jobs"]["release"]
+        first = job["steps"][0]
+        self.assertEqual(first["name"], "Require main to still be the caller's commit")
+        self.assertEqual(first["if"], "inputs.require_current_main")
+        self.assertEqual(first["env"], {"GH_TOKEN": "${{ github.token }}"})
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, first)
+        self.assertNotIn("${{", first["run"])
+        self.assertEqual([line.strip() for line in first["run"].splitlines() if "gh " in line],
+                         ['head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null)'
+                          ' || head=""'])
+        self.assertEqual(job["steps"][1]["uses"].split("@")[0], "actions/checkout")
+        for required in (True, False):
+            with self.subTest(require_current_main=required):
+                self.assertIs(truthy(evaluate(first["if"], {"inputs.require_current_main": required})), required)
+        current, moved = "a" * 40, "b" * 40
+        rows = (
+            ([current], current, 0, "PRIVATE_RELEASE_MAIN_CURRENT\n", 1),
+            ([moved], current, 1, "::error::PRIVATE_RELEASE_MAIN_MOVED\n", 1),
+            # A failed or malformed read is retried; a third one fails closed.
+            (["exit1", current], current, 0, "PRIVATE_RELEASE_MAIN_CURRENT\n", 2),
+            (["null", "exit1", moved], current, 1, "::error::PRIVATE_RELEASE_MAIN_MOVED\n", 3),
+            (["exit1", "exit1", "exit1"], current, 1, "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE\n", 3),
+            ([current.upper()] * 3, current, 1, "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE\n", 3),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for answers, sha, status, log, reads in rows:
+                with self.subTest(answers=answers):
+                    result, logged, slept = self.current_main(directory, answers, sha=sha)
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (status, log))
+                    self.assertEqual(logged, ["api repos/ziyixi/todofy/git/ref/heads/main --jq .object.sha"] * reads)
+                    # A pause only between reads: none after the read that decides, none after the third.
+                    self.assertEqual(len(slept), reads - 1)
+                    self.assertTrue(all(5 <= delay <= 10 for delay in slept), slept)
 
     def test_public_workflows_and_tools_use_no_private_app_name(self):
         forbidden = "quan" + "t"

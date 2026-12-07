@@ -87,6 +87,8 @@ jobs:
       operation: ${{ inputs.operation }}
       expect: ${{ inputs.expect }}
       manifests: ${{ inputs.manifests }}
+      # A release refuses once main has moved past the dispatched commit (a re-run of an old run included).
+      require_current_main: ${{ inputs.operation == 'release' }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

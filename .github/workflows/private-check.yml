@@ -13,6 +13,17 @@ on:
         type: boolean
         required: false
         default: false
+      # The plan job checks out the pinned commit only when it is on the private main, as a main run always does.
+      require_on_main:
+        type: boolean
+        required: false
+        default: false
+      # Whether the pinned commit must descend from the base's own gitlink: '' does not check, 'when-base' checks when
+      # the base pins one, 'required' also refuses a base that pins none.
+      forward:
+        type: string
+        required: false
+        default: ''
     outputs:
       release_required:
         description: Whether the pinned private release inputs changed
@@ -78,7 +89,7 @@ jobs:
           path: private
           ssh-key: ${{ secrets.private_ssh_key }}
           history: ancestry
-          branch: ${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}
+          branch: ${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}
       - uses: ./.github/actions/private-checkout
         if: steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision
         with:
@@ -96,6 +107,32 @@ jobs:
             echo "::error::PRIVATE_BASE_FETCH_FAILED"
             exit 1
           fi
+      # Gitlinks only move forward: the pinned commit must be the base's gitlink or descend from it, so a revert of a
+      # pin, or a pin of a commit off that history, fails here. The log gets one fixed code.
+      - name: Require the pinned private revision forward of the base
+        if: inputs.forward != ''
+        env:
+          PRIVATE_PIN_FORWARD: ${{ inputs.forward }}
+          PRIVATE_REVISION: ${{ inputs.revision }}
+          BASE_PRIVATE_REVISION: ${{ steps.baseline.outputs.revision }}
+        run: |
+          refuse() { echo "::error::$1"; exit 1; }
+          case "$PRIVATE_PIN_FORWARD" in
+            when-base|required) ;;
+            *) refuse PRIVATE_PIN_INPUT_INVALID ;;
+          esac
+          [[ "$PRIVATE_REVISION" =~ ^[0-9a-f]{40}$ ]] || refuse PRIVATE_PIN_INPUT_INVALID
+          if [ -z "$BASE_PRIVATE_REVISION" ]; then
+            if [ "$PRIVATE_PIN_FORWARD" = required ]; then refuse PRIVATE_PIN_BASE_MISSING; fi
+            echo "PRIVATE_PIN_FORWARD_NO_BASE"
+            exit 0
+          fi
+          [[ "$BASE_PRIVATE_REVISION" =~ ^[0-9a-f]{40}$ ]] || refuse PRIVATE_PIN_INPUT_INVALID
+          # A base commit missing from the checkout cannot be shown to be an ancestor either.
+          if ! git -C private merge-base --is-ancestor "$BASE_PRIVATE_REVISION" "$PRIVATE_REVISION" > /dev/null 2>&1; then
+            refuse PRIVATE_PIN_NOT_FORWARD
+          fi
+          echo "PRIVATE_PIN_FORWARD"
       - name: Verify the parent submodule revision
         env:
           PRIVATE_REVISION: ${{ inputs.revision }}
