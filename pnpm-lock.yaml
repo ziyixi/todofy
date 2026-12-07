@@ -1303,6 +1303,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

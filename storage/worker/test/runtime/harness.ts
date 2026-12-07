@@ -215,6 +215,7 @@ export async function harness(inspect = false): Promise<{
     ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], preserveSymlinks: true } : {}),
     entryPoints: [join(ROOT, 'src/index.ts')], bundle: true, format: 'esm', platform: 'neutral', target: 'es2024',
     mainFields: ['module', 'main'], conditions: ['workerd', 'worker', 'import'], external: ['cloudflare:workers'], write: false, logLevel: 'silent',
+    loader: { '.css': 'text' },
   });
   const script = compiled.outputFiles[0]?.text;
   if (script === undefined) throw new Error('no synthetic Worker bundle');
