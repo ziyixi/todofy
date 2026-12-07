@@ -392,12 +392,14 @@ kept upload after it; the operation declares both signals.
 
 ## 3g. Tasks
 
-`tasks/worker/src/ops.ts` runs one batch of three D1 reads: newest change, newest GTD-day rows and weekly-review
-creation/completion. TaskJobs supplies backup facts and re-arms or advances its alarm when needed.
+`tasks/worker/src/ops.ts` runs one batch of two D1 reads: newest change and newest GTD-day rows. TaskJobs supplies
+backup facts and re-arms or advances its alarm when needed.
 
 Counters: `database_ready`, `change_sequence`, available `inbox_open`, `inbox_oldest_days`, `overdue`, `completed_7d`,
-`review_age_days`, `backup_age_seconds`. Backup stale means three days without a complete backup (daily or manual),
-counted from its first step when none exists. Other signals are `gtd_stale`, `backup_failed` and `review_overdue`.
+`backup_age_seconds`. Backup stale means three days without a complete backup (daily or manual),
+counted from its first step when none exists. Other signals are `gtd_stale` and `backup_failed`. Tasks stopped creating
+the weekly review task on 2026-12-07, so `review_age_days` and `review_overdue` are no longer reported (Home keeps the
+label for older statuses).
 There is no guard capability; `maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
 
 With capability `op_catalog`, `runOp` and `getOpRun` read their input strictly in the Worker (`op-runs.ts`), then

@@ -1,5 +1,5 @@
 /**
- * Tasks' jobs (src/schedule.ts, gtd.ts, review.ts) on real D1 at fixed clocks, the review read, and the jobs
+ * Tasks' jobs (src/schedule.ts, gtd.ts) on real D1 at fixed clocks, the weekly review read (review.ts), and the jobs
  * object's Alarm through Ops. America/Los_Angeles: 2026-10-21 is a Wednesday, 2026-10-25 a Sunday (PDT, UTC-7), and
  * 2026-11-01 a Sunday in PST (UTC-8). Synthetic tasks and mail only.
  */
@@ -140,58 +140,36 @@ test('without Todofy the day is counted with no mail count; the counts read a bo
   expect(metrics.rowsRead).toBeLessThan(20 * 14);
 });
 
-test('the Sunday review is created once, from 10:00 local time, in the Inbox, with counts and links', async () => {
-  const sunday = Date.parse('2026-10-25T16:00:00Z'); // 09:00 PDT
-  expect(await runJobs(env(), sunday)).toBe(Date.parse('2026-10-25T17:00:00Z'));
-  expect(await harness.db.prepare('SELECT count(*) AS n FROM weekly_reviews').first()).toEqual({ n: 0 });
-  const after = sunday + 90 * 60_000; // 10:30 PDT
-  expect(await runJobs(env(), after)).toBe(Date.parse('2026-10-26T13:00:00Z'));
-  const review = await harness.db
-    .prepare("SELECT r.state,t.title,t.description,t.project_id FROM weekly_reviews r JOIN tasks t ON t.id=r.task_id WHERE r.week='2026-W43'")
-    .first<{ state: string; title: string; description: string; project_id: string }>();
-  expect(review).toMatchObject({ state: 'created', title: '每周回顾 2026-W43', project_id: '' });
-  const body = review?.description ?? '';
-  expect(body).toMatch(/^统计 2026-10-25（只含计数）\n/);
-  expect(body).toContain('邮件：待处理 3，其中 1–14 天前收到的 2');
-  expect(body).toContain(
-    '收件箱最老的任务：https://tasks.example.test/?task=i3  https://tasks.example.test/?task=i2  https://tasks.example.test/?task=i1',
-  );
-  expect(body).not.toMatch(/Synthetic/);
-  // No second review that week, however often the object wakes.
-  await runJobs(env(), after + HOUR);
-  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title LIKE '每周回顾%'").first()).toEqual({ n: 1 });
-});
-
-test("the review goes to its routed project, and a week Todofy reviewed keeps Todofy's", async () => {
+test('Sunday creates no weekly review task: the jobs only count the day (owner, 2026-12-07)', async () => {
+  // A leftover route of the retired review must not bring it back either.
   await harness.db
     .prepare("INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('review','work',1)")
     .run();
-  const sunday = Date.parse('2026-11-01T18:30:00Z'); // 10:30 PST
-  await runJobs(env(), sunday);
-  expect(
-    await harness.db
-      .prepare("SELECT t.project_id FROM weekly_reviews r JOIN tasks t ON t.id=r.task_id WHERE r.week='2026-W44'")
-      .first(),
-  ).toEqual({ project_id: 'work' });
-  await harness.db
-    .prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W45','unknown','',1)")
-    .run();
-  expect(await runJobs(env(), Date.parse('2026-11-08T18:30:00Z'))).toBe(Date.parse('2026-11-09T14:00:00Z'));
-  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title='每周回顾 2026-W45'").first()).toEqual({
-    n: 0,
-  });
+  const sunday = Date.parse('2026-10-25T16:00:00Z'); // 09:00 PDT
+  // Counted on the spot, then due again on Monday 06:00 PDT: nothing is due at 10:00 any more.
+  expect(await runJobs(env(), sunday)).toBe(Date.parse('2026-10-26T13:00:00Z'));
+  const after = sunday + 90 * 60_000; // 10:30 PDT
+  expect(await runJobs(env(), after)).toBe(Date.parse('2026-10-26T13:00:00Z'));
+  expect(await runJobs(env(), Date.parse('2026-11-01T18:30:00Z'))).toBe(Date.parse('2026-11-02T14:00:00Z')); // PST
+  expect(await harness.db.prepare('SELECT count(*) AS n FROM weekly_reviews').first()).toEqual({ n: 0 });
+  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title LIKE '每周回顾%'").first()).toEqual({ n: 0 });
 });
 
-test("a review reads with its completion, and a week without its own task links the week before's", async () => {
-  const reviewTask = await harness.db
-    .prepare("SELECT task_id FROM weekly_reviews WHERE week='2026-W43'")
-    .first<{ task_id: string }>();
-  await harness.db
-    .prepare('UPDATE tasks SET completed=1,completed_at=? WHERE id=?')
-    .bind(Date.parse('2026-10-26T18:00:00Z'), reviewTask?.task_id)
-    .run();
+test("a legacy review reads with its completion, and a week without its own task links the week before's", async () => {
+  // Reviews written before the review task was retired (and copied from Todofy) still read.
+  await harness.db.batch([
+    harness.db
+      .prepare(
+        "INSERT INTO tasks(id,title,completed,completed_at,created_at,updated_at) VALUES('legacy-w43','Synthetic legacy review',1,?,1,1)",
+      )
+      .bind(Date.parse('2026-10-26T18:00:00Z')),
+    harness.db.prepare("INSERT INTO tasks(id,title,created_at,updated_at) VALUES('legacy-w44','Synthetic legacy review',1,1)"),
+    harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W43','created','legacy-w43',1)"),
+    harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W44','created','legacy-w44',1)"),
+    harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W45','unknown','',1)"),
+  ]);
   const reviewed = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }));
-  expect(reviewed).toMatchObject({ reviewTaskId: reviewTask?.task_id, mailPendingCount: 3, state: WeeklyReview_State.CREATED });
+  expect(reviewed).toMatchObject({ reviewTaskId: 'legacy-w43', mailPendingCount: 3, state: WeeklyReview_State.CREATED });
   expect(reviewed.completeTime?.seconds).toBe(BigInt(Date.parse('2026-10-26T18:00:00Z') / 1000));
   const copied = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-11-02' }));
   expect(copied.state).toBe(WeeklyReview_State.UNKNOWN);
@@ -208,7 +186,7 @@ test("a review reads with its completion, and a week without its own task links 
   ).rejects.toThrow(/Monday/);
 });
 
-test("Home's status arms the jobs object's Alarm and reports the newest day and the review's age", async () => {
+test("Home's status arms the jobs object's Alarm and reports the newest day, with no review age", async () => {
   // Ops runs in workerd on the real clock, after the fixed-clock review checks above.
   vi.useRealTimers();
   const jobs = await harness.mf.getWorker('tasks-jobs');
@@ -216,10 +194,6 @@ test("Home's status arms the jobs object's Alarm and reports the newest day and 
   const again = (await (await jobs.fetch('https://jobs.internal/')).json()) as { since: number };
   expect(again.since).toBe(first.since);
   const now = Date.now();
-  await harness.db
-    .prepare("UPDATE tasks SET completed_at=? WHERE id=(SELECT task_id FROM weekly_reviews WHERE week='2026-W43')")
-    .bind(now - 2 * DAY)
-    .run();
   const counted = now - 3 * DAY;
   await harness.db.batch(
     [
@@ -246,7 +220,7 @@ test("Home's status arms the jobs object's Alarm and reports the newest day and 
   expect(skew).toBeGreaterThanOrEqual(0);
   expect(skew).toBeLessThan(HOUR);
   expect(status.counters).toMatchObject({ inbox_open: 5, inbox_oldest_days: 12, overdue: 3, completed_7d: 4 });
-  expect(status.counters.review_age_days).toBe(2);
+  expect(status.counters).not.toHaveProperty('review_age_days');
   expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'warning', metrics: { age_hours: 72 } }]);
   expect(status.health).toBe('degraded');
 });

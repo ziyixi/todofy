@@ -528,7 +528,7 @@ test("the jobs object runs the first backup from Home's status, Ops reports it, 
   expect(status.signals.map((signal) => signal.code)).not.toContain('backup_failed');
   const latest = await json<{ key: string }>(LATEST);
   const manifest = await json<Manifest>(`${latest.key}${MANIFEST}`);
-  // The real jobs object may also create this week's review before planning the backup.
+  // The real jobs object writes no task (the weekly review task is retired), so the rows are the seeded ones.
   const taskRows = await harness.db.prepare('SELECT COUNT(*) AS n FROM tasks').first<number>('n');
   expect(taskRows).toBeGreaterThanOrEqual(TASK_ROWS);
   expect(manifest.tasks.tables.find((table) => table.name === 'tasks')?.rows).toBe(taskRows);

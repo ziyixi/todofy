@@ -50,7 +50,7 @@ denominator. Existing imported history, task IDs and old GTD day rows remain int
 Root proto defines one owner-authenticated, read-only `GetGtdReport`, for 1–31 account-local days and optional
 Work/Personal filtering. Five indexed D1 statements return daily counts, totals, membership and at most 100
 related task rows. Summary totals include the full matching period; the UI states when details are limited.
-The report does not read Mail. The day counts (`gtd_days`) are still written daily for the Sunday review and
+The report does not read Mail. The day counts (`gtd_days`) are still written daily for
 Ops; `ListGtdDays` and `ListWeeklyReviews` had no caller left and were retired (`proto/retired.json`), with no
 410 route: a stale tab gets the reload prompt from `x-tasks-build`. `GetWeeklyReview` remains.
 

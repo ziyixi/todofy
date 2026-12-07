@@ -209,13 +209,14 @@ priority each, `mail_settings`) are ordinary Tasks labels, separate from plannin
 
 The `TaskJobs` Durable Object (`jobs.ts`, `schedule.ts`) arms its own Alarm; Home's Ops status re-arms a lost one.
 After 06:00 local time it writes the day's GTD counts (`gtd.ts`: open tasks by age, the oldest, overdue and undated,
-for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). On Sunday
-from 10:00 it creates the weekly review task with its `weekly_reviews` row in one batch (`review.ts`): counts and
-trends against a week before, what stands out, the mail awaiting a decision and links, never a task title. GTD
+for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). It no
+longer creates a Sunday weekly review task (owner, 2026-12-07: the counts-only summary task was noise); Home's ops
+digest task was retired earlier (#189), so no machine-written summary tasks remain besides Watch's and the private
+app's notifications. GTD
 (`#/gtd`) now reviews Task/Step completion and recorded time through Overview, Completion and Time, using the
 bounded `GetGtdReport` rather than the legacy day counts. Its Time tab contains the former Focus Week/Month
-statistics; selecting a day opens editable Focus records. Plan's weekly review still reads GetWeeklyReview
-(the review task and mail count) and links to GTD Overview. Legacy days/reviews keep their values
+statistics; selecting a day opens editable Focus records. Plan's weekly review checklist still reads GetWeeklyReview
+(the mail count, and a legacy review task if the week has one) and links to GTD Overview. Legacy days/reviews keep their values
 ([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
 Every day at 10:00 UTC, and at once when the object has no backup state yet, it copies every table into the bucket
 `tasks-backups` (`backup-runner.ts`), one bounded step a second: the plan, then pages of each table into gzip parts,
