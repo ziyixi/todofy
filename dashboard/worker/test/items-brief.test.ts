@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityRow } from '../src/items/audit.ts';
 import {
-  ACTIVITY_MAX, BRIEF_MAX_BYTES, buildBrief, CHANGES_MAX, isSecurityCode, NEEDS_OWNER_MAX, SPEAK_REASONS, WINDOW_MAX_MS, type BriefInput, type BriefPolicy,
+  ACTIVITY_MAX, BRIEF_MAX_BYTES, buildBrief, CHANGES_MAX, isSecurityCode, NEEDS_OWNER_MAX, NEW_CRITICAL_MAX, SPEAK_REASONS, WINDOW_MAX_MS, type BriefInput, type BriefPolicy,
   type SpeakReason,
 } from '../src/items/brief.ts';
 import type { Item } from '../src/items/schema.ts';
@@ -139,6 +139,41 @@ describe('what the brief lists', () => {
       security: { count: 1, details: 'home_only' },
     });
     expect(JSON.stringify(brief)).not.toContain('access_token_expiring');
+  });
+
+  it('lists open new_critical items even before needs_owner, counting security ones only', () => {
+    const items = [
+      critical({ number: 12, app: 'watch', code: 'http_status', state: 'new', opened_at: NOW - 30 * MINUTE }),
+      critical({ number: 10, app: 'todofy', code: 'queue_stuck', state: 'in_progress', opened_at: SINCE - DAY, critical_at: NOW - HOUR }),
+      critical({ number: 17, app: 'links', code: 'backup_stale', state: 'approved_pending_fix', opened_at: NOW - 15 * MINUTE }),
+      critical({ number: 11, app: 'dashboard', code: 'access_token_expiring', state: 'new', opened_at: NOW - 20 * MINUTE }),
+      critical({ number: 13, app: 'dashboard', code: 'synthetic_drift', state: 'fixed_pending_verify', opened_at: NOW - 10 * MINUTE }),
+      // Excluded: opened before window without rising to critical in window, or shelved, or linked expected signal.
+      critical({ number: 14, opened_at: SINCE - 1 }),
+      critical({ number: 15, state: 'shelved', opened_at: NOW - 10 * MINUTE }),
+      critical({ number: 16, linked_to: 4, linked_until: NOW + 1 }),
+    ];
+    const light = buildBrief(input({ mode: 'light', items }));
+    expect(light.speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
+    expect(light.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
+    expect(light.new_critical).toEqual({
+      items: [
+        { id: 'M-10', app: 'todofy', code: 'queue_stuck', state: 'in_progress', age_seconds: (NOW - (SINCE - DAY)) / 1000 },
+        { id: 'M-12', app: 'watch', code: 'http_status', state: 'new', age_seconds: 30 * 60 },
+        { id: 'M-17', app: 'links', code: 'backup_stale', state: 'approved_pending_fix', age_seconds: 15 * 60 },
+      ],
+      omitted: 0,
+      security: { count: 2, details: 'home_only' },
+    });
+    expect(JSON.stringify(light)).not.toContain('access_token_expiring');
+    expect(JSON.stringify(light)).not.toContain('synthetic_drift');
+    // Without a policy every new_critical item is counted as security only.
+    const noPolicy = buildBrief(input({ mode: 'light', policy: NO_POLICY, items }));
+    expect(noPolicy.new_critical).toEqual({ items: [], omitted: 0, security: { count: 5, details: 'home_only' } });
+    // Caps at NEW_CRITICAL_MAX and counts omitted items.
+    const many = buildBrief(input({ mode: 'light', items: Array.from({ length: NEW_CRITICAL_MAX + 4 }, (_u, n) => critical({ number: n + 1 })) }));
+    expect(many.new_critical.items).toHaveLength(NEW_CRITICAL_MAX);
+    expect(many.new_critical.omitted).toBe(4);
   });
 
   it("takes the security class from the item's rule, from the code's name where no rule covers it, and for every item without a policy", () => {
