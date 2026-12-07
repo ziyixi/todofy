@@ -1,4 +1,4 @@
-# Operations for a second private application
+# Operations, gateway and off-site copies for a second private application
 
 Branch: claude/project-thread-xh47t6
 Status: merged
@@ -11,7 +11,9 @@ Archived: 2026-12-07
   `notes-release`.
 - `private_diagnostics.py` accepts fixed `STEP,<NAME>,<OK|FAILED>` lines from a private operation's step events, so a
   failed private operation names the step that failed without printing private output.
-- The `private` gitlink moves to the private commit that adds the application.
+- The `private` gitlink moves to the private commits that add the application, its gateway Worker, its off-site
+  copies and monthly restore drill, and let `k3s-apply` create a namespace that its own manifests declare before the
+  server-side diff of the objects inside it.
 
 ## Evidence
 
