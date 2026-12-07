@@ -572,6 +572,106 @@ it.each(["complete", "move"] as const)(
   },
 );
 
+it("bulk priority and label edits write every selected task once and keep the selection; delete covers descendants", async () => {
+  const parent = create(TaskSchema, {
+    id: "bulk-parent",
+    name: "tasks/bulk-parent",
+    title: "Synthetic bulk parent",
+    etag: "1",
+  });
+  const child = create(TaskSchema, {
+    id: "bulk-child",
+    name: "tasks/bulk-child",
+    title: "Synthetic bulk child",
+    parentId: parent.id,
+    labelIds: ["synthetic-label"],
+    etag: "1",
+  });
+  const updates: { name: string; paths: string[] }[] = [];
+  vi.spyOn(api, "updateTask").mockImplementation(async (request) => {
+    updates.push({
+      name: request?.task?.name || "",
+      paths: [...(request?.updateMask?.paths ?? [])],
+    });
+    return create(TaskSchema);
+  });
+  const deleted: string[] = [];
+  vi.spyOn(api, "deleteTask").mockImplementation(async (request) => {
+    deleted.push(request?.name || "");
+    return {} as never;
+  });
+  const list = {
+    tasks: [parent, child],
+    refresh: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() =>
+    useTaskActions({ page: "inbox", id: "" }, "sort_order", list, "2026-10-17"),
+  );
+  await act(() => result.current.setSelected(new Set([parent.id, child.id])));
+  await act(() => result.current.batch("priority", 1));
+  expect(updates).toEqual([
+    { name: parent.name, paths: ["priority"] },
+    { name: child.name, paths: ["priority"] },
+  ]);
+  expect(result.current.notice).toBe("Selected tasks updated");
+  expect(result.current.selected.size).toBe(2);
+  updates.length = 0;
+  // The child already has the label, so only the parent is written.
+  await act(() => result.current.batch("label", "synthetic-label"));
+  expect(updates).toEqual([{ name: parent.name, paths: ["label_ids"] }]);
+  expect(result.current.selected.size).toBe(2);
+  await act(() => result.current.batch("delete"));
+  expect(deleted).toEqual([parent.name]);
+  expect(result.current.notice).toBe("Selected tasks deleted");
+  expect(result.current.selected.size).toBe(0);
+});
+
+it("bulk date reschedules each task and clearing the date clears its repeat", async () => {
+  const task = create(TaskSchema, {
+    id: "bulk-dated",
+    name: "tasks/bulk-dated",
+    title: "Synthetic repeating task",
+    dueDate: "2026-10-17",
+    recurrence: "every week",
+    etag: "1",
+  });
+  const requests: { paths: string[]; dueDate?: string; recurrence?: string }[] =
+    [];
+  vi.spyOn(api, "updateTask").mockImplementation(async (request) => {
+    requests.push({
+      paths: [...(request?.updateMask?.paths ?? [])],
+      dueDate: request?.task?.dueDate,
+      recurrence: request?.task?.recurrence,
+    });
+    return create(TaskSchema);
+  });
+  const list = {
+    tasks: [task],
+    refresh: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() =>
+    useTaskActions({ page: "inbox", id: "" }, "sort_order", list, "2026-10-17"),
+  );
+  await act(() => result.current.setSelected(new Set([task.id])));
+  await act(() => result.current.batch("date", "2026-10-20", "UTC"));
+  expect(requests).toEqual([
+    {
+      paths: ["due_date", "due_datetime", "due_timezone"],
+      dueDate: "2026-10-20",
+      recurrence: undefined,
+    },
+  ]);
+  expect(result.current.notice).toBe("Selected tasks rescheduled");
+  expect(result.current.selected.size).toBe(0);
+  await act(() => result.current.setSelected(new Set([task.id])));
+  await act(() => result.current.batch("date", "", "UTC"));
+  expect(requests[1]).toEqual({
+    paths: ["due_date", "due_datetime", "due_timezone", "recurrence"],
+    dueDate: "",
+    recurrence: "",
+  });
+});
+
 function listView() {
   return {
     tasks: [],

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -12,6 +12,7 @@ import { type Catalog, type Task, describeError } from "../api";
 import { TaskMetadata } from "./TaskMetadata";
 import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
 import { Dialog } from "./Dialog";
+import { TaskQuickEdit } from "./TaskQuickEdit";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
 import {
   TaskMenuChooser,
@@ -27,7 +28,10 @@ export interface TaskRowProps {
   parentTitle?: string;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
-  onSelect: (id: string) => void;
+  /** Selection mode (defaults to any task being selected). */
+  selecting?: boolean;
+  /** `range` is a Shift-click: select every row from the last clicked one. */
+  onSelect: (id: string, range?: boolean) => void;
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
   menuActions?: TaskMenuActions;
@@ -46,6 +50,7 @@ export function TaskRow({
   parentTitle,
   busyIds,
   selected,
+  selecting = selected.size > 0,
   onSelect,
   onOpen,
   onComplete,
@@ -76,6 +81,15 @@ export function TaskRow({
   );
   const [deleteError, setDeleteError] = useState("");
   const deleteRequest = useRef("");
+  // The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row.
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    opener.current?.focus();
+  }, [editing]);
   function openProperty(property: TaskMenuProperty) {
     const anchor =
       origin.current === "context" ? contextAnchor.current : more.current;
@@ -99,6 +113,7 @@ export function TaskRow({
     catalog,
     busy: busyIds.has(task.id),
     onOpen: () => onOpen(task.id),
+    onQuickEdit: () => setEditing(true),
     onProperty: openProperty,
     onSelect: () => onSelect(task.id),
     selected: selected.has(task.id),
@@ -144,14 +159,16 @@ export function TaskRow({
       >
         <GripVertical size={15} />
       </button>
-      {selected.size > 0 ? (
+      {selecting ? (
         <span className="task-selection-slot">
           <input
             className="task-select"
             type="checkbox"
             aria-label={`Select ${task.title}`}
             checked={selected.has(task.id)}
-            onChange={() => onSelect(task.id)}
+            onChange={(event) =>
+              onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)
+            }
           />
         </span>
       ) : (
@@ -172,9 +189,11 @@ export function TaskRow({
         </button>
       )}
       <button
+        ref={opener}
         className="task-open"
         onClick={(event) => {
-          if (selected.size || event.metaKey || event.ctrlKey || event.shiftKey)
+          if (event.shiftKey) onSelect(task.id, true);
+          else if (selecting || event.metaKey || event.ctrlKey)
             onSelect(task.id);
           else onOpen(task.id);
         }}
@@ -286,6 +305,25 @@ export function TaskRow({
       )}
     </div>
   );
+  if (editing && menuActions)
+    return (
+      <li className="task-branch">
+        <TaskQuickEdit
+          task={task}
+          catalog={catalog}
+          onSave={(draft, original) => menuActions.saveTask(draft, original)}
+          onClose={() => {
+            returnFocus.current = true;
+            setEditing(false);
+          }}
+          onOpenDetails={() => {
+            setEditing(false);
+            onOpen(task.id);
+          }}
+        />
+        {childContent}
+      </li>
+    );
   return (
     <li className="task-branch">
       <ContextMenu.Root disabled={!menuActions}>

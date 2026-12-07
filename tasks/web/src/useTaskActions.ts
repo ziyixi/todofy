@@ -17,6 +17,22 @@ import type { useTaskView } from "./useTaskView";
 import type { TaskDropTarget, TaskRowDrop } from "./task-drag";
 
 /** What a completion writes: the task, by name, under its etag. */
+export type BatchAction =
+  | "complete"
+  | "move"
+  | "date"
+  | "priority"
+  | "label"
+  | "delete";
+const BATCH_NOTICES: Record<BatchAction, string> = {
+  complete: "Selected tasks completed",
+  move: "Selected tasks moved",
+  date: "Selected tasks rescheduled",
+  priority: "Selected tasks updated",
+  label: "Label added to selected tasks",
+  delete: "Selected tasks deleted",
+};
+
 export type CompletedTask = Pick<Task, "id" | "name" | "etag">;
 
 export function useTaskActions(
@@ -456,10 +472,22 @@ export function useTaskActions(
     setNotice("Task moved out of its parent");
     return true;
   }
-  async function batch(action: "complete" | "move", projectId = "") {
+  /**
+   * One action on every selected task. `value` is the destination project (move), date (date, "" clears it),
+   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock.
+   */
+  async function batch(
+    action: BatchAction,
+    value: string | number = "",
+    timeZone = "",
+  ) {
     const ids = [...selected];
+    if (!ids.length) return;
     setBusyIds(new Set(ids));
     setNotice("");
+    // Completing, moving or deleting a task changes its descendants too; the other edits are each task's own.
+    const subtree =
+      action === "complete" || action === "move" || action === "delete";
     try {
       // A subtask selected in an expanded branch is not one of the list's rows, so it is read once.
       const chosen = await Promise.all(
@@ -472,10 +500,9 @@ export function useTaskActions(
       const byId = new Map(
         [...list.tasks, ...chosen].map((task) => [task.id, task]),
       );
-      // Completing or moving a task changes its descendants too, so a selected descendant is covered by its
-      // topmost selected ancestor; writing it again would only fail on its now stale etag. An ancestor that is
-      // not one of the list's rows, such as Today's undated middle parent, is read once per batch, before any
-      // write.
+      // A selected descendant is covered by its topmost selected ancestor; writing it again would only fail on
+      // its now stale etag. An ancestor that is not one of the list's rows, such as Today's undated middle
+      // parent, is read once per batch, before any write.
       const ancestor = async (id: string) => {
         if (!id) return undefined;
         const known = byId.get(id);
@@ -488,7 +515,9 @@ export function useTaskActions(
       for (const task of chosen) {
         let root = task;
         let parent =
-          chosen.length > 1 ? await ancestor(task.parentId) : undefined;
+          subtree && chosen.length > 1
+            ? await ancestor(task.parentId)
+            : undefined;
         for (let depth = 0; parent && depth < 32; depth++) {
           if (selected.has(parent.id)) root = parent;
           parent = await ancestor(parent.parentId);
@@ -497,30 +526,16 @@ export function useTaskActions(
       }
       const targets = chosen.filter((task) => covered.has(task.id));
       for (const task of targets) {
-        if (action === "complete") await writeCompletion(task);
-        else
-          await api.updateTask({
-            etag: task.etag,
-            task: {
-              name: task.name,
-              etag: task.etag,
-              projectId,
-              sectionId: "",
-              parentId: "",
-            },
-            updateMask: { paths: ["project_id", "section_id", "parent_id"] },
-            requestId: crypto.randomUUID(),
-          });
+        await writeBatch(task, action, value, timeZone);
+        // Rescheduled, completed, moved and deleted tasks usually leave the view, so they leave the selection;
+        // a priority or label change keeps it for the next edit.
+        if (action === "priority" || action === "label") continue;
         const done = covered.get(task.id) ?? [task.id];
         setSelected(
           (current) => new Set([...current].filter((id) => !done.includes(id))),
         );
       }
-      setNotice(
-        action === "complete"
-          ? "Selected tasks completed"
-          : "Selected tasks moved",
-      );
+      setNotice(BATCH_NOTICES[action]);
     } catch (reason) {
       setNotice(describeError(reason));
     } finally {
@@ -533,6 +548,56 @@ export function useTaskActions(
           `${current} The task list could not refresh. Refresh the view.`.trim(),
         );
       }
+    }
+  }
+  async function writeBatch(
+    task: Task,
+    action: BatchAction,
+    value: string | number,
+    timeZone: string,
+  ) {
+    const write = (values: Partial<TaskDraft>, paths: string[]) =>
+      api.updateTask({
+        etag: task.etag,
+        task: { name: task.name, etag: task.etag, ...values },
+        updateMask: { paths },
+        requestId: crypto.randomUUID(),
+      });
+    if (action === "complete") await writeCompletion(task);
+    else if (action === "delete")
+      await api.deleteTask({
+        name: task.name,
+        etag: task.etag,
+        requestId: crypto.randomUUID(),
+      });
+    else if (action === "move")
+      await write({ projectId: String(value), sectionId: "", parentId: "" }, [
+        "project_id",
+        "section_id",
+        "parent_id",
+      ]);
+    else if (action === "priority")
+      await write({ priority: Number(value) }, ["priority"]);
+    else if (action === "label") {
+      if (task.labelIds.includes(String(value))) return;
+      await write({ labelIds: [...task.labelIds, String(value)] }, [
+        "label_ids",
+      ]);
+    } else {
+      // A timed step keeps its clock on the new day, as the row menu's date does; no date clears its repeat.
+      const date = String(value);
+      const zone = task.dueTimezone || timeZone;
+      const schedule = await scheduledDate(
+        date,
+        scheduledTime(task.dueDatetime, zone),
+        zone,
+      );
+      await write({ ...schedule, ...(!date ? { recurrence: "" } : {}) }, [
+        "due_date",
+        "due_datetime",
+        "due_timezone",
+        ...(!date ? ["recurrence"] : []),
+      ]);
     }
   }
   return {

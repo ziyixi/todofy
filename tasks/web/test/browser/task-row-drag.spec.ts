@@ -169,7 +169,7 @@ test("selection replaces the completion circle without moving the title, and nor
   expect(selected?.width).toBe(before?.width);
   await page
     .locator(".selection-bar")
-    .getByRole("button", { name: "Clear", exact: true })
+    .getByRole("button", { name: "Done selecting", exact: true })
     .click();
   await expect(taskRow.getByRole("checkbox")).toHaveCount(0);
   await title.click();

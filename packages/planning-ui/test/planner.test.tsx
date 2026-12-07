@@ -377,7 +377,7 @@ it("keeps timed steps readable while preventing their move, and marks rather tha
   expect(
     (
       tray.getByRole("button", {
-        name: "Drag step: Write the introduction",
+        name: /^Drag step: Write the introduction/u,
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);

@@ -1,0 +1,53 @@
+/* Bulk actions over the selection: one wrapping row, compact controls, Done at the end. */
+.selection-bar {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.selection-count {
+  margin-right: 4px;
+  font-weight: 600;
+}
+/* A select is as wide as its longest option (a project name), so each is fixed and short. */
+.selection-bar select {
+  width: 90px;
+}
+.selection-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 2px;
+  background: var(--line);
+}
+.selection-bar .text-button {
+  padding: 5px;
+}
+.selection-bar .text-button.danger {
+  color: var(--danger);
+}
+.selection-bar .spacer {
+  flex: 1;
+}
+.selection-toggle[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+@media (max-width: 640px) {
+  .selection-count {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+  .selection-divider {
+    display: none;
+  }
+}
+/* A narrow header keeps its title readable: the tools wrap below it instead of squeezing it. */
+@media (max-width: 760px) {
+  .view-header {
+    flex-wrap: wrap;
+  }
+  .view-header > :first-child {
+    flex: 1 1 180px;
+  }
+  .view-tools {
+    flex-wrap: wrap;
+  }
+}
