@@ -1,8 +1,9 @@
 # Close the operations automation follow-ups
 
 Branch: claude/ops-closeout
-Status: in-progress
+Status: merged
 Updated: 2026-12-07
+Archived: 2026-12-07
 
 ## Done
 
@@ -15,10 +16,7 @@ Updated: 2026-12-07
   The failure line carries a release error's fixed reason (at most an HTTP status); any other error still prints the
   generic line. The publish job's limit rises from 5 to 10 minutes for its reads' longer worst case.
   `handoff/content-config-retry.md` keeps the week's check.
-
-## Remaining
-
-1. Branch CI and `CI gate`, then merge on the green SHA.
+- Branch CI runs the Newsletter checks and `CI gate`; it merges on the green SHA.
 
 ## Evidence
 
