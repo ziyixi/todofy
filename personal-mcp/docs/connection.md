@@ -89,6 +89,14 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 
 ## Subscription behavior
 
+**Frozen since 2026-12-07.** The owner's OpenAI subscription ended on 2026-12-04 and no subscription was active, so
+`EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
+`events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
+tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
+only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
+[ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
+subscribe again from the App (each source takes a fresh baseline). The rest of this section describes the open path.
+
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.
 The default lifetime is 30 days; `ttlMs: null` has no expiration. Only `work.attention` accepts a `work_id` filter.

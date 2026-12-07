@@ -5,6 +5,9 @@ description: 在 ChatGPT Dots 中使用个人云的 Work、Watch、Tasks、Plan�
 
 # 个人云工作与 GTD
 
+> 已冻结（2026-12-07）：ChatGPT 推送链路暂停，事件订阅会被拒绝，这份技能不再随工具更新。重新启用前先按
+> `docs/connection.md` 的步骤把它和 Claude 的版本对齐。
+
 Tasks 保存正式任务和规划事实。先读取相关记录，再按用户要求执行；使用返回的 `stage`、`board_stage`、`must_start` 和依赖状态，不把自己的推测写成原生状态。
 
 ## 接续工作

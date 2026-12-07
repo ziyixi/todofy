@@ -30,7 +30,9 @@ Read the root AGENTS, this app's README and docs/connection.md.
   docs point to them. Claude's copy, `claude/skills/personal-cloud/SKILL.md`, differs only where Claude has no
   events, Dots schedules or delegation, and in its operations section (Duet through `/ops-owner`), which only
   Claude's copy has; ChatGPT's says only that it cannot see the operations connections. Duet's scheduled full and
-  light brief reads are the owner's authorized exception to not polling. Change both together.
+  light brief reads are the owner's authorized exception to not polling. Change both together, except while the
+  push path is frozen (`EVENTS_FROZEN`, docs/connection.md "Subscription behavior"): then only Claude's copy is kept
+  current, and reopening first brings ChatGPT's copy up to date.
 - Work memory belongs in the existing SQLite DO, with only `active`, `waiting`, `done`, `cancelled`. Business facts
   stay in their source; refs link Task, Codex, Watch, Recall, schedule and artifact identities. A checkpoint is silent;
   only a report requests a Work notification. `done` refuses unhandled reports, and a finished Work needs its owned

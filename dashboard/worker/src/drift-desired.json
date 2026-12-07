@@ -953,6 +953,11 @@
           "source": "config"
         },
         {
+          "name": "EVENTS_FROZEN",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "HOME",
           "type": "service",
           "source": "config"
