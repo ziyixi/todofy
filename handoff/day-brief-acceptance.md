@@ -1,0 +1,16 @@
+# Day brief acceptance after deploy
+
+Branch: none
+Status: follow-up
+Updated: 2026-12-07
+
+## Remaining
+
+1. After the Personal MCP deploys, a live `day_brief({})` from Claude answers every section with `unavailable`
+   empty, and `day_brief({mode: "light"})` is `none` when no new mail needs action and no notice is due.
+2. The owner saves the updated Claude skill (`personal-mcp/claude/skills/personal-cloud/SKILL.md`, which also carries
+   the mail de-noise and action-notice changes) in claude.ai; the connector lists `day_brief` and `mail_dismiss`.
+3. Duet's morning brief (07:30 PT) and light reads use `day_brief` instead of separate reads; that switch is tracked
+   with the Duet schedule change.
+
+Archive this file once 1 and 2 are observed.
