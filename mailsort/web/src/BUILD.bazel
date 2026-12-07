@@ -223,6 +223,7 @@ ts_source_library(
         ":src__views__label-detail",
         ":src__views__prompt",
         ":src__views__replay",
+        "//mailsort/web:node_modules/@ziyixi/ui-shell",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
@@ -236,7 +237,11 @@ js_library(
         ":styles.css",
     ],
     types = [":main.ts"],
-    deps = [":src__app"],
+    deps = [
+        ":src__app",
+        "//mailsort/web:node_modules/@ziyixi/ui-shell",
+        "//mailsort/web:node_modules/@ziyixi/ui-tokens",
+    ],
 )
 
 js_library(

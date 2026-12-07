@@ -5,7 +5,9 @@
 // that needs it, saying why there.
 import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
 
-export const JS_BUDGET_GZIP_BYTES = 56 * 1024
+// December 7: the shared app switcher (@ziyixi/ui-shell: its menu, keyboard handling and app icons) adds about 3 KiB,
+// 55.6 KiB measured; 60 KiB keeps the usual headroom.
+export const JS_BUDGET_GZIP_BYTES = 60 * 1024
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
 export const jsSize = assetsJsSize

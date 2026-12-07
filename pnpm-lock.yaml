@@ -453,6 +453,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
     devDependencies:
       '@eslint/js':
         specifier: 'catalog:'
@@ -619,6 +625,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
       d3-sankey:
         specifier: 'catalog:'
         version: 0.12.3
@@ -1202,6 +1214,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
     devDependencies:
       '@eslint/js':
         specifier: 'catalog:'
@@ -1629,6 +1647,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
     devDependencies:
       '@eslint/js':
         specifier: 'catalog:'

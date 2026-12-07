@@ -115,7 +115,7 @@ since included.
 
 ## Status and alerts
 
-- The 健康 page shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
+- The 运行 page (formerly 健康) shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
   verification.
 - Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (critical: no complete
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
@@ -174,7 +174,7 @@ The evidence goes first, so no restored row names an object that is not back yet
 failed, every other write is refused (`RESTORE_RUNNING`; Home's `setGuard` answers `unavailable`), the scheduler and
 the daily backup wait; reads go on. Three
 failed steps in a row fail it (`part_missing`, `part_mismatch`, `count_mismatch`, `manifest_changed` or
-`storage_error`); writes stay refused, and starting the restore again begins from step 1. The 健康 page shows its
+`storage_error`); writes stay refused, and starting the restore again begins from step 1. The 运行 page shows its
 progress and, when it ends, its verification: the rows of every table against the manifest and the evidence counts
 (restored, already present, missing, failing their hash).
 
@@ -212,7 +212,7 @@ path today: a recent mistake is restored from the daily backup like anything els
    缺失 0 and 校验不符 0. A failed restore names its code; start it again (the same name or another backup).
 4. Check a watch and its evidence (查看截图); the first checks then run as after any downtime. A pending change of the
    backup is confirmed by its confirmation fetch as usual and may be notified once.
-5. The restored object backs itself up at its next alarm, a second after the restore: 健康 and Home show that
+5. The restored object backs itself up at its next alarm, a second after the restore: 运行 and Home show that
    backup's age, then a new one every day at 11:23 UTC.
 
 ### On the owner's machine
