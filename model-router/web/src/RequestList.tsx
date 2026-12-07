@@ -19,7 +19,7 @@ export function RequestList({
       <div className="empty-state">
         <Inbox size={24} aria-hidden="true" />
         <h3>暂无请求</h3>
-        <p>尝试调整筛选条件，或在 Playground 运行一次推理。</p>
+        <p>尝试调整筛选条件，或在试运行里运行一次推理。</p>
       </div>
     )
   return (

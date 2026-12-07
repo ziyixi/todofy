@@ -146,19 +146,30 @@ describe('page shell', () => {
     expect(window.location.hash).toBe('#/usage')
   })
 
-  it('takes the keyboard from the skip link through the six tabs and 更多 to 刷新, then into the page', async () => {
+  it("names Home in its bar with the shared app switcher, which lists every owner app", async () => {
+    freezeClock()
+    serve(healthy())
+    renderApp()
+    const switcher = await screen.findByRole('button', { name: '个人控制台，切换应用' })
+    await userEvent.setup().click(switcher)
+    const apps = screen.getByRole('navigation', { name: '个人云应用' })
+    expect(within(apps).getByRole('link', { name: '个人控制台' })).toHaveAttribute('aria-current', 'page')
+    expect(within(apps).getByRole('link', { name: '网页监视' }).getAttribute('href')).toMatch(/^https:\/\/watch\./)
+  })
+
+  it('takes the keyboard from the skip link through the app switcher, the six tabs and 更多 to 刷新, then into the page', async () => {
     freezeClock()
     serve(healthy())
     renderApp()
     await screen.findByRole('link', { name: /^Mail Hero：/ })
     const user = userEvent.setup()
     const order: string[] = []
-    for (let n = 0; n < 9; n++) {
+    for (let n = 0; n < 10; n++) {
       await user.tab()
       const node = document.activeElement as HTMLElement
       order.push(node.getAttribute('aria-label') ?? node.querySelector('.visually-hidden')?.textContent ?? node.textContent ?? '')
     }
-    expect(order).toEqual(['跳到主要内容', '首页', '事项', '应用', '用量', '备份', '流程', '更多：用量、备份、流程', '刷新'])
+    expect(order).toEqual(['跳到主要内容', '个人控制台，切换应用', '首页', '事项', '应用', '用量', '备份', '流程', '更多：用量、备份、流程', '刷新'])
   })
 
   it('names every control on 首页, an app page, 备份 and 事项', async () => {

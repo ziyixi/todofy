@@ -1,27 +1,28 @@
 /* Light theme only: warm paper ground, off-white cards, ink text, one ink-blue accent (Home's palette).
    Status words carry a shape; colour only reinforces them. Hairlines, no shadows, no gradients. */
 :root {
+  /* Fleet's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
   color-scheme: light;
-  --bg: #f3f1ec;
-  --surface: #fcfbf8;
-  --surface-2: #f6f4ef;
-  --fg: #1d2126;
-  --fg-2: #3a3f46;
-  --muted: #5a5f66;
-  --border: #dcd7cc;
-  --line: #eeeae2;
-  --axis: #cfc9bc;
-  --tick: #8c8578;
-  --accent: #2b5c8a;
-  --accent-bg: #e4ecf4;
-  --ok: #1e6b43;
-  --ok-bar: #3e8e63;
-  --warn: #7a4b00;
-  --warn-bar: #d29a2c;
-  --bad: #9a2b21;
-  --bad-bar: #b8392e;
-  --unknown: #46536a;
-  --notice-bg: #fbf1dc;
+  --bg: var(--pc-bg);
+  --surface: var(--pc-surface);
+  --surface-2: var(--pc-surface-2);
+  --fg: var(--pc-fg);
+  --fg-2: var(--pc-fg-2);
+  --muted: var(--pc-muted);
+  --border: var(--pc-border);
+  --line: var(--pc-line);
+  --axis: var(--pc-border-strong);
+  --tick: var(--pc-tick);
+  --accent: var(--pc-accent);
+  --accent-bg: var(--pc-accent-bg);
+  --ok: var(--pc-ok);
+  --ok-bar: var(--pc-ok-bar);
+  --warn: var(--pc-warn);
+  --warn-bar: var(--pc-warn-bar);
+  --bad: var(--pc-danger);
+  --bad-bar: var(--pc-danger-bar);
+  --unknown: var(--pc-info);
+  --notice-bg: var(--pc-warn-bg);
 }
 *,
 *::before,
@@ -35,15 +36,15 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
-  font-size: 15px;
+  font-family: var(--pc-font-sans);
+  font-size: var(--pc-text-m);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 main {
-  max-width: 1120px;
+  max-width: var(--pc-content);
   margin: 0 auto;
-  padding: 32px 24px 48px;
+  padding: 20px var(--pc-space-4) 48px;
 }
 h1, h2, h3, p, dl, dd, ul {
   margin: 0;
@@ -70,7 +71,7 @@ p + p {
   margin-top: 6px;
 }
 code {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-family: var(--pc-font-mono);
   font-size: .82rem;
   overflow-wrap: anywhere;
   color: var(--fg-2);
@@ -91,12 +92,6 @@ select:focus-visible,
   color: var(--muted);
   font-size: .87rem;
 }
-.eyebrow {
-  font-size: .72rem;
-  letter-spacing: .14em;
-  color: var(--muted);
-  margin-bottom: 6px;
-}
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -106,22 +101,16 @@ select:focus-visible,
   white-space: nowrap;
 }
 
-/* Masthead and tabs */
-.masthead {
-  display: flex;
-  gap: 20px;
-  align-items: flex-end;
-  justify-content: space-between;
-}
-.masthead .muted {
-  margin-top: 6px;
+/* The page's one line under the app bar. */
+.lede {
+  margin-bottom: 18px;
 }
 button {
   font: inherit;
   font-size: .9rem;
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--pc-radius-m);
   padding: 8px 14px;
   background: var(--surface);
   white-space: nowrap;
@@ -134,29 +123,11 @@ button:disabled {
   opacity: .55;
   cursor: default;
 }
-.tabs {
-  display: flex;
-  gap: 28px;
-  margin: 24px 0 22px;
-  border-bottom: 1px solid var(--border);
-}
-.tabs a {
-  padding: 8px 0 10px;
-  margin-bottom: -1px;
-  color: var(--muted);
-  text-decoration: none;
-  border-bottom: 2px solid transparent;
-}
-.tabs a[aria-current='page'] {
-  color: var(--fg);
-  font-weight: 650;
-  border-bottom-color: var(--accent);
-}
 
 /* Cards */
 section {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--pc-radius-l);
   background: var(--surface);
   padding: 22px 24px;
   margin-bottom: 16px;
@@ -227,7 +198,7 @@ article h3 {
   display: inline-block;
   background: var(--notice-bg);
   color: var(--warn);
-  border-radius: 6px;
+  border-radius: var(--pc-radius-s);
   padding: 2px 10px;
 }
 .node header {
@@ -255,7 +226,7 @@ article h3 {
   gap: 1px;
   background: var(--line);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--pc-radius-m);
   overflow: hidden;
 }
 .tiles > div {
@@ -398,7 +369,7 @@ footer {
   margin-left: 8px;
   padding: 5px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--pc-radius-m);
   background: var(--surface);
   color: var(--fg);
 }
@@ -409,7 +380,7 @@ footer {
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--pc-radius-m);
   padding: 2px;
   margin: 0;
   background: var(--surface);
@@ -427,7 +398,7 @@ footer {
 .segmented span {
   display: block;
   padding: 5px 12px;
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
   font-size: .87rem;
   color: var(--muted);
   white-space: nowrap;
@@ -553,7 +524,7 @@ footer {
   pointer-events: none;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--pc-radius-m);
   padding: 8px 10px;
   font-size: .8rem;
   min-width: 132px;
@@ -592,7 +563,7 @@ footer {
   overflow: auto;
   margin-top: 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--pc-radius-m);
 }
 table {
   border-collapse: collapse;
@@ -670,14 +641,12 @@ thead th {
   main {
     padding: 20px 16px 40px;
   }
-  .masthead {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
-  }
   section {
     padding: 18px 16px;
-    border-radius: 10px;
+    border-radius: var(--pc-radius-m);
+  }
+  .pc-appbar .pc-appbar-end button {
+    padding: 6px 10px;
   }
   .tiles > div {
     padding: 12px;

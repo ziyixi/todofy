@@ -132,19 +132,19 @@ test('request pagination and filters switch dropdowns, use bounded API calls, an
   expect(screen.queryByRole('button', { name: '重置筛选' })).not.toBeInTheDocument()
 })
 
-test('opens a private request then copies it into Playground without submitting it', async () => {
+test('opens a private request then copies it into 试运行 without submitting it', async () => {
   const user = userEvent.setup()
   const api = mockApi()
   window.history.replaceState(null, '', '/#/requests')
   renderApp(<App api={api} />)
   await user.click(await screen.findByRole('button', { name: /synthetic-app/ }))
   const detail = await screen.findByRole('complementary', { name: '请求详情' })
-  await waitFor(() => expect(within(detail).getByRole('button', { name: '复制到 Playground' })).toBeEnabled())
-  await user.click(within(detail).getByRole('button', { name: '复制到 Playground' }))
+  await waitFor(() => expect(within(detail).getByRole('button', { name: '复制到试运行' })).toBeEnabled())
+  await user.click(within(detail).getByRole('button', { name: '复制到试运行' }))
   expect(await screen.findByLabelText('输入')).toHaveValue('Synthetic input')
   expect(screen.getByLabelText('Instructions 1')).toHaveValue('Synthetic instructions')
   expect(api.generate).not.toHaveBeenCalled()
-  expect(screen.getByRole('link', { name: 'Playground' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: '试运行' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('skip link focuses the current main content and keeps the selected tab', async () => {
