@@ -1,0 +1,74 @@
+# Move the private pin only forward and release only from the current main
+
+Branch: claude/project-thread-gvj3gz
+Status: in-progress
+Updated: 2026-12-07
+
+## Done
+
+- Private Bazel (`private-check.yml`) takes `require_on_main` (boolean, default false) and `forward` (`''`,
+  `when-base`, `required`; default `''`). `require_on_main` reuses the checkout's existing `branch: main` mode (the
+  `PRIVATE_CHECKOUT_NOT_ON_MAIN` refusal that a branch push's `pin` job and every main run already use): the plan
+  job's ancestry checkout takes `main` when the caller asks for it or the run is on `main`. The checkout action itself
+  is unchanged.
+- A new plan step right after the baseline import, `Require the pinned private revision forward of the base`: the
+  base's own gitlink must be the pinned commit or one of its ancestors. Codes: `PRIVATE_PIN_FORWARD`,
+  `PRIVATE_PIN_FORWARD_NO_BASE` (`when-base` with a base that pins none), `PRIVATE_PIN_NOT_FORWARD`,
+  `PRIVATE_PIN_BASE_MISSING` (`required` without a base gitlink), `PRIVATE_PIN_INPUT_INVALID` (a value that is not 40
+  lower-case hex, or another mode). `''` skips the step; it runs whether or not the plan is verified.
+- CI's `Private Bazel` passes `forward: when-base` (its `needs` stays `private-prep`). The Private lane's plan passes
+  `require_on_main: true` and `forward: required`, so the lane plans only a pin on the private `main` that descends
+  from the released private commit (the released parent's gitlink), a rehearsal's too.
+- Private release takes `require_current_main` (boolean, default false). Its first step, inside the
+  `private-production` lock and before the checkouts and the entry point, reads `main`'s head up to three times and
+  fails `PRIVATE_RELEASE_MAIN_MOVED` unless it is the caller's commit (`PRIVATE_RELEASE_MAIN_UNAVAILABLE` when GitHub
+  does not answer). The lane's release passes `true`, Private operations passes `inputs.operation == 'release'`, and
+  CI's callers and the lane's read-only check keep the default.
+- Home: the comment above `ACTIONS_WORKFLOWS` says the private release runs in the Private lane and reconcile reports
+  its failures. Comment only.
+- `docs/ci-cd.md`: the forward check and its codes, the lane plan's main and forward requirements, a rehearsal's plan,
+  `require_current_main` and its codes, and the rollback step that a re-run of Private operations is refused once
+  `main` moved.
+- Tests: checkout rows (a retried first main fetch, no main fetch for `any`, a non-main commit refused with full
+  history, the plan checkout's branch truth table); the forward step run with bash on a synthetic repository (forward,
+  equal, backward, divergent, missing object, empty base with each mode, non-hex values, bad modes); the current-main
+  step run with bash and a stub `gh` (match, mismatch, retried and malformed reads, unavailable, skipped when false);
+  the `with:` of every Private Bazel and Private release caller.
+- `handoff/private-lane-reconcile-acceptance.md`: the checks after #286 merged moved to Done.
+
+## Remaining
+
+- The private docs pull request (the private root HANDOFF's release and pin rules) merges first, as a merge commit.
+- The lander moves this branch's `private/` gitlink to that merge commit, with the ancestry and log checks, then
+  dispatches the Private lane on this branch: the plan's main and forward checks pass (`PRIVATE_PIN_FORWARD`), `admit`
+  prints, and the release and Home's deploy skip.
+- Before the merge the lander checks that no long-running job of the private application is live.
+- The last commit archives this file to `docs/history/handoff/<date>-private-pin-forward.md`.
+
+## Merge order
+
+1. The private docs pull request (merge commit).
+2. This branch, on `main` after #286 (4ee972aa), with the gitlink moved to step 1's merge commit; branch CI green
+   (Private Bazel prints `PRIVATE_PIN_FORWARD` from the merge base's gitlink); squash merge.
+
+## Evidence
+
+- Direct tests with the container's SSH-to-HTTPS URL rewrite for GitHub unset (it sends the checkout's fetches past
+  the fake ssh): `.github/scripts` suites 342 OK, `tools/bazel/ci` 196 OK. With the rewrite, the same checkout tests fail on
+  this branch and on `main` alike, and nothing else does.
+- Mutations of each new rule (the forward codes, the step's condition, the branch expression, each caller's inputs,
+  the main comparison, the retry and the default) are each caught by a test.
+- Workflows parse as YAML; actionlint is clean on the five changed workflows.
+- Release impact: changing Private release selects the private release (an input of the private `:release`), and the
+  Home comment selects Home's release (`//dashboard:release`); no `recipe:` target.
+
+## After release
+
+- The merge's CI: the mode marker and `Defer Home to the private lane` succeed, `Dashboard deploy` is skipped, `CI
+  gate` green, Private Bazel prints `PRIVATE_PIN_FORWARD`.
+- The lane at the merge commit: the plan passes the main and forward checks, `admit` goes, `Private deploy` prints
+  `PRIVATE_RELEASE_MAIN_CURRENT` and releases, Home is owed and redeployed, `PRIVATE_LANE_SETTLED`; its reconcile is
+  green, the private revision check reports the pin settled and `metrics.py lane` lists this pin.
+- Rollback: `PRIVATE_LANE=old` if the lane misbehaves. To remove the change, revert the workflow, test, docs and
+  comment changes and keep the gitlink (the forward check refuses a backward one); reverting Private release is
+  itself another full private release.
