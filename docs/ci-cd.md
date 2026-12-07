@@ -383,10 +383,12 @@ On `ready`, the lane's `Private deploy` runs Private release with the gitlink at
 and secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
 holds the private release lock it first requires `main` to still be the run's commit (`require_current_main`, see
 [Private checks](#private-checks)); a release refused with `PRIVATE_RELEASE_MAIN_MOVED` fails `Private lane settled`,
-and the lane run of the newer commit releases. `home`
-then compares Home's inputs against R: the gitlink when this run released it, otherwise the newest released private
-commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe,
-which requires `main` to still be the run's commit and CI to have succeeded there) for one of these reasons:
+and the next lane run on a green `main` commit releases: the newer commit's lane run once its CI push run succeeds,
+or the daily run or a dispatch on `main` once `main`'s CI is green (until then `admit` answers `ci_not_green`;
+Private operations `release` dispatched on `main`'s head releases meanwhile). `home` then compares Home's inputs
+against R: the gitlink when this run released it, otherwise the newest released private commit. Home is redeployed
+(`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe, which requires `main` to still
+be the run's commit and CI to have succeeded there) for one of these reasons:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the run's commit (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
