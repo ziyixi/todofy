@@ -1,11 +1,14 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
 import { toWire } from '@ziyixi/proto/wire-json';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import { FleetStatusSchema, ListNodesResponseSchema } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { client } from './api.ts';
 import { Overview } from './Overview.tsx';
 import { ResourcesView } from './ResourcesView.tsx';
+import '@ziyixi/ui-tokens/tokens.css';
+import '@ziyixi/ui-shell/shell.css';
 import './style.css';
 
 type View = 'overview' | 'resources';
@@ -26,8 +29,18 @@ function useView(): View {
   return view;
 }
 
+/** The app's name in its bar: the shared app switcher, which opens every owner app. */
+function Brand() {
+  const slot = useRef<HTMLDivElement>(null);
+  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'fleet' }) : undefined), []);
+  return <div ref={slot} />;
+}
+
 export function App() {
   const view = useView();
+  useEffect(() => {
+    document.title = `${TABS.find((tab) => tab.view === view)?.name ?? ''} · ${appName('fleet')}`;
+  }, [view]);
   const queryClient = useQueryClient();
   const fetching = useIsFetching() > 0;
   const status = useQuery({
@@ -45,37 +58,40 @@ export function App() {
   const now = status.dataUpdatedAt || Date.now();
 
   return (
-    <main>
-      <header className="masthead">
-        <div>
-          <p className="eyebrow">PERSONAL CLOUD / FLEET</p>
-          <h1>服务器与后台服务</h1>
-          <p className="muted">GitHub 发布，Cloudflare 保存观测。这里显示状态，不远程执行命令。</p>
+    <>
+      <header className="pc-appbar">
+        <div className="pc-appbar-inner">
+          <Brand />
+          <nav className="pc-tabs" aria-label="视图">
+            {TABS.map((tab) => (
+              <a key={tab.view} className="pc-tab" href={tab.hash} aria-current={view === tab.view ? 'page' : undefined}>{tab.name}</a>
+            ))}
+          </nav>
+          <div className="pc-appbar-end">
+            <button type="button" disabled={fetching} onClick={() => void queryClient.refetchQueries({ type: 'active' })}>
+              刷新状态
+            </button>
+          </div>
         </div>
-        <button type="button" disabled={fetching} onClick={() => void queryClient.refetchQueries({ type: 'active' })}>
-          刷新状态
-        </button>
       </header>
-      <nav className="tabs" aria-label="视图">
-        {TABS.map((tab) => (
-          <a key={tab.view} href={tab.hash} aria-current={view === tab.view ? 'page' : undefined}>{tab.name}</a>
-        ))}
-      </nav>
-      {view === 'resources' ? (
-        <ResourcesView nodes={nodes.data ?? []} loading={nodes.isPending} failed={nodes.isError} />
-      ) : (
-        <>
-          {status.error && (
-            <p role="alert">无法读取状态。登录过期时请刷新页面；旧观测不代表当前健康。</p>
-          )}
-          {!snapshot && !status.error && <p role="status">正在读取状态…</p>}
-          {snapshot && <Overview view={snapshot} nodes={nodes.data} nodesError={nodes.isError} now={now} />}
-        </>
-      )}
-      <footer>
-        <a href={import.meta.env.VITE_HOME_URL}>返回 Home</a>
-        {snapshot && <> · 监控版本 <code>{snapshot.build_sha || '本地开发'}</code></>}
-      </footer>
-    </main>
+      <main>
+        <p className="muted lede">服务器与后台服务：GitHub 发布，Cloudflare 保存观测。这里显示状态，不远程执行命令。</p>
+        {view === 'resources' ? (
+          <ResourcesView nodes={nodes.data ?? []} loading={nodes.isPending} failed={nodes.isError} />
+        ) : (
+          <>
+            {status.error && (
+              <p role="alert">无法读取状态。登录过期时请刷新页面；旧观测不代表当前健康。</p>
+            )}
+            {!snapshot && !status.error && <p role="status">正在读取状态…</p>}
+            {snapshot && <Overview view={snapshot} nodes={nodes.data} nodesError={nodes.isError} now={now} />}
+          </>
+        )}
+        <footer>
+          <a href={import.meta.env.VITE_HOME_URL}>返回 Home</a>
+          {snapshot && <> · 监控版本 <code>{snapshot.build_sha || '本地开发'}</code></>}
+        </footer>
+      </main>
+    </>
   );
 }

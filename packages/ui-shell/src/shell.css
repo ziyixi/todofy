@@ -220,12 +220,31 @@
   font-weight: 600;
 }
 
+@media (min-width: 720px) {
+  .pc-appbar-inner {
+    min-height: 64px;
+    gap: var(--pc-space-6);
+  }
+}
+
 @media (max-width: 719px) {
   .pc-switcher-name {
     font-size: var(--pc-text-m);
   }
 
   .pc-appbar-inner {
+    flex-wrap: wrap;
+    row-gap: 0;
     padding: 0 var(--pc-space-3);
+  }
+
+  /* On a phone the tabs take their own scrolling row under the name and the actions. */
+  .pc-appbar-inner > .pc-tabs {
+    order: 3;
+    flex-basis: calc(100% + 2 * var(--pc-space-3));
+    min-height: var(--pc-touch);
+    margin: 0 calc(-1 * var(--pc-space-3));
+    padding: 0 var(--pc-space-1);
+    border-top: 1px solid var(--pc-line);
   }
 }

@@ -51,7 +51,7 @@ export function RequestDetail({
           }}
         >
           <ArrowUpRight size={14} aria-hidden="true" />
-          复制到 Playground
+          复制到试运行
         </button>
       </div>
       {query.isPending && (

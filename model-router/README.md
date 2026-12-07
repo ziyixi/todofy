@@ -1,7 +1,7 @@
 # Model Router
 
 个人云的统一模型入口。应用使用根 `modelrouter.inference.v1`；供应商协议、连接、用量和估价集中在 Router。
-私人控制台提供调用趋势、请求详情和 Playground。
+私人控制台（界面名「模型路由」）提供调用趋势、请求详情和试运行（Playground）。
 
 ```sh
 bazel test //model-router:check
@@ -9,7 +9,7 @@ bazel build //model-router
 ```
 
 - `worker/`：鉴权、统一 API、供应商适配和 `RouterEngine`。
-- `web/`：用量、详情、Playground。
+- `web/`：用量、详情、试运行；共享的应用栏与切换器来自 `packages/ui-shell`，颜色来自 `packages/ui-tokens`。
 - `migrations/`：D1 请求元数据；输入/输出放私有 R2。
 - VPS `codex-gateway/`：固定版本的官方 Codex SDK，保留既有订阅登录。
 

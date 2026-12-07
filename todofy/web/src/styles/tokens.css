@@ -1,51 +1,31 @@
-/* The fixed token set. Components use only these; tints are derived with color-mix. */
+/* Todofy's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in main.tsx). Components use
+   only these; tints are derived with color-mix. The page opts in to the shared night scheme (data-color-scheme="auto"
+   in index.html), so the dark values come from the shared tokens as well. */
 :root {
-  color-scheme: light;
-  --bg: #f5f6f3;
-  --surface: #ffffff;
-  --fg: #1b2220;
-  --muted: #5e6a65;
-  --border: #dde2de;
-  --accent: #2b6b5a;
-  --danger: #b4382f;
-  --warn: #9a5b00;
-  --ok: #2c7a4b;
-  /* Categorical chart colours: distinct hue and lightness, each at least 4.5:1 on --surface.
-     Blue and orange come first; they stay apart under red-green colour-vision deficiency. */
-  --series-1: #1f6fc5;
-  --series-2: #b85c00;
-  --series-3: #2b7a4b;
-  --series-4: #8e44ad;
-  --series-5: #c0396b;
+  --bg: var(--pc-bg);
+  --surface: var(--pc-surface);
+  --fg: var(--pc-fg);
+  --muted: var(--pc-muted);
+  --border: var(--pc-border);
+  --accent: var(--pc-accent);
+  --danger: var(--pc-danger);
+  --warn: var(--pc-warn);
+  --ok: var(--pc-ok);
+  /* Categorical chart colours, each at least 3:1 on --surface in both schemes. */
+  --series-1: var(--pc-series-1);
+  --series-2: var(--pc-series-2);
+  --series-3: var(--pc-series-3);
+  --series-4: var(--pc-series-4);
+  --series-5: var(--pc-series-5);
 
-  --text-s: 0.8125rem;
-  --text-m: 0.9375rem;
-  --text-l: 1.25rem;
+  --text-s: var(--pc-text-s);
+  --text-m: var(--pc-text-m);
+  --text-l: var(--pc-text-l);
 
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 16px;
-  --space-4: 24px;
+  --space-1: var(--pc-space-1);
+  --space-2: var(--pc-space-2);
+  --space-3: var(--pc-space-4);
+  --space-4: var(--pc-space-5);
 
-  --radius: 10px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #111513;
-    --surface: #191e1c;
-    --fg: #e4eae7;
-    --muted: #97a39e;
-    --border: #2b3330;
-    --accent: #6cc2a6;
-    --danger: #f07b71;
-    --warn: #e2a84c;
-    --ok: #6fcf97;
-    --series-1: #6aa8f0;
-    --series-2: #e39a4a;
-    --series-3: #6fcf97;
-    --series-4: #c08be0;
-    --series-5: #f07fa8;
-  }
+  --radius: var(--pc-radius-l);
 }
