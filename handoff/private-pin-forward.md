@@ -53,19 +53,23 @@ Updated: 2026-12-07
 
 ## Evidence
 
-- Direct tests with the container's SSH-to-HTTPS URL rewrite for GitHub unset (it sends the checkout's fetches past
-  the fake ssh): `.github/scripts` suites 342 OK, `tools/bazel/ci` 196 OK. With the rewrite, the same checkout tests fail on
-  this branch and on `main` alike, and nothing else does.
-- Mutations of each new rule (the forward codes, the step's condition, the branch expression, each caller's inputs,
-  the main comparison, the retry and the default) are each caught by a test.
+- Direct tests with the container's SSH-to-HTTPS URL rewrite for GitHub unset (it sends the checkout harness's
+  fetches past the fake ssh): ten `.github/scripts` suites 337 OK, `tools/bazel/ci` 196 OK, the same as on `main`.
+  With the rewrite, only the checkout harness's subtests fail, on `main` (13) as on this branch (16: the same plus
+  the three new harness rows).
+- Bazel: `//.github/scripts:audit_test`, `//.github/scripts:docs_test`, `//handoff:check_test` and
+  `//tools/bazel/ci:check` pass; `python3 tools/handoff/handoff_check.py --repo .` has no finding.
+- 14 mutations of the new rules (the forward codes and condition, the branch expression, each caller's inputs, the
+  main comparison, the retry, the step's condition and the input's default) each fail a test.
 - Workflows parse as YAML; actionlint is clean on the five changed workflows.
-- Release impact: changing Private release selects the private release (an input of the private `:release`), and the
-  Home comment selects Home's release (`//dashboard:release`); no `recipe:` target.
+- Release impact: `attr(tags, 'release:', //...)` over the changed labels' rdeps is `//dashboard:release` (the Home
+  comment only); `recipe:` is empty. Of the changed labels only `private-release.yml` is an input of the private
+  `:release`, so the plan selects a private release.
 
 ## After release
 
-- The merge's CI: the mode marker and `Defer Home to the private lane` succeed, `Dashboard deploy` is skipped, `CI
-  gate` green, Private Bazel prints `PRIVATE_PIN_FORWARD`.
+- The merge's CI: the mode marker and `Defer Home to the private lane` succeed, `Dashboard deploy` is skipped,
+  `CI gate` is green and Private Bazel prints `PRIVATE_PIN_FORWARD`.
 - The lane at the merge commit: the plan passes the main and forward checks, `admit` goes, `Private deploy` prints
   `PRIVATE_RELEASE_MAIN_CURRENT` and releases, Home is owed and redeployed, `PRIVATE_LANE_SETTLED`; its reconcile is
   green, the private revision check reports the pin settled and `metrics.py lane` lists this pin.
