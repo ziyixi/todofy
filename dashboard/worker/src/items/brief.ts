@@ -33,6 +33,7 @@ export type SpeakReason = (typeof SPEAK_REASONS)[number];
 
 export const BRIEF_MAX_BYTES = 16 * 1024;
 export const NEEDS_OWNER_MAX = 20;
+export const NEW_CRITICAL_MAX = 20;
 export const ACTIVITY_MAX = 50;
 export const CHANGES_MAX = 20;
 /** Activity counts, headlines and connections due for renewal: at most this many each. */
@@ -122,6 +123,14 @@ export interface NeedsOwnerEntry {
   readonly age_seconds: number;
 }
 
+export interface CriticalItemEntry {
+  readonly id: string;
+  readonly app: string;
+  readonly code: string;
+  readonly state: (typeof OPEN_STATES)[number];
+  readonly age_seconds: number;
+}
+
 export interface ActivityEntry {
   readonly at: string;
   readonly via: Via;
@@ -140,6 +149,13 @@ export interface Brief {
     readonly items: readonly NeedsOwnerEntry[];
     readonly omitted: number;
     /** Security items needing the owner: details only on Home. */
+    readonly security: { readonly count: number; readonly details: 'home_only' };
+  };
+  /** Open critical items that opened or became critical in the window (what triggered `new_critical`). */
+  readonly new_critical: {
+    readonly items: readonly CriticalItemEntry[];
+    readonly omitted: number;
+    /** Security items in this window: details only on Home. */
     readonly security: { readonly count: number; readonly details: 'home_only' };
   };
   readonly activity: {
@@ -212,13 +228,17 @@ function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
   };
 }
 
+function isNewCritical(item: Item, since: number, now: number): boolean {
+  return item.severity === 'critical' && OPEN_STATES.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
+    && !(item.linked_until !== null && item.linked_until > now);
+}
+
 function reasons(input: BriefInput, since: number): SpeakReason[] {
   const { now, items, health, headline } = input;
   const found = new Set<SpeakReason>();
   if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
-  if (items.some((item) => item.severity === 'critical' && OPEN_STATES.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
-    && !(item.linked_until !== null && item.linked_until > now))) found.add('new_critical');
+  if (items.some((item) => isNewCritical(item, since, now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
   if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since) found.add('agent_round_failed');
@@ -254,11 +274,12 @@ const bytes = (brief: Brief): number => new TextEncoder().encode(JSON.stringify(
 function fit(brief: Brief): Brief {
   let out = brief;
   while (bytes(out) > BRIEF_MAX_BYTES) {
-    const { activity, changes, infra_changes: merges, needs_owner: waiting } = out;
+    const { activity, changes, infra_changes: merges, needs_owner: waiting, new_critical: critical } = out;
     if (activity.entries.length > 0) out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
     else if (changes.entries.length > 0) out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
     else if (merges.entries.length > 0) out = { ...out, infra_changes: { ...merges, entries: merges.entries.slice(0, -1), omitted: merges.omitted + 1 } };
     else if (waiting.items.length > 0) out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
+    else if (critical.items.length > 0) out = { ...out, new_critical: { ...critical, items: critical.items.slice(0, -1), omitted: critical.omitted + 1 } };
     else break;
   }
   return out;
@@ -326,6 +347,12 @@ export function buildBrief(facts: BriefInput): Brief {
   const security = input.policy.security;
   const listed = waiting.filter((item) => !security(item.app, item.code));
   const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);
+  const critical = input.items.filter((item) => isNewCritical(item, since, now)).sort((a, b) => a.number - b.number);
+  const criticalListed = critical.filter((item) => !security(item.app, item.code));
+  const criticalShown: CriticalItemEntry[] = criticalListed.map((item) => ({
+    id: item.id, app: item.app, code: item.code, state: item.state,
+    age_seconds: Math.max(Math.floor((now - item.opened_at) / 1000), 0),
+  }));
   const activity = input.activity.filter((row) => row.at >= since);
   const visible = activity.filter((row) => row.app === null || row.code === null || !security(row.app, row.code));
   const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
@@ -340,6 +367,11 @@ export function buildBrief(facts: BriefInput): Brief {
       items: shown.slice(0, NEEDS_OWNER_MAX),
       omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),
       security: { count: waiting.length - listed.length, details: 'home_only' },
+    },
+    new_critical: {
+      items: criticalShown.slice(0, NEW_CRITICAL_MAX),
+      omitted: Math.max(criticalShown.length - NEW_CRITICAL_MAX, 0),
+      security: { count: critical.length - criticalListed.length, details: 'home_only' },
     },
     activity: {
       entries: visible.slice(0, ACTIVITY_MAX).map((row) => ({

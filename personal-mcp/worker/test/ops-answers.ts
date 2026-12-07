@@ -31,6 +31,10 @@ export const OPS_ANSWERS: { readonly [M in keyof W.OpsAgentService]: Awaited<Ret
         recommendation: 'runtime_op', actions: [{ plan_id: 'p-synthetic-1', fingerprint: '0123456789abcdef0123456789abcdef' }], age_seconds: 60 }],
       omitted: 0, security: { count: 0, details: 'home_only' },
     },
+    new_critical: {
+      items: [{ id: 'M-7', app: 'synthetic-app', code: 'synthetic_signal', state: 'needs_owner', age_seconds: 60 }],
+      omitted: 0, security: { count: 0, details: 'home_only' },
+    },
     activity: { entries: [], counts: {}, security: 0, truncated: false, refused: {} },
     changes: { entries: [], omitted: 0 },
     health: { last_round: null, round_running: false, agent: 'normal', last_tick_at: AT, brief_read_at: null, renewal_due: [] },
