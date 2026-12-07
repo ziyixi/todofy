@@ -913,7 +913,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "#!/bin/sh\n"
             f'echo "$*" >> "{calls}"\n'
             f'answer=$(head -n 1 "{queue}")\n'
-            f'sed -i 1d "{queue}"\n'
+            f'tail -n +2 "{queue}" > "{queue}.next" && mv "{queue}.next" "{queue}"\n'
             'echo "synthetic-gh-diagnostic" >&2\n'
             'case "$answer" in\n'
             '  exit*) exit "${answer#exit}" ;;\n'
