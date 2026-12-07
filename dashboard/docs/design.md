@@ -427,7 +427,9 @@ at most 500 characters, marked as relayed, and only guides a new diagnosis. Evid
 numbers, timestamps and ids only, by ops-v1's formats.
 
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
-options' ids and fingerprints), the window's activity (at most 50 successful writes, their counts, and the refused ones
+options' ids and fingerprints), the open critical items that opened or became critical in the window (`new_critical`, at
+most 20, with id, app, signal code, open state and age, so a light read can name what triggered `new_critical` before an
+ops round moves it to `needs_owner`, with security items counted only), the window's activity (at most 50 successful writes, their counts, and the refused ones
 counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
 refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
 window's CI and infrastructure merges (§4.2, at most 20, newest first), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
