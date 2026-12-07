@@ -7,7 +7,7 @@ const OVERLAY = "(display-mode: window-controls-overlay)";
  * Whether the installed app draws its own title bar (Window Controls Overlay, which the owner toggles in
  * Chrome's title bar). The query's `change` event follows the toggle both ways; `geometrychange` stops once
  * the overlay is hidden. While it is on, `html.titlebar-overlay` carries the layout (styles.css) and the theme
- * colour is white, so the controls Chrome draws at the right sit on the strip's white.
+ * colour is the page's paper (--pc-surface), so the controls Chrome draws at the right sit on the strip's colour.
  */
 export function useTitlebarOverlay(): boolean {
   const [overlay, setOverlay] = useState(
@@ -29,7 +29,7 @@ export function useTitlebarOverlay(): boolean {
     );
     const color = theme?.content;
     root.classList.add("titlebar-overlay");
-    if (theme) theme.content = "#ffffff";
+    if (theme) theme.content = "#fcfbf8";
     return () => {
       root.classList.remove("titlebar-overlay");
       if (theme && color) theme.content = color;

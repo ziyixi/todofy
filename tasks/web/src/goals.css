@@ -46,14 +46,14 @@
   padding: 6px 0 11px;
   border-radius: 0;
   border-bottom: 3px solid transparent;
-  color: #646b5e;
+  color: var(--muted);
   overflow-wrap: anywhere;
   white-space: normal;
   text-align: left;
 }
 .goal-objective-tabs > button.is-active {
   border-bottom-color: var(--accent-fill);
-  color: #3d6635;
+  color: var(--pc-accent);
   font-weight: 600;
 }
 .goal-result-nav {
@@ -78,14 +78,14 @@
   margin-bottom: 25px;
   padding: 14px 18px;
   border-radius: 5px;
-  background: #f5f7f0;
+  background: var(--pc-surface-2);
 }
 .goal-current-focus.has-focus {
   background: var(--selected);
 }
 .goal-focus-period {
   padding-right: 20px;
-  border-right: 1px solid #d8e2cb;
+  border-right: 1px solid var(--pc-border);
   font-size: 14px;
   flex-shrink: 0;
 }
@@ -99,7 +99,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  background: #fff;
+  background: var(--pc-surface);
   flex-shrink: 0;
   font-size: 13px;
 }
@@ -165,7 +165,7 @@
 }
 .goal-bounds dd {
   margin: 0;
-  color: #646b5e;
+  color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -175,7 +175,7 @@
 }
 .goal-notes {
   margin-bottom: 20px;
-  color: #646b5e;
+  color: var(--muted);
   font-size: 15px;
 }
 .goal-outcomes,
@@ -222,7 +222,7 @@
 .goal-milestones .is-completed,
 .goal-related .is-completed > .goal-task-row > .complete-button,
 .goal-step.is-completed > .complete-button {
-  color: white;
+  color: var(--pc-on-accent);
   background: var(--accent-fill);
   border-radius: 50%;
 }
@@ -267,7 +267,7 @@
   width: 25px;
 }
 .goal-progress-list .goal-preserve-lines {
-  color: #62695d;
+  color: var(--muted);
   font-size: 16px;
 }
 .goal-progress > .goal-muted {
@@ -309,7 +309,7 @@
   margin-top: 7px;
   border-radius: 4px;
   background: var(--selected);
-  color: #49703a;
+  color: var(--pc-accent);
   max-width: 100%;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -346,16 +346,16 @@
   display: inline-block;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: #f6f7f3;
+  background: var(--pc-surface-2);
   font-size: 12px;
   font-weight: 400;
-  color: #6a7063;
+  color: var(--muted);
   padding: 2px 5px;
 }
 .goal-steps-toggle {
   padding-left: 0;
   margin: 9px 0 0 30px;
-  color: #62695b;
+  color: var(--muted);
   font-size: 13px;
 }
 .goal-steps-toggle > svg {
@@ -410,7 +410,7 @@
   display: grid;
   gap: 5px;
   font-size: 12px;
-  color: #626a59;
+  color: var(--muted);
   min-width: 0;
 }
 .goal-form input,

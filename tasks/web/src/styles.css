@@ -1,22 +1,47 @@
+/*
+ * Tasks keeps its Todoist layout, shortcuts and priority and date colours; everything else reads the shared
+ * --pc-* tokens (@ziyixi/ui-tokens, loaded first), so it shares the other apps' paper, ink and blue accent.
+ * Tasks' own names below are aliases of those tokens; planning-ui reads the --product-library-* ones.
+ */
 :root {
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", sans-serif;
-  color: #202020;
-  background: #fff;
-  font-synthesis: none;
+  font-family: var(--pc-font-sans);
+  color: var(--pc-fg);
+  background: var(--pc-surface);
   font-size: 14px;
   line-height: 1.45;
-  --accent: #2d8302;
-  --accent-fill: #4c7a45;
-  --selected: #f0f6df;
-  --sidebar: #fcfcf8;
-  --line: #e8e9e3;
-  --muted: #74786e;
-  --danger: #b64336;
-  --product-library-actionable-primary-idle-fill: #4c7a45;
-  --product-library-actionable-tertiary-idle-tint: #2d8302;
-  --product-library-selectable-secondary-selected-fill: #f0f6df;
-  --product-library-selectable-secondary-on-selected-tint: #3e6737;
+  --accent: var(--pc-accent);
+  --accent-fill: var(--pc-accent);
+  --selected: var(--pc-accent-bg);
+  --sidebar: var(--pc-bg);
+  --line: var(--pc-line);
+  --muted: var(--pc-muted);
+  /* Two quieter greys for secondary text and marks (meta lines, handles, hints), as Todoist's layout has. */
+  --subtle: var(--pc-tick);
+  --faint: var(--pc-neutral-dash);
+  --danger: var(--pc-danger);
+  --td-ui-font-family: var(--pc-font-sans);
+  --product-library-background-base-primary: var(--pc-surface);
+  --product-library-background-base-tertiary: var(--pc-surface-2);
+  --product-library-display-primary-idle-tint: var(--pc-fg);
+  --product-library-display-secondary-idle-tint: var(--pc-muted);
+  --product-library-divider-primary: var(--pc-line);
+  --product-library-actionable-quaternary-hover-fill: var(--pc-hover);
+  --product-library-actionable-primary-idle-fill: var(--pc-accent);
+  --product-library-actionable-primary-on-idle-tint: var(--pc-on-accent);
+  --product-library-actionable-tertiary-idle-tint: var(--pc-accent);
+  --product-library-selectable-secondary-selected-fill: var(--pc-accent-bg);
+  --product-library-selectable-secondary-on-selected-tint: var(--pc-accent-fg);
+  --product-library-selectable-secondary-on-selected-fill: var(--pc-accent-fg);
+  --product-library-info-warning-primary-on-idle-tint: var(--pc-warn);
+  --product-library-background-overlay: var(--pc-backdrop);
+  /* planning-ui's execution fields also sit in Tasks' own task dialog, outside `.planning-ui`. */
+  --plus-bg: var(--pc-surface);
+  --plus-text: var(--pc-fg);
+  --plus-muted: var(--pc-muted);
+  --plus-line: var(--pc-line);
+  --plus-accent: var(--pc-accent);
+  --plus-selected: var(--pc-accent-bg);
+  --plus-selected-text: var(--pc-accent-fg);
 }
 * {
   box-sizing: border-box;
@@ -65,15 +90,15 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #6b9155;
+  outline: 2px solid var(--pc-focus);
   outline-offset: 3px;
 }
 input,
 textarea,
 select {
   color: inherit;
-  background: white;
-  border: 1px solid #d9ddd2;
+  background: var(--pc-surface);
+  border: 1px solid var(--pc-border);
   padding: 8px 9px;
   min-width: 0;
 }
@@ -98,8 +123,8 @@ svg {
 kbd {
   font-family: inherit;
   font-size: 11px;
-  color: #8b8e85;
-  border: 1px solid #e0e2db;
+  color: var(--subtle);
+  border: 1px solid var(--pc-border);
   border-radius: 4px;
   padding: 0 4px;
 }
@@ -141,13 +166,13 @@ h1 {
   place-items: center;
   width: 29px;
   height: 29px;
-  color: #757b6d;
+  color: var(--muted);
   flex-shrink: 0;
 }
 .icon-button:hover,
 .text-button:hover {
-  background: #f0f2eb;
-  color: #34472c;
+  background: var(--pc-hover);
+  color: var(--pc-fg-2);
 }
 .text-button {
   display: inline-flex;
@@ -156,7 +181,7 @@ h1 {
   justify-content: center;
   padding: 5px 7px;
   font-size: 12px;
-  color: #70766a;
+  color: var(--muted);
 }
 .primary-button,
 .secondary-button,
@@ -168,18 +193,18 @@ h1 {
 }
 .primary-button {
   background: var(--accent-fill);
-  color: #fff;
+  color: var(--pc-on-accent);
 }
 .primary-button:hover {
-  background: #456734;
+  background: var(--pc-accent-fg);
 }
 .secondary-button {
-  border: 1px solid #e0e2db;
-  background: #f6f7f3;
+  border: 1px solid var(--pc-border);
+  background: var(--pc-surface-2);
 }
 .danger-button {
-  background: #b64336;
-  color: #fff;
+  background: var(--pc-danger);
+  color: var(--pc-on-accent);
 }
 .danger {
   color: var(--danger);
@@ -203,10 +228,10 @@ h1 {
   transition: background-color 100ms;
 }
 .task-row:hover {
-  background: #fafbf7;
+  background: var(--pc-surface-2);
 }
 .task-row.is-selected {
-  background: #f0f5e9;
+  background: var(--pc-accent-bg);
 }
 .task-open {
   flex: 1;
@@ -224,7 +249,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 .task-description {
-  color: #8a8e81;
+  color: var(--subtle);
   font-size: 12px;
   overflow: hidden;
   display: -webkit-box;
@@ -237,7 +262,7 @@ h1 {
   align-items: center;
   column-gap: 10px;
   row-gap: 3px;
-  color: #838878;
+  color: var(--subtle);
   font-size: 11px;
   min-height: 1px;
 }
@@ -280,22 +305,22 @@ h1 {
   color: #a1a697;
 }
 .complete-button:hover {
-  background: #e6ecdf;
+  background: var(--pc-hover);
 }
 .is-completed .task-title,
 .subtask-link.is-completed {
   text-decoration: line-through;
-  color: #8c9385;
+  color: var(--subtle);
 }
 .is-completed .complete-button {
-  color: #698a52;
+  color: var(--muted);
 }
 .task-context {
   align-self: center;
   max-width: 130px;
   font-size: 11px;
   text-align: right;
-  color: #858a7d;
+  color: var(--subtle);
   line-height: 1.6;
 }
 .task-context > span {
@@ -327,7 +352,7 @@ h1 {
   width: 18px;
   padding: 0;
   opacity: 0;
-  color: #9da392;
+  color: var(--faint);
   cursor: grab;
 }
 .task-row:hover .drag-handle,
@@ -353,34 +378,34 @@ h1 {
   display: flex;
   align-items: center;
   gap: 9px;
-  border-bottom: 1px solid #dfe3d7;
+  border-bottom: 1px solid var(--pc-border);
 }
 .task-group-heading span {
   font-weight: 400;
   font-size: 11px;
-  color: #959b8e;
+  color: var(--subtle);
 }
 .list-add {
   margin-top: 11px;
   display: flex;
   gap: 8px;
   align-items: center;
-  color: #7d8474;
+  color: var(--pc-accent);
   padding: 7px 0;
 }
 .list-add svg {
-  color: #698a52;
+  color: var(--pc-accent);
 }
 .list-add:hover {
-  color: #456734;
+  color: var(--pc-accent);
 }
 .empty-state {
   padding: 66px 20px 44px;
   text-align: center;
-  color: #929b86;
+  color: var(--subtle);
 }
 .empty-state > svg {
-  background: #edf2e6;
+  background: var(--pc-hover);
   border-radius: 50%;
   padding: 10px;
   width: 48px;
@@ -389,13 +414,13 @@ h1 {
 }
 .empty-state h2 {
   font-size: 16px;
-  color: #5e6c50;
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .empty-state p,
 .empty-copy {
   font-size: 13px;
-  color: #8b9382;
+  color: var(--subtle);
 }
 .loading-state {
   display: flex;
@@ -403,7 +428,7 @@ h1 {
   align-items: center;
   gap: 7px;
   padding: 30px;
-  color: #87907a;
+  color: var(--subtle);
 }
 .spinning {
   animation: spin 1.3s linear infinite;
@@ -417,11 +442,11 @@ h1 {
   display: flex;
   gap: 10px;
   align-items: center;
-  border: 1px solid #dce1d4;
+  border: 1px solid var(--pc-border);
   border-radius: 7px;
   padding: 4px 11px;
   margin-bottom: 18px;
-  color: #8c9580;
+  color: var(--subtle);
 }
 .search-box input {
   flex: 1;
@@ -444,7 +469,7 @@ h1 {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #626f56;
+  color: var(--muted);
   font-size: 13px;
 }
 .selection-bar {
@@ -454,9 +479,9 @@ h1 {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #f0f5e9;
-  border: 1px solid #dbe5cf;
-  box-shadow: 0 3px 12px #1f32120b;
+  background: var(--pc-accent-bg);
+  border: 1px solid var(--pc-border);
+  box-shadow: 0 3px 12px #0000000b;
   border-radius: 7px;
   padding: 8px 12px;
   margin-bottom: 10px;
@@ -468,10 +493,10 @@ h1 {
   font-size: 12px;
 }
 .error-message {
-  background: #fff4ef;
-  color: #a44332;
+  background: var(--pc-danger-bg);
+  color: var(--pc-danger);
   padding: 10px 12px;
-  border: 1px solid #f0d1c5;
+  border: 1px solid var(--pc-danger-border);
   border-radius: 6px;
   font-size: 13px;
   margin: 8px 0 14px;
@@ -483,9 +508,9 @@ h1 {
   transform: translateX(-50%);
   z-index: 10;
   padding: 8px 14px;
-  border: 1px solid #d9e2cc;
-  background: #f2f6eb;
-  box-shadow: 0 4px 20px #1f32121a;
+  border: 1px solid var(--pc-border);
+  background: var(--pc-surface-2);
+  box-shadow: 0 4px 20px #0000001a;
   border-radius: 7px;
   display: flex;
   gap: 12px;
@@ -495,17 +520,17 @@ h1 {
 }
 .dialog {
   padding: 0;
-  border: 1px solid #e1e4da;
-  background: white;
+  border: 1px solid var(--pc-border);
+  background: var(--pc-surface);
   color: inherit;
   border-radius: 10px;
-  box-shadow: 0 20px 80px #17220c38;
+  box-shadow: 0 20px 80px #00000038;
   width: min(820px, calc(100vw - 36px));
   max-height: calc(100vh - 56px);
   overflow-y: auto;
 }
 .dialog::backdrop {
-  background: #1e241d45;
+  background: var(--pc-backdrop);
 }
 .dialog-content {
   width: 100%;
@@ -520,7 +545,7 @@ h1 {
 .dialog-header h2 {
   font-size: 12px;
   font-weight: 500;
-  color: #7e8674;
+  color: var(--subtle);
 }
 .task-edit-body {
   display: grid;
@@ -561,7 +586,7 @@ h1 {
   min-height: 80px;
 }
 .task-properties {
-  background: #fafaf8;
+  background: var(--pc-surface-2);
   padding: 20px 16px;
   display: flex;
   flex-direction: column;
@@ -576,7 +601,7 @@ h1 {
   gap: 5px;
   font-size: 12px;
   font-weight: 500;
-  color: #666b60;
+  color: var(--muted);
 }
 .task-properties select,
 .task-properties input {
@@ -584,18 +609,18 @@ h1 {
   font-weight: 400;
   padding: 5px 6px;
   background: transparent;
-  color: #30382b;
+  color: var(--pc-fg-2);
   width: 100%;
   border-color: transparent;
 }
 .task-properties select:hover,
 .task-properties input:hover {
-  background: #f0f1ec;
+  background: var(--pc-hover);
 }
 .task-properties select:focus,
 .task-properties input:focus {
-  background: #fff;
-  border-color: #c5d2bb;
+  background: var(--pc-surface);
+  border-color: var(--pc-focus);
 }
 .selected-labels {
   display: flex;
@@ -610,8 +635,8 @@ h1 {
   max-width: 100%;
   padding: 3px 6px;
   border-radius: 4px;
-  background: #edf0e7;
-  color: #4c5b40;
+  background: var(--pc-accent-bg);
+  color: var(--muted);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -628,10 +653,10 @@ h1 {
 .subtasks h3 {
   padding: 10px 0;
   font-size: 12px;
-  color: #747e67;
+  color: var(--muted);
 }
 .subtasks h3 span {
-  color: #9da693;
+  color: var(--faint);
   font-weight: 400;
   padding-left: 6px;
 }
@@ -660,16 +685,16 @@ h1 {
 }
 .field-hint {
   font-size: 11px;
-  color: #87917a;
+  color: var(--subtle);
   line-height: 1.5;
 }
 .delete-confirm {
   padding: 12px 18px;
-  background: #fff5f0;
-  border-top: 1px solid #ead2c7;
+  background: var(--pc-danger-bg);
+  border-top: 1px solid var(--pc-danger-border);
 }
 .delete-confirm p {
-  color: #9e4c36;
+  color: var(--pc-danger);
   font-size: 12px;
   margin-bottom: 8px;
 }
@@ -688,7 +713,7 @@ h1 {
   border: 0;
 }
 .muted {
-  color: #8b9381;
+  color: var(--subtle);
   font-size: 12px;
 }
 .catalog-heading {
@@ -729,13 +754,13 @@ h1 {
 .catalog-row small {
   display: block;
   font-size: 11px;
-  color: #909986;
+  color: var(--subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .catalog-row svg {
-  color: #8a977c;
+  color: var(--subtle);
 }
 .catalog-empty {
   padding: 18px 0;
@@ -750,7 +775,7 @@ h1 {
 .catalog-form input,
 .catalog-form textarea,
 .catalog-form select {
-  color: #37442e;
+  color: var(--pc-fg-2);
   font-size: 13px;
 }
 .catalog-form input[type="color"] {
@@ -771,7 +796,7 @@ h1 {
   margin: 15px 20px;
 }
 .section-edit {
-  color: #9aa38b;
+  color: var(--faint);
   font-size: 11px;
   margin: 14px 10px 0 0;
 }
@@ -806,7 +831,7 @@ h1 {
   color: var(--accent);
 }
 .completion-row time {
-  color: #929c85;
+  color: var(--subtle);
   font-size: 10px;
 }
 .history-toggle {
@@ -815,11 +840,11 @@ h1 {
 .planning-content {
   padding: 20px 24px;
 }
-/* Plan and Focus's calmer accent. planning-ui's own `.planning-ui` tokens load after this stylesheet, so the
-   override needs the extra class to win; the mini timer copies the computed value. */
+/* Plan and Focus use the shared accent too. planning-ui's own `.planning-ui` tokens load after this stylesheet, so
+   the override needs the extra class to win; the mini timer copies the computed value. */
 .app-shell .planning-ui {
-  --plus-accent: #50743b;
-  --plus-accent-fill: #567c42;
+  --plus-accent: var(--pc-accent);
+  --plus-accent-fill: var(--pc-accent);
 }
 .planning-ui .planning-commitment-heading {
   flex-wrap: wrap;
@@ -863,7 +888,7 @@ h1 {
     position: fixed;
     z-index: 11;
     inset: 0;
-    background: #0004;
+    background: var(--pc-backdrop);
     width: 100%;
     height: 100%;
     border-radius: 0;
@@ -876,7 +901,7 @@ h1 {
     align-items: center;
     gap: 8px;
     padding: 0 0 16px;
-    color: #7d886e;
+    color: var(--subtle);
     font-size: 12px;
   }
   .view-header {
@@ -926,7 +951,7 @@ h1 {
 .sort-select {
   padding: 4px 6px;
   font-size: 11px;
-  color: #7b8370;
+  color: var(--muted);
   border-color: transparent;
   max-width: 105px;
 }
@@ -952,7 +977,7 @@ h1 {
   flex: 0 0 20px;
   display: grid;
   place-items: center;
-  border: 1.5px solid #a5ab9c;
+  border: 1.5px solid var(--faint);
   border-radius: 50%;
   margin-top: 4px;
   padding: 0;
@@ -967,7 +992,7 @@ h1 {
 .task-finish.is-completed {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--pc-on-accent);
 }
 .task-finish.priority-1:not(.is-completed) {
   border-color: #c34032;
@@ -996,7 +1021,7 @@ h1 {
   gap: 5px;
   align-items: center;
   font-size: 11px;
-  color: #7b8370;
+  color: var(--muted);
   white-space: nowrap;
 }
 .completed-toggle input {
@@ -1006,7 +1031,7 @@ h1 {
 .advanced-properties > summary {
   cursor: pointer;
   font-size: 12px;
-  color: #666d5f;
+  color: var(--muted);
   padding: 4px 0;
 }
 .advanced-fields {
@@ -1020,7 +1045,7 @@ h1 {
   flex-direction: column;
   gap: 4px;
   font-size: 11px;
-  color: #7c8571;
+  color: var(--subtle);
 }
 .task-dialog:not(.quick-add-dialog) {
   width: min(860px, calc(100vw - 36px));
@@ -1044,7 +1069,7 @@ h1 {
   margin-top: 12px;
 }
 .quick-add-dialog .task-properties {
-  background: #fff;
+  background: var(--pc-surface);
   border: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1089,7 +1114,7 @@ h1 {
 .description-preview code {
   border-radius: 3px;
   padding: 1px 4px;
-  background: #f1f2ed;
+  background: var(--pc-hover);
   font-size: 12px;
 }
 .description-preview pre {
@@ -1097,12 +1122,12 @@ h1 {
   overflow-x: auto;
   padding: 8px;
   border-radius: 5px;
-  background: #f1f2ed;
+  background: var(--pc-hover);
 }
 .description-preview blockquote {
   margin-left: 0;
   padding-left: 12px;
-  border-left: 2px solid #d9dfd1;
+  border-left: 2px solid var(--pc-border);
   color: var(--muted);
 }
 .description-preview h1,
@@ -1165,7 +1190,7 @@ h1 {
   background: linear-gradient(
     to right,
     var(--sidebar) var(--sidebar-width),
-    #fff var(--sidebar-width)
+    var(--pc-surface) var(--sidebar-width)
   );
   app-region: drag;
   -webkit-app-region: drag;
@@ -1199,15 +1224,15 @@ h1 {
   width: min(420px, 100% - 96px);
   height: max(24px, var(--titlebar-height) - 8px);
   padding: 0 8px;
-  border: 1px solid #dce1d4;
+  border: 1px solid var(--pc-border);
   border-radius: 6px;
-  background: #fff;
-  color: #8c9580;
+  background: var(--pc-surface);
+  color: var(--subtle);
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 .titlebar-search:focus-within {
-  border-color: #6b9155;
+  border-color: var(--pc-focus);
 }
 .titlebar-search input {
   flex: 1;
@@ -1252,6 +1277,6 @@ h1 {
 }
 @media (max-width: 760px) {
   .titlebar {
-    background: #fff;
+    background: var(--pc-surface);
   }
 }

@@ -1,3 +1,5 @@
+import "@ziyixi/ui-tokens/tokens.css";
+import "@ziyixi/ui-shell/shell.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
