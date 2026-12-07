@@ -50,3 +50,13 @@ it('shows the receive address and the effective pause from the settings', async 
   expect(await screen.findByText('hero@example.test')).toBeTruthy()
   expect(screen.getByText('投递已暂停')).toBeTruthy()
 })
+
+it('puts the app switcher and the five tabs in the shared app bar, and names the browser tab after the page', async () => {
+  installFakeServer({ settings: settings(), overview: overview({ logicalBytes: 100 }) })
+  renderAt(<App />, '/synthetic-missing-page')
+  await screen.findByText('已用 100 B')
+  expect(screen.getByRole('button', { name: '邮件 › 收件，切换应用' })).toBeTruthy()
+  const tabs = Array.from(screen.getByRole('navigation', { name: '主导航' }).querySelectorAll('a')).map(link => [link.textContent, link.getAttribute('href')])
+  expect(tabs).toEqual([['投递概览', '/dashboard'], ['收件箱', '/inbox'], ['投递记录', '/deliveries'], ['Webhook 目标', '/endpoints'], ['设置', '/settings']])
+  expect(document.title).toBe('邮件 › 收件')
+})

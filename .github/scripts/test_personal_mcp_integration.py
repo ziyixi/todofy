@@ -29,8 +29,8 @@ class PersonalMcpIntegration(unittest.TestCase):
         ])
         self.assertEqual(config["services"], [
             {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "read-write"}},
-            # Todofy's Mail entry, read only: Tasks converts the mail (through TASKS).
-            {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "read"}},
+            # Todofy's Mail entry: reads and dismissal, never a deletion; Tasks converts the mail (through TASKS).
+            {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
             {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
             {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
             {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},

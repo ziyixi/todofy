@@ -68,7 +68,7 @@ test("the strip drags the window and holds one search field and the page's refre
         document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!
           .content,
     ),
-  ).toBe("#ffffff");
+  ).toBe("#fcfbf8");
   // The sidebar runs from the strip's bottom edge; its colour continues up through the strip.
   const bar = (await strip(page).boundingBox())!;
   expect(bar.height).toBe(33);
@@ -185,7 +185,7 @@ test("switching the overlay off restores the normal layout", async ({
         document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!
           .content,
     ),
-  ).toBe("#f7f7f3");
+  ).toBe("#f3f1ec");
   // Search's own field, and the refresh back in the page header.
   const search = page.getByRole("textbox", {
     name: "Search tasks",

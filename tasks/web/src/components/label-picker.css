@@ -13,8 +13,8 @@
   max-height: min(300px, var(--available-height));
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 5px 24px #17220c22;
+  background: var(--pc-surface);
+  box-shadow: 0 5px 24px #00000022;
   padding: 5px;
 }
 .label-picker-search {
@@ -47,7 +47,7 @@
   overflow-wrap: anywhere;
 }
 .label-picker-options label:hover {
-  background: #f5f5f5;
+  background: var(--pc-surface-2);
 }
 .label-picker-options input {
   width: 13px;

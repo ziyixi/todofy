@@ -80,9 +80,44 @@ describe('shared design tokens', () => {
     for (const value of Object.values(compact)) expect(value).not.toMatch(/#/)
   })
 
-  it('stay light and offline: one scheme, no external fonts or URLs', () => {
+  it('stay light unless a page opts in, and offline: no external fonts or URLs', () => {
     expect(css).toMatch(/color-scheme:\s*light;/)
-    expect(css).not.toMatch(/prefers-color-scheme|@import|@font-face|url\(/)
+    expect(css.match(/prefers-color-scheme/g)?.length, 'only the opt-in night block').toBe(1)
+    expect(css).toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root\[data-color-scheme='auto'\] \{/)
+    expect(css).not.toMatch(/@import|@font-face|url\(/)
+  })
+})
+
+describe('night scheme', () => {
+  const night = parseTokens(css, ":root[data-color-scheme='auto']")
+  const dark = (name: string) => resolveToken(name, night, tokens)
+  const darkRatio = (foreground: string, background: string) => contrast(dark(foreground), dark(background))
+
+  it('overrides only colours that exist in the light scheme', () => {
+    for (const name of Object.keys(night)) expect(tokens[name], `--${name}`).toBeDefined()
+    for (const name of ['pc-bg', 'pc-surface', 'pc-fg', 'pc-accent', ...TONES.map((tone) => `pc-${tone}`)]) expect(night[name], name).toBeDefined()
+  })
+
+  it('gives every word colour 4.5:1 and every mark 3:1 on the night grounds', () => {
+    const words = ['pc-fg', 'pc-fg-2', 'pc-muted', 'pc-accent', 'pc-accent-fg', 'pc-gain', 'pc-loss', ...TONES.map((tone) => `pc-${tone}`)]
+    for (const word of words) {
+      for (const ground of GROUNDS) expect(darkRatio(word, ground), `--${word} on --${ground}`).toBeGreaterThanOrEqual(4.5)
+    }
+    for (const mark of [...TONES.map((tone) => `pc-${tone}-mark`), 'pc-neutral-mark', 'pc-focus']) {
+      for (const ground of ['pc-surface', 'pc-bg']) expect(darkRatio(mark, ground), `--${mark} on --${ground}`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('keeps pills, notices, selection, the primary button and chips readable at night', () => {
+    for (const tone of TONES) {
+      expect(darkRatio(`pc-${tone}`, `pc-${tone}-bg`), `${tone} pill`).toBeGreaterThanOrEqual(4.5)
+      expect(darkRatio('pc-fg', `pc-${tone}-bg`), `text in a ${tone} notice`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(darkRatio('pc-accent-fg', 'pc-accent-bg')).toBeGreaterThanOrEqual(4.5)
+    expect(darkRatio('pc-fg', 'pc-hover')).toBeGreaterThanOrEqual(4.5)
+    expect(darkRatio('pc-on-accent', 'pc-accent')).toBeGreaterThanOrEqual(4.5)
+    for (const hue of Object.keys(HUES)) expect(darkRatio(`pc-hue-${hue}-fg`, `pc-hue-${hue}-bg`), hue).toBeGreaterThanOrEqual(3)
+    for (let index = 1; index < SERIES.length; index++) expect(darkRatio(`pc-series-${index}`, 'pc-surface'), `series ${index}`).toBeGreaterThanOrEqual(3)
   })
 })
 

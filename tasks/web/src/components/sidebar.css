@@ -10,25 +10,23 @@
   background: var(--sidebar);
   font-size: 15px;
 }
+/* The shared app switcher sits where the logo was: Tasks' chip and name, opening every owner app. */
 .sidebar .brand {
   display: flex;
-  align-items: center;
-  gap: 11px;
+  min-width: 0;
   padding: 0 10px;
-  margin-bottom: 15px;
-  font-size: 16px;
+  margin-bottom: 11px;
+  font-size: 14px;
 }
-.sidebar .brand strong {
-  font-weight: 650;
+.sidebar .brand .pc-switcher-button {
+  margin-left: -6px;
+  padding: 0 6px;
 }
-.sidebar .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: white;
+/* The sidebar scrolls, which would clip the list; it opens against the window instead, under the button. */
+.sidebar .brand .pc-switcher-menu {
+  position: fixed;
+  top: calc(var(--titlebar-height, 0px) + 68px);
+  left: 12px;
 }
 .sidebar .nav-item {
   display: flex;
@@ -46,11 +44,11 @@
   white-space: nowrap;
 }
 .sidebar .nav-item svg {
-  color: #62665e;
+  color: var(--muted);
   stroke-width: 1.65;
 }
 .sidebar .nav-item:hover {
-  background: #edeee8;
+  background: var(--pc-hover);
 }
 .sidebar .nav-item.selected {
   background: var(--selected);
@@ -63,7 +61,7 @@
 .sidebar .nav-item .category-count {
   flex: none;
   margin-inline-start: auto;
-  color: #64685f;
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -84,7 +82,7 @@
   padding: 3px;
   border-radius: 50%;
   background: var(--accent-fill);
-  color: white;
+  color: var(--pc-on-accent);
   stroke-width: 1.8;
 }
 .sidebar .add-task-nav kbd {
@@ -109,7 +107,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #5e625b;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 450;
 }
@@ -164,7 +162,7 @@
 }
 .sidebar .sidebar-project-toggle {
   flex: 0 0 25px;
-  color: #555b50;
+  color: var(--muted);
 }
 .sidebar .sidebar-project-toggle svg {
   transition: transform 120ms ease;

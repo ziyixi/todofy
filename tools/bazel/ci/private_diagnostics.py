@@ -147,6 +147,26 @@ K3S_REASONS = frozenset(
 )
 
 
+# A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
+STEPS = frozenset(
+    {
+        "source",
+        "configuration",
+        "tunnel_token",
+        "namespace",
+        "secrets",
+        "apply",
+        "rollout",
+        "access_boundary",
+        "gateway",
+        "gateway_health",
+        "snapshot",
+        "drill",
+    }
+)
+STEP_OUTCOMES = frozenset({"ok", "failed"})
+
+
 def count(value, maximum):
     return type(value) is int and 0 <= value <= maximum
 
@@ -197,6 +217,13 @@ def claim_metadata(event):
     return result
 
 
+def operation_step(event):
+    name, outcome = event.get("step"), event.get("outcome")
+    if not (allowed(name, STEPS) and allowed(outcome, STEP_OUTCOMES)):
+        return set()
+    return {("STEP", name.upper(), outcome.upper())}
+
+
 def observations(event):
     if not isinstance(event, dict):
         return set()
@@ -206,6 +233,8 @@ def observations(event):
         return release_retry(event)
     if event.get("event") in {"k3s_identity", "k3s_kubectl_failure"}:
         return cluster_access(event)
+    if event.get("event") == "private_step":
+        return operation_step(event)
     phase = event.get("phase")
     if not isinstance(phase, str) or phase not in PHASES:
         return set()

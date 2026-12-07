@@ -15,13 +15,13 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #73796e;
+  color: var(--muted);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
 .goal-picker-trigger:hover {
-  background: #f0f1ed;
+  background: var(--pc-hover);
 }
 .goal-picker-trigger > span {
   overflow: hidden;
@@ -33,7 +33,7 @@
 }
 .goal-reference-link {
   flex-shrink: 0;
-  color: #6d7d5e;
+  color: var(--muted);
   font-size: 11px;
 }
 .goal-picker-positioner {
@@ -47,10 +47,10 @@
   height: 320px;
   max-height: var(--available-height);
   overflow: hidden;
-  border: 1px solid #e1e4dc;
+  border: 1px solid var(--pc-border);
   border-radius: 8px;
   background: white;
-  color: #333;
+  color: var(--pc-fg-2);
   box-shadow: 0 4px 20px #00000026;
   outline: none;
 }
@@ -60,7 +60,7 @@
   gap: 7px;
   flex-shrink: 0;
   padding: 10px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--pc-line);
 }
 .goal-picker-search > input {
   flex: 1;
@@ -75,7 +75,7 @@
   padding: 3px;
   border: 0;
   background: transparent;
-  color: #73796e;
+  color: var(--muted);
   cursor: pointer;
 }
 .goal-picker-options {
@@ -102,7 +102,7 @@
 }
 .goal-picker-option:hover,
 .goal-picker-option:focus-visible {
-  background: #f0f2ed;
+  background: var(--pc-hover);
 }
 .goal-picker-option > span {
   flex: 1;
@@ -112,12 +112,12 @@
 .goal-picker-option small {
   display: block;
   margin-top: 3px;
-  color: #777;
+  color: var(--muted);
   font-size: 11px;
 }
 .goal-picker-message {
   padding: 10px;
-  color: #777;
+  color: var(--muted);
   font-size: 12px;
 }
 .task-goal-field {
@@ -128,9 +128,9 @@
   align-items: center;
   gap: 7px;
   margin-top: 16px;
-  color: #73796e;
+  color: var(--muted);
   font-size: 12px;
 }
 .task-inherited-goal > a {
-  color: #6d7d5e;
+  color: var(--muted);
 }

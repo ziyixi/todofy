@@ -16,7 +16,9 @@
     "check": "bazel test //links:check"
   },
   "dependencies": {
-    "@ziyixi/proto": "workspace:*"
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

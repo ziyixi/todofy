@@ -190,7 +190,7 @@ describe('the launcher', () => {
     submit(root)
     await until(() => root.querySelector('.error')?.textContent.includes('已删除') === true)
     button(root.querySelector('.error') as HTMLElement, '恢复它').click()
-    await until(() => root.querySelector('h2')?.textContent === '编辑 s/gh')
+    await until(() => root.querySelector('main h2')?.textContent === '编辑 s/gh')
     expect(server.links.get('gh')?.deleteTime).toBeUndefined()
   })
 
@@ -219,7 +219,7 @@ describe('/_/k/<key>', () => {
 
   it('opens an expired link for editing', async () => {
     const { root } = await mount(new FakeServer([link('old', { expireTime: timestampFromMs(NOW - 1) })]), '/_/k/old')
-    await until(() => root.querySelector('h2')?.textContent === '编辑 s/old')
+    await until(() => root.querySelector('main h2')?.textContent === '编辑 s/old')
     expect(root.querySelector('.error')?.textContent).toContain('已过期')
   })
 
@@ -265,5 +265,14 @@ describe('failures', () => {
     await mountLauncher(root, { now: () => NOW, navigate: () => undefined, copy: () => Promise.resolve(), download: () => undefined })
     expect(root.querySelector('.status')?.textContent).toContain('网络异常')
     expect(toast(root)).toBe('')
+  })
+})
+
+describe('the shell', () => {
+  it('puts the app switcher, the search box and 新建 in the shared app bar', async () => {
+    const { root } = await mount(new FakeServer([link('docs')]))
+    expect(root.querySelector('.pc-appbar .pc-switcher-button')?.getAttribute('aria-label')).toBe('短链接，切换应用')
+    expect(root.querySelector('.pc-appbar #q')).not.toBeNull()
+    expect(root.querySelector('.pc-appbar-end button.primary')?.textContent).toBe('新建')
   })
 })

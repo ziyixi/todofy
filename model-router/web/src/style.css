@@ -1,22 +1,18 @@
 :root {
+  /* Model Router's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
   color-scheme: light;
-  --bg: #f5f6f3;
-  --surface: #fff;
-  --fg: #1b2220;
-  --muted: #5e6a65;
-  --border: #dde2de;
-  --accent: #2b6b5a;
-  --accent-soft: #edf4f0;
-  --danger: #b4382f;
-  --warn: #9a5b00;
-  --code-bg: #f7f8f5;
-  font-family:
-    system-ui,
-    -apple-system,
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
-  font-size: 15px;
+  --bg: var(--pc-bg);
+  --surface: var(--pc-surface);
+  --fg: var(--pc-fg);
+  --muted: var(--pc-muted);
+  --border: var(--pc-border);
+  --accent: var(--pc-accent);
+  --accent-soft: var(--pc-accent-bg);
+  --danger: var(--pc-danger);
+  --warn: var(--pc-warn);
+  --code-bg: var(--pc-surface-2);
+  font-family: var(--pc-font-sans);
+  font-size: var(--pc-text-m);
   line-height: 1.5;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -78,7 +74,7 @@ button {
   min-height: 36px;
   padding: 7px 12px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
   background: var(--surface);
   cursor: pointer;
   font-size: 0.85rem;
@@ -105,7 +101,7 @@ textarea {
   width: 100%;
   min-height: 37px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
   padding: 8px 10px;
   background: var(--surface);
   font-size: 0.875rem;
@@ -197,54 +193,12 @@ code {
   left: 16px;
   z-index: 40;
   border: 1px solid var(--accent);
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
   padding: 10px 16px;
   background: var(--surface);
 }
 .skip-link:focus {
   top: 12px;
-}
-.app-header {
-  min-height: 76px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 15px max(24px, calc((100vw - 1272px) / 2));
-  gap: 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.brand {
-  display: inline-flex;
-  gap: 11px;
-  align-items: center;
-  font-size: 1.15rem;
-  font-weight: 690;
-  letter-spacing: -0.035em;
-}
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 35px;
-  height: 35px;
-  border-radius: 10px;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.brand-context {
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 450;
-  letter-spacing: 0.01em;
-  margin-left: 12px;
-  padding-left: 12px;
-  border-left: 1px solid var(--border);
-}
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
 }
 .icon-button {
   width: 32px;
@@ -283,34 +237,8 @@ code {
   background: color-mix(in srgb, var(--accent) 92%, black);
   border-color: var(--accent);
 }
-.main-nav {
-  display: flex;
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 0 24px;
-  gap: 28px;
-  height: 53px;
-  align-items: stretch;
-}
-.main-nav a {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 540;
-  padding: 0 3px;
-}
-.main-nav a:hover {
-  color: var(--accent);
-}
-.main-nav a.active {
-  color: var(--accent);
-  border-color: var(--accent);
-}
 main {
-  max-width: 1320px;
+  max-width: var(--pc-content);
   margin: 0 auto;
   padding: 28px 24px 40px;
   min-height: calc(100dvh - 220px);
@@ -355,7 +283,7 @@ main {
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--pc-radius-m);
   background: var(--surface);
   margin-bottom: 20px;
 }
@@ -383,7 +311,7 @@ main {
 }
 .panel {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--pc-radius-m);
   padding: 19px 20px;
   background: var(--surface);
   min-width: 0;
@@ -413,7 +341,7 @@ main {
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--pc-radius-m);
   padding: 17px 19px;
 }
 .metric-label {
@@ -583,7 +511,7 @@ tbody tr:last-child td {
   color: var(--muted);
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--pc-radius-m);
 }
 .request-main {
   display: flex;
@@ -786,7 +714,7 @@ tbody tr:last-child td {
   max-height: 450px;
   background: var(--code-bg);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
 }
 .usage-details > .facts {
   margin-bottom: 10px;
@@ -803,7 +731,7 @@ tbody tr:last-child td {
   gap: 9px;
   border: 1px solid var(--border);
   padding: 11px 12px;
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
   margin: 13px 0;
   font-size: 0.8rem;
 }
@@ -909,7 +837,7 @@ tbody tr:last-child td {
 .schema-editor {
   padding: 11px 12px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--pc-radius-s);
 }
 .schema-editor summary {
   font-size: 0.8rem;
@@ -953,7 +881,7 @@ tbody tr:last-child td {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 7px 20px;
-  max-width: 1320px;
+  max-width: var(--pc-content);
   margin: 0 auto;
   padding: 14px 24px 24px;
   color: var(--muted);
@@ -1005,28 +933,8 @@ tbody tr:last-child td {
   }
 }
 @media (max-width: 720px) {
-  .app-header {
-    min-height: 64px;
-    padding: 13px 16px;
-  }
-  .brand-context {
-    display: none;
-  }
-  .brand {
-    font-size: 1.05rem;
-  }
   .desktop-only {
     display: none;
-  }
-  .main-nav {
-    padding: 0 16px;
-    justify-content: space-between;
-    gap: 12px;
-    height: 47px;
-  }
-  .main-nav a {
-    padding: 0 12px;
-    font-size: 0.82rem;
   }
   main {
     padding: 23px 16px 24px;

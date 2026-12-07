@@ -26,6 +26,12 @@ IDs survived the cutover.
 ## Task interface
 
 The [approved desktop visual](images/task-interface-approved.png) defines the task dialog and sidebar layout.
+Colours and type come from the shared `--pc-*` tokens (`@ziyixi/ui-tokens`, since 2026-12-07): the other apps'
+paper, ink and blue accent, with Todoist's priority and date colours kept. Tasks' own names (`--accent`,
+`--sidebar`, the `--product-library-*` tokens planning-ui reads) are aliases of them at the top of
+`web/src/styles.css`. The sidebar's logo spot holds the shared app switcher (`@ziyixi/ui-shell`); layout,
+shortcuts and the English interface are unchanged. The synthetic references below predate this and show the old
+green palette.
 
 Task and Subtask share `kind=task`; their hierarchy describes outcomes. An executable Step is a generic Task
 resource with `kind=step` and a Task/Subtask parent. A Step cannot contain children. Only Steps and Tasks
@@ -209,13 +215,14 @@ priority each, `mail_settings`) are ordinary Tasks labels, separate from plannin
 
 The `TaskJobs` Durable Object (`jobs.ts`, `schedule.ts`) arms its own Alarm; Home's Ops status re-arms a lost one.
 After 06:00 local time it writes the day's GTD counts (`gtd.ts`: open tasks by age, the oldest, overdue and undated,
-for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). On Sunday
-from 10:00 it creates the weekly review task with its `weekly_reviews` row in one batch (`review.ts`): counts and
-trends against a week before, what stands out, the mail awaiting a decision and links, never a task title. GTD
+for every project and for the Inbox, the week's creations and completions, and the mail Todofy carries). It no
+longer creates a Sunday weekly review task (owner, 2026-12-07: the counts-only summary task was noise); Home's ops
+digest task was retired earlier (#189), so no machine-written summary tasks remain besides Watch's and the private
+app's notifications. GTD
 (`#/gtd`) now reviews Task/Step completion and recorded time through Overview, Completion and Time, using the
 bounded `GetGtdReport` rather than the legacy day counts. Its Time tab contains the former Focus Week/Month
-statistics; selecting a day opens editable Focus records. Plan's weekly review still reads GetWeeklyReview
-(the review task and mail count) and links to GTD Overview. Legacy days/reviews keep their values
+statistics; selecting a day opens editable Focus records. Plan's weekly review checklist still reads GetWeeklyReview
+(the mail count, and a legacy review task if the week has one) and links to GTD Overview. Legacy days/reviews keep their values
 ([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
 Every day at 10:00 UTC, and at once when the object has no backup state yet, it copies every table into the bucket
 `tasks-backups` (`backup-runner.ts`), one bounded step a second: the plan, then pages of each table into gzip parts,
@@ -255,12 +262,12 @@ The manifest (`web/public/manifest.webmanifest`) keeps `display: standalone` and
   window. In a plain tab the consumer is never called and links load as pages, as before.
 - `display_override: ["window-controls-overlay", "standalone"]`. When the owner hides Chrome's title bar, a strip
   in its place drags the window (`app-region: drag`) and continues the sidebar's and the page's colours to the
-  window's top edge (white below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
+  window's top edge (the page's paper below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
   controls, sit one search field and the page's refresh button; beside the sidebar the field centres over the part
   of the area above the page's column, so it never crosses the columns' seam. Typing in the field on another page goes to
   Search; `/` and Cmd/Ctrl-K open Search with the caret in it; Search shows no field of its own, and leaving it
   clears the field. The refresh button keeps its component; CSS moves it there (`.view-refresh`, `.plus-refresh`).
-  The theme colour turns white meanwhile. `web/src/titlebar.tsx` follows the display mode's media query, whose
+  The theme colour turns to the page's paper (`#fcfbf8`) meanwhile. `web/src/titlebar.tsx` follows the display mode's media query, whose
   `change` event fires both ways, and puts `titlebar-overlay` on `<html>`; every overlay rule hangs off that class,
   so the normal layout is unchanged.
 
@@ -276,7 +283,7 @@ the clock and the controls. Taller windows also show the parent outcome and cumu
 Pause/Resume, Stop and Complete stay visible without hover; each is at least 24px with a text tooltip and a visible
 focus outline. The clock uses tabular digits at medium weight; the main Focus bar uses the same weight. It gets one
 `<style>` (`mini-timer.css`, imported as text) and the opener's computed `--plus-*` tokens and font, so Tasks'
-overrides carry over without copying the app's stylesheets: Plan and Focus's calmer accent, `#50743b`, which
+overrides carry over without copying the app's stylesheets: Plan and Focus's accent, the shared `--pc-accent`, which
 `.app-shell .planning-ui` sets over planning-ui's own tokens (they load later, so the plain class would lose). It ticks on its own window's timers, to the session's
 next whole second: the opener's run late while it is hidden or minimised, which is when the mini timer is looked
 at. The 60-second timer read also runs while only the mini timer is visible, and when its window gets focus.

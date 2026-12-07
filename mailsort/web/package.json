@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
     "d3-sankey": "catalog:",
     "d3-shape": "catalog:"
   },

@@ -15,6 +15,18 @@ describe('shell', () => {
     const tabs = within(tabbar!).getAllByRole('link')
     expect(tabs.map((tab) => tab.textContent)).toEqual(['2关注', '事件', '日报', '更多'])
   })
+
+  it('puts the app switcher and all six pages in the shared app bar, and names the browser tab after the page', async () => {
+    mockApi({ 'GET /api/v1/mailEvents': {} })
+    renderApp('/attention')
+    expect(screen.getByRole('button', { name: '邮件 › 摘要，切换应用' })).toHaveAttribute('aria-expanded', 'false')
+    const [appbar] = screen.getAllByRole('navigation', { name: '主导航' })
+    expect(await within(appbar!).findByLabelText('2 个需关注')).toBeInTheDocument()
+    const tabs = within(appbar!).getAllByRole('link')
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['关注2', '事件', '日报', '预算', '健康', '设置'])
+    expect(tabs[0]).toHaveAttribute('aria-current', 'page')
+    expect(document.title).toBe('关注 · 邮件 › 摘要')
+  })
 })
 
 describe('attention page', () => {

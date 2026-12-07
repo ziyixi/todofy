@@ -15,13 +15,11 @@ import { OP_CATALOG_ERROR_CODES, OPS_CAPABILITIES, opsCall, parseRunId, parseRun
 const HOUR_MS = 3_600_000;
 /** gtd_stale: no day counted for this long. */
 export const GTD_STALE_MS = 48 * HOUR_MS;
-/** review_overdue: no review completed for more than this many days. */
-export const REVIEW_OVERDUE_DAYS = 10;
 /** Signals come critical first, then by code (ops-v1). */
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
 /**
- * Home's status: the change feed, the newest GTD day's counts and the review's age, from one D1 batch, and the daily
+ * Home's status: the change feed, and the newest GTD day's counts, from one D1 batch, and the daily
  * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
  * none is set (jobs.ts), the one write ops-v1 allows. With capability `op_catalog` it also answers ops.catalog.v1
  * (op-runs.ts): runOp and getOpRun, read strictly here and answered by the jobs object's run ledger; the operations
@@ -41,15 +39,11 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     };
     try {
       const db = this.env.DB;
-      const [jobs, [latest, days, reviews]] = await Promise.all([
+      const [jobs, [latest, days]] = await Promise.all([
         this.jobs(),
         db.batch([
           db.prepare('SELECT sequence FROM changes ORDER BY sequence DESC LIMIT 1'),
           db.prepare('SELECT * FROM gtd_days WHERE day=(SELECT max(day) FROM gtd_days)'),
-          db.prepare(
-            `SELECT min(r.created_at) AS first,max(coalesce(r.completed_at,CASE WHEN t.completed=1 THEN t.completed_at END))
-            AS done FROM weekly_reviews r LEFT JOIN tasks t ON t.id=r.task_id AND t.deleted_at IS NULL`,
-          ),
         ]),
       ]);
       const counters: Record<string, number> = {
@@ -71,14 +65,6 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
           severity: Severity.WARNING,
           metrics: { age_hours: Math.floor((now - counted) / HOUR_MS) },
         });
-      const review = reviews?.results[0] as { first: number | null; done: number | null } | undefined;
-      const reviewed = review?.done ?? review?.first ?? null;
-      if (reviewed !== null) {
-        const age = Math.max(Math.floor((now - reviewed) / (24 * HOUR_MS)), 0);
-        counters.review_age_days = age;
-        if (age > REVIEW_OVERDUE_DAYS)
-          signals.push({ code: 'review_overdue', severity: Severity.INFO, metrics: { days: age } });
-      }
       const backup = backupOps(jobs?.backup ?? null, now);
       Object.assign(counters, backup.counters);
       signals.push(...backup.signals);

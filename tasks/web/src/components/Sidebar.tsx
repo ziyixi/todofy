@@ -3,7 +3,6 @@ import {
   CalendarDays,
   CalendarRange,
   ChartLine,
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -18,12 +17,26 @@ import {
   Target,
   Timer,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { mountAppSwitcher } from "@ziyixi/ui-shell";
 import type { Catalog, CatalogItem, CatalogKind } from "../api";
 import { CatalogMenu } from "./CatalogMenu";
 import { routeHref, type Route } from "../routes";
 import { TaskCategoryLink } from "./TaskDrag";
 import "./sidebar.css";
+
+/** The shared app switcher in the logo's place: Tasks' chip and name, one click to every owner app. */
+function Brand() {
+  const slot = useRef<HTMLSpanElement>(null);
+  useEffect(
+    () =>
+      slot.current
+        ? mountAppSwitcher(slot.current, { current: "tasks" })
+        : undefined,
+    [],
+  );
+  return <span ref={slot} className="brand" />;
+}
 
 const navigationGroups = [
   {
@@ -227,12 +240,7 @@ export function Sidebar({
   ];
   return (
     <aside className="sidebar">
-      <a className="brand" href="#/today">
-        <span className="brand-mark">
-          <CheckCheck size={19} />
-        </span>
-        <strong>Todofy Tasks</strong>
-      </a>
+      <Brand />
       <TaskCategoryLink
         href="#/search"
         className={`nav-item sidebar-search ${active("search") ? "selected" : ""}`}

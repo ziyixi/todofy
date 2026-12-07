@@ -19,10 +19,10 @@
   padding: 10px 0 13px;
   border-bottom: 3px solid transparent;
   font-size: 16px;
-  color: #555a50;
+  color: var(--muted);
 }
 .gtd-tabs > a[aria-selected="true"] {
-  color: #3e6737;
+  color: var(--pc-accent);
   border-color: var(--accent-fill);
   font-weight: 600;
 }
@@ -105,7 +105,7 @@
   border-left: 0;
 }
 .gtd-metric dt {
-  color: #5c6156;
+  color: var(--muted);
   font-size: 14px;
 }
 .gtd-metric dd {
@@ -116,7 +116,7 @@
   font-variant-numeric: tabular-nums;
 }
 .gtd-metric dd > span {
-  color: #50554c;
+  color: var(--muted);
   font-weight: 500;
 }
 .gtd-metric small {
@@ -130,7 +130,7 @@
   top: 38px;
   right: 24px;
   font-size: 13px;
-  color: #5c6156;
+  color: var(--muted);
 }
 .gtd-page progress {
   display: block;
@@ -139,11 +139,11 @@
   border: 0;
   border-radius: 4px;
   overflow: hidden;
-  background: #e7e9e3;
+  background: var(--pc-hover);
   accent-color: var(--accent-fill);
 }
 .gtd-page progress::-webkit-progress-bar {
-  background: #e7e9e3;
+  background: var(--pc-hover);
 }
 .gtd-page progress::-webkit-progress-value {
   background: var(--accent-fill);
@@ -239,13 +239,13 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  color: #747b6e;
+  color: var(--muted);
   border: 1px solid currentColor;
   border-radius: 50%;
 }
 .gtd-completion-mark.is-complete {
   border-color: var(--accent-fill);
-  color: white;
+  color: var(--pc-on-accent);
   background: var(--accent-fill);
 }
 .gtd-parent-context {
@@ -310,7 +310,7 @@
   background: var(--accent-fill);
 }
 .gtd-legend > span + span::before {
-  background: #c8dbac;
+  background: var(--pc-accent-bg);
 }
 .gtd-completion-bars {
   display: flex;
@@ -346,7 +346,7 @@
   border-radius: 2px 2px 0 0;
 }
 .gtd-completion-pair > span + span {
-  background: #c8dbac;
+  background: var(--pc-accent-bg);
 }
 .gtd-completion-pair small {
   position: absolute;
@@ -355,7 +355,7 @@
   margin-bottom: 5px;
   transform: translateX(-50%);
   font-size: 11px;
-  color: #5c6156;
+  color: var(--muted);
 }
 .gtd-time-allocation {
   margin-top: 30px;

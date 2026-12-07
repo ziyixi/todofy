@@ -1,7 +1,7 @@
 /**
  * TaskJobs, Tasks' scheduled work: a SQLite Durable Object (binding JOBS, one object `jobs-v1`) that arms its own
  * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then one step of the daily backup
- * (backup-runner.ts), and sleeps until the next one: a second later while a backup runs. The GTD day and the review are
+ * (backup-runner.ts), and sleeps until the next one: a second later while a backup runs. The GTD day is
  * decided from D1; the object keeps only what it can lose: the time it first ran, the backup's state and the run ledger.
  * Home's Ops.status() calls status(), which arms the Alarm when none is set or brings it forward to a backup due sooner,
  * so a lost Alarm comes back at the next tick and a newly bound bucket gets its first backup then.

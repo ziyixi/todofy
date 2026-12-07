@@ -70,6 +70,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("puts the shared app switcher in the logo's place", () => {
+  sidebar();
+  const button = screen.getByRole("button", { name: "任务，切换应用" });
+  expect(button.closest(".sidebar")).not.toBeNull();
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(
+    screen.getByRole("link", { name: /任务/u }).getAttribute("aria-current"),
+  ).toBe("page");
+});
+
 it.each(["#/gtd/time", "#/gtd/completion", "#/focus/2026-10-19"])(
   "keeps the main navigation selected for %s",
   (href) => {

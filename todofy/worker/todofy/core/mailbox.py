@@ -90,6 +90,23 @@ def brief_of(text: str) -> str:
     return ""
 
 
+# ---- whether a mail asks the owner to act --------------------------------------------------------------------
+
+# The phrases a brief ends with when its mail asks nothing of the owner: a receipt, a confirmation, a notice or a
+# promotion (core/prompts.SUMMARY_EMAIL asks for the first; the others are what earlier summaries wrote). Only a
+# stored brief counts, never one read again from the summary's head, so the D1 filter (core/sql/mailbox.py) and an
+# item's needs_action always agree. A brief that ends otherwise, an empty one or one cut at MAX_BRIEF_CHARS needs
+# action: a doubt keeps the mail in front of the owner.
+NO_ACTION = ("无需操作", "无需处理", "无需行动", "仅供阅读", "No action needed", "No action required")
+# What may follow the phrase: a full stop, an exclamation mark or spaces, stripped before the comparison.
+NO_ACTION_TRAILING = "。.!！ "
+
+
+def needs_action(brief: str | None) -> bool:
+    """Whether a stored brief leaves the owner something to do (False only when it ends with a NO_ACTION phrase)."""
+    return not (brief or "").rstrip(NO_ACTION_TRAILING).endswith(NO_ACTION)
+
+
 # ---- the Mail entry's requests ---------------------------------------------------------------------------------
 
 ID = re.compile(r"^[a-zA-Z0-9_-]{1,100}$")

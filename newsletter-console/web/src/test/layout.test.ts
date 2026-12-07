@@ -74,9 +74,9 @@ describe('at 600 px', () => {
     expect(css).toMatch(/\.mail-text\s*\{[^}]*white-space:\s*pre-wrap/)
   })
 
-  it('keeps every wide block inside the page: tables scroll in their own box, tabs never wrap a word', () => {
+  // The tabs are the shared app bar's (@ziyixi/ui-shell); its own test keeps them on one line and scrolling.
+  it('keeps every wide block inside the page: tables scroll in their own box', () => {
     expect(css).toMatch(/\.table-scroll\s*\{[^}]*overflow-x:\s*auto/)
-    expect(css).toMatch(/\.tabs a\s*\{[^}]*white-space:\s*nowrap/)
     expect(css).toMatch(/\.card\s*\{[^}]*min-width:\s*0/)
   })
 })

@@ -7,7 +7,7 @@ import pytest
 
 from todofy.core import prompts
 from todofy.core.contract import parse_mail_event
-from todofy.core.mailbox import brief_of
+from todofy.core.mailbox import brief_of, needs_action
 from todofy.core.render import clean_summary
 from todofy.core.report_schema import fit_summary, parse_recommendations, recommendation_response_schema
 
@@ -42,6 +42,8 @@ def test_email_examples_survive_cleanup_and_supply_the_mailbox_brief(payload):
         assert not any(mark in example for mark in ("#", "```", "**", "{", "}"))
         assert clean_summary(example, event) == example
         assert brief_of(example) == first
+    # The receipt and the promotion ask nothing; the shortfall and the reply do (the Mail entry's needs_action).
+    assert [needs_action(brief_of(example)) for example in examples] == [False, True, True, False]
 
 
 def test_range_examples_are_plain_text_in_the_four_categories():

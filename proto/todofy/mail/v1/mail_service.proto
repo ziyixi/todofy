@@ -1,9 +1,11 @@
 // Todofy's private Mail entry: the mail Todofy summarised and keeps, for Tasks and the Personal MCP. No public host
-// routes it; only the gateway's Mail entrypoint serves it, and its binding's props grant `read` (the GET methods) or
-// `read-write`. Todofy creates, reads and changes no task: Tasks turns a mail into a task itself (tasks.ui.v1
-// ConvertMailItem) and then marks the mail converted here. The two writes carry no request_id and are safe to repeat:
-// MarkMailConverted is a compare-and-set on the pending mail that answers a repeat for the same task as done, and
-// DeleteMailSummaries counts a summary already gone as deleted.
+// routes it; only the gateway's Mail entrypoint serves it, and its binding's props grant `read` (the GET methods),
+// `triage` (those and DismissMailItems) or `read-write`. Todofy creates, reads and changes no task: Tasks turns a mail
+// into a task itself (tasks.ui.v1 ConvertMailItem) and then marks the mail converted here. The writes carry no
+// request_id and are safe to repeat: MarkMailConverted is a compare-and-set on the pending mail that answers a repeat
+// for the same task as done, DismissMailItems answers mail it already dismissed as kept, and DeleteMailSummaries
+// counts a summary already gone as deleted. Todofy itself dismisses pending mail whose brief needs no action once it
+// is 72 hours old.
 syntax = "proto3";
 
 package todofy.mail.v1;
@@ -39,6 +41,13 @@ service MailService {
   rpc MarkMailConverted(MarkMailConvertedRequest) returns (MailItem) {
     option (google.api.http) = {
       post: "/api/mail/v1/{name=mailItems/*}:markConverted"
+      body: "*"
+    };
+  }
+  // Takes pending mail out of the inbox without a task, as a decision that it needs none; its summary is kept.
+  rpc DismissMailItems(DismissMailItemsRequest) returns (DismissMailItemsResponse) {
+    option (google.api.http) = {
+      post: "/api/mail/v1/mailItems:dismiss"
       body: "*"
     };
   }
@@ -99,9 +108,12 @@ message MailItem {
   // The full summary as plain text, at most 64 KiB, which a reader shows and never interprets; empty when it is no
   // longer kept. Only GetMailItem sets it.
   string summary = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Whether the mail still awaits a decision: neither converted, deleted, nor decided on Todofy's event page. Every
-  // listed mail does.
+  // Whether the mail still awaits a decision: neither converted, dismissed, deleted, nor decided on Todofy's event
+  // page. Every listed mail does.
   bool pending = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // False when the brief says the mail asks nothing of the owner (a receipt, a confirmation, a notice or a
+  // promotion: it ends with 无需操作 or a like phrase); true otherwise, an empty brief included.
+  bool needs_action = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Reads a page of the inbox.
@@ -110,6 +122,11 @@ message ListMailItemsRequest {
   int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
   // Opaque cursor from the preceding page.
   string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only the mail that needs action (MailItem.needs_action). Keep it the same across a page token's pages.
+  // (-- api-linter: core::0132::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: one exact restriction; an AIP-160 filter of one field would say the same with a
+  //     parser. --)
+  bool needs_action_only = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A page of the inbox.
@@ -140,6 +157,20 @@ message MarkMailConvertedRequest {
   string etag = 2 [(google.api.field_behavior) = REQUIRED];
   // The task made from the mail.
   string task_id = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Dismisses a bounded set of pending mail.
+message DismissMailItemsRequest {
+  // 1 to 200 distinct MailItem IDs.
+  repeated string event_ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The outcome for each requested mail.
+message DismissMailItemsResponse {
+  // Dismissed by this request.
+  repeated string dismissed_event_ids = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Unchanged: the mail no longer awaited a decision (converted or dismissed before) or is unknown.
+  repeated string kept_event_ids = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Deletes a bounded set of pending summaries only.
@@ -182,6 +213,8 @@ message MailInbox {
   int32 pending_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Of those, the mail that arrived 1 to 14 days ago: the morning brief's carryover.
   int32 carryover_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the mail that needs action (MailItem.needs_action).
+  int32 needs_action_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Starts at the ledger's head, or continues after the last transition read.

@@ -518,17 +518,12 @@ export function WeeklyReview({
           >
             {zh ? "完成回顾" : "Finish review"}
           </button>
-        ) : (
+        ) : facts?.reviewTaskId ? (
           <span className="weekly-review-note">
-            {facts?.reviewTaskId
-              ? zh
-                ? "回顾任务已完成"
-                : "Review task completed"
-              : zh
-                ? "还没有回顾任务"
-                : "No review task yet"}
+            {zh ? "回顾任务已完成" : "Review task completed"}
           </span>
-        )}
+        ) : // Tasks no longer creates a weekly review task (2026-12-07): without one there is nothing to finish.
+        null}
       </footer>
     </section>
   );

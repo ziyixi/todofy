@@ -8,10 +8,11 @@ and answers
     {"ok": <the response message as wire JSON text>}  or  {"error": <ErrorInfo reason>, "retry_after": int | None}
 
 never an exception. Mail is content: a summaries row still awaiting a decision (summaries_pending). Todofy creates,
-reads and changes no task. Tasks makes the task from a mail itself and then marks the mail converted here. Both
+reads and changes no task. Tasks makes the task from a mail itself and then marks the mail converted here. The
 writes are compare-and-sets in D1 alone, so they need no request ID and no receipt: a repeated MarkMailConverted
-for the same task answers the mail as it is, and DeleteMailSummaries counts a summary already gone as deleted. They
-wait while MAINTENANCE_MODE is on or the daily backup holds the ledger. Logs carry no mail content.
+for the same task answers the mail as it is, DismissMailItems counts a mail it already dismissed as kept, and
+DeleteMailSummaries counts a summary already gone as deleted. They wait while MAINTENANCE_MODE is on or the daily
+backup holds the ledger. Logs carry no mail content.
 """
 
 import json
@@ -35,12 +36,12 @@ from todofy.runtime.interop import now_s
 
 DEFAULT_PAGE = 25
 MAX_PAGE = 50
-MAX_DELETE = 200
+MAX_DELETE = 200  # event IDs in one DismissMailItems or DeleteMailSummaries
 MAX_SUMMARY_BYTES = 64 << 10
 MAX_CURSOR = 2**63 - 1
 CURSOR = re.compile(r"0|[1-9][0-9]{0,18}")
 COLLECTION = "mailItems/"
-WRITES = frozenset({"MarkMailConverted", "DeleteMailSummaries"})
+WRITES = frozenset({"MarkMailConverted", "DismissMailItems", "DeleteMailSummaries"})
 # Seconds a write waits: a backup holds the ledger for a minute or so, maintenance until the owner ends it.
 RETRY_AFTER = {"UNAVAILABLE": 30, "MAINTENANCE": 300}
 
@@ -85,6 +86,7 @@ def _item(row: Mapping[str, Any], *, summary: bool = False) -> pb.MailItem:
         task_id=row["task_id"],
         summary=text,
         pending=_pending(row),
+        needs_action=mailbox.needs_action(row["brief"]),
     )
 
 
@@ -97,7 +99,8 @@ async def _row(core: Any, event_id: str) -> dict[str, Any] | None:
 
 
 async def _list(core: Any, request: pb.ListMailItemsRequest) -> pb.ListMailItemsResponse:
-    """A page of pending mail, newest first, by a keyset cursor: one read."""
+    """A page of pending mail, newest first, by a keyset cursor: one read. ``needs_action_only`` skips the mail whose
+    brief needs no action."""
     size = request.page_size or DEFAULT_PAGE
     if not 1 <= size <= MAX_PAGE:
         raise MailError("BAD_REQUEST")
@@ -105,7 +108,8 @@ async def _list(core: Any, request: pb.ListMailItemsRequest) -> pb.ListMailItems
         at, last = mailbox.page_cursor(request.page_token)
     except ValueError:
         raise MailError("BAD_REQUEST") from None
-    page = await core.env.DB.prepare(sql.NATIVE_ITEMS.sql).bind(source_id(core.env), at, last, size + 1).all()
+    query = sql.NATIVE_ITEMS_NEEDING_ACTION if request.needs_action_only else sql.NATIVE_ITEMS
+    page = await core.env.DB.prepare(query.sql).bind(source_id(core.env), at, last, size + 1).all()
     rows = [dict(row) for row in page.results]
     return pb.ListMailItemsResponse(
         mail_items=tuple(_item(row) for row in rows[:size]),
@@ -121,20 +125,23 @@ async def _get(core: Any, request: pb.GetMailItemRequest) -> pb.MailItem:
 
 
 async def _inbox(core: Any, request: pb.GetMailInboxRequest) -> pb.MailInbox:
-    """How much mail is pending, and how much of it arrived 1 to 14 days ago: one batch of two counts."""
+    """How much mail is pending, how much of it needs action and how much arrived 1 to 14 days ago: one batch of
+    three counts."""
     if request.name != "mailInbox":
         raise MailError("BAD_REQUEST")
     db, now = core.env.DB, now_s()
-    pending, carried = await db.batch(
+    pending, carried, acting = await db.batch(
         [
             db.prepare(sql.NATIVE_COUNT.sql),
             db.prepare(sql.PENDING_BETWEEN.sql).bind(now - MAX_CARRYOVER_DAYS * DAY, now - DAY),
+            db.prepare(sql.NEEDS_ACTION_COUNT.sql),
         ]
     )
     return pb.MailInbox(
         name="mailInbox",
         pending_count=int(dict(pending.results[0])["n"]),
         carryover_count=int(dict(carried.results[0])["n"]),
+        needs_action_count=int(dict(acting.results[0])["n"]),
     )
 
 
@@ -199,12 +206,33 @@ async def _mark_converted(core: Any, request: pb.MarkMailConvertedRequest) -> pb
     raise MailError("NOT_PENDING")
 
 
+def _event_ids(ids: list[str]) -> str:
+    """1 to MAX_DELETE distinct event IDs as one bound JSON array."""
+    if not 1 <= len(ids) <= MAX_DELETE or len(set(ids)) != len(ids):
+        raise MailError("BAD_REQUEST")
+    return json.dumps([_id(event_id) for event_id in ids])
+
+
+async def _dismiss(core: Any, request: pb.DismissMailItemsRequest) -> pb.DismissMailItemsResponse:
+    """Takes pending mail out of the inbox without a task and keeps its summary and event: one batch, so the mail read
+    as pending is exactly the mail the write dismisses. A repeat answers the mail as kept."""
+    ids = list(request.event_ids)
+    bound = _event_ids(ids)
+    db = core.env.DB
+    pending, _ = await db.batch(
+        [db.prepare(sql.PENDING_EVENTS.sql).bind(bound), db.prepare(sql.DISMISS.sql).bind(now_s(), bound)]
+    )
+    dismissed = {dict(row)["event_id"] for row in pending.results}
+    return pb.DismissMailItemsResponse(
+        dismissed_event_ids=tuple(event_id for event_id in ids if event_id in dismissed),
+        kept_event_ids=tuple(event_id for event_id in ids if event_id not in dismissed),
+    )
+
+
 async def _delete(core: Any, request: pb.DeleteMailSummariesRequest) -> pb.DeleteMailSummariesResponse:
     """Deletes pending summaries and keeps the ledger's events, so no mail is summarised again: one batch."""
     ids = list(request.event_ids)
-    if not 1 <= len(ids) <= MAX_DELETE or len(set(ids)) != len(ids):
-        raise MailError("BAD_REQUEST")
-    bound = json.dumps([_id(event_id) for event_id in ids])
+    bound = _event_ids(ids)
     db = core.env.DB
     _, remaining = await db.batch(
         [db.prepare(sql.FORGET_EVENTS.sql).bind(bound), db.prepare(sql.EXISTING_EVENTS.sql).bind(bound)]
@@ -222,6 +250,7 @@ METHODS: dict[str, tuple[type, Handler]] = {
     "ListMailItems": (pb.ListMailItemsRequest, _list),
     "GetMailItem": (pb.GetMailItemRequest, _get),
     "MarkMailConverted": (pb.MarkMailConvertedRequest, _mark_converted),
+    "DismissMailItems": (pb.DismissMailItemsRequest, _dismiss),
     "DeleteMailSummaries": (pb.DeleteMailSummariesRequest, _delete),
     "GetMailInbox": (pb.GetMailInboxRequest, _inbox),
     "PollMailReady": (pb.PollMailReadyRequest, _poll),

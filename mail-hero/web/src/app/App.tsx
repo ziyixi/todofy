@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Activity, ArrowUpRight, BarChart3, Boxes, ChevronDown, CircleAlert, CircleHelp, ClipboardList, Inbox, Mail, Menu, Settings2, Webhook, X } from 'lucide-react'
+import { Activity, Boxes, ChevronDown, CircleAlert } from 'lucide-react'
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
 import type { ActiveAlert } from '@ziyixi/proto/mailhero/ui/v2/settings_pb'
 import { overviewQuery, settingsQuery } from '../api/queries'
 import { alertLabel, attentionAlerts, isCritical, isEndpointAlert } from '../components/alerts'
@@ -16,12 +17,26 @@ import SetupPage from '../pages/SetupPage'
 import DashboardPage from '../pages/DashboardPage'
 
 const navItems = [
-  { to: '/dashboard', label: '投递概览', icon: BarChart3 },
-  { to: '/inbox', label: '收件箱', icon: Inbox },
-  { to: '/deliveries', label: '投递记录', icon: ClipboardList },
-  { to: '/endpoints', label: 'Webhook 目标', icon: Webhook },
-  { to: '/settings', label: '设置', icon: Settings2 },
+  { to: '/dashboard', label: '投递概览' },
+  { to: '/inbox', label: '收件箱' },
+  { to: '/deliveries', label: '投递记录' },
+  { to: '/endpoints', label: 'Webhook 目标' },
+  { to: '/settings', label: '设置' },
 ]
+
+/** The tab a path belongs to: a message opens under 收件箱, the setup guide has none of its own. */
+function pageName(pathname: string): string | undefined {
+  if (pathname.startsWith('/messages')) return '收件箱'
+  if (pathname.startsWith('/setup')) return '接入指引'
+  return navItems.find(item => pathname.startsWith(item.to))?.label
+}
+
+/** The shared app switcher in place of the app's name: one click to every owner app. */
+function Brand() {
+  const slot = useRef<HTMLSpanElement>(null)
+  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'mail-hero' }) : undefined), [])
+  return <span ref={slot} className="pc-switcher" />
+}
 
 // Rides on the shared five-minute overview poll; it adds no D1 reads of its own.
 function AlertStrip({ active }: { active?: readonly ActiveAlert[] }) {
@@ -31,29 +46,27 @@ function AlertStrip({ active }: { active?: readonly ActiveAlert[] }) {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
   const settings = useQuery(settingsQuery)
   // The one overview poll (every five minutes, shared by every page through its query key): a few indexed D1 reads.
   const overview = useQuery({ ...overviewQuery, refetchInterval: 300_000, refetchIntervalInBackground: false })
   const receiveAddress = settings.data?.receiveAddress || overview.data?.receiveAddress
   const isPaused = settings.data?.effectiveSendPaused
+  const page = pageName(location.pathname)
+
+  // "收件箱 · 邮件 › 收件": the page, then the app, as every app names its browser tab.
+  useEffect(() => {
+    document.title = page ? `${page} · ${appName('mail-hero')}` : appName('mail-hero')
+  }, [page])
 
   return <div className="app-shell">
-    <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
-      <div className="brand"><div className="brand-icon"><Mail size={21} strokeWidth={2.3} /></div><div className="brand-name">mail<span>hero</span><small>收件工作台</small></div><button className="mobile-close" aria-label="关闭菜单" onClick={() => setMenuOpen(false)}><X size={20}/></button></div>
-      <div className="sidebar-caption">工作空间</div>
-      <nav className="nav-list" aria-label="主导航">{navItems.map(({ to, label, icon: Icon }) => <NavLink onClick={() => setMenuOpen(false)} key={to} to={to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={18} strokeWidth={1.9}/><span>{label}</span>{to === '/deliveries' && !!overview.data?.failedDeliveryCount && <span className="nav-count">{overview.data.failedDeliveryCount}</span>}</NavLink>)}</nav>
-      <div className="sidebar-bottom"><Link to="/setup" onClick={() => setMenuOpen(false)} className="help-link"><CircleHelp size={17}/> 接入指引 <ArrowUpRight size={14}/></Link><div className="sidebar-service"><span className="service-light"/><span>Mail Hero</span><span className="service-version">个人版</span></div></div>
-    </aside>
-    {menuOpen && <button className="mobile-scrim" aria-label="关闭菜单" onClick={() => setMenuOpen(false)} />}
-    <div className="main-area">
-      <header className="topbar"><div className="topbar-left"><button className="menu-button" aria-label="打开菜单" onClick={() => setMenuOpen(true)}><Menu size={21}/></button><div className="breadcrumb"><span>Mail Hero</span><span className="slash">/</span><strong>{navItems.find(item => location.pathname.startsWith(item.to))?.label || (location.pathname.startsWith('/setup') ? '接入指引' : '邮件')}</strong></div></div>
-        <div className="topbar-right">{isPaused && <Link to="/settings" className="topbar-pause"><span className="pause-dot"/>投递已暂停</Link>}{receiveAddress ? <div className="address-pill"><span className="address-dot"/><code>{receiveAddress}</code><CopyButton value={receiveAddress} label="复制地址"/></div> : <Link to="/setup" className="address-loading">检查收信地址 <ChevronDown size={15}/></Link>}</div>
-      </header>
-      <main className="main-content"><AlertStrip active={overview.data?.activeAlerts}/>{(overview.data?.warnings?.length || 0) > 0 && <div className="warning-banner"><Activity size={17} /><span>{overview.data?.warnings?.join(' · ')}</span><Link to="/settings">查看状态</Link></div>}{children}</main>
-      <footer className="page-footer"><span>你的邮件保存在私有邮件存储中</span><span>{overview.data ? `已用 ${formatBytes(overview.data.logicalBytes)}` : 'Mail Hero'}<span className="footer-divider">·</span><Link to="/setup">接入帮助</Link></span></footer>
-    </div>
+    <header className="pc-appbar top"><div className="pc-appbar-inner">
+      <Brand />
+      <nav className="pc-tabs" aria-label="主导航">{navItems.map(({ to, label }) => <NavLink key={to} to={to} className="pc-tab">{label}{to === '/deliveries' && !!overview.data?.failedDeliveryCount && <span className="tab-count" aria-label={`${overview.data.failedDeliveryCount} 次投递失败`}>{overview.data.failedDeliveryCount}</span>}</NavLink>)}</nav>
+      <div className="pc-appbar-end">{isPaused && <Link to="/settings" className="topbar-pause"><span className="pause-dot"/>投递已暂停</Link>}{receiveAddress ? <div className="address-pill"><span className="address-dot"/><code>{receiveAddress}</code><CopyButton value={receiveAddress} label="复制地址"/></div> : <Link to="/setup" className="address-loading">检查收信地址 <ChevronDown size={15}/></Link>}</div>
+    </div></header>
+    <main className="main-content" data-density="compact"><AlertStrip active={overview.data?.activeAlerts}/>{(overview.data?.warnings?.length || 0) > 0 && <div className="warning-banner"><Activity size={17} /><span>{overview.data?.warnings?.join(' · ')}</span><Link to="/settings">查看状态</Link></div>}{children}</main>
+    <footer className="page-footer"><span>你的邮件保存在私有邮件存储中</span><span>{overview.data ? `已用 ${formatBytes(overview.data.logicalBytes)}` : appName('mail-hero')}<span className="footer-divider">·</span><Link to="/setup">接入帮助</Link></span></footer>
   </div>
 }
 

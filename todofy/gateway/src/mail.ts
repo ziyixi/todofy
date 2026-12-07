@@ -4,9 +4,9 @@
  *
  *   [[services]]  binding = "MAIL"  service = "todofy"  entrypoint = "Mail"  props = { access = "read-write" }
  *
- * `props.access` grants `read` (the GET methods) or `read-write` (also MarkMailConverted and DeleteMailSummaries), the
- * generic model of Tasks' TasksApi: it names no caller. Any other binding, or a write on a `read` binding, is
- * PERMISSION_DENIED before the body is read. Writes answer MAINTENANCE while MAINTENANCE_MODE is on. Every other
+ * `props.access` grants `read` (the GET methods), `triage` (those and DismissMailItems, which keeps every summary) or
+ * `read-write` (also MarkMailConverted and DeleteMailSummaries), the generic model of Tasks' TasksApi: it names no
+ * caller. Any other binding, or a write the access does not cover, is PERMISSION_DENIED before the body is read. Writes answer MAINTENANCE while MAINTENANCE_MODE is on. Every other
  * request is one TodofyCore.mail call (runtime/mail.py) with the rpc's name and the decoded request in wire JSON.
  * TodofyCore writes each answer with the wire profile, so it goes out as it came (PreEncoded); a failed core call is
  * UNAVAILABLE. Todofy makes no task here: Tasks converts a mail itself and then marks it converted.
@@ -91,11 +91,20 @@ export interface MailProps {
   readonly access?: unknown;
 }
 
+/** DismissMailItems' route, the one write a `triage` binding may send. */
+const DISMISS_PATH = '/api/mail/v1/mailItems:dismiss';
+
+/** Whether ``access`` covers the request, from its method and path alone. */
+function grants(access: unknown, request: Request): boolean {
+  if (access === 'read-write') return true;
+  if (request.method === 'GET' || request.method === 'HEAD') return access === 'read' || access === 'triage';
+  return access === 'triage' && request.method === 'POST' && new URL(request.url).pathname === DISMISS_PATH;
+}
+
 /** One request of a binding that grants ``access``; anything the access does not cover is PERMISSION_DENIED. */
 export async function mailRequest(request: Request, env: Env, access: unknown): Promise<Response> {
   const requestId = newRequestId();
-  const reads = request.method === 'GET' || request.method === 'HEAD';
-  if (access !== 'read-write' && !(access === 'read' && reads)) {
+  if (!grants(access, request)) {
     const refused = new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'this binding does not grant this Mail operation');
     return api.errorResponse(refused, requestId);
   }
