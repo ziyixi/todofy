@@ -12,9 +12,9 @@ Archived: 2026-12-07
   permissions and add alerts" plan).
 - `private-release.yml` shows the cutover's one irreversible step as `PRIVATE_K3S_CUTOVER_BINDING_REMOVED` when the
   private log has its fixed line, also when a later check fails, so a failed run says whether the binding is gone.
-- The `private` gitlink moves to the private merge commit that adds the operation (private PR #175). Before its only write, that operation
-  also requires the live scope to match its checked manifests and no other grant of the identity, and the delete
-  names the checked object version.
+- The `private` gitlink moves to the private merge commit that adds the operation (private PR #175). Before its
+  only write, that operation also requires the live scope to match its checked manifests and no other grant of the
+  identity, and the delete names the checked object version.
 
 ## Evidence
 
