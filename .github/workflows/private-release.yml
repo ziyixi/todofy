@@ -131,7 +131,7 @@ jobs:
           status=0
           python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
           case "$PRIVATE_RELEASE_OPERATION" in
-            infra-plan|infra-apply)
+            infra-plan|infra-apply|notes-infra-plan|notes-infra-apply)
               # infra-apply's reviewed input; it is also shown when an apply refuses a changed plan.
               plan=$(sed -n -E 's/^Private infrastructure plan: (create=[0-9]{1,6},update=[0-9]{1,6}@[0-9a-f]{16})$/\1/p' "$log" | tail -n 1)
               if [ -n "$plan" ]; then echo "::notice::PRIVATE_INFRA_PLAN=$plan"; fi
