@@ -219,7 +219,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
     def test_cluster_scope_and_failed_commands_project_fixed_codes(self):
         """The private cluster session's scope and failed commands leave the boundary only as fixed words; the
         command's exit status, budget and anything else stay behind."""
-        for scope in ("administrator", "rehearsal", "release"):
+        for scope in ("administrator", "administration", "rehearsal", "release"):
             with self.subTest(scope=scope):
                 self.assertEqual(
                     diagnostics.observations({"event": "k3s_identity", "scope": scope, "host": "private.invalid"}),
