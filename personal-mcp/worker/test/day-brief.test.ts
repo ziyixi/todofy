@@ -19,6 +19,8 @@ const TASKS: Backend = (path, query) => {
     days: [{ day: '2026-10-20', task_ids: ['old'] }, { day: DAY, task_ids: ['step-1', 'step-2'], done_task_ids: ['step-0'] }],
     tasks: [{ task_id: 'step-1', title: 'Synthetic step', parent_title: 'Synthetic project', duration_minutes: 30 },
       { task_id: 'step-2', title: 'Synthetic second step' }] });
+  if (path === '/api/tasks/v1/plan') return Response.json({ name: 'plan', today: DAY, week_start: '2026-10-19',
+    weekly_bets: [{ name: 'weeklyBets/2026-10-19-work', week_start: '2026-10-19', area: 'work', text: 'Synthetic goal' }] });
   if (path === '/api/tasks/v1/catalog') return Response.json({ name: 'catalog',
     task_counts: [{ view: 'inbox', count: 7 }, { view: 'today', count: 3 }, { view: 'project', id: 'p', count: 9 }] });
   if (query.get('query') === 'today') return Response.json({ tasks: [task('due', 'Synthetic due task', DAY)] });
@@ -46,7 +48,7 @@ function home(): ReadHomeResponse {
     head_seq: 8, control_unavailable_count: 0 };
 }
 
-function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean } = {}) {
+function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean; now?: Date } = {}) {
   const seen: Seen[] = [];
   const binding = (source: 'mail' | 'tasks', backend: Backend) => ({ fetch(request: Request) {
     const url = new URL(request.url);
@@ -60,7 +62,7 @@ function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDo
   const notices = { readNotices: () => ({ due: sources.due ?? false, notices: sources.due ? [{ source: 'private-app',
     notice_id: 'n1', due: true, status_label: 'Synthetic due', title: 'Synthetic cycle', summary: 'Synthetic summary text',
     items: [{ title: 'Synthetic item', detail: '' }], due_at: null, countdown_days: 0, updated_at: '2026-10-21T00:00:00Z' }] : [] }) };
-  const call = createToolCaller('day-brief', server => { registerDayBrief(server, env, notices, () => NOW); });
+  const call = createToolCaller('day-brief', server => { registerDayBrief(server, env, notices, () => sources.now ?? NOW); });
   return { seen, call };
 }
 
@@ -96,8 +98,28 @@ it('reads the whole day in one call with short fields and a report for the morni
     ['tasks', '/api/tasks/v1/tasks', { view: 'filter', query: 'overdue', order_by: 'due_date', page_size: '10' }],
     ['mail', '/api/mail/v1/mailInbox', {}],
     ['mail', '/api/mail/v1/mailItems', { page_size: '5', needs_action_only: 'true' }],
+    ['tasks', '/api/tasks/v1/plan', {}],
   ]));
-  expect(seen).toHaveLength(6);
+  expect(seen).toHaveLength(7);
+  expect(answer).not.toHaveProperty('week');
+});
+
+it('adds the new week\'s Bets on a Sunday morning, and never writes', async () => {
+  const SUNDAY = '2026-10-25';
+  const tasks: Backend = (path, query) => path === '/api/tasks/v1/plan'
+    ? Response.json({ name: 'plan', today: SUNDAY, week_start: '2026-10-26', weekly_bets: [
+      { name: 'weeklyBets/2026-10-19-personal', week_start: '2026-10-19', area: 'personal', text: 'Synthetic old goal' },
+      { name: 'weeklyBets/2026-10-26-personal', week_start: '2026-10-26', area: 'personal', text: 'Synthetic new goal' },
+      { name: 'weeklyBets/2026-10-26-work', week_start: '2026-10-26', area: 'work', text: ' ' }] })
+    : TASKS(path, query);
+  const { seen, call } = setup({ tasks, now: new Date('2026-10-25T15:30:00Z') });
+  const answer = (await call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(answer['week']).toEqual({ week_start: '2026-10-26', bets_set: ['personal'] });
+  expect(JSON.stringify(answer)).not.toContain('Synthetic new goal');
+  expect(seen.every(request => !request.path.includes('weeklyBets'))).toBe(true);
+  const light = setup({ tasks, now: new Date('2026-10-25T20:00:00Z') });
+  expect((await light.call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty('week');
+  expect(light.seen.some(request => request.path === '/api/tasks/v1/plan')).toBe(false);
 });
 
 it('stays silent on a light check when nothing new needs the owner, and speaks for new mail', async () => {

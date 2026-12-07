@@ -39,7 +39,9 @@ rest still answer. The answer holds short fields only, never a summary or a noti
 the ops brief's: `report` for `mode: full`; for `mode: light`, `light` when a notice is due or mail that needs action
 arrived since `since` (default six hours), otherwise `none`. Its presentation rules travel with it as `instructions`,
 so they change with a deploy and need no skill upload; they never widen write authority. Operations items stay on
-`/ops-owner`.
+`/ops-owner`. On a Sunday (Tasks' `today` is the first day of the planning week) the full read also reads Plan and adds
+`week`: the new week's ID and which areas already have a Bet, so the morning brief can mention the weekly review in one
+line. It never creates a review task or writes anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 ## Operations connections
 
