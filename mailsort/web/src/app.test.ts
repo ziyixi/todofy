@@ -53,6 +53,16 @@ describe('the shell', () => {
     expect([...root.querySelectorAll('.leaf-name')].map((node) => node.textContent)).toEqual(['P1', 'P2', 'P3', 'P4'])
   })
 
+  it('puts the app switcher in place of the name and names the browser tab after the page', async () => {
+    const server = new FakeServer()
+    const root = await open(server, '/labels')
+    const switcher = root.querySelector('.pc-appbar .pc-switcher-button')
+    expect(switcher?.getAttribute('aria-label')).toBe('邮件 › 分拣，切换应用')
+    expect(switcher?.getAttribute('aria-expanded')).toBe('false')
+    expect(root.querySelector('.pc-appbar-end .status-line')).not.toBeNull()
+    expect(document.title).toBe('分级 · 邮件 › 分拣')
+  })
+
   it('opens overview by default without reading a review queue', async () => {
     const server = new FakeServer()
     const root = await open(server, '/')
@@ -148,7 +158,7 @@ describe('historical review', () => {
 describe('设置', () => {
   it('has mode, undo and read-only model history', async () => {
     const root = await open(new FakeServer(), '/settings')
-    expect([...root.querySelectorAll('h2')].map((node) => node.textContent)).toEqual(['模式', '分类引擎', '自动分类间隔', '分类提示词', '撤销', '历史效果检查'])
+    expect([...root.querySelectorAll('#view h2')].map((node) => node.textContent)).toEqual(['模式', '分类引擎', '自动分类间隔', '分类提示词', '撤销', '历史效果检查'])
     expect(root.querySelectorAll('input[type="number"]').length).toBe(0)
     expect(root.querySelector('[aria-label="模式"] [aria-pressed="true"]')?.textContent).toBe('影子')
     expect(root.textContent).toContain('只判断和记录，不改 Gmail')

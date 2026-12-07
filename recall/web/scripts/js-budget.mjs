@@ -8,7 +8,9 @@ import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.
 
 // October 12: the requested one-shot diagnostic view and its closed proto fields measure 62.2 KiB in CI.
 // A 64 KiB budget covers that addition; Worker runtime and cost budgets are unchanged.
-export const JS_BUDGET_GZIP_BYTES = 64 * 1024
+// December 7: the shared app switcher (@ziyixi/ui-shell: its menu, keyboard handling and app icons) adds about 3 KiB,
+// 63.8 KiB measured; 68 KiB keeps the usual headroom.
+export const JS_BUDGET_GZIP_BYTES = 68 * 1024
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
 export const jsSize = assetsJsSize

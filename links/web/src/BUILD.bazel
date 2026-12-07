@@ -83,6 +83,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__launcher",
+        "//links/web:node_modules/@ziyixi/ui-shell",
         "//proto/links/ui/v1:ts",
     ],
 )
@@ -94,7 +95,11 @@ js_library(
         ":styles.css",
     ],
     types = [":main.ts"],
-    deps = [":src__view"],
+    deps = [
+        ":src__view",
+        "//links/web:node_modules/@ziyixi/ui-shell",
+        "//links/web:node_modules/@ziyixi/ui-tokens",
+    ],
 )
 
 js_library(

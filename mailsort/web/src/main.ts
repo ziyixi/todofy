@@ -1,4 +1,6 @@
-/** The UI's entry: styles, then the app (app.ts) mounted on #app. */
+/** The UI's entry: the shared tokens and shell, its own styles, then the app (app.ts) mounted on #app. */
+import '@ziyixi/ui-tokens/tokens.css'
+import '@ziyixi/ui-shell/shell.css'
 import './styles.css'
 import { mountApp } from './app.ts'
 

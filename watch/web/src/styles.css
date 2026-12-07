@@ -1,40 +1,21 @@
-/* The UI's styles: mobile first, one column, light and dark from the system setting. No external font or image. */
+/* The UI's styles: mobile first, one column, on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in
+   main.ts). The page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so light and dark both
+   come from the shared tokens; the names below point at them. No external font or image. */
 :root {
-  color-scheme: light dark;
-  --bg: #f8fafc;
-  --panel: #ffffff;
-  --fg: #0f172a;
-  --muted: #475569;
-  --line: #e2e8f0;
-  --accent: #0f766e;
-  --accent-fg: #ffffff;
-  --added: #166534;
-  --added-bg: #dcfce7;
-  --removed: #991b1b;
-  --removed-bg: #fee2e2;
-  --warn: #b45309;
-  --danger: #b91c1c;
-  --focus: #0d9488;
-  font: 16px/1.45 system-ui, -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f172a;
-    --panel: #1e293b;
-    --fg: #f1f5f9;
-    --muted: #94a3b8;
-    --line: #334155;
-    --accent: #2dd4bf;
-    --accent-fg: #042f2e;
-    --added: #86efac;
-    --added-bg: #14532d;
-    --removed: #fca5a5;
-    --removed-bg: #7f1d1d;
-    --warn: #fbbf24;
-    --danger: #f87171;
-    --focus: #5eead4;
-  }
+  --bg: var(--pc-bg);
+  --panel: var(--pc-surface);
+  --fg: var(--pc-fg);
+  --muted: var(--pc-muted);
+  --line: var(--pc-border);
+  --accent: var(--pc-accent);
+  --accent-fg: var(--pc-on-accent);
+  --added: var(--pc-ok);
+  --added-bg: var(--pc-ok-bg);
+  --removed: var(--pc-danger);
+  --removed-bg: var(--pc-danger-bg);
+  --warn: var(--pc-warn);
+  --danger: var(--pc-danger);
+  --focus: var(--pc-focus);
 }
 
 * {
@@ -46,16 +27,19 @@
   display: none !important;
 }
 
+/* The shared body text (15 px) on the body, so that rem stays the browser's 16 px. */
 body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
+  font: var(--pc-text-m) / var(--pc-leading) var(--pc-font-sans);
 }
 
-#app {
-  max-width: 46rem;
+/* The narrow column (the shared --pc-content-narrow) under the full-width app bar. */
+#view {
+  max-width: var(--pc-content-narrow);
   margin: 0 auto;
-  padding: 0 0.75rem calc(5rem + env(safe-area-inset-bottom));
+  padding: var(--pc-space-2) var(--pc-space-4) calc(5rem + env(safe-area-inset-bottom));
 }
 
 h1 {
@@ -68,41 +52,29 @@ h2 {
   margin: 1.25rem 0 0.5rem;
 }
 
-.bar {
+/* The header: the shared app bar (the app switcher, three tabs, and 添加 as the page's action on the right). */
+.top {
   position: sticky;
   top: 0;
   z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
+  padding-top: env(safe-area-inset-top);
+}
+
+a.add {
+  display: inline-flex;
   align-items: center;
-  padding: calc(0.6rem + env(safe-area-inset-top)) 0 0.6rem;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
-}
-
-.brand {
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.tabs {
-  display: flex;
-  gap: 0.25rem;
-  overflow-x: auto;
-}
-
-.tabs a {
-  padding: 0.45rem 0.75rem;
-  border-radius: 999px;
-  color: var(--muted);
+  min-height: 2.25rem;
+  padding: 0.3rem 0.9rem;
+  border-radius: var(--pc-radius-m);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.tabs a[aria-current='page'] {
-  background: var(--accent);
-  color: var(--accent-fg);
+a.add[aria-current='page'] {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
 }
 
 input,
@@ -117,7 +89,7 @@ select {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.6rem;
+  border-radius: var(--pc-radius-m);
   background: var(--panel);
   width: 100%;
 }
@@ -132,7 +104,7 @@ button {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.6rem;
+  border-radius: var(--pc-radius-m);
   background: var(--panel);
   cursor: pointer;
 }
@@ -196,7 +168,7 @@ button:disabled {
 .card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0.8rem;
+  border-radius: var(--pc-radius-l);
   padding: 0.75rem;
 }
 

@@ -9,6 +9,7 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb'
+import { mountAppSwitcher } from '@ziyixi/ui-shell'
 import { api, ApiError, errorMessage, listAll, newRequestId, withRetry } from './api.ts'
 import {
   asciiLower,
@@ -110,9 +111,11 @@ export function mountLauncher(root: HTMLElement, host: Host = browserHost): Prom
   const exportButton = el('button', { type: 'button' }, '导出')
   const importInput = el('input', { type: 'file', accept: '.jsonl,.json,.txt,application/json', class: 'visually-hidden' })
   const toast = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true })
+  const brand = el('span', { class: 'pc-switcher' })
 
   root.replaceChildren(
-    el('header', { class: 'bar' }, el('span', { class: 'brand', 'aria-hidden': 'true' }, 's/'), search, createButton),
+    // The shared app bar: the app switcher in place of the name, the search box, and 新建 on the right.
+    el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, el('div', { class: 'search' }, search), el('div', { class: 'pc-appbar-end' }, createButton))),
     el('main', {}, status, formBox, list, more),
     el(
       'footer',
@@ -123,6 +126,7 @@ export function mountLauncher(root: HTMLElement, host: Host = browserHost): Prom
     ),
     toast,
   )
+  mountAppSwitcher(brand, { current: 'links' })
 
   // ---- state helpers ---------------------------------------------------------------------------------------------
 
