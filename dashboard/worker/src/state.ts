@@ -574,7 +574,11 @@ export class HomeState extends DurableObject<Env> {
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
-      const alertMail = await this.runAlertMail(now);
+      const alertMail: AlertOutcome | 'exception' = await this.runAlertMail(now).catch(() => {
+        // A failed read of the inbox (or anything else unexpected) must not stop the tick.
+        console.log(JSON.stringify({ event: 'alert_mail', outcome: 'exception' }));
+        return 'exception' as const;
+      });
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
       this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);

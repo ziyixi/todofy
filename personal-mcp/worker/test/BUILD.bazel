@@ -218,6 +218,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "day-brief_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":day-brief.test.ts"],
+    deps = ["//personal-mcp/worker/src:day-brief"],
+)
+
+proto_vitest_test(
     name = "tasks_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,

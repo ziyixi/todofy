@@ -25,3 +25,7 @@ Archived: 2026-12-07
 ## Remaining
 
 - The owner's setup and the first live mail are in `handoff/home-fallback-mail-acceptance.md`.
+- The tick runs the mail step guarded: an exception (an unreadable inbox) logs `alert_mail` `exception` and the
+  tick goes on.
+
+
