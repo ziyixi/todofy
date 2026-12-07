@@ -1,0 +1,25 @@
+{
+  "name": "@ziyixi/ui-shell",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Shared Personal Cloud frame: the app switcher, app bar and tabs, framework-free.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./shell.css": "./src/shell.css"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/ui-shell:typecheck_tests",
+    "test": "bazel test //packages/ui-shell:unit_tests",
+    "check": "bazel test //packages/ui-shell:check"
+  },
+  "dependencies": {
+    "@ziyixi/ui-tokens": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
