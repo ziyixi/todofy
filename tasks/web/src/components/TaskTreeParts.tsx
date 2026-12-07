@@ -13,6 +13,7 @@ export function TaskStepRow({
   today,
   busy,
   selected,
+  selecting = selected.size > 0,
   onSelect,
   onOpen,
   onComplete,
@@ -22,7 +23,8 @@ export function TaskStepRow({
   today: string;
   busy: boolean;
   selected: ReadonlySet<string>;
-  onSelect: (id: string) => void;
+  selecting?: boolean;
+  onSelect: (id: string, range?: boolean) => void;
   onOpen: () => void;
   onComplete: () => void;
   onDelete?: (requestId: string) => Promise<void>;
@@ -53,14 +55,16 @@ export function TaskStepRow({
         className={`task-row task-step-row${step.completed ? " is-completed" : ""}${selected.has(step.id) ? " is-selected" : ""}`}
       >
         <span className="task-expand-space" aria-hidden />
-        {selected.size > 0 ? (
+        {selecting ? (
           <span className="task-selection-slot">
             <input
               className="task-select"
               type="checkbox"
               aria-label={`Select ${step.title}`}
               checked={selected.has(step.id)}
-              onChange={() => onSelect(step.id)}
+              onChange={(event) =>
+                onSelect(step.id, (event.nativeEvent as MouseEvent).shiftKey)
+              }
             />
           </span>
         ) : (
@@ -83,12 +87,8 @@ export function TaskStepRow({
         <button
           className="task-open"
           onClick={(event) => {
-            if (
-              selected.size ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey
-            )
+            if (event.shiftKey) onSelect(step.id, true);
+            else if (selecting || event.metaKey || event.ctrlKey)
               onSelect(step.id);
             else onOpen();
           }}

@@ -203,6 +203,7 @@ export function TaskTreeRow({
                 today={row.today}
                 busy={row.busyIds.has(step.id)}
                 selected={row.selected}
+                selecting={row.selecting}
                 onSelect={row.onSelect}
                 onOpen={() => row.onOpen(step.id)}
                 onComplete={() => row.onComplete(step)}

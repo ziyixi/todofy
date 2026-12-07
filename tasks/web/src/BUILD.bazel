@@ -407,12 +407,30 @@ js_library(
 )
 
 js_library(
+    name = "src__components__TaskSelectionBar",
+    srcs = [
+        ":components/TaskSelectionBar.tsx",
+        ":components/task-selection.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__Dialog",
+        ":src__components__SchedulePicker",
+        ":src__useDeleteConfirmation",
+        ":src__useTaskActions",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskWorkspace",
     srcs = [":components/TaskWorkspace.tsx"],
     deps = [
         ":src__api",
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
+        ":src__components__TaskSelectionBar",
         ":src__dates",
         ":src__routes",
         ":src__useTaskActions",

@@ -28,7 +28,10 @@ export interface TaskRowProps {
   parentTitle?: string;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
-  onSelect: (id: string) => void;
+  /** Selection mode (defaults to any task being selected). */
+  selecting?: boolean;
+  /** `range` is a Shift-click: select every row from the last clicked one. */
+  onSelect: (id: string, range?: boolean) => void;
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
   menuActions?: TaskMenuActions;
@@ -47,6 +50,7 @@ export function TaskRow({
   parentTitle,
   busyIds,
   selected,
+  selecting = selected.size > 0,
   onSelect,
   onOpen,
   onComplete,
@@ -155,14 +159,16 @@ export function TaskRow({
       >
         <GripVertical size={15} />
       </button>
-      {selected.size > 0 ? (
+      {selecting ? (
         <span className="task-selection-slot">
           <input
             className="task-select"
             type="checkbox"
             aria-label={`Select ${task.title}`}
             checked={selected.has(task.id)}
-            onChange={() => onSelect(task.id)}
+            onChange={(event) =>
+              onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)
+            }
           />
         </span>
       ) : (
@@ -186,7 +192,8 @@ export function TaskRow({
         ref={opener}
         className="task-open"
         onClick={(event) => {
-          if (selected.size || event.metaKey || event.ctrlKey || event.shiftKey)
+          if (event.shiftKey) onSelect(task.id, true);
+          else if (selecting || event.metaKey || event.ctrlKey)
             onSelect(task.id);
           else onOpen(task.id);
         }}
