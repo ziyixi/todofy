@@ -58,6 +58,8 @@ export function TaskRow({
   ancestors,
 }: TaskRowProps) {
   const drag = useTaskDrag(task, busyIds.has(task.id));
+  // A row inside an expanded branch: compact, no description or project (its parent row already shows them).
+  const nested = Boolean(ancestors?.length);
   const project = catalog.projects.find((item) => item.id === task.projectId);
   const more = useRef<HTMLButtonElement>(null);
   const contextAnchor = useRef<HTMLSpanElement>(null);
@@ -109,7 +111,7 @@ export function TaskRow({
     <div
       ref={drag.ref}
       data-task-id={task.id}
-      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}`}
+      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}${nested ? " is-nested" : ""}`}
       onContextMenu={(event) => {
         setContextPoint({ x: event.clientX, y: event.clientY });
         origin.current = "context";
@@ -178,26 +180,30 @@ export function TaskRow({
         }}
       >
         <span className="task-title">{task.title}</span>
-        {task.descriptionPreview && (
+        {task.descriptionPreview && !nested && (
           <span className="task-description">{task.descriptionPreview}</span>
         )}
         <TaskMetadata task={task} catalog={catalog} today={today} />
       </button>
-      <span className="task-context">
-        {parentTitle && (
-          <span title={`Parent: ${parentTitle}`}>
-            <span className="task-context-name">{parentTitle}</span>
-            <ChevronRight size={11} />
+      {!nested && (
+        <span className="task-context">
+          {parentTitle && (
+            <span title={`Parent: ${parentTitle}`}>
+              <span className="task-context-name">{parentTitle}</span>
+              <ChevronRight size={11} />
+            </span>
+          )}
+          <span title={project?.title || "Inbox"}>
+            <span className="task-context-name">
+              {project?.title || "Inbox"}
+            </span>
+            <span
+              className="project-dot"
+              style={{ background: project?.color || "#9a9a92" }}
+            />
           </span>
-        )}
-        <span title={project?.title || "Inbox"}>
-          <span className="task-context-name">{project?.title || "Inbox"}</span>
-          <span
-            className="project-dot"
-            style={{ background: project?.color || "#9a9a92" }}
-          />
         </span>
-      </span>
+      )}
       {menuActions && (
         <Menu.Root
           onOpenChange={(open) => {

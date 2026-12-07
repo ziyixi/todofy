@@ -39,6 +39,7 @@ export type TaskMenuActions = Pick<
   | "copyTaskLink"
   | "deleteTask"
   | "setNotice"
+  | "childAdded"
 >;
 
 function TaskMenuIcon({
