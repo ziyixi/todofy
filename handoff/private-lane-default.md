@@ -31,7 +31,9 @@ Updated: 2026-12-07
   and still holds the old-mode read-only check), and the rollback no longer waits for a weekday outside the freeze.
   No behaviour changes.
 - The two acceptance follow-ups record the evidence below; the switch acceptance has nothing left and is archived
-  (`docs/history/handoff/2026-12-07-private-lane-switch-acceptance.md`).
+  (`docs/history/handoff/2026-12-07-private-lane-switch-acceptance.md`). The shadow acceptance is archived too
+  (`docs/history/handoff/2026-12-07-private-lane-shadow-acceptance.md`): the go/no-go its counts fed was waived when
+  `new` was set, and shadow runs return only after a rollback to `old`.
 
 ## Remaining
 
