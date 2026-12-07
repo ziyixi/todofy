@@ -1,6 +1,6 @@
 /**
  * GTD day counts: one row per account day and scope (every project, and the Inbox), which the jobs object (jobs.ts)
- * writes after 06:00 local time and the Sunday review (review.ts) and ops status read. Counts only, never task text.
+ * writes after 06:00 local time and ops status reads. Counts only, never task text.
  * Days copied from Todofy keep their values; Tasks counts every task, so its own rows are complete.
  */
 import { localDate } from '@ziyixi/task-dates';

@@ -2,8 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import * as taskDates from '@ziyixi/task-dates';
 import type { Env } from '../src/env.ts';
 import * as gtdModule from '../src/gtd.ts';
-import * as reviewModule from '../src/review.ts';
-import { COLLECT_HOUR, RETRY_MS, REVIEW_HOUR, runJobs } from '../src/schedule.ts';
+import { COLLECT_HOUR, RETRY_MS, runJobs } from '../src/schedule.ts';
 
 vi.mock('@ziyixi/task-dates', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@ziyixi/task-dates')>();
@@ -21,27 +20,21 @@ vi.mock('../src/gtd.ts', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/review.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/review.ts')>();
-  return {
-    ...actual,
-    createReview: vi.fn(),
-  };
-});
-
-function fakeEnv(counted: boolean, reviewed: boolean, zone = 'America/Los_Angeles'): Env {
-  const makeStmt = () => ({
-    bind: () => ({}),
+function fakeEnv(counted: boolean, zone = 'America/Los_Angeles'): Env {
+  const queries: string[] = [];
+  const makeStmt = (sql: string) => ({
+    bind: () => ({
+      first: () => {
+        queries.push(sql);
+        return Promise.resolve(counted ? { 1: 1 } : null);
+      },
+    }),
   });
   return {
     TIME_ZONE: zone,
+    queries,
     DB: {
-      prepare: () => makeStmt(),
-      batch: () =>
-        Promise.resolve([
-          { results: counted ? [{ 1: 1 }] : [] },
-          { results: reviewed ? [{ 1: 1 }] : [] },
-        ]),
+      prepare: (sql: string) => makeStmt(sql),
     } as unknown as D1Database,
   } as unknown as Env;
 }
@@ -63,40 +56,40 @@ test('atLocal falls back to hour + 1 when a DST transition skips the target loca
 
   // 2030-03-10 at 05:00 local (before collect hour), not yet counted: atLocal('2030-03-10', 6, zone) catches and uses hour 7.
   const now = Date.parse(realZonedInstant('2030-03-10T05:00:00', 'America/Los_Angeles'));
-  const next = await runJobs(fakeEnv(false, true), now);
+  const next = await runJobs(fakeEnv(false), now);
 
   expect(zonedSpy).toHaveBeenCalledWith('2030-03-10T06:00:00', 'America/Los_Angeles');
   expect(zonedSpy).toHaveBeenCalledWith('2030-03-10T07:00:00', 'America/Los_Angeles');
   expect(next).toBe(Date.parse(realZonedInstant('2030-03-10T07:00:00', 'America/Los_Angeles')));
 });
 
-test('runJobs schedules RETRY_MS when collectDay or Sunday createReview fails, and advances when they succeed', async () => {
+test('runJobs schedules RETRY_MS when collectDay fails, advances when it succeeds, and creates no weekly review', async () => {
   const realZonedInstant = await vi
     .importActual<typeof import('@ziyixi/task-dates')>('@ziyixi/task-dates')
     .then((m) => m.zonedInstant);
   vi.mocked(taskDates.zonedInstant).mockImplementation(realZonedInstant);
 
-  // Sunday 2030-04-14 at 11:00 UTC (past both 06:00 and 10:00 in UTC)
+  // Sunday 2030-04-14 at 11:00 UTC: past 06:00, and past the 10:00 the retired weekly review used.
   const sundayNow = Date.parse('2030-04-14T11:00:00Z');
 
   // 1. collectDay throws -> collect scheduled at sundayNow + RETRY_MS
   vi.mocked(gtdModule.collectDay).mockRejectedValueOnce(new Error('collect failed'));
-  vi.mocked(reviewModule.createReview).mockResolvedValueOnce('created');
-  const retryCollect = await runJobs(fakeEnv(false, false, 'UTC'), sundayNow);
+  const retryCollect = await runJobs(fakeEnv(false, 'UTC'), sundayNow);
   expect(retryCollect).toBe(sundayNow + RETRY_MS);
 
-  // 2. collectDay succeeds, createReview throws -> review scheduled at sundayNow + RETRY_MS
+  // 2. collectDay succeeds -> next due is Monday 2030-04-15 at COLLECT_HOUR (06:00 UTC). The jobs read only the
+  // day's row: no weekly_reviews query and no review task, Sunday or not.
   vi.mocked(gtdModule.collectDay).mockResolvedValueOnce('2030-04-14');
-  vi.mocked(reviewModule.createReview).mockRejectedValueOnce(new Error('review failed'));
-  const retryReview = await runJobs(fakeEnv(false, false, 'UTC'), sundayNow);
-  expect(retryReview).toBe(sundayNow + RETRY_MS);
-
-  // 3. Both succeed -> next due is Monday 2030-04-15 at COLLECT_HOUR (06:00 UTC), which is earlier than next Sunday REVIEW_HOUR
-  vi.mocked(gtdModule.collectDay).mockResolvedValueOnce('2030-04-14');
-  vi.mocked(reviewModule.createReview).mockResolvedValueOnce('created');
-  const nextMondayCollect = await runJobs(fakeEnv(false, false, 'UTC'), sundayNow);
+  const env = fakeEnv(false, 'UTC');
+  const nextMondayCollect = await runJobs(env, sundayNow);
   expect(nextMondayCollect).toBe(
     Date.parse(`2030-04-15T${String(COLLECT_HOUR).padStart(2, '0')}:00:00Z`),
   );
-  expect(REVIEW_HOUR).toBe(10);
+  expect((env as unknown as { queries: string[] }).queries.join('\n')).not.toContain('weekly_reviews');
+
+  // 3. Already counted -> tomorrow's 06:00, without collecting again.
+  vi.mocked(gtdModule.collectDay).mockClear();
+  const counted = await runJobs(fakeEnv(true, 'UTC'), sundayNow);
+  expect(counted).toBe(Date.parse('2030-04-15T06:00:00Z'));
+  expect(gtdModule.collectDay).not.toHaveBeenCalled();
 });
