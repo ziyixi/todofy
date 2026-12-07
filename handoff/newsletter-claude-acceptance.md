@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 ## Remaining
 
@@ -14,12 +14,21 @@ Updated: 2026-12-06
 - Mailsort and Todofy choose their model in their own settings pages (runtime, not code). On 2026-12-04 Mailsort moved
   to `claude-sonnet-5-5` (medium), Todofy's per-mail summaries to `claude-sonnet-5-5` and its daily report to
   `claude-opus-5-5`; check their per-call cost after a week (Mailsort keeps its own monthly Claude limit).
+- From the change archived as `docs/history/handoff/2026-12-07-newsletter-writing-model.md` (Sonnet writes, Haiku
+  finds, selects and reviews; corrections name the failing fields): over the next three runs no writer lost to
+  `MODEL_INVALID_ANSWER`, published stories near the Sonnet run (4+ of 6), and cost near $2 a run on the provider's
+  bill. The Router's Haiku estimate runs about twice the bill (it prices a tool loop's summed input on the above-100K
+  card, while the provider prices each sampling step); judge cost from the Console.
 - Only OpenAI has a Router-side monthly limit (`OPENAI_MONTHLY_LIMIT_USD`); Claude spend relies on the provider's
   limit. Decide whether Claude needs the same Router-side limit now that it carries the daily Newsletter (about
   $5 a run on Sonnet; Haiku expected near $1).
 
 ## Done
 
+- 2026-12-07 07:00 PT, second Haiku run: delivered in 16.4 min, Router estimate $1.71 (5.01M input, 3.58M cache
+  reads, 176K output). 6 selected, 2 published (one deep read, one brief), 4 deferred: two writers failed
+  `MODEL_INVALID_ANSWER` on both turns. By purpose: discovery $0.88 (8 calls), selection $0.01, writer $0.37 (7),
+  reviewer $0.35 (4), repairs $0.09.
 - 2026-12-06 07:00 PT, first run on `claude-haiku-5-5` (after the schema-limits change): ready and delivered in 16.3
   min, estimated $1.82 (5.74M input of which 4.25M cache reads, 155K output; most calls in Haiku's above-100K price
   tier). 6 stories selected, 2 published as briefs: three writers failed `MODEL_INVALID_ANSWER` on both turns (7 of

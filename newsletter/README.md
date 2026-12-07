@@ -102,7 +102,7 @@ newsletter-trigger --send --timeout 7200
 ## 开发与维护
 
 项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，Notion 是便于阅读的副本，不会把手工修改同步回服务。
-Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题和选题默认用 `claude-haiku-5-5`（`settings.DEFAULT_MODEL`，k3s 部署的 `NEWSLETTER_MODEL` 同值），写稿、审校及其修订默认用 `claude-sonnet-5-5`（`settings.DEFAULT_WRITING_MODEL`，k3s 的 `NEWSLETTER_WRITING_MODEL` 同值）；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。未指定 effort 时由 Router 选默认值（Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
+Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题和审校默认用 `claude-haiku-5-5`（`settings.DEFAULT_MODEL`，k3s 部署的 `NEWSLETTER_MODEL` 同值），写稿及其修订默认用 `claude-sonnet-5-5`（`settings.DEFAULT_WRITING_MODEL`，k3s 的 `NEWSLETTER_WRITING_MODEL` 同值）；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。未指定 effort 时由 Router 选默认值（Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
 
 ```sh
 make check    # Bazel完整检查：Ruff、mypy、结构、测试和离线安装包smoke

@@ -309,9 +309,9 @@ async def test_generic_config_preserves_unspecified_effort(
         ("discovery", "synthetic-research-model"),
         ("selection", "synthetic-research-model"),
         ("writer", "synthetic-writing-model"),
-        ("reviewer", "synthetic-writing-model"),
+        ("reviewer", "synthetic-research-model"),
         ("repair_writer", "synthetic-writing-model"),
-        ("repair_reviewer", "synthetic-writing-model"),
+        ("repair_reviewer", "synthetic-research-model"),
     ],
 )
 async def test_writing_jobs_use_the_writing_model(
@@ -471,7 +471,31 @@ async def test_format_correction_reuses_research_and_context(
     assert opened == {EVIDENCE_URL} and searched
     assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
     assert "JSON Schema" in fake_router.prompts[1]["task"]
+    assert "problems" not in fake_router.prompts[1]
     assert fake_router.closed
+
+
+async def test_format_correction_names_the_router_problems(
+    tmp_path, fake_router, packet
+):
+    value = {"packets": [packet["content"]]}
+    problem = "/content/paragraphs: Array has too many items (5 > 2)."
+    fake_router.turns = [
+        editor.FakeTurn(
+            "",
+            failure={
+                **INVALID_ANSWER,
+                "message": "The model did not return the requested output "
+                f"format. {problem}",
+            },
+        ),
+        editor.FakeTurn(value, research=False),
+    ]
+    await editor.live_editor(tmp_path).execute(
+        "{}", {}, "synthetic", tmp_path / "job"
+    )
+    assert fake_router.prompts[1]["problems"] == problem
+    assert "逐条改正" in fake_router.prompts[1]["task"]
 
 
 @pytest.mark.parametrize(

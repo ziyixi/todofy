@@ -104,6 +104,7 @@ class FakeTurn:
             error=models.ModelError(
                 code=self.failure["code"],
                 reason=str(self.failure.get("reason", "MODEL_FAILURE")),
+                message=str(self.failure.get("message", "")),
             )
             if self.failure
             else None,

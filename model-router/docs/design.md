@@ -18,7 +18,9 @@ Router 选择供应商、调用模型、归一用量，把结果一次返回。�
 没有 temperature、metadata、客户端 request ID、通用消息历史或参数回显。
 现有推荐的数组根 Schema 由 Router 内部包装为模型需要的对象，返回前解包并按原 Schema 校验。`pattern` 和
 `patternProperties` 的键在调用前就按回答校验器的 Unicode（`u`）规则编译，编译失败以 `INVALID_SCHEMA` 拒绝并指出位置，
-不等模型运行后再报 `MODEL_INVALID_ANSWER`。每次普通调用都是一次新调用；
+不等模型运行后再报 `MODEL_INVALID_ANSWER`。回答不合 Schema 时，`MODEL_INVALID_ANSWER` 的 message 列出最多五处最内层违规
+（实例位置和校验器给出的限制，不含回答内容），调用方可在纠错轮原样转给模型；完整 JSON 之后只多出 `}`/`]` 的回答按前面的完整值接受。
+每次普通调用都是一次新调用；
 Router 生成日志 ID，不维护客户端请求去重账本。结果返回 `name`、实际选用的 `model`、`output`、`usage`、
 必要的 `error`，以及业务需要的 web observations 和 native fallback writers。
 

@@ -1,24 +1,33 @@
-# Newsletter writes stories with a separate model
+# Newsletter writes stories with Sonnet; format failures get a specific correction
 
 Branch: claude/project-thread-fnpplh
 Status: in-progress
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 ## Done
 
-- The first Haiku 5.5 run (2026-12-06) cost $1.82 against $4.98 for the Sonnet 5.5 run, but published 2 of 6
-  selected stories: three writers failed `MODEL_INVALID_ANSWER` on both turns. Discovery, selection and review had
-  no failures. Writing and review (`writer`, `reviewer`, `repair_writer`, `repair_reviewer`) now use
-  `settings.writing_model` (`NEWSLETTER_WRITING_MODEL`, default `claude-sonnet-5-5`); discovery and selection keep
-  `settings.model` (`claude-haiku-5-5`). The editor reads the job from the usage purpose label already set around
-  each call, so usage records name the model each call used.
-- Both models are frozen into the run snapshot (`inputs.model`, `inputs.writing_model`); a snapshot frozen before
-  this change has no writing model and keeps one model for every job. Preflight requires both models in the Router
-  catalog. The k3s manifest sets both.
-- Tests: writing purposes use the writing model, the others and unlabelled calls use the model, no writing model
-  means one model, a blank one is a configuration error, the snapshot carries both, preflight fails when the writing
-  model is missing. ruff format and check pass; the Newsletter suite runs in CI.
+- Haiku 5.5 runs: 2026-12-06 published 2 of 6 selected stories (three writers failed `MODEL_INVALID_ANSWER` on both
+  turns, one withheld); 2026-12-07 published 2 of 6 (one deep read, one brief; two writers failed the same way, two
+  deferred). Discovery, selection and review had no failures. Owner's limit (2026-12-07): about $100 a month of API
+  for every app together, with story quality no lower than the Sonnet run.
+- Root cause of the writer failures: with web tools the writer schema is too complex for constrained decoding, so the
+  Router sends it as a prompt note and validates afterwards. Haiku's answers had a stray closing brace after a complete
+  object, or more `content.paragraphs` than brief mode allows; the correction turn only said "schema failed".
+- Router: `jsonAnswer` keeps a complete JSON value followed only by stray `}`/`]`; `MODEL_INVALID_ANSWER` now names
+  up to five innermost violations (instance pointer plus the validator's limit text, never answer content), e.g.
+  `/content/paragraphs: Array has too many items (5 > 2).`
+- Newsletter: the format correction turn carries that detail as `problems` and asks for each to be fixed (merge or
+  drop items over a limit, no stray brackets). Story writing (`writer`, `repair_writer`) uses
+  `settings.writing_model` (`NEWSLETTER_WRITING_MODEL`, default `claude-sonnet-5-5`); discovery, selection and review
+  keep `settings.model` (`claude-haiku-5-5`). The editor reads the job from the usage purpose label, so usage records
+  name the model each call used. Both models are frozen into the run snapshot (`inputs.model`,
+  `inputs.writing_model`); an older snapshot keeps one model for every job. Preflight requires both in the Router
+  catalog; the k3s manifest sets both.
+- Tests: Router stray-bracket answers, violation detail on both Gemini and OpenAI paths; Newsletter correction with
+  and without detail, purpose routing (writers on the writing model, review on the main model), no or blank writing
+  model, snapshot, preflight. Router tsc, eslint and vitest (214) pass locally; Newsletter ruff passes, its suite runs
+  in CI.
 
 ## Remaining
 
-- Owner's choice on the model mix (decision posted 2026-12-06), then main CI, VPS release, same-SHA reconcile.
+- Main CI, Router release, Newsletter image and VPS deploy, same-SHA reconcile.

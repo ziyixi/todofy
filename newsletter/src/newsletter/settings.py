@@ -10,8 +10,8 @@ import zoneinfo
 
 # The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another.
 DEFAULT_MODEL = "claude-haiku-5-5"
-# Story writing and review (writer, reviewer and their repairs) use this one
-# unless NEWSLETTER_WRITING_MODEL names another; discovery and selection keep
+# Story writing (writer and repair_writer) uses this one unless
+# NEWSLETTER_WRITING_MODEL names another; discovery, selection and review keep
 # DEFAULT_MODEL.
 DEFAULT_WRITING_MODEL = "claude-sonnet-5-5"
 

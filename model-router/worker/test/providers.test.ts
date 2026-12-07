@@ -399,6 +399,17 @@ describe('Claude conversations', () => {
     expect((result.history?.messages[1]?.content as { type: string }[]).map(block => block.type)).toContain('web_fetch_tool_result');
   });
 
+  it.each([
+    ['[{"value":"synthetic"}]}\n]', '[{"value":"synthetic"}]'],
+    ['[{"value":"brace } and \\" quote"}]}', '[{"value":"brace } and \\" quote"}]'],
+    ['[{"value":"one"}] [{"value":"two"}]', '[{"value":"one"}] [{"value":"two"}]'],
+  ])('keeps only a complete answer followed by stray closing brackets: %s', async (text, output) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(blockStream([{ type: 'text', text }], 'end_turn'));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' },
+      sonnet(fetcher), { history: { messages: [] }, webResearch: false });
+    expect(result.output).toBe(output);
+  });
+
   it('prices cache writes a streamed tool loop added after message_start', async () => {
     const chunks = [
       event('message_start', { type: 'message_start', message: { ...claudeMessage(), model: 'claude-sonnet-5-5', content: [],

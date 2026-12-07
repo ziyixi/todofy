@@ -100,10 +100,9 @@ PURPOSES = frozenset(
         "repair_reviewer",
     }
 )
-# The jobs that write or review a story; they may use a separate model.
-WRITING_PURPOSES = frozenset(
-    {"writer", "reviewer", "repair_writer", "repair_reviewer"}
-)
+# The jobs that write a story; they may use a separate model. Review stays on
+# the main model, so the stronger model is spent only on the prose readers see.
+WRITING_PURPOSES = frozenset({"writer", "repair_writer"})
 # The editor's safe error categories, plus ``interrupted`` for an invocation
 # that ended without one (cancellation, a node budget or a process stop).
 FAILURES = frozenset(

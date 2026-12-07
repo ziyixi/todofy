@@ -32,6 +32,26 @@ _FORMAT_CORRECTION = (
     "保留事实、来源、引用和不确定性，不新增主张，不虚构检索、阅读或审核结果。"
     "无需重新进行整轮研究；无法核实的内容仍按原规则保留缺口或阻断。"
 )
+_FORMAT_PROBLEMS = (
+    "problems 列出校验器发现的问题（JSON Pointer 位置和限制），逐条改正："
+    "条目超过上限时合并或删去次要内容，不截断句子；只返回一个 JSON 值，"
+    "结尾不加多余的括号。"
+)
+# The Router's generic sentence before its validator detail.
+_INVALID_ANSWER_PREFIX = "The model did not return the requested output format."
+
+
+def _format_correction(message: str) -> str:
+    """The correction turn, naming what failed when the Router reported it."""
+    problems = message.removeprefix(_INVALID_ANSWER_PREFIX).strip()
+    if not problems:
+        return _json({"task": _FORMAT_CORRECTION})
+    return _json(
+        {
+            "task": f"{_FORMAT_CORRECTION}{_FORMAT_PROBLEMS}",
+            "problems": problems[:1000],
+        }
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -536,7 +556,9 @@ class ModelEditor:
                             and result.error.code == 13
                             and result.error.reason == "MODEL_INVALID_ANSWER"
                         ):
-                            turn_prompt = _json({"task": _FORMAT_CORRECTION})
+                            turn_prompt = _format_correction(
+                                result.error.message or ""
+                            )
                             continue
                         raise errors.EditorError(
                             _error_category(
