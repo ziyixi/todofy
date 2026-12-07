@@ -24,8 +24,13 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
 - **Density**: `data-density="compact"` on any element shrinks body text to 14 px and controls to 32 px for dense
   pages; it changes no colour.
 
+- **Night scheme**: a page that sets `data-color-scheme="auto"` on `<html>` follows the system's dark setting; the
+  semantic tokens (grounds, text, accent, status, hues, series, gain/loss, shadow) then take night values with the same
+  contrast rules. Pages without the attribute stay light. Apps that already had a dark mode opt in as they migrate;
+  the rest follow once every app is on these tokens.
+
 Rules: one accent, meaning "clickable / primary action"; status is a shape plus a word and colour only reinforces it;
-borders instead of shadows; no external fonts or URLs. Light only until every app is on these tokens.
+borders instead of shadows; no external fonts or URLs.
 
 While an app migrates, it keeps its own variable names and points them at the shared ones
 (`--accent: var(--pc-accent)`), as Home's `web/src/styles/tokens.css` does; its token test resolves those references
