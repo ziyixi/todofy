@@ -16,7 +16,10 @@ administration workflow over host-only steps: only its own job maps to the clust
   `checks: read` and `id-token: write`; its own job (no reusable call) checks out the pinned private source and runs
   `k3s-check`, `k3s-plan` or `k3s-apply` of the private release scope's directory, with the cluster settings and the
   private key alone. The public log shows the plan result, fixed diagnostics and the exit status.
-- `tools/bazel/ci/private_diagnostics.py`: the `administration` scope (`PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION`).
+- `tools/bazel/ci/private_diagnostics.py`: the `administration` scope (`PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION`),
+  and the check's comparison of the issued token with the cluster's policy (`K3S,CLAIMS,MATCH` or `MISMATCH`,
+  `K3S,CLAIMS,ADMINISTRATOR`, and `K3S,CLAIMS,<RULE>_MISMATCH` for each rule that did not match; never a value), so
+  the real token's claims are confirmed before the owner's one-time handoff.
 - `docs/ci-cd.md` lists the workflow.
 - Tests: the workflow's triggers, permissions, secrets and that no other workflow names it; its step runs only its
   three operations, keeps the private output in the runner file and reports the scope.
