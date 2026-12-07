@@ -9,11 +9,12 @@ import {
   backupStep, bodyKey, manualPrefix, newBackup, pageKey, planDailyPrune, pruneManualStep, pruneStep, BODIES_PER_STEP, DAILY_KEEP,
   MANUAL_PREFIX, PRUNE_KEYS_PER_STEP, type BackupEnv, type BackupComplete, type RequestRow,
 } from '../src/backup.ts';
-import { Store } from '../src/store.ts';
+import { Store, monthlyCostSql } from '../src/store.ts';
 import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
 
 const SCHEMA = readFileSync(new URL('../../migrations/0001_router.sql', import.meta.url), 'utf8');
 const OPENAI_INDEX = readFileSync(new URL('../../migrations/0005_openai_started_index.sql', import.meta.url), 'utf8');
+const CLAUDE_INDEX = readFileSync(new URL('../../migrations/0006_claude_started_index.sql', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-10-28T04:47:00Z');
 const DAY = 86_400_000;
 
@@ -431,17 +432,18 @@ test('the restore tool downloads a daily copy by date or the manual one by its p
   ] as const) assert.throws(() => backupPrefix([...args]), code, args.join(' '));
 });
 
-test('openaiMonthlyCost uses the OpenAI partial index and preserves exact monthly spend totals', async () => {
+test('monthlyCost uses each provider\'s partial index and preserves exact monthly spend totals', async () => {
   const baseline = new Database();
   const indexed = new Database();
   indexed.sql.exec(OPENAI_INDEX);
+  indexed.sql.exec(CLAUDE_INDEX);
   onTestFinished(() => { baseline.sql.close(); indexed.sql.close(); });
 
   const monthNow = Date.UTC(2026, 10, 24, 12, 0, 0);
   const inMonth = Date.UTC(2026, 10, 15, 0, 0, 0);
   const priorMonth = Date.UTC(2026, 9, 31, 23, 59, 0);
-  const seed = (database: Database, id: string, model: string, started_ms: number, cost: number) => {
-    database.insert(row(0, {
+  const seed = (id: string, model: string, started_ms: number, cost: number) => {
+    for (const database of [baseline, indexed]) database.insert(row(0, {
       id,
       model,
       started_ms,
@@ -450,27 +452,23 @@ test('openaiMonthlyCost uses the OpenAI partial index and preserves exact monthl
     }));
   };
 
-  for (let i = 0; i < 40; i += 1) {
-    seed(baseline, `anth-${i}`, 'claude-haiku-5-5', inMonth + i, 50_000);
-    seed(indexed, `anth-${i}`, 'claude-haiku-5-5', inMonth + i, 50_000);
+  for (let i = 0; i < 40; i += 1) seed(`anth-${i}`, 'claude-haiku-5-5', inMonth + i, 50_000);
+  seed('anth-prev', 'claude-sonnet-5-5', priorMonth, 777);
+  seed('gem-1', 'gemini-3.5-flash', inMonth + 50, 888);
+  seed('oai-prev', 'openai/gpt-6.1-sol', priorMonth, 999);
+  seed('oai-1', 'openai/gpt-6.1-sol', inMonth + 100, 1200);
+  seed('oai-2', 'openai/gpt-6-astra', inMonth + 200, 3400);
+
+  for (const [provider, expected] of [['openai', 4600], ['anthropic', 2_000_000]] as const) {
+    const baselineCost = await new Store({ DB: baseline } as never).monthlyCost(provider, monthNow);
+    const indexedCost = await new Store({ DB: indexed } as never).monthlyCost(provider, monthNow);
+    assert.equal(indexedCost, expected, provider);
+    assert.equal(indexedCost, baselineCost, provider);
   }
-  seed(baseline, 'oai-prev', 'openai/gpt-6.1-sol', priorMonth, 999);
-  seed(indexed, 'oai-prev', 'openai/gpt-6.1-sol', priorMonth, 999);
-  seed(baseline, 'oai-1', 'openai/gpt-6.1-sol', inMonth + 100, 1200);
-  seed(indexed, 'oai-1', 'openai/gpt-6.1-sol', inMonth + 100, 1200);
-  seed(baseline, 'oai-2', 'openai/gpt-6-astra', inMonth + 200, 3400);
-  seed(indexed, 'oai-2', 'openai/gpt-6-astra', inMonth + 200, 3400);
 
-  const baselineCost = await new Store({ DB: baseline } as never).openaiMonthlyCost(monthNow);
-  const indexedCost = await new Store({ DB: indexed } as never).openaiMonthlyCost(monthNow);
-  assert.equal(indexedCost, 4600);
-  assert.equal(indexedCost, baselineCost);
-
-  const plan = indexed.sql.prepare(
-    `EXPLAIN QUERY PLAN SELECT COALESCE(sum(json_extract(
-      COALESCE(json_extract(generation_json,'$.generation'),generation_json),
-      '$.usage.estimated_cost_microusd')),0) AS cost
-      FROM requests WHERE model GLOB 'openai/*' AND started_ms >= ? AND started_ms < ?`,
-  ).all(Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)) as Array<{ detail: string }>;
-  assert.ok(plan.some((step) => step.detail.includes('requests_openai_started')), JSON.stringify(plan));
+  for (const [models, index] of [["model GLOB 'openai/*'", 'requests_openai_started'], ["model GLOB 'claude-*'", 'requests_claude_started']] as const) {
+    const plan = indexed.sql.prepare(`EXPLAIN QUERY PLAN ${monthlyCostSql(models)}`)
+      .all(Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)) as Array<{ detail: string }>;
+    assert.ok(plan.some((step) => step.detail.includes(index)), JSON.stringify(plan));
+  }
 });

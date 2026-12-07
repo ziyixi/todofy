@@ -109,11 +109,27 @@ interface RollupEntry {
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
-/** Unflushed in-memory OpenAI microusd buffered for private-app hourly D1 rollups in the active UTC month. */
-export function pendingPrivateOpenAICost(monthSuffix: string): number {
+/** A provider whose API spend the Router limits per UTC month. */
+export type SpendProvider = 'openai' | 'anthropic';
+const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-' };
+// Each total names its provider's partial index (migrations 0005 and 0006): the GLOB must stay a literal that
+// matches the index's WHERE clause, or SQLite scans requests_started instead.
+const MONTHLY_COST: Record<SpendProvider, string> = {
+  openai: monthlyCostSql("model GLOB 'openai/*'"),
+  anthropic: monthlyCostSql("model GLOB 'claude-*'"),
+};
+export function monthlyCostSql(models: string): string {
+  return `SELECT COALESCE(sum(json_extract(
+      COALESCE(json_extract(generation_json,'$.generation'),generation_json),
+      '$.usage.estimated_cost_microusd')),0) AS cost
+      FROM requests WHERE ${models} AND started_ms >= ? AND started_ms < ?`;
+}
+
+/** Unflushed in-memory microusd of one provider buffered for private-app hourly D1 rollups in the active UTC month. */
+export function pendingPrivateCost(provider: SpendProvider, monthSuffix: string): number {
   let sum = 0;
   for (const entry of privateRollups.values()) {
-    if (entry.month === monthSuffix && entry.model.startsWith('openai/')) sum += entry.costMicrousd;
+    if (entry.month === monthSuffix && entry.model.startsWith(SPEND_PREFIX[provider])) sum += entry.costMicrousd;
   }
   return sum;
 }
@@ -124,15 +140,12 @@ export class Store {
     this.env = env;
   }
 
-  async openaiMonthlyCost(now = Date.now()): Promise<number> {
+  /** One provider's recorded estimate for the UTC month of `now`, in microusd. */
+  async monthlyCost(provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
     const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-    return await this.env.DB.prepare(`SELECT COALESCE(sum(json_extract(
-      COALESCE(json_extract(generation_json,'$.generation'),generation_json),
-      '$.usage.estimated_cost_microusd')),0) AS cost
-      FROM requests WHERE model GLOB 'openai/*' AND started_ms >= ? AND started_ms < ?`)
-      .bind(start, end).first<number>('cost') ?? 0;
+    return await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost') ?? 0;
   }
 
   async start(value: RequestRecord, request: GenerateRequest): Promise<void> {
