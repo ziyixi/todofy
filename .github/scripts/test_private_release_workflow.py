@@ -525,6 +525,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 '{"create":1,"update":12}\nsynthetic-private-resource\n')
         k3s = ('{"event":"k3s_operation","operation":"plan","rendered_sha256":"' + "a" * 64
                + '","rendered_bytes":42,"changed":%s}\n')
+        removed = '{"event":"k3s_cutover","binding":"removed"}\n'
+        cutover = '{"event":"k3s_operation","operation":"cutover","scope":"release","removed":%s}\n'
         cases = [
             ("infra-plan", 0, plan, "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # A refused apply still shows the fresh plan it compared, then fails with the entry point's status.
@@ -538,6 +540,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("k3s-plan", 7, k3s % "true", "::error::PRIVATE_OPERATION_FAILED\n"),
             ("k3s-plan", 0, k3s % '"synthetic-private-name"', "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             ("k3s-apply", 0, k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            # The cutover shows its one irreversible step, also when the check after it fails.
+            ("k3s-cutover", 0, removed + cutover % "true",
+             "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("k3s-cutover", 7, removed, "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::error::PRIVATE_OPERATION_FAILED\n"),
+            ("k3s-cutover", 0, cutover % "false", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("k3s-cutover", 7, "synthetic-private-name\n", "::error::PRIVATE_OPERATION_FAILED\n"),
+            ("k3s-cutover", 7, " " + removed, "::error::PRIVATE_OPERATION_FAILED\n"),
+            ("k3s-plan", 0, removed + k3s % "true",
+             "::notice::PRIVATE_K3S_PLAN_CHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
             ("verify", 0, plan + k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:

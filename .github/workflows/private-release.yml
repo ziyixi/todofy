@@ -143,6 +143,12 @@ jobs:
                 0:false) echo "::notice::PRIVATE_K3S_PLAN_UNCHANGED" ;;
               esac
               ;;
+            k3s-cutover)
+              # The one irreversible step leaves this fixed line once it happened, even when a later check fails.
+              if grep -qxF '{"event":"k3s_cutover","binding":"removed"}' "$log"; then
+                echo "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED"
+              fi
+              ;;
           esac
           # Only reviewed generic terminal codes may leave the private output boundary.
           http=$(sed -n -E 's/^\{"event": "private_dependency_http_error", "dependency": "(github|registry|cloudflare|collector|worker|other)", "method": "(GET|POST|other)", "status": ([1-5][0-9]{2}), "response": "(json|html|other)", "cf_challenge": (true|false)(, "cf_error_code": (1[0-9]{3}))?([,}].*)$/\1,\2,\3,\7/p' "$log" | tail -n 1)
