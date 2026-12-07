@@ -83,6 +83,8 @@ vite_bundle(
     deps = [
         ":application_sources",
         ":bundle_proto_link",
+        ":node_modules/@ziyixi/ui-shell",
+        ":node_modules/@ziyixi/ui-tokens",
         ":node_modules/vite",
         ":node_modules/vitest",
         "//links/web/scripts:build_checks",
@@ -108,6 +110,8 @@ ts_project(
     deps = [
         ":bundle_proto_link",
         ":node_modules/@types/node",
+        ":node_modules/@ziyixi/ui-shell",
+        ":node_modules/@ziyixi/ui-tokens",
         ":node_modules/vite",
         ":node_modules/vitest",
         "//links/worker/src:limits_web",
@@ -135,6 +139,8 @@ eslint_test(
         ":bundle_proto_link",
         ":node_modules/@eslint/js",
         ":node_modules/@types/node",
+        ":node_modules/@ziyixi/ui-shell",
+        ":node_modules/@ziyixi/ui-tokens",
         ":node_modules/eslint",
         ":node_modules/jsdom",
         ":node_modules/typescript",

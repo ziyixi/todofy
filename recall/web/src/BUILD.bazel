@@ -243,6 +243,7 @@ ts_source_library(
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
         "//recall/shared:diagnostic",
+        "//recall/web:node_modules/@ziyixi/ui-shell",
     ],
 )
 
@@ -253,7 +254,11 @@ js_library(
         ":styles.css",
     ],
     types = [":main.ts"],
-    deps = [":src__app"],
+    deps = [
+        ":src__app",
+        "//recall/web:node_modules/@ziyixi/ui-shell",
+        "//recall/web:node_modules/@ziyixi/ui-tokens",
+    ],
 )
 
 js_library(

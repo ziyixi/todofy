@@ -372,8 +372,10 @@ or Dots acceptance result. Current acceptance runs the complete Bazel facade. Or
 
 ## 9. The UI
 
-`web/`: plain DOM and TypeScript (no framework), Chinese, mobile first, light and dark from the system, no external
-font, script or image, and nothing but its own API through the shared typed client.
+`web/`: plain DOM and TypeScript (no framework), Chinese, mobile first, light and dark from the system (the shared
+`@ziyixi/ui-tokens`), no external font, script or image, and nothing but its own API through the shared typed client.
+The header is the shared app bar (`@ziyixi/ui-shell`): the app switcher, the tabs 变化, 监视 and 运行, and 添加 as the
+page's action on the right.
 
 - `/`: the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed change
   with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both sides
@@ -385,7 +387,7 @@ font, script or image, and nothing but its own API through the shared typed clie
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
   back stale. It offers the masks (numbers too, or none of the defaults), whether landmarks count, and lists the
   ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
-- `/status`: the health view: the scheduler, the request count, the browser ledger, and the watches grouped as
+- `/status` (运行): the health view: the scheduler, the request count, the browser ledger, and the watches grouped as
   broken, blocked, robots.txt, rate limited, JS quota and failing.
 - `/new` and `/new#u=<encoded url>`: the add flow. The fragment carries the URL from the phone's share sheet or a
   bookmarklet and never reaches a server; the page fills the box with it, shows its host and removes the fragment from

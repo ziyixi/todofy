@@ -1,80 +1,47 @@
 /*
- * The UI's design system (../docs/design.md §9): calm neutral surfaces, one accent, an 8 px spacing scale, a 10 px
- * radius, hairline borders and no heavy shadows. Light and dark come from the system setting through the tokens below;
- * every component reads them, never a color of its own. No external font or image.
+ * The UI's design system (../docs/design.md §9) on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first
+ * in main.ts): warm paper surfaces, one ink-blue accent, hairline borders and no heavy shadows. The page opts in to the
+ * shared night scheme (data-color-scheme="auto" in index.html), so light and dark both come from the shared tokens;
+ * every component reads the names below, never a color of its own. No external font or image.
  */
 :root {
-  color-scheme: light dark;
-  --bg: #f6f6f4;
-  --surface: #ffffff;
+  --bg: var(--pc-bg);
+  --surface: var(--pc-surface);
   /* Tracks, hover and the segmented control's well. */
-  --sunken: #efefec;
-  --ink: #1d1d1f;
-  --muted: #6e6e73;
-  --line: #e5e5e1;
-  /* An off switch's track: at least 3:1 against the card and the page (WCAG 1.4.11). */
+  --sunken: var(--pc-hover);
+  --ink: var(--pc-fg);
+  --muted: var(--pc-muted);
+  --line: var(--pc-border);
   /* The one accent. */
-  --accent: #1f6f5c;
-  --accent-ink: #ffffff;
-  --accent-soft: #e3f0ec;
+  --accent: var(--pc-accent);
+  --accent-ink: var(--pc-on-accent);
+  --accent-soft: var(--pc-accent-bg);
   /* State only (a warning, a refusal), never decoration. */
-  --warn: #9a5b08;
-  --warn-soft: #fbf0df;
-  --danger: #b42318;
-  /* The flow diagram (flowchart.ts): eight categorical slots in a fixed order, validated for color-vision deficiency
-     on --surface (dataviz validate_palette.js, light: every check passes, three slots under 3:1 contrast, so every node
-     is named in the diagram), the pipeline's own neutral nodes and links, and the zero skeleton. */
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
-  --series-5: #e87ba4;
-  --series-6: #008300;
-  --series-7: #4a3aa7;
-  --series-8: #e34948;
-  --flow-node: #8a8a8f;
-  --flow-link: #b4b4b8;
-  --flow-zero: #d6d6d2;
-  /* The 8 px scale (4 is its half step). */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 16px;
-  --space-4: 24px;
-  --space-5: 32px;
-  --space-6: 48px;
-  --radius: 10px;
-  font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141416;
-    --surface: #1c1c1f;
-    --sunken: #26262a;
-    --ink: #ececee;
-    --muted: #9b9ba1;
-    --line: #2e2e33;
-    --accent: #6cc3a7;
-    --accent-ink: #0b2a22;
-    --accent-soft: #1d3a32;
-    --warn: #f0b44c;
-    --warn-soft: #3a2c14;
-    --danger: #f97066;
-    /* The same eight hues stepped for the dark surface, validated on this --surface (--mode dark): every check passes,
-       every slot at least 3:1 against it. */
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
-    --series-5: #d55181;
-    --series-6: #1f9d1f;
-    --series-7: #9085e9;
-    --series-8: #e66767;
-    --flow-node: #8e8e94;
-    --flow-link: #5a5a60;
-    --flow-zero: #3a3a40;
-  }
+  --warn: var(--pc-warn);
+  --warn-soft: var(--pc-warn-bg);
+  --danger: var(--pc-danger);
+  /* The flow diagram (flowchart.ts): the shared eight categorical slots in their fixed order (each at least 3:1 on the
+     surface in both schemes; every node is named in the diagram as well), the pipeline's own neutral nodes and links,
+     and the zero skeleton. */
+  --series-1: var(--pc-series-1);
+  --series-2: var(--pc-series-2);
+  --series-3: var(--pc-series-3);
+  --series-4: var(--pc-series-4);
+  --series-5: var(--pc-series-5);
+  --series-6: var(--pc-series-6);
+  --series-7: var(--pc-series-7);
+  --series-8: var(--pc-series-8);
+  --flow-node: var(--pc-neutral-mark);
+  --flow-link: var(--pc-border-strong);
+  --flow-zero: var(--pc-track);
+  /* The shared 4 px scale under the app's own step names. */
+  --space-1: var(--pc-space-1);
+  --space-2: var(--pc-space-2);
+  --space-3: var(--pc-space-4);
+  --space-4: var(--pc-space-5);
+  --space-5: var(--pc-space-6);
+  --space-6: var(--pc-space-7);
+  --radius: var(--pc-radius-m);
 }
 
 * {
@@ -86,17 +53,21 @@
   display: none !important;
 }
 
+/* The shared body text (15 px) on the body, so that rem stays the browser's 16 px. */
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
+  font: var(--pc-text-m) / var(--pc-leading) var(--pc-font-sans);
+  font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
 }
 
-#app {
-  max-width: 48rem;
+/* The narrow column (the shared --pc-content-narrow) under the full-width app bar. */
+#view {
+  max-width: var(--pc-content-narrow);
   margin: 0 auto;
-  padding: 0 var(--space-3) calc(var(--space-6) + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--space-3) calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
 h1,
@@ -138,28 +109,12 @@ a {
   border: 0;
 }
 
-/* The header: the name, one quiet status line, and the four tabs. */
+/* The header: the shared app bar (the app switcher, the three tabs, and one quiet status line on the right). */
 .top {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--bg);
   padding-top: env(safe-area-inset-top);
-  border-bottom: 1px solid var(--line);
-}
-
-.top-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-3) 0 var(--space-1);
-}
-
-.brand {
-  font-size: 17px;
-  font-weight: 600;
 }
 
 .status-line {
@@ -168,7 +123,7 @@ a {
   align-items: center;
   gap: var(--space-1) var(--space-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--pc-text-s);
 }
 
 .status-line .problem,
@@ -176,37 +131,18 @@ a {
   color: var(--warn);
 }
 
-.tabs {
-  display: flex;
-  gap: var(--space-4);
-}
-
-.tabs a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 15px;
-}
-
-.tabs a:hover {
-  color: var(--ink);
-}
-
-.tabs a[aria-current='page'] {
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--accent);
+/* On a phone the status line takes its own row under the name, above the tabs. */
+@media (max-width: 719px) {
+  .top .pc-appbar-end {
+    order: 2;
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-bottom: var(--space-2);
+  }
 }
 
 /* A page: its sections one under another, in one column that never grows past the page (a wide child, the flow
    diagram, scrolls inside its own box instead). */
-#view {
-  padding-top: var(--space-4);
-}
-
 #view > .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -366,7 +302,7 @@ button.link {
 .card {
   padding: var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--pc-radius-l);
   background: var(--surface);
 }
 

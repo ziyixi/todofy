@@ -5,7 +5,8 @@
    Rules: one accent, meaning "clickable / primary action"; status is a shape plus a word, colour only reinforces it;
    borders instead of shadows (only overlays get --pc-shadow-overlay); no external fonts. Every word colour reaches
    4.5:1 on --pc-bg, --pc-surface and --pc-surface-2, every status mark 3:1 (test/tokens.test.ts measures them).
-   Light only for now: the night scheme lands once every app is on these tokens. */
+   Light by default. An app that follows the system's dark setting opts in with `data-color-scheme="auto"` on <html>:
+   the night scheme ("夜间纸") below then replaces the semantic colours, with the same contrast floors. */
 :root {
   color-scheme: light;
 
@@ -159,6 +160,78 @@
   --pc-text-l: 1rem;
   --pc-control-h: 32px;
   --pc-radius-l: 8px;
+}
+
+/* The night scheme, only for pages that opt in. */
+@media (prefers-color-scheme: dark) {
+  :root[data-color-scheme='auto'] {
+    color-scheme: dark;
+    --pc-bg: #17191c;
+    --pc-surface: #1f2226;
+    --pc-surface-2: #272a2f;
+    --pc-fg: #ece8df;
+    --pc-fg-2: #d2cec5;
+    --pc-muted: #a39f96;
+    --pc-border: #353940;
+    --pc-border-strong: #444951;
+    --pc-line: #2a2d32;
+    --pc-track: #30343a;
+    --pc-tick: #8a857b;
+    --pc-hover: #2c3035;
+    --pc-accent: #8fb6de;
+    --pc-accent-bg: #22344a;
+    --pc-accent-fg: #b5d0ec;
+    --pc-on-accent: #17191c;
+    --pc-focus: #8fb6de;
+    --pc-ok: #74c495;
+    --pc-ok-mark: #5fb383;
+    --pc-ok-bar: #4f9f72;
+    --pc-ok-bg: #1b2e24;
+    --pc-ok-border: #2f5a43;
+    --pc-warn: #e2b867;
+    --pc-warn-mark: #d29a2c;
+    --pc-warn-bar: #c48f2a;
+    --pc-warn-bg: #33291a;
+    --pc-warn-border: #5e4a24;
+    --pc-danger: #f0958a;
+    --pc-danger-mark: #e0675b;
+    --pc-danger-bar: #d0584c;
+    --pc-danger-bg: #3a201d;
+    --pc-danger-border: #6b3832;
+    --pc-info: #a9b6c8;
+    --pc-info-mark: #8d9bb0;
+    --pc-info-bar: #7c8aa0;
+    --pc-info-bg: #222a35;
+    --pc-info-border: #3d4a5c;
+    --pc-neutral-mark: #a39f96;
+    --pc-neutral-dash: #5f5b54;
+    --pc-hue-blue-bg: #22344a;
+    --pc-hue-blue-fg: #9cc0e6;
+    --pc-hue-green-bg: #1d3327;
+    --pc-hue-green-fg: #86cfa3;
+    --pc-hue-teal-bg: #193432;
+    --pc-hue-teal-fg: #7fcdc5;
+    --pc-hue-rose-bg: #3a2129;
+    --pc-hue-rose-fg: #eea0b6;
+    --pc-hue-violet-bg: #2b2540;
+    --pc-hue-violet-fg: #bfb0ee;
+    --pc-hue-slate-bg: #262b33;
+    --pc-hue-slate-fg: #b4c0cf;
+    --pc-hue-amber-bg: #3a2e17;
+    --pc-hue-amber-fg: #e6bf73;
+    --pc-series-1: #8fb6de;
+    --pc-series-2: #6fc2b8;
+    --pc-series-3: #e2b867;
+    --pc-series-4: #e88aa6;
+    --pc-series-5: #b3a2ea;
+    --pc-series-6: #74c495;
+    --pc-series-7: #a9b3c2;
+    --pc-series-8: #6d665b;
+    --pc-gain: #74c495;
+    --pc-loss: #f0958a;
+    --pc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
+    --pc-backdrop: rgb(0 0 0 / 55%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -57,7 +57,7 @@ function restoreSection(ctx: ViewContext, status: ServiceStatus, watches: readon
 
 export async function renderHealth(ctx: ViewContext): Promise<void> {
   const body = el('div', {}, el('p', { class: 'status' }, '加载中…'))
-  ctx.main.replaceChildren(el('h1', {}, '健康'), body)
+  ctx.main.replaceChildren(el('h1', {}, '运行'), body)
   const load = async () => {
     try {
       const [status, watches] = await Promise.all([api.getServiceStatus({ name: 'serviceStatus' }), listAllWatches()])
