@@ -1,0 +1,231 @@
+/* @ziyixi/ui-shell: the shared frame pieces, drawn only with @ziyixi/ui-tokens (import tokens.css first).
+   .pc-chip      an app's identity: its icon on its hue (only place a hue appears).
+   .pc-switcher  the app name in an app's bar, opening the list of every owner app.
+   .pc-appbar    the app bar for apps that adopt the shared frame: name, tabs, actions on the right.
+   .pc-tabs      underline tabs (at most six; actions are buttons, not tabs). */
+
+.pc-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+
+.pc-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-chip-bg, var(--pc-hue-slate-bg));
+  color: var(--pc-chip-fg, var(--pc-hue-slate-fg));
+  font-size: 16px;
+}
+
+.pc-hue-blue { --pc-chip-bg: var(--pc-hue-blue-bg); --pc-chip-fg: var(--pc-hue-blue-fg); }
+.pc-hue-green { --pc-chip-bg: var(--pc-hue-green-bg); --pc-chip-fg: var(--pc-hue-green-fg); }
+.pc-hue-teal { --pc-chip-bg: var(--pc-hue-teal-bg); --pc-chip-fg: var(--pc-hue-teal-fg); }
+.pc-hue-rose { --pc-chip-bg: var(--pc-hue-rose-bg); --pc-chip-fg: var(--pc-hue-rose-fg); }
+.pc-hue-violet { --pc-chip-bg: var(--pc-hue-violet-bg); --pc-chip-fg: var(--pc-hue-violet-fg); }
+.pc-hue-slate { --pc-chip-bg: var(--pc-hue-slate-bg); --pc-chip-fg: var(--pc-hue-slate-fg); }
+.pc-hue-amber { --pc-chip-bg: var(--pc-hue-amber-bg); --pc-chip-fg: var(--pc-hue-amber-fg); }
+
+/* ---- the switcher ------------------------------------------------------------------------------------------- */
+
+.pc-switcher {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  font-family: var(--pc-font-sans);
+}
+
+.pc-switcher-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: var(--pc-touch);
+  margin: 0 0 0 calc(-1 * var(--pc-space-2));
+  padding: 0 var(--pc-space-2);
+  border: 0;
+  border-radius: var(--pc-radius-m);
+  background: transparent;
+  color: var(--pc-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pc-switcher-button:hover,
+.pc-switcher-button[aria-expanded='true'] {
+  background: var(--pc-hover);
+}
+
+.pc-switcher-button:focus-visible,
+.pc-switcher-link:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-switcher-name {
+  overflow: hidden;
+  font-size: var(--pc-text-l);
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-switcher-caret {
+  color: var(--pc-muted);
+  font-size: 16px;
+}
+
+.pc-switcher-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: calc(-1 * var(--pc-space-2));
+  z-index: 1000;
+  width: min(300px, calc(100vw - 2 * var(--pc-space-3)));
+  max-height: min(80vh, 640px);
+  overflow-y: auto;
+  padding: var(--pc-space-2);
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow-overlay);
+  color: var(--pc-fg);
+  font-size: var(--pc-text-m);
+  line-height: var(--pc-leading);
+}
+
+.pc-switcher-menu[hidden] {
+  display: none;
+}
+
+.pc-switcher-menu section + section {
+  margin-top: var(--pc-space-2);
+  padding-top: var(--pc-space-2);
+  border-top: 1px solid var(--pc-line);
+}
+
+.pc-switcher-group {
+  margin: 0;
+  padding: var(--pc-space-1) var(--pc-space-2);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+}
+
+.pc-switcher-menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-switcher-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 var(--pc-space-2);
+  border-radius: var(--pc-radius-m);
+  color: var(--pc-fg);
+  text-decoration: none;
+}
+
+.pc-switcher-link:hover {
+  background: var(--pc-hover);
+}
+
+@media (pointer: fine) {
+  .pc-switcher-link {
+    min-height: 36px;
+  }
+}
+
+.pc-switcher-link[aria-current='page'] {
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+  font-weight: 600;
+}
+
+.pc-switcher-link .pc-chip {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--pc-radius-s);
+  font-size: 14px;
+}
+
+.pc-switcher-here {
+  margin-left: auto;
+  font-size: 16px;
+}
+
+/* ---- the shared app bar and tabs ------------------------------------------------------------------------------ */
+
+.pc-appbar {
+  background: var(--pc-surface);
+  border-bottom: 1px solid var(--pc-border);
+  color: var(--pc-fg);
+  font-family: var(--pc-font-sans);
+}
+
+.pc-appbar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--pc-space-3);
+  max-width: var(--pc-content);
+  min-height: 56px;
+  margin: 0 auto;
+  padding: 0 var(--pc-space-4);
+}
+
+.pc-appbar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--pc-space-2);
+  margin-left: auto;
+}
+
+.pc-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: var(--pc-space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pc-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--pc-space-3);
+  border-bottom: 2px solid transparent;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-m);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pc-tab:hover {
+  color: var(--pc-fg);
+}
+
+.pc-tab[aria-current='page'],
+.pc-tab[aria-selected='true'] {
+  border-bottom-color: var(--pc-accent);
+  color: var(--pc-fg);
+  font-weight: 600;
+}
+
+@media (max-width: 719px) {
+  .pc-switcher-name {
+    font-size: var(--pc-text-m);
+  }
+
+  .pc-appbar-inner {
+    padding: 0 var(--pc-space-3);
+  }
+}
