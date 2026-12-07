@@ -29,6 +29,9 @@ on:
           - k3s-plan
           - k3s-apply
           - k3s-cutover
+          - notes-infra-plan
+          - notes-infra-apply
+          - notes-release
       expect:
         description: Reviewed plan fingerprint or exact running source identity for checks
         type: string

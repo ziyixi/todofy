@@ -288,6 +288,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "verify",
             "infra-plan",
             "infra-apply",
+            "notes-infra-plan",
+            "notes-infra-apply",
+            "notes-release",
             "data-check",
             "private-migration-cutover",
             "private-migration-rollback",
@@ -550,6 +553,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("k3s-plan", 0, removed + k3s % "true",
              "::notice::PRIVATE_K3S_PLAN_CHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
             ("verify", 0, plan + k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            # The second application's state shows its plan the same way, for the same reviewed apply.
+            ("notes-infra-plan", 0, plan,
+             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("notes-infra-apply", 7, plan,
+             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
+            ("notes-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for operation, status, output, expected in cases:

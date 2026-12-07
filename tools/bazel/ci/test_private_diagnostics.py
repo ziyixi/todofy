@@ -216,6 +216,28 @@ class PrivateDiagnosticsTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""))
 
+    def test_operation_steps_project_only_fixed_names_and_outcomes(self):
+        """A private operation's progress leaves the boundary as STEP,<STEP>,<OUTCOME>; any other value stays."""
+        self.assertEqual(
+            diagnostics.observations({"event": "private_step", "step": "rollout", "outcome": "ok", "extra": "x"}),
+            {("STEP", "ROLLOUT", "OK")},
+        )
+        self.assertEqual(
+            diagnostics.observations({"event": "private_step", "step": "access_boundary", "outcome": "failed"}),
+            {("STEP", "ACCESS_BOUNDARY", "FAILED")},
+        )
+        for changes in (
+            {"step": "synthetic-private-name"},
+            {"step": "ROLLOUT"},
+            {"outcome": "done"},
+            {"step": ["rollout"]},
+            {"outcome": None},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(
+                    diagnostics.observations({"event": "private_step", "step": "rollout", "outcome": "ok", **changes})
+                )
+
     def test_cluster_scope_and_failed_commands_project_fixed_codes(self):
         """The private cluster session's scope and failed commands leave the boundary only as fixed words; the
         command's exit status, budget and anything else stay behind."""
