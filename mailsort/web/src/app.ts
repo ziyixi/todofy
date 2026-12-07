@@ -1,5 +1,6 @@
 /** The shell has overview, fixed priority labels and settings; legacy review stays at /review. */
 import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb'
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
 import { api } from './api.ts'
 import { chip, emptyState } from './components.ts'
 import { el } from './dom.ts'
@@ -55,10 +56,17 @@ function statusParts(status: ServiceStatus, now: number): HTMLElement[] {
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const main = el('main', { id: 'view' })
-  const nav = el('nav', { class: 'tabs', 'aria-label': '页面' })
+  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' })
   const line = el('p', { class: 'status-line' })
   const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true })
-  root.replaceChildren(el('header', { class: 'top' }, el('div', { class: 'top-row' }, el('span', { class: 'brand' }, '邮件分拣'), line), nav), main, toastBox)
+  // The shared app bar: the app switcher in place of the name, the tabs, the status line on the right.
+  const brand = el('span', { class: 'pc-switcher' })
+  root.replaceChildren(
+    el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, el('div', { class: 'pc-appbar-end' }, line))),
+    main,
+    toastBox,
+  )
+  mountAppSwitcher(brand, { current: 'mailsort' })
 
   // Set by refreshStatus, which every render calls before its view.
   let status!: Promise<ServiceStatus>
@@ -66,7 +74,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
 
   // Keep the same tab elements so keyboard focus survives navigation.
   const tabs = TABS.map(([target, label]) => {
-    const link = el('a', { href: target }, label)
+    const link = el('a', { href: target, class: 'pc-tab' }, label)
     link.addEventListener('click', (event) => {
       event.preventDefault()
       go(target)
@@ -75,10 +83,14 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   })
   nav.append(...tabs.map(([, link]) => link))
   const paintNav = () => {
+    const here = window.location.pathname === '/' ? '/overview' : window.location.pathname
     for (const [target, link] of tabs) {
-      if (target === (window.location.pathname === '/' ? '/overview' : window.location.pathname)) link.setAttribute('aria-current', 'page')
+      if (target === here) link.setAttribute('aria-current', 'page')
       else link.removeAttribute('aria-current')
     }
+    // "概览 · 邮件 › 分拣": the page, then the app, as every app names its browser tab.
+    const page = TABS.find(([target]) => target === here)?.[1] ?? (here === '/review' ? '待审记录' : null)
+    document.title = page === null ? appName('mailsort') : `${page} · ${appName('mailsort')}`
   }
   const refreshStatus = () => {
     status = api.getServiceStatus({ name: 'serviceStatus' })

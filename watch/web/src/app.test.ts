@@ -168,3 +168,19 @@ describe('watches and health', () => {
     await until(() => (document.getElementById('toast')?.textContent ?? '').includes('已在别处修改'))
   })
 })
+
+describe('the shell', () => {
+  it('puts the app switcher, three tabs and 添加 as an action in the shared app bar, and names the browser tab', async () => {
+    const root = await mount(new FakeServer([watch('kettle')], []), '/status')
+    expect(root.querySelector('.pc-appbar .pc-switcher-button')?.getAttribute('aria-label')).toBe('网页监视，切换应用')
+    const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.pc-tabs a')]
+    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['变化', '/'],
+      ['监视', '/watches'],
+      ['运行', '/status'],
+    ])
+    expect(root.querySelector('.pc-tabs a[aria-current="page"]')?.textContent).toBe('运行')
+    expect(root.querySelector('.pc-appbar-end a.add')?.getAttribute('href')).toBe('/new')
+    expect(document.title).toBe('运行 · 网页监视')
+  })
+})

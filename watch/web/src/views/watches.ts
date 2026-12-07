@@ -56,14 +56,14 @@ export function watchRow(ctx: ViewContext, watch: Watch, onChange: () => void): 
 export async function renderWatches(ctx: ViewContext): Promise<void> {
   const search = el('input', { type: 'search', placeholder: '按名称或网址筛选', 'aria-label': '筛选监视', autocomplete: 'off' })
   const list = el('section', { class: 'list', 'aria-label': '监视' })
-  const add = button('添加监视', () => ctx.go('/new'), { class: 'primary' })
-  ctx.main.replaceChildren(el('div', { class: 'row' }, el('h1', {}, '监视'), add), search, list)
+  // 添加 is the app bar's action (app.ts), on every page.
+  ctx.main.replaceChildren(el('h1', {}, '监视'), search, list)
   const load = async () => {
     try {
       const text = search.value.trim()
       const watches = await listAllWatches(text === '' ? '' : quoteLiteral(text))
       list.replaceChildren(...watches.map((watch) => watchRow(ctx, watch, () => void load())))
-      if (watches.length === 0) list.append(el('p', { class: 'empty' }, text === '' ? '还没有监视。点“添加监视”开始。' : '没有匹配的监视。'))
+      if (watches.length === 0) list.append(el('p', { class: 'empty' }, text === '' ? '还没有监视。点右上角的“添加”开始。' : '没有匹配的监视。'))
     } catch (error) {
       list.replaceChildren(el('p', { class: 'status' }, errorMessage(error)))
     }

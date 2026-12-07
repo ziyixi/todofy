@@ -7,14 +7,15 @@
  *   page list to 560 px. Titles, hosts and URLs on one line are cut with ….
  * - The hour grid: two rows of 12 on a phone, one row of 24 once its box has room for 24 cells of 24 px; every cell at
  *   least 24 × 32 px; an empty hour only outlined, five fills from a fifth of the accent to the accent (each numeral
- *   at least 4.5:1 on its fill, light and dark).
+ *   at least 4.5:1 on its fill on the shared ink blue, light and night: 20, 35, 45, 85 and 100 %, measured 2026-12-07).
  * - A session's row on a narrow list (a phone) is two lines: the host whole, then the time and figures under it.
  * - A page's match bar sticks under the header.
  * - The popover is a full-width panel under the chips on a phone, under its chip on a wide screen.
  * - A page's ⋯ stays beside its title, and its open actions take a line of their own (inline beside the title, they
  *   squeezed it to three characters a line).
- * - The reader: 17 px, line height 1.75, lines of at most 40 em. Touch targets of 44 px.
- * - recall's accent is the violet of its Home tile, light and dark.
+ * - The reader: 17 px, line height 1.75, lines of at most 40 em. Touch targets of 44 px (the tabs' come from the shared
+ *   app bar, @ziyixi/ui-shell).
+ * - recall's colours are the shared tokens': its own names point at --pc-*, and it keeps no dark palette of its own.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -102,7 +103,8 @@ describe('the hour grid', () => {
     expect(rule('button.hour').get('background')).toBe('transparent')
     expect(rule('button.hour.l0').get('box-shadow')).toBe('inset 0 0 0 1px var(--line)')
     expect(rule('button.hour.l1').get('background')).toBe('color-mix(in srgb, var(--accent) 20%, var(--surface))')
-    expect(rule('button.hour.l3').get('background')).toBe('color-mix(in srgb, var(--accent) 50%, var(--surface))')
+    expect(rule('button.hour.l3').get('background')).toBe('color-mix(in srgb, var(--accent) 45%, var(--surface))')
+    expect(rule('button.hour.l4').get('background')).toBe('color-mix(in srgb, var(--accent) 85%, var(--surface))')
     expect(rule('button.hour.l3').get('color')).toBe('var(--ink)')
     expect(rule('button.hour.l4').get('color')).toBe('var(--accent-ink)')
     expect(rule('button.hour.l5').get('background')).toBe('var(--accent)')
@@ -157,8 +159,8 @@ describe('reading and touching', () => {
     expect(rule('h2.page-title').get('font-size')).toBe('22px')
   })
 
-  it('gives tabs, buttons, chips and rows touch targets of 44 px', () => {
-    for (const selector of ['.tabs a', 'button', 'button.filter', 'input,\nselect', '.session-pages li', '.visits li', 'details.more > summary']) {
+  it('gives buttons, chips and rows touch targets of 44 px', () => {
+    for (const selector of ['button', 'button.filter', 'input,\nselect', '.session-pages li', '.visits li', 'details.more > summary']) {
       expect([selector, rule(selector).get('min-height')]).toEqual([selector, '44px'])
     }
     expect(rule('button.icon').get('min-width')).toBe('44px')
@@ -167,10 +169,9 @@ describe('reading and touching', () => {
 })
 
 describe('the accent', () => {
-  it('is the violet of recall’s Home tile, light and dark', () => {
+  it('is the shared ink blue, light and night, with no palette of its own', () => {
     const light = rule(':root')
-    expect([light.get('--accent'), light.get('--accent-soft'), light.get('--accent-ink')]).toEqual(['#56419a', '#eae5f5', '#ffffff'])
-    const dark = rule(':root', block('@media (prefers-color-scheme: dark)'))
-    expect([dark.get('--accent'), dark.get('--accent-soft'), dark.get('--accent-ink')]).toEqual(['#b9a8ea', '#2e2842', '#1b1433'])
+    expect([light.get('--accent'), light.get('--accent-soft'), light.get('--accent-ink')]).toEqual(['var(--pc-accent)', 'var(--pc-accent-bg)', 'var(--pc-on-accent)'])
+    expect(css).not.toContain('prefers-color-scheme')
   })
 })

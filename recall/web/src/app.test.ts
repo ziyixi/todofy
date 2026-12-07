@@ -18,7 +18,9 @@ const DAY = 24 * HOUR
 describe('the shell', () => {
   it('has three tabs, the quiet status line, and answers an unknown path', async () => {
     const root = await open(new FakeServer(), '/nowhere')
-    expect(root.querySelector('.brand')?.textContent).toBe('浏览记录')
+    const switcher = root.querySelector('.pc-appbar .pc-switcher-button')
+    expect(switcher?.getAttribute('aria-label')).toBe('浏览记录，切换应用')
+    expect(root.querySelector('.pc-appbar-end .status-line')).not.toBeNull()
     const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.tabs a')]
     expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['时间线', '/'],
@@ -31,6 +33,12 @@ describe('the shell', () => {
       ['Dropbox 已备份', ''],
     ])
     expect(root.textContent).toContain('找不到这个页面')
+    expect(document.title).toBe('浏览记录')
+  })
+
+  it('names the browser tab after the page, then the app', async () => {
+    await open(new FakeServer(), '/settings')
+    expect(document.title).toBe('设置 · 浏览记录')
   })
 
   it('says in the warning color what stopped: a device, the backup, the storage', async () => {

@@ -1,7 +1,7 @@
 /**
- * The UI's shell (../../docs/design.md §8.3): a sticky header with the name and one quiet status line (the latest
- * upload and the Dropbox backup, or the problem in the warning color), three tabs, a toast, and a router over the
- * page's paths, whose URL always holds the state (reload and back work):
+ * The UI's shell (../../docs/design.md §8.3): the shared sticky app bar with the app switcher, three tabs and one quiet
+ * status line (the latest upload and the Dropbox backup, or the problem in the warning color), a toast, and a router
+ * over the page's paths, whose URL always holds the state (reload and back work):
  *
  *   /, /day/<YYYY-MM-DD>   时间线: a day's hours and sessions (/ is today; ?hour=9 opens at that hour)
  *   /search?q=…&site=…     搜索: words and filters (query.ts)
@@ -10,10 +10,11 @@
  *
  * `/` anywhere focuses the search box. Back returns to where the owner was: each history entry keeps its scroll
  * position and what its view kept of itself (the search's results, the timeline's open session), in memory, and the
- * view draws itself from that instead of asking again. Mobile first, light and dark from the system, plain DOM (no
+ * view draws itself from that instead of asking again. Mobile first, light and dark from the system (the shared tokens), plain DOM (no
  * framework), and nothing but the page's own API.
  */
 import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb'
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
 import { api } from './api.ts'
 import { emptyState } from './components.ts'
 import { parseDay } from './day.ts'
@@ -113,11 +114,14 @@ function route(path: string, query: URLSearchParams): { readonly tab: Tab; reado
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const main = el('main', { id: 'view' })
-  const nav = el('nav', { class: 'tabs', 'aria-label': '页面' })
+  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' })
   const line = el('p', { class: 'status-line' })
   const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true })
-  const header = el('header', { class: 'top' }, el('div', { class: 'top-row' }, el('span', { class: 'brand' }, '浏览记录'), line), nav)
+  // The shared app bar: the app switcher in place of the name, the tabs, the status line on the right.
+  const brand = el('span', { class: 'pc-switcher' })
+  const header = el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, el('div', { class: 'pc-appbar-end' }, line)))
   root.replaceChildren(header, main, toastBox)
+  mountAppSwitcher(brand, { current: 'recall' })
   // The sticky header's height, for what sticks under it (a page's find bar).
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(() => {
@@ -137,7 +141,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
 
   // The tabs are built once and only marked afterwards, so a tab chosen by keyboard keeps the focus.
   const tabs = TABS.map(([name, target, label]) => {
-    const link = el('a', { href: target }, label)
+    const link = el('a', { href: target, class: 'pc-tab' }, label)
     link.addEventListener('click', (event) => {
       event.preventDefault()
       void go(target)
@@ -150,6 +154,9 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
       if (name === current) link.setAttribute('aria-current', 'page')
       else link.removeAttribute('aria-current')
     }
+    // "搜索 · 浏览记录": the page, then the app, as every app names its browser tab.
+    const page = TABS.find(([name]) => name === current)?.[2]
+    document.title = page === undefined ? appName('recall') : `${page} · ${appName('recall')}`
   }
 
   const readStatus = () => {
