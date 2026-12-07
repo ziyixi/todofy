@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client as http_client
 import importlib.util as util
 import io
 import json
@@ -743,6 +744,7 @@ def test_api_credentials_have_fixed_origin_no_redirect_or_environment_proxy(
         urllib_error.URLError(SECRET),
         TimeoutError(SECRET),
         ConnectionResetError(SECRET),
+        http_client.BadStatusLine(SECRET),
     ],
 )
 def test_api_failures_never_echo_credentials_or_remote_text(release, error):
@@ -794,13 +796,89 @@ def test_api_reads_retry_transient_gateway_and_connection_failures(release):
 
 
 def test_api_read_retries_are_bounded_and_never_echo_remote_text(release):
-    api, sleeps = flaky_api(release, *(http_error(502) for _ in range(4)))
+    api, sleeps = flaky_api(release, *(http_error(502) for _ in range(6)))
     with pytest.raises(release.ReleaseError) as caught:
         api.request("GET", "/actions/runs/1/jobs")
-    assert api.opener.open.call_count == 3
-    assert sleeps == [2, 5]
+    assert api.opener.open.call_count == 5
+    assert sleeps == [2, 5, 15, 30]
     assert str(caught.value) == "GitHub release request failed (HTTP 502)"
     assert SECRET not in str(caught.value)
+
+
+def test_api_reads_retry_a_connection_lost_mid_response(release):
+    api, sleeps = flaky_api(
+        release,
+        http_client.IncompleteRead(b""),
+        http_client.BadStatusLine(SECRET),
+        io.BytesIO(b'{"synthetic":true}'),
+    )
+    assert api.request("GET", "/actions/runs/1/jobs") == {"synthetic": True}
+    assert sleeps == [2, 5]
+
+    api, sleeps = flaky_api(
+        release, *(http_client.IncompleteRead(b"") for _ in range(5))
+    )
+    with pytest.raises(release.ReleaseError) as caught:
+        api.request("GET", "/actions/runs/1/jobs")
+    assert str(caught.value) == "GitHub release request failed"
+
+
+def test_api_reads_outlast_a_longer_gateway_outage(release):
+    # Three attempts within seven seconds still failed one run in sixty.
+    api, sleeps = flaky_api(
+        release,
+        *(http_error(502) for _ in range(4)),
+        io.BytesIO(b'{"synthetic":true}'),
+    )
+    assert api.request("GET", "/actions/runs/1/jobs") == {"synthetic": True}
+    assert sleeps == [2, 5, 15, 30]
+
+
+@pytest.mark.parametrize(
+    ("failure", "shown"),
+    [
+        (
+            lambda release: release.ReleaseError(
+                "GitHub release request failed (HTTP 502)"
+            ),
+            "Configuration release failed (GitHub release request failed "
+            "(HTTP 502)); inspect the configuration and CI engine status.",
+        ),
+        (
+            lambda release: KeyError(SECRET),
+            "Configuration release failed; "
+            "inspect the configuration and CI engine status.",
+        ),
+        (
+            lambda release: ValueError(SECRET),
+            "Configuration release failed; "
+            "inspect the configuration and CI engine status.",
+        ),
+    ],
+    ids=["release-error", "key-error", "value-error"],
+)
+def test_main_prints_only_fixed_failure_reasons(
+    release, monkeypatch, capsys, tmp_path, failure, shown
+):
+    event = tmp_path / "event.json"
+    event.write_text("{}")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ziyixi/todofy")
+    monkeypatch.setenv("GITHUB_TOKEN", SECRET)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr(
+        release.sys, "argv", ["publish_content_config.py", "plan"]
+    )
+
+    def plan(*_args):
+        raise failure(release)
+
+    monkeypatch.setattr(release, "plan", plan)
+    assert release.main() == 1
+    captured = capsys.readouterr()
+    assert captured.err.strip() == shown
+    assert SECRET not in captured.err + captured.out
 
 
 @pytest.mark.parametrize("code", [401, 403, 404, 422])
@@ -828,8 +906,15 @@ def test_api_allowed_missing_ref_is_an_answer_not_a_retry(release):
         lambda: urllib_error.URLError(SECRET),
         lambda: TimeoutError(SECRET),
         lambda: ConnectionResetError(SECRET),
+        lambda: http_client.IncompleteRead(b""),
     ],
-    ids=["http-502", "url-error", "timeout", "connection-reset"],
+    ids=[
+        "http-502",
+        "url-error",
+        "timeout",
+        "connection-reset",
+        "incomplete-read",
+    ],
 )
 def test_api_writes_are_single_attempts(release, method, failure):
     # The write may have landed before the failure, so repeating it is the

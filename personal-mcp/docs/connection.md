@@ -65,6 +65,9 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
   application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply.
+- The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
+  operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
+  so no client uses the service token today.
 - After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer
