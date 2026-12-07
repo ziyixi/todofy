@@ -8,6 +8,8 @@ export interface ClassificationEmail {
   readonly time_zone: string;
   readonly body: string;
   readonly body_truncated: boolean;
+  /** Only on a spam-rescue mail: Gmail put it in Spam (the model is told what that means). */
+  readonly gmail_spam?: true;
 }
 export interface ClassificationItem {
   readonly id: string;

@@ -30,6 +30,7 @@ import {
   QUOTA_WAIT_MS,
   RECENT_CLASSIFICATION_AGE_MS,
   RESYNC_MAX,
+  SPAM_RESCUE_MAX,
   RETRY_BASE_MS,
   RETRY_MAX_MS,
   EXAMPLE_SUMMARY_CHARS,
@@ -42,8 +43,11 @@ import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
 import { finishUnread, isUnreadPending, scanUnread } from './unread.ts';
 import { executeWrites, intend, type WriteContext, type WriteGate } from './writes.ts';
 
-/** Labels Gmail puts on mail that is not the owner's incoming mail: never decided. */
-const SKIP_LABELS = new Set(['SENT', 'DRAFT', 'SPAM', 'TRASH', 'CHAT']);
+/**
+ * Labels Gmail puts on mail that is not the owner's incoming mail: never decided. Spam is decided only as the spam
+ * rescue listed it (recent, out of the Inbox), never from history.
+ */
+const SKIP_LABELS = new Set(['SENT', 'DRAFT', 'TRASH', 'CHAT']);
 
 export interface PassDeps {
   readonly store: Store;
@@ -127,7 +131,7 @@ async function sync(store: Store, gmail: GmailClient, budget: Budget, now: () =>
         for (const added of record.messagesAdded ?? []) {
           const labels = added.message.labelIds ?? [];
           // An ID the guard would refuse can never be read: never queued (it would wait at the head forever).
-          if (isMessageId(added.message.id) && labels.includes('INBOX') && !labels.some((label) => SKIP_LABELS.has(label))) {
+          if (isMessageId(added.message.id) && labels.includes('INBOX') && !labels.includes('SPAM') && !labels.some((label) => SKIP_LABELS.has(label))) {
             store.enqueue(added.message.id, now());
             queued++;
           }
@@ -305,7 +309,8 @@ function retryDelay(attempts: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1), RETRY_MAX_MS);
 }
 
-interface PreparedMail { readonly read: ReadMessage; readonly gathered: Awaited<ReturnType<typeof gather>>; readonly unread: boolean; readonly attempts: number; }
+/** `spam`: the mail is in Spam (spam rescue); only P1-P3 take it out. */
+interface PreparedMail { readonly read: ReadMessage; readonly gathered: Awaited<ReturnType<typeof gather>>; readonly unread: boolean; readonly attempts: number; readonly spam: boolean; }
 
 async function prepareMail(ctx: MailContext, messageId: string, attempts: number, addedAt: number): Promise<PreparedMail | MailOutcome> {
   const { store, gmail } = ctx;
@@ -327,7 +332,10 @@ async function prepareMail(ctx: MailContext, messageId: string, attempts: number
     ctx.transact(() => { recordSkip(store, messageId, messageId, 0, now, 'unreadable'); });
     return 'skipped';
   }
-  if ((unread ? !read.labelIds.includes('UNREAD') : !read.labelIds.includes('INBOX')) || read.labelIds.some((label) => SKIP_LABELS.has(label))) {
+  // Spam is a candidate only out of the Inbox and outside an explicit unread batch (which never lists it).
+  const spam = read.labelIds.includes('SPAM');
+  const inPlace = unread ? read.labelIds.includes('UNREAD') && !spam : read.labelIds.includes('INBOX') !== spam;
+  if (!inPlace || read.labelIds.some((label) => SKIP_LABELS.has(label))) {
     ctx.transact(() => { recordSkip(store, read.id, read.threadId, read.receivedAt, now, 'not_inbox'); });
     return 'skipped';
   }
@@ -356,26 +364,28 @@ async function prepareMail(ctx: MailContext, messageId: string, attempts: number
     }
   }
 
-  return { read, gathered: await gather(read), unread, attempts };
+  return { read, gathered: await gather(read), unread, attempts, spam };
 }
 
 async function applyClassification(ctx: MailContext, prepared: PreparedMail, result: ClaudeItem, provider: ClassificationProviderName, model: string, writeNow = true): Promise<MailOutcome> {
   const { store } = ctx;
-  const { read, gathered: g, unread } = prepared;
+  const { read, gathered: g, unread, spam } = prepared;
   const now = ctx.now();
   const labelId = result.bucket.toLowerCase();
+  // Spam rescue: P4 (and real junk, which the model puts there) stays in Spam, recorded and never written.
+  const keptInSpam = spam && result.bucket === 'P4';
   // The outcome: a confident label is written to Gmail while live is in force with a write grant (the caps are the
   // gate's, right before the write: a write it refuses stays recorded, like any failed write), else only recorded.
   const labels = store.labels();
   const label = labels.find((item) => item.id === labelId);
   // A label missing from Gmail, or whose path names a Gmail label not its own, writes nothing until the owner acts.
-  const apply = label !== undefined && label.gmail_state !== 'missing' && label.gmail_name_taken !== 1 && writesLive(store, ctx.ceiling);
+  const apply = !keptInSpam && label !== undefined && label.gmail_state !== 'missing' && label.gmail_name_taken !== 1 && writesLive(store, ctx.ceiling);
   // Fixed cadence: P1 remains visible in Inbox, P2-P4 are archived.
   const archive = label?.id !== P1_ID;
   const intent: { id: string | null } = { id: null };
   ctx.transact(() => {
     // Only a validated P1-P4 result reaches a recorded decision.
-    recordDecision(store, read, g, now, { outcome: apply ? 'applied' : 'suggested', label: labelId, decider: provider, model, reason: '', modelReason: mask(result.reason, 300) });
+    recordDecision(store, read, g, now, { outcome: apply ? 'applied' : 'suggested', label: labelId, decider: provider, model, reason: spam ? (keptInSpam ? 'spam_kept' : 'spam_rescued') : '', modelReason: mask(result.reason, 300) });
     store.addUsage(utcDay(now), 'decided', 1);
     countFlow(store, now, stageOf(provider), apply ? (archive ? 'archived' : 'kept_in_inbox') : 'suggested', labelId);
     if (apply) intent.id = intend(store, read.id, label, archive, 'auto', now, read.labelIds);
@@ -503,6 +513,12 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
         const recent = await gmail.recentUnclassifiedInbox(RESYNC_MAX);
         transact(() => { enqueueRecent(store, recent, deps.now()); });
       }
+      // Spam rescue (owner 2026-12-07): recent Spam joins the same queue while writes are live, so a real mail Gmail
+      // put there gets its priority. Decided mail is never listed again (enqueue skips it).
+      if (!manualBatchPending && writesLive(store, ceiling) && budget.has(MAIL_SUBREQUESTS + 2)) {
+        const spam = await gmail.recentSpam(SPAM_RESCUE_MAX);
+        transact(() => { enqueueRecent(store, spam, deps.now()); });
+      }
       const prepared: PreparedMail[] = [];
       const due = store.due(deps.now(), DRAIN_MAX);
       // A mail that already failed goes alone, so one mail the model cannot answer never fails the mail beside it.
@@ -518,11 +534,12 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
         let answer: ClassificationBatchResult | null = null;
         try {
           budget.left--;
-          const emails: ClaudeEmail[] = prepared.map(({ read, gathered: g }) => ({
+          const emails: ClaudeEmail[] = prepared.map(({ read, gathered: g, spam }) => ({
             id: read.id, subject: g.features.subject, sender: g.features.sender,
             received_at: new Date(read.receivedAt || at).toISOString(), evaluated_at: new Date(at).toISOString(),
             time_zone: 'America/Los_Angeles', body: Array.from(g.features.body).slice(0, 12000).join(''),
             body_truncated: read.bodyTruncated === true || Array.from(read.body).length > 12000,
+            ...(spam ? { gmail_spam: true as const } : {}),
           }));
           const recorded = await classifyEmails(modelRouterBinding(deps.env), provider, emails, { basePrompt: prompt.baseText, personalRules: prompt.personalRules }, settings);
           answer = recorded;

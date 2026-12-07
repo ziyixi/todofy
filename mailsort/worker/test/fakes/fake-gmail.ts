@@ -39,6 +39,7 @@ export interface RecordedLedger {
   readonly archived: boolean;
   readonly baseInbox?: boolean;
   readonly replaceLabels: readonly string[];
+  readonly baseSpam?: boolean;
 }
 
 const SYSTEM_LABELS = ['INBOX', 'SENT', 'DRAFT', 'SPAM', 'TRASH', 'UNREAD', 'STARRED', 'IMPORTANT', 'CHAT', 'CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS', 'CATEGORY_PERSONAL'];
@@ -200,7 +201,7 @@ export class FakeGmail {
       const excluded = new Set(url.searchParams.get('q')?.includes('-label:P1')
         ? [...this.labels.values()].filter((value) => /^P[1-4]$/.test(value.name)).map((value) => value.id) : []);
       if (url.searchParams.get('q')?.includes('-in:sent') === true) excluded.add('SENT');
-      const ids = [...this.messages.values()].filter((m) => m.labelIds.has(label) && (label === 'UNREAD' || m.internalDate >= since) && ![...m.labelIds].some((id) => excluded.has(id)) && !m.labelIds.has('SPAM') && !m.labelIds.has('TRASH')).map((m) => ({ id: m.id, threadId: m.threadId }));
+      const ids = [...this.messages.values()].filter((m) => m.labelIds.has(label) && (label === 'UNREAD' || m.internalDate >= since) && ![...m.labelIds].some((id) => excluded.has(id)) && (label === 'SPAM' || !m.labelIds.has('SPAM')) && !m.labelIds.has('TRASH')).map((m) => ({ id: m.id, threadId: m.threadId }));
       const offset = Number(url.searchParams.get('pageToken') ?? '0');
       const max = Number(url.searchParams.get('maxResults') ?? '100');
       return json({ messages: ids.slice(offset, offset + max), resultSizeEstimate: ids.length, ...(offset + max < ids.length ? { nextPageToken: String(offset + max) } : {}) });
