@@ -409,10 +409,10 @@ fails with `PRIVATE_LANE_INPUT_SHADOW_ONLY`, and neither ever reaches the releas
 A dispatch on any other ref is a rehearsal: the new-mode logic for that ref's commit (`plan`, `admit` without the
 `superseded` check, `home`, Home's archive and `settle`), while the release and Home's deploy need `main` and are
 skipped. Its plan, like any lane plan, needs the ref's pinned private commit on the private `main` and forward of the
-released one. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal with
-`compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs (`digest`
-when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a branch
-that does not hold the commit of Home's newest receipt reports `owed`.
+released one. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal
+with `compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs
+(`digest` when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a
+branch that does not hold the commit of Home's newest receipt reports `owed`.
 
 **Replaying a run.** A run `admit` deferred (`busy`) is replayed by the lane's daily run (cron
 `23 15 * * *`, 15:23 UTC, which GitHub often starts late) or by a dispatch of the lane on `main`; the next CI push run
