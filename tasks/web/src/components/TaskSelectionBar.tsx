@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { CalendarDays, Check, CheckCheck, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  CalendarRange,
+  Check,
+  CheckCheck,
+  Copy,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api, type Catalog } from "../api";
 import type { BatchAction } from "../useTaskActions";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
@@ -8,9 +16,9 @@ import { SchedulePicker } from "./SchedulePicker";
 import "./task-selection.css";
 
 /**
- * The bulk actions over the selected tasks: complete, date, priority, label, move and delete. Each runs once over
- * the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows, expanded branches
- * included. Done leaves selection mode.
+ * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
+ * Each runs once over the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows,
+ * expanded branches included. Done leaves selection mode.
  */
 export function TaskSelectionBar({
   count,
@@ -27,7 +35,11 @@ export function TaskSelectionBar({
   onSelectAll: () => void;
   onDone: () => void;
 }) {
-  const [dateAnchor, setDateAnchor] = useState<HTMLElement>();
+  // The open date chooser: the task date or the deadline, at its button.
+  const [picker, setPicker] = useState<{
+    anchor: HTMLElement;
+    kind: "date" | "deadline";
+  }>();
   const [dateText, setDateText] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -73,23 +85,36 @@ export function TaskSelectionBar({
         type="button"
         className="text-button"
         aria-haspopup="dialog"
-        aria-expanded={Boolean(dateAnchor)}
+        aria-expanded={picker?.kind === "date"}
         disabled={disabled}
         onClick={(event) => {
           setDateText("");
-          setDateAnchor(event.currentTarget);
+          setPicker({ anchor: event.currentTarget, kind: "date" });
         }}
       >
         <CalendarDays size={15} />
         Date
       </button>
-      {dateAnchor && (
+      <button
+        type="button"
+        className="text-button"
+        aria-haspopup="dialog"
+        aria-expanded={picker?.kind === "deadline"}
+        disabled={disabled}
+        onClick={(event) =>
+          setPicker({ anchor: event.currentTarget, kind: "deadline" })
+        }
+      >
+        <CalendarRange size={15} />
+        Deadline
+      </button>
+      {picker?.kind === "date" && (
         <SchedulePicker
-          anchor={dateAnchor}
+          anchor={picker.anchor}
           label="Date"
           open
           onOpenChange={(open) => {
-            if (!open) setDateAnchor(undefined);
+            if (!open) setPicker(undefined);
           }}
           value=""
           disabled={busy}
@@ -104,8 +129,22 @@ export function TaskSelectionBar({
               timeZone: catalog.timeZone,
             });
             await onBatch("date", result.dueDate);
-            setDateAnchor(undefined);
+            setPicker(undefined);
           }}
+        />
+      )}
+      {picker?.kind === "deadline" && (
+        <SchedulePicker
+          anchor={picker.anchor}
+          label="Deadline"
+          open
+          onOpenChange={(open) => {
+            if (!open) setPicker(undefined);
+          }}
+          value=""
+          disabled={busy}
+          timeZone={catalog.timeZone}
+          onChange={(date) => onBatch("deadline", date)}
         />
       )}
       <select
@@ -163,6 +202,15 @@ export function TaskSelectionBar({
             </option>
           ))}
       </select>
+      <button
+        type="button"
+        className="text-button"
+        disabled={disabled}
+        onClick={() => void onBatch("duplicate")}
+      >
+        <Copy size={15} />
+        Duplicate
+      </button>
       <button
         type="button"
         className="text-button danger"

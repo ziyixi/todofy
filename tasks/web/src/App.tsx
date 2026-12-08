@@ -328,6 +328,11 @@ export function App() {
   return (
     <TaskDragProvider
       onError={actions.setNotice}
+      carried={(task) =>
+        actions.selected.has(task.id) && actions.selected.size > 1
+          ? actions.selected.size
+          : 1
+      }
       onDrop={async (task, target) => {
         if (target.kind === "category")
           return actions.dropOnCategory(
@@ -551,6 +556,7 @@ export function App() {
                   setEditor({ task, previous: editor.previous?.slice(0, -1) });
               }}
               onSave={saveTask}
+              onSaveMany={actions.addTasks}
               onDelete={deleteTask}
               onComplete={complete}
               onOpen={(id) =>

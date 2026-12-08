@@ -86,10 +86,19 @@ Nested rows use indentation for parent context without repeating the parent titl
 row has one completion circle, with a tick on hover/focus. The header's Select button, Select task in the menu,
 or Ctrl/Cmd-click enters batch selection: checkboxes replace the circles in the same slot and a click selects.
 Shift-click adds every row between the last clicked one and this one; Select all takes every row the view shows,
-expanded branches included. The bar applies one action to the whole selection: Complete, Date, Priority, Add
-label, Move and Delete (confirmed). Complete, Move and Delete write only the topmost selected ancestor of a
-selected branch, since they carry its descendants; Date, Priority and Label write each selected task, and Priority
-and Label keep the selection for a next edit. Done or Escape leaves selection mode; a new view starts without it.
+expanded branches included. The bar applies one action to the whole selection: Complete, Date, Deadline,
+Priority, Add label, Move, Duplicate and Delete (confirmed). Complete, Move, Duplicate and Delete write only the
+topmost selected ancestor of a selected branch, since they carry its descendants; Date, Deadline, Priority and
+Label write each selected task, and Deadline, Priority and Label keep the selection for a next edit. The bar stays
+busy until the view has read the new etags. A copy goes in right after its source and renumbers the siblings after
+it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
+selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project
+or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
+starts without it.
+
+Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
+checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
+keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.
 
 Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
 description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
