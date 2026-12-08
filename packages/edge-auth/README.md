@@ -11,16 +11,20 @@ mapping (§5.4). Changing a value an app passes changes that app's behaviour; a 
 parameter reviewed against the §4 table.
 
 ```ts
-import { createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { accessRelogin, createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
 
 const access = createAccessVerifier(); // module scope: one key cache per isolate
-const result = await access.verify(request, policy); // {ok, owner, bypassed} or {ok: false, failure}
+const result = await access.verify(request, policy); // {ok, owner, bypassed} or {ok: false, failure, detail?}
+// A page load refused with missing_token or invalid_token: let Access log in again instead of a JSON error.
+if (!result.ok) return accessRelogin(request, result, requestId) ?? appRefusal(result);
 // After successful Access authentication, before reading a mutation body:
 const mutation = await verifyCsrf(request, { allowedOrigins: ['https://app.example.com'] });
 ```
 
-The package never reads `env`, never logs and never builds an error body. It returns a typed failure,
-and each app maps it to its own status, code and message.
+The package never reads `env`, never logs and never builds an error body. It returns a typed failure
+(with `detail`, the check that refused a token, for the app's log line), and each app maps it to its own status,
+code and message. The one response it builds is the page-load re-login (SPEC §5.6): a body-less redirect back
+through Access, then a fixed sign-in-again page.
 
 ## Checks
 

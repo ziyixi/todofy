@@ -21,7 +21,8 @@ their failure mappings and production acceptance.
   order, maintenance handling and routes; its CSP string (an input); and its own credentials (Mail
   Hero's backup Bearer, AES-GCM webhook credentials, preview tokens and `actionHash`; Todofy's hooks
   Bearer and newsletter Basic). The package returns a typed failure; each app maps it (§5.4).
-- **It never** reads `env`, logs, or builds a response body.
+- **It never** reads `env` or logs, and builds no response body but the page-load re-login of §5.6 (a body-less
+  redirect and one fixed page).
 - **How differences are decided** (§4). Anything a real browser, a real Access token or a persisted
   value can observe is a **parameter**, and each app passes its own value. Everything else takes the
   **stricter** behaviour. A new rule for any app becomes a new parameter, reviewed against §4;
@@ -128,6 +129,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 35 | Gate order, maintenance, 405, routes | own | own | **App** |
 | 37 | Audience match | — | — | **P** `audienceMatch` (default `member`, unchanged). `exact` refuses an `aud` array with other members, so one Worker that serves several Access applications (personal MCP's operations connections) keeps their tokens apart |
 | 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection |
+| 39 | Refused page load | JSON 401 | JSON 401 | **App opt-in** `accessRelogin` (§5.6), used by every owner UI. Not a parameter of `verify`: the check and its failures are unchanged; only what a browser's own page load sees after a refusal changes |
 | 36 | Non-ASCII addresses, case folding | any characters, exact | Unicode `toLowerCase` | **U→ASCII only** (SEC-1). Owner, aliases and the token `email` must be printable ASCII (`^[\x21-\x7e]+$`); `case-insensitive` folds `A`–`Z` only (`asciiLowerCase`, exported so an app's own principal uses the same fold). Unicode lowercasing maps U+212A KELVIN SIGN to `k`, so a signed `Kate@…` matched owner `kate@…`. A non-ASCII configured owner or alias now fails closed; every deploy generator refuses one |
 
 **Is Mail Hero weaker without jose?** No. Every jose check is kept or tightened (RS256 allow-list,
@@ -152,9 +154,14 @@ export type AccessFailure =
   | 'invalid_token'         // shape, header, signature, unknown kid, claims, not the owner
   | 'keys_unavailable';     // certs: network error, timeout, non-200, body not JSON or too large
 
+export type AccessFailureDetail =   // which check refused a missing_token / invalid_token (log line and §5.6 page only)
+  | 'no_token' | 'oversize'                                   // missing_token
+  | 'malformed' | 'unknown_key' | 'signature'                 // step 4, 5, 6
+  | 'issuer' | 'audience' | 'expired' | 'not_yet_valid' | 'claims' | 'not_owner';  // step 7, in this order
+
 export type AccessResult =
   | { readonly ok: true; readonly owner: string; readonly bypassed: boolean; readonly serviceToken?: string }
-  | { readonly ok: false; readonly failure: AccessFailure };
+  | { readonly ok: false; readonly failure: AccessFailure; readonly detail?: AccessFailureDetail };
 
 export interface DevBypassPolicy {
   readonly enabled: boolean;                        // the app's own flag rule
@@ -282,6 +289,10 @@ Failure mapping (each app's own codes and messages):
 | `keys_unavailable` | 401, as `invalid_token` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
 | CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
 
+The two token failures on a browser's page load get the re-login of §5.6 instead, in every app with an owner UI (all
+of the above, Tasks, Mailsort, Recall, Fleet, Model Router, Storage and the Newsletter console; Personal MCP has no
+pages). The dashboard also writes the failure detail into its one log line.
+
 The dashboard (and the links app and the watch app, which copy its adapter) also refuses non-ASCII owners in
 its generator and keeps the error envelope of Todofy (`{error: {code, message, request_id}}`, one log line with ID,
 status and code); the links app's and the watch app's owner APIs answer the same failures as google.rpc.Status
@@ -313,6 +324,36 @@ Not observable for real Access tokens or tokens an app issued:
 - Mutation origin lists come only from the app's configured public host and its established local-dev rule.
   Request bodies are decoded only after JWT and mutation-header checks pass.
 - The bare padding strings `=` and `==` decode to no bytes; no JSON segment can use this.
+
+### 5.6 Page-load re-login
+
+```ts
+export interface AccessRefusal { readonly failure: AccessFailure; readonly detail?: AccessFailureDetail | undefined }
+export function accessRelogin(request: Request, refusal: AccessRefusal, requestId?: string): Response | null;
+export function isPageLoad(request: Request): boolean;
+export function reloginPage(url: URL, refusal: AccessRefusal, requestId?: string): string;
+export const RELOGIN_COOKIE = '__Host-access-relogin', RELOGIN_WINDOW_SECONDS = 120;
+```
+
+Every owner host is behind Access, and the Worker verifies Access's token again (§2). When Access lets a request
+through with a token the Worker refuses, a browser's own page load used to end on the owner API's JSON error.
+`accessRelogin` answers such a page load instead, and returns null for everything else, which the app answers as
+before:
+
+- **Which requests.** `missing_token` or `invalid_token`, on a page load: `GET` with `Sec-Fetch-Mode: navigate`,
+  `Sec-Fetch-Dest: document` and no `Sec-Purpose` (prefetches and prerenders keep the app's answer). Fetch and XHR
+  calls, other methods and clients without Fetch Metadata keep the app's JSON.
+- **First refusal.** `303` to the request's own absolute URL (never protocol-relative), no body, the private headers,
+  and three cookies: `CF_Authorization` expired twice (host-only, and `Domain=<host>`, both `Path=/`), and the marker
+  `__Host-access-relogin=1; Max-Age=120; Path=/; Secure; HttpOnly; SameSite=Lax`. Without the cookie, Access's edge
+  starts its own login with its own state (silent while the team session is valid, else the login page), which sets a
+  fresh cookie and returns to the URL. The marker is `Lax` so that the return from the Access team domain (a
+  cross-site redirect chain) still sends it.
+- **Refused again while the marker is set.** `401`, `text/html`, the private headers, the marker expired, and a fixed
+  page (no script): the refusal's detail in words and as its code, the host and request ID, a link that retries the
+  URL and Access's `/cdn-cgi/access/logout`. Nothing reloads by itself, so a lasting refusal never loops.
+
+The detail is a fixed code, never a claim; showing it to whoever reached the Worker reveals only which check failed.
 
 ## 6. Consumption and source rules
 
@@ -351,7 +392,8 @@ their release artifacts before publication. Production credentials stay outside 
   the 16,000-character edge; config fail-closed cases including non-ASCII and the KELVIN SIGN; dev
   bypass under both host rules, with `cf-ray`, `refuse` vs `verify`; the exact Origin/custom-header/JSON matrix, missing and opaque Origins, legacy-header compatibility,
   bodyless mutations and refusal before body consumption;
-  headers byte for byte.
+  headers byte for byte; each failure detail and their order; the re-login's page-load test, redirect, cookies,
+  same-host Location, second-refusal page and escaping (`relogin.test.ts`).
 - **Mail Hero**: `native-api.test.mjs` signs with jose (an independent implementation, now a dev
   dependency) through `createAccessVerifier({fetch})`; the owner mutation checks through `handleAPI`; the
   tightenings and the certs failure as 401; the workerd runtime tests.

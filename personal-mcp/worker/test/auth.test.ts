@@ -12,7 +12,7 @@ const env = {
 
 it('requires the Access assertion instead of a browser cookie', async () => {
   const reply = await authenticate(new Request('https://mcp.example.org/mcp', { headers: { cookie: 'CF_Authorization=browser-cookie' } }), env, 'main');
-  expect(reply).toEqual({ ok: false, failure: 'missing_token' });
+  expect(reply).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
 });
 
 it('allows local tests without enabling a public bypass', async () => {
@@ -30,9 +30,9 @@ it('leaves the MCP request body readable after authentication', async () => {
 it('the operations connections have no development bypass, no cookie, and nothing to check before their audience', async () => {
   const local = { ...env, DEV_AUTH_BYPASS: 'true' };
   for (const role of ['ops_agent', 'ops_owner'] as const) {
-    expect(await authenticate(new Request('http://127.0.0.1/mcp'), local, role)).toEqual({ ok: false, failure: 'missing_token' });
+    expect(await authenticate(new Request('http://127.0.0.1/mcp'), local, role)).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
     expect(await authenticate(new Request('https://agent.example.org/mcp', { headers: { cookie: 'CF_Authorization=browser-cookie' } }),
-      env, role)).toEqual({ ok: false, failure: 'missing_token' });
+      env, role)).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
   }
   // Until the exporter records a connection's audience, its connection refuses everything as unconfigured.
   expect(await authenticate(new Request('https://agent.example.org/mcp'), { ...env, OPS_ACCESS_AUDIENCE: '' }, 'ops_agent'))
@@ -42,7 +42,7 @@ it('the operations connections have no development bypass, no cookie, and nothin
   // A malformed service-token list fails the agent's connection closed and leaves the owner's alone.
   const malformed = { ...env, OPS_ACCESS_SERVICE_TOKENS: 'has space' };
   expect(await authenticate(new Request('https://agent.example.org/mcp'), malformed, 'ops_agent')).toEqual({ ok: false, failure: 'not_configured' });
-  expect(await authenticate(new Request('https://console.example.org/mcp'), malformed, 'ops_owner')).toEqual({ ok: false, failure: 'missing_token' });
+  expect(await authenticate(new Request('https://console.example.org/mcp'), malformed, 'ops_owner')).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
 });
 
 it('a request belongs to the connection its host names, and to none for any other host', () => {
