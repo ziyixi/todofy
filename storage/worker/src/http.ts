@@ -1,4 +1,4 @@
-import { createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { accessRelogin, createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
@@ -23,6 +23,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         emailMatch: 'case-insensitive', nbfLeewaySeconds: 60, tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
         devBypass: { enabled: env.DEV_AUTH_BYPASS === 'true', hosts: 'loopback-http', principal: env.ACCESS_OWNER ?? '', whenNotLocal: 'refuse' },
       });
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = auth.ok ? null : accessRelogin(request, auth, id);
+      if (relogin !== null) return withPrivateHeaders(relogin);
       if (!auth.ok) throw failure(auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' ? Code.UNAVAILABLE : Code.UNAUTHENTICATED,
         auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' ? 'UNAVAILABLE' : 'UNAUTHORIZED');
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {

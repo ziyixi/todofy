@@ -1,4 +1,4 @@
-import { STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
@@ -33,6 +33,11 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
   let build = '';
   try {
     const auth = await authenticate(request, env);
+    if (!auth.ok && (auth.failure === 'missing_token' || auth.failure === 'invalid_token')) {
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = accessRelogin(request, auth, requestId);
+      if (relogin !== null) return secure(relogin, build);
+    }
     if (!auth.ok)
       throw new RpcError(
         auth.failure === 'missing_token' || auth.failure === 'invalid_token' ? Code.UNAUTHENTICATED : Code.UNAVAILABLE,

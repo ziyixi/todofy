@@ -81,7 +81,9 @@ DO namespace 还没有 id，既不期望也不报告；首次部署后的提交�
 公开 Actions 日志只显示差异计数，不输出 provider 原始响应。
 
 每天的定时运行还核对私有应用实际运行的源码：探测地址只来自本次生成的私有清单（与 Home 发布一样取自本 main
-历史上最新已发布的私有源码；只用已登记的匿名 `/healthz`，且必须在清单自己的 Worker 域名上），
+历史上最新已发布的私有源码；只用已登记的匿名 `/healthz`，且必须在清单自己的 Worker 域名上）。
+应答里有 `worker_sha` 或 `collector_sha` 时两者都必须有；两者都没有的 JSON 应答（200 或 503）来自另一个单独发布、
+不属于私有发布的私有服务，不参与比较，但至少要有一个应答报告这两个身份（否则 `PRIVATE_REVISION_PROBE_MISSING`）。
 `worker_sha` 和 `collector_sha` 必须都等于固定的 gitlink；gitlink 只因未选中私有发布的改动（例如文档）前进时，
 则必须都等于本 main 历史上最新一条
 已验证成功的私有部署记录的源码，并且本 main 历史上最新一次成功的 CI 推送运行已固定同一 gitlink、不早于该记录。

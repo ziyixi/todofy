@@ -144,10 +144,22 @@ production restores) check out a private commit only when it is already on that 
 `PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
 same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
 Land the private change, then re-run the failed jobs; on a `main` run that already failed this way, land it or merge a
-re-pin to a commit on the private `main`. Fork builds without private access skip this job; public checks
+re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.
+
+The `private/` gitlink only moves forward. Right after it imports the base's private history, the plan job checks that
+the base's own gitlink is the pinned private commit or one of its ancestors (`Require the pinned private revision
+forward of the base`) and prints `PRIVATE_PIN_FORWARD`. CI's private check passes `forward: when-base`: a pin that
+does not descend from its base's gitlink (a revert of a gitlink move, or a commit off that history) fails with
+`PRIVATE_PIN_NOT_FORWARD`, on a branch push (base: the merge base with `main`) and on `main` (base: the newest
+successful `main` push) alike, while a run without a base (a dispatch) or whose base pins none prints
+`PRIVATE_PIN_FORWARD_NO_BASE`. The Private lane's plan passes `forward: required`, which also refuses a base without a
+gitlink (`PRIVATE_PIN_BASE_MISSING`), and `require_on_main: true`, so it checks the pinned commit out only from the
+private `main` (`PRIVATE_CHECKOUT_NOT_ON_MAIN`), on a rehearsal's branch too. A value that is not a full lower-case
+SHA, or a `forward` other than `when-base` or `required`, fails with `PRIVATE_PIN_INPUT_INVALID`; the default `''`
+skips the check. To undo a private change, pin a new private commit that reverts it; never move the gitlink back.
 
 The plan job also checks the guarded paths of the pinned private ops policy against this tree: every guarded-path
 entry must still cover a tracked file of the parent or of the pinned private checkout, and a file renamed or moved
@@ -214,6 +226,14 @@ publication. After the gate and selected public publications pass,
 [Private release](../.github/workflows/private-release.yml) runs, then Home publishes once. A private-only selection
 builds Home's public archive without private credentials. Branch checks never deploy. An explicit `all` dispatch
 follows the same order; app-specific dispatches retain their scope.
+
+Private release takes `require_current_main` (default false). When it is true, the release job's first step, inside
+the `private-production` lock and before any checkout or private action, reads `main`'s head (up to three times) and
+prints `PRIVATE_RELEASE_MAIN_CURRENT` only when it is still the caller's commit; otherwise it fails with
+`PRIVATE_RELEASE_MAIN_MOVED` (`PRIVATE_RELEASE_MAIN_UNAVAILABLE` when GitHub does not answer). The Private lane's
+release passes true, and Private operations passes it for `release` only; CI's callers (the rollback's private release
+and Observer workload access) and every other operation keep the default. So a release that waited for the lock while
+`main` moved on, or a re-run of an old run, never puts an older pin back.
 
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
@@ -362,10 +382,15 @@ deferral. `freeze` stays a value the lane's deferral and settle jobs and `metric
 longer answers it.
 
 On `ready`, the lane's `Private deploy` runs Private release with the gitlink at the run's commit and CI's permissions
-and secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. `home`
-then compares Home's inputs against R: the gitlink when this run released it, otherwise the newest released private
-commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe,
-which requires `main` to still be the run's commit and CI to have succeeded there) for one of these reasons:
+and secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
+holds the private release lock it first requires `main` to still be the run's commit (`require_current_main`, see
+[Private checks](#private-checks)); a release refused with `PRIVATE_RELEASE_MAIN_MOVED` fails `Private lane settled`,
+and the next lane run on a green `main` commit releases: the newer commit's lane run once its CI push run succeeds,
+or the daily run or a dispatch on `main` once `main`'s CI is green (until then `admit` answers `ci_not_green`;
+Private operations `release` dispatched on `main`'s head releases meanwhile). `home` then compares Home's inputs
+against R: the gitlink when this run released it, otherwise the newest released private commit. Home is redeployed
+(`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe, which requires `main` to still
+be the run's commit and CI to have succeeded there) for one of these reasons:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the run's commit (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
@@ -387,10 +412,11 @@ fails with `PRIVATE_LANE_INPUT_SHADOW_ONLY`, and neither ever reaches the releas
 
 A dispatch on any other ref is a rehearsal: the new-mode logic for that ref's commit (`plan`, `admit` without the
 `superseded` check, `home`, Home's archive and `settle`), while the release and Home's deploy need `main` and are
-skipped. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal with
-`compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs (`digest`
-when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a branch
-that does not hold the commit of Home's newest receipt reports `owed`.
+skipped. Its plan, like any lane plan, needs the ref's pinned private commit on the private `main` and forward of the
+released one. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal
+with `compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs
+(`digest` when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a
+branch that does not hold the commit of Home's newest receipt reports `owed`.
 
 **Replaying a run.** A run `admit` deferred (`busy`) is replayed by the lane's daily run (cron
 `23 15 * * *`, 15:23 UTC, which GitHub often starts late) or by a dispatch of the lane on `main`; the next CI push run
@@ -418,8 +444,8 @@ can still run its own VPS deploy while the lane's private release rolls out. The
    and the `private_sha` of Home's newest receipt with that released commit. Also check whether any CI run on `main`
    after the commit of Home's newest receipt ran `Defer Home to the private lane`: Home's own changes then waited for
    the lane too.
-4. If the release is behind: dispatch Private operations with `operation=release` (a fresh dispatch, never a re-run),
-   then CI and deploy with `app=dashboard`.
+4. If the release is behind: dispatch Private operations with `operation=release` (a fresh dispatch, never a re-run;
+   a re-run once `main` has moved fails with `PRIVATE_RELEASE_MAIN_MOVED`), then CI and deploy with `app=dashboard`.
 5. If only Home is behind (its receipt's `private_sha` is not the released commit, or a run deferred Home): CI and
    deploy with `app=dashboard`.
 
@@ -484,6 +510,12 @@ run on `main` also creates a Private lane run (one that skips every job when the
 the two starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and
 passes over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on
 `main` between two of its reads, where before the lane it took ten; Home then keeps the state it had.
+
+The private revision check probes each enabled anonymous `/healthz` that the private catalogue registers on its own
+Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both. A JSON answer (200 or 503) that
+names neither comes from another private service, which is released on its own outside the private release, and is
+left out; when no answer reports the identities, the check fails with `PRIVATE_REVISION_PROBE_MISSING`. A service that
+does not answer with JSON still fails it with `PRIVATE_REVISION_UNAVAILABLE`.
 
 In new mode the private revision check (`.github/scripts/private_revision.py`, in the daily run and after each followed
 lane run) counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane settled`

@@ -17,7 +17,7 @@
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP). A refusal
  * is a google.rpc.Status body and one log line with the request ID, status and reason only, never a path or a URL.
  */
-import { STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { machineError, toResponse } from './answers.ts';
 import { authenticate, checkCsrf } from './auth.ts';
@@ -72,7 +72,11 @@ async function route(request: Request, env: Env, url: URL, requestId: string): P
   }
   const auth = await authenticate(request, env);
   if (!auth.ok) {
-    if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') return fail(recallError('UNAUTHORIZED'));
+    if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = accessRelogin(request, auth, requestId);
+      return relogin === null ? fail(recallError('UNAUTHORIZED')) : { response: relogin, asset: false, reason: 'UNAUTHORIZED' };
+    }
     return fail(recallError(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED'));
   }
   if (url.pathname === '/api/csrf') {

@@ -425,10 +425,14 @@ class Workflow(unittest.TestCase):
         plan = self.jobs["plan"]
         self.assertEqual(plan["uses"], "./.github/workflows/private-check.yml")
         self.assertEqual(plan["needs"], "select")
+        # The pinned commit must be on the private main (a rehearsal's too) and descend from the base's gitlink, which
+        # the base must have.
         self.assertEqual(plan["with"], {
             "revision": "${{ needs.select.outputs.revision }}",
             "base": "${{ needs.select.outputs.shadow_base }}",
             "verified": "true",
+            "require_on_main": "true",
+            "forward": "required",
         })
         self.assertEqual(plan["secrets"], self.ci["jobs"]["private"]["secrets"])
         self.assertTrue(self.runs("plan", lane_context()))
@@ -609,8 +613,11 @@ class Workflow(unittest.TestCase):
     def test_release_calls_the_publisher_as_ci_does_with_mains_gitlink_only(self):
         release, caller = self.jobs["release"], self.ci["jobs"]["private-deploy"]
         self.assertEqual(release["uses"], caller["uses"])
-        self.assertEqual(release["with"], {"revision": "${{ needs.select.outputs.revision }}"})
-        self.assertEqual(set(release["with"]), set(caller["with"]))
+        # CI's caller's revision, and main must still be this run's commit when the release holds the lock.
+        self.assertEqual(release["with"], {"revision": "${{ needs.select.outputs.revision }}",
+                                           "require_current_main": "true"})
+        self.assertEqual(set(release["with"]) - {"require_current_main"}, set(caller["with"]))
+        self.assertNotIn("require_current_main", caller["with"])
         self.assertEqual(release["secrets"], caller["secrets"])
         self.assertEqual(release["permissions"], caller["permissions"])
         self.assertEqual(len(release["secrets"]), 8)

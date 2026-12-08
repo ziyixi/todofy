@@ -39,6 +39,7 @@ test_suite(
         ":csrf_test",
         ":headers_test",
         ":primitives_test",
+        ":relogin_test",
     ],
 )
 

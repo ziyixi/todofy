@@ -6,7 +6,7 @@ Archived: 2026-12-08
 
 ## Done
 
-- Pinned the `private` gitlink to the private commit whose collector image names only the private source, not this
+- Pinned the `private` gitlink to the private commit (`f3b6b50`) whose collector image names only the private source, not this
   repository's commit. A release that repeats the same private commit after a public change no longer gives the
   collector a new image digest, so it no longer restarts the collector and interrupts a running job. Details stay in
   the private repository's archived handoff.

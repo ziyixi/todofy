@@ -11,6 +11,7 @@ import {
   createAccessVerifier,
   readCookie,
   STRICT_CSP,
+  accessRelogin,
   withPrivateHeaders,
   type AccessPolicy,
 } from '@ziyixi/edge-auth';
@@ -139,6 +140,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   const id = crypto.randomUUID();
   const auth = await verifier.verify(request, ownerPolicy(env));
   if (!auth.ok) {
+    // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+    const relogin = accessRelogin(request, auth, id);
+    if (relogin !== null) return withPrivateHeaders(relogin);
     const unavailable = auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' || auth.failure === 'dev_bypass_refused';
     return withPrivateHeaders(api.errorResponse(
       error(unavailable ? Code.UNAVAILABLE : Code.UNAUTHENTICATED, unavailable ? 'UNAVAILABLE' : 'UNAUTHORIZED'),

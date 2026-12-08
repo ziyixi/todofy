@@ -31,7 +31,8 @@ export interface ActionsEnv {
 /**
  * The workflows read, by file under .github/workflows/, each with the code of its item. Only workflows that run on `main`
  * by themselves (a push, a schedule, another workflow's run): one a person dispatches is watched by that person, and the
- * website's release is the relay's own evidence (website_sync_*). The CI run includes the private release it calls.
+ * website's release is the relay's own evidence (website_sync_*). The private release runs in the Private lane after CI,
+ * and Personal cloud reconcile reports its failures (actions_reconcile_failed).
  */
 export const ACTIONS_WORKFLOWS = [
   { file: 'ci.yml', code: 'actions_ci_failed' },

@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 ## Done
 
@@ -23,15 +23,22 @@ landed; since the private lane became the default, unset means `new`.
 - The lane's daily runs in new mode, 47576756096 (2026-12-05) and 47709977501 (2026-12-06), settled with
   `release=false`, and their reconciles 47577055904 and 47710086257 were green.
 - A lane-driven Home redeploy: 47705161710 at 7826b94d settled with `redeploy=true home=digest`, its reconcile green.
+- After the private lane became the default (#286, squash 4ee972aa,
+  `docs/history/handoff/2026-12-07-private-lane-default.md`): main CI 47931642023 green, with `Private deploy` and
+  `Build Home artifact for private publication` skipped and `Private release in the private lane` succeeded; lane run
+  47932079302 took new mode (`reason=ready`) and settled (`PRIVATE_LANE_SETTLED release=false redeploy=false
+  home=current`); its reconcile 47932546184 green (`PRIVATE_LANE_RECONCILE result=success reason=settled`,
+  `PRIVATE_REVISION_MATCHES_PIN`); the CI-triggered reconcile 47932079040 skipped.
 
 ## Remaining
 
-1. After the private lane became the default (`docs/history/handoff/2026-12-07-private-lane-default.md`): the squash
-   merge's CI shows `Private deploy` and `Build Home artifact for private publication` skipped and `Private release in
-   the private lane` succeeded; the lane run at the merge commit runs in new mode and settles (`PRIVATE_LANE_SETTLED`);
-   the reconcile that lane run starts is green and the private revision check reports the pin settled.
-2. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
+1. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
    and the next settled or deferred lane run's reconcile clears it.
+2. A green lane-triggered reconcile after a lane release past #302's pin. It needs the second private service's first
+   successful deployment (until then its registration fails `PROVIDER_HTTP_404` and `PRIVATE_REVISION_UNAVAILABLE`),
+   and then its identity-free `/healthz` answer left out of the private revision check
+   (`docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`). #303's lane release
+   (`docs/history/handoff/2026-12-08-private-pin-forward.md`) asked for it.
 3. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
    lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 

@@ -1,5 +1,5 @@
 import { createAccessVerifier, deriveHmacKeyHkdf, verifyCsrf, withPrivateHeaders,
-  type AccessPolicy, type AccessVerifier } from '@ziyixi/edge-auth';
+  type AccessPolicy, type AccessRefusal, type AccessVerifier } from '@ziyixi/edge-auth';
 import type { Env } from './types.ts';
 
 const encoder = new TextEncoder();
@@ -115,14 +115,20 @@ function accessPolicy(env: Env): AccessPolicy {
     devBypass: { enabled: env.DEV_AUTH_BYPASS === 'true', hosts: 'loopback-http', principal: 'local-development', whenNotLocal: 'refuse' },
   };
 }
+/** A missing or refused token: 401 `unauthorized`, keeping the refusal for a page load's re-login (index.ts). */
+export class AccessRefused extends HttpError {
+  refusal: AccessRefusal;
+  constructor(refusal: AccessRefusal, message: string) { super(401, 'unauthorized', message); this.refusal = refusal; }
+}
 export async function authenticate(request: Request, env: Env, verifier: AccessVerifier = access): Promise<string> {
   const result = await verifier.verify(request, accessPolicy(env));
   if (result.ok) return result.owner;
   switch (result.failure) {
     case 'dev_bypass_refused': throw new HttpError(503, 'invalid_auth_configuration', '开发认证模式仅限本机');
     case 'not_configured': throw new HttpError(503, 'access_not_configured', '请先配置 Cloudflare Access');
-    case 'missing_token': throw new HttpError(401, 'unauthorized', '需要通过 Cloudflare Access 登录');
-    default: throw new HttpError(401, 'unauthorized', 'Access 登录无效或无权限'); // invalid_token, keys_unavailable
+    case 'missing_token': throw new AccessRefused(result, '需要通过 Cloudflare Access 登录');
+    case 'invalid_token': throw new AccessRefused(result, 'Access 登录无效或无权限');
+    default: throw new HttpError(401, 'unauthorized', 'Access 登录无效或无权限'); // keys_unavailable
   }
 }
 /** GET /api/csrf for a UI from before the keyless change: a static token, no cookie (until 2026-11-01). */
