@@ -75,6 +75,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "notes",
+    srcs = [":notes.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/notes/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "content",
     srcs = [":content.ts"],
     deps = [
@@ -185,6 +197,7 @@ ts_source_library(
         ":content",
         ":day-brief",
         ":events",
+        ":notes",
         ":private-actions",
         ":tasks",
         ":watch",
@@ -290,6 +303,7 @@ ts_source_library(
         ":content",
         ":events",
         ":guard",
+        ":notes",
         ":op-runs",
         ":ops-agent-tools",
         ":ops-owner-tools",
@@ -406,6 +420,7 @@ js_library(
         ":guard",
         ":index",
         ":module_group_15",
+        ":notes",
         ":op-runs",
         ":ops-agent-tools",
         ":ops-owner-tools",
