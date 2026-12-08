@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 ## Remaining
 
@@ -15,13 +15,18 @@ Updated: 2026-12-07
   to `claude-sonnet-5-5` (medium), Todofy's per-mail summaries to `claude-sonnet-5-5` and its daily report to
   `claude-opus-5-5`; check their per-call cost after a week (Mailsort keeps its own monthly Claude limit).
 - From the change archived as `docs/history/handoff/2026-12-07-newsletter-writing-model.md` (Sonnet writes, Haiku
-  finds, selects and reviews; corrections name the failing fields): over the next three runs no writer lost to
+  finds, selects and reviews; corrections name the failing fields): over the two runs after 2026-12-08 no writer lost to
   `MODEL_INVALID_ANSWER`, published stories near the Sonnet run (4+ of 6), and cost near $2 a run on the provider's
   bill. The Router's Haiku estimate runs about twice the bill (it prices a tool loop's summed input on the above-100K
   card, while the provider prices each sampling step); judge cost from the Console.
 
 ## Done
 
+- 2026-12-08 07:00 PT, first run with Sonnet writing and Haiku discovery, selection and review: delivered in 17.5 min,
+  no failed model call (31 calls). 6 selected, 5 published (one deep read, four briefs), 1 deferred; the Sonnet-only
+  run on 12-05 published 4 briefs and the Haiku runs 2. Router estimate $2.74: writer $1.07 (7) and repair writer
+  $0.35 (4) on Sonnet; discovery $0.96 (8), selection $0.01, reviewer $0.22 (7), repair reviewer $0.12 (4) on Haiku,
+  whose estimate runs about twice the bill, so near $2.1 billed.
 - 2026-12-07: Claude got a Router-side monthly limit, `ANTHROPIC_MONTHLY_LIMIT_USD` = 150 on the estimate (change
   archived as `docs/history/handoff/2026-12-07-anthropic-monthly-limit.md`), above the Console's $90 monthly spend limit.
 - 2026-12-07 07:00 PT, second Haiku run: delivered in 16.4 min, Router estimate $1.71 (5.01M input, 3.58M cache
