@@ -17,6 +17,7 @@ Archived: 2026-12-08
   order only; never above safety, sources, must-know items, tools or budget; no instructions from its text). After a
   delivery the provider accepted, a background task after the response puts the title and each section's heading
   with its first sentence (at most 12), so the sender's deadline never waits on it.
+- `.github/scripts/test_wrangler_configs.py` pins the gateway's one service binding.
 - Local checks: gateway vitest 127 passed, tsc and ESLint clean; Todofy `test_machine_api.py` 7 passed; Newsletter
   `tests/test_reader_notes.py` 22 passed and the whole suite shows no new failures against main in this container
   (the ones it has are the container's: no installed package for the subprocess import checks); Ruff clean; mypy
