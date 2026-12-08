@@ -14,6 +14,7 @@ from workflow_sources import evaluate, job_condition, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 ENTRY_STEP = "Run the pinned private release entry point"
+ADMINISTRATION_STEP = "Run the pinned private entry point as the administration user"
 
 
 class PrivateReleaseWorkflow(unittest.TestCase):
@@ -410,14 +411,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.context["vars.VPS_DEPLOY_ENABLED"] = "true"
         self.assertFalse(self.condition("private-deploy"))
 
-    def operate(self, directory, operation, status, output, *, diagnostic_failure=False, settings=None):
+    def operate(self, directory, operation, status, output, *, diagnostic_failure=False, settings=None,
+                workflow="private-release.yml", job="release", step=ENTRY_STEP):
         """Run the publisher's real step with a stand-in entry point that prints `output` and exits `status`.
 
         Returns the step's result, whether the entry point's stdout and stderr were the runner file, and whether
         that file is left behind."""
-        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        script = next(step for step in publisher["jobs"]["release"]["steps"]
-                      if step.get("name") == ENTRY_STEP)["run"]
+        publisher = workflow_data(ROOT / ".github/workflows" / workflow)
+        script = next(item for item in publisher["jobs"][job]["steps"]
+                      if item.get("name") == step)["run"]
         temporary = Path(directory)
         (temporary / "entry-output").write_text(output)
         python = temporary / "python3"
@@ -749,6 +751,70 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(output.read_text(), f"revision={expected}\n" if not status else "")
                 self.assertEqual(result.stdout + result.stderr, "PRIVATE_BASE_INVALID\n" if status else "")
+
+    def test_only_the_dispatch_only_administration_workflow_mints_the_administration_identity(self):
+        """The cluster maps a token to its administration user only when the job is private-admin.yml's own (the
+        job_workflow_ref claim): the workflow must stay dispatch-only, on main, in the production environment, with
+        the cluster's settings and the private key alone, and run nothing but the administrator operations."""
+        path = ROOT / ".github/workflows/private-admin.yml"
+        workflow = workflow_data(path)
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
+            ["k3s-check", "k3s-plan", "k3s-apply"],
+        )
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation"})
+        self.assertEqual(workflow["permissions"], {})
+        self.assertNotEqual(workflow["concurrency"]["group"], "private-production")
+        self.assertEqual(set(workflow["jobs"]), {"administer"})
+        job = workflow["jobs"]["administer"]
+        self.assertNotIn("uses", job)
+        self.assertEqual(job["environment"], "production")
+        self.assertEqual(job["if"], "github.repository == 'ziyixi/todofy' && github.ref == 'refs/heads/main'")
+        self.assertEqual(job["permissions"], {"contents": "read", "checks": "read", "id-token": "write"})
+        text = path.read_text()
+        self.assertEqual(
+            set(re.findall(r"secrets\.([A-Z0-9_]+)", text)),
+            {"TODOFY_PRIVATE_SSH_KEY", "K3S_CLUSTER_CA", "PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET"},
+        )
+        entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
+        self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")
+        self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
+        checkout = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/private-checkout")
+        self.assertEqual(checkout["with"]["branch"], "main")
+        # No other workflow calls it or names it: its job alone carries its job_workflow_ref.
+        for other in (ROOT / ".github/workflows").glob("*.yml"):
+            if other != path:
+                with self.subTest(workflow=other.name):
+                    self.assertNotIn("private-admin.yml", other.read_text())
+
+    def test_the_administration_workflow_runs_only_its_operations_and_keeps_private_output(self):
+        private_output = (
+            '{"event": "k3s_identity", "scope": "administration"}\n'
+            '{"event":"k3s_operation","operation":"plan","rendered_sha256":"a","rendered_bytes":1,"changed":true}\n'
+            '{"event":"synthetic","source":"synthetic-private-source"}\n'
+        )
+        options = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
+        with tempfile.TemporaryDirectory() as directory:
+            for operation in ("k3s-check", "k3s-plan", "k3s-apply"):
+                for status in (0, 7):
+                    with self.subTest(operation=operation, status=status):
+                        result, captured, left = self.operate(directory, operation, status, private_output,
+                                                              **options)
+                        self.assertEqual(result.returncode, status)
+                        plan = "::notice::PRIVATE_K3S_PLAN_CHANGED\n" if operation == "k3s-plan" and not status else ""
+                        scope = "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
+                        final = "::error::PRIVATE_OPERATION_FAILED\n" if status else "::notice::PRIVATE_OPERATION_COMPLETE\n"
+                        self.assertEqual(result.stdout + result.stderr, plan + scope + final)
+                        self.assertNotIn("synthetic-private", result.stdout + result.stderr)
+                        self.assertEqual((captured, left), (True, False))
+            for operation in ("k3s-cutover", "release", "infra-apply", ""):
+                with self.subTest(operation=operation):
+                    result, captured, left = self.operate(directory, operation, 0, private_output, **options)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout + result.stderr,
+                                     "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID\n")
+                    self.assertEqual((captured, left), (False, False))
 
     def test_public_workflows_and_tools_use_no_private_app_name(self):
         forbidden = "quan" + "t"
