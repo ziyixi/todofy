@@ -201,7 +201,9 @@ test("steps remain attached and date preview keeps deadline independent", async 
     dialog.getByRole("button", { name: "Deadline", exact: true }),
   ).toHaveText("Dec 31");
   await dialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(dialog.getByRole("textbox", { name: "Task name", exact: true })).toHaveValue(parent.title);
+  await expect(
+    dialog.getByRole("textbox", { name: "Task name", exact: true }),
+  ).toHaveValue(parent.title);
 
   await dialog
     .getByRole("button", {
@@ -574,6 +576,11 @@ test("Upcoming keeps dates chronological while preserving each day's custom task
   });
   await page.clock.setFixedTime(new Date("2040-06-04T12:00:00"));
   await page.goto("/#/upcoming");
+  // A wide window starts on the week board; the dated list is one click away.
+  await page
+    .getByRole("group", { name: "Upcoming layout" })
+    .getByRole("button", { name: "List", exact: true })
+    .click();
   const headings = page.locator(".task-group-heading");
   await expect(headings).toHaveCount(2);
   await expect(headings.nth(0)).toContainText("Jun 5");

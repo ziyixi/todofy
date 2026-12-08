@@ -201,6 +201,11 @@ export function App() {
       },
     });
   }, [catalog, loadCatalog]);
+  /** Add task from a day of Upcoming's board: that date, no project. */
+  const addTaskOn = useCallback((dueDate: string) => {
+    ++taskOpenSequence.current;
+    setEditor({ defaults: { projectId: "", dueDate } });
+  }, []);
   const openTask = useCallback(
     async (id: string, fromLink = false, previous?: string[]) => {
       const request = ++taskOpenSequence.current;
@@ -341,6 +346,8 @@ export function App() {
             catalog.timeZone,
           );
         if (target.kind === "detach") return actions.detach(task);
+        if (target.kind === "day")
+          return actions.dropOnDay(task, target.date, catalog.timeZone);
         return actions.dropInList(task, target);
       }}
     >
@@ -499,6 +506,7 @@ export function App() {
               orderBy={orderBy}
               setOrderBy={setOrderBy}
               addTask={addTask}
+              addTaskOn={addTaskOn}
               openTask={openTask}
               editCatalog={editCatalog}
             />

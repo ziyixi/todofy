@@ -150,6 +150,17 @@ js_library(
 )
 
 js_library(
+    name = "src__upcoming-layout",
+    srcs = [":upcoming-layout.ts"],
+)
+
+js_library(
+    name = "src__useRowSwipe",
+    srcs = [":useRowSwipe.ts"],
+    deps = ["//tasks/web:node_modules/react"],
+)
+
+js_library(
     name = "src__task-drag",
     srcs = [":task-drag.ts"],
     deps = [":src__api"],
@@ -367,6 +378,7 @@ js_library(
         ":src__components__TaskMetadata",
         ":src__components__TaskQuickEdit",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -401,6 +413,23 @@ js_library(
         ":src__components__TaskMenu",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__components__UpcomingBoard",
+    srcs = [
+        ":components/UpcomingBoard.tsx",
+        ":components/upcoming-board.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__TaskDrag",
+        ":src__components__TaskMenu",
+        ":src__components__TaskTreeRow",
+        ":src__dates",
+        "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -442,8 +471,10 @@ js_library(
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
         ":src__components__TaskSelectionBar",
+        ":src__components__UpcomingBoard",
         ":src__dates",
         ":src__routes",
+        ":src__upcoming-layout",
         ":src__useTaskActions",
         ":src__useTaskView",
         "//tasks/web:node_modules/lucide-react",
@@ -1426,6 +1457,7 @@ proto_vitest_test(
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         ":src__useTaskActions",
         ":src__useTaskView",
         "//packages/planning-ui:lib",
@@ -1456,6 +1488,35 @@ proto_vitest_test(
     tests = [":pasted-tasks.test.ts"],
     deps = [
         ":src__pasted-tasks",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__upcoming-layout_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":upcoming-layout.test.ts"],
+    deps = [
+        ":src__upcoming-layout",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useRowSwipe_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useRowSwipe.test.ts"],
+    deps = [
+        ":src__useRowSwipe",
+        "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",
     ],
 )

@@ -114,6 +114,17 @@ queue rows and dependencies, all with one time; Undelete clears exactly that sta
 triggers refuse it when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran,
 newest first, also after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
 
+Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
+the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
+card is the same row with its menu, quick edit, selection and subtasks; dragging it to another column changes only
+its date, keeping a timed task's clock time, and offers Undo. The board has no reordering or reparenting drop
+zones, and a column's Add task starts on that day.
+
+On a touch screen a task row follows a sideways swipe: past 80 px to the right it completes (or reopens) the task,
+to the left it opens the row's Date chooser where the finger lifted, and a shorter swipe springs back. A still long
+press opens the row's menu (Base UI's context menu); a finger drags only by the row's handle, which phones now show
+in the gutter. A mouse never swipes, and selection mode turns swiping off.
+
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
 project moves preserve descendants. Saved filters have no inferred drop semantics.

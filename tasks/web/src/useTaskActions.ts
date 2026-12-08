@@ -562,6 +562,19 @@ export function useTaskActions(
       setNotice("Could not copy the link. Open the task and copy its address.");
     }
   }
+  /**
+   * A task dropped on a day of Upcoming's board: that date, at the same clock time for a timed task. A selected task
+   * dragged with others selected carries the whole selection.
+   */
+  async function dropOnDay(task: Task, date: string, timeZone: string) {
+    if (selected.has(task.id) && selected.size > 1) {
+      await batch("date", date, timeZone);
+      return true;
+    }
+    if ((task.dueDate || task.dueDatetime.slice(0, 10)) === date) return false;
+    await scheduleTask(task, date, timeZone);
+    return true;
+  }
   async function dropInList(task: Task, target: TaskRowDrop) {
     if (task.id === target.task.id) return false;
     const inside = target.position === "inside";
@@ -822,6 +835,7 @@ export function useTaskActions(
     complete,
     finishTask,
     dropInList,
+    dropOnDay,
     detach,
     batch,
     busyIds,

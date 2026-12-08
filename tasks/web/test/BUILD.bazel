@@ -371,6 +371,14 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_task_touch_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-touch.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_tree_test",
     config = "//tasks/web:browser_test_config",
     data = [
@@ -409,6 +417,17 @@ tasks_browser_test(
     ] + _BROWSER_RUNTIME_DATA,
     project = "tasks/web",
     spec = ":browser/titlebar.spec.ts",
+)
+
+tasks_browser_test(
+    name = "browser_upcoming_board_test",
+    config = "//tasks/web:browser_test_config",
+    data = [
+        ":browser/drag.ts",
+        "//tasks/web:package_json",
+    ] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/upcoming-board.spec.ts",
 )
 
 tasks_browser_test(

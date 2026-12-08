@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
 import {
+  CalendarDays,
   Check,
   ChevronRight,
   Circle,
@@ -14,6 +15,7 @@ import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
 import { Dialog } from "./Dialog";
 import { TaskQuickEdit } from "./TaskQuickEdit";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
+import { useRowSwipe } from "../useRowSwipe";
 import {
   TaskMenuChooser,
   TaskMenuItems,
@@ -95,6 +97,19 @@ export function TaskRow({
       origin.current === "context" ? contextAnchor.current : more.current;
     if (anchor) setChooser({ property, anchor });
   }
+  // On a phone: swipe right completes (or reopens), swipe left opens the date chooser where the finger lifted.
+  const swipe = useRowSwipe(
+    Boolean(menuActions) && !selecting && !busyIds.has(task.id),
+    (side, x, y) => {
+      if (side === "complete") {
+        onComplete(task);
+        return;
+      }
+      setContextPoint({ x, y });
+      origin.current = "context";
+      openProperty("date");
+    },
+  );
   async function remove() {
     if (!menuActions || deleting) return;
     setDeleting(true);
@@ -126,7 +141,13 @@ export function TaskRow({
     <div
       ref={drag.ref}
       data-task-id={task.id}
-      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}${nested ? " is-nested" : ""}`}
+      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}${nested ? " is-nested" : ""}${swipe.offset ? " is-swiping" : ""}`}
+      style={
+        swipe.offset
+          ? { transform: `translateX(${swipe.offset}px)` }
+          : undefined
+      }
+      {...swipe.handlers}
       onContextMenu={(event) => {
         setContextPoint({ x: event.clientX, y: event.clientY });
         origin.current = "context";
@@ -326,6 +347,25 @@ export function TaskRow({
     );
   return (
     <li className="task-branch">
+      {swipe.side && (
+        <span
+          className={`task-swipe-hint is-${swipe.side}${swipe.ready ? " is-ready" : ""}`}
+          style={{ height: swipe.height }}
+          aria-hidden
+        >
+          {swipe.side === "complete" ? (
+            <>
+              <Check size={16} />
+              {task.completed ? "Reopen" : "Complete"}
+            </>
+          ) : (
+            <>
+              Date
+              <CalendarDays size={16} />
+            </>
+          )}
+        </span>
+      )}
       <ContextMenu.Root disabled={!menuActions}>
         <ContextMenu.Trigger render={row} />
         {menuActions && (

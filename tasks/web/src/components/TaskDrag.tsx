@@ -75,6 +75,7 @@ const plugins = [
     if (drop?.kind === "row")
       return `${drop.position === "inside" ? "Under" : drop.position} ${drop.task.title}`;
     if (drop?.kind === "detach") return "Independent task";
+    if (drop?.kind === "day") return drop.date;
     if (drop?.kind === "category") return drop.target.page;
   }),
   MeasuredTargets,
@@ -86,15 +87,19 @@ const sensors = [
     activatorElements: (source) => [source.element],
     activationConstraints: (event) =>
       event.pointerType === "touch"
-        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        ? [new PointerActivationConstraints.Delay({ value: 120, tolerance: 8 })]
         : [new PointerActivationConstraints.Distance({ value: 6 })],
+    // A finger drags only by a row's handle: on the row itself a swipe completes or reschedules and a still long
+    // press opens the row's menu.
     preventActivation: (event) =>
       event.target instanceof Element &&
-      Boolean(
+      (Boolean(
         event.target.closest(
           "button:not(.task-open):not(.task-child-title):not(.drag-handle):not(.child-drag), input, textarea, select, a[href], [contenteditable=true]",
         ),
-      ),
+      ) ||
+        (event.pointerType === "touch" &&
+          !event.target.closest(".drag-handle, .child-drag"))),
   }),
   KeyboardSensor,
 ];
@@ -184,6 +189,13 @@ export function useTaskDragState() {
   return useContext(DragContext);
 }
 
+/**
+ * Whether rows offer their before/inside/after drop zones. Upcoming's board turns them off: there a drop changes
+ * only the day, on the day's column, and never the parent or custom order.
+ */
+const RowDropsContext = createContext(true);
+export const RowDrops = RowDropsContext;
+
 function RowDropZone({
   task,
   position,
@@ -231,8 +243,10 @@ export function TaskRowDropZones({
   busy?: boolean;
 }) {
   const { moving } = useTaskDragState();
+  const rowDrops = useContext(RowDropsContext);
   const disabled =
     busy || !moving || moving.id === task.id || ancestors.includes(moving.id);
+  if (!rowDrops) return null;
   return (
     <>
       <RowDropZone
@@ -306,4 +320,35 @@ export function TaskDetachZone() {
       Make independent task<span>Keep its project and dates.</span>
     </div>
   ) : null;
+}
+
+/** One day of Upcoming's board: dropping a task here gives it this date and keeps a timed task's clock time. */
+export function TaskDayColumn({
+  date,
+  label,
+  className = "",
+  children,
+}: {
+  date: string;
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { moving } = useTaskDragState();
+  const { ref, isDropTarget } = useDroppable({
+    id: `day:${date}`,
+    data: { drop: { kind: "day", date } satisfies TaskDrop },
+    collisionDetector: pointerIntersection,
+    disabled: !moving,
+  });
+  return (
+    <section
+      ref={ref}
+      aria-label={label}
+      data-date={date}
+      className={`board-day ${className}${isDropTarget ? " is-over" : ""}`}
+    >
+      {children}
+    </section>
+  );
 }
