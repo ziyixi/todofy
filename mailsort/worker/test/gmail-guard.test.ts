@@ -189,6 +189,56 @@ describe('the closed table refuses everything outside it', () => {
     expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH, labelListVisibility: 'labelShow' }))).toBe('body_key');
   });
 
+  it('lists Spam only as the bounded rescue window', () => {
+    const q = encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4');
+    const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => null };
+    for (const max of ['1', '25']) {
+      const url = `${BASE}/messages?labelIds=SPAM&q=${q}&maxResults=${max}`;
+      expect(refused('GET', url)).toBe('accepted');
+      expect(allowedOperation('GET', url, '', ctx)).toBe('spam_list');
+    }
+    for (const query of [
+      `labelIds=SPAM&q=${q}&maxResults=26`,
+      `labelIds=SPAM&q=${q}&maxResults=25&pageToken=next`,
+      `labelIds=SPAM&q=${encodeURIComponent('newer_than:30d -label:P1 -label:P2 -label:P3 -label:P4')}&maxResults=25`,
+      `labelIds=SPAM&q=${encodeURIComponent('newer_than:2d')}&maxResults=25`,
+      `labelIds=SPAM&labelIds=INBOX&q=${q}&maxResults=25`,
+      `labelIds=SPAM&q=${q}&maxResults=25&includeSpamTrash=true`,
+    ]) {
+      expect(refused('GET', `${BASE}/messages?${query}`), query).not.toBe('accepted');
+      expect(allowedOperation('GET', `${BASE}/messages?${query}`, '', ctx), query).toBeNull();
+    }
+  });
+
+  it.each([false, true])('takes a rescued mail out of Spam only with a row recorded in Spam, and an undo puts it back, archive=%s', archive => {
+    const url = `${BASE}/messages/${MESSAGE}/modify`;
+    let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false, baseSpam: true };
+    const own = ownership({ [`${MESSAGE}:${OWNED}`]: row });
+    const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => row };
+    const classify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])], removeLabelIds: ['SPAM'] });
+    expect(refused('POST', url, classify, own)).toBe('accepted');
+    expect(allowedOperation('POST', url, classify, ctx)).toBe('classify');
+    // Leaving the mail in Spam with its label, or a row not recorded in Spam: refused.
+    const stays = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+    expect(refused('POST', url, stays, own)).toBe('spam_mismatch');
+    expect(allowedOperation('POST', url, stays, ctx)).toBeNull();
+    const plain = ownership({ [`${MESSAGE}:${OWNED}`]: { ...row, baseSpam: false } });
+    expect(refused('POST', url, classify, plain)).toBe('spam_mismatch');
+    expect(allowedOperation('POST', url, classify, { ...ctx, ledger: () => ({ ...row, baseSpam: false }) })).toBeNull();
+    // Never into Spam on a classify, never out of it on an undo.
+    expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
+
+    row = { ...row, state: 'undo_intended' };
+    own.rows[`${MESSAGE}:${OWNED}`] = row;
+    const undo = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])], addLabelIds: ['SPAM'] });
+    expect(refused('POST', url, undo, own)).toBe('accepted');
+    expect(allowedOperation('POST', url, undo, ctx)).toBe('undo');
+    const noSpam = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+    expect(refused('POST', url, noSpam, own)).toBe('spam_mismatch');
+    expect(allowedOperation('POST', url, noSpam, ctx)).toBeNull();
+    expect(refused('POST', url, JSON.stringify({ removeLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
+  });
+
   it('reads only the fixed shapes', () => {
     expect(refused('GET', `${BASE}/profile?fields=historyId`)).toBe('accepted');
     expect(refused('GET', `${BASE}/profile`)).toBe('profile_fields');
@@ -198,7 +248,7 @@ describe('the closed table refuses everything outside it', () => {
     expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=newer_than%3A2d&maxResults=100`)).toBe('accepted');
     expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4 -in:sent')}&maxResults=100`)).toBe('accepted');
     expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=from%3Abank&maxResults=100`)).toBe('list_query');
-    expect(refused('GET', `${BASE}/messages?labelIds=SPAM&q=newer_than%3A2d&maxResults=100`)).toBe('list_query');
+    expect(refused('GET', `${BASE}/messages?labelIds=SPAM&q=newer_than%3A2d&maxResults=100`)).toBe('spam_list');
     expect(refused('GET', `${BASE}/messages/${MESSAGE}?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`)).toBe('accepted');
     expect(refused('GET', `${BASE}/messages/${MESSAGE}?format=full`)).toBe('message_fields');
     expect(refused('GET', `${BASE}/labels`)).toBe('accepted');
@@ -264,6 +314,7 @@ describe('every request the client makes is in the table', () => {
     await client.history('42', null, 100);
     await client.history('42', '7', 100);
     await client.recentInbox(100);
+    await client.recentSpam(25);
     await client.unreadPage();
     await client.unreadPage('next_100-A');
     await client.message(MESSAGE);
@@ -279,16 +330,23 @@ describe('every request the client makes is in the table', () => {
     await client.classify(MESSAGE, OWNED, true);
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true };
     await client.undo(MESSAGE, OWNED, true);
+    // Spam rescue: the row recorded in Spam takes the mail out, and its undo puts it back.
+    rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true, baseInbox: false, baseSpam: true };
+    await client.classify(MESSAGE, OWNED, true, [], false, true);
+    rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true, baseInbox: false, baseSpam: true };
+    await client.undo(MESSAGE, OWNED, true, [], false, true);
     // A modify without its ledger row never reaches fetch.
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undone', archived: true };
     await expect(client.undo(MESSAGE, OWNED, true)).rejects.toBeInstanceOf(GmailRefused);
     await expect(client.classify(MESSAGE, 'Label_8', false)).rejects.toBeInstanceOf(GmailRefused);
     expect(recorded.length).toBe(calls.length);
+    const rescue = recorded.filter(call => call.body.includes('"SPAM"'));
+    expect(rescue.map(call => call.op)).toEqual(['classify', 'undo']);
     for (const call of recorded) {
       expect(call.op, `${call.method} ${call.url}`).not.toBeNull();
-      for (const label of FORBIDDEN_LABELS) expect(call.body).not.toContain(`"${label}"`);
+      for (const label of FORBIDDEN_LABELS) if (!(label === 'SPAM' && rescue.includes(call))) expect(call.body).not.toContain(`"${label}"`);
     }
-    expect(new Set(calls)).toEqual(new Set(['token', 'profile', 'history', 'messages_list', 'unread_list', 'message_get', 'labels_list', 'labels_create', 'labels_patch', 'message_modify']));
+    expect(new Set(calls)).toEqual(new Set(['token', 'profile', 'history', 'messages_list', 'unread_list', 'spam_list', 'message_get', 'labels_list', 'labels_create', 'labels_patch', 'message_modify']));
   });
 });
 
@@ -317,7 +375,7 @@ describe('fuzz: random operations never pass the guard unless the independent ta
         'profile', 'history', 'messages', `messages/${MESSAGE}`, `messages/${MESSAGE}/modify`, `messages/${MESSAGE}/trash`, 'messages/batchModify', 'messages/batchDelete',
         'messages/send', 'drafts', 'labels', `labels/${OWNED}`, 'labels/Label_8', 'labels/UNREAD', 'settings/filters', 'threads/abc/modify', 'token',
       ]);
-      const query = pick(random, ['', '?fields=historyId', '?startHistoryId=5&historyTypes=messageAdded&maxResults=10', '?labelIds=INBOX&q=newer_than%3A2d&maxResults=5', '?labelIds=UNREAD&maxResults=100', '?labelIds=UNREAD&maxResults=100&pageToken=next_100', '?labelIds=UNREAD&maxResults=100&includeSpamTrash=true', `?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`, '?format=raw', '?q=in%3Aspam']);
+      const query = pick(random, ['', '?fields=historyId', '?startHistoryId=5&historyTypes=messageAdded&maxResults=10', '?labelIds=INBOX&q=newer_than%3A2d&maxResults=5', '?labelIds=UNREAD&maxResults=100', '?labelIds=UNREAD&maxResults=100&pageToken=next_100', '?labelIds=UNREAD&maxResults=100&includeSpamTrash=true', `?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`, '?format=raw', '?q=in%3Aspam', `?labelIds=SPAM&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4')}&maxResults=25`]);
       const url = host === 'oauth2.googleapis.com' ? `https://${host}/${tail}` : `https://${host}/gmail/v1/users/me/${tail}${query}`;
       const addSize = Math.floor(random() * 3);
       const removeSize = Math.floor(random() * 3);
@@ -335,7 +393,7 @@ describe('fuzz: random operations never pass the guard unless the independent ta
               : undefined;
       // Now and then the same body with one key written twice (a different value first): never accepted.
       const body = plain !== undefined && plain.startsWith('{"') && random() < 0.2 ? `{"${pick(random, ['addLabelIds', 'removeLabelIds', 'name'])}":["UNREAD"],${plain.slice(1)}` : plain;
-      const row = random() < 0.7 ? { state: pick(random, states), archived: random() < 0.5, baseInbox: random() < 0.5 } : null;
+      const row = random() < 0.7 ? { state: pick(random, states), archived: random() < 0.5, baseInbox: random() < 0.5, ...(random() < 0.3 ? { baseSpam: true } : {}) } : null;
       const priorityDeletes = random() < 0.5 ? new Set([OWNED]) : new Set<string>();
       const own: Ownership = { ...ownership(), priorityDelete: id => priorityDeletes.has(id), ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null) };
       let passed = true;
@@ -349,7 +407,8 @@ describe('fuzz: random operations never pass the guard unless the independent ta
       accepted++;
       const op = allowedOperation(method, url, body ?? '', { owned: new Set([OWNED]), planned: PLANNED, priorityDeletes, ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null) });
       expect(op, `${method} ${url} ${body ?? ''}`).not.toBeNull();
-      for (const label of FORBIDDEN_LABELS) expect(body ?? '').not.toContain(`"${label}"`);
+      // SPAM appears only in a rescue row's own classify (removed) or undo (restored).
+      for (const label of FORBIDDEN_LABELS) if (label !== 'SPAM' || row?.baseSpam !== true) expect(body ?? '').not.toContain(`"${label}"`);
     }
     // The fuzz reaches the accepting branches too.
     expect(accepted).toBeGreaterThan(20);

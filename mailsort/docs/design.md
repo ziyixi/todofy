@@ -25,8 +25,10 @@ It stores no inference job or mail-content log. Model catalog availability and s
 ## 2. Gmail boundary and privacy
 
 All Google calls pass the closed operation table in `gmail.ts`, mirrored independently by the fake. Message writes
-only add/remove this app's owned P1-P4 labels and INBOX through a recorded intent. Read state, stars and unrelated
-labels are preserved. Send, message-delete, trash, spam mutation, filters, forwarding and settings are refused.
+only add/remove this app's owned P1-P4 labels and INBOX through a recorded intent, and SPAM only for the spam rescue
+below (removed by a classify, restored by its undo, of a row whose mail was in Spam when read). Read state, stars and
+unrelated labels are preserved. Send, message-delete, trash, marking as spam, filters, forwarding and settings are
+refused.
 The historical one-time initializer may delete only old user-label IDs already frozen as app-owned.
 
 The model receives one array of message IDs, masked sender/subject/body, receipt time, evaluation time and timezone.
@@ -273,3 +275,20 @@ The flow UI has a separate outside_recent_window outcome, rather than calling it
 
 Gmail query semantics: [message search](https://developers.google.com/workspace/gmail/api/guides/filtering)
 and [supported operators](https://support.google.com/mail/answer/7190?hl=en).
+
+## Spam rescue
+
+Owner decision 2026-12-07: Gmail sometimes files real mail as Spam, and Gmail never forwards Spam, so such mail was
+invisible to Mailsort and the mail flow. While writes are live, each normal batch's due time also lists Spam with the
+same two-day window and P1-P4 exclusion (`labelIds=SPAM`, at most 25, one page; the guard's `spam_list`). Those IDs
+join the ordinary queue; history never queues Spam, and a decided mail is never listed again. Preparation accepts a
+mail that is in Spam and not in the Inbox (an explicit unread batch never takes Spam).
+
+The model gets the same prompt and schema. A Spam mail carries `"gmail_spam": true`, and a batch with one gets a fixed
+extra instruction after the owner's prompt: judge it on its content; spam, scams, phishing, unsolicited promotion and
+anything not clearly genuine are P4. P4 keeps the mail in Spam (decision `suggested`, reason `spam_kept`, no write).
+P1-P3 are recorded as `spam_rescued` and written like any decision: the ledger's base labels keep SPAM, the classify
+adds the label and removes SPAM (P1 also adds INBOX; P2/P3 stay archived), and its undo restores SPAM. A pending row
+whose mail already left Spam fails as `mail_changed`. Rescued mail does not reach Mail Hero or Tasks' Mail entry:
+Gmail never forwarded it.
+
