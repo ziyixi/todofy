@@ -688,8 +688,9 @@ def reconcile(environment, api):
 
 def standing(environment, api):
     """Whether the newest lane run on main that decided (see decision) failed, for a Personal cloud reconcile run the
-    lane did not start (the daily run). Its reconcile then fails too, so a run that compares only infrastructure never
-    concludes success over a lane failure that stands."""
+    lane did not start (the daily run, or one after a CI run the lane does not follow, such as a dispatch). Its
+    reconcile then fails too, so a run that compares only infrastructure never concludes success over a lane failure
+    that stands."""
     repository = environment.get("GITHUB_REPOSITORY", "")
     if not REPOSITORY.fullmatch(repository):
         raise Refused(INPUT_INVALID)

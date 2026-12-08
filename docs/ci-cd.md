@@ -11,7 +11,7 @@ locks, deployment ordering and live verification.
 | [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications and Home |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
-| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
+| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
@@ -39,7 +39,7 @@ locks, deployment ordering and live verification.
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 07:00 America/Los_Angeles |
-| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, its green run (its release jobs verify each Worker they publish), then the next daily reconcile or a manual `check` |
+| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
 Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the
 [infra README](../infra/README.md#apply-p4).
@@ -366,10 +366,11 @@ docs/ci-cd.md it restores describes moving the release back to CI from there.
 ### Reconciliation follows the lane
 
 Personal cloud reconcile follows each Private lane run on `main` that concluded `success`, `failure`, `timed_out`,
-`startup_failure` or `cancelled`. Its `Select current main and requested operation` job decides that at job level, so
-every other completion concludes `skipped` and Home passes over it. It does not follow CI: a CI push run's completion
-starts the lane, whose completion is followed instead, and a CI dispatch, which the lane does not follow, is compared
-by the next daily run or a manual `check` (its release jobs verify each Worker it publishes).
+`startup_failure` or `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a
+dispatch (one application's or every application's publication, or a held VPS release resumed). A CI push completion
+is skipped; the completion of the lane run it starts is followed instead. Its `Select current main and requested
+operation` job decides that at job level, so every other completion concludes `skipped` and Home passes over it. It
+also runs daily and on a dispatch of its own.
 
 What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
 cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
@@ -381,8 +382,10 @@ For a lane run the job runs `.github/scripts/private_lane.py reconcile`, which p
 result=<success|failure|ignore> reason=<reason>`:
 
 - `success`: `Private lane settled` (`settled`) or `Private lane deferred` (`deferred`) succeeded and the newest
-  completed CI run at the run's commit is green. The run then reconciles as one after CI does, from that commit while
-  it is still `main`'s head; after the lane's own daily run it also compares every Worker, as the daily run does.
+  completed CI run at the run's commit is green. The run then compares what the reconcile after a CI dispatch compares
+  (infrastructure, the VPS and resource registration, not the Workers) from that commit while it is still `main`'s
+  head, and also the live private sources with the pin; after the lane's own daily run it also compares every Worker,
+  as the daily run does.
 - `failure`: the run failed (`failure`, `timed_out`, `startup_failure`, or `cancelled` after `admit`) and no newer lane
   run on `main` has decided since. Also `standing`: the newest lane run on `main` that decided failed, and this run is
   an older failed run or one of those passed over below. Nothing else runs, and `Require the private lane result`
@@ -391,13 +394,13 @@ result=<success|failure|ignore> reason=<reason>`:
   no failure stands, a run superseded at `admit` (`superseded`), one `select` stopped (`stopped`), one cancelled
   before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred one whose commit's newest
   CI run is no longer green (`ci_not_green`). Such a run compares nothing, and its reconcile concludes `success` (not
-  `skipped`), like the reconcile of a lane run whose commit `main` has moved past (`A newer main revision exists`);
+  `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer main revision exists`);
   Home counts it as a successful reconcile. While a lane failure stands, the answer is `failure` (`standing`) instead.
 
-The daily run runs `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING failed=<b>`: when the newest lane
-run on `main` that decided failed, it still compares everything and `Require the private lane result` fails it too.
-So once a lane run fails, the reconcile stays red until a lane run settles or defers, and no reconcile run that
-compares only infrastructure clears it.
+The daily run and a run after a CI completion run `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING
+failed=<b>`: when the newest lane run on `main` that decided failed, they still compare everything they compare and
+`Require the private lane result` fails them too. So once a lane run fails, the reconcile stays red until a lane run
+settles or defers, and no reconcile run that compares only infrastructure clears it.
 
 A lane run whose `admit` answered `ci_not_green` (the newest completed CI run at its commit, push or dispatch, did not
 succeed) fails `Private lane settled` and so fails the reconcile as well. Make that commit's CI green first (re-run the
@@ -407,10 +410,10 @@ the lane on `main`.
 Home watches Personal cloud reconcile, not the lane: a failed lane run raises `actions_reconcile_failed`. Home reads
 one watched workflow per 30-minute refresh, so the alert comes up to about 90 minutes after the lane run ends, and the
 next successful reconcile clears it (once a lane run settled or deferred). Every completed `CI and deploy` run on
-`main` creates a Private lane run (one that skips every job when the lane does not follow it), and each lane run starts
-a reconcile run, `skipped` when the lane run skipped every job. Home reads the newest 10 completed reconcile runs on
-`main` and passes over skipped ones, so a failed reconcile Home has not read yet drops off that page after about ten
-CI completions on `main` between two of its reads; Home then keeps the state it had.
+`main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of the two
+starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and passes
+over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on `main`
+between two of its reads, where before the lane it took ten; Home then keeps the state it had.
 
 The private revision check probes each enabled anonymous `/healthz` that the private catalogue registers on its own
 Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both. A JSON answer (200 or 503) that
@@ -556,10 +559,10 @@ The existing bootstrap, draining, admission and persistence rules continue to ap
 After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
 production is running the revision or that drift is resolved.
-The reconcile after a Private lane run that CI or a dispatch started does not compare Workers: CI's release jobs
-verify the Workers it publishes, and every Worker is compared in the daily run, also after the lane's own daily run
-when that run settled or deferred and `main` has not moved on (so it fails on the Worker drift the daily run found
-instead of clearing that run's failure), or in a manual `check`. A daily lane run
+The reconcile after a CI dispatch, or after a Private lane run that CI or a dispatch started, does not compare
+Workers: CI's release jobs verify the Workers it publishes, and every Worker is compared in the daily run, also after
+the lane's own daily run when that run settled or deferred and `main` has not moved on (so it fails on the Worker
+drift the daily run found instead of clearing that run's failure), or in a manual `check`. A daily lane run
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
 nothing and its reconcile still concludes success.
 

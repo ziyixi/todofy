@@ -2,20 +2,21 @@
 # "Infra apply", with the expect line this run prints.
 #
 # After main's releases it follows the private lane (docs/ci-cd.md, "Private lane"), the only path that releases the
-# private application: each completed Private lane run on main. A lane run that failed fails "Require the private lane
-# result", which Home reports, and so does every later daily or passed-over lane run here until a lane run settles or
-# defers. Every event this run does not follow is decided at job level, so its run concludes skipped and Home passes
+# private application: each completed Private lane run on main, and each successful CI run on main the lane does not
+# follow (a dispatch; the lane follows CI's push runs). A lane run that failed fails "Require the private lane result",
+# which Home reports, and so does every later daily, CI-triggered or passed-over lane run here until a lane run settles
+# or defers. Every event this run does not follow is decided at job level, so its run concludes skipped and Home passes
 # over it. A lane run it follows but then passes over (every `ignore` answer of private_lane.py reconcile: superseded at
 # admit, stopped by select, settled or deferred with its commit's CI no longer green, cancelled before admit, running
-# again, or a failed run a newer lane run took over from) compares nothing and concludes success, unless a lane failure
-# stands.
+# again, or a failed run a newer lane run took over from) compares nothing and concludes success, like the reconcile of
+# a CI run on main that a newer push superseded, unless a lane failure stands.
 name: Personal cloud reconcile
 
 on:
   schedule:
     - cron: '41 13 * * *'
   workflow_run:
-    workflows: [Private lane]
+    workflows: [CI and deploy, Private lane]
     branches: [main]
     types: [completed]
   workflow_dispatch:
@@ -49,19 +50,23 @@ env:
 jobs:
   context:
     name: Select current main and requested operation
-    # A dispatch or the daily run on main, or a Private lane run on main that completed with a decision (success,
-    # failure, timed_out, startup_failure or cancelled).
+    # A dispatch or the daily run on main; a successful CI run on main the lane does not follow (any event but push);
+    # a Private lane run on main that completed with a decision (success, failure, timed_out, startup_failure or
+    # cancelled).
     if: >-
       ${{ (github.event_name != 'workflow_run' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_run'
-        && github.event.workflow_run.name == 'Private lane'
         && github.event.workflow_run.head_branch == 'main'
         && github.event.workflow_run.head_repository.full_name == github.repository
-        && (github.event.workflow_run.conclusion == 'success'
-          || github.event.workflow_run.conclusion == 'failure'
-          || github.event.workflow_run.conclusion == 'timed_out'
-          || github.event.workflow_run.conclusion == 'startup_failure'
-          || github.event.workflow_run.conclusion == 'cancelled')) }}
+        && ((github.event.workflow_run.name == 'CI and deploy'
+            && github.event.workflow_run.conclusion == 'success'
+            && github.event.workflow_run.event != 'push')
+          || (github.event.workflow_run.name == 'Private lane'
+            && (github.event.workflow_run.conclusion == 'success'
+              || github.event.workflow_run.conclusion == 'failure'
+              || github.event.workflow_run.conclusion == 'timed_out'
+              || github.event.workflow_run.conclusion == 'startup_failure'
+              || github.event.workflow_run.conclusion == 'cancelled')))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # actions: the lane's runs and their jobs, and CI's runs at a lane run's commit; contents: main's head.
@@ -91,11 +96,13 @@ jobs:
           LANE_RUN_ID: ${{ github.event.workflow_run.id }}
           LANE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: python3 .github/scripts/private_lane.py reconcile --github-output "$GITHUB_OUTPUT"
-      # The daily run: whether the newest lane run on main that decided failed, so this run cannot conclude success over
-      # it. .github/scripts/private_lane.py standing.
+      # The daily run and a CI-triggered run: whether the newest lane run on main that decided failed, so this run
+      # cannot conclude success over it. .github/scripts/private_lane.py standing.
       - name: Read whether a private lane failure stands
         id: standing
-        if: github.event_name == 'schedule'
+        if: >-
+          github.event_name == 'schedule'
+          || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI and deploy')
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/private_lane.py standing --github-output "$GITHUB_OUTPUT"
@@ -209,8 +216,8 @@ jobs:
     name: Compare or repair ${{ matrix.app }}
     needs: context
     # Daily, on dispatch, and after the lane's own daily run (a decisive reconcile run every day, like the daily run,
-    # so it compares as much): after any other lane run, each Worker CI published was already verified by its own
-    # release job.
+    # so it compares as much): after CI and after any other lane run, each Worker CI published was already verified by
+    # its own release job.
     if: >-
       ${{ needs.context.outputs.enabled == 'true'
       && (github.event_name != 'workflow_run'
@@ -328,8 +335,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: python3 tools/service-catalog/inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"
-      # Scheduled runs and the run after each settled or deferred private lane run. A settled lane run settles a pin
-      # (.github/scripts/private_revision.py).
+      # Scheduled runs and the run after each settled or deferred private lane run, not a CI-triggered one (a CI
+      # dispatch releases nothing private). A settled lane run settles a pin (.github/scripts/private_revision.py).
       - name: Compare the live private sources with the pinned gitlink
         if: >-
           ${{ !cancelled()
@@ -376,8 +383,8 @@ jobs:
               ;;
           esac
 
-  # A failed private lane run fails this run, and every later daily or passed-over lane run until a lane run settles or
-  # defers, so Home's reconcile alert reports it.
+  # A failed private lane run fails this run, and every later daily, CI-triggered or passed-over lane run until a lane
+  # run settles or defers, so Home's reconcile alert reports it.
   lane-result:
     name: Require the private lane result
     needs: context

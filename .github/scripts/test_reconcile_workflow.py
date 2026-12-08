@@ -122,9 +122,10 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_only_manual_schedule_or_current_successful_main_can_start(self):
         triggers = self.text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
         self.assertIn("schedule:", triggers)
-        # After the Private lane, the only path that releases the private application; never after CI itself.
+        # After the Private lane, the only path that releases the private application, and after CI's runs the lane
+        # does not follow (a dispatch); the context job picks which completions it follows.
         self.assertEqual(workflow_data(WORKFLOW)["on"]["workflow_run"],
-                         {"workflows": ["Private lane"], "branches": ["main"], "types": ["completed"]})
+                         {"workflows": ["CI and deploy", "Private lane"], "branches": ["main"], "types": ["completed"]})
         self.assertIn("branches: [main]", triggers)
         self.assertIn("types: [completed]", triggers)
         self.assertIn("options: [check, repair, resume, record]", triggers)
@@ -263,9 +264,10 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("secrets: inherit", block)
         self.assertIn("website-relay", block)
 
-    def test_worker_comparisons_run_daily_and_on_dispatch_but_not_after_a_release(self):
+    def test_worker_comparisons_run_daily_and_on_dispatch_but_not_after_ci(self):
         """CI's release jobs verify each Worker they publish; comparing every Worker after each main CI raced the ones
-        still deploying. Infrastructure, VPS and registration still follow each settled or deferred lane run."""
+        still deploying. Infrastructure, VPS and registration still follow each successful CI dispatch on main and each
+        settled or deferred lane run."""
         self.assertIn("github.event_name != 'workflow_run'", job(self.text, "workers"))
         for name in ("infra", "vps", "inventory", "infra-result"):
             self.assertNotIn("workflow_run", job(self.text, name))
@@ -389,9 +391,9 @@ def event_context(event="workflow_run", name="Private lane", conclusion="success
 
 
 class ReconcileFollowsTheLane(unittest.TestCase):
-    """Which events reconcile follows: a Private lane run on main that decided, the daily run and a dispatch on main;
-    every other event is decided at job level, so its run concludes skipped (Home passes over a skipped run, while a
-    success would clear a real failure)."""
+    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane does
+    not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so its
+    run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
 
     @classmethod
     def setUpClass(cls):
@@ -404,38 +406,51 @@ class ReconcileFollowsTheLane(unittest.TestCase):
 
     def test_explicit_rows(self):
         rows = (
-            # (workflow, conclusion, branch, head repository, starts)
-            # Each lane run on main that decided.
-            ("Private lane", "success", "main", REPOSITORY, True),
-            ("Private lane", "failure", "main", REPOSITORY, True),
-            ("Private lane", "timed_out", "main", REPOSITORY, True),
-            ("Private lane", "startup_failure", "main", REPOSITORY, True),
-            ("Private lane", "cancelled", "main", REPOSITORY, True),
+            # (workflow, the source run's own event, conclusion, branch, head repository, starts)
+            # Each lane run on main that decided, whatever started it (a CI push run, its daily run, a dispatch).
+            ("Private lane", "workflow_run", "success", "main", REPOSITORY, True),
+            ("Private lane", "workflow_run", "failure", "main", REPOSITORY, True),
+            ("Private lane", "workflow_run", "timed_out", "main", REPOSITORY, True),
+            ("Private lane", "workflow_run", "startup_failure", "main", REPOSITORY, True),
+            ("Private lane", "workflow_run", "cancelled", "main", REPOSITORY, True),
+            ("Private lane", "schedule", "success", "main", REPOSITORY, True),
+            ("Private lane", "workflow_dispatch", "failure", "main", REPOSITORY, True),
             # A lane run that skipped every job (a CI completion it does not follow) decides nothing.
-            ("Private lane", "skipped", "main", REPOSITORY, False),
-            ("Private lane", "neutral", "main", REPOSITORY, False),
-            ("Private lane", "action_required", "main", REPOSITORY, False),
-            ("Private lane", "stale", "main", REPOSITORY, False),
+            ("Private lane", "workflow_run", "skipped", "main", REPOSITORY, False),
+            ("Private lane", "workflow_run", "neutral", "main", REPOSITORY, False),
+            ("Private lane", "workflow_run", "action_required", "main", REPOSITORY, False),
+            ("Private lane", "workflow_run", "stale", "main", REPOSITORY, False),
             # A rehearsal (a dispatch on another ref) and a fork's run.
-            ("Private lane", "success", "claude/synthetic", REPOSITORY, False),
-            ("Private lane", "failure", "claude/synthetic", REPOSITORY, False),
-            ("Private lane", "failure", "main", "synthetic-fork/todofy", False),
-            # CI's runs never start it: the lane follows CI's push runs, and nothing else releases.
-            ("CI and deploy", "success", "main", REPOSITORY, False),
-            ("CI and deploy", "failure", "main", REPOSITORY, False),
+            ("Private lane", "workflow_dispatch", "success", "claude/synthetic", REPOSITORY, False),
+            ("Private lane", "workflow_dispatch", "failure", "claude/synthetic", REPOSITORY, False),
+            ("Private lane", "workflow_run", "failure", "main", "synthetic-fork/todofy", False),
+            # A successful CI run on main the lane does not follow: a dispatch (app=all, one application, or a held VPS
+            # release resumed), or any other event but push.
+            ("CI and deploy", "workflow_dispatch", "success", "main", REPOSITORY, True),
+            ("CI and deploy", "schedule", "success", "main", REPOSITORY, True),
+            # A CI push run never starts it: its completion starts the lane, whose completion is followed instead.
+            ("CI and deploy", "push", "success", "main", REPOSITORY, False),
+            ("CI and deploy", "push", "failure", "main", REPOSITORY, False),
+            # A CI dispatch that did not succeed, on another branch, or a fork's.
+            ("CI and deploy", "workflow_dispatch", "failure", "main", REPOSITORY, False),
+            ("CI and deploy", "workflow_dispatch", "cancelled", "main", REPOSITORY, False),
+            ("CI and deploy", "workflow_dispatch", "timed_out", "main", REPOSITORY, False),
+            ("CI and deploy", "workflow_dispatch", "skipped", "main", REPOSITORY, False),
+            ("CI and deploy", "workflow_dispatch", "success", "claude/synthetic", REPOSITORY, False),
+            ("CI and deploy", "workflow_dispatch", "success", "main", "synthetic-fork/todofy", False),
+            ("CI and deploy", "push", "success", "main", "synthetic-fork/todofy", False),
             # Any other workflow's run never starts it.
-            ("Synthetic other workflow", "success", "main", REPOSITORY, False),
+            ("Synthetic other workflow", "workflow_dispatch", "success", "main", REPOSITORY, False),
+            ("Synthetic other workflow", "push", "success", "main", REPOSITORY, False),
         )
-        for name, conclusion, branch, head, expected in rows:
-            with self.subTest(name=name, conclusion=conclusion, branch=branch, head=head):
-                self.assertIs(self.starts(name=name, conclusion=conclusion, branch=branch, head_repository=head),
-                              expected)
-        # A CI dispatch run on main, which the lane does not follow, does not start it either.
-        self.assertIs(self.starts(name="CI and deploy", run_event="workflow_dispatch"), False)
+        for name, run_event, conclusion, branch, head, expected in rows:
+            with self.subTest(name=name, run_event=run_event, conclusion=conclusion, branch=branch, head=head):
+                self.assertIs(self.starts(name=name, run_event=run_event, conclusion=conclusion, branch=branch,
+                                          head_repository=head), expected)
 
     def test_source_by_event_by_conclusion(self):
         """Every combination of source, the source run's event and conclusion, on main and off it, against the
-        rule."""
+        rule. The lane follows CI's push runs only, so reconcile follows CI's other successful runs itself."""
         for name, run_event, conclusion, branch, head in itertools.product(
             ("CI and deploy", "Private lane", "Synthetic other workflow"),
             ("push", "workflow_dispatch", "schedule", "workflow_run"),
@@ -444,7 +459,10 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             (REPOSITORY, "synthetic-fork/todofy"),
         ):
             on_main = branch == "main" and head == REPOSITORY
-            expected = on_main and name == "Private lane" and conclusion in DECISIVE
+            expected = on_main and (
+                (name == "CI and deploy" and conclusion == "success" and run_event != "push")
+                or (name == "Private lane" and conclusion in DECISIVE)
+            )
             with self.subTest(name=name, run_event=run_event, conclusion=conclusion, branch=branch, head=head):
                 self.assertIs(self.starts(name=name, conclusion=conclusion, branch=branch, head_repository=head,
                                           run_event=run_event), expected)
@@ -498,7 +516,34 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         self.assertEqual(self.ran(self.outputs("success")), {"lane-result"})
         # A run reconcile passes over runs nothing after the context job.
         self.assertEqual(self.ran(self.outputs("")), set())
-        # The daily run while a lane failure stands: everything is compared and the lane result fails the run.
+        # After a successful CI dispatch on main: infrastructure, the VPS and registration, without the Workers (CI's
+        # release jobs verified each one it published) or the lane result.
+        ci = {**self.outputs("", enabled="true"), "github.event.workflow_run.name": "CI and deploy",
+              "github.event.workflow_run.event": "workflow_dispatch"}
+        self.assertEqual(self.ran(ci), {"infra", "vps", "inventory", "infra-result"})
+        # Main moved on after that CI run: nothing is compared.
+        self.assertEqual(self.ran({**ci, "needs.context.outputs.enabled": "false", "needs.infra.result": "skipped"}),
+                         set())
+        # After a CI dispatch or the daily run while a lane failure stands: the comparisons run and the lane result
+        # fails the run.
+        self.assertEqual(self.ran({**ci, "needs.context.outputs.lane_result": "failure"}),
+                         {"infra", "vps", "inventory", "infra-result", "lane-result"})
+        # The private revision check runs after a settled or deferred lane run and daily, never after CI (a CI dispatch
+        # releases nothing private), whether or not a lane failure stands.
+        revision = next(step for step in self.jobs["inventory"]["steps"]
+                        if step.get("name") == "Compare the live private sources with the pinned gitlink")
+        for event, name, lane_result, expected in (
+            ("workflow_run", "CI and deploy", "", False),
+            ("workflow_run", "CI and deploy", "failure", False),
+            ("workflow_run", "Private lane", "success", True),
+            ("schedule", None, "", True),
+            ("schedule", None, "failure", True),
+            ("workflow_dispatch", None, "", False),
+        ):
+            with self.subTest(revision=True, event=event, name=name, lane_result=lane_result):
+                values = {"github.event_name": event, "github.event.workflow_run.name": name,
+                          "needs.context.outputs.lane_result": lane_result, "steps.private_catalog.outcome": "success"}
+                self.assertIs(evaluate(revision["if"], values, strict=True) is True, expected)
         daily = {**self.outputs("failure", enabled="true"), "github.event_name": "schedule",
                  "github.event.workflow_run.name": None}
         self.assertEqual(self.ran(daily), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})
@@ -509,8 +554,8 @@ class ReconcileFollowsTheLane(unittest.TestCase):
     def test_workers_compare_after_the_lanes_daily_run_as_after_the_daily_run(self):
         """The reconcile after the lane's own daily run is a decisive run every day, newer than the daily run's on
         most days: it compares every Worker as the daily run does, so its success does not clear a Worker failure the
-        daily run found. The reconcile after a lane run that CI or a dispatch started still leaves Workers to CI's
-        release jobs."""
+        daily run found. The reconcile after a lane run that CI or a dispatch started, and a CI-triggered one, still
+        leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
         def compares(event, name, run_event, enabled="true", operation="check", context="success"):
@@ -529,6 +574,11 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             # A lane run a CI push run started (its own event is workflow_run), and a lane dispatch.
             ("workflow_run", "Private lane", "workflow_run", "true", "check", False),
             ("workflow_run", "Private lane", "workflow_dispatch", "true", "check", False),
+            # CI-triggered runs, whatever CI's own event.
+            ("workflow_run", "CI and deploy", "push", "true", "check", False),
+            ("workflow_run", "CI and deploy", "workflow_dispatch", "true", "check", False),
+            ("workflow_run", "CI and deploy", "workflow_dispatch", "true", "repair", False),
+            ("workflow_run", "CI and deploy", "schedule", "true", "check", False),
             # The daily run and a dispatch, as before.
             ("schedule", None, None, "true", "check", True),
             ("schedule", None, None, "true", "repair", True),
@@ -602,13 +652,13 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         self.assertEqual(step["env"]["LANE_EVENT"], "${{ " + lane_event + " }}")
         self.assertEqual(step["env"]["LANE_RESULT"], "${{ steps.lane.outputs.result }}")
         self.assertEqual(step["env"]["LANE_STANDING"], "${{ steps.standing.outputs.failed }}")
-        # The daily run reads whether a lane failure stands; a dispatch and a lane run do not.
+        # The daily run and a CI-triggered run read whether a lane failure stands; a dispatch and a lane run do not.
         self.assertEqual(standing["id"], "standing")
         self.assertEqual(standing["env"], {"GH_TOKEN": "${{ github.token }}"})
         self.assertEqual(standing["run"],
                          'python3 .github/scripts/private_lane.py standing --github-output "$GITHUB_OUTPUT"')
-        for event, name, reads in (("schedule", None, True), ("workflow_run", "Private lane", False),
-                                   ("workflow_dispatch", None, False)):
+        for event, name, reads in (("schedule", None, True), ("workflow_run", "CI and deploy", True),
+                                   ("workflow_run", "Private lane", False), ("workflow_dispatch", None, False)):
             with self.subTest(event=event, name=name):
                 values = {"github.event_name": event, "github.event.workflow_run.name": name}
                 self.assertIs(evaluate(standing["if"], values, strict=True), reads)
@@ -670,9 +720,10 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         for result in ("", "unknown", "success\nenabled=true"):
             with self.subTest(result=result):
                 self.assertEqual(self.run_context({**lane, "LANE_RESULT": result}, sha)[0], 1)
-        # The daily run and a dispatch read no lane answer; with no lane failure standing (or none read, as in a
-        # dispatch) they run as before.
-        for event in ({"GITHUB_EVENT_NAME": "schedule", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha},
+        # A CI run, the daily run and a dispatch read no lane answer; with no lane failure standing (or none read, as
+        # in a dispatch) they run as before.
+        for event in ({"GITHUB_EVENT_NAME": "workflow_run", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha},
+                      {"GITHUB_EVENT_NAME": "schedule", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha},
                       {"GITHUB_EVENT_NAME": "workflow_dispatch", "LANE_EVENT": "false", "EXPECTED_SOURCE": sha,
                        "REQUESTED_OPERATION": "check"}):
             for standing in ("false", ""):
