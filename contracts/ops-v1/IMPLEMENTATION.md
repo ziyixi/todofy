@@ -581,7 +581,7 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 bounded two-day window, and RouterEngine backup facts. Counters are `requests_today`, `succeeded_today`,
 `failed_today`, `interrupted` (the still-running count) and known `backup_age_seconds`; with the optional admin key,
 `anthropic_estimated_month_usd`, this month's `anthropic_billed_month_usd` and `anthropic_billed_age_hours`, and
-`anthropic_billing_failed` while the latest cost read failed (model-router/docs/design.md "Anthropic bill"). The capability is
+`anthropic_billing_failed` while the latest cost read failed, with `anthropic_billing_status` when the API answered an HTTP status (model-router/docs/design.md "Anthropic bill"). The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
 README and tracked in HANDOFF; this reference does not change that implementation.
 

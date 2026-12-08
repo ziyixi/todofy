@@ -25,6 +25,7 @@ describe('Anthropic bill', () => {
     const url = new URL(request.url)
     expect(url.pathname).toBe('/v1/organizations/analytics/cost')
     expect(url.searchParams.get('starting_at')).toBe('2026-12-01T00:00:00.000Z')
+    expect([...url.searchParams.keys()]).toEqual(['starting_at'])
     expect(url.searchParams.has('group_by[]')).toBe(false)
     expect(request.headers.get('x-api-key')).toBe(KEY)
     expect(request.headers.get('anthropic-version')).toBe(BILLING_VERSION)
@@ -61,12 +62,13 @@ describe('Anthropic bill', () => {
     const refused = await refreshBilling(ok, KEY, NOW + BILLING_REFRESH_MS, answer({ error: { type: 'permission_error' } }, 403))
     expect(refused.last).toEqual(ok.last)
     expect(refused.failure).toEqual({ atMs: NOW + BILLING_REFRESH_MS, reason: '403' })
-    expect(billingCounters(refused, NOW + BILLING_REFRESH_MS)).toMatchObject({ anthropic_billed_month_usd: 9.01, anthropic_billing_failed: 1 })
+    expect(billingCounters(refused, NOW + BILLING_REFRESH_MS)).toEqual({ anthropic_billed_month_usd: 9.01, anthropic_billed_age_hours: 10, anthropic_billing_failed: 1, anthropic_billing_status: 403 })
   })
 
   it('names a network failure and an unreadable body, and reports nothing from last month', async () => {
     const network = await refreshBilling(NO_BILLING, KEY, NOW, () => Promise.reject(new TypeError('network')))
     expect(network.failure?.reason).toBe('network')
+    expect(billingCounters(network, NOW)).toEqual({ anthropic_billing_failed: 1 })
     const invalid = await refreshBilling(NO_BILLING, KEY, NOW, () => Promise.resolve(new Response('not json', { status: 200 })))
     expect(invalid.failure?.reason).toBe('invalid')
     const old: BillingDoc = { last: { month: '2026-11', cents: 5000, refreshedMs: null, checkedMs: NOW - 30 * 24 * HOUR }, failure: null }

@@ -125,7 +125,8 @@ Claude 的估价偏高（Haiku 工具循环约为账单的 2 倍），所以 Rou
 `data_refreshed_at` 和检查时间，存在 RouterEngine 的存储里。成功结果复用 6 小时，失败后 1 小时内不再请求；
 请求由 Ops status 在回答之后用 `waitUntil` 触发，Home 不等它。Ops 计数：`anthropic_billed_month_usd`、
 `anthropic_billed_age_hours`（数据新鲜度，API 一般 4 小时内、最长 24 小时）、`anthropic_estimated_month_usd`
-（同月 Router 自己的估价，便于对比）和最近一次失败时的 `anthropic_billing_failed`。没有这个 secret 时不请求、
+（同月 Router 自己的估价，便于对比）和最近一次失败时的 `anthropic_billing_failed`；API 回了 HTTP 状态时另报
+`anthropic_billing_status`（401、403 是这个 key 没有 Admin API 权限，个人 Console 组织就是这样）。没有这个 secret 时不请求、
 不报告。它只用于显示，不参与 `ANTHROPIC_MONTHLY_LIMIT_USD` 的判断；真正的硬上限是 Console 的月度花费上限。
 
 ## 备份

@@ -546,6 +546,7 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   anthropic_billed_age_hours: { label: 'Anthropic 账单数据距今（小时）', kind: 'count' },
   anthropic_estimated_month_usd: { label: 'Anthropic 本月 Router 估算', kind: 'usd' },
   anthropic_billing_failed: { label: 'Anthropic 账单读取失败（1 是）', kind: 'count' },
+  anthropic_billing_status: { label: 'Anthropic 账单读取 HTTP 状态', kind: 'count' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
   // Signals' metrics every app may use (ops-v1 README's signal table).
   count: { label: '数量', kind: 'count' },
