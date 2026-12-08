@@ -38,18 +38,17 @@ Updated: 2026-12-07
 
 ## Remaining
 
-- The private docs pull request (the private root HANDOFF's release and pin rules) merges first, as a merge commit.
-- The lander moves this branch's `private/` gitlink to that merge commit, with the ancestry and log checks, then
-  dispatches the Private lane on this branch: the plan's main and forward checks pass (`PRIVATE_PIN_FORWARD`), `admit`
-  prints, and the release and Home's deploy skip.
+- Queue (one private release at a time): the private application's resumed weekly freeze finishes, then the notes
+  pin (#302) lands and its lane run settles; then this branch merges `main` again.
 - Before the merge the lander checks that no long-running job of the private application is live.
 - The last commit archives this file to `docs/history/handoff/<date>-private-pin-forward.md`.
 
 ## Merge order
 
-1. The private docs pull request (merge commit).
-2. This branch, on `main` after #286 (4ee972aa), with the gitlink moved to step 1's merge commit; branch CI green
-   (Private Bazel prints `PRIVATE_PIN_FORWARD` from the merge base's gitlink); squash merge.
+1. The private docs pull request (merged as a merge commit, 950e55a5).
+2. This branch, on `main` after #286, #294 and #302, with the gitlink on the private `main`'s head (17c1f337, past
+   #294's and #302's pins, so it also ships the private commits merged since); branch CI green (Private Bazel prints
+   `PRIVATE_PIN_FORWARD`); squash merge.
 
 ## Evidence
 
@@ -62,6 +61,9 @@ Updated: 2026-12-07
 - 14 mutations of the new rules (the forward codes and condition, the branch expression, each caller's inputs, the
   main comparison, the retry, the step's condition and the input's default) each fail a test.
 - Workflows parse as YAML; actionlint is clean on the five changed workflows.
+- Lane rehearsal on this branch (before the gitlink move): the plan passed the main and forward checks
+  (`PRIVATE_PIN_FORWARD`), `admit` printed (`busy` while another release held the lock) and the release and Home's
+  deploy skipped.
 - Release impact: `attr(tags, 'release:', //...)` over the changed labels' rdeps is `//dashboard:release` (the Home
   comment only); `recipe:` is empty. Of the changed labels only `private-release.yml` is an input of the private
   `:release`, so the plan selects a private release.
