@@ -21,8 +21,10 @@ the private lane result` until a lane run settles or defers
   and the private revision check, and failed only the infrastructure comparison (`RECONCILE_SOURCE_UNVERIFIED`), which
   #271 fixed. The first real release through the lane (47485699473) had a green reconcile (47486245034),
   infrastructure included. Since then, besides the lane failures below, every red reconcile run on `main` (all on
-  2026-12-08, before 48014565613) failed in `Verify complete account resource registration` (see #302's pin below);
-  the reconcile run a CI push run triggers concludes `skipped`.
+  2026-12-08, before 48014565613) failed in `Verify complete account resource registration`: five (01:24Z to 04:31Z)
+  on the account inventory alone, one resource change, with `PRIVATE_REVISION_MATCHES_PIN`; five (06:20Z to 07:35Z)
+  after #302's pin, with `PROVIDER_HTTP_404` and `PRIVATE_REVISION_UNAVAILABLE` (two of them also failed the
+  infrastructure comparison). The reconcile run a CI push run triggers concludes `skipped`.
 - The lane's daily runs in new mode, 47576756096 (2026-12-05) and 47709977501 (2026-12-06), settled with
   `release=false`, and their reconciles 47577055904 and 47710086257 were green.
 - A lane-driven Home redeploy: 47705161710 at 7826b94d settled with `redeploy=true home=digest`, its reconcile green.
