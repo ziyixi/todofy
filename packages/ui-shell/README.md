@@ -25,7 +25,14 @@ document.title = `变化 · ${appName('watch')}`
   its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
   `.github/scripts/test_ui_shell_apps.py` checks every line against app.toml and the Worker's Custom Domains, and
   that every Home app tile has a line. A private app passes itself as `extra` instead of being named here.
-- **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher, and
-  `.pc-appbar` / `.pc-tabs` for apps that adopt the shared bar (at most six tabs; actions are buttons, not tabs).
+- **邮件 suite** (`src/suite.ts`, `mailSuite(app, pathname, location)`): 邮件 › 收件, 邮件 › 摘要 and 邮件 › 分拣 share
+  one tab row, 收件箱 · 摘要 · 日报 · 分拣 · 投递 · 运行, and under a tab with several pages one row of its pages (运行
+  holds each app's health and settings). Data only: each app draws the links its own way, a page on the same app as a
+  router path and one on another app as its full address in the page's zone. A tab whose pages span the suite opens
+  its first page on the app drawing it (运行 on 邮件 › 分拣 opens 分拣设置). Each app's tests check that it serves every
+  page the suite opens on it.
+- **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
+  `.pc-appbar` / `.pc-tabs` for apps that adopt the shared bar (at most six tabs; actions are buttons, not tabs), and
+  `.pc-subtabs` / `.pc-subtab` for a tab's pages under the bar (the current one a filled pill).
 
 Run `bazel test //packages/ui-shell:check` for acceptance and `bazel build //packages/ui-shell` for the package.

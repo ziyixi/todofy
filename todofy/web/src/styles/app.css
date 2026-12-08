@@ -126,7 +126,7 @@ a {
 }
 
 main {
-  padding: var(--space-3) var(--space-3) calc(72px + var(--space-4) + env(safe-area-inset-bottom));
+  padding: var(--space-3) var(--space-3) calc(var(--space-4) * 2 + env(safe-area-inset-bottom));
   max-width: var(--pc-content);
   margin: 0 auto;
 }
@@ -149,68 +149,7 @@ main:focus {
   text-align: center;
 }
 
-.tabbar {
-  position: fixed;
-  inset: auto 0 0 0;
-  z-index: 20;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(12px);
-  border-top: 1px solid var(--border);
-}
-
-.nav-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-height: 52px;
-  padding: var(--space-1);
-  border-radius: var(--radius);
-  color: var(--muted);
-  text-decoration: none;
-  font-size: var(--text-s);
-}
-
-.nav-item.active {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.nav-icon {
-  position: relative;
-  display: inline-flex;
-}
-
-.nav-count {
-  position: absolute;
-  top: -6px;
-  left: 14px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 10px;
-  background: var(--danger);
-  color: var(--surface);
-  font-size: var(--text-s);
-  font-weight: 700;
-  line-height: 20px;
-  text-align: center;
-}
-
-@media (max-width: 719px) {
-  .app-tabs {
-    display: none;
-  }
-}
-
 @media (min-width: 720px) {
-  .tabbar {
-    display: none;
-  }
-
   main {
     padding: var(--space-4) var(--space-3) calc(var(--space-4) * 2);
   }
