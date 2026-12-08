@@ -1,8 +1,8 @@
 # Give cluster-wide changes their own administration workflow
 
 Branch: claude/k3s-admin-channel-1796683517
-Status: in-progress
-Updated: 2026-12-07
+Status: merged
+Archived: 2026-12-07
 
 ## Why
 
@@ -26,6 +26,6 @@ administration workflow over host-only steps: only its own job maps to the clust
 
 ## After merge
 
-1. Pin the private change that maps this workflow to the administration user (after the pending private pin).
-2. The owner runs the trust handoff once; then this workflow's `k3s-check` must show `K3S,SCOPE,ADMINISTRATION`.
-3. The private follow-up: `k3s-cutover`.
+This PR pins the private change that maps this workflow to the administration user. The owner then runs the trust
+handoff once; this workflow's `k3s-check` must then show `K3S,CLAIMS,MATCH`, `K3S,CLAIMS,ADMINISTRATOR` and
+`K3S,SCOPE,ADMINISTRATION`. The private follow-up, `k3s-cutover`, is tracked in the private repository.
