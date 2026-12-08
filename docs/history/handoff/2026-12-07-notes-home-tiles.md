@@ -9,8 +9,8 @@ Archived: 2026-12-07
 - The `private` gitlink moves to the private commit that adds the second application's two tiles, its Worker and
   its bucket to the private Home catalogue. Home's next release reads them; their probes are public health paths
   outside Access on each tile's own host.
-- The same pin carries that application's gateway entrypoint for apps in this account (proto `notes.v1`, added with
-  its first binding later); its operations release deploys it before anything binds it.
+- The same pin carries that application's entrypoint for other apps in this account (service bindings only); its
+  own operations release deploys it before any app binds it.
 
 ## Evidence
 
