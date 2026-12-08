@@ -34,14 +34,15 @@ Reference: [Claude connector authentication](https://claude.com/docs/connectors/
 `day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for Duet's morning brief and its light
 checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
 counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
-and the private apps' action notices. Each source is read on its own: one that fails is named in `unavailable` and the
-rest still answer. The answer holds short fields only, never a summary or a notice's items, and a `speak` level like
-the ops brief's: `report` for `mode: full`; for `mode: light`, `light` when a notice is due or mail that needs action
-arrived since `since` (default six hours), otherwise `none`. Its presentation rules travel with it as `instructions`,
-so they change with a deploy and need no skill upload; they never widen write authority. Operations items stay on
-`/ops-owner`. On a Sunday (Tasks' `today` is the first day of the planning week) the full read also reads Plan and adds
-`week`: the new week's ID and which areas already have a Bet, so the morning brief can mention the weekly review in one
-line. It never creates a review task or writes anything; the owner saves Bets with `plan_set_bet` when they choose.
+(and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own:
+one that fails is named in `unavailable` and the rest still answer. The answer holds short fields only, never a
+summary or a notice's items, and a `speak` level like the ops brief's: `report` for `mode: full`; for `mode: light`,
+`light` when a notice is due or mail that needs action arrived since `since` (default six hours), otherwise `none`.
+Its presentation rules travel with it as `instructions`, so they change with a deploy and need no skill upload; they
+never widen write authority. Operations items stay on `/ops-owner`. On a Sunday (Tasks' `today` is the first day of
+the planning week) the full read also reads Plan and adds `week`: the new week's ID and which areas already have a
+Bet, so the morning brief can mention the weekly review in one line. It never creates a review task or writes
+anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 ## Operations connections
 
@@ -88,6 +89,14 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
   fails the release at once.
 
 ## Subscription behavior
+
+**Frozen since 2026-12-07.** The owner's OpenAI subscription ended on 2026-12-04 and no subscription was active, so
+`EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
+`events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
+tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
+only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
+[ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
+subscribe again from the App (each source takes a fresh baseline). The rest of this section describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.

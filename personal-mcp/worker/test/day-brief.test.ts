@@ -43,7 +43,9 @@ function home(): ReadHomeResponse {
   return { generated_at: AT, build: 'synthetic', rev: 3,
     refresh: { last_tick_at: AT, next_tick_at: '2026-10-21T15:30:00Z', last_refresh_at: null, next_refresh_at: AT, refreshed: false },
     entries: [{ id: 'recall', level: 'warning', reason: 'archive_not_connected', checked_at: AT,
-      consecutive_failures: 0, top_signals: [], metric: null }],
+      consecutive_failures: 0, top_signals: [], metric: null },
+    { id: 'watch', level: 'ok', reason: null, checked_at: AT, consecutive_failures: 0, top_signals: [],
+      metric: { kind: 'counter', name: 'changes_new', value: 3 } }],
     attention: [{ occurrence_seq: 7, item: item('warning') }, { occurrence_seq: 8, item: item('critical') }],
     head_seq: 8, control_unavailable_count: 0 };
 }
@@ -85,7 +87,7 @@ it('reads the whole day in one call with short fields and a report for the morni
       { id: 'new', etag: 'e1', title: 'Synthetic form', brief: 'Synthetic form due Friday.', receive_time: '2026-10-21T14:00:00.000Z' },
       { id: 'old', etag: 'e2', title: 'Synthetic card', brief: 'Synthetic card to activate.', receive_time: '2026-10-19T14:00:00.000Z' },
     ] },
-    home: { generated_at: '2026-10-21T15:00:00Z', attention_count: 2, critical_count: 1 },
+    home: { generated_at: '2026-10-21T15:00:00Z', attention_count: 2, critical_count: 1, watch_changes_new: 3 },
     action_notices: { due: true, notices: [{ source: 'private-app', notice_id: 'n1', due: true, status_label: 'Synthetic due',
       title: 'Synthetic cycle', due_at: null, countdown_days: 0, item_count: 1 }] },
     unavailable: [],

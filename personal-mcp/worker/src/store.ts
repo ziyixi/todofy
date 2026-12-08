@@ -221,7 +221,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         if ('error' in reply && typeof reply.error === 'object' && reply.error !== null) {
           const error = reply.error as Record<string, unknown>;
           const data = typeof error.data === 'object' && error.data !== null ? error.data as Record<string, unknown> : {};
-          const reason = ['callback_host_unapproved', 'challenge_failed', 'unreachable_or_timeout', 'source_unavailable'].includes(String(data.reason))
+          const reason = ['callback_host_unapproved', 'challenge_failed', 'unreachable_or_timeout', 'source_unavailable', 'events_frozen'].includes(String(data.reason))
             ? String(data.reason) : error.code === -32602 ? 'invalid_params' : 'protocol_error';
           result = { ...result, reason, ...(typeof error.code === 'number' ? { rpc_code: error.code } : {}) };
         } else if (response.ok && 'result' in reply) result = { ...attempt, phase: 'accepted', http_status: response.status };
@@ -267,6 +267,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   }
 
   async subscribe(params: SubscribeParams) {
+    if (this.env.EVENTS_FROZEN === 'true')
+      throw new ProtocolError(-32000, 'Event subscriptions are frozen on this connection.', { reason: 'events_frozen' });
     if (params.arguments.work_id) this.work.get({ work_id: params.arguments.work_id });
     validateCallback(params.delivery.url, params.delivery.secret, this.env.CALLBACK_HOSTS);
     const id = await this.subscriptionId(params);
