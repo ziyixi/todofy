@@ -21,6 +21,31 @@ export type AccessFailure =
   /** the certs fetch failed: network error, timeout, a status other than 200, or a body that is not JSON */
   | 'keys_unavailable';
 
+/**
+ * Which check refused a `missing_token` or `invalid_token` (SPEC.md §5.1): for the app's log line and the re-login
+ * page, never for a decision (every detail of one failure is answered alike).
+ */
+export type AccessFailureDetail =
+  /** missing_token: no header and no cookie, or an empty one */
+  | 'no_token'
+  /** missing_token: longer than ACCESS_MAX_TOKEN_CHARS */
+  | 'oversize'
+  /** not three base64url JSON parts, or the header's alg, kid or crit */
+  | 'malformed'
+  /** a kid the issuer's certs do not list */
+  | 'unknown_key'
+  | 'signature'
+  | 'issuer'
+  | 'audience'
+  /** exp at or before now */
+  | 'expired'
+  /** iat 60 s or more ahead, or nbf beyond the leeway */
+  | 'not_yet_valid'
+  /** exp or iat missing or not finite, nbf not finite, or sub not a string */
+  | 'claims'
+  /** a verified login of someone else, or a service token the app does not list */
+  | 'not_owner';
+
 export type AccessResult =
   | {
       readonly ok: true;
@@ -29,7 +54,12 @@ export type AccessResult =
       /** Present only when an Access service token listed in `serviceTokens` authenticated: its `common_name`. */
       readonly serviceToken?: string;
     }
-  | { readonly ok: false; readonly failure: AccessFailure };
+  | {
+      readonly ok: false;
+      readonly failure: AccessFailure;
+      /** Present only for missing_token and invalid_token (absent when an unexpected exception refused the token). */
+      readonly detail?: AccessFailureDetail;
+    };
 
 export interface DevBypassPolicy {
   /** The app's own flag rule (for example DEV_AUTH_BYPASS === 'true'). */
@@ -145,7 +175,8 @@ interface KeySet {
   readonly keys: ReadonlyMap<string, CryptoKey>;
 }
 
-const fail = (failure: AccessFailure): AccessResult => ({ ok: false, failure });
+const fail = (failure: AccessFailure, detail?: AccessFailureDetail): AccessResult =>
+  detail === undefined ? { ok: false, failure } : { ok: false, failure, detail };
 
 /**
  * ASCII-only lowercasing: `A`–`Z` become `a`–`z` and every other code unit is kept. Unlike
@@ -237,14 +268,14 @@ function normaliseConfig(policy: AccessPolicy): Config | null {
   };
 }
 
-function readToken(request: Request, source: AccessPolicy['tokenSource']): string | null {
+function readToken(request: Request, source: AccessPolicy['tokenSource']): string | 'no_token' | 'oversize' {
   const header = request.headers.get(ACCESS_TOKEN_HEADER);
   const token =
     header !== null && (header !== '' || source.emptyHeader === 'missing')
       ? header
       : readCookie(request, ACCESS_TOKEN_COOKIE, source.cookie);
-  if (!token || token.length > ACCESS_MAX_TOKEN_CHARS) return null;
-  return token;
+  if (!token) return 'no_token';
+  return token.length > ACCESS_MAX_TOKEN_CHARS ? 'oversize' : token;
 }
 
 interface ParsedToken {
@@ -276,32 +307,37 @@ function audienceValid(aud: unknown, config: Config): boolean {
   return config.exactAudience ? aud.length === 1 && aud[0] === config.audience : aud.includes(config.audience);
 }
 
-/** Who the token identifies: the owner (`'owner'`), a listed service token (its client ID), or nobody (null). */
-function identity(claims: JsonObject, config: Config): 'owner' | { readonly serviceToken: string } | null {
+/** The first time or audience claim that refuses the token, or null (SPEC.md §2 "Claims"). */
+function claimsProblem(claims: JsonObject, config: Config): AccessFailureDetail | null {
   const now = nowSeconds();
-  const { aud, exp, iat, nbf, sub, email } = claims;
-  const common =
-    claims.iss === config.issuer &&
-    audienceValid(aud, config) &&
-    finite(exp) &&
-    exp > now &&
-    finite(iat) &&
-    iat < now + IAT_SKEW_SECONDS &&
-    (!Object.hasOwn(claims, 'nbf') || (finite(nbf) && nbf <= now + config.nbfLeeway));
-  if (!common) return null;
+  const { aud, exp, iat, nbf } = claims;
+  if (claims.iss !== config.issuer) return 'issuer';
+  if (!audienceValid(aud, config)) return 'audience';
+  if (!finite(exp) || !finite(iat)) return 'claims';
+  if (exp <= now) return 'expired';
+  if (iat >= now + IAT_SKEW_SECONDS) return 'not_yet_valid';
+  if (Object.hasOwn(claims, 'nbf')) {
+    if (!finite(nbf)) return 'claims';
+    if (nbf > now + config.nbfLeeway) return 'not_yet_valid';
+  }
+  return null;
+}
+
+/** Who the token identifies: the owner (`'owner'`), a listed service token (its client ID), or why nobody. */
+function identity(claims: JsonObject, config: Config): 'owner' | { readonly serviceToken: string } | AccessFailureDetail {
+  const problem = claimsProblem(claims, config);
+  if (problem !== null) return problem;
+  const { sub, email } = claims;
   if (Object.hasOwn(claims, 'email')) {
+    if (typeof sub !== 'string' || sub === '') return 'claims';
     const owner =
-      typeof sub === 'string' &&
-      sub !== '' &&
-      typeof email === 'string' &&
-      ASCII_EMAIL.test(email) &&
-      config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email);
-    return owner ? 'owner' : null;
+      typeof email === 'string' && ASCII_EMAIL.test(email) && config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email);
+    return owner ? 'owner' : 'not_owner';
   }
   // A service token carries no email; Access sets `common_name` to its client ID and `sub` to "".
   const name = claims.common_name;
-  if (config.serviceTokens.size === 0 || typeof name !== 'string' || !config.serviceTokens.has(name)) return null;
-  if (Object.hasOwn(claims, 'sub') && typeof sub !== 'string') return null;
+  if (config.serviceTokens.size === 0 || typeof name !== 'string' || !config.serviceTokens.has(name)) return 'not_owner';
+  if (Object.hasOwn(claims, 'sub') && typeof sub !== 'string') return 'claims';
   return { serviceToken: name };
 }
 
@@ -416,24 +452,24 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
     if (config === null) return fail('not_configured');
 
     const token = readToken(request, policy.tokenSource);
-    if (token === null) return fail('missing_token');
+    if (token === 'no_token' || token === 'oversize') return fail('missing_token', token);
     const parsed = parseToken(token);
-    if (parsed === null) return fail('invalid_token');
+    if (parsed === null) return fail('invalid_token', 'malformed');
 
     const key = await signingKey(config, parsed.kid);
     if (key === 'unavailable') return fail('keys_unavailable');
-    if (key === null) return fail('invalid_token');
+    if (key === null) return fail('invalid_token', 'unknown_key');
     let valid: boolean;
     try {
       valid = await crypto.subtle.verify(RS256.name, key, parsed.signature, parsed.signed);
     } catch {
       valid = false;
     }
-    const who = valid ? identity(parsed.claims, config) : null;
-    if (who === null) return fail('invalid_token');
-    return who === 'owner'
-      ? { ok: true, owner: config.owner, bypassed: false }
-      : { ok: true, owner: config.owner, bypassed: false, serviceToken: who.serviceToken };
+    if (!valid) return fail('invalid_token', 'signature');
+    const who = identity(parsed.claims, config);
+    if (who === 'owner') return { ok: true, owner: config.owner, bypassed: false };
+    if (typeof who === 'string') return fail('invalid_token', who);
+    return { ok: true, owner: config.owner, bypassed: false, serviceToken: who.serviceToken };
   }
 
   return {

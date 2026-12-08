@@ -2,7 +2,7 @@
  * The mailsort app's adapter of packages/edge-auth (its SPEC §5.4: the dashboard's and the links app's
  * parameters): Cloudflare Access for the owner on every path but /health, and Origin, a custom CSRF header and JSON media type (cookie `mailsort_csrf`) for every mutation.
  */
-import { asciiLowerCase, createAccessVerifier, verifyCsrf, type AccessFailure, type AccessPolicy } from '@ziyixi/edge-auth';
+import { asciiLowerCase, createAccessVerifier, verifyCsrf, type AccessFailure, type AccessFailureDetail, type AccessPolicy } from '@ziyixi/edge-auth';
 import { publicHost, type Env } from './env.ts';
 
 export const JWKS_TTL_MS = 600_000;
@@ -31,12 +31,12 @@ export function accessPolicy(env: Env): AccessPolicy {
   };
 }
 
-export type Authenticated = { readonly ok: true; readonly owner: string; readonly bypassed: boolean } | { readonly ok: false; readonly failure: AccessFailure };
+export type Authenticated = { readonly ok: true; readonly owner: string; readonly bypassed: boolean } | { readonly ok: false; readonly failure: AccessFailure; readonly detail?: AccessFailureDetail | undefined };
 
 /** The owner of a request, or why not. */
 export async function authenticate(request: Request, env: Env): Promise<Authenticated> {
   const result = await verifier.verify(request, accessPolicy(env));
-  return result.ok ? { ok: true, owner: result.owner, bypassed: result.bypassed } : { ok: false, failure: result.failure };
+  return result.ok ? { ok: true, owner: result.owner, bypassed: result.bypassed } : { ok: false, failure: result.failure, detail: result.detail };
 }
 
 
