@@ -107,6 +107,8 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
   expect(await rt.call('fresh', 'tables')).toEqual([
     ['deliveries', ['rowid', 'subscription_id', 'event_id', 'body', 'state', 'attempts', 'next_at', 'accepted_at', 'error_code']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
+    ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
+    ['newsletter_feedback', ['rowid', 'id', 'kind', 'text', 'issue_date', 'heading', 'created_at', 'removed_at']],
     ['op_runs', ['rowid', 'run_id', 'input', 'op', 'day', 'started_at', 'outcome', 'code', 'finished_at', 'counters']],
     ['own_changes', ['rowid', 'task_id', 'etag']],
     ['private_action_confirmations', ['rowid', 'request_id', 'source', 'notice_id', 'input_hash', 'payload_json', 'state', 'requested_at', 'applied_at', 'result_summary']],

@@ -307,6 +307,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "newsletter-notes_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":newsletter-notes.test.ts"],
+    deps = ["//personal-mcp/worker/src:newsletter-notes"],
+)
+
+proto_vitest_test(
     name = "private-actions_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,
