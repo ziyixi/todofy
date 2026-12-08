@@ -46,7 +46,7 @@ Updated: 2026-12-07
 ## Merge order
 
 1. The private docs pull request (merged as a merge commit, 950e55a5).
-2. This branch, on `main` after #286, #294 and #302, with the gitlink on the private `main`'s head (17c1f337, past
+2. This branch, on `main` after #286, #294 and #302, with the gitlink on the private `main`'s head (2027f309, past
    #294's and #302's pins, so it also ships the private commits merged since); branch CI green (Private Bazel prints
    `PRIVATE_PIN_FORWARD`); squash merge.
 
