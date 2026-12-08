@@ -9,8 +9,8 @@ operations_test = "dashboard/worker/test/home-operations.test.ts"
 config = "dashboard/wrangler.toml"
 # GITHUB_ACTIONS_TOKEN: the read-only GitHub token of worker/src/github-actions.ts and infra-changes.ts (Actions read on
 # this repository only), the optional GitHub secret DASHBOARD_GITHUB_ACTIONS_TOKEN (deploy/deploy-vars.mjs).
-# ALERT_MAIL_API_KEY, ALERT_MAIL_FROM: the owner's fallback mail (worker/src/alert-mail.ts), a sending-only Resend key and
-# its sender, the optional GitHub secrets DASHBOARD_ALERT_MAIL_API_KEY and DASHBOARD_ALERT_MAIL_FROM (both or neither).
+# ALERT_MAIL_API_KEY, ALERT_MAIL_FROM: the retired fallback mail's Resend key and sender (docs/design.md §5.6), the
+# optional GitHub secrets DASHBOARD_ALERT_MAIL_API_KEY and DASHBOARD_ALERT_MAIL_FROM; declared only, nothing reads them.
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN", "GITHUB_ACTIONS_TOKEN", "ALERT_MAIL_API_KEY",
   "ALERT_MAIL_FROM"]
 # The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.

@@ -326,13 +326,6 @@ export class ItemStore {
     pruneAudit(this.storage.sql, now - policy.audit_ms);
   }
 
-  /** The brief's reads, without recording one (alert-mail.ts). */
-  briefReads(): BriefReads {
-    const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
-    const stored = row === undefined ? {} : JSON.parse(row.doc) as { last_read_at?: number; last_full_at?: number };
-    return { last_read_at: stored.last_read_at ?? null, last_full_at: stored.last_full_at ?? null };
-  }
-
   /** The last full brief read, without recording one; null before the first. */
   lastFullRead(): number | null {
     const row = this.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];

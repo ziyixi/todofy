@@ -421,8 +421,6 @@ export const ACTIONS_CALLS_PER_TICK = 1;
  * commits, and only once that path's last read is two hours old. Counted in outboundPerTick() like the Actions read.
  */
 export const CHANGES_CALLS_PER_TICK = 1;
-/** The owner's fallback mail (alert-mail.ts, design §5.6): at most one Resend call per tick, counted in outboundPerTick(). */
-export const ALERT_MAIL_CALLS_PER_TICK = 1;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */
