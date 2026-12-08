@@ -230,6 +230,12 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             diagnostics.observations({"event": "private_step", "step": "gateway_health", "outcome": "failed"}),
             {("STEP", "GATEWAY_HEALTH", "FAILED")},
         )
+        for step in ("oidc_client", "oidc_secret", "owner", "service_tokens"):
+            with self.subTest(step=step):
+                self.assertEqual(
+                    diagnostics.observations({"event": "private_step", "step": step, "outcome": "failed"}),
+                    {("STEP", step.upper(), "FAILED")},
+                )
         for changes in (
             {"step": "synthetic-private-name"},
             {"step": "ROLLOUT"},
