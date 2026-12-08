@@ -53,11 +53,11 @@ export function billingDue(doc: BillingDoc, now: number): boolean {
   return last === null || last.month !== utcMonth(now) || now - last.checkedMs >= BILLING_REFRESH_MS;
 }
 
-/** The request for the month to date: no grouping and no time buckets, so the API answers one total row. */
+/** The request for the month to date: no grouping, no time buckets and no page size, so the API answers one total row. */
 export function billingRequest(key: string, now: number): Request {
   const date = new Date(now);
   const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString();
-  const url = `${BILLING_URL}?starting_at=${encodeURIComponent(start)}&limit=1000`;
+  const url = `${BILLING_URL}?starting_at=${encodeURIComponent(start)}`;
   return new Request(url, {
     headers: {
       'x-api-key': key,
@@ -110,7 +110,8 @@ export async function refreshBilling(doc: BillingDoc, key: string, now: number, 
 
 /**
  * Ops counters: the month's billed USD and the data's age while the last success is this month's, and
- * `anthropic_billing_failed` (1) while the latest attempt failed. None while billing is off and nothing is kept.
+ * `anthropic_billing_failed` (1) while the latest attempt failed, with `anthropic_billing_status` naming the HTTP
+ * status when the API answered one (401 or 403 is a key without Admin API access). None while billing is off.
  */
 export function billingCounters(doc: BillingDoc, now: number): Record<string, number> {
   const counters: Record<string, number> = {};
@@ -119,6 +120,10 @@ export function billingCounters(doc: BillingDoc, now: number): Record<string, nu
     counters['anthropic_billed_month_usd'] = Math.round(last.cents) / 100;
     if (last.refreshedMs !== null) counters['anthropic_billed_age_hours'] = Math.max(0, Math.floor((now - last.refreshedMs) / 3_600_000));
   }
-  if (doc.failure !== null) counters['anthropic_billing_failed'] = 1;
+  if (doc.failure !== null) {
+    counters['anthropic_billing_failed'] = 1;
+    const status = /^[1-5][0-9]{2}$/.test(doc.failure.reason) ? Number(doc.failure.reason) : null;
+    if (status !== null) counters['anthropic_billing_status'] = status;
+  }
   return counters;
 }
