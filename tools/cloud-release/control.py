@@ -52,10 +52,11 @@ RETIRED_WEBSITE_BINDINGS = {
 # Its direct Gemini URL and model-chain variables move to Model Router.
 # Mailsort replaces Workers AI with its native Claude API client (2026-10-24).
 # Model Router owns the migrated caller connections: Mailsort's direct executor URL retires.
+# Mailsort's Haiku comparison run ended once its per-mail model became Haiku (2026-12-08).
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
 RETIRED_BINDINGS: dict[str, set[str]] = {
     "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
-    "mailsort": {"AI", "CODEX_ENDPOINT_URL"},
+    "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
 }
 
 

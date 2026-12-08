@@ -859,7 +859,7 @@ class DriftAcceptance(unittest.TestCase):
         # Only these exact owner-approved retirements may pass a normal release.
         self.assertEqual(control.RETIRED_BINDINGS, {
             "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
-            "mailsort": {"AI", "CODEX_ENDPOINT_URL"},
+            "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
         })
         for app, names in control.RETIRED_BINDINGS.items():
             for path in control.WORKERS[app]:
@@ -976,6 +976,35 @@ class DriftAcceptance(unittest.TestCase):
                 {"script": "mailsort", "field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"},
             ],
         })
+        self.assert_readonly(fixture)
+
+    def test_normal_mailsort_release_removes_the_ended_comparison_model(self):
+        fixture = self.fixture("mailsort")
+        fixture.bindings().append(
+            {"name": "COMPARISON_MODEL", "type": "plain_text", "text": "synthetic-model"}
+        )
+        fixture.binding("BUILD_SHA")["text"] = "b" * 40
+        output = io.StringIO()
+        with redirect_stdout(output):
+            required = preflight(ROOT, "mailsort", SHA, False, fixture.cloud, fixture.github)
+        self.assertTrue(required)
+        self.assertEqual(json.loads(output.getvalue()), {
+            "state": "repairable", "changes": [
+                {"script": "mailsort", "field": "COMPARISON_MODEL", "reason": "RETIRED_BINDING"},
+                {"script": "mailsort", "field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"},
+            ],
+        })
+        self.assert_readonly(fixture)
+        fixture = self.fixture("mailsort")
+        fixture.bindings().append(
+            {"name": "COMPARISON_MODEL", "type": "plain_text", "text": "synthetic-model"}
+        )
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
+        ):
+            preflight(ROOT, "mailsort", SHA, True, fixture.cloud, fixture.github)
         self.assert_readonly(fixture)
 
     def test_ai_retirement_does_not_allow_other_bindings_apps_or_repairs(self):
