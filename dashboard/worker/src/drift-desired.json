@@ -742,6 +742,12 @@
           "source": "config"
         },
         {
+          "name": "ANTHROPIC_ADMIN_KEY",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
           "name": "ANTHROPIC_API_KEY",
           "type": "secret_text",
           "source": "manual",

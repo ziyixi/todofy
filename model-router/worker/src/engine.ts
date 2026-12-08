@@ -25,6 +25,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type SpendProvider } from './store.ts';
+import { BILLING_STORAGE_KEY, NO_BILLING, billingDue, billingKey, refreshBilling, type BillingDoc } from './billing.ts';
 import { validateConfig, outputProblem, providerOutputSchema, callerOutput, budget, MAX_INPUT_BYTES } from './schema.ts';
 import { modelCatalog, providerFor, routeFor } from './catalog.ts';
 import { executorClient } from './executor.ts';
@@ -561,6 +562,18 @@ export class RouterEngine extends DurableObject<Env> {
       usage: result.usage,
       error: trace.generation.error,
     });
+  }
+  /** The kept Anthropic bill (billing.ts), read only. */
+  async billingDoc(): Promise<BillingDoc> {
+    return (await this.ctx.storage.get<BillingDoc>(BILLING_STORAGE_KEY)) ?? NO_BILLING;
+  }
+  /** One request to the Anthropic cost API when the admin key is set and the kept bill is due (billing.ts); never throws. */
+  async refreshBillingIfDue(): Promise<void> {
+    const key = billingKey(this.env);
+    const now = Date.now();
+    const doc = await this.billingDoc();
+    if (key === null || !billingDue(doc, now)) return;
+    await this.ctx.storage.put(BILLING_STORAGE_KEY, await refreshBilling(doc, key, now, fetch));
   }
   async backupStatus(): Promise<{ completedMs: number; startedMs: number }> {
     const last = await this.ctx.storage.get<{ time: number }>('last-backup');
