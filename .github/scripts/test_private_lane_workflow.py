@@ -1,5 +1,5 @@
-"""The Private lane workflow: its triggers, job gates, permissions and the inputs that reach each job, in old mode
-(the shadow), in new mode (release, Home redeploy, settle) and in a rehearsal.
+"""The Private lane workflow: its triggers, job gates, permissions and the inputs that reach each job, on main
+(release, Home redeploy, settle) and in a rehearsal.
 
 Job gates are evaluated with workflow_sources.job_condition (GitHub's expression semantics, the implied success()
 included, over the whole needs chain), strictly: every truth table sets each context value it reads for each event.
@@ -20,8 +20,7 @@ from workflow_sources import ROOT, evaluate, job_condition, success_gaps, workfl
 WORKFLOW = ROOT / ".github/workflows/private-deploy.yml"
 SHA = "d" * 40
 OTHER = "3" * 40
-JOBS = {"select", "plan", "admit", "release", "home", "home-artifact", "home-deploy", "identity", "report", "deferred",
-        "settle"}
+JOBS = {"select", "plan", "admit", "release", "home", "home-artifact", "home-deploy", "deferred", "settle"}
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 # The files this change adds; the private-name scan below reads them directly, tracked or not.
 # The new sources. The new Markdown (the handoff and the docs section) is not in the audit tests' repository copy:
@@ -52,53 +51,28 @@ def event_context(event="workflow_run", **changes):
         "github.event.workflow_run.head_sha": SHA if run else None,
         "github.event.workflow_run.head_repository.full_name": "ziyixi/todofy" if run else None,
         "inputs.force_home": False if inputs else None,
-        "inputs.calibrate_base": "" if inputs else None,
-        "inputs.compare_with": "" if inputs else None,
     }
     value.update(changes)
     return value
 
 
 def lane_context(event="workflow_run", **changes):
-    """An old-mode (shadow) run whose select proceeded on main: every select output and job result the later gates
-    read; the new-mode jobs were skipped, so their outputs are empty."""
+    """A run on main whose select proceeded and that admit let go in this attempt: it released, Home's inputs
+    differed, and Home's archive was built and deployed. Every select output and job result the later gates read."""
     value = event_context(event)
     value.update({
         "needs.select.result": "success",
-        "needs.select.outputs.mode": "old",
         "needs.select.outputs.proceed": "true",
         "needs.select.outputs.reason": "ready",
-        "needs.select.outputs.freeze": "false",
-        "needs.select.outputs.attempt": "1",
         "needs.select.outputs.shadow_base": OTHER,
         "needs.plan.result": "success",
-        "needs.admit.result": "skipped",
-        "needs.admit.outputs.go": "",
-        "needs.admit.outputs.reason": "",
-        "needs.admit.outputs.attempt": "",
-        "needs.admit.outputs.release_required": "",
-        "needs.release.result": "skipped",
-        "needs.home.result": "success",
-        "needs.home.outputs.redeploy": "false",
-        "needs.home-artifact.result": "skipped",
-        "needs.home-deploy.result": "skipped",
-    })
-    value.update(changes)
-    return value
-
-
-def new_context(event="workflow_run", **changes):
-    """A new-mode run on main that admit let go in this attempt: it released, Home's inputs differed, and Home's
-    archive was built and deployed."""
-    value = lane_context(event)
-    value.update({
-        "needs.select.outputs.mode": "new",
         "needs.admit.result": "success",
         "needs.admit.outputs.go": "true",
         "needs.admit.outputs.reason": "ready",
         "needs.admit.outputs.attempt": "1",
         "needs.admit.outputs.release_required": "true",
         "needs.release.result": "success",
+        "needs.home.result": "success",
         "needs.home.outputs.redeploy": "true",
         "needs.home-artifact.result": "success",
         "needs.home-deploy.result": "success",
@@ -108,8 +82,8 @@ def new_context(event="workflow_run", **changes):
 
 
 def rehearsal_context(**changes):
-    """A dispatch on another ref: select answered `rehearsal` in new mode, admit answered, nothing released."""
-    value = new_context("workflow_dispatch", **{
+    """A dispatch on another ref: select answered `rehearsal`, admit answered, nothing released."""
+    value = lane_context("workflow_dispatch", **{
         "github.ref": "refs/heads/feature",
         "needs.select.outputs.reason": "rehearsal",
         "needs.release.result": "skipped",
@@ -136,17 +110,12 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.workflow["name"], "Private lane")
         self.assertEqual(self.workflow["on"], {
             "workflow_run": {"workflows": [self.ci["name"]], "branches": ["main"], "types": ["completed"]},
-            # Daily at 07:23 PST / 08:23 PDT; in old mode it only logs old_mode_schedule.
+            # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
             "schedule": [{"cron": "23 15 * * *"}],
+            # The one dispatch input; nothing else an operator types reaches the lane.
             "workflow_dispatch": {"inputs": {
                 "force_home": {"description": "Treat Home's private inputs as changed, so Home's artifact is built",
                                "type": "boolean", "default": "false"},
-                "calibrate_base": {
-                    "description": "Calibration only; a full public commit on the ref's history to plan the private "
-                                   "release from", "type": "string", "default": ""},
-                "compare_with": {
-                    "description": "Calibration only; a full private commit on the private main to compare Home's "
-                                   "private inputs with", "type": "string", "default": ""},
             }},
         })
         self.assertEqual(self.ci["name"], "CI and deploy")
@@ -158,7 +127,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(self.jobs), JOBS)
         names = {job.get("name") for job in self.jobs.values()}
         self.assertNotIn("CI gate", names)
-        # Only the new-mode release and Home's redeploy deploy, each through its reusable workflow (whose own job holds
+        # Only the release and Home's redeploy deploy, each through its reusable workflow (whose own job holds
         # the environment): no other Worker release, no environment here, no other job named for a deploy.
         self.assertEqual([name for name, job in self.jobs.items()
                           if job.get("uses") == "./.github/workflows/worker-release.yml"], ["home-deploy"])
@@ -179,26 +148,24 @@ class Workflow(unittest.TestCase):
             "select": {"contents": "read", "actions": "read", "deployments": "read"},
             "plan": self.ci["jobs"]["private"]["permissions"],
             "admit": {"contents": "read", "actions": "read"},
-            # Exactly the permissions of ci.yml's existing private-release callers.
-            "release": self.ci["jobs"]["private-deploy"]["permissions"],
+            # Exactly Private release's permissions, which CI's Observer workload access declares too.
+            "release": publisher["permissions"],
             "home": {"contents": "read"},
             "home-artifact": {"contents": "read"},
             # Exactly the permissions of ci.yml's Home deploy.
             "home-deploy": self.ci["jobs"]["dashboard-deploy"]["permissions"],
-            "identity": self.ci["jobs"]["private-deploy"]["permissions"],
-            "report": {"contents": "read"},
             "deferred": {},
             "settle": {"contents": "read"},
         })
         self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read", "packages": "read"})
-        self.assertEqual(self.jobs["identity"]["permissions"], self.ci["jobs"]["observer-access"]["permissions"])
-        self.assertEqual(self.jobs["identity"]["permissions"], publisher["permissions"])
+        self.assertEqual(self.jobs["release"]["permissions"], self.ci["jobs"]["observer-access"]["permissions"])
+        self.assertEqual(self.jobs["release"]["permissions"], {"contents": "read", "checks": "read", "packages": "write",
+                                                               "deployments": "write", "id-token": "write"})
         self.assertEqual(self.jobs["home-deploy"]["permissions"],
                          {"contents": "read", "actions": "read", "deployments": "write"})
-        self.assertEqual([name for name, job in self.jobs.items() if "id-token" in job["permissions"]],
-                         ["release", "identity"])
+        self.assertEqual([name for name, job in self.jobs.items() if "id-token" in job["permissions"]], ["release"])
         self.assertEqual(sorted(name for name, job in self.jobs.items()
-                                if "write" in job["permissions"].values()), ["home-deploy", "identity", "release"])
+                                if "write" in job["permissions"].values()), ["home-deploy", "release"])
         for name, job in self.jobs.items():
             if "steps" in job:
                 with self.subTest(job=name):
@@ -241,17 +208,14 @@ class Workflow(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertFalse(self.runs("select", event_context(event)))
 
-    def group(self, context, variable=""):
-        """The concurrency group Actions puts a run in for `context`, with PRIVATE_LANE `variable`."""
-        return evaluate(self.workflow["concurrency"]["group"],
-                        {**context, "github.run_id": "4242", "vars.PRIVATE_LANE": variable}, strict=True)
+    def group(self, context):
+        """The concurrency group Actions puts a run in for `context`."""
+        return evaluate(self.workflow["concurrency"]["group"], {**context, "github.run_id": "4242"}, strict=True)
 
     def test_a_run_that_cannot_release_never_replaces_a_pending_one(self):
         """GitHub groups a run before any job decides, and a run joining a group replaces the one pending there. A
-        run that may release or redeploy Home joins the ref's group; one that can do neither (a CI completion select
-        skips, the daily run with any value but new, ignoring case, a calibration dispatch) takes a group of its own.
-        Actions compares strings ignoring case, so a daily run with a case variant of new, which select refuses, joins
-        the ref's group. Unset, the variable is new (private_lane.DEFAULT_MODE)."""
+        run that may release or redeploy Home (the daily run and every dispatch) joins the ref's group; a CI
+        completion select skips can do neither and takes a group of its own."""
         main, idle = "private-lane-refs/heads/main", "private-lane-idle-4242"
         workflow_runs = [
             ({}, main),
@@ -266,63 +230,23 @@ class Workflow(unittest.TestCase):
             ({"github.event.workflow_run.head_repository.full_name": "synthetic-fork/todofy"}, idle),
         ]
         for changes, expected in workflow_runs:
-            for variable in ("", None, "old", "new"):
-                with self.subTest(changes=changes, variable=variable):
-                    context = event_context(**changes)
-                    self.assertEqual(self.group(context, variable), expected)
-                    # Exactly the CI completions select proceeds from join main's group.
-                    self.assertIs(self.runs("select", context), expected == main)
-        for variable, expected in (("", main), (None, main), ("old", idle), ("new", main), ("shadow", idle),
-                                   ("NEW", main), ("Old", idle)):
-            with self.subTest(event="schedule", variable=variable):
-                self.assertEqual(self.group(event_context("schedule"), variable), expected)
-        # The group's literal default is the lane's default mode.
-        self.assertEqual(re.findall(r"\(vars\.PRIVATE_LANE \|\| '([a-z]+)'\)", self.workflow["concurrency"]["group"]),
-                         [private_lane.DEFAULT_MODE])
+            with self.subTest(changes=changes):
+                context = event_context(**changes)
+                self.assertEqual(self.group(context), expected)
+                # Exactly the CI completions select proceeds from join main's group.
+                self.assertIs(self.runs("select", context), expected == main)
+        self.assertEqual(self.group(event_context("schedule")), main)
         dispatches = [
             ({}, main),
             ({"inputs.force_home": True}, main),
-            ({"inputs.calibrate_base": OTHER}, idle),
-            ({"inputs.compare_with": OTHER}, idle),
-            ({"inputs.calibrate_base": OTHER, "inputs.compare_with": OTHER, "inputs.force_home": True}, idle),
             ({"github.ref": "refs/heads/feature"}, "private-lane-refs/heads/feature"),
             ({"github.ref": "refs/heads/feature", "inputs.force_home": True}, "private-lane-refs/heads/feature"),
-            ({"github.ref": "refs/heads/feature", "inputs.compare_with": OTHER}, idle),
         ]
         for changes, expected in dispatches:
-            for variable in ("", None, "old", "new"):
-                with self.subTest(event="workflow_dispatch", changes=changes, variable=variable):
-                    group = self.group(event_context("workflow_dispatch", **changes), variable)
-                    self.assertEqual(group, expected)
-                    # A group is named by the ref or the run, never by an input.
-                    self.assertNotIn(OTHER, group)
-
-    def test_old_mode_set_explicitly_groups_runs_as_before_the_default_flipped(self):
-        """With PRIVATE_LANE=old (or any value but new), every run takes the group the expression from before the
-        default flipped gave it; only an unset or empty variable moves, the daily run joining main's group."""
-        group = self.workflow["concurrency"]["group"]
-        clause = "(vars.PRIVATE_LANE || 'new') != 'new'"
-        self.assertEqual(group.count(clause), 1)
-        before = group.replace(clause, "vars.PRIVATE_LANE != 'new'")
-        contexts = [
-            event_context(), event_context(**{"github.event.workflow_run.conclusion": "failure"}),
-            event_context(**{"github.event.workflow_run.event": "workflow_dispatch"}),
-            event_context(**{"github.event.workflow_run.head_sha": OTHER}),
-            event_context("schedule"), event_context("schedule", **{"github.ref": "refs/heads/feature"}),
-            event_context("workflow_dispatch"), event_context("workflow_dispatch", **{"inputs.force_home": True}),
-            event_context("workflow_dispatch", **{"inputs.calibrate_base": OTHER}),
-            event_context("workflow_dispatch", **{"inputs.compare_with": OTHER, "github.ref": "refs/heads/feature"}),
-        ]
-        for context in contexts:
-            for variable in ("old", "OLD", "new", "shadow", "", None):
-                with self.subTest(event=context["github.event_name"], variable=variable):
-                    value = {**context, "github.run_id": "4242", "vars.PRIVATE_LANE": variable}
-                    now, then = evaluate(group, value, strict=True), evaluate(before, value, strict=True)
-                    if variable in ("", None) and context["github.event_name"] == "schedule":
-                        self.assertEqual((now, then),
-                                         (f"private-lane-{context['github.ref']}", "private-lane-idle-4242"))
-                    else:
-                        self.assertEqual(now, then)
+            with self.subTest(event="workflow_dispatch", changes=changes):
+                self.assertEqual(self.group(event_context("workflow_dispatch", **changes)), expected)
+        # No repository variable picks a group, or anything else in the lane.
+        self.assertNotRegex(WORKFLOW.read_text(), r"\bvars\.")
 
     def test_no_job_reads_success_below_a_job_that_runs_past_a_skip(self):
         """GitHub's success(), stated or implied by a bare condition, reads the whole needs chain: a job below admit
@@ -338,80 +262,15 @@ class Workflow(unittest.TestCase):
 
     def test_every_job_is_gated_on_this_repository(self):
         for name in JOBS - {"select"}:
-            for context in (lane_context, new_context, rehearsal_context):
+            for context in (lane_context, rehearsal_context):
                 with self.subTest(job=name, context=context.__name__):
                     self.assertIn("github.repository == 'ziyixi/todofy'", self.jobs[name]["if"])
                     self.assertFalse(self.runs(name, context(**{"github.repository": "synthetic-fork/todofy"}),
                                                cancelled=False))
 
-    def test_identity_runs_only_after_a_main_ci_run_in_old_mode_outside_the_freeze_and_never_on_a_dispatch(self):
-        self.assertTrue(self.runs("identity", lane_context()))
-        for changes in (
-            {"needs.select.result": "failure"},
-            {"needs.select.result": "skipped"},
-            {"needs.select.outputs.mode": "new"},
-            {"needs.select.outputs.mode": None},
-            {"needs.select.outputs.proceed": "false"},
-            {"needs.select.outputs.reason": "ci_busy"},
-            {"needs.select.outputs.reason": "ci_not_green"},
-            {"needs.select.outputs.reason": "rehearsal"},
-            {"needs.select.outputs.reason": "private_busy"},
-            {"needs.select.outputs.reason": "superseded"},
-            {"needs.select.outputs.freeze": "true"},
-            {"needs.select.outputs.freeze": ""},
-            # `Re-run failed jobs` keeps the earlier attempt's select answer.
-            {"github.run_attempt": "2"},
-            {"needs.select.outputs.attempt": "2"},
-            {"needs.select.outputs.attempt": ""},
-            {"needs.select.outputs.attempt": None},
-            {"github.ref": "refs/heads/feature"},
-        ):
-            with self.subTest(changes=changes):
-                self.assertFalse(self.runs("identity", lane_context(**changes)))
-        # `Re-run all jobs` runs select again, which decides afresh in the new attempt.
-        self.assertTrue(self.runs("identity", lane_context(**{"github.run_attempt": "2",
-                                                               "needs.select.outputs.attempt": "2"})))
-        # Of select's reasons only `ready` reaches the check; the shadow jobs follow `proceed`.
-        for reason in private_lane.REASONS:
-            proceed = "true" if reason in private_lane.PROCEEDS else "false"
-            with self.subTest(reason=reason):
-                context = lane_context(**{"needs.select.outputs.reason": reason,
-                                          "needs.select.outputs.proceed": proceed})
-                self.assertIs(self.runs("identity", context), reason == "ready")
-                self.assertIs(self.runs("home", context), proceed == "true")
-                self.assertIs(self.runs("report", context), proceed == "true")
-        # No dispatch reaches it, whatever select answered and whatever the inputs were.
-        for inputs in ({}, {"inputs.force_home": True},
-                       {"inputs.calibrate_base": OTHER, "inputs.compare_with": OTHER}):
-            with self.subTest(inputs=inputs):
-                self.assertFalse(self.runs("identity", lane_context("workflow_dispatch", **inputs)))
-
-    def test_identity_calls_the_publisher_with_constants_and_mains_gitlink_only(self):
-        identity = self.jobs["identity"]
-        caller = self.ci["jobs"]["private-deploy"]
-        self.assertEqual(identity["uses"], "./.github/workflows/private-release.yml")
-        self.assertEqual(identity["needs"], "select")
-        self.assertNotIn("steps", identity)
-        self.assertEqual(identity["with"], {"revision": "${{ needs.select.outputs.revision }}",
-                                            "operation": "k3s-check"})
-        self.assertEqual(identity["secrets"], caller["secrets"])
-        self.assertEqual(identity["secrets"], self.ci["jobs"]["observer-access"]["secrets"])
-        self.assertEqual(len(identity["secrets"]), 8)
-        # Nothing an event or a dispatch supplies reaches revision, operation, expect or manifests.
-        text = json.dumps({key: identity.get(key) for key in ("with", "if", "secrets")})
-        self.assertNotIn("inputs.", text)
-        self.assertNotRegex(text, r"github\.event\.")
-        self.assertNotIn("expect", identity["with"])
-        self.assertNotIn("manifests", identity["with"])
-        # select's revision is the gitlink private_lane.py reads at the checked-out github.sha.
-        select = self.jobs["select"]
-        self.assertEqual(select["outputs"]["revision"], "${{ steps.select.outputs.revision }}")
-        step = next(step for step in self.steps("select") if step.get("id") == "select")
-        self.assertNotIn("revision", json.dumps(step.get("env", {})).lower())
-
-    def test_the_lane_calls_the_private_publisher_only_from_release_and_identity_and_fetches_private_code_only_through_actions(self):
+    def test_the_lane_calls_the_private_publisher_only_from_release_and_fetches_private_code_only_through_actions(self):
         callers = [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"]
-        self.assertEqual(callers, ["release", "identity"])
+        self.assertEqual(callers, ["release"])
         self.assertEqual([name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-check.yml"],
                          ["plan"])
         for name, job in self.jobs.items():
@@ -478,7 +337,6 @@ class Workflow(unittest.TestCase):
         self.assertLess(steps.index(plan), steps.index(catalogues[0]))
         self.assertLess(steps.index(catalogues[1]), steps.index(compare))
         lane_inputs = {
-            "LANE_MODE": "${{ needs.select.outputs.mode }}",
             "LANE_RELEASE_RESULT": "${{ needs.release.result }}",
             "LANE_GITLINK": "${{ needs.select.outputs.revision }}",
             "LANE_HOME_REVISION": "${{ needs.select.outputs.home_revision }}",
@@ -513,18 +371,13 @@ class Workflow(unittest.TestCase):
 
     def test_home_artifact_builds_only_when_home_would_redeploy(self):
         self.assertEqual(self.jobs["home-artifact"]["needs"], ["select", "home"])
-        # The shadow (a force_home calibration's archive included): admit and release were skipped above home.
-        self.assertTrue(self.runs("home-artifact", lane_context(**{"needs.home.outputs.redeploy": "true"})))
-        self.assertTrue(self.runs("home-artifact", lane_context("workflow_dispatch", **{
-            "inputs.force_home": True, "needs.select.outputs.force_home": "true", "needs.home.outputs.redeploy": "true",
-            "needs.plan.result": "skipped"})))
-        # New mode with nothing to release (Home owed, its inputs differ, or forced), from the source itself too,
-        # and a rehearsal: the skipped release and plan above home do not skip Home's archive.
+        # Nothing to release (Home owed, its inputs differ, or forced), from the source itself too, and a rehearsal:
+        # the skipped release and plan above home do not skip Home's archive.
         no_release = {"needs.release.result": "skipped", "needs.admit.outputs.release_required": "false"}
-        for context in (new_context(**no_release), new_context(**no_release, **{"needs.plan.result": "skipped"}),
-                        new_context("schedule", **no_release),
-                        new_context("workflow_dispatch", **no_release, **{"inputs.force_home": True}),
-                        new_context(), rehearsal_context(), rehearsal_context(**{"inputs.compare_with": OTHER})):
+        for context in (lane_context(**no_release), lane_context(**no_release, **{"needs.plan.result": "skipped"}),
+                        lane_context("schedule", **no_release),
+                        lane_context("workflow_dispatch", **no_release, **{"inputs.force_home": True}),
+                        lane_context(), rehearsal_context(), rehearsal_context(**{"inputs.force_home": True})):
             with self.subTest(context=context):
                 self.assertTrue(self.runs("home-artifact", context))
         for changes in ({"needs.home.outputs.redeploy": "false"},
@@ -534,37 +387,43 @@ class Workflow(unittest.TestCase):
                         {"needs.home.outputs.redeploy": "true", "needs.select.result": "failure"}):
             with self.subTest(changes=changes):
                 self.assertFalse(self.runs("home-artifact", lane_context(**changes)))
-        self.assertFalse(self.runs("home-artifact", lane_context(**{"needs.home.outputs.redeploy": "true"}),
-                                   cancelled=True))
-        # The same archive and name as ci.yml's private Home artifact.
+        self.assertFalse(self.runs("home-artifact", lane_context(), cancelled=True))
+        # CI's Worker archive build and upload for Home, named for the tree the recipe downloads.
         steps = self.steps("home-artifact")
-        ci_steps = self.ci["jobs"]["private-home-artifact"]["steps"]
+        ci_steps = self.ci["jobs"]["artifacts"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build the checked Home archive")
-        self.assertEqual(build["run"], next(step["run"] for step in ci_steps
-                                            if step.get("name") == "Build the checked Home archive"))
+        ci_build = next(step for step in ci_steps if step.get("name") == "Build the declared Worker archive")
+        self.assertEqual(build["run"], ci_build["run"].replace('"$RELEASE_APP"', "dashboard")
+                         .replace('"$RELEASE_TARGET"', "//dashboard"))
+        self.assertNotIn("env", build)
         upload = steps[-1]
-        self.assertEqual(upload["with"], {**ci_steps[-1]["with"], "name": "worker-dashboard-${{ steps.tree.outputs.tree }}"})
+        ci_upload = next(step for step in ci_steps if step.get("uses", "").startswith("actions/upload-artifact@")
+                         and step.get("if") == "matrix.kind == 'worker'")
+        self.assertEqual(upload["uses"], ci_upload["uses"])
+        self.assertEqual(upload["with"], {**ci_upload["with"], "name": "worker-dashboard-${{ steps.tree.outputs.tree }}"})
         tree = next(step for step in steps if step.get("id") == "tree")
         self.assertEqual(tree["run"], """printf 'tree=%s\\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT\"""")
+        recipe = workflow_data(ROOT / ".github/workflows/worker-release.yml")
+        download = next(step for step in recipe["jobs"]["release"]["steps"]
+                        if step.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["name"], "worker-${{ inputs.app }}-${{ steps.tree.outputs.tree }}")
 
-    def test_admit_runs_in_new_mode_and_rehearsals_once_the_plan_answered(self):
+    def test_admit_runs_on_main_and_in_rehearsals_once_the_plan_answered(self):
         admit = self.jobs["admit"]
         self.assertEqual(admit["needs"], ["select", "plan"])
         self.assertEqual(admit["outputs"], {key: "${{ steps.admit.outputs." + key + " }}"
                                             for key in ("go", "reason", "attempt", "release_required")})
         for changes in ({}, {"needs.plan.result": "skipped"}):
-            for context in (new_context, rehearsal_context):
+            for context in (lane_context, rehearsal_context):
                 with self.subTest(changes=changes, context=context.__name__):
                     self.assertTrue(self.runs("admit", context(**changes)))
-        self.assertTrue(self.runs("admit", new_context("schedule")))
-        self.assertTrue(self.runs("admit", new_context("workflow_dispatch")))
+        self.assertTrue(self.runs("admit", lane_context("schedule")))
+        self.assertTrue(self.runs("admit", lane_context("workflow_dispatch")))
         for changes in ({"needs.plan.result": "failure"}, {"needs.plan.result": "cancelled"},
-                        {"needs.select.outputs.mode": "old"}, {"needs.select.outputs.mode": ""},
                         {"needs.select.outputs.proceed": "false"}, {"needs.select.result": "failure"}):
             with self.subTest(changes=changes):
-                self.assertFalse(self.runs("admit", new_context(**changes)))
-        self.assertFalse(self.runs("admit", new_context(), cancelled=True))
-        self.assertFalse(self.runs("admit", lane_context()))
+                self.assertFalse(self.runs("admit", lane_context(**changes)))
+        self.assertFalse(self.runs("admit", lane_context(), cancelled=True))
         step = next(step for step in self.steps("admit") if step.get("id") == "admit")
         self.assertEqual(step["env"], {
             "GH_TOKEN": "${{ github.token }}",
@@ -572,20 +431,20 @@ class Workflow(unittest.TestCase):
             "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
             "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
         })
+        check = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        self.assertIn("release_required", check["on"]["workflow_call"]["outputs"])
 
-    def test_release_runs_only_on_main_in_new_mode_when_admit_went_in_this_attempt(self):
+    def test_release_runs_only_on_main_when_admit_went_in_this_attempt(self):
         self.assertEqual(self.jobs["release"]["needs"], ["select", "admit"])
         for event in ("workflow_run", "workflow_dispatch", "schedule"):
             with self.subTest(event=event):
-                self.assertTrue(self.runs("release", new_context(event)))
-        self.assertTrue(self.runs("release", new_context("workflow_dispatch", **{"inputs.force_home": True})))
+                self.assertTrue(self.runs("release", lane_context(event)))
+        self.assertTrue(self.runs("release", lane_context("workflow_dispatch", **{"inputs.force_home": True})))
         # `Re-run all jobs` admits afresh in the new attempt.
-        self.assertTrue(self.runs("release", new_context(**{"github.run_attempt": "2",
-                                                             "needs.admit.outputs.attempt": "2"})))
+        self.assertTrue(self.runs("release", lane_context(**{"github.run_attempt": "2",
+                                                              "needs.admit.outputs.attempt": "2"})))
         for changes in (
             {"github.ref": "refs/heads/feature"},
-            {"needs.select.outputs.mode": "old"},
-            {"needs.select.outputs.mode": ""},
             {"needs.select.outputs.proceed": "false"},
             {"needs.select.result": "failure"},
             {"needs.admit.result": "failure", "needs.admit.outputs.go": ""},
@@ -599,36 +458,39 @@ class Workflow(unittest.TestCase):
             {"needs.admit.outputs.release_required": ""},
         ):
             with self.subTest(changes=changes):
-                self.assertFalse(self.runs("release", new_context(**changes)))
-        self.assertFalse(self.runs("release", new_context(), cancelled=True))
-        for inputs in ({"inputs.calibrate_base": OTHER}, {"inputs.compare_with": OTHER}):
-            with self.subTest(inputs=inputs):
-                self.assertFalse(self.runs("release", new_context("workflow_dispatch", **inputs)))
+                self.assertFalse(self.runs("release", lane_context(**changes)))
+        self.assertFalse(self.runs("release", lane_context(), cancelled=True))
         for reason in private_lane.ADMIT_REASONS:
             with self.subTest(reason=reason):
-                context = new_context(**{"needs.admit.outputs.reason": reason,
-                                         "needs.admit.outputs.go": "true" if reason == "ready" else "false"})
+                context = lane_context(**{"needs.admit.outputs.reason": reason,
+                                          "needs.admit.outputs.go": "true" if reason == "ready" else "false"})
                 self.assertIs(self.runs("release", context), reason == "ready")
 
-    def test_release_calls_the_publisher_as_ci_does_with_mains_gitlink_only(self):
-        release, caller = self.jobs["release"], self.ci["jobs"]["private-deploy"]
-        self.assertEqual(release["uses"], caller["uses"])
-        # CI's caller's revision, and main must still be this run's commit when the release holds the lock.
+    def test_release_calls_the_publisher_with_mains_gitlink_only(self):
+        release = self.jobs["release"]
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        self.assertEqual(release["uses"], "./.github/workflows/private-release.yml")
+        # A release (the publisher's default operation) of main's gitlink, and main must still be this run's commit
+        # when the release holds the lock.
         self.assertEqual(release["with"], {"revision": "${{ needs.select.outputs.revision }}",
                                            "require_current_main": "true"})
-        self.assertEqual(set(release["with"]) - {"require_current_main"}, set(caller["with"]))
-        self.assertNotIn("require_current_main", caller["with"])
-        self.assertEqual(release["secrets"], caller["secrets"])
-        self.assertEqual(release["permissions"], caller["permissions"])
+        self.assertLessEqual(set(release["with"]), set(publisher["on"]["workflow_call"]["inputs"]))
+        self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["operation"]["default"], "release")
+        # The secrets CI's Observer workload access hands the same publisher, and every one the publisher requires.
+        self.assertEqual(release["secrets"], self.ci["jobs"]["observer-access"]["secrets"])
+        self.assertEqual(set(release["secrets"]), set(publisher["on"]["workflow_call"]["secrets"]))
         self.assertEqual(len(release["secrets"]), 8)
         self.assertNotIn("steps", release)
-        text = json.dumps({key: release.get(key) for key in ("with", "secrets")})
+        text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})
         self.assertNotIn("inputs.", text)
         self.assertNotRegex(text, r"github\.event\.")
+        # select's revision is the gitlink private_lane.py reads at the checked-out github.sha.
+        self.assertEqual(self.jobs["select"]["outputs"]["revision"], "${{ steps.select.outputs.revision }}")
+        step = next(step for step in self.steps("select") if step.get("id") == "select")
+        self.assertNotIn("revision", json.dumps(step.get("env", {})).lower())
 
-    def test_home_runs_in_old_mode_and_in_new_mode_after_admit_and_a_needed_release(self):
+    def test_home_runs_after_admit_went_and_a_needed_release(self):
         self.assertEqual(self.jobs["home"]["needs"], ["select", "admit", "release"])
-        self.assertTrue(self.runs("home", lane_context()))
         rows = [
             ({}, True),
             ({"needs.release.result": "skipped", "needs.admit.outputs.release_required": "false"}, True),
@@ -643,30 +505,28 @@ class Workflow(unittest.TestCase):
             ({"needs.admit.result": "skipped", "needs.admit.outputs.go": "", "needs.release.result": "skipped"}, False),
             ({"needs.select.outputs.proceed": "false"}, False),
             ({"needs.select.result": "failure"}, False),
-            ({"needs.select.outputs.mode": ""}, False),
         ]
         for changes, expected in rows:
             with self.subTest(changes=changes):
-                self.assertIs(self.runs("home", new_context(**changes)), expected)
-        self.assertFalse(self.runs("home", new_context(), cancelled=True))
+                self.assertIs(self.runs("home", lane_context(**changes)), expected)
+        self.assertFalse(self.runs("home", lane_context(), cancelled=True))
 
     def test_home_deploy_needs_main_proceed_admit_this_attempt_and_a_redeploy(self):
         deploy = self.jobs["home-deploy"]
         self.assertEqual(deploy["needs"], ["select", "admit", "home", "home-artifact"])
-        self.assertTrue(self.runs("home-deploy", new_context()))
+        self.assertTrue(self.runs("home-deploy", lane_context()))
         # Nothing to release (Home owed a deferred deploy, its inputs differ, or forced): the skipped release, and a
         # plan skipped from the source itself, above home do not skip Home's deploy.
         no_release = {"needs.release.result": "skipped", "needs.admit.outputs.release_required": "false"}
-        for context in (new_context(**no_release), new_context(**no_release, **{"needs.plan.result": "skipped"}),
-                        new_context("schedule", **no_release),
-                        new_context("workflow_dispatch", **no_release, **{"inputs.force_home": True})):
+        for context in (lane_context(**no_release), lane_context(**no_release, **{"needs.plan.result": "skipped"}),
+                        lane_context("schedule", **no_release),
+                        lane_context("workflow_dispatch", **no_release, **{"inputs.force_home": True})):
             with self.subTest(context=context):
                 self.assertTrue(self.runs("home-deploy", context))
-        self.assertTrue(self.runs("home-deploy", new_context("schedule")))
-        self.assertTrue(self.runs("home-deploy", new_context("workflow_dispatch", **{"inputs.force_home": True})))
+        self.assertTrue(self.runs("home-deploy", lane_context("schedule")))
+        self.assertTrue(self.runs("home-deploy", lane_context("workflow_dispatch", **{"inputs.force_home": True})))
         for changes in (
             {"github.ref": "refs/heads/feature"},
-            {"needs.select.outputs.mode": "old"},
             {"needs.select.outputs.proceed": "false"},
             {"needs.select.result": "failure"},
             {"needs.admit.outputs.go": "false"},
@@ -683,13 +543,8 @@ class Workflow(unittest.TestCase):
             {"needs.admit.result": "skipped", "needs.admit.outputs.go": ""},
         ):
             with self.subTest(changes=changes):
-                self.assertFalse(self.runs("home-deploy", new_context(**changes)))
-        self.assertFalse(self.runs("home-deploy", new_context(), cancelled=True))
-        for inputs in ({"inputs.calibrate_base": OTHER}, {"inputs.compare_with": OTHER}):
-            with self.subTest(inputs=inputs):
-                self.assertFalse(self.runs("home-deploy", new_context("workflow_dispatch", **inputs)))
-        self.assertFalse(self.runs("home-deploy", lane_context(**{"needs.home.outputs.redeploy": "true",
-                                                                  "needs.home-artifact.result": "success"})))
+                self.assertFalse(self.runs("home-deploy", lane_context(**changes)))
+        self.assertFalse(self.runs("home-deploy", lane_context(), cancelled=True))
         # ci.yml's Home deploy recipe, from this run's archive, with main still here and CI green here required.
         caller = self.ci["jobs"]["dashboard-deploy"]
         self.assertEqual(deploy["uses"], caller["uses"])
@@ -704,14 +559,14 @@ class Workflow(unittest.TestCase):
         })
         recipe = workflow_data(ROOT / ".github/workflows/worker-release.yml")
         self.assertLessEqual(set(deploy["with"]), set(recipe["on"]["workflow_call"]["inputs"]))
-        self.assertNotIn("inputs.", json.dumps(deploy["with"]))
+        self.assertNotIn("inputs.", json.dumps(deploy))
         self.assertNotRegex(json.dumps(deploy["with"]), r"github\.event\.")
         # The archive home-artifact uploads is the one the recipe downloads from this run.
         self.assertEqual(self.steps("home-artifact")[-1]["with"]["name"], "worker-dashboard-${{ steps.tree.outputs.tree }}")
 
     def test_no_release_or_home_deploy_without_a_proceeding_select_and_a_green_admit_whatever_force_or_owed(self):
         """A red CI run (select skipped), a run select stopped, or one admit refused (CI red at the commit, main moved,
-        freeze, busy) neither releases nor deploys Home, even with force_home or a Home deploy owed."""
+        busy) neither releases nor deploys Home, even with force_home or a Home deploy owed."""
         forced = {"inputs.force_home": True, "needs.select.outputs.force_home": "true",
                   "needs.select.outputs.home_owed": "true", "needs.home.outputs.redeploy": "true"}
         stopped = {"needs.admit.result": "skipped", "needs.admit.outputs.go": "", "needs.admit.outputs.reason": "",
@@ -724,15 +579,15 @@ class Workflow(unittest.TestCase):
             {"needs.select.outputs.proceed": "false", "needs.select.outputs.reason": "ci_not_green", **stopped},
             {"needs.select.outputs.proceed": "false", "needs.select.outputs.reason": "superseded", **stopped},
         ]
-        for reason in ("ci_not_green", "superseded", "freeze", "busy"):
+        for reason in ("ci_not_green", "superseded", "busy"):
             rows.append({"needs.admit.outputs.go": "false", "needs.admit.outputs.reason": reason,
                          "needs.release.result": "skipped", "needs.home.result": "skipped",
                          "needs.home-artifact.result": "skipped"})
         for changes in rows:
             for event in ("workflow_run", "workflow_dispatch", "schedule"):
-                context = new_context(event, **{**(forced if event == "workflow_dispatch" else
-                                                   {key: value for key, value in forced.items()
-                                                    if not key.startswith("inputs.")}), **changes})
+                context = lane_context(event, **{**(forced if event == "workflow_dispatch" else
+                                                    {key: value for key, value in forced.items()
+                                                     if not key.startswith("inputs.")}), **changes})
                 with self.subTest(changes=changes, event=event):
                     for name in ("release", "home", "home-artifact", "home-deploy"):
                         self.assertFalse(self.runs(name, context), name)
@@ -752,68 +607,50 @@ class Workflow(unittest.TestCase):
                         self.assertTrue(self.runs("home", context))
                         self.assertIs(self.runs("home-artifact", context), redeploy == "true")
                         self.assertTrue(self.runs("settle", context))
-                        for name in ("release", "home-deploy", "identity", "report"):
+                        for name in ("release", "home-deploy"):
                             self.assertFalse(self.runs(name, context), name)
                         self.assertIs(self.runs("deferred", context), go == "false")
-        # A calibration rehearsal (compare_with) runs the same way.
-        context = rehearsal_context(**{"inputs.compare_with": OTHER})
-        self.assertTrue(self.runs("home", context))
-        self.assertFalse(self.runs("release", context))
-        self.assertFalse(self.runs("home-deploy", context))
 
-    def test_release_and_home_deploy_never_run_off_main_off_attempt_or_with_a_calibration_input(self):
-        """Over every combination of ref, attempt, calibration input, mode and admit answer, the two production jobs
-        run only on main, in new mode, when admit went in this attempt, with no calibration input."""
+    def test_release_and_home_deploy_never_run_off_main_or_off_attempt(self):
+        """Over every combination of ref, attempt and admit answer, the two production jobs run only on main, when
+        admit went in this attempt."""
         refs = ("refs/heads/main", "refs/heads/feature", "refs/heads/main-copy", "refs/tags/v1")
         for ref in refs:
             for run_attempt, admitted in (("1", "1"), ("2", "1"), ("1", "2"), ("1", "")):
-                for calibration in ({}, {"inputs.calibrate_base": OTHER}, {"inputs.compare_with": OTHER}):
-                    for mode in ("old", "new", ""):
-                        for go in ("true", "false", ""):
-                            context = new_context("workflow_dispatch", **{
-                                "github.ref": ref, "github.run_attempt": run_attempt,
-                                "needs.admit.outputs.attempt": admitted, "needs.select.outputs.mode": mode,
-                                "needs.admit.outputs.go": go, **calibration})
-                            allowed = (ref == "refs/heads/main" and run_attempt == admitted and not calibration
-                                       and mode == "new" and go == "true")
-                            with self.subTest(ref=ref, attempt=(run_attempt, admitted), calibration=calibration,
-                                              mode=mode, go=go):
-                                self.assertIs(self.runs("release", context), allowed)
-                                self.assertIs(self.runs("home-deploy", context), allowed)
+                for go in ("true", "false", ""):
+                    for force_home in (True, False):
+                        context = lane_context("workflow_dispatch", **{
+                            "github.ref": ref, "github.run_attempt": run_attempt, "inputs.force_home": force_home,
+                            "needs.admit.outputs.attempt": admitted, "needs.admit.outputs.go": go})
+                        allowed = ref == "refs/heads/main" and run_attempt == admitted and go == "true"
+                        with self.subTest(ref=ref, attempt=(run_attempt, admitted), go=go, force_home=force_home):
+                            self.assertIs(self.runs("release", context), allowed)
+                            self.assertIs(self.runs("home-deploy", context), allowed)
 
-    def test_the_daily_run_in_old_mode_runs_nothing_after_select(self):
-        context = lane_context("schedule", **{"needs.select.outputs.proceed": "false",
-                                              "needs.select.outputs.reason": "old_mode_schedule",
-                                              "needs.home.result": "skipped", "needs.plan.result": "skipped"})
-        self.assertTrue(self.runs("select", event_context("schedule")))
-        for name in JOBS - {"select"}:
-            with self.subTest(job=name):
-                self.assertFalse(self.runs(name, context))
-        self.assertNotIn("old_mode_schedule", private_lane.PROCEEDS)
-
-    def test_deferred_reports_only_a_freeze_or_a_busy_lock(self):
+    def test_deferred_reports_only_a_busy_lock(self):
         deferred = self.jobs["deferred"]
         self.assertEqual(deferred["needs"], ["select", "admit"])
         self.assertEqual(deferred["permissions"], {})
+        self.assertEqual(private_lane.DEFERRALS, ("busy",))
         for reason in private_lane.ADMIT_REASONS:
             with self.subTest(reason=reason):
-                context = new_context(**{"needs.admit.outputs.reason": reason,
-                                         "needs.admit.outputs.go": "true" if reason == "ready" else "false"})
+                context = lane_context(**{"needs.admit.outputs.reason": reason,
+                                          "needs.admit.outputs.go": "true" if reason == "ready" else "false"})
                 self.assertIs(self.runs("deferred", context), reason in private_lane.DEFERRALS)
-        self.assertFalse(self.runs("deferred", lane_context(**{"needs.admit.outputs.reason": "busy"})))
-        self.assertFalse(self.runs("deferred", new_context(**{"needs.admit.result": "failure",
-                                                              "needs.admit.outputs.reason": "busy"})))
+        self.assertFalse(self.runs("deferred", lane_context(**{"needs.admit.result": "failure",
+                                                               "needs.admit.outputs.reason": "busy"})))
+        self.assertFalse(self.runs("deferred", lane_context(**{"needs.admit.result": "skipped",
+                                                               "needs.admit.outputs.reason": ""})))
         # A deferral is reported whether or not the plan ran (from the source itself it is skipped).
-        self.assertTrue(self.runs("deferred", new_context(**{"needs.plan.result": "skipped",
-                                                             "needs.admit.outputs.reason": "busy",
-                                                             "needs.admit.outputs.go": "false"})))
-        self.assertFalse(self.runs("deferred", new_context(**{"needs.admit.outputs.reason": "busy"}), cancelled=True))
-        self.assertEqual(set(private_lane.DEFERRALS), {"freeze", "busy"})
+        self.assertTrue(self.runs("deferred", lane_context(**{"needs.plan.result": "skipped",
+                                                              "needs.admit.outputs.reason": "busy",
+                                                              "needs.admit.outputs.go": "false"})))
+        self.assertFalse(self.runs("deferred", lane_context(**{"needs.admit.outputs.reason": "busy"}), cancelled=True))
         step = deferred["steps"][0]
         self.assertEqual(step["env"], {"LANE_ADMIT_REASON": "${{ needs.admit.outputs.reason }}"})
-        for reason, code, line in (("freeze", 0, "::notice::PRIVATE_LANE_DEFERRED reason=freeze\n"),
-                                   ("busy", 0, "::notice::PRIVATE_LANE_DEFERRED reason=busy\n"),
+        for reason, code, line in (("busy", 0, "::notice::PRIVATE_LANE_DEFERRED reason=busy\n"),
                                    ("ready", 1, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
+                                   ("superseded", 1, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
                                    ("busy\n::error::x", 1, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
                                    ("", 1, "::error::PRIVATE_LANE_INPUT_INVALID\n")):
             with self.subTest(reason=reason):
@@ -821,7 +658,7 @@ class Workflow(unittest.TestCase):
                                         env={"PATH": os.environ["PATH"], "LANE_ADMIT_REASON": reason}, check=False)
                 self.assertEqual((result.returncode != 0, result.stdout), (bool(code), line))
 
-    def test_settle_evaluates_every_proceeded_new_mode_run_but_a_superseded_or_deferred_one(self):
+    def test_settle_evaluates_every_proceeded_run_but_a_superseded_or_deferred_one(self):
         settle = self.jobs["settle"]
         self.assertEqual(settle["needs"], ["select", "plan", "admit", "release", "home", "home-artifact",
                                            "home-deploy"])
@@ -831,22 +668,20 @@ class Workflow(unittest.TestCase):
                         {"needs.admit.outputs.reason": "ci_not_green", "needs.admit.outputs.go": "false"},
                         {"needs.plan.result": "failure"}, {"needs.home-deploy.result": "failure"}):
             with self.subTest(changes=changes):
-                self.assertTrue(self.runs("settle", new_context(**changes)))
-        self.assertTrue(self.runs("settle", new_context(), cancelled=True))
-        for reason in ("superseded", "freeze", "busy"):
+                self.assertTrue(self.runs("settle", lane_context(**changes)))
+        self.assertTrue(self.runs("settle", lane_context(), cancelled=True))
+        for reason in ("superseded", "busy"):
             with self.subTest(reason=reason):
-                self.assertFalse(self.runs("settle", new_context(**{"needs.admit.outputs.reason": reason,
-                                                                    "needs.admit.outputs.go": "false"})))
+                self.assertFalse(self.runs("settle", lane_context(**{"needs.admit.outputs.reason": reason,
+                                                                     "needs.admit.outputs.go": "false"})))
                 self.assertTrue(self.runs("settle", rehearsal_context(**{"needs.admit.outputs.reason": reason,
                                                                          "needs.admit.outputs.go": "false"})))
-        for changes in ({"needs.select.outputs.mode": "old"}, {"needs.select.outputs.proceed": "false"},
-                        {"needs.select.result": "failure"}, {"needs.select.result": "skipped"}):
+        for changes in ({"needs.select.outputs.proceed": "false"}, {"needs.select.result": "failure"},
+                        {"needs.select.result": "skipped"}):
             with self.subTest(changes=changes):
-                self.assertFalse(self.runs("settle", new_context(**changes)))
-        self.assertFalse(self.runs("settle", lane_context()))
+                self.assertFalse(self.runs("settle", lane_context(**changes)))
         step = next(step for step in self.steps("settle") if step.get("id") == "settle")
         self.assertEqual(step["env"], {
-            "LANE_MODE": "${{ needs.select.outputs.mode }}",
             "LANE_REASON": "${{ needs.select.outputs.reason }}",
             "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
             "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
@@ -865,7 +700,7 @@ class Workflow(unittest.TestCase):
         })
         # The real script on the job's environment: a run that released and redeployed Home settles; the same run
         # with its release cancelled does not.
-        settled = {"LANE_MODE": "new", "LANE_REASON": "ready", "GITHUB_SHA": SHA, "LANE_PLAN_RESULT": "success",
+        settled = {"LANE_REASON": "ready", "GITHUB_SHA": SHA, "LANE_PLAN_RESULT": "success",
                    "LANE_RELEASE_REQUIRED": "true", "LANE_SHADOW_BASE": OTHER, "LANE_ADMIT_RESULT": "success",
                    "LANE_ADMIT_GO": "true", "LANE_RELEASE_RESULT": "success", "LANE_GITLINK": "a" * 40,
                    "LANE_HOME_REVISION": "b" * 40, "LANE_HOME_RESULT": "success", "LANE_HOME_USED": "a" * 40,
@@ -879,36 +714,6 @@ class Workflow(unittest.TestCase):
                                              real=True)
         self.assertEqual((result.returncode, result.stdout, output), (1, "::error::PRIVATE_LANE_NOT_SETTLED\n", ""))
 
-    def test_report_runs_after_select_proceeded_whatever_plan_and_home_did(self):
-        report = self.jobs["report"]
-        self.assertEqual(report["needs"], ["select", "plan", "home"])
-        for changes in ({}, {"needs.plan.result": "skipped"}, {"needs.plan.result": "failure"},
-                        {"needs.home.result": "failure"}, {"needs.home.result": "skipped"}):
-            with self.subTest(changes=changes):
-                self.assertTrue(self.runs("report", lane_context(**changes)))
-        self.assertFalse(self.runs("report", lane_context(), cancelled=True))
-        self.assertFalse(self.runs("report", lane_context(**{"needs.select.outputs.proceed": "false"})))
-        self.assertFalse(self.runs("report", lane_context(**{"needs.select.result": "failure"})))
-        # The shadow report is old mode's; a new-mode run and a rehearsal settle instead.
-        self.assertFalse(self.runs("report", new_context()))
-        self.assertFalse(self.runs("report", rehearsal_context()))
-        step = self.steps("report")[-1]
-        self.assertEqual(step["env"], {
-            "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
-            "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
-            "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
-            "LANE_HOME_RESULT": "${{ needs.home.result }}",
-            "LANE_REDEPLOY": "${{ needs.home.outputs.redeploy }}",
-            "LANE_OLD_RELEASE": "${{ needs.select.outputs.old_release }}",
-            "LANE_OLD_HOME": "${{ needs.select.outputs.old_home }}",
-            "LANE_FORCE_HOME": "${{ needs.select.outputs.force_home }}",
-            "LANE_HOME_BEFORE": "${{ needs.select.outputs.home_before }}",
-            "LANE_HOME_AFTER": "${{ needs.select.outputs.home_after }}",
-            "LANE_HOME_REVISION": "${{ needs.select.outputs.home_revision }}",
-        })
-        check = workflow_data(ROOT / ".github/workflows/private-check.yml")
-        self.assertIn("release_required", check["on"]["workflow_call"]["outputs"])
-
     def test_select_publishes_every_decision_and_reads_inputs_only_through_its_environment(self):
         select = self.jobs["select"]
         self.assertEqual(select["outputs"], {key: "${{ steps.select.outputs." + key + " }}"
@@ -916,34 +721,21 @@ class Workflow(unittest.TestCase):
         step = next(step for step in self.steps("select") if step.get("id") == "select")
         self.assertEqual(step["env"], {
             "GH_TOKEN": "${{ github.token }}",
-            "PRIVATE_LANE": "${{ vars.PRIVATE_LANE }}",
             "LANE_CI_RUN_ID": "${{ github.event.workflow_run.id }}",
             "LANE_FORCE_HOME": "${{ inputs.force_home }}",
-            "LANE_CALIBRATE_BASE": "${{ inputs.calibrate_base }}",
-            "LANE_COMPARE_WITH": "${{ inputs.compare_with }}",
         })
-        # The inputs and the event appear nowhere else but in the release and Home deploy gates, which refuse the
-        # calibration inputs outright, and in the concurrency group, which only picks a group with them: not in
-        # another job, step, with-dict or script.
+        # The dispatch input reaches select's environment only, and the event its gate, the concurrency group and
+        # select's environment: not another job, step, with-dict, condition or script. No repository variable is read.
         text = WORKFLOW.read_text()
         header, body = text.split("\njobs:\n", 1)
         group = self.workflow["concurrency"]["group"]
         self.assertIn(group.splitlines()[-1], header)
-        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", header), ["inputs.calibrate_base", "inputs.compare_with"])
-        self.assertEqual(re.findall(r"\bvars\.[A-Z_]+", header), ["vars.PRIVATE_LANE"])
+        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", text), ["inputs.force_home"])
+        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", json.dumps(step["env"])), ["inputs.force_home"])
+        self.assertNotRegex(text, r"\bvars\.")
         self.assertEqual(sorted(set(re.findall(r"github\.event\.[a-z_.]+", header))), [
             "github.event.workflow_run.conclusion", "github.event.workflow_run.event",
             "github.event.workflow_run.head_repository.full_name", "github.event.workflow_run.head_sha"])
-        self.assertEqual(len(re.findall(r"\binputs\.", body)), 7)
-        self.assertEqual(len(re.findall(r"\binputs\.", text)), 9)
-        for name in ("release", "home-deploy"):
-            with self.subTest(job=name):
-                condition = self.jobs[name]["if"]
-                self.assertEqual(re.findall(r"\S*inputs\.\S+", condition), ["!inputs.calibrate_base", "!inputs.compare_with"])
-                self.assertNotIn("inputs.", json.dumps({key: value for key, value in self.jobs[name].items()
-                                                        if key != "if"}))
-        self.assertEqual(len(re.findall(r"\bvars\.", body)), 1)
-        self.assertEqual(len(re.findall(r"\bvars\.", text)), 2)
         self.assertEqual(sorted(re.findall(r"github\.event\.[a-z_.]+", body)), sorted([
             "github.event.workflow_run.conclusion", "github.event.workflow_run.event",
             "github.event.workflow_run.head_branch", "github.event.workflow_run.head_repository.full_name",
@@ -972,8 +764,8 @@ class Workflow(unittest.TestCase):
                         self.assertEqual(set(step["with"]) - {"ref", "persist-credentials", "fetch-depth"}, set())
                 elif "uses" in step and not step["uses"].startswith("./"):
                     self.assertRegex(step["uses"], r"^[\w./-]+@[0-9a-f]{40}$")
-        # select, admit, home, home-artifact, report and settle.
-        self.assertEqual(checkouts, 6)
+        # select, admit, home, home-artifact and settle.
+        self.assertEqual(checkouts, 5)
         self.assertNotIn("head_sha }}", WORKFLOW.read_text())
 
     def run_step(self, job, step_id, environment, *, real=False):
@@ -1008,14 +800,14 @@ class Workflow(unittest.TestCase):
                 result, arguments, _, output = self.run_step(job, step_id, {})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(arguments, [".github/scripts/private_lane.py", operation, "--github-output", output])
-        report = self.steps("report")[-1]
-        self.assertEqual(report["run"], 'python3 .github/scripts/private_lane.py report --github-output "$GITHUB_OUTPUT"')
+        scripts = [step["run"] for job in self.jobs.values() for step in job.get("steps", [])
+                   if "private_lane.py" in step.get("run", "")]
+        self.assertEqual(len(scripts), 5)
 
     def test_the_home_steps_hand_their_boolean_to_the_job_output(self):
         first, second = "a" * 40, "b" * 40
-        environment = {"LANE_MODE": "old", "LANE_RELEASE_RESULT": "skipped", "LANE_GITLINK": OTHER,
-                       "LANE_HOME_REVISION": first, "LANE_HOME_BEFORE": second, "LANE_HOME_OWED": "false",
-                       "LANE_FORCE_HOME": "false"}
+        environment = {"LANE_RELEASE_RESULT": "skipped", "LANE_GITLINK": OTHER, "LANE_HOME_REVISION": first,
+                       "LANE_HOME_BEFORE": second, "LANE_HOME_OWED": "false", "LANE_FORCE_HOME": "false"}
         result, _, output, _ = self.run_step("home", "plan", environment, real=True)
         self.assertEqual((result.returncode, result.stdout, output), (0, "", f"compare=true\nrevision={first}\n"))
         with tempfile.TemporaryDirectory() as runner:
@@ -1026,20 +818,20 @@ class Workflow(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, output),
                          (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n", "redeploy=true\nreason=digest\n"))
         # After this run's release, R is the released gitlink, not the previously released commit.
-        result, _, output, _ = self.run_step("home", "plan", {**environment, "LANE_MODE": "new",
-                                                              "LANE_RELEASE_RESULT": "success"}, real=True)
+        result, _, output, _ = self.run_step("home", "plan", {**environment, "LANE_RELEASE_RESULT": "success"},
+                                             real=True)
         self.assertEqual((result.returncode, output), (0, f"compare=true\nrevision={OTHER}\n"))
         # A failed or cancelled release never reaches Home.
         for release in ("failure", "cancelled", ""):
             with self.subTest(release=release):
-                result, _, output, _ = self.run_step("home", "plan", {**environment, "LANE_MODE": "new",
-                                                                      "LANE_RELEASE_RESULT": release}, real=True)
+                result, _, output, _ = self.run_step("home", "plan", {**environment, "LANE_RELEASE_RESULT": release},
+                                                     real=True)
                 self.assertEqual((result.returncode, result.stdout, output),
                                  (1, "::error::PRIVATE_LANE_HOME_INVALID\n", ""))
 
     def test_home_does_not_watch_the_lane(self):
         # Home reads the newest completed runs of its watched workflows. A failed lane run reaches it through Personal
-        # cloud reconcile, which follows the lane in new mode (test_reconcile_workflow), so the lane is not one of them.
+        # cloud reconcile, which follows the lane (test_reconcile_workflow), so the lane is not one of them.
         source = (ROOT / "dashboard/worker/src/github-actions.ts").read_text()
         table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
         self.assertNotIn(WORKFLOW.name, table)

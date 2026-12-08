@@ -889,7 +889,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("ci.yml", "observer-access"): None,
             ("ci.yml", "private-deploy"): None,
             ("private-deploy.yml", "release"): "true",
-            ("private-deploy.yml", "identity"): None,
             ("private-ops.yml", "operate"): "${{ inputs.operation == 'release' }}",
         })
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")

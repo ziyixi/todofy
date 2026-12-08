@@ -286,10 +286,12 @@ class WorkflowContract(unittest.TestCase):
         for name in (metrics.LANE_MARKER, metrics.LANE_HOME_MARKER, metrics.HOME_ARTIFACT):
             self.assertIn(name, ci)
         lane = self.job_names(".github/workflows/private-deploy.yml")
-        for name in (metrics.LANE_ADMIT, metrics.LANE_REPORT, metrics.LANE_HOME_COMPARE, metrics.LANE_DEFERRED,
-                     metrics.LANE_SETTLED, metrics.HOME_RELEASE):
+        for name in (metrics.LANE_ADMIT, metrics.LANE_HOME_COMPARE, metrics.LANE_DEFERRED, metrics.LANE_SETTLED,
+                     metrics.HOME_RELEASE):
             self.assertIn(name, lane)
-        # The lane's release is the private-release category; its read-only check is not a release.
+        # The shadow report is gone from the lane; the report still reads it in runs from before the lane released.
+        self.assertNotIn(metrics.LANE_REPORT, lane)
+        # The lane's release is the private-release category.
         self.assertEqual({name for name in lane if metrics.classify_job(name) == "private-release"},
                          {"Private deploy", "Private deploy / Release pinned private sources"})
         workflow = repo_file(".github/workflows/private-deploy.yml").read_text()

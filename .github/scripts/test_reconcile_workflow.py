@@ -550,18 +550,17 @@ class ReconcileFollowsTheMode(unittest.TestCase):
         self.assertEqual(defaults, ["new", "new"])
 
     def test_every_mode_reader_reads_the_same_variable(self):
-        """CI's mode step, the lane's select, reconcile's condition and the private revision check."""
+        """CI's mode step, reconcile's condition and the private revision check; the lane reads no variable."""
         ci = workflow_data(REPO / ".github/workflows/ci.yml")["jobs"]["changes"]["steps"]
         mode_step = next(step for step in ci if step.get("id") == "lane")
         self.assertEqual(mode_step["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
         self.assertIn("private_lane.py mode", mode_step["run"])
-        select = next(step for step in workflow_data(LANE)["jobs"]["select"]["steps"] if step.get("id") == "select")
-        self.assertEqual(select["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
+        self.assertNotRegex(LANE.read_text(), r"\bvars\.")
         self.assertIn("vars.PRIVATE_LANE", self.condition)
         revision = next(step for step in self.jobs["inventory"]["steps"]
                         if step.get("name") == "Compare the live private sources with the pinned gitlink")
         self.assertEqual(revision["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
-        # The context's standing step reads it through private_lane.mode, as select and the mode step do.
+        # The context's standing step reads it through private_lane.mode, as the mode step does.
         standing = next(step for step in self.jobs["context"]["steps"] if step.get("id") == "standing")
         self.assertEqual(standing["env"]["PRIVATE_LANE"], "${{ vars.PRIVATE_LANE }}")
         self.assertIn('mode(environment.get("PRIVATE_LANE", ""))',
@@ -850,8 +849,10 @@ class LaneApi:
 SELECT = ("Select the private lane run", "success")
 PLAN = ("Plan the private release / Plan and check private targets", "success")
 ADMIT = (private_lane.ADMIT_JOB, "success")
-SKIPPED = {name: (name, "skipped") for name in (private_lane.ADMIT_JOB, private_lane.REPORT_JOB,
-                                               private_lane.DEFERRED_JOB, private_lane.SETTLED_JOB)}
+SKIPPED = {name: (name, "skipped") for name in (private_lane.ADMIT_JOB, private_lane.DEFERRED_JOB,
+                                               private_lane.SETTLED_JOB)}
+# A job of the lane runs from before the lane released, which only compared: such a run decided nothing.
+EARLIER_REPORT = "Report the shadow comparison"
 
 
 NEWER = LaneApi.RUN_ID + 5
@@ -881,16 +882,14 @@ class LaneContextRows(unittest.TestCase):
             return str(refused)
 
     def test_rows(self):
-        settled = (SELECT, PLAN, ADMIT, (private_lane.SETTLED_JOB, "success"), SKIPPED[private_lane.DEFERRED_JOB],
-                   SKIPPED[private_lane.REPORT_JOB])
-        deferred = (SELECT, PLAN, ADMIT, (private_lane.DEFERRED_JOB, "success"), SKIPPED[private_lane.SETTLED_JOB],
-                    SKIPPED[private_lane.REPORT_JOB])
-        superseded = (SELECT, PLAN, ADMIT, SKIPPED[private_lane.DEFERRED_JOB], SKIPPED[private_lane.SETTLED_JOB],
-                      SKIPPED[private_lane.REPORT_JOB])
-        # select stopped the run (ci_busy, superseded, ci_not_green, the old-mode daily run): only select ran.
+        settled = (SELECT, PLAN, ADMIT, (private_lane.SETTLED_JOB, "success"), SKIPPED[private_lane.DEFERRED_JOB])
+        deferred = (SELECT, PLAN, ADMIT, (private_lane.DEFERRED_JOB, "success"), SKIPPED[private_lane.SETTLED_JOB])
+        superseded = (SELECT, PLAN, ADMIT, SKIPPED[private_lane.DEFERRED_JOB], SKIPPED[private_lane.SETTLED_JOB])
+        # select stopped the run (ci_busy, superseded, ci_not_green): only select ran.
         stopped = (SELECT, *SKIPPED.values())
-        shadow = (SELECT, PLAN, SKIPPED[private_lane.ADMIT_JOB], (private_lane.REPORT_JOB, "success"),
-                  SKIPPED[private_lane.DEFERRED_JOB], SKIPPED[private_lane.SETTLED_JOB])
+        # A run from before the lane released: its admit skipped, it only compared.
+        compared = (SELECT, PLAN, SKIPPED[private_lane.ADMIT_JOB], (EARLIER_REPORT, "success"),
+                    SKIPPED[private_lane.DEFERRED_JOB], SKIPPED[private_lane.SETTLED_JOB])
         released_then_cancelled = (SELECT, PLAN, ADMIT, ("Private deploy / Release pinned private sources", "cancelled"),
                                    (private_lane.SETTLED_JOB, "failure"))
         admit_failed_then_cancelled = (SELECT, PLAN, (private_lane.ADMIT_JOB, "failure"),
@@ -902,7 +901,7 @@ class LaneContextRows(unittest.TestCase):
             ("ci_not_green", LaneApi(jobs=settled, green=False), ("ignore", "ci_not_green")),
             ("superseded at admit", LaneApi(jobs=superseded), ("ignore", "superseded")),
             ("ci_busy", LaneApi(jobs=stopped), ("ignore", "stopped")),
-            ("old-mode run", LaneApi(jobs=shadow), ("ignore", "shadow")),
+            ("run from before the lane released", LaneApi(jobs=compared), ("ignore", "stopped")),
             ("failure", LaneApi("failure", jobs=released_then_cancelled), ("failure", "failure")),
             ("timed out", LaneApi("timed_out"), ("failure", "timed_out")),
             ("startup failure", LaneApi("startup_failure"), ("failure", "startup_failure")),
@@ -940,8 +939,8 @@ class LaneContextRows(unittest.TestCase):
              ("failure", "standing")),
             ("stopped, earlier failure", LaneApi(jobs=stopped, lane_runs=earlier("timed_out", "success")),
              ("failure", "standing")),
-            ("old-mode run, earlier failure", LaneApi(jobs=shadow, lane_runs=earlier("failure", "success")),
-             ("failure", "standing")),
+            ("run from before the lane released, earlier failure",
+             LaneApi(jobs=compared, lane_runs=earlier("failure", "success")), ("failure", "standing")),
             ("cancelled pending, earlier failure", LaneApi("cancelled", lane_runs=earlier("failure", "cancelled")),
              ("failure", "standing")),
             ("stopped, earlier settled", LaneApi(jobs=stopped, lane_runs=earlier("success", "success"),

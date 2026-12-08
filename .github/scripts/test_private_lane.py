@@ -1,8 +1,7 @@
-"""The private lane's decisions: the mode, what select proceeds with, Home's redeploy decision, the shadow report, and
-a new-mode run's admit and settle."""
+"""The private lane's decisions: what select proceeds with, Home's redeploy decision, a run's admit and settle, and
+reconcile's reading of a completed run."""
 
 import contextlib
-import datetime
 import io
 import os
 import re
@@ -10,7 +9,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import private_lane
 import private_source
@@ -28,28 +26,22 @@ OLDER = "f" * 40
 # A commit main moved on to after the event.
 NEWER = "9" * 40
 RUN_ID, RUN_NUMBER = "7001", 501
-# The triggering CI run was created at CREATED; records before it are what a lane run at that time would have read.
-CREATED = "2026-12-07T18:00:00Z"
-EARLIER, LATER = "2026-12-07T17:00:00Z", "2026-12-07T18:30:00Z"
-NOW = datetime.datetime(2026, 12, 7, 19, 0, tzinfo=datetime.UTC)
-LOS_ANGELES = ZoneInfo("America/Los_Angeles")
 
 
-def private_record(identifier, parent, created, creator="github-actions[bot]"):
+def private_record(identifier, parent, creator="github-actions[bot]"):
     return {
         "id": identifier,
         "sha": parent,
-        "created_at": created,
         "creator": {"login": creator},
         "payload": {"private_sha": PINS[parent], "parent_sha": parent},
     }
 
 
-def receipt(identifier, private_sha, created, creator="github-actions[bot]", **changes):
+def receipt(identifier, private_sha, creator="github-actions[bot]", **changes):
     payload = {"format": "personal-cloud-release-v1", "workers": []}
     if private_sha is not None:
         payload["private_sha"] = private_sha
-    value = {"id": identifier, "sha": P3, "created_at": created, "creator": {"login": creator}, "payload": payload}
+    value = {"id": identifier, "sha": P3, "creator": {"login": creator}, "payload": payload}
     value.update(changes)
     return value
 
@@ -65,7 +57,6 @@ def ci_run(**changes):
         "head_repository": {"full_name": REPOSITORY},
         "status": "completed",
         "conclusion": "success",
-        "created_at": CREATED,
     }
     value.update(changes)
     return value
@@ -83,9 +74,10 @@ def job(name, conclusion="success"):
     return {"name": name, "conclusion": conclusion, "status": "completed"}
 
 
-# The triggering CI run's jobs in old mode (no marker) and in new mode (the private release left to the lane).
-OLD_JOBS = [job("Changes"), job("CI gate"), job(private_lane.MARKER, "skipped"), job("Private deploy")]
-NEW_JOBS = [job("Changes"), job("CI gate"), job(private_lane.MARKER), job("Private deploy", "skipped")]
+# The triggering CI run's jobs: it did not defer Home to the lane.
+CI_JOBS = [job("Changes"), job("CI gate"), job(private_lane.HOME_MARKER, "skipped")]
+# A CI run that deferred Home to the lane.
+DEFERRED = [job("Changes"), job(private_lane.HOME_MARKER)]
 
 
 def history_run(identifier, head, event="push", **changes):
@@ -106,18 +98,18 @@ class FakeApi:
         self.run = ci_run() if run is None else run
         self.ci_runs = [listed(RUN_NUMBER, "completed", identifier=int(RUN_ID))] if ci_runs is None else ci_runs
         self.ops_runs = ops_runs or []
-        # Run id -> its jobs; the triggering run is an old-mode run unless a test says otherwise.
-        self.jobs = {int(RUN_ID): OLD_JOBS, **(jobs or {})}
+        # Run id -> its jobs; the triggering run did not defer Home unless a test says otherwise.
+        self.jobs = {int(RUN_ID): CI_JOBS, **(jobs or {})}
         # The newest CI runs on main: the triggering run's push, then the push of P3, the commit Home was released from.
         self.history = [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)] if history is None else history
         # CI's completed runs at the source: the triggering run, green.
         self.green = [ci_run()] if green is None else green
         self.main_ref = {"ref": "refs/heads/main", "object": {"sha": main, "type": "commit"}} if main_ref is None \
             else main_ref
-        # CI released SOURCE's pin after the run was created; P3 was the release before it.
-        self.records = [private_record(4, SOURCE, LATER), private_record(3, P3, EARLIER)] if records is None else records
-        # Home redeployed with the new pin after the run was created; before it, Home ran P3's.
-        self.receipts = [receipt(41, A4, LATER), receipt(40, A3, EARLIER)] if receipts is None else receipts
+        # The lane released SOURCE's pin; P3 was the release before it.
+        self.records = [private_record(4, SOURCE), private_record(3, P3)] if records is None else records
+        # Home redeployed with the new pin; before it, Home ran P3's. Both receipts name the public commit P3.
+        self.receipts = [receipt(41, A4), receipt(40, A3)] if receipts is None else receipts
         self.statuses = statuses or {}
         self.failures = failures or {}
         self.requests = []
@@ -195,18 +187,6 @@ class FakeGit:
         return older in ORDER and newer in ORDER and ORDER.index(older) <= ORDER.index(newer)
 
 
-class AnyAncestorGit(FakeGit):
-    """A parent whose history answers yes for every value asked about; it records what was asked."""
-
-    def __init__(self):
-        super().__init__()
-        self.ancestry = []
-
-    def is_ancestor(self, older, newer):
-        self.ancestry.append(older)
-        return True
-
-
 def workflow_run(**changes):
     value = {
         "GITHUB_EVENT_NAME": "workflow_run",
@@ -215,8 +195,6 @@ def workflow_run(**changes):
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_RUN_ATTEMPT": "1",
         "LANE_CI_RUN_ID": RUN_ID,
-        "LANE_CALIBRATE_BASE": "",
-        "LANE_COMPARE_WITH": "",
         "LANE_FORCE_HOME": "",
     }
     value.update(changes)
@@ -232,149 +210,80 @@ def schedule(**changes):
     return workflow_run(**{"GITHUB_EVENT_NAME": "schedule", "LANE_CI_RUN_ID": "", **changes})
 
 
-class Freeze(unittest.TestCase):
-    def local(self, *parts):
-        return datetime.datetime(*parts, tzinfo=LOS_ANGELES)
-
-    def test_the_weekly_freeze_runs_from_saturday_16_to_sunday_06_local_time_in_both_dst_periods(self):
-        # (Saturday, Sunday) pairs: one in daylight time, one in standard time, and both transition weekends.
-        weekends = (
-            ((2026, 7, 11), (2026, 7, 12)),
-            ((2026, 12, 5), (2026, 12, 6)),
-            ((2026, 10, 31), (2026, 11, 1)),
-            ((2027, 3, 13), (2027, 3, 14)),
-        )
-        for saturday, sunday in weekends:
-            with self.subTest(saturday=saturday):
-                self.assertEqual(datetime.date(*saturday).weekday(), 5)
-                self.assertEqual(datetime.date(*sunday).weekday(), 6)
-                for moment, frozen in (
-                    (self.local(*saturday, 15, 59), False),
-                    (self.local(*saturday, 16, 0), True),
-                    (self.local(*saturday, 23, 59), True),
-                    (self.local(*sunday, 0, 0), True),
-                    (self.local(*sunday, 5, 59), True),
-                    (self.local(*sunday, 6, 0), False),
-                    (self.local(*saturday, 9, 0) - datetime.timedelta(days=1), False),
-                    (self.local(*sunday, 6, 0) + datetime.timedelta(days=1), False),
-                ):
-                    # The decision reads UTC time, as the runner's clock gives it.
-                    self.assertEqual(private_lane.freeze(moment.astimezone(datetime.UTC)), frozen, moment)
-
-    def test_the_boundaries_follow_the_local_offset_not_a_fixed_one(self):
-        # Saturday 16:00 is 23:00 UTC in daylight time and 00:00 UTC (Sunday) in standard time.
-        self.assertTrue(private_lane.freeze(datetime.datetime(2026, 7, 11, 23, 0, tzinfo=datetime.UTC)))
-        self.assertFalse(private_lane.freeze(datetime.datetime(2026, 7, 11, 22, 59, tzinfo=datetime.UTC)))
-        self.assertTrue(private_lane.freeze(datetime.datetime(2026, 12, 6, 0, 0, tzinfo=datetime.UTC)))
-        self.assertFalse(private_lane.freeze(datetime.datetime(2026, 12, 5, 23, 59, tzinfo=datetime.UTC)))
-        # Sunday 06:00 is 13:00 UTC in daylight time and 14:00 UTC in standard time.
-        self.assertFalse(private_lane.freeze(datetime.datetime(2026, 7, 12, 13, 0, tzinfo=datetime.UTC)))
-        self.assertTrue(private_lane.freeze(datetime.datetime(2026, 12, 6, 13, 59, tzinfo=datetime.UTC)))
-        self.assertFalse(private_lane.freeze(datetime.datetime(2026, 12, 6, 14, 0, tzinfo=datetime.UTC)))
+# What a CI run on main proceeds with when the lane released its pin and Home runs it.
+PROCEEDS = {
+    "proceed": "true",
+    "reason": "ready",
+    "force_home": "false",
+    "home_owed": "false",
+    "revision": A4,
+    "released_parent": SOURCE,
+    "released_private": A4,
+    # The plan runs from the released parent itself.
+    "shadow_base": SOURCE,
+    "home_before": A4,
+    # Home's inputs compare with the released private commit.
+    "home_revision": A4,
+}
 
 
 class Select(unittest.TestCase):
-    def select(self, environment, api=None, git=None, now=NOW):
-        return private_lane.select(environment, api or FakeApi(), git or FakeGit(), now)
+    def select(self, environment, api=None, git=None):
+        return private_lane.select(environment, api or FakeApi(), git or FakeGit())
 
     def assert_refused(self, code, environment, api=None, git=None):
         with self.assertRaises((Refused, private_source.Refused)) as caught:
             self.select(environment, api, git)
         self.assertEqual(str(caught.exception), code)
 
-    def test_the_default_mode_is_new_and_old_stays_the_explicit_rollback(self):
-        self.assertEqual(private_lane.DEFAULT_MODE, "new")
-        self.assertEqual(private_lane.MODES, ("old", "new"))
-        # A CI-triggered run takes the triggering run's mode, never the variable: this CI run has no marker.
-        self.assertEqual(self.select(workflow_run())["mode"], "old")
-        # A dispatch on main reads the variable: unset or empty is new, and `old` set explicitly is old.
-        self.assertEqual(self.select(dispatch())["mode"], "new")
-        self.assertEqual(self.select(dispatch(PRIVATE_LANE=""))["mode"], "new")
-        self.assertEqual(self.select(dispatch(PRIVATE_LANE="old"))["mode"], "old")
-
-    def test_a_ci_run_that_released_models_the_lane_from_the_release_before_it(self):
-        api = FakeApi()
-        values = self.select(workflow_run(), api)
-        self.assertEqual(values, {
-            "mode": "old",
-            "proceed": "true",
-            "reason": "ready",
-            "freeze": "false",
-            "attempt": "1",
-            "force_home": "false",
-            "revision": A4,
-            # Now: the CI run's own release. Before it: P3, which the shadow plans from.
-            "released_parent": SOURCE,
-            "released_private": A4,
-            "shadow_base": P3,
-            "old_release": "true",
-            # Home ran P3's private commit before the run and the new pin's after it.
-            "home_before": A3,
-            "home_after": A4,
-            "home_revision": A4,
-            "old_home": "true",
-            # CI deploys Home in old mode, so it owes the lane nothing.
-            "home_owed": "false",
-        })
+    def test_a_ci_run_proceeds_from_what_is_released_now(self):
+        values = self.select(workflow_run())
+        self.assertEqual(values, PROCEEDS)
         self.assertEqual(set(values), set(private_lane.OUTPUTS))
-        # The attempt select decided in, which the read-only check compares with its own.
-        self.assertEqual(self.select(workflow_run(GITHUB_RUN_ATTEMPT="3"), FakeApi())["attempt"], "3")
+        # A pin not released yet: the plan runs from the released parent (P3) and Home compares with its private
+        # commit, which Home runs.
+        api = FakeApi(records=[private_record(3, P3)], receipts=[receipt(40, A3)])
+        self.assertEqual(self.select(workflow_run(), api), {
+            **PROCEEDS, "released_parent": P3, "released_private": A3, "shadow_base": P3, "home_before": A3,
+            "home_revision": A3,
+        })
 
-    def test_a_ci_run_without_a_release_plans_from_the_released_parent_and_compares_nothing_new(self):
-        api = FakeApi(records=[private_record(3, P3, EARLIER)], receipts=[receipt(40, A3, EARLIER)])
-        values = self.select(workflow_run(), api)
-        self.assertEqual(
-            {key: values[key] for key in ("released_parent", "shadow_base", "old_release", "home_before",
-                                          "home_after", "old_home", "home_revision")},
-            {"released_parent": P3, "shadow_base": P3, "old_release": "false", "home_before": A3,
-             "home_after": A3, "old_home": "false", "home_revision": A3},
-        )
+    def test_the_outputs_are_one_fixed_set(self):
+        self.assertEqual(private_lane.OUTPUTS, ("proceed", "reason", "force_home", "home_owed", "revision",
+                                                "released_parent", "released_private", "shadow_base", "home_before",
+                                                "home_revision"))
+        self.assertEqual(private_lane.REASONS,
+                         ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green"))
+        self.assertEqual(private_lane.PROCEEDS, ("ready", "rehearsal", "private_busy"))
 
-    def test_home_before_is_the_newest_successful_receipt_created_before_the_ci_run(self):
-        receipts = [
-            receipt(45, A4, LATER),
-            receipt(44, A3, LATER, creator="synthetic-person"),
-            receipt(43, OLDER, EARLIER),
-            receipt(42, A2, "2026-12-07T16:00:00Z"),
-            receipt(41, A1, "2026-12-07T15:00:00Z"),
-        ]
-        api = FakeApi(receipts=receipts, statuses={43: [{"state": "failure"}],
-                                                   42: [{"state": "inactive"}, {"state": "success"}]})
-        values = self.select(workflow_run(), api)
-        self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A2, A4, "true"))
-        # Another creator's record in the receipt format is skipped, as the newest one and as the one before the run.
+    def test_home_before_is_the_private_commit_of_homes_newest_successful_receipt(self):
+        receipts = [receipt(45, OLDER, creator="synthetic-person"), receipt(44, A4), receipt(43, A3),
+                    receipt(42, A2)]
+        api = FakeApi(receipts=receipts, statuses={44: [{"state": "failure"}],
+                                                   43: [{"state": "inactive"}, {"state": "success"}]})
+        self.assertEqual(self.select(workflow_run(), api)["home_before"], A3)
+        # Another creator's record in the receipt format is skipped.
         for receipts, expected in (
-            ([receipt(45, OLDER, LATER, creator="synthetic-person"), receipt(41, A4, LATER), receipt(40, A3, EARLIER)],
-             (A3, A4)),
-            ([receipt(45, OLDER, LATER, creator="synthetic-person"), receipt(40, A3, EARLIER)], (A3, A3)),
-            ([receipt(41, A4, LATER), receipt(40, OLDER, EARLIER, creator="synthetic-person"),
-              receipt(39, A2, EARLIER)], (A2, A4)),
+            ([receipt(45, OLDER, creator="synthetic-person"), receipt(41, A4)], A4),
+            ([receipt(45, OLDER, creator="synthetic-person"), receipt(40, A3)], A3),
         ):
             with self.subTest(receipts=[item["id"] for item in receipts]):
-                values = self.select(workflow_run(), FakeApi(receipts=receipts))
-                self.assertEqual((values["home_before"], values["home_after"]), expected)
-        # Not a receipt of a release: another format, or another creator; none at all leaves both empty.
-        for receipts in ([receipt(45, A4, LATER, payload={"format": "other"})], []):
+                self.assertEqual(self.select(workflow_run(), FakeApi(receipts=receipts))["home_before"], expected)
+        # Not a receipt of a release: another format, or none at all, leaves it empty, and Home is owed.
+        for receipts in ([receipt(45, A4, payload={"format": "other"})], []):
             with self.subTest(receipts=len(receipts)):
                 values = self.select(workflow_run(), FakeApi(receipts=receipts))
-                self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), ("", "", "false"))
+                self.assertEqual((values["home_before"], values["home_owed"]), ("", "true"))
         # A receipt from before Home recorded its private commit names none.
-        values = self.select(workflow_run(), FakeApi(receipts=[receipt(41, A4, LATER), receipt(40, None, EARLIER)]))
-        self.assertEqual((values["home_before"], values["home_after"]), ("", A4))
-        # A newest successful receipt from before the run is both.
-        values = self.select(workflow_run(), FakeApi(receipts=[receipt(41, A4, LATER), receipt(40, A3, EARLIER)],
-                                                     statuses={41: [{"state": "in_progress"}]}))
-        self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A3, A3, "false"))
-        # A dispatch has no CI run: Home's current receipt is both, in either mode.
-        for variable in ("", "old"):
-            with self.subTest(variable=variable):
-                values = self.select(dispatch(PRIVATE_LANE=variable))
-                self.assertEqual((values["home_before"], values["home_after"], values["old_home"]), (A4, A4, "false"))
+        values = self.select(workflow_run(), FakeApi(receipts=[receipt(40, None)]))
+        self.assertEqual((values["home_before"], values["home_owed"]), ("", "false"))
+        # A dispatch on main reads the same receipt.
+        self.assertEqual(self.select(dispatch())["home_before"], A4)
 
     def test_a_malformed_home_receipt_fails_closed(self):
-        for changes in ({"id": "41"}, {"created_at": "yesterday"}, {"sha": "not-a-sha"}):
+        for changes in ({"id": "41"}, {"id": 0}, {"sha": "not-a-sha"}):
             with self.subTest(changes=changes):
-                api = FakeApi(receipts=[receipt(41, A4, LATER, **changes)])
+                api = FakeApi(receipts=[receipt(41, A4, **changes)])
                 self.assert_refused(private_lane.RECEIPT_INVALID, workflow_run(), api)
         self.assert_refused(private_lane.UNAVAILABLE, workflow_run(), FakeApi(receipts={"message": "synthetic"}))
 
@@ -387,15 +296,16 @@ class Select(unittest.TestCase):
                 values = self.select(workflow_run(), api)
                 self.assertEqual((values["proceed"], values["reason"]), ("false", "ci_busy"))
                 self.assertFalse(api.read("/deployments"))
+                self.assertFalse(api.read("ci.yml/runs?branch=main&per_page=30"))
                 self.assertEqual(values["revision"], A4)
                 self.assertEqual(values["shadow_base"], "")
         # A newer completed run started its own lane run.
         self.assertEqual(self.select(workflow_run(), FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "completed")]))["reason"],
                          "ready")
 
-    def test_anything_else_at_the_private_release_lock_runs_the_shadow_without_the_check(self):
-        # The read-only check would join the lock and could replace a waiting entry: an older main run re-running, a
-        # CI dispatch on main (its own private deploy), and any Private operations run.
+    def test_anything_else_at_the_private_release_lock_proceeds_and_leaves_the_release_to_admit(self):
+        # An older main run re-running, a CI dispatch on main and any Private operations run may hold or wait for the
+        # lock; the run still plans, and admit defers a needed release.
         for status in private_lane.ACTIVE:
             for api in (
                 FakeApi(ci_runs=[listed(RUN_NUMBER - 40, status)]),
@@ -405,15 +315,10 @@ class Select(unittest.TestCase):
             ):
                 with self.subTest(status=status, ci=api.ci_runs, ops=api.ops_runs):
                     values = self.select(workflow_run(), api)
-                    self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
-                    # The shadow itself is unchanged.
-                    self.assertEqual(values, {**self.select(workflow_run()), "reason": "private_busy"})
-        # A dispatch on main reads the same lock, in either mode.
-        for variable in ("", "old"):
-            with self.subTest(dispatch=True, variable=variable):
-                values = self.select(dispatch(PRIVATE_LANE=variable),
-                                     FakeApi(ops_runs=[listed(12, "in_progress", event="workflow_dispatch")]))
-                self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
+                    self.assertEqual(values, {**PROCEEDS, "reason": "private_busy"})
+        # A dispatch on main reads the same lock.
+        values = self.select(dispatch(), FakeApi(ops_runs=[listed(12, "in_progress", event="workflow_dispatch")]))
+        self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
         # Finished runs, the triggering run itself (its state is the run's own answer) and a run the listing has not
         # yet seen finish are not at the lock.
         for api in (
@@ -433,8 +338,8 @@ class Select(unittest.TestCase):
             self.assertIn(f"{BASE}/actions/workflows/private-ops.yml/runs?status={status}&per_page=100", api.requests)
 
     def test_a_run_for_a_commit_main_has_moved_past_is_superseded(self):
-        for environment in (workflow_run(), dispatch(), dispatch(PRIVATE_LANE="old")):
-            with self.subTest(event=environment["GITHUB_EVENT_NAME"], variable=environment.get("PRIVATE_LANE")):
+        for environment in (workflow_run(), dispatch(), schedule()):
+            with self.subTest(event=environment["GITHUB_EVENT_NAME"]):
                 api = FakeApi(main=NEWER)
                 values = self.select(environment, api)
                 self.assertEqual((values["proceed"], values["reason"]), ("false", "superseded"))
@@ -478,7 +383,6 @@ class Select(unittest.TestCase):
             {"head_repository": None},
             {"path": ".github/workflows/other.yml"},
             {"run_number": "501"},
-            {"created_at": None},
         ):
             with self.subTest(changes=changes):
                 self.assert_refused(private_lane.EVENT_INVALID, workflow_run(), FakeApi(run=ci_run(**changes)))
@@ -486,77 +390,50 @@ class Select(unittest.TestCase):
         api = FakeApi(run=ci_run(path=".github/workflows/ci.yml@refs/heads/main"))
         self.assertEqual(self.select(workflow_run(), api)["reason"], "ready")
 
-    def test_a_main_dispatch_plans_from_the_released_parent_or_the_calibration_base(self):
-        # Unset (new mode) and old alike plan a dispatch on main from the released parent.
-        for variable in ("", "old"):
-            with self.subTest(variable=variable):
-                values = self.select(dispatch(PRIVATE_LANE=variable))
-                self.assertEqual((values["proceed"], values["reason"], values["shadow_base"], values["old_release"]),
-                                 ("true", "ready", SOURCE, "false"))
-        # Calibration, in old mode (new mode refuses it, NewModeSelect): from P1, the old path has released since
-        # (SOURCE's release).
-        values = self.select(dispatch(PRIVATE_LANE="old", LANE_CALIBRATE_BASE=P1))
-        self.assertEqual((values["shadow_base"], values["old_release"]), (P1, "true"))
-        api = FakeApi(records=[private_record(3, P3, EARLIER)])
-        values = self.select(dispatch(PRIVATE_LANE="old", LANE_CALIBRATE_BASE=P3), api)
-        self.assertEqual((values["shadow_base"], values["old_release"]), (P3, "false"))
-        # compare_with replaces the released private commit as the lane's Home input; force_home is passed on.
-        values = self.select(dispatch(PRIVATE_LANE="old", LANE_COMPARE_WITH=OLDER, LANE_FORCE_HOME="true"))
-        self.assertEqual((values["home_revision"], values["force_home"], values["released_private"]),
-                         (OLDER, "true", A4))
-        # A dispatch on main while a CI push run is in flight waits for it, in either mode.
-        for variable in ("", "old"):
-            with self.subTest(variable=variable, busy=True):
-                api = FakeApi(ci_runs=[listed(3, "queued")])
-                self.assertEqual(self.select(dispatch(PRIVATE_LANE=variable), api)["reason"], "ci_busy")
-                self.assertFalse(api.read("/actions/runs/"))
+    def test_a_main_dispatch_plans_from_the_released_parent_and_may_force_home(self):
+        api = FakeApi()
+        self.assertEqual(self.select(dispatch(), api), PROCEEDS)
+        # A dispatch has no triggering run to read.
+        self.assertNotIn(f"{BASE}/actions/runs/{RUN_ID}", api.requests)
+        values = self.select(dispatch(LANE_FORCE_HOME="true"))
+        self.assertEqual((values["proceed"], values["force_home"]), ("true", "true"))
+        # A dispatch on main while a CI push run is in flight waits for it.
+        api = FakeApi(ci_runs=[listed(3, "queued")])
+        self.assertEqual(self.select(dispatch(), api)["reason"], "ci_busy")
+        self.assertFalse(api.read("/actions/runs/"))
+
+    def test_the_daily_run_is_a_backstop_that_proceeds_like_a_dispatch_on_main(self):
+        self.assertEqual(self.select(schedule()), PROCEEDS)
+        values = self.select(schedule(), FakeApi(ci_runs=[listed(3, "in_progress")]))
+        self.assertEqual((values["proceed"], values["reason"]), ("false", "ci_busy"))
+        # It has no inputs and runs on the default branch only.
+        for environment in (schedule(LANE_FORCE_HOME="true"), schedule(LANE_FORCE_HOME="false"),
+                            schedule(LANE_CI_RUN_ID=RUN_ID), schedule(GITHUB_REF="refs/heads/claude/synthetic")):
+            with self.subTest(environment=environment):
+                api = FakeApi()
+                self.assert_refused(private_lane.INPUT_INVALID, environment, api)
+                self.assertEqual(api.requests, [])
 
     def test_a_dispatch_on_another_ref_is_a_rehearsal_that_never_reads_cis_state(self):
         api = FakeApi(ci_runs=[listed(3, "queued")], ops_runs=[listed(12, "queued", event="workflow_dispatch")])
         values = self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)
-        self.assertEqual((values["proceed"], values["reason"]), ("true", "rehearsal"))
-        # A rehearsal runs new-mode logic, which reads CI's Home deferrals on main; it never reads the triggering run,
-        # what is in flight or main's head.
+        self.assertEqual(values, {**PROCEEDS, "reason": "rehearsal"})
+        # A rehearsal reads what is released and CI's Home deferrals on main; it never reads the triggering run, what
+        # is in flight or main's head.
         self.assertFalse(api.read("status="))
-        self.assertFalse(api.read(f"/actions/runs/{RUN_ID}?"))
         self.assertFalse(api.read("/git/"))
         self.assertNotIn(f"{BASE}/actions/runs/{RUN_ID}", api.requests)
-
-    def test_malformed_calibration_inputs_are_refused_by_their_format_not_by_ancestry(self):
-        # A history in which every value is an ancestor (as `git merge-base` resolves HEAD~1 or main): only the 40-hex
-        # check can refuse these, and it does before ancestry is asked.
-        for environment in (
-            dispatch(LANE_CALIBRATE_BASE="1" * 39),
-            dispatch(LANE_CALIBRATE_BASE="A" * 40),
-            dispatch(LANE_CALIBRATE_BASE=P1 + "\n"),
-            dispatch(LANE_CALIBRATE_BASE="synthetic-ref"),
-            dispatch(LANE_CALIBRATE_BASE="HEAD~1"),
-            dispatch(LANE_CALIBRATE_BASE="main"),
-            dispatch(LANE_COMPARE_WITH="main"),
-            dispatch(LANE_COMPARE_WITH="E" * 40),
-            dispatch(LANE_COMPARE_WITH="HEAD~1"),
-        ):
-            with self.subTest(environment=environment):
-                api, git = FakeApi(), AnyAncestorGit()
-                self.assert_refused(private_lane.INPUT_INVALID, environment, api, git)
-                self.assertEqual((api.requests, git.ancestry), ([], []))
+        values = self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic", LANE_FORCE_HOME="true"))
+        self.assertEqual((values["reason"], values["force_home"]), ("rehearsal", "true"))
 
     def test_invalid_inputs_are_refused_with_one_fixed_code(self):
         for environment in (
-            dispatch(LANE_CALIBRATE_BASE="1" * 39),
-            dispatch(LANE_CALIBRATE_BASE="A" * 40),
-            dispatch(LANE_CALIBRATE_BASE=P1 + "\n"),
-            dispatch(LANE_CALIBRATE_BASE="synthetic-ref"),
-            dispatch(LANE_COMPARE_WITH="main"),
-            dispatch(LANE_COMPARE_WITH="E" * 40),
             dispatch(LANE_FORCE_HOME="yes"),
+            dispatch(LANE_FORCE_HOME=""),
             dispatch(LANE_CI_RUN_ID=RUN_ID),
-            # Not on the source's history.
-            dispatch(LANE_CALIBRATE_BASE=OLDER),
-            # The calibration inputs never come with a CI run.
-            workflow_run(LANE_CALIBRATE_BASE=P1),
-            workflow_run(LANE_COMPARE_WITH=OLDER),
+            # force_home is a dispatch input; a CI-triggered run has none.
             workflow_run(LANE_FORCE_HOME="true"),
+            workflow_run(LANE_FORCE_HOME="false"),
             workflow_run(LANE_CI_RUN_ID=""),
             workflow_run(LANE_CI_RUN_ID="7001; true"),
             workflow_run(GITHUB_REF="refs/heads/feature"),
@@ -579,13 +456,11 @@ class Select(unittest.TestCase):
         self.assert_refused(private_lane.SOURCE_INVALID, workflow_run(), git=git)
 
     def test_release_record_failures_keep_their_fixed_codes(self):
-        # No release record before the CI run: nothing the shadow could plan from.
-        api = FakeApi(records=[private_record(4, SOURCE, LATER)])
-        self.assert_refused("PRIVATE_SOURCE_UNRELEASED", workflow_run(), api)
-        record = private_record(3, P3, EARLIER)
-        del record["created_at"]
+        # No release record: nothing to plan from.
+        self.assert_refused("PRIVATE_SOURCE_UNRELEASED", workflow_run(), FakeApi(records=[]))
+        # The newest record names an older parent than the one before it.
         self.assert_refused("PRIVATE_SOURCE_RECORD_INVALID", workflow_run(),
-                            FakeApi(records=[private_record(4, SOURCE, LATER), record]))
+                            FakeApi(records=[private_record(3, P3), private_record(4, SOURCE)]))
         failure = private_source.Refused(private_source.UNAVAILABLE)
         self.assert_refused("PRIVATE_SOURCE_UNAVAILABLE", workflow_run(),
                             FakeApi(failures={BASE + "/deployments?environment=private": failure}))
@@ -594,15 +469,10 @@ class Select(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.assert_refused(private_lane.UNAVAILABLE, workflow_run(), FakeApi(failures={prefix: failure}))
 
-    def test_the_record_listing_is_read_once_for_both_points_in_time(self):
+    def test_the_record_listing_is_read_once(self):
         api = FakeApi()
         self.select(workflow_run(), api)
         self.assertEqual(api.requests.count(BASE + "/deployments?environment=private&per_page=100"), 1)
-
-    def test_the_freeze_is_reported_and_does_not_stop_the_shadow(self):
-        saturday = datetime.datetime(2026, 12, 5, 17, 0, tzinfo=LOS_ANGELES).astimezone(datetime.UTC)
-        values = self.select(workflow_run(), now=saturday)
-        self.assertEqual((values["freeze"], values["proceed"], values["reason"]), ("true", "true", "ready"))
 
 
 class Mode(unittest.TestCase):
@@ -617,186 +487,37 @@ class Mode(unittest.TestCase):
             self.assertEqual(str(caught.exception), private_lane.MODE_INVALID)
 
 
-class NewModeSelect(unittest.TestCase):
-    """The mode a run takes and what select proceeds with in new mode."""
+class HomeOwed(unittest.TestCase):
+    """Whether Home is owed a deploy CI deferred to the lane."""
 
-    def select(self, environment, api=None, git=None, now=NOW):
-        return private_lane.select(environment, api or FakeApi(), git or FakeGit(), now)
-
-    def assert_refused(self, code, environment, api=None, git=None):
-        with self.assertRaises((Refused, private_source.Refused)) as caught:
-            self.select(environment, api, git)
-        self.assertEqual(str(caught.exception), code)
-
-    def new_run(self, **changes):
-        """A new-mode CI run: its marker succeeded."""
-        return FakeApi(jobs={int(RUN_ID): NEW_JOBS}, **changes)
-
-    def test_a_ci_triggered_run_takes_the_mode_of_the_triggering_runs_marker(self):
-        for jobs, expected in (
-            (NEW_JOBS, "new"),
-            (OLD_JOBS, "old"),
-            ([job("Changes"), job(private_lane.MARKER, "failure")], "old"),
-            ([job("Changes"), job(private_lane.MARKER, "cancelled")], "old"),
-            ([job("Changes"), job(private_lane.MARKER, None)], "old"),
-            ([], "old"),
-            # A similar name is not the marker.
-            ([job(private_lane.MARKER + " (copy)"), job("private release in the private lane")], "old"),
-        ):
-            with self.subTest(jobs=jobs):
-                api = FakeApi(jobs={int(RUN_ID): jobs})
-                values = self.select(workflow_run(), api)
-                self.assertEqual(values["mode"], expected)
-                self.assertIn(f"{BASE}/actions/runs/{RUN_ID}/jobs?filter=latest&per_page=100&page=1", api.requests)
-
-    def test_the_marker_is_found_on_any_page_and_a_run_with_too_many_jobs_fails_closed(self):
-        filler = [job(f"Bazel (shard {index})") for index in range(100)]
-        self.assertEqual(self.select(workflow_run(), FakeApi(jobs={int(RUN_ID): filler + NEW_JOBS}))["mode"], "new")
-        self.assertEqual(self.select(workflow_run(), FakeApi(jobs={int(RUN_ID): filler * 2}))["mode"], "old")
-        too_many = [job(f"Bazel (shard {index})") for index in range(500)] + NEW_JOBS
-        self.assert_refused(private_lane.UNAVAILABLE, workflow_run(), FakeApi(jobs={int(RUN_ID): too_many}))
-        # A listing that is not one, or a job without a name, is unreadable.
-        for listing in ({"message": "synthetic"}, [{"name": None, "conclusion": "success"}], ["synthetic"]):
-            with self.subTest(listing=listing):
-                self.assert_refused(private_lane.UNAVAILABLE, workflow_run(), FakeApi(jobs={int(RUN_ID): listing}))
-
-    def test_a_switch_in_flight_follows_what_ci_did_not_the_variable(self):
-        # The owner set new after CI ran in old mode: CI released, so the lane stays in shadow.
-        values = self.select(workflow_run(PRIVATE_LANE="new"), FakeApi())
-        self.assertEqual(values["mode"], "old")
-        # The owner set old after CI ran in new mode: CI left the release to the lane, which still releases it.
-        values = self.select(workflow_run(PRIVATE_LANE="old"), self.new_run())
-        self.assertEqual(values["mode"], "new")
-        # An invalid variable is not read by a CI-triggered run.
-        self.assertEqual(self.select(workflow_run(PRIVATE_LANE="bogus"), self.new_run())["mode"], "new")
-
-    def test_a_dispatch_and_the_daily_run_on_main_read_the_variable(self):
-        for event in (dispatch, schedule):
-            for variable, expected in (("", "new"), ("old", "old"), ("new", "new")):
-                with self.subTest(event=event.__name__, variable=variable):
-                    values = self.select(event(PRIVATE_LANE=variable))
-                    self.assertEqual(values["mode"], expected)
-            with self.subTest(event=event.__name__, variable="unset"):
-                # Unset (no value at all) is the default, new.
-                self.assertEqual(self.select(event())["mode"], "new")
-            with self.subTest(event=event.__name__, variable="invalid"):
-                api = FakeApi()
-                self.assert_refused(private_lane.MODE_INVALID, event(PRIVATE_LANE="NEW"), api)
-                self.assertEqual(api.requests, [])
-
-    def test_the_daily_run_in_old_mode_only_logs_that_it_has_nothing_to_do(self):
-        api = FakeApi()
-        values = self.select(schedule(PRIVATE_LANE="old"), api)
-        self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("old", "false", "old_mode_schedule"))
-        self.assertEqual(api.requests, [])
-        self.assertEqual(values["shadow_base"], "")
-        # In new mode (also the default, unset) it is a backstop that proceeds like a dispatch on main.
-        values = self.select(schedule(PRIVATE_LANE="new"))
-        self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("new", "true", "ready"))
-        for environment in (schedule(), schedule(PRIVATE_LANE="")):
-            with self.subTest(variable=environment.get("PRIVATE_LANE")):
-                values = self.select(environment)
-                self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("new", "true", "ready"))
-        values = self.select(schedule(PRIVATE_LANE="new"), FakeApi(main=NEWER))
-        self.assertEqual(values["reason"], "superseded")
-        values = self.select(schedule(PRIVATE_LANE="new"), FakeApi(ci_runs=[listed(3, "in_progress")]))
-        self.assertEqual((values["proceed"], values["reason"]), ("false", "ci_busy"))
-        # It has no inputs and runs on the default branch only.
-        for environment in (schedule(LANE_FORCE_HOME="true"), schedule(LANE_FORCE_HOME="false"),
-                            schedule(LANE_CALIBRATE_BASE=P1), schedule(LANE_COMPARE_WITH=OLDER),
-                            schedule(LANE_CI_RUN_ID=RUN_ID), schedule(GITHUB_REF="refs/heads/claude/synthetic")):
-            with self.subTest(environment=environment):
-                api = FakeApi()
-                self.assert_refused(private_lane.INPUT_INVALID, environment, api)
-                self.assertEqual(api.requests, [])
-
-    def test_calibration_inputs_belong_to_the_shadow_and_rehearsals(self):
-        for changes in ({"LANE_CALIBRATE_BASE": P1}, {"LANE_COMPARE_WITH": OLDER},
-                        {"LANE_CALIBRATE_BASE": P1, "LANE_COMPARE_WITH": OLDER, "LANE_FORCE_HOME": "true"}):
-            with self.subTest(changes=changes):
-                api = FakeApi()
-                self.assert_refused(private_lane.SHADOW_ONLY, dispatch(PRIVATE_LANE="new", **changes), api)
-                self.assertEqual(api.requests, [])
-                # Unset is new mode, which refuses them the same way.
-                api = FakeApi()
-                self.assert_refused(private_lane.SHADOW_ONLY, dispatch(**changes), api)
-                self.assertEqual(api.requests, [])
-                # Old mode calibrates with them; a rehearsal uses them whatever the variable says.
-                self.assertEqual(self.select(dispatch(PRIVATE_LANE="old", **changes))["mode"], "old")
-                values = self.select(dispatch(PRIVATE_LANE="new", GITHUB_REF="refs/heads/claude/synthetic", **changes))
-                self.assertEqual((values["mode"], values["reason"]), ("new", "rehearsal"))
-        # force_home is not a calibration: a new-mode dispatch on main may force Home's redeploy.
-        values = self.select(dispatch(PRIVATE_LANE="new", LANE_FORCE_HOME="true"))
-        self.assertEqual((values["mode"], values["proceed"], values["force_home"]), ("new", "true", "true"))
-
-    def test_a_rehearsal_is_new_mode_logic_whatever_the_variable(self):
-        for variable in ("", "old", "new", "bogus"):
-            with self.subTest(variable=variable):
-                values = self.select(dispatch(PRIVATE_LANE=variable, GITHUB_REF="refs/heads/claude/synthetic"))
-                self.assertEqual((values["mode"], values["proceed"], values["reason"]), ("new", "true", "rehearsal"))
-        values = self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic", LANE_COMPARE_WITH=OLDER,
-                                      LANE_CALIBRATE_BASE=P1))
-        self.assertEqual((values["home_revision"], values["shadow_base"], values["old_release"]), (OLDER, P1, "false"))
-
-    def test_new_mode_works_from_what_is_released_now(self):
-        # CI ran in new mode and released nothing; the newest release is P3's, before and after the run.
-        api = self.new_run(records=[private_record(3, P3, EARLIER)], receipts=[receipt(40, A3, EARLIER)])
-        values = self.select(workflow_run(), api)
-        self.assertEqual(values, {
-            "mode": "new",
-            "proceed": "true",
-            "reason": "ready",
-            "freeze": "false",
-            "attempt": "1",
-            "force_home": "false",
-            "revision": A4,
-            "released_parent": P3,
-            "released_private": A3,
-            # The plan runs from the released parent itself, not from a release before the CI run.
-            "shadow_base": P3,
-            "old_release": "false",
-            "home_before": A3,
-            "home_after": A3,
-            "home_revision": A3,
-            "old_home": "false",
-            "home_owed": "false",
-        })
-        # A release record created after the CI run started (another lane run's) is the released source now.
-        values = self.select(workflow_run(), self.new_run())
-        self.assertEqual((values["shadow_base"], values["released_private"], values["home_before"]), (SOURCE, A4, A4))
-        # Busy, superseded and the freeze are select's as in old mode; admit decides what they mean for a release.
-        values = self.select(workflow_run(), self.new_run(ops_runs=[listed(12, "queued", event="workflow_dispatch")]))
-        self.assertEqual((values["proceed"], values["reason"]), ("true", "private_busy"))
-        self.assertEqual(self.select(workflow_run(), self.new_run(main=NEWER))["reason"], "superseded")
+    def select(self, environment, api=None, git=None):
+        return private_lane.select(environment, api or FakeApi(), git or FakeGit())
 
     def owed(self, history, jobs=None, receipts=None, git=None):
-        api = FakeApi(jobs={int(RUN_ID): NEW_JOBS, **(jobs or {})}, history=history,
-                      receipts=receipts if receipts is not None else [receipt(41, A4, LATER), receipt(40, A3, EARLIER)])
+        api = FakeApi(jobs=jobs, history=history, receipts=receipts if receipts is not None else [receipt(41, A4)])
         return self.select(workflow_run(), api, git)["home_owed"], api
 
     def test_home_is_owed_when_a_ci_run_after_its_receipt_deferred_it(self):
-        deferred = [job("Changes"), job(private_lane.HOME_MARKER)]
         not_deferred = [job("Changes"), job(private_lane.HOME_MARKER, "skipped")]
         cancelled = [job("Changes"), job(private_lane.HOME_MARKER, "cancelled")]
         # Home's receipt is P3's (receipt() records the public commit P3).
         for history, jobs, expected in (
             # In range (P3, SOURCE]: the triggering run, and a run of a commit between.
-            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): NEW_JOBS + deferred}, "true"),
+            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): DEFERRED}, "true"),
             ([history_run(int(RUN_ID), SOURCE), history_run(6995, P3, event="workflow_dispatch"),
               history_run(6990, P3)], {}, "false"),
             # A dispatch of all on a commit in range that deferred Home.
             ([history_run(int(RUN_ID), SOURCE), history_run(6996, SOURCE, event="workflow_dispatch"),
-              history_run(6990, P3)], {6996: deferred}, "true"),
+              history_run(6990, P3)], {6996: DEFERRED}, "true"),
             # Out of range: the receipt's own commit and older ones were deployed or are behind Home already.
             ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3), history_run(6980, P2)],
-             {6990: deferred, 6980: deferred}, "false"),
+             {6990: DEFERRED, 6980: DEFERRED}, "false"),
             # A dispatch on an older commit listed first does not end the search; the push run of P3 does.
             ([history_run(6999, P1, event="workflow_dispatch"), history_run(int(RUN_ID), SOURCE),
-              history_run(6990, P3)], {int(RUN_ID): NEW_JOBS + deferred, 6999: deferred}, "true"),
+              history_run(6990, P3)], {int(RUN_ID): DEFERRED, 6999: DEFERRED}, "true"),
             # A cancelled or skipped marker is no deferral.
-            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): NEW_JOBS + cancelled}, "false"),
-            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): NEW_JOBS + not_deferred},
-             "false"),
+            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): cancelled}, "false"),
+            ([history_run(int(RUN_ID), SOURCE), history_run(6990, P3)], {int(RUN_ID): not_deferred}, "false"),
             # Not found: the newest runs never reach the receipt's commit.
             ([history_run(int(RUN_ID), SOURCE)], {}, "true"),
             ([history_run(7000 - index, SOURCE, event="workflow_dispatch") for index in range(30)]
@@ -806,62 +527,51 @@ class NewModeSelect(unittest.TestCase):
             with self.subTest(history=[(run["id"], run["head_sha"][:1], run["event"]) for run in history]):
                 self.assertEqual(self.owed(history, jobs)[0], expected)
 
+    def test_the_marker_is_found_on_any_page_and_a_run_with_too_many_jobs_fails_closed(self):
+        history = [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)]
+        filler = [job(f"Bazel (shard {index})") for index in range(100)]
+        self.assertEqual(self.owed(history, {int(RUN_ID): filler + DEFERRED})[0], "true")
+        self.assertEqual(self.owed(history, {int(RUN_ID): filler * 2})[0], "false")
+        too_many = [job(f"Bazel (shard {index})") for index in range(500)] + DEFERRED
+        with self.assertRaises(Refused) as caught:
+            self.owed(history, {int(RUN_ID): too_many})
+        self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
+        # A listing that is not one, or a job without a name, is unreadable.
+        for listing in ({"message": "synthetic"}, [{"name": None, "conclusion": "success"}], ["synthetic"]):
+            with self.subTest(listing=listing), self.assertRaises(Refused) as caught:
+                self.owed(history, {int(RUN_ID): listing})
+            self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
+        # A similar name is not the marker.
+        similar = [job(private_lane.HOME_MARKER + " (copy)"), job(private_lane.HOME_MARKER.lower())]
+        self.assertEqual(self.owed(history, {int(RUN_ID): similar})[0], "false")
+
     def test_a_deferral_for_a_commit_after_the_run_is_not_owed_to_it(self):
         """The upper end of (receipt, sha]: a CI run of a later main commit (main moved on, or a rehearsal branch
         behind main) deferred Home for that commit, not for this run's."""
-        deferred = [job("Changes"), job(private_lane.HOME_MARKER)]
         history = [history_run(7100, SOURCE), history_run(7000, P3), history_run(6990, P2)]
-        receipts = [receipt(41, A2, LATER, sha=P2)]
-        self.assertFalse(private_lane.home_owed(FakeApi(jobs={7100: deferred}, history=history), REPOSITORY,
+        receipts = [receipt(41, A2, sha=P2)]
+        self.assertFalse(private_lane.home_owed(FakeApi(jobs={7100: DEFERRED}, history=history), REPOSITORY,
                                                 FakeGit(head=P3), P3, P2))
         # A rehearsal of a branch at P3, behind main's deferring run at SOURCE.
         rehearsal = dispatch(GITHUB_REF="refs/heads/claude/synthetic", GITHUB_SHA=P3)
-        api = FakeApi(jobs={7100: deferred}, history=history, receipts=receipts)
+        api = FakeApi(jobs={7100: DEFERRED}, history=history, receipts=receipts)
         self.assertEqual(self.select(rehearsal, api, FakeGit(head=P3))["home_owed"], "false")
         self.assertTrue(api.read("ci.yml/runs?branch=main&per_page=30"))
         # The same deferral on the run's own history is owed.
-        self.assertTrue(private_lane.home_owed(FakeApi(jobs={7100: deferred}, history=history), REPOSITORY,
+        self.assertTrue(private_lane.home_owed(FakeApi(jobs={7100: DEFERRED}, history=history), REPOSITORY,
                                                FakeGit(), SOURCE, P2))
-        api = FakeApi(jobs={7100: deferred}, history=history, receipts=receipts)
+        api = FakeApi(jobs={7100: DEFERRED}, history=history, receipts=receipts)
         self.assertEqual(self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)["home_owed"], "true")
-
-    def test_a_calibration_rehearsal_measures_the_digest_and_is_never_owed(self):
-        """compare_with calibrates the digest comparison, so a rehearsal given one never counts Home as owed, even on
-        a branch that does not hold Home's receipt commit or with a deferral in range, and never reads the history."""
-        deferred = [job("Changes"), job(private_lane.HOME_MARKER)]
-        rehearsal = dispatch(GITHUB_REF="refs/heads/claude/synthetic", LANE_COMPARE_WITH=OLDER)
-        for receipts, history, jobs in (
-            # Home's receipt is on a main commit the branch does not hold.
-            ([receipt(41, A4, LATER, sha=NEWER)], [history_run(7100, NEWER)], {}),
-            # A run in range deferred Home.
-            ([receipt(40, A3, EARLIER)], [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)],
-             {int(RUN_ID): NEW_JOBS + deferred}),
-            # No receipt at all, or none the newest runs reach.
-            ([], [], {}),
-            ([receipt(40, A3, EARLIER)], [history_run(int(RUN_ID), SOURCE)], {}),
-        ):
-            with self.subTest(receipts=receipts, history=history):
-                api = FakeApi(jobs=jobs, history=history, receipts=receipts)
-                values = self.select(rehearsal, api)
-                self.assertEqual((values["reason"], values["home_owed"], values["home_revision"]),
-                                 ("rehearsal", "false", OLDER))
-                self.assertFalse(api.read("ci.yml/runs?branch=main&per_page=30"))
-                self.assertFalse(api.read("/jobs?"))
-                # Without compare_with the same rehearsal applies the rule as main would.
-                api = FakeApi(jobs=jobs, history=history, receipts=receipts)
-                self.assertEqual(self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)["home_owed"],
-                                 "true")
 
     def test_home_without_a_receipt_on_the_history_is_owed(self):
         history = [history_run(int(RUN_ID), SOURCE), history_run(6990, P3)]
-        for receipts in ([], [receipt(41, A4, LATER, sha=OLDER)], [receipt(41, A4, LATER, sha=NEWER)]):
+        for receipts in ([], [receipt(41, A4, sha=OLDER)], [receipt(41, A4, sha=NEWER)]):
             with self.subTest(receipts=receipts):
                 owed, api = self.owed(history, receipts=receipts)
                 self.assertEqual(owed, "true")
                 self.assertFalse(api.read("ci.yml/runs?branch=main&per_page=30"))
         # Home released from the source itself owes nothing, whatever deferred before it.
-        owed, _ = self.owed(history, {int(RUN_ID): NEW_JOBS + [job(private_lane.HOME_MARKER)]},
-                            receipts=[receipt(41, A4, LATER, sha=SOURCE)])
+        owed, _ = self.owed(history, {int(RUN_ID): DEFERRED}, receipts=[receipt(41, A4, sha=SOURCE)])
         self.assertEqual(owed, "false")
 
     def test_an_unreadable_run_history_fails_closed(self):
@@ -872,12 +582,10 @@ class NewModeSelect(unittest.TestCase):
                     self.owed([run])
                 self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
         failure = private_source.Refused(private_source.UNAVAILABLE)
-        api = FakeApi(jobs={int(RUN_ID): NEW_JOBS}, failures={BASE + "/actions/workflows/ci.yml/runs?branch=": failure})
-        with self.assertRaises(Refused):
-            self.select(workflow_run(), api)
-        # Old mode never reads it.
         api = FakeApi(failures={BASE + "/actions/workflows/ci.yml/runs?branch=main&per_page=30": failure})
-        self.assertEqual(self.select(workflow_run(), api)["home_owed"], "false")
+        with self.assertRaises(Refused) as caught:
+            self.select(workflow_run(), api)
+        self.assertEqual(str(caught.exception), private_lane.UNAVAILABLE)
 
 
 class Home(unittest.TestCase):
@@ -933,13 +641,10 @@ class HomeRevision(unittest.TestCase):
     """R, the private commit Home's inputs come from, and why Home is redeployed."""
 
     def test_r_is_the_gitlink_once_this_run_released_it_and_the_released_one_otherwise(self):
-        self.assertEqual(private_lane.lane_revision("new", "success", A4, A3), A4)
-        self.assertEqual(private_lane.lane_revision("new", "skipped", A4, A3), A3)
-        # In old mode the lane never releases; R is the shadow's (the released one, or compare_with).
-        self.assertEqual(private_lane.lane_revision("old", "skipped", A4, OLDER), OLDER)
-        for arguments in (("old", "success", A4, A3), ("new", "failure", A4, A3), ("new", "cancelled", A4, A3),
-                          ("new", "", A4, A3), ("shadow", "skipped", A4, A3), ("new", "success", "", A3),
-                          ("new", "success", "main", A3)):
+        self.assertEqual(private_lane.lane_revision("success", A4, A3), A4)
+        self.assertEqual(private_lane.lane_revision("skipped", A4, A3), A3)
+        for arguments in (("failure", A4, A3), ("cancelled", A4, A3), ("", A4, A3), ("synthetic", A4, A3),
+                          ("success", "", A3), ("success", "main", A3)):
             with self.subTest(arguments=arguments), self.assertRaises(Refused) as caught:
                 private_lane.lane_revision(*arguments)
             self.assertEqual(str(caught.exception), private_lane.HOME_INVALID)
@@ -972,9 +677,8 @@ class HomeRevision(unittest.TestCase):
 
     def test_a_release_this_run_made_is_compared_with_homes_inputs_and_redeploys_them_when_they_differ(self):
         # The run released the gitlink A4; Home still runs A3 and no CI run deferred it: the digest decides.
-        environment = {"LANE_MODE": "new", "LANE_RELEASE_RESULT": "success", "LANE_GITLINK": A4,
-                       "LANE_HOME_REVISION": A3, "LANE_HOME_BEFORE": A3, "LANE_HOME_OWED": "false",
-                       "LANE_FORCE_HOME": "false"}
+        environment = {"LANE_RELEASE_RESULT": "success", "LANE_GITLINK": A4, "LANE_HOME_REVISION": A3,
+                       "LANE_HOME_BEFORE": A3, "LANE_HOME_OWED": "false", "LANE_FORCE_HOME": "false"}
         plan, compare = self.run_home(environment, {"r": b"new-policy", "h": b"old-policy"})
         self.assertEqual(plan, (0, "", f"compare=true\nrevision={A4}\n"))
         self.assertEqual(compare, (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n",
@@ -989,108 +693,19 @@ class HomeRevision(unittest.TestCase):
         # An owed deploy needs no comparison.
         plan, compare = self.run_home({**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_OWED": "true"}, {})
         self.assertEqual((plan[2], compare[2]), (f"compare=false\nrevision={A3}\n", "redeploy=true\nreason=owed\n"))
-        # A calibration rehearsal: R is compare_with, Home's own private commit differs and nothing is owed, so the
-        # home job compares both sets of inputs and names the digest (the rehearsal's expected answer).
-        rehearsal = {**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_REVISION": OLDER,
-                     "LANE_HOME_BEFORE": A3}
-        plan, compare = self.run_home(rehearsal, {"r": b"older-policy", "h": b"policy"})
+        # Without a release, a Home that runs another private commit than the released one compares both sets of
+        # inputs and names the digest.
+        behind = {**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_REVISION": OLDER, "LANE_HOME_BEFORE": A3}
+        plan, compare = self.run_home(behind, {"r": b"older-policy", "h": b"policy"})
         self.assertEqual(plan, (0, "", f"compare=true\nrevision={OLDER}\n"))
         self.assertEqual(compare, (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n",
                                    "redeploy=true\nreason=digest\n"))
-        for changes in ({"LANE_MODE": ""}, {"LANE_RELEASE_RESULT": "failure"}, {"LANE_HOME_OWED": ""},
-                        {"LANE_MODE": "old"}):
+        for changes in ({"LANE_RELEASE_RESULT": "failure"}, {"LANE_RELEASE_RESULT": ""}, {"LANE_HOME_OWED": ""},
+                        {"LANE_FORCE_HOME": ""}):
             with self.subTest(changes=changes):
                 plan, _ = self.run_home({**environment, **changes}, {})
                 self.assertEqual(plan[0], 1)
                 self.assertRegex(plan[1], r"^::error::PRIVATE_LANE_(HOME|INPUT)_INVALID\n$")
-
-
-def shadow(**changes):
-    """A CI run that released a pin changing Home's private inputs, which the old path redeployed."""
-    value = {
-        "event": "workflow_run",
-        "sha": SOURCE,
-        "plan_result": "success",
-        "release_required": "true",
-        "shadow_base": P3,
-        "home_result": "success",
-        "redeploy": "true",
-        "old_release": "true",
-        "old_home": "true",
-        "force_home": "false",
-        "home_before": A3,
-        "home_after": A4,
-        "home_revision": A4,
-    }
-    value.update(changes)
-    return value
-
-
-class Report(unittest.TestCase):
-    def line(self, **changes):
-        return private_lane.report(shadow(**changes))
-
-    def test_the_report_table(self):
-        nothing = {"plan_result": "skipped", "release_required": "", "shadow_base": SOURCE, "redeploy": "false",
-                   "old_release": "false", "old_home": "false", "home_after": A3, "home_revision": A3}
-        for changes, fields in (
-            # A policy-changing pin that the old path released and redeployed Home for.
-            ({}, "old_release=true lane_release=true old_home=true lane_home=true truth_home=true agree=true"),
-            # Nothing released: the plan is skipped from the source itself and Home runs what it ran.
-            (nothing, "old_release=false lane_release=false old_home=false lane_home=false truth_home=false agree=true"),
-            # A pin that keeps Home's private inputs: Home redeployed on the old path, the lane would not.
-            ({"redeploy": "false"},
-             "old_release=true lane_release=true old_home=true lane_home=false truth_home=false agree=true"),
-            # The lane would release where the old path did not, and the reverse.
-            ({"old_release": "false"},
-             "old_release=false lane_release=true old_home=true lane_home=true truth_home=true agree=false"),
-            ({"release_required": "false"},
-             "old_release=true lane_release=false old_home=true lane_home=true truth_home=true agree=false"),
-            # Home's inputs really changed (it had recorded none) but the lane would not redeploy it.
-            ({"home_before": "", "redeploy": "false"},
-             "old_release=true lane_release=true old_home=true lane_home=false truth_home=true agree=false"),
-            # A Home without a recorded private commit that now has one changed.
-            ({"home_before": ""},
-             "old_release=true lane_release=true old_home=true lane_home=true truth_home=true agree=true"),
-            # A receipt after the run that names neither commit cannot be judged here.
-            ({"home_after": OLDER},
-             "old_release=true lane_release=true old_home=true lane_home=true truth_home=unknown agree=false"),
-            # Redeploying Home where nothing changed is harmless, so it agrees.
-            ({"home_after": A3, "old_home": "false"},
-             "old_release=true lane_release=true old_home=false lane_home=true truth_home=false agree=true"),
-        ):
-            with self.subTest(changes=changes):
-                line, agree = self.line(**changes)
-                self.assertEqual(line, "PRIVATE_LANE_SHADOW " + fields)
-                self.assertEqual(agree, fields.endswith("agree=true"))
-
-    def test_a_dispatch_has_no_ci_run_to_compare_homes_receipts_over(self):
-        line, agree = self.line(event="workflow_dispatch", old_release="true", old_home="false", home_after=A3,
-                                home_revision=OLDER)
-        self.assertEqual(line, "PRIVATE_LANE_SHADOW old_release=true lane_release=true old_home=false lane_home=true "
-                               "truth_home=false agree=true")
-        self.assertTrue(agree)
-        # force_home redeploys whatever the digests say, so its answer is no evidence about the receipt after a run.
-        line, agree = self.line(force_home="true")
-        self.assertIn("truth_home=unknown agree=false", line)
-
-    def test_an_unfinished_plan_or_comparison_is_incomplete(self):
-        for changes in (
-            {"plan_result": "failure"},
-            {"plan_result": "cancelled"},
-            {"plan_result": "skipped"},
-            {"plan_result": "skipped", "shadow_base": SOURCE, "sha": ""},
-            {"plan_result": "success", "release_required": ""},
-            {"home_result": "failure"},
-            {"home_result": "skipped"},
-            {"redeploy": ""},
-            {"old_release": ""},
-            {"force_home": ""},
-            {"home_before": "synthetic"},
-        ):
-            with self.subTest(changes=changes), self.assertRaises(Refused) as caught:
-                self.line(**changes)
-            self.assertEqual(str(caught.exception), private_lane.SHADOW_INCOMPLETE)
 
 
 def admission(**changes):
@@ -1109,8 +724,8 @@ def admission(**changes):
 
 
 class Admit(unittest.TestCase):
-    def admit(self, environment=None, api=None, now=NOW):
-        return private_lane.admit(environment or admission(), api or FakeApi(), now)
+    def admit(self, environment=None, api=None):
+        return private_lane.admit(environment or admission(), api or FakeApi())
 
     def answer(self, *arguments, **options):
         values = self.admit(*arguments, **options)
@@ -1165,23 +780,9 @@ class Admit(unittest.TestCase):
                     environment = admission(LANE_RELEASE_REQUIRED="false")
                     self.assertEqual(self.answer(environment, api=api), ("true", "ready"))
 
-    def test_a_needed_release_is_admitted_during_the_weekly_freeze(self):
-        for moment in (
-            datetime.datetime(2026, 12, 5, 15, 59, tzinfo=LOS_ANGELES),
-            datetime.datetime(2026, 12, 5, 16, 0, tzinfo=LOS_ANGELES),
-            datetime.datetime(2026, 12, 6, 5, 59, tzinfo=LOS_ANGELES),
-            datetime.datetime(2026, 12, 6, 6, 0, tzinfo=LOS_ANGELES),
-            datetime.datetime(2026, 7, 11, 16, 0, tzinfo=LOS_ANGELES),
-            datetime.datetime(2026, 7, 12, 6, 0, tzinfo=LOS_ANGELES),
-        ):
-            with self.subTest(moment=moment):
-                api = FakeApi()
-                self.assertEqual(self.answer(api=api, now=moment.astimezone(datetime.UTC)), ("true", "ready"))
-                self.assertEqual(self.answer(admission(LANE_RELEASE_REQUIRED="false"), FakeApi(),
-                                             now=moment.astimezone(datetime.UTC)), ("true", "ready"))
-        # During the former freeze window, an active release lock still defers as busy.
-        saturday = datetime.datetime(2026, 12, 5, 17, 0, tzinfo=LOS_ANGELES).astimezone(datetime.UTC)
-        self.assertEqual(self.answer(api=FakeApi(ops_runs=[listed(12, "queued")]), now=saturday), ("false", "busy"))
+    def test_admit_answers_from_one_fixed_set_and_only_busy_defers(self):
+        self.assertEqual(private_lane.ADMIT_REASONS, ("ready", "superseded", "ci_not_green", "busy"))
+        self.assertEqual(private_lane.DEFERRALS, ("busy",))
 
     def test_a_plan_skipped_from_the_source_itself_needs_no_release(self):
         environment = admission(LANE_PLAN_RESULT="skipped", LANE_RELEASE_REQUIRED="", LANE_SHADOW_BASE=SOURCE)
@@ -1216,9 +817,8 @@ class Admit(unittest.TestCase):
 
 
 def settlement(**changes):
-    """A new-mode run on main that released the gitlink and redeployed Home for it."""
+    """A run on main that released the gitlink and redeployed Home for it."""
     value = {
-        "mode": "new",
         "reason": "ready",
         "sha": SOURCE,
         "plan_result": "success",
@@ -1266,8 +866,6 @@ class Settle(unittest.TestCase):
 
     def test_anything_short_of_that_is_not_settled(self):
         for changes in (
-            {"mode": "old"},
-            {"mode": ""},
             {"plan_result": "failure"},
             {"plan_result": "cancelled"},
             {"plan_result": "skipped"},
@@ -1340,33 +938,32 @@ class Main(unittest.TestCase):
             return status, stdout.getvalue(), output.read_text()
 
     def test_select_writes_its_outputs_and_logs_only_the_decision(self):
-        status, stdout, output = self.run_main("select", workflow_run(), api=FakeApi(), git=FakeGit(), now=NOW)
+        status, stdout, output = self.run_main("select", workflow_run(), api=FakeApi(), git=FakeGit())
         self.assertEqual(status, 0)
-        self.assertEqual(stdout, f"PRIVATE_LANE_SELECT mode=old proceed=true reason=ready freeze=false revision={A4} "
-                                 f"shadow_base={P3}\n")
+        self.assertEqual(stdout, f"PRIVATE_LANE_SELECT proceed=true reason=ready revision={A4} shadow_base={SOURCE}\n")
         self.assertEqual(dict(line.split("=", 1) for line in output.splitlines()),
                          self.select_outputs())
 
     def select_outputs(self):
-        return private_lane.select(workflow_run(), FakeApi(), FakeGit(), NOW)
+        return private_lane.select(workflow_run(), FakeApi(), FakeGit())
 
     def test_failures_print_one_fixed_code_and_no_detail(self):
         failure = RuntimeError("synthetic-private-detail")
         for environment, api, code in (
-            (dispatch(LANE_CALIBRATE_BASE="synthetic-private-ref"), FakeApi(), "PRIVATE_LANE_INPUT_INVALID"),
+            (dispatch(LANE_FORCE_HOME="synthetic-private-value"), FakeApi(), "PRIVATE_LANE_INPUT_INVALID"),
             (workflow_run(), FakeApi(failures={BASE + "/actions/runs/": failure}), "PRIVATE_LANE_UNAVAILABLE"),
             (workflow_run(), FakeApi(run=ci_run(head_sha=P3)), "PRIVATE_LANE_EVENT_INVALID"),
             (workflow_run(), FakeApi(records=[]), "PRIVATE_SOURCE_UNRELEASED"),
         ):
             with self.subTest(code=code):
-                status, stdout, output = self.run_main("select", environment, api=api, git=FakeGit(), now=NOW)
+                status, stdout, output = self.run_main("select", environment, api=api, git=FakeGit())
                 self.assertEqual((status, stdout, output), (1, f"::error::{code}\n", ""))
 
     def test_home_steps_write_only_their_boolean(self):
         # The plan also hands the private commit it compares (R) to the catalogue step; the comparison its reason.
         environment = {"LANE_HOME_REVISION": A4, "LANE_HOME_BEFORE": A3, "LANE_FORCE_HOME": "false",
-                       "LANE_MODE": "old", "LANE_RELEASE_RESULT": "skipped", "LANE_GITLINK": A4,
-                       "LANE_HOME_OWED": "false", "RUNNER_TEMP": "/nonexistent"}
+                       "LANE_RELEASE_RESULT": "skipped", "LANE_GITLINK": A4, "LANE_HOME_OWED": "false",
+                       "RUNNER_TEMP": "/nonexistent"}
         self.assertEqual(self.run_main("home-plan", environment), (0, "", f"compare=true\nrevision={A4}\n"))
         self.assertEqual(self.run_main("home-plan", {**environment, "LANE_HOME_BEFORE": A4}),
                          (0, "", f"compare=false\nrevision={A4}\n"))
@@ -1377,37 +974,8 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_main("home-plan", {**environment, "LANE_FORCE_HOME": "1"}),
                          (1, "::error::PRIVATE_LANE_INPUT_INVALID\n", ""))
 
-    def report_environment(self, **changes):
-        values = shadow(**changes)
-        return {
-            "GITHUB_EVENT_NAME": values["event"],
-            "GITHUB_SHA": values["sha"],
-            "LANE_PLAN_RESULT": values["plan_result"],
-            "LANE_RELEASE_REQUIRED": values["release_required"],
-            "LANE_SHADOW_BASE": values["shadow_base"],
-            "LANE_HOME_RESULT": values["home_result"],
-            "LANE_REDEPLOY": values["redeploy"],
-            "LANE_OLD_RELEASE": values["old_release"],
-            "LANE_OLD_HOME": values["old_home"],
-            "LANE_FORCE_HOME": values["force_home"],
-            "LANE_HOME_BEFORE": values["home_before"],
-            "LANE_HOME_AFTER": values["home_after"],
-            "LANE_HOME_REVISION": values["home_revision"],
-        }
 
-    def test_the_report_is_a_notice_or_a_warning_and_never_fails_on_a_disagreement(self):
-        status, stdout, output = self.run_main("report", self.report_environment())
-        self.assertEqual((status, output), (0, ""))
-        self.assertEqual(stdout, "::notice::PRIVATE_LANE_SHADOW old_release=true lane_release=true old_home=true "
-                                 "lane_home=true truth_home=true agree=true\n")
-        status, stdout, _ = self.run_main("report", self.report_environment(old_release="false"))
-        self.assertEqual(status, 0)
-        self.assertTrue(stdout.startswith("::warning::PRIVATE_LANE_SHADOW old_release=false lane_release=true "))
-        self.assertEqual(self.run_main("report", self.report_environment(home_result="failure")),
-                         (1, "::error::PRIVATE_LANE_SHADOW_INCOMPLETE\n", ""))
-
-
-class MainNewMode(unittest.TestCase):
+class MainGates(unittest.TestCase):
     """The public log of the mode, admit and settle steps: fixed codes, booleans and SHAs only."""
 
     def run_main(self, operation, environment, **options):
@@ -1425,21 +993,21 @@ class MainNewMode(unittest.TestCase):
                                  (1, "::error::PRIVATE_LANE_MODE_INVALID\n", ""))
 
     def test_admit_writes_its_decision_and_logs_it(self):
-        status, stdout, output = self.run_main("admit", admission(), api=FakeApi(), now=NOW)
+        status, stdout, output = self.run_main("admit", admission(), api=FakeApi())
         self.assertEqual((status, output), (0, "go=true\nreason=ready\nattempt=1\nrelease_required=true\n"))
         self.assertEqual(stdout, "PRIVATE_LANE_ADMIT go=true reason=ready release_required=true attempt=1\n")
         status, stdout, _ = self.run_main("admit", admission(GITHUB_REF="refs/heads/claude/synthetic"),
-                                          api=FakeApi(green=[ci_run(head_branch="claude/synthetic")]), now=NOW)
+                                          api=FakeApi(green=[ci_run(head_branch="claude/synthetic")]))
         self.assertEqual((status, stdout), (0, "PRIVATE_LANE_ADMIT rehearsal=true go=true reason=ready "
                                                "release_required=true attempt=1\n"))
         failure = RuntimeError("synthetic-private-detail")
-        self.assertEqual(self.run_main("admit", admission(), api=FakeApi(failures={BASE + "/git/": failure}), now=NOW),
+        self.assertEqual(self.run_main("admit", admission(), api=FakeApi(failures={BASE + "/git/": failure})),
                          (1, "::error::PRIVATE_LANE_UNAVAILABLE\n", ""))
 
     def settle_environment(self, **changes):
         values = settlement(**changes)
         return {
-            "LANE_MODE": values["mode"], "LANE_REASON": values["reason"], "GITHUB_SHA": values["sha"],
+            "LANE_REASON": values["reason"], "GITHUB_SHA": values["sha"],
             "LANE_PLAN_RESULT": values["plan_result"], "LANE_RELEASE_REQUIRED": values["release_required"],
             "LANE_SHADOW_BASE": values["shadow_base"], "LANE_ADMIT_RESULT": values["admit_result"],
             "LANE_ADMIT_GO": values["admit_go"], "LANE_RELEASE_RESULT": values["release_result"],
@@ -1455,6 +1023,10 @@ class MainNewMode(unittest.TestCase):
                           "settled=true\n"))
         self.assertEqual(self.run_main("settle", self.settle_environment(release_result="cancelled")),
                          (1, "::error::PRIVATE_LANE_NOT_SETTLED\n", ""))
+
+
+# A job of the lane runs from before the lane released, which only compared: such a run decided nothing.
+EARLIER_REPORT = "Report the shadow comparison"
 
 
 class LaneRunApi:
@@ -1501,7 +1073,7 @@ def reconciliation(**changes):
 
 
 class Reconcile(unittest.TestCase):
-    """private_lane.reconcile: what Personal cloud reconcile makes of a completed lane run on main in new mode."""
+    """private_lane.reconcile: what Personal cloud reconcile makes of a completed lane run on main."""
 
     def test_a_settled_run_with_ci_green_is_followed(self):
         api = LaneRunApi()
@@ -1550,7 +1122,7 @@ class Reconcile(unittest.TestCase):
             (runs(running), [select], ("failure", "failure")),
             (runs(running), [select, job(private_lane.ADMIT_JOB, "skipped")], ("failure", "failure")),
             (runs(running), [select, job(private_lane.ADMIT_JOB, "cancelled")], ("failure", "failure")),
-            # Past admit, it proceeded in new mode: its own completion decides.
+            # Past admit, it proceeded: its own completion decides.
             (runs(running), [select, admit_running], ("ignore", "newer_run")),
             (runs(running), [select, job(private_lane.ADMIT_JOB)], ("ignore", "newer_run")),
             # A newer run that settled or deferred takes over; one that failed keeps the failure standing.
@@ -1558,12 +1130,13 @@ class Reconcile(unittest.TestCase):
             (runs(done), [job(private_lane.ADMIT_JOB), job(private_lane.DEFERRED_JOB)], ("ignore", "newer_run")),
             (runs({**done, "conclusion": "failure"}), [], ("failure", "standing")),
             (runs({**done, "conclusion": "timed_out"}), [], ("failure", "standing")),
-            # A newer run that decided nothing: stopped by select, superseded at admit, the shadow, skipped, or
-            # cancelled before admit.
+            # A newer run that decided nothing: stopped by select, superseded at admit, one from before the lane
+            # released (its admit skipped, it only compared), skipped, or cancelled before admit.
             (runs(done), [select], ("failure", "failure")),
             (runs(done), [select, job(private_lane.ADMIT_JOB), job(private_lane.SETTLED_JOB, "skipped")],
              ("failure", "failure")),
-            (runs(done), [select, job(private_lane.REPORT_JOB)], ("failure", "failure")),
+            (runs(done), [select, job(private_lane.ADMIT_JOB, "skipped"), job(EARLIER_REPORT)],
+             ("failure", "failure")),
             (runs({**done, "conclusion": "skipped"}), [], ("failure", "failure")),
             (runs({**done, "conclusion": "cancelled"}), [select], ("failure", "failure")),
             (runs({**done, "conclusion": "cancelled"}), [job(private_lane.ADMIT_JOB)], ("failure", "standing")),
@@ -1636,7 +1209,7 @@ class Reconcile(unittest.TestCase):
                                        *private_lane.LANE_FAILED, private_lane.STANDING))
 
     def test_a_run_cancelled_after_admit_answered_failed(self):
-        """admit answered (go or not), or failed answering: the run proceeded in new mode and did not finish."""
+        """admit answered (go or not), or failed answering: the run proceeded and did not finish."""
         for admit, expected in (("success", ("failure", "cancelled")), ("failure", ("failure", "cancelled")),
                                 ("cancelled", ("ignore", "not_proceeded")), ("skipped", ("ignore", "not_proceeded")),
                                 (None, ("ignore", "not_proceeded"))):
@@ -1652,7 +1225,6 @@ class Reconcile(unittest.TestCase):
         select = job("Select the private lane run")
         passed_over = {
             "superseded": ("success", [select, job(private_lane.ADMIT_JOB), job(private_lane.SETTLED_JOB, "skipped")]),
-            "shadow": ("success", [select, job(private_lane.ADMIT_JOB, "skipped"), job(private_lane.REPORT_JOB)]),
             "stopped": ("success", [select]),
             "not_proceeded": ("cancelled", []),
         }
@@ -1684,6 +1256,9 @@ class Reconcile(unittest.TestCase):
                     api = LaneRunApi(conclusion, jobs=jobs, lane_runs=lane_runs(conclusion, *others),
                                      other_jobs=other_jobs)
                     self.assertEqual(private_lane.reconcile(reconciliation(), api), expected)
+        # A run from before the lane released (its admit skipped, it only compared) never reached admit.
+        api = LaneRunApi(jobs=[select, job(private_lane.ADMIT_JOB, "skipped"), job(EARLIER_REPORT)])
+        self.assertEqual(private_lane.reconcile(reconciliation(), api), ("ignore", "stopped"))
         # A run running again is passed over; once past admit its own completion decides, so nothing earlier stands.
         for jobs, expected in (([select], ("failure", "standing")),
                                ([select, {"name": private_lane.ADMIT_JOB, "conclusion": None, "status": "in_progress"}],
