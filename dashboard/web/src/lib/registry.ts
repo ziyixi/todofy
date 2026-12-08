@@ -130,8 +130,8 @@ export function targetLabel(reg: Reg, target: Target, source: string): string {
  * (from the engine's own SQLite record).
  */
 const READ_IN: Readonly<Record<string, { readonly app: string; readonly what: string }>> = {
-  'codex-gateway': { app: 'model-router', what: '在 Model Router 查看用量' },
-  newsletter: { app: 'newsletter-console', what: '在 Newsletter 控制台查看运行与期刊' },
+  'codex-gateway': { app: 'model-router', what: '在模型路由查看用量' },
+  newsletter: { app: 'newsletter-console', what: '在每日简报查看运行与期刊' },
 }
 
 /** The console an entry without a URL is read in (READ_IN), when the registry links that console. */

@@ -14,10 +14,10 @@ describe('事项', () => {
       items: [itemSummary(), itemSummary({ name: 'opsItems/M-18', state: 'in_progress', conclusion: null, recommendation: null, code: 'backup_stale' })],
     })
     renderApp('#/items')
-    const list = await screen.findByRole('link', { name: 'M-17：Mail Hero，需要你处理' })
+    const list = await screen.findByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })
     expect(list).toHaveAttribute('href', '#/items/M-17')
     expect(list).toHaveTextContent('合成：投递积压超过一小时，影响任务及时创建。')
-    expect(screen.getByRole('link', { name: 'M-18：Mail Hero，处理中' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'M-18：邮件 › 收件，处理中' })).toBeInTheDocument()
     const filters = screen.getByRole('navigation', { name: '按状态筛选' })
     expect(within(filters).getByRole('link', { name: '未关闭' })).toHaveAttribute('aria-current', 'page')
     expect(within(filters).getByRole('link', { name: /^需要你处理\s*1$/ })).toHaveAttribute('href', '#/items/state/needs_owner')
@@ -47,7 +47,7 @@ describe('事项', () => {
       }),
     })
     renderApp('#/items/M-17')
-    const title = await screen.findByRole('heading', { level: 1, name: /^M-17 · Mail Hero/ })
+    const title = await screen.findByRole('heading', { level: 1, name: /^M-17 · 邮件 › 收件/ })
     // One mark, the state; the severity and the condition as words beside it.
     const head = title.parentElement as HTMLElement
     expect(head.querySelectorAll('.pill')).toHaveLength(1)
@@ -137,7 +137,7 @@ describe('事项', () => {
     const plan = await screen.findByRole('region', { name: '修复方案' })
     await user.click(within(plan).getByRole('button', { name: '批准建议' }))
     const dialog = screen.getByRole('dialog', { name: '批准 M-17 的建议方案' })
-    expect(dialog).toHaveTextContent('Mail Hero：运行「延后后台任务（3 小时）」，Agent 下一轮验证。')
+    expect(dialog).toHaveTextContent('邮件 › 收件：运行「延后后台任务（3 小时）」，Agent 下一轮验证。')
     await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }))
     await waitFor(() => expect(decided).toHaveLength(1))
     expect(JSON.parse(decided[0]?.body ?? '{}')).toMatchObject({

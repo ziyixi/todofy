@@ -1,13 +1,15 @@
 import type { EntryState, RegistryEntry } from '../../../worker/src/api-types.ts'
 import { statusLine } from '../lib/entry-status'
 import { appHash } from '../lib/registry'
+import { httpsUrl } from '../lib/url'
 import { useSignalsDismissed } from './AttentionActions'
 import { EntryIcon, LevelMark } from './status'
 import { CardLink, Grid, Parts, Pill } from './ui'
 
 /**
- * One app as a card (首页's apps, 应用): its icon and name, one status mark and its one number or reason; the whole card
- * opens the app's page. `described` adds the registry's one-line description (应用; two lines at most on a phone). While the home view loads the
+ * One app as a card (首页's apps, 应用): its icon and name, one status mark and its one number or reason. An app with its
+ * own address opens there from the whole card, and its 详情 link in the corner opens the app's page here; one without
+ * (a background service) opens its page from the whole card. `described` adds the registry's one-line description (应用; two lines at most on a phone). While the home view loads the
  * status line is a placeholder; a warning whose reminders the owner dismissed says so instead of its level.
  */
 export function AppCard({ entry, state, loading, described = false, now }: {
@@ -19,10 +21,12 @@ export function AppCard({ entry, state, loading, described = false, now }: {
 }) {
   const line = loading ? null : statusLine(entry, state, now)
   const dismissed = useSignalsDismissed(entry.id, state?.top_signals ?? [], state?.level)
-  const label = line === null ? `${entry.name}，查看应用页` : `${entry.name}：${dismissed ? '本批提醒已关闭' : line.word}${line.detail ? `，${line.detail}` : ''}，查看应用页`
+  const url = httpsUrl(entry.url)
+  const opens = url === null ? '查看应用页' : '打开应用'
+  const label = line === null ? `${entry.name}，${opens}` : `${entry.name}：${dismissed ? '本批提醒已关闭' : line.word}${line.detail ? `，${line.detail}` : ''}，${opens}`
   return (
-    <li>
-      <CardLink href={appHash(entry.id)} label={label} className="card-compact">
+    <li className={url === null ? undefined : 'app-card'}>
+      <CardLink href={url ?? appHash(entry.id)} label={label} className="card-compact">
         <span className="cluster">
           <EntryIcon icon={entry.icon} accent={entry.accent} small />
           <span className="card-title">{entry.name}</span>
@@ -42,6 +46,7 @@ export function AppCard({ entry, state, loading, described = false, now }: {
           </Parts>
         )}
       </CardLink>
+      {url === null ? null : <a className="app-card-detail" href={appHash(entry.id)} aria-label={`详情：${entry.name}`}>详情</a>}
     </li>
   )
 }

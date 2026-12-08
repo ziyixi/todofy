@@ -14,7 +14,7 @@ position = 11
 
 [[entries]]
 id = "fleet"
-name = "服务器监控"
+name = "服务器"
 description = "k3s、系统 daemon 与后台服务状态"
 group = "apps"
 icon = "server"

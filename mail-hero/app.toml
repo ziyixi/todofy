@@ -17,7 +17,7 @@ position = 1
 
 [[entries]]
 id = "mail-hero"
-name = "Mail Hero"
+name = "邮件 › 收件"
 description = "固定地址收件、归档与 webhook 投递"
 group = "apps"
 icon = "mail"

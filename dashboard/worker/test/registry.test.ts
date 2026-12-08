@@ -116,7 +116,7 @@ describe('the registry', () => {
     const byId = (id: string) => REGISTRY.entries.find((e) => e.id === id);
     expect(byId('newsletter')).toMatchObject({ name: 'Newsletter 引擎', group: 'services', url: null });
     expect(byId('newsletter')?.description).toContain('Notion 为异步备份');
-    expect(byId('newsletter-console')).toMatchObject({ name: 'Newsletter', group: 'apps', access: true, status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false } });
+    expect(byId('newsletter-console')).toMatchObject({ name: '每日简报', group: 'apps', access: true, status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false } });
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
     expect(newsletter?.stages.map((s) => [s.id, s.name, s.entry])).toEqual([

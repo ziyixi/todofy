@@ -28,7 +28,7 @@ describe('Cloudflare 监控', () => {
     expect(within(quota).getByText(/按当前速度线性估算，本 UTC 日结束约 790 次（0.8%）/)).toBeInTheDocument()
     // Top contributors carry their registry names; unknown scripts stay raw.
     const item = workers.closest('li') as HTMLElement
-    expect(within(item).getByText('mail-hero（Mail Hero）')).toBeInTheDocument()
+    expect(within(item).getByText('mail-hero（邮件 › 收件）')).toBeInTheDocument()
     expect(within(item).getByText('new-worker')).toBeInTheDocument()
   })
 
@@ -38,7 +38,7 @@ describe('Cloudflare 监控', () => {
     const itemOf = (name: string) => within(quota).getByRole('meter', { name }).closest('li') as HTMLElement
 
     const d1 = itemOf('D1 读取行数')
-    const mailDb = within(d1).getByText('mail-hero 主库 · Mail Hero')
+    const mailDb = within(d1).getByText('mail-hero 主库 · 邮件 › 收件')
     expect(mailDb).toHaveAttribute('title', IDS.mailHeroDb)
     expect(mailDb.tagName).toBe('SPAN')
     const unknownDb = within(d1).getByText('未登记 · 8f14e45f')
@@ -47,21 +47,21 @@ describe('Cloudflare 监控', () => {
     expect(d1).not.toHaveTextContent(IDS.mailHeroDb)
 
     const doRows = itemOf('Durable Objects SQLite 写入行数')
-    expect(within(doRows).getByText('MailCoordinator · Mail Hero')).toHaveAttribute('title', IDS.mailCoordinator)
-    expect(within(doRows).getByText('TodofyCore · Todofy')).toBeInTheDocument()
+    expect(within(doRows).getByText('MailCoordinator · 邮件 › 收件')).toHaveAttribute('title', IDS.mailCoordinator)
+    expect(within(doRows).getByText('TodofyCore · 邮件 › 摘要')).toBeInTheDocument()
     expect(within(doRows).getByText('HomeState · 个人控制台')).toBeInTheDocument()
     expect(within(doRows).getByText('未登记 · 01234567')).toHaveAttribute('title', IDS.unknownNs)
     expect(doRows).not.toHaveTextContent('a87ff679')
 
     // DO requests are counted per script: named like the Worker rows.
     const doRequests = itemOf('Durable Objects 请求')
-    expect(within(doRequests).getByText('mail-hero（Mail Hero）')).toBeInTheDocument()
-    expect(within(doRequests).getByText('todofy-core（Todofy）')).toBeInTheDocument()
+    expect(within(doRequests).getByText('mail-hero（邮件 › 收件）')).toBeInTheDocument()
+    expect(within(doRequests).getByText('todofy-core（邮件 › 摘要）')).toBeInTheDocument()
 
     // A bucket: its registry name, the bucket name as the tooltip; an unregistered one in full.
     const r2 = itemOf('R2 存储')
-    expect(within(r2).getByText('mail-hero 邮件存储 · Mail Hero')).toHaveAttribute('title', 'mail-hero-store')
-    expect(within(r2).getByText('todofy 备份 · Todofy')).toBeInTheDocument()
+    expect(within(r2).getByText('mail-hero 邮件存储 · 邮件 › 收件')).toHaveAttribute('title', 'mail-hero-store')
+    expect(within(r2).getByText('todofy 备份 · 邮件 › 摘要')).toBeInTheDocument()
     expect(within(r2).getByText('未登记 · scratch-bucket')).toBeInTheDocument()
   })
 
@@ -187,7 +187,7 @@ describe('Cloudflare 监控', () => {
       '合计',
     ])
     const todofy = rows[0] as HTMLElement
-    expect(within(todofy).getByText('Todofy')).toBeInTheDocument()
+    expect(within(todofy).getByText('邮件 › 摘要')).toBeInTheDocument()
     expect(within(todofy).getAllByText(/^(邮件 → 任务|每日 Newsletter|运维摘要)$/).map((tag) => tag.textContent)).toEqual([
       '邮件 → 任务',
       '每日 Newsletter',
@@ -460,9 +460,9 @@ describe('Cloudflare 监控', () => {
     expect(guard).toHaveTextContent('降载中')
     expect(guard).toHaveTextContent('配额：D1 读取行数')
     expect(guard).toHaveTextContent('80% 自动降载 / 70% 解除')
-    expect(guard).toHaveTextContent('Mail Hero 已生效')
-    expect(guard).toHaveTextContent('Todofy 已生效（上次下发失败）')
-    expect(within(guard).getByRole('link', { name: 'Todofy' })).toHaveAttribute('href', '#/apps/todofy')
+    expect(guard).toHaveTextContent('邮件 › 收件 已生效')
+    expect(guard).toHaveTextContent('邮件 › 摘要 已生效（上次下发失败）')
+    expect(within(guard).getByRole('link', { name: '邮件 › 摘要' })).toHaveAttribute('href', '#/apps/todofy')
     expect(guard).toHaveTextContent('在各应用页调整')
     expect(within(guard).queryByRole('button')).toBeNull()
   })

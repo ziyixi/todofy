@@ -31,7 +31,7 @@ describe('首页 inbox', () => {
     expect(cards[2]).toHaveTextContent('安全类事项：只能在 Home 上决定')
     expect(within(cards[2] as HTMLElement).getByRole('button', { name: '我已处理' })).toBeInTheDocument()
     // Each card names its source where it is shown: an app's page, or 用量 for the account's own.
-    expect(within(cards[1] as HTMLElement).getByRole('link', { name: 'Mail Hero' })).toHaveAttribute('href', '#/apps/mail-hero')
+    expect(within(cards[1] as HTMLElement).getByRole('link', { name: '邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero')
     expect(within(cards[2] as HTMLElement).getByRole('link', { name: 'Cloudflare' })).toHaveAttribute('href', '#/usage')
     // The 事项 tab counts them.
     expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toHaveAttribute('href', '#/items')
@@ -67,7 +67,7 @@ describe('首页 inbox', () => {
     renderApp()
     const changes = await screen.findByRole('region', { name: '生效中的改动' })
     const rows = within(changes).getAllByRole('listitem')
-    expect(rows[0]).toHaveTextContent('Mail Hero · 延后后台任务 · 到')
+    expect(rows[0]).toHaveTextContent('邮件 › 收件 · 延后后台任务 · 到')
     expect(rows[1]).toHaveTextContent('pause_checks · 直到你恢复')
     expect(within(rows[1] as HTMLElement).queryByRole('button')).toBeNull()
     // A window of expected usage ends on 用量: the line links there instead of an undo.
@@ -108,7 +108,7 @@ describe('首页 inbox', () => {
     const timeline = await screen.findByRole('region', { name: 'Agent 最近处理的' })
     expect(within(timeline).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       // Yesterday's rows say so (the browser's day is 9月30日 in these tests).
-      '昨天 21:40M-17 · Mail Hero · 转给你，附修复方案', '昨天 21:35M-16 · 网页监视 · 立即备份',
+      '昨天 21:40M-17 · 邮件 › 收件 · 转给你，附修复方案', '昨天 21:35M-16 · 网页监视 · 立即备份',
     ])
     expect(within(timeline).getByRole('link', { name: 'M-16' })).toHaveAttribute('href', '#/items/M-16')
   })

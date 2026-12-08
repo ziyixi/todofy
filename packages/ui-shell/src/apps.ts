@@ -1,8 +1,8 @@
 /**
  * The owner apps the switcher lists, with one name each (the name the app's own bar, tab title and Home use).
- * Order inside a group is the switcher's order. `icon` and `hue` equal the app's app.toml entry (`icon`, `accent`)
+ * Order inside a group is the switcher's order. `name`, `icon` and `hue` equal its app.toml entry (`name`, `icon`, `accent`)
  * and `host` in the owner zone is one of its Worker's Custom Domains: .github/scripts/test_ui_shell_apps.py checks
- * both. Keep one app per line in this shape; that check reads this file. Only the subdomain is stored: a page
+ * them all. Keep one app per line in this shape; that check reads this file. Only the subdomain is stored: a page
  * builds the link from its own zone (appUrl), so no absolute URL enters a bundle (the apps' same-origin dist checks).
  */
 import type { Hue } from '@ziyixi/ui-tokens'

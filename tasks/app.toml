@@ -16,7 +16,7 @@ position = 30
 
 [[entries]]
 id = "tasks"
-name = "Tasks"
+name = "任务"
 description = "个人任务与规划"
 group = "apps"
 icon = "list-checks"

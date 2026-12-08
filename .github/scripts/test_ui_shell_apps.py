@@ -1,4 +1,4 @@
-"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml and Worker routes."""
+"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and Worker routes."""
 
 from pathlib import Path
 import re
@@ -46,12 +46,14 @@ class UiShellApps(unittest.TestCase):
         self.assertEqual(len(switcher_apps()), text.count("path: '"), "every app must be on one line in the checked shape")
         self.assertGreater(len(switcher_apps()), 0)
 
-    def test_each_app_has_its_entry_icon_hue_and_host(self):
+    def test_each_app_has_its_entry_name_icon_hue_and_host(self):
         known = entries()
         for app in switcher_apps():
             with self.subTest(app=app["id"]):
                 self.assertIn(app["id"], known, "no app.toml entry with this id")
                 directory, entry = known[app["id"]]
+                # One name per app: Home's tile, the switcher, the app's own bar and its tab title.
+                self.assertEqual(app["name"], entry["name"])
                 self.assertEqual(app["icon"], entry["icon"])
                 self.assertEqual(app["hue"], entry["accent"])
                 self.assertIn(f"{app['host']}.{OWNER_ZONE}", hosts(directory))

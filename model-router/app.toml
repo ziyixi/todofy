@@ -18,7 +18,7 @@ position = 33
 
 [[entries]]
 id = "model-router"
-name = "Model Router"
+name = "模型路由"
 description = "模型调用、请求记录与试运行"
 group = "apps"
 icon = "gauge"
