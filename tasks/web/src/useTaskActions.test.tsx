@@ -1119,3 +1119,69 @@ it("adds pasted lines as tasks under each line's request ID, and Undo deletes th
   await act(() => result.current.undo());
   expect(deleted).toEqual(["tasks/line-2", "tasks/line-1"]);
 });
+
+it("a drop on a board day changes only the date, skips the same day, and carries a selection", async () => {
+  const first = create(TaskSchema, {
+    id: "synthetic-first",
+    name: "tasks/synthetic-first",
+    dueDate: "2026-10-18",
+    deadline: "2026-10-30",
+    etag: "1",
+  });
+  const second = create(TaskSchema, {
+    id: "synthetic-second",
+    name: "tasks/synthetic-second",
+    dueDate: "2026-10-19",
+    etag: "1",
+  });
+  const updates: { name: string; paths: string[]; dueDate?: string }[] = [];
+  vi.spyOn(api, "updateTask").mockImplementation(async (request) => {
+    updates.push({
+      name: request?.task?.name || "",
+      paths: [...(request?.updateMask?.paths ?? [])],
+      dueDate: request?.task?.dueDate,
+    });
+    return create(TaskSchema, { name: request?.task?.name, etag: "2" });
+  });
+  const list = {
+    tasks: [first, second],
+    replace: vi.fn(),
+    refresh: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() =>
+    useTaskActions(
+      { page: "upcoming", id: "" },
+      "sort_order",
+      list,
+      "2026-10-17",
+    ),
+  );
+  let changed: boolean | undefined;
+  await act(async () => {
+    changed = await result.current.dropOnDay(first, "2026-10-18", "UTC");
+  });
+  expect(changed).toBe(false);
+  expect(updates).toEqual([]);
+  await act(async () => {
+    changed = await result.current.dropOnDay(first, "2026-10-21", "UTC");
+  });
+  expect(changed).toBe(true);
+  expect(updates).toEqual([
+    {
+      name: first.name,
+      paths: ["due_date", "due_datetime", "due_timezone"],
+      dueDate: "2026-10-21",
+    },
+  ]);
+  expect(result.current.canUndo).toBe(true);
+  updates.length = 0;
+  await act(() => result.current.setSelected(new Set([first.id, second.id])));
+  await act(async () => {
+    await result.current.dropOnDay(second, "2026-10-22", "UTC");
+  });
+  expect(updates.map((update) => [update.name, update.dueDate])).toEqual([
+    [first.name, "2026-10-22"],
+    [second.name, "2026-10-22"],
+  ]);
+  expect(result.current.notice).toBe("Selected tasks rescheduled");
+});

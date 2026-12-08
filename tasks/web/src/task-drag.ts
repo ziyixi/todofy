@@ -1,7 +1,8 @@
 import type { Task } from "./api";
 
 export type TaskDropTarget =
-  { page: "project" | "label"; id: string } | { page: "inbox" | "today" };
+  | { page: "project" | "label"; id: string }
+  | { page: "inbox" | "today" };
 
 export type TaskDropPosition = "before" | "inside" | "after";
 export type TaskRowDrop = {
@@ -13,4 +14,5 @@ export type TaskRowDrop = {
 export type TaskDrop =
   | TaskRowDrop
   | { kind: "category"; target: TaskDropTarget }
+  | { kind: "day"; date: string }
   | { kind: "detach" };

@@ -412,6 +412,17 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_upcoming_board_test",
+    config = "//tasks/web:browser_test_config",
+    data = [
+        ":browser/drag.ts",
+        "//tasks/web:package_json",
+    ] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/upcoming-board.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_view_refresh_test",
     config = "//tasks/web:browser_test_config",
     data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,

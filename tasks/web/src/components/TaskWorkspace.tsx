@@ -26,6 +26,12 @@ import type { useTaskActions } from "../useTaskActions";
 import { TaskList } from "./TaskList";
 import { CompletedHistory } from "./CompletedHistory";
 import { TaskSelectionBar } from "./TaskSelectionBar";
+import { UpcomingBoard } from "./UpcomingBoard";
+import {
+  rememberUpcomingLayout,
+  upcomingLayout,
+  type UpcomingLayout,
+} from "../upcoming-layout";
 
 interface Props {
   title: string;
@@ -46,6 +52,8 @@ interface Props {
   orderBy: string;
   setOrderBy: Dispatch<SetStateAction<string>>;
   addTask: () => void;
+  /** Add task on one day of Upcoming's board. */
+  addTaskOn: (date: string) => void;
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
@@ -67,11 +75,18 @@ export function TaskWorkspace({
   orderBy,
   setOrderBy,
   addTask,
+  addTaskOn,
   openTask,
   editCatalog,
 }: Props) {
   const { batch, busyIds, selected, setSelected, complete } = actions;
   const [historyVisible, setHistoryVisible] = useState(false);
+  const [layout, setLayout] = useState<UpcomingLayout>(upcomingLayout);
+  const board = route.page === "upcoming" && layout === "board";
+  function chooseLayout(next: UpcomingLayout) {
+    rememberUpcomingLayout(next);
+    setLayout(next);
+  }
   const project = catalog.projects.find((item) => item.id === route.id);
   // Selection mode: the Select button, or any selected task (menu, Ctrl/Cmd/Shift-click). A new view leaves it.
   const [selectMode, setSelectMode] = useState(false);
@@ -139,7 +154,7 @@ export function TaskWorkspace({
     return () => window.removeEventListener("keydown", keyboard);
   }, [selecting, setSelected]);
   return (
-    <div className="list-view" ref={view}>
+    <div className={`list-view${board ? " is-board" : ""}`} ref={view}>
       <header className="view-header">
         <div>
           <h1>{title}</h1>
@@ -245,6 +260,22 @@ export function TaskWorkspace({
               year: "numeric",
             })}
           </span>
+          <span
+            className="upcoming-layout"
+            role="group"
+            aria-label="Upcoming layout"
+          >
+            {(["list", "board"] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={layout === choice}
+                onClick={() => chooseLayout(choice)}
+              >
+                {choice === "list" ? "List" : "Board"}
+              </button>
+            ))}
+          </span>
           <button
             className="icon-button"
             aria-label="Previous week"
@@ -293,28 +324,48 @@ export function TaskWorkspace({
           Loading tasks…
         </p>
       )}
-      <TaskList
-        key={`${route.page}:${route.id || ""}:${route.page === "upcoming" ? date : ""}`}
-        showCompleted={includeCompleted || route.page === "completed"}
-        orderBy={orderBy}
-        menuActions={actions}
-        tasks={list.tasks}
-        catalog={catalog}
-        busyIds={busyIds}
-        selected={selected}
-        selecting={selecting}
-        onSelect={select}
-        onOpen={(id) => void openTask(id)}
-        onComplete={(task) => void complete(task)}
-        groupBy={
-          route.page === "upcoming"
-            ? "date"
-            : route.page === "project"
-              ? "section"
-              : "none"
-        }
-      />
-      {!list.loading &&
+      {board ? (
+        <UpcomingBoard
+          key={date}
+          start={date}
+          tasks={list.tasks}
+          catalog={catalog}
+          busyIds={busyIds}
+          selected={selected}
+          selecting={selecting}
+          onSelect={select}
+          onOpen={(id) => void openTask(id)}
+          onComplete={(task) => void complete(task)}
+          onAdd={addTaskOn}
+          menuActions={actions}
+          showCompleted={includeCompleted}
+          orderBy={orderBy}
+        />
+      ) : (
+        <TaskList
+          key={`${route.page}:${route.id || ""}:${route.page === "upcoming" ? date : ""}`}
+          showCompleted={includeCompleted || route.page === "completed"}
+          orderBy={orderBy}
+          menuActions={actions}
+          tasks={list.tasks}
+          catalog={catalog}
+          busyIds={busyIds}
+          selected={selected}
+          selecting={selecting}
+          onSelect={select}
+          onOpen={(id) => void openTask(id)}
+          onComplete={(task) => void complete(task)}
+          groupBy={
+            route.page === "upcoming"
+              ? "date"
+              : route.page === "project"
+                ? "section"
+                : "none"
+          }
+        />
+      )}
+      {!board &&
+        !list.loading &&
         !list.error &&
         !catalogLoading &&
         !list.tasks.length && (
@@ -338,7 +389,7 @@ export function TaskWorkspace({
             </p>
           </div>
         )}
-      {route.page !== "completed" && (
+      {route.page !== "completed" && !board && (
         <button className="list-add" onClick={addTask}>
           <Plus size={18} />
           Add task
