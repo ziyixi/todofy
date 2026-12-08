@@ -535,6 +535,18 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   claude_cache_write_tokens: { label: 'Claude 本月缓存写入 token', kind: 'tokens' },
   claude_output_tokens: { label: 'Claude 本月输出 token（含思考）', kind: 'tokens' },
   claude_thinking_tokens: { label: 'Claude 本月思考 token', kind: 'tokens' },
+  // Mailsort's comparison run (mailsort/docs/design.md "Comparison model"), last seven UTC days
+  comparison_7d_total: { label: '对照模型 7 天对照邮件', kind: 'count' },
+  comparison_7d_agree: { label: '对照模型 7 天判断一致', kind: 'count' },
+  comparison_7d_p1_missed: { label: '对照模型 7 天漏判 P1', kind: 'count' },
+  comparison_7d_p1_extra: { label: '对照模型 7 天多判 P1', kind: 'count' },
+  comparison_7d_failed: { label: '对照模型 7 天未答', kind: 'count' },
+  // model-router's Anthropic bill (model-router/docs/design.md "Anthropic bill")
+  anthropic_billed_month_usd: { label: 'Anthropic 本月账单（官方）', kind: 'usd' },
+  anthropic_billed_age_hours: { label: 'Anthropic 账单数据距今（小时）', kind: 'count' },
+  anthropic_estimated_month_usd: { label: 'Anthropic 本月 Router 估算', kind: 'usd' },
+  anthropic_billing_failed: { label: 'Anthropic 账单读取失败（1 是）', kind: 'count' },
+  anthropic_billing_status: { label: 'Anthropic 账单读取 HTTP 状态', kind: 'count' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
   // Signals' metrics every app may use (ops-v1 README's signal table).
   count: { label: '数量', kind: 'count' },

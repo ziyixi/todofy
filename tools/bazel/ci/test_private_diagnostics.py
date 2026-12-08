@@ -245,7 +245,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
     def test_cluster_scope_and_failed_commands_project_fixed_codes(self):
         """The private cluster session's scope and failed commands leave the boundary only as fixed words; the
         command's exit status, budget and anything else stay behind."""
-        for scope in ("administrator", "rehearsal", "release"):
+        for scope in ("administrator", "administration", "rehearsal", "release"):
             with self.subTest(scope=scope):
                 self.assertEqual(
                     diagnostics.observations({"event": "k3s_identity", "scope": scope, "host": "private.invalid"}),
@@ -297,6 +297,61 @@ class PrivateDiagnosticsTests(unittest.TestCase):
                 ("K3S", "FAILURE", "PATCH_PERMISSION"),
                 ("K3S", "FAILURE", "GET_PERMISSION"),
             },
+        )
+
+    def test_token_claim_comparison_projects_only_the_result_and_rule_names(self):
+        """The check's comparison of the issued token with the cluster's policy leaves the boundary as the result,
+        whether the token is the administration workflow's, and the names of the rules that did not match."""
+        claims = {
+            "repository_id": True,
+            "repository_owner_id": True,
+            "repository": True,
+            "ref": True,
+            "environment": True,
+            "job_workflow_ref": True,
+            "administration_dispatch": True,
+        }
+        report = {
+            "event": "k3s_actions_claim_metadata",
+            "claim_matches": claims,
+            "issuer_matches": True,
+            "audience_matches": True,
+            "matches": True,
+            "administrator": True,
+        }
+        self.assertEqual(
+            diagnostics.observations(report),
+            {("K3S", "CLAIMS", "MATCH"), ("K3S", "CLAIMS", "ADMINISTRATOR")},
+        )
+        mismatch = {
+            **report,
+            "claim_matches": {**claims, "administration_dispatch": False, "ref": False},
+            "audience_matches": False,
+            "matches": False,
+            "administrator": False,
+        }
+        self.assertEqual(
+            diagnostics.observations(mismatch),
+            {
+                ("K3S", "CLAIMS", "MISMATCH"),
+                ("K3S", "CLAIMS", "ADMINISTRATION_DISPATCH_MISMATCH"),
+                ("K3S", "CLAIMS", "REF_MISMATCH"),
+                ("K3S", "CLAIMS", "AUDIENCE_MISMATCH"),
+            },
+        )
+        # Unknown rule names, values and malformed reports stay behind.
+        self.assertEqual(
+            diagnostics.observations(
+                {**report, "claim_matches": {"secret-canary": False, "ref": "refs/heads/other"}, "sub": "repo:x"}
+            ),
+            {("K3S", "CLAIMS", "MATCH"), ("K3S", "CLAIMS", "ADMINISTRATOR")},
+        )
+        for changes in ({"matches": "true"}, {"matches": None}, {"claim_matches": ["ref"]}, {"claim_matches": None}):
+            with self.subTest(changes=changes):
+                self.assertFalse(diagnostics.observations({**report, **changes}))
+        self.assertEqual(
+            self.project(json.dumps(mismatch).encode() + b"\n"),
+            diagnostics.observations(mismatch),
         )
 
 

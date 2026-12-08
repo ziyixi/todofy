@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
 import {
+  CalendarDays,
   Check,
   ChevronRight,
   Circle,
@@ -12,7 +13,9 @@ import { type Catalog, type Task, describeError } from "../api";
 import { TaskMetadata } from "./TaskMetadata";
 import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
 import { Dialog } from "./Dialog";
+import { TaskQuickEdit } from "./TaskQuickEdit";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
+import { useRowSwipe } from "../useRowSwipe";
 import {
   TaskMenuChooser,
   TaskMenuItems,
@@ -27,7 +30,10 @@ export interface TaskRowProps {
   parentTitle?: string;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
-  onSelect: (id: string) => void;
+  /** Selection mode (defaults to any task being selected). */
+  selecting?: boolean;
+  /** `range` is a Shift-click: select every row from the last clicked one. */
+  onSelect: (id: string, range?: boolean) => void;
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
   menuActions?: TaskMenuActions;
@@ -46,6 +52,7 @@ export function TaskRow({
   parentTitle,
   busyIds,
   selected,
+  selecting = selected.size > 0,
   onSelect,
   onOpen,
   onComplete,
@@ -58,6 +65,8 @@ export function TaskRow({
   ancestors,
 }: TaskRowProps) {
   const drag = useTaskDrag(task, busyIds.has(task.id));
+  // A row inside an expanded branch: compact, no description or project (its parent row already shows them).
+  const nested = Boolean(ancestors?.length);
   const project = catalog.projects.find((item) => item.id === task.projectId);
   const more = useRef<HTMLButtonElement>(null);
   const contextAnchor = useRef<HTMLSpanElement>(null);
@@ -74,11 +83,33 @@ export function TaskRow({
   );
   const [deleteError, setDeleteError] = useState("");
   const deleteRequest = useRef("");
+  // The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row.
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    opener.current?.focus();
+  }, [editing]);
   function openProperty(property: TaskMenuProperty) {
     const anchor =
       origin.current === "context" ? contextAnchor.current : more.current;
     if (anchor) setChooser({ property, anchor });
   }
+  // On a phone: swipe right completes (or reopens), swipe left opens the date chooser where the finger lifted.
+  const swipe = useRowSwipe(
+    Boolean(menuActions) && !selecting && !busyIds.has(task.id),
+    (side, x, y) => {
+      if (side === "complete") {
+        onComplete(task);
+        return;
+      }
+      setContextPoint({ x, y });
+      origin.current = "context";
+      openProperty("date");
+    },
+  );
   async function remove() {
     if (!menuActions || deleting) return;
     setDeleting(true);
@@ -97,6 +128,7 @@ export function TaskRow({
     catalog,
     busy: busyIds.has(task.id),
     onOpen: () => onOpen(task.id),
+    onQuickEdit: () => setEditing(true),
     onProperty: openProperty,
     onSelect: () => onSelect(task.id),
     selected: selected.has(task.id),
@@ -109,7 +141,13 @@ export function TaskRow({
     <div
       ref={drag.ref}
       data-task-id={task.id}
-      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}`}
+      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}${nested ? " is-nested" : ""}${swipe.offset ? " is-swiping" : ""}`}
+      style={
+        swipe.offset
+          ? { transform: `translateX(${swipe.offset}px)` }
+          : undefined
+      }
+      {...swipe.handlers}
       onContextMenu={(event) => {
         setContextPoint({ x: event.clientX, y: event.clientY });
         origin.current = "context";
@@ -142,14 +180,16 @@ export function TaskRow({
       >
         <GripVertical size={15} />
       </button>
-      {selected.size > 0 ? (
+      {selecting ? (
         <span className="task-selection-slot">
           <input
             className="task-select"
             type="checkbox"
             aria-label={`Select ${task.title}`}
             checked={selected.has(task.id)}
-            onChange={() => onSelect(task.id)}
+            onChange={(event) =>
+              onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)
+            }
           />
         </span>
       ) : (
@@ -170,34 +210,40 @@ export function TaskRow({
         </button>
       )}
       <button
+        ref={opener}
         className="task-open"
         onClick={(event) => {
-          if (selected.size || event.metaKey || event.ctrlKey || event.shiftKey)
+          if (event.shiftKey) onSelect(task.id, true);
+          else if (selecting || event.metaKey || event.ctrlKey)
             onSelect(task.id);
           else onOpen(task.id);
         }}
       >
         <span className="task-title">{task.title}</span>
-        {task.descriptionPreview && (
+        {task.descriptionPreview && !nested && (
           <span className="task-description">{task.descriptionPreview}</span>
         )}
         <TaskMetadata task={task} catalog={catalog} today={today} />
       </button>
-      <span className="task-context">
-        {parentTitle && (
-          <span title={`Parent: ${parentTitle}`}>
-            <span className="task-context-name">{parentTitle}</span>
-            <ChevronRight size={11} />
+      {!nested && (
+        <span className="task-context">
+          {parentTitle && (
+            <span title={`Parent: ${parentTitle}`}>
+              <span className="task-context-name">{parentTitle}</span>
+              <ChevronRight size={11} />
+            </span>
+          )}
+          <span title={project?.title || "Inbox"}>
+            <span className="task-context-name">
+              {project?.title || "Inbox"}
+            </span>
+            <span
+              className="project-dot"
+              style={{ background: project?.color || "#9a9a92" }}
+            />
           </span>
-        )}
-        <span title={project?.title || "Inbox"}>
-          <span className="task-context-name">{project?.title || "Inbox"}</span>
-          <span
-            className="project-dot"
-            style={{ background: project?.color || "#9a9a92" }}
-          />
         </span>
-      </span>
+      )}
       {menuActions && (
         <Menu.Root
           onOpenChange={(open) => {
@@ -280,8 +326,46 @@ export function TaskRow({
       )}
     </div>
   );
+  if (editing && menuActions)
+    return (
+      <li className="task-branch">
+        <TaskQuickEdit
+          task={task}
+          catalog={catalog}
+          onSave={(draft, original) => menuActions.saveTask(draft, original)}
+          onClose={() => {
+            returnFocus.current = true;
+            setEditing(false);
+          }}
+          onOpenDetails={() => {
+            setEditing(false);
+            onOpen(task.id);
+          }}
+        />
+        {childContent}
+      </li>
+    );
   return (
     <li className="task-branch">
+      {swipe.side && (
+        <span
+          className={`task-swipe-hint is-${swipe.side}${swipe.ready ? " is-ready" : ""}`}
+          style={{ height: swipe.height }}
+          aria-hidden
+        >
+          {swipe.side === "complete" ? (
+            <>
+              <Check size={16} />
+              {task.completed ? "Reopen" : "Complete"}
+            </>
+          ) : (
+            <>
+              Date
+              <CalendarDays size={16} />
+            </>
+          )}
+        </span>
+      )}
       <ContextMenu.Root disabled={!menuActions}>
         <ContextMenu.Trigger render={row} />
         {menuActions && (

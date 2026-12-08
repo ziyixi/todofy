@@ -14,7 +14,7 @@
 .task-child-group h3 > span {
   font-size: 11px;
   font-weight: 400;
-  color: #888;
+  color: var(--subtle);
 }
 .task-child-add-trigger {
   display: inline-flex;
@@ -37,14 +37,14 @@
   align-items: center;
   gap: 8px;
   min-height: 37px;
-  border-bottom: 1px solid #f1f1f1;
+  border-bottom: 1px solid var(--pc-line);
 }
 .child-drag {
   display: grid;
   place-items: center;
   flex: 0 0 16px;
   padding: 0;
-  color: #888;
+  color: var(--subtle);
   cursor: grab;
   opacity: 0;
 }
@@ -68,12 +68,12 @@
   font-size: 13px;
 }
 .task-child-row.is-completed .task-child-title {
-  color: #999;
+  color: var(--subtle);
   text-decoration: line-through;
 }
 .child-estimate {
   font-size: 11px;
-  color: #888;
+  color: var(--subtle);
 }
 .child-delete {
   opacity: 0.6;
@@ -88,7 +88,7 @@
   align-items: center;
   width: 100%;
   padding: 7px;
-  background: #fff4f2;
+  background: var(--pc-danger-bg);
   font-size: 11px;
 }
 .child-delete-confirm span {
@@ -103,7 +103,7 @@
 .task-child-add .inline-add select {
   padding: 4px;
   max-width: 65px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--pc-border);
   border-radius: 4px;
   font-size: 11px;
 }
@@ -118,7 +118,7 @@
   flex-wrap: wrap;
   gap: 9px;
   font-size: 10px;
-  color: #888;
+  color: var(--subtle);
 }
 .task-child-meta > span {
   display: inline-flex;
@@ -132,8 +132,8 @@
   margin-left: 6px;
   border-radius: 4px;
   padding: 2px 5px;
-  background: #fff3dd;
-  color: #956218;
+  background: var(--pc-warn-bg);
+  color: var(--pc-warn);
   font-size: 10px;
   font-weight: 400;
 }

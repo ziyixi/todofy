@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
 import { MAILS, message, type SyntheticMail } from '../fakes/fixtures.ts';
-import { DAY, MINUTE, startHarness, T0, type Harness } from './harness.ts';
+import { DAY, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, decision, deliver, gmailLabels, modifies, setMode } from './helpers.ts';
 
 let h: Harness;
@@ -53,6 +53,50 @@ describe('Claude priority pipeline', () => {
     expect(h.up.claude.calls).toHaveLength(4);
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect(status.claudeBudget).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', month: '2026-10', limitUsd: 20, spentUsd: 0.0288, inputTokens: 4800, outputTokens: 480 });
+  });
+
+  it('rescues recent Spam the model puts in P1-P3, keeps P4 in Spam, never lists a decided mail again, and undo puts a rescue back', async () => {
+    await initialize();
+    const urgent = mail(1, { labels: ['SPAM', 'UNREAD'] });
+    const real = mail(2, { labels: ['SPAM'] });
+    const junk = mail(3, { labels: ['SPAM', 'UNREAD'] });
+    const old = mail(4, { labels: ['SPAM'] });
+    const inbox = mail(5, { labels: ['INBOX'] });
+    for (const item of [urgent, real, junk]) deliver(h, item, T0 + MINUTE);
+    deliver(h, old, T0 - 3 * DAY);
+    deliver(h, inbox, T0 + MINUTE);
+    h.up.claude.buckets = { [urgent.id]: 'P1', [real.id]: 'P3', [junk.id]: 'P4' };
+    await h.step(T0 + 2 * MINUTE);
+    const sent = h.up.claude.calls.flat();
+    expect(sent.map(item => item.id).sort()).toEqual([urgent.id, real.id, junk.id, inbox.id].sort());
+    // Only the Spam mail carries the flag, and the batch is told what it means after the owner's prompt.
+    expect(sent.filter(item => item.gmail_spam === true).map(item => item.id).sort()).toEqual([urgent.id, real.id, junk.id].sort());
+    expect(h.up.claude.systems[0]?.at(-1)?.text).toContain('"gmail_spam": true');
+    const p = (bucket: string) => h.up.gmail.labelIdByName(bucket) ?? '';
+    expect(gmailLabels(h, urgent.id)).toEqual(['INBOX', 'UNREAD', p('P1')].sort());
+    expect(gmailLabels(h, real.id)).toEqual([p('P3')]);
+    expect(gmailLabels(h, junk.id)).toEqual(['SPAM', 'UNREAD']);
+    expect(gmailLabels(h, old.id)).toEqual(['SPAM']);
+    expect(await decision(h, urgent.id)).toMatchObject({ outcome: 'applied', label_id: 'p1', unsure_reason: 'spam_rescued' });
+    expect(await decision(h, real.id)).toMatchObject({ outcome: 'applied', label_id: 'p3', unsure_reason: 'spam_rescued' });
+    expect(await decision(h, junk.id)).toMatchObject({ outcome: 'suggested', label_id: 'p4', unsure_reason: 'spam_kept' });
+    expect(await decision(h, inbox.id)).toMatchObject({ outcome: 'applied', label_id: 'p2', unsure_reason: '' });
+    expect(await decision(h, old.id)).toBeUndefined();
+    // The kept mail stays decided: later passes list Spam again but never send it to the model.
+    await h.step(T0 + 20 * MINUTE);
+    expect(h.up.claude.calls).toHaveLength(1);
+    const rows = await h.sql<{ id: string }>(`SELECT id FROM ledger WHERE message_id = ?`, real.id);
+    await h.api.undoLedgerEntry({ name: `ledgerEntries/${rows[0]?.id ?? ''}`, requestId: op() });
+    expect(gmailLabels(h, real.id)).toEqual(['SPAM']);
+  });
+
+  it('lists Spam only while writes are live', async () => {
+    await initialize();
+    await setMode(h, Mode.SHADOW);
+    deliver(h, mail(1, { labels: ['SPAM'] }), T0 + MINUTE);
+    await h.step(T0 + 2 * MINUTE);
+    expect(h.up.gmail.calls.some(call => call.url.includes('labelIds=SPAM'))).toBe(false);
+    expect(h.up.claude.calls).toHaveLength(0);
   });
 
   it('classifies recent Inbox mail regardless of read state and leaves historical/graded mail unchanged', async () => {

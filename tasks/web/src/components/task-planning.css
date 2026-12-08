@@ -22,7 +22,7 @@
   gap: 9px;
 }
 .task-planning-label > svg {
-  color: #70776c;
+  color: var(--muted);
   stroke-width: 1.6;
 }
 .task-planning-select-control {
@@ -37,8 +37,8 @@
   padding: 6px 28px 6px 10px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #fff;
-  color: #30382b;
+  background: var(--pc-surface);
+  color: var(--pc-fg-2);
   font-size: 14px;
 }
 .task-planning-select-control > svg {
@@ -144,7 +144,7 @@
   border-radius: 4px;
 }
 .task-dependency-results button:hover {
-  background: #f5f5f5;
+  background: var(--pc-surface-2);
 }
 .task-kind-heading {
   display: flex;

@@ -19,12 +19,11 @@ Updated: 2026-12-07
   `MODEL_INVALID_ANSWER`, published stories near the Sonnet run (4+ of 6), and cost near $2 a run on the provider's
   bill. The Router's Haiku estimate runs about twice the bill (it prices a tool loop's summed input on the above-100K
   card, while the provider prices each sampling step); judge cost from the Console.
-- Only OpenAI has a Router-side monthly limit (`OPENAI_MONTHLY_LIMIT_USD`); Claude spend relies on the provider's
-  limit. Decide whether Claude needs the same Router-side limit now that it carries the daily Newsletter (about
-  $5 a run on Sonnet; Haiku expected near $1).
 
 ## Done
 
+- 2026-12-07: Claude got a Router-side monthly limit, `ANTHROPIC_MONTHLY_LIMIT_USD` = 150 on the estimate (change
+  archived as `docs/history/handoff/2026-12-07-anthropic-monthly-limit.md`), above the Console's $90 monthly spend limit.
 - 2026-12-07 07:00 PT, second Haiku run: delivered in 16.4 min, Router estimate $1.71 (5.01M input, 3.58M cache
   reads, 176K output). 6 selected, 2 published (one deep read, one brief), 4 deferred: two writers failed
   `MODEL_INVALID_ANSWER` on both turns. By purpose: discovery $0.88 (8 calls), selection $0.01, writer $0.37 (7),

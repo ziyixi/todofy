@@ -16,12 +16,19 @@ remain Router secrets and survive normal publication:
 - Executor Access client identity for the existing private Codex endpoint.
 - Newsletter's inference-only credential; it may use Codex and Claude models, not other providers or embeddings.
 
+One optional exception comes through GitHub: the production environment secret `MODEL_ROUTER_ANTHROPIC_ADMIN_KEY`
+becomes the Router secret `ANTHROPIC_ADMIN_KEY` (tools/deploy-vars.mjs), an organization-scoped Console key that only
+`worker/src/billing.ts` uses, to read the month's Anthropic cost ([design](design.md#anthropic-bill)). Unset or
+empty sends nothing and keeps the value an earlier release put.
+
 Application bindings use immutable `props.app`; request JSON cannot choose caller identity. Home binds the
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
 Backups contain no connection credentials or SDK state.
 
-`OPENAI_MONTHLY_LIMIT_USD` stops new API calls at the known UTC-month estimate. Unknown usage and in-flight calls
-can differ from this total; it is not a supplier invoice hard cap. See [design](design.md).
+`OPENAI_MONTHLY_LIMIT_USD` and `ANTHROPIC_MONTHLY_LIMIT_USD` each stop new API calls to their provider at the
+known UTC-month estimate. Unknown usage and in-flight calls can differ from this total; neither is a supplier
+invoice hard cap. The Claude estimate runs above the bill, so the Anthropic limit sits above the Console's monthly
+spend limit, which is the real cap. See [design](design.md).
 
 ## Check and publish
 

@@ -37,5 +37,10 @@ export interface Env extends ContentToolEnv, WatchToolEnv, OpsAgentToolEnv, OpsO
   OPS_ACCESS_SERVICE_TOKENS?: string;
   BUILD_SHA?: string;
   CALLBACK_HOSTS: string;
+  /**
+   * "true" freezes the ChatGPT push path (docs/connection.md "Subscription behavior"): `events/list` is empty and
+   * `events/subscribe` refuses with reason `events_frozen`; unsubscribing, the tools and existing state are unchanged.
+   */
+  EVENTS_FROZEN?: string;
   DEV_AUTH_BYPASS?: string;
 }

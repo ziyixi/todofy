@@ -1,7 +1,7 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Report } from './report.ts';
-import { freshness, reportCodes } from './report.ts';
+import { FRESH_MS, freshness, reportCodes } from './report.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configCounters, configState } from './newsletter-config.ts';
 
@@ -57,9 +57,20 @@ function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean
   return false;
 }
 
+/**
+ * How long a daemon whose state the observer could not read (`daemon_<name>_unknown`) stays a warning: one freshness
+ * window of reports. Unknown means a gap in observation, not a stopped service; a real outage also shows as
+ * `cluster_*` or an app's own unavailability. Past this it is critical like any other daemon state.
+ */
+export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
+
+/**
+ * `since(code)` is when the current run of a report code began (the newest `changes` row adding it), or null when that
+ * is no longer known, which counts as long-standing.
+ */
 export function statusSnapshot(
   app: 'fleet' | 'newsletter' | 'codex-gateway', report: Report | null, receivedAt: number | null,
-  now: number, publicHost: string,
+  now: number, publicHost: string, since: (code: string) => number | null = () => null,
 ): ops.OpsStatus {
   const age = freshness(receivedAt, now);
   const signals: ops.Signal[] = [];
@@ -93,7 +104,8 @@ export function statusSnapshot(
     } else {
       for (const code of reportCodes(report)) {
         if (code.startsWith('newsletter_')) continue;
-        const critical = code.startsWith('daemon_')
+        const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
+        const critical = (code.startsWith('daemon_') && !unobserved)
           || ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
         add(code, critical ? 'critical' : code === 'release_in_progress' ? 'info' : 'warning');
       }

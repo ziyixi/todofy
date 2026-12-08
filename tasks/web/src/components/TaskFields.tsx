@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ChartNoAxesColumnIncreasing,
   Check,
@@ -34,6 +34,8 @@ interface Props {
   setTime: (value: string) => Promise<void>;
   finish: () => Promise<void>;
   onOpen: (id: string) => void;
+  /** A paste into the name, which a new task's dialog may turn into one task per line. */
+  onTitlePaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
 export function TaskFields({
   children,
@@ -56,6 +58,7 @@ export function TaskFields({
   setTime,
   finish,
   onOpen,
+  onTitlePaste,
 }: Props) {
   const [openProperty, setOpenProperty] = useState<string | null>(null);
   const propertyOpenChange = (name: string) => (open: boolean) =>
@@ -111,6 +114,7 @@ export function TaskFields({
             value={draft.title}
             disabled={busy}
             onChange={(event) => patch("title", event.target.value)}
+            onPaste={onTitlePaste}
             rows={1}
             maxLength={500}
             required

@@ -34,7 +34,7 @@ describe('app switcher', () => {
     const headings = [...menu.querySelectorAll('h2')].map((heading) => heading.textContent)
     expect(headings).toEqual(GROUPS.filter((group) => APPS.some((app) => app.group === group.id)).map((group) => group.name))
     expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      GROUPS.flatMap((group) => APPS.filter((app) => app.group === group.id)).map((app) => appUrl(app)),
+      GROUPS.flatMap((group) => APPS.filter((app) => app.group === group.id)).map((app) => appUrl(app, location)),
     )
     const current = links().filter((link) => link.getAttribute('aria-current') === 'page')
     expect(current.map((link) => link.textContent)).toEqual(['服务器'])

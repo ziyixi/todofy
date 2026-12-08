@@ -161,6 +161,7 @@ class PrivateCheckout(unittest.TestCase):
             sorted(name for name, _ in callers),
             [
                 "action.yml",
+                "private-admin.yml",
                 "private-check.yml",
                 "private-check.yml",
                 "private-check.yml",
@@ -172,11 +173,12 @@ class PrivateCheckout(unittest.TestCase):
             with self.subTest(caller=name, path=values["path"]):
                 self.assertEqual(set(values), {"revision", "path", "ssh-key", "history", "branch"})
                 self.assertIn(values["history"], {"commit", "ancestry"})
-                # Production callers (the private release and the Home registration it feeds), the main run's private
-                # check (which saves the caches production restores) and a branch push's pin job take only commits
-                # already on the private main branch, and so does the plan of a caller that asks for it (the Private
-                # lane's, a rehearsal's included). A branch push's private check takes the pinned commit wherever it
-                # is, and the baseline is a commit the parent's main has already pinned.
+                # Production callers (the private release, the administration workflow and the Home registration the
+                # release feeds), the main run's private check (which saves the caches production restores) and a
+                # branch push's pin job take only commits already on the private main branch, and so does the plan of a
+                # caller that asks for it (the Private lane's, a rehearsal's included). A branch push's private check
+                # takes the pinned commit wherever it is, and the baseline is a commit the parent's main has already
+                # pinned.
                 if name != "private-check.yml" or values["path"] == ".private-main":
                     expected = "main"
                 elif values["path"] == "private" and values["history"] == "ancestry":
@@ -187,7 +189,13 @@ class PrivateCheckout(unittest.TestCase):
                     self.assertEqual(values["path"], ".private-baseline")
                     expected = "any"
                 self.assertEqual(values["branch"], expected)
-                self.assertIn(values["ssh-key"], {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"})
+                # The administration workflow is dispatch-only, so it reads the repository secret itself.
+                self.assertIn(
+                    values["ssh-key"],
+                    {"${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"}
+                    if name == "private-admin.yml"
+                    else {"${{ secrets.private_ssh_key }}", "${{ inputs.private-ssh-key }}"},
+                )
         self.assertIn("git@github.com:" + REPOSITORY + ".git", ACTION.read_text())
 
     def test_the_plan_takes_only_main_commits_on_main_and_when_its_caller_requires_it(self):

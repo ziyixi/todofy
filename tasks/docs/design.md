@@ -26,6 +26,12 @@ IDs survived the cutover.
 ## Task interface
 
 The [approved desktop visual](images/task-interface-approved.png) defines the task dialog and sidebar layout.
+Colours and type come from the shared `--pc-*` tokens (`@ziyixi/ui-tokens`, since 2026-12-07): the other apps'
+paper, ink and blue accent, with Todoist's priority and date colours kept. Tasks' own names (`--accent`,
+`--sidebar`, the `--product-library-*` tokens planning-ui reads) are aliases of them at the top of
+`web/src/styles.css`. The sidebar's logo spot holds the shared app switcher (`@ziyixi/ui-shell`); layout,
+shortcuts and the English interface are unchanged. The synthetic references below predate this and show the old
+green palette.
 
 Task and Subtask share `kind=task`; their hierarchy describes outcomes. An executable Step is a generic Task
 resource with `kind=step` and a Task/Subtask parent. A Step cannot contain children. Only Steps and Tasks
@@ -49,10 +55,16 @@ The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, U
 state in browser storage. Labels & filters, Completed tasks and archived-project browsing occupy the footer.
 Existing project routes, menus, task counts and drag targets retain their contracts.
 
-Main lists also expose collapsed child branches. Expansion reads the existing parent query in bounded
+Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
+reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded
 pages; the same row actions work for children. Today/search children already present in the root result
-are not duplicated. Ordinary lists/counts omit Steps; parent, explicit-ID and `all` reads retain them.
-Completed visibility follows the current view. Child refreshes retain the rendered
+are not duplicated. Ordinary lists omit Steps; parent, explicit-ID and `all` reads retain them, and a row's
+`n/m` child count includes them, so an expanded branch lists its Steps after its Subtasks as compact one-line
+rows (completion, date, estimate and a hover delete with an inline confirmation; ordered in the task editor,
+not dragged here). Nested rows are compact and leave the description and project to the parent row. A branch
+ends with an inline Add subtask composer (Subtask or Step with an estimate; Enter adds and stays open, Escape
+closes). Deleting a child from its row removes it from the branch at once and re-reads the view, so the parent's
+count follows. Completed visibility follows the current view. Child refreshes retain the rendered
 rows until their replacement arrives; collapsed branches make no background reads.
 
 Row metadata separates native `#...` properties from real labels with a divider and tag icons. Planning
@@ -71,8 +83,47 @@ targets are disabled; the existing Worker rejects cycles. Only drop saves a narr
 never pointer movement. No new backend method, schema or persistent drag state is needed.
 
 Nested rows use indentation for parent context without repeating the parent title at the right. A normal
-row has one completion circle, with a tick on hover/focus. Select task in the menu, or Ctrl/Cmd/Shift-click,
-enters batch selection: its checkbox replaces that circle in the same slot. Clear exits selection.
+row has one completion circle, with a tick on hover/focus. The header's Select button, Select task in the menu,
+or Ctrl/Cmd-click enters batch selection: checkboxes replace the circles in the same slot and a click selects.
+Shift-click adds every row between the last clicked one and this one; Select all takes every row the view shows,
+expanded branches included. The bar applies one action to the whole selection: Complete, Date, Deadline,
+Priority, Add label, Move, Duplicate and Delete (confirmed). Complete, Move, Duplicate and Delete write only the
+topmost selected ancestor of a selected branch, since they carry its descendants; Date, Deadline, Priority and
+Label write each selected task, and Deadline, Priority and Label keep the selection for a next edit. The bar stays
+busy until the view has read the new etags. A copy goes in right after its source and renumbers the siblings after
+it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
+selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project
+or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
+starts without it.
+
+Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
+checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
+keeps its own request ID, so a retry after a failure creates none twice; Undo deletes the ones created.
+
+Edit in a row's menu (right click or More) edits the task in place, as Todoist's quick editor does: name,
+description, date, deadline, priority, labels and project in a compact card where the row was. It reads the task
+once for its full description and etag (the description stays disabled at its final height until then), and Save
+sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
+full editor; clicking a row still opens task details.
+
+A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
+leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values
+over the action's result etag, reopens a completed task, moves a recurring task's dates back (the occurrence stays in
+its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus
+queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first, and the reference
+triggers refuse it when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran,
+newest first, also after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
+
+Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
+the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
+card is the same row with its menu, quick edit, selection and subtasks; dragging it to another column changes only
+its date, keeping a timed task's clock time, and offers Undo. The board has no reordering or reparenting drop
+zones, and a column's Add task starts on that day.
+
+On a touch screen a task row follows a sideways swipe: past 80 px to the right it completes (or reopens) the task,
+to the left it opens the row's Date chooser where the finger lifted, and a shorter swipe springs back. A still long
+press opens the row's menu (Base UI's context menu); a finger drags only by the row's handle, which phones now show
+in the gutter. A mouse never swipes, and selection mode turns swiping off.
 
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
@@ -256,12 +307,12 @@ The manifest (`web/public/manifest.webmanifest`) keeps `display: standalone` and
   window. In a plain tab the consumer is never called and links load as pages, as before.
 - `display_override: ["window-controls-overlay", "standalone"]`. When the owner hides Chrome's title bar, a strip
   in its place drags the window (`app-region: drag`) and continues the sidebar's and the page's colours to the
-  window's top edge (white below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
+  window's top edge (the page's paper below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
   controls, sit one search field and the page's refresh button; beside the sidebar the field centres over the part
   of the area above the page's column, so it never crosses the columns' seam. Typing in the field on another page goes to
   Search; `/` and Cmd/Ctrl-K open Search with the caret in it; Search shows no field of its own, and leaving it
   clears the field. The refresh button keeps its component; CSS moves it there (`.view-refresh`, `.plus-refresh`).
-  The theme colour turns white meanwhile. `web/src/titlebar.tsx` follows the display mode's media query, whose
+  The theme colour turns to the page's paper (`#fcfbf8`) meanwhile. `web/src/titlebar.tsx` follows the display mode's media query, whose
   `change` event fires both ways, and puts `titlebar-overlay` on `<html>`; every overlay rule hangs off that class,
   so the normal layout is unchanged.
 
@@ -277,7 +328,7 @@ the clock and the controls. Taller windows also show the parent outcome and cumu
 Pause/Resume, Stop and Complete stay visible without hover; each is at least 24px with a text tooltip and a visible
 focus outline. The clock uses tabular digits at medium weight; the main Focus bar uses the same weight. It gets one
 `<style>` (`mini-timer.css`, imported as text) and the opener's computed `--plus-*` tokens and font, so Tasks'
-overrides carry over without copying the app's stylesheets: Plan and Focus's calmer accent, `#50743b`, which
+overrides carry over without copying the app's stylesheets: Plan and Focus's accent, the shared `--pc-accent`, which
 `.app-shell .planning-ui` sets over planning-ui's own tokens (they load later, so the plain class would lose). It ticks on its own window's timers, to the session's
 next whole second: the opener's run late while it is hidden or minimised, which is when the mini timer is looked
 at. The 60-second timer read also runs while only the mini timer is visible, and when its window gets focus.

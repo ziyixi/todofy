@@ -60,7 +60,7 @@
   gap: 4px;
   padding: 2px 5px;
   border-radius: 3px;
-  background: #fff;
+  background: var(--pc-surface);
   color: var(--accent);
   font-size: 10px;
   box-shadow: 0 0 0 1px var(--accent);
@@ -74,9 +74,9 @@
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
-  color: #202020;
-  box-shadow: 0 8px 24px #0002;
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  box-shadow: 0 8px 24px #00000022;
   font-size: 14px;
   cursor: grabbing;
 }
@@ -87,6 +87,16 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.task-drag-preview .task-drag-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--pc-surface);
+  font-size: 11px;
+  font-weight: 600;
 }
 .task-child-row .task-drop-zone.drop-before,
 .task-child-row .task-drop-zone.drop-after {

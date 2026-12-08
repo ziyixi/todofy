@@ -15,6 +15,7 @@ locks, deployment ordering and live verification.
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, and `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | `PRIVATE_LANE` unset or `new` (the default): releases the private application and redeploys Home when needed; `old` (the rollback): in shadow, plans the private release and compares Home's private inputs as the lane would, runs a read-only private check and reports `PRIVATE_LANE_SHADOW`, deploying nothing ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 
@@ -31,6 +32,7 @@ locks, deployment ordering and live verification.
 | Apply an infrastructure change | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile; `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
+| Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
 | Calibrate the private lane's shadow | Only with `PRIVATE_LANE=old`: Private lane on `main` with `calibrate_base`, `compare_with` or `force_home` ([Private lane](#private-lane)) |
 | Move the private release back to CI (the rollback), or to the private lane again | Repository variable `PRIVATE_LANE=old` (any day) and the rollback steps in [New mode](#new-mode); back to the lane with `new` or by deleting the variable, then at once a Private lane dispatch on `main` without inputs ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, with `force_home` or `compare_with`; nothing releases or deploys |

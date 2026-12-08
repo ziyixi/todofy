@@ -1,0 +1,127 @@
+.list-view.is-board {
+  width: min(100%, 1500px);
+}
+.upcoming-layout {
+  display: inline-flex;
+  margin-right: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.upcoming-layout button {
+  padding: 3px 9px;
+  border-radius: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.upcoming-layout button[aria-pressed="true"] {
+  background: var(--pc-accent-bg);
+  color: var(--pc-fg);
+}
+.upcoming-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(132px, 1fr));
+  gap: 8px;
+  padding: 12px 0 6px;
+  overflow-x: auto;
+}
+.board-day {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 220px;
+  padding: 0 6px 6px;
+  border-radius: 8px;
+  background: var(--pc-surface-2);
+  transition: box-shadow 100ms;
+}
+.board-day.is-over {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.board-day-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 2px 8px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.board-weekday {
+  color: var(--muted);
+  font-weight: 500;
+}
+.board-day.is-today .board-weekday {
+  color: var(--accent);
+}
+.board-date {
+  font-weight: 600;
+}
+.board-count {
+  margin-left: auto;
+  color: var(--subtle);
+  font-size: 11px;
+  font-weight: 400;
+}
+.board-day .task-list {
+  flex: 1;
+}
+/* A card in a narrow column: title and metadata wrap; project, parent, description and drag handle are left out. */
+.board-day .task-row {
+  min-height: 0;
+  padding: 8px 2px 7px;
+  gap: 6px;
+}
+.board-day .task-row:hover {
+  background: var(--pc-surface);
+}
+.board-day .task-row.is-selected {
+  background: var(--pc-accent-bg);
+}
+.board-day .task-description,
+.board-day .task-expand-space,
+.board-day .drag-handle,
+.board-day .task-context {
+  display: none;
+}
+.board-day .task-title {
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* The column already names the day: a card shows its date only with a clock time. */
+.board-day .task-meta [data-due="date"] {
+  display: none;
+}
+/* The menu button floats over the card's corner instead of taking a narrow column's width. */
+.board-day .task-more-button {
+  position: absolute;
+  top: 5px;
+  right: 0;
+  background: var(--pc-surface);
+}
+.board-add {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 6px 2px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+.board-add:hover {
+  color: var(--accent);
+}
+/* In a narrow card the properties and labels each take their own wrapped line instead of sharing one. */
+.board-day .task-meta > .task-native-properties:empty {
+  display: none;
+}
+.board-day .task-meta > .task-native-properties {
+  flex-basis: 100%;
+}
+.board-day .task-meta > .task-real-labels {
+  max-width: 100%;
+  flex-wrap: wrap;
+  white-space: normal;
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}

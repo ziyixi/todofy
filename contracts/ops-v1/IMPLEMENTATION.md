@@ -340,7 +340,8 @@ restored like every owner setting.
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,
-and backup counters. Claude spend is observed even when another provider is selected.
+backup counters, and while a comparison run has counts the last seven UTC days' `comparison_7d_total`, `_agree`,
+`_p1_missed`, `_p1_extra` and `_failed` (mailsort/docs/design.md "Comparison model"). Claude spend is observed even when another provider is selected.
 
 Gmail auth/configuration/freshness and backup signals remain separate from the selected provider's failure.
 Provider signals use `<provider>_not_configured`, `<provider>_auth` or `<provider>_unavailable`; Codex can report
@@ -578,7 +579,9 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 
 `model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes in a
 bounded two-day window, and RouterEngine backup facts. Counters are `requests_today`, `succeeded_today`,
-`failed_today`, `interrupted` (the still-running count) and known `backup_age_seconds`. The capability is
+`failed_today`, `interrupted` (the still-running count) and known `backup_age_seconds`; with the optional admin key,
+`anthropic_estimated_month_usd`, this month's `anthropic_billed_month_usd` and `anthropic_billed_age_hours`, and
+`anthropic_billing_failed` while the latest cost read failed, with `anthropic_billing_status` when the API answered an HTTP status (model-router/docs/design.md "Anthropic bill"). The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
 README and tracked in HANDOFF; this reference does not change that implementation.
 

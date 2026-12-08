@@ -9,7 +9,7 @@ import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v
 import { Watch_Fetcher, Watch_NotifyPolicy, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb'
 import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
 import { mountApp } from './app.ts'
-import { draftOf, watchOf } from './settings.ts'
+import { draftOf, emptyDraft, watchOf } from './settings.ts'
 import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts'
 
 const text = (root: HTMLElement) => root.textContent ?? ''
@@ -60,6 +60,17 @@ describe('the settings form', () => {
     const saved = watchOf(draft)
     expect(saved.intent).toBe(stored.intent)
     expect(saved.notifyPolicy).toBe(Watch_NotifyPolicy.NONE)
+  })
+
+  it('saves a new watch for the change list and the brief only, and keeps a stored digest or urgent choice', () => {
+    const fresh = emptyDraft('https://example.com/page')
+    expect(watchOf(fresh).notifyPolicy).toBe(Watch_NotifyPolicy.NONE)
+    expect(watchOf({ ...fresh, digest: true }).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST)
+    expect(watchOf({ ...fresh, digest: true, urgent: true }).notifyPolicy).toBe(Watch_NotifyPolicy.URGENT)
+    for (const policy of [Watch_NotifyPolicy.DIGEST, Watch_NotifyPolicy.UNSPECIFIED]) {
+      expect(watchOf(draftOf(watch('digest', { notifyPolicy: policy }))).notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST)
+    }
+    expect(watchOf(draftOf(watch('urgent', { notifyPolicy: Watch_NotifyPolicy.URGENT }))).notifyPolicy).toBe(Watch_NotifyPolicy.URGENT)
   })
 
   it('keeps browser capture selected through an unrelated settings save', () => {

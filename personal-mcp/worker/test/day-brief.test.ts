@@ -1,0 +1,149 @@
+import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
+import { expect, it } from 'vitest';
+import { DAY_BRIEF_INSTRUCTIONS, registerDayBrief } from '../src/day-brief.ts';
+import type { ContentToolEnv } from '../src/content.ts';
+import { createToolCaller } from './harness.ts';
+
+const NOW = new Date('2026-10-21T15:30:00Z');
+const DAY = '2026-10-21';
+
+interface Seen { source: 'mail' | 'tasks'; path: string; query: Record<string, string> }
+type Backend = (path: string, query: URLSearchParams) => Response;
+
+function task(id: string, title: string, dueDate: string) {
+  return { name: `tasks/${id}`, id, title, priority: 2, due_date: dueDate };
+}
+
+const TASKS: Backend = (path, query) => {
+  if (path === '/api/tasks/v1/focusDays') return Response.json({ today: DAY,
+    days: [{ day: '2026-10-20', task_ids: ['old'] }, { day: DAY, task_ids: ['step-1', 'step-2'], done_task_ids: ['step-0'] }],
+    tasks: [{ task_id: 'step-1', title: 'Synthetic step', parent_title: 'Synthetic project', duration_minutes: 30 },
+      { task_id: 'step-2', title: 'Synthetic second step' }] });
+  if (path === '/api/tasks/v1/plan') return Response.json({ name: 'plan', today: DAY, week_start: '2026-10-19',
+    weekly_bets: [{ name: 'weeklyBets/2026-10-19-work', week_start: '2026-10-19', area: 'work', text: 'Synthetic goal' }] });
+  if (path === '/api/tasks/v1/catalog') return Response.json({ name: 'catalog',
+    task_counts: [{ view: 'inbox', count: 7 }, { view: 'today', count: 3 }, { view: 'project', id: 'p', count: 9 }] });
+  if (query.get('query') === 'today') return Response.json({ tasks: [task('due', 'Synthetic due task', DAY)] });
+  return Response.json({ tasks: [task('late', 'Synthetic late task', '2026-10-19')], next_page_token: 'more' });
+};
+
+const MAIL: Backend = path => path.endsWith('/mailInbox')
+  ? Response.json({ name: 'mailInbox', pending_count: 12, carryover_count: 4, needs_action_count: 2 })
+  : Response.json({ mail_items: [
+    { name: 'mailItems/new', id: 'new', title: 'Synthetic form', brief: 'Synthetic form due Friday.', etag: 'e1',
+      receive_time: '2026-10-21T14:00:00Z', needs_action: true, pending: true },
+    { name: 'mailItems/old', id: 'old', title: 'Synthetic card', brief: 'Synthetic card to activate.', etag: 'e2',
+      receive_time: '2026-10-19T14:00:00Z', needs_action: true, pending: true },
+  ] });
+
+function home(): ReadHomeResponse {
+  const AT = '2026-10-21T15:00:00Z';
+  const item = (severity: 'warning' | 'critical') => ({ source: 'recall', code: 'archive_not_connected', severity,
+    since: AT, metrics: {}, target: { view: 'ops', entry: 'recall' } }) as const;
+  return { generated_at: AT, build: 'synthetic', rev: 3,
+    refresh: { last_tick_at: AT, next_tick_at: '2026-10-21T15:30:00Z', last_refresh_at: null, next_refresh_at: AT, refreshed: false },
+    entries: [{ id: 'recall', level: 'warning', reason: 'archive_not_connected', checked_at: AT,
+      consecutive_failures: 0, top_signals: [], metric: null },
+    { id: 'watch', level: 'ok', reason: null, checked_at: AT, consecutive_failures: 0, top_signals: [],
+      metric: { kind: 'counter', name: 'changes_new', value: 3 } }],
+    attention: [{ occurrence_seq: 7, item: item('warning') }, { occurrence_seq: 8, item: item('critical') }],
+    head_seq: 8, control_unavailable_count: 0 };
+}
+
+function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean; now?: Date } = {}) {
+  const seen: Seen[] = [];
+  const binding = (source: 'mail' | 'tasks', backend: Backend) => ({ fetch(request: Request) {
+    const url = new URL(request.url);
+    seen.push({ source, path: url.pathname, query: Object.fromEntries(url.searchParams) });
+    return Promise.resolve(backend(url.pathname, url.searchParams));
+  } } as unknown as Fetcher);
+  const env: ContentToolEnv = { TODOFY_MAIL: binding('mail', sources.mail ?? MAIL), TASKS: binding('tasks', sources.tasks ?? TASKS),
+    RECALL: binding('mail', () => new Response(null, { status: 500 })),
+    HOME: { readHome: () => sources.homeDown ? Promise.reject(new Error('Synthetic outage')) : Promise.resolve(home()),
+      readUsage: () => Promise.reject(new Error('unused')) } };
+  const notices = { readNotices: () => ({ due: sources.due ?? false, notices: sources.due ? [{ source: 'private-app',
+    notice_id: 'n1', due: true, status_label: 'Synthetic due', title: 'Synthetic cycle', summary: 'Synthetic summary text',
+    items: [{ title: 'Synthetic item', detail: '' }], due_at: null, countdown_days: 0, updated_at: '2026-10-21T00:00:00Z' }] : [] }) };
+  const call = createToolCaller('day-brief', server => { registerDayBrief(server, env, notices, () => sources.now ?? NOW); });
+  return { seen, call };
+}
+
+it('reads the whole day in one call with short fields and a report for the morning', async () => {
+  const { seen, call } = setup({ due: true });
+  const answer = (await call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(answer).toEqual({
+    generated_at: NOW.toISOString(), mode: 'full', since: '2026-10-20T15:30:00.000Z',
+    speak: { level: 'report', reasons: ['action_notice_due', 'new_mail_needs_action', 'tasks_overdue'] },
+    instructions: DAY_BRIEF_INSTRUCTIONS,
+    tasks: { today: DAY, today_count: 3, inbox_count: 7,
+      due_today: [{ id: 'due', title: 'Synthetic due task', priority: 2, due_date: DAY, deadline: '', must_start: false }],
+      due_today_more: false,
+      overdue: [{ id: 'late', title: 'Synthetic late task', priority: 2, due_date: '2026-10-19', deadline: '', must_start: false }],
+      overdue_more: true,
+      focus_queue: [{ id: 'step-1', title: 'Synthetic step', parent_title: 'Synthetic project', duration_minutes: 30 },
+        { id: 'step-2', title: 'Synthetic second step', parent_title: '', duration_minutes: 0 }],
+      focus_done_count: 1 },
+    mail: { pending_count: 12, needs_action_count: 2, no_action_count: 10, new_needs_action_count: 1, needs_action: [
+      { id: 'new', etag: 'e1', title: 'Synthetic form', brief: 'Synthetic form due Friday.', receive_time: '2026-10-21T14:00:00.000Z' },
+      { id: 'old', etag: 'e2', title: 'Synthetic card', brief: 'Synthetic card to activate.', receive_time: '2026-10-19T14:00:00.000Z' },
+    ] },
+    home: { generated_at: '2026-10-21T15:00:00Z', attention_count: 2, critical_count: 1, watch_changes_new: 3 },
+    action_notices: { due: true, notices: [{ source: 'private-app', notice_id: 'n1', due: true, status_label: 'Synthetic due',
+      title: 'Synthetic cycle', due_at: null, countdown_days: 0, item_count: 1 }] },
+    unavailable: [],
+  });
+  expect(JSON.stringify(answer)).not.toContain('Synthetic summary text');
+  expect(seen.map(request => [request.source, request.path, request.query])).toEqual(expect.arrayContaining([
+    ['tasks', '/api/tasks/v1/focusDays', { start_day: '', end_day: '' }],
+    ['tasks', '/api/tasks/v1/catalog', { include_task_counts: 'true' }],
+    ['tasks', '/api/tasks/v1/tasks', { view: 'filter', query: 'today', page_size: '10' }],
+    ['tasks', '/api/tasks/v1/tasks', { view: 'filter', query: 'overdue', order_by: 'due_date', page_size: '10' }],
+    ['mail', '/api/mail/v1/mailInbox', {}],
+    ['mail', '/api/mail/v1/mailItems', { page_size: '5', needs_action_only: 'true' }],
+    ['tasks', '/api/tasks/v1/plan', {}],
+  ]));
+  expect(seen).toHaveLength(7);
+  expect(answer).not.toHaveProperty('week');
+});
+
+it('adds the new week\'s Bets on a Sunday morning, and never writes', async () => {
+  const SUNDAY = '2026-10-25';
+  const tasks: Backend = (path, query) => path === '/api/tasks/v1/plan'
+    ? Response.json({ name: 'plan', today: SUNDAY, week_start: '2026-10-26', weekly_bets: [
+      { name: 'weeklyBets/2026-10-19-personal', week_start: '2026-10-19', area: 'personal', text: 'Synthetic old goal' },
+      { name: 'weeklyBets/2026-10-26-personal', week_start: '2026-10-26', area: 'personal', text: 'Synthetic new goal' },
+      { name: 'weeklyBets/2026-10-26-work', week_start: '2026-10-26', area: 'work', text: ' ' }] })
+    : TASKS(path, query);
+  const { seen, call } = setup({ tasks, now: new Date('2026-10-25T15:30:00Z') });
+  const answer = (await call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(answer['week']).toEqual({ week_start: '2026-10-26', bets_set: ['personal'] });
+  expect(JSON.stringify(answer)).not.toContain('Synthetic new goal');
+  expect(seen.every(request => !request.path.includes('weeklyBets'))).toBe(true);
+  const light = setup({ tasks, now: new Date('2026-10-25T20:00:00Z') });
+  expect((await light.call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty('week');
+  expect(light.seen.some(request => request.path === '/api/tasks/v1/plan')).toBe(false);
+});
+
+it('stays silent on a light check when nothing new needs the owner, and speaks for new mail', async () => {
+  const quiet = setup({ mail: (path, query) => path.endsWith('/mailInbox') ? MAIL(path, query)
+    : Response.json({ mail_items: [{ name: 'mailItems/old', id: 'old', title: 'Synthetic card', etag: 'e2',
+      receive_time: '2026-10-21T09:00:00Z', needs_action: true, pending: true }] }) });
+  const silent = (await quiet.call('day_brief', { mode: 'light' })).result?.structuredContent as { speak: unknown; since: string };
+  expect([silent.speak, silent.since]).toEqual([{ level: 'none', reasons: [] }, '2026-10-21T09:30:00.000Z']);
+  const loud = (await setup().call('day_brief', { mode: 'light' })).result?.structuredContent as { speak: unknown };
+  expect(loud.speak).toEqual({ level: 'light', reasons: ['new_mail_needs_action'] });
+  const since = (await setup().call('day_brief', { mode: 'light', since: '2026-10-21T14:30:00Z' })).result?.structuredContent;
+  expect(since).toMatchObject({ speak: { level: 'none', reasons: [] }, mail: { new_needs_action_count: 0 } });
+});
+
+it('names a failed source and still answers the others', async () => {
+  const { call } = setup({ mail: () => new Response(null, { status: 503 }), homeDown: true });
+  const result = (await call('day_brief', { mode: 'light' })).result;
+  expect(result?.isError).toBeUndefined();
+  const answer = result?.structuredContent as Record<string, unknown>;
+  expect(answer['unavailable']).toEqual(['mail', 'home']);
+  expect(answer).not.toHaveProperty('mail');
+  expect(answer).not.toHaveProperty('home');
+  expect(answer).toHaveProperty('tasks');
+  expect((await call('day_brief', { mode: 'loud' })).result?.isError).toBe(true);
+});

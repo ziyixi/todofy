@@ -235,6 +235,7 @@ proto_vitest_test(
     deps = [
         "//mailsort/worker/src:auth",
         "//mailsort/worker/src:classification-result",
+        "//mailsort/worker/src:comparison",
         "//mailsort/worker/src:feedback",
         "//mailsort/worker/src:gmail",
         "//mailsort/worker/src:http",

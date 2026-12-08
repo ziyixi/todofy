@@ -48,7 +48,10 @@ export function TaskMetadata({
   return (
     <span className="task-meta">
       {due && (
-        <span className={due < today && !task.completed ? "overdue" : ""}>
+        <span
+          className={due < today && !task.completed ? "overdue" : ""}
+          data-due={task.dueDatetime ? "timed" : "date"}
+        >
           <CalendarDays size={12} />
           {dateLabel(due, today)}
           {task.dueDatetime &&

@@ -84,6 +84,12 @@ function usageOf(usage: Usage | undefined): ClassificationUsage | undefined {
   return { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheWriteTokens: usage.cacheWriteTokens, cacheReadTokens: usage.cachedInputTokens, thinkingTokens: null, costMicros };
 }
 
+/**
+ * Added after the owner's prompt only for a batch with spam-rescue mail (owner 2026-12-07), so the saved prompt and every
+ * other batch stay as they were. It is fixed text: the owner's saved prompt copy never has to learn it.
+ */
+export const SPAM_RESCUE_INSTRUCTION = 'An email with "gmail_spam": true is one Gmail put in its Spam folder. Judge it on its own content, not on that: real mail the owner should see gets the bucket it would get in the Inbox. Spam, scams, phishing, unsolicited promotion and anything you are unsure is genuine are P4, which keeps it in Spam.';
+
 export async function classifyEmails(
   binding: ModelBinding | undefined,
   provider: ClassificationProviderName,
@@ -97,7 +103,7 @@ export async function classifyEmails(
   if (!emails.length || emails.length > DRAIN_MAX || ids.size !== emails.length || ids.has('') || !prompt.basePrompt.trim()) throw new ClassificationError(provider, 'MODEL_INVALID_ANSWER', { kind: 'configuration' });
   const options = { model: classifierModel({ classificationProvider: provider, ...selection }), effort: classifierEffort(selection ?? {}), outputSchemaJson: JSON.stringify(CLASSIFICATION_OUTPUT_SCHEMA),
     // No cache hint: a cache write costs more than the rare reuse between batches saves. Reported cache usage still counts.
-    instructions: instructions(...[prompt.basePrompt, prompt.personalRules].filter(text => text.trim())) };
+    instructions: instructions(...[prompt.basePrompt, prompt.personalRules, emails.some(email => email.gmail_spam === true) ? SPAM_RESCUE_INSTRUCTION : ''].filter(text => text.trim())) };
   let result;
   try {
     result = await createModelClient(binding).generate(modelRequest(JSON.stringify({ emails }), options, 120_000));

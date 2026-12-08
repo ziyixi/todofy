@@ -57,8 +57,22 @@
 }
 
 .pc-switcher-button:hover,
-.pc-switcher-button[aria-expanded='true'] {
+.pc-switcher-button[aria-expanded='true'],
+details.pc-switcher[open] > .pc-switcher-button {
   background: var(--pc-hover);
+}
+
+/* The server-written switcher (markup.ts): a <details>, whose <summary> drops its marker. */
+details.pc-switcher {
+  display: inline-block;
+}
+
+summary.pc-switcher-button {
+  list-style: none;
+}
+
+summary.pc-switcher-button::-webkit-details-marker {
+  display: none;
 }
 
 .pc-switcher-button:focus-visible,

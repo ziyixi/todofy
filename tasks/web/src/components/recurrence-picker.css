@@ -20,8 +20,8 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 6px;
-  background: #fff;
-  color: #333;
+  background: var(--pc-surface);
+  color: var(--pc-fg-2);
 }
 .repeat-interval input {
   flex: 0 0 48px;

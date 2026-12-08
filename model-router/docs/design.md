@@ -47,8 +47,11 @@ Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和�
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
 OpenAI API 共享一枚 Router secret。`OPENAI_MONTHLY_LIMIT_USD` 限定 Router 在当前 UTC 月度已记录费用
-估算达到上限后，停止接受新 OpenAI API 请求。它复用既有请求账本，不增加计费表；在途调用和未知用量
-可能产生差额，因此不等同于供应商的账单硬上限。供应商提供的硬限制可另外配置。
+估算达到上限后，停止接受新 OpenAI API 请求；`ANTHROPIC_MONTHLY_LIMIT_USD` 对 Claude API 请求做同样的事，
+两家各算各的。它复用既有请求账本，不增加计费表（每家一个部分索引）；在途调用和未知用量
+可能产生差额，因此不等同于供应商的账单硬上限。供应商提供的硬限制可另外配置：Router 对 Claude 的估算
+偏高（Haiku 工具循环约为账单的 2 倍），所以 Router 的 Anthropic 上限设在 Console 月度硬上限之上，
+Console 那一道才是真正的账单上限。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
 
@@ -113,6 +116,18 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 
 费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。Google Flash 3.8 当前优惠价到
 2026-12-31，届时更新这份小表；不增加自动计价服务。
+
+### Anthropic bill
+
+Claude 的估价偏高（Haiku 工具循环约为账单的 2 倍），所以 Router 另读 Anthropic 自己的账：部署有可选 secret
+`ANTHROPIC_ADMIN_KEY`（组织范围的 Console key）时，`worker/src/billing.ts` 向 Usage and Cost Analytics API 的
+`/v1/organizations/analytics/cost` 要当前 UTC 月至今的总额（不分组、不分桶），只保存总额（美分）、API 的
+`data_refreshed_at` 和检查时间，存在 RouterEngine 的存储里。成功结果复用 6 小时，失败后 1 小时内不再请求；
+请求由 Ops status 在回答之后用 `waitUntil` 触发，Home 不等它。Ops 计数：`anthropic_billed_month_usd`、
+`anthropic_billed_age_hours`（数据新鲜度，API 一般 4 小时内、最长 24 小时）、`anthropic_estimated_month_usd`
+（同月 Router 自己的估价，便于对比）和最近一次失败时的 `anthropic_billing_failed`；API 回了 HTTP 状态时另报
+`anthropic_billing_status`（401、403 是这个 key 没有 Admin API 权限，个人 Console 组织就是这样）。没有这个 secret 时不请求、
+不报告。它只用于显示，不参与 `ANTHROPIC_MONTHLY_LIMIT_USD` 的判断；真正的硬上限是 Console 的月度花费上限。
 
 ## 备份
 
