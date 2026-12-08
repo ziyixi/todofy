@@ -1,31 +1,59 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MAIL_SUITE } from '@ziyixi/ui-shell'
 import { describe, expect, it } from 'vitest'
+import { routes } from '../routes'
 import { EVENT_ID, eventSummary, OTHER_EVENT_ID } from '../test/fixtures'
 import { apiError, mockApi, renderApp } from '../test/harness'
 
+/** Another suite app's page in this page's zone (the other repository's name is not written in this source tree). */
+const away = (host: string, path: string) => expect.stringMatching(new RegExp(`^https://${host}\\.localhost${path}$`))
+const INBOX_HOST = '[a-z]+-[a-z]+'
+
 describe('shell', () => {
-  it('lands on the attention page with four tabs and the attention badge', async () => {
+  it("lands on 摘要 › 关注 with the 邮件 suite's tabs and the attention badge", async () => {
     mockApi({ 'GET /api/v1/mailEvents': {} })
     const { router } = renderApp('/')
     expect(await screen.findByRole('heading', { name: '需要关注' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/attention')
-    const [, tabbar] = screen.getAllByRole('navigation', { name: '主导航' })
-    expect(await within(tabbar!).findByLabelText('2 个需关注')).toBeInTheDocument()
-    const tabs = within(tabbar!).getAllByRole('link')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['2关注', '事件', '日报', '更多'])
+    const appbar = screen.getByRole('navigation', { name: '主导航' })
+    expect(await within(appbar).findByLabelText('2 个需关注')).toBeInTheDocument()
+    // This app's pages are router paths; the suite's other apps open at their own address in this page's zone.
+    expect(within(appbar).getAllByRole('link').map((tab) => [tab.textContent, tab.getAttribute('href'), tab.getAttribute('aria-current')])).toEqual([
+      ['收件箱', away(INBOX_HOST, '/inbox'), null],
+      ['摘要2', '/attention', 'page'],
+      ['日报', '/digest', null],
+      ['分拣', away('sort', '/overview'), null],
+      ['投递', away(INBOX_HOST, '/dashboard'), null],
+      ['运行', '/health', null],
+    ])
+    const pages = screen.getByRole('navigation', { name: '摘要的页面' })
+    expect(within(pages).getAllByRole('link').map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
+      ['关注2', 'page'],
+      ['事件', null],
+    ])
   })
 
-  it('puts the app switcher and all six pages in the shared app bar, and names the browser tab after the page', async () => {
-    mockApi({ 'GET /api/v1/mailEvents': {} })
-    renderApp('/attention')
+  it('puts the app switcher in the shared app bar, 运行 over health, budget and settings, and names the browser tab after the page', async () => {
+    mockApi({})
+    renderApp('/budget')
     expect(screen.getByRole('button', { name: '邮件 › 摘要，切换应用' })).toHaveAttribute('aria-expanded', 'false')
-    const [appbar] = screen.getAllByRole('navigation', { name: '主导航' })
-    expect(await within(appbar!).findByLabelText('2 个需关注')).toBeInTheDocument()
-    const tabs = within(appbar!).getAllByRole('link')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['关注2', '事件', '日报', '预算', '健康', '设置'])
-    expect(tabs[0]).toHaveAttribute('aria-current', 'page')
-    expect(document.title).toBe('关注 · 邮件 › 摘要')
+    const run = screen.getByRole('navigation', { name: '运行的页面' })
+    expect(within(run).getAllByRole('link').map((tab) => [tab.textContent, tab.getAttribute('href'), tab.getAttribute('aria-current')])).toEqual([
+      ['摘要健康', '/health', null],
+      ['模型预算', '/budget', 'page'],
+      ['摘要设置', '/setup', null],
+      ['收件设置', away(INBOX_HOST, '/settings'), null],
+      ['分拣设置', away('sort', '/settings'), null],
+    ])
+    expect(document.title).toBe('预算 · 邮件 › 摘要')
+  })
+
+  it('serves every page the 邮件 suite opens on this app', () => {
+    const paths = MAIL_SUITE.flatMap((tab) => [tab, ...tab.pages]).filter((page) => page.app === 'todofy').map((page) => page.path)
+    expect(new Set(paths)).toEqual(new Set(['/attention', '/events', '/digest', '/health', '/budget', '/setup']))
+    const known = routes[0]?.children?.map((route) => `/${route.path ?? ''}`) ?? []
+    for (const path of paths) expect(known, path).toContain(path)
   })
 })
 

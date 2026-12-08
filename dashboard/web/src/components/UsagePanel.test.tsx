@@ -90,7 +90,7 @@ describe('用量', () => {
     expect(rows[2]).toHaveTextContent('9月28日')
     expect(rows[2]).toHaveTextContent('12,000 次')
     expect(within(rows[2] as HTMLElement).getByText('偏高')).toBeInTheDocument()
-    expect(rows[2]).toHaveTextContent('Mail Hero 7,200 次、retired-worker 1,200 次')
+    expect(rows[2]).toHaveTextContent('邮件 › 收件 7,200 次、retired-worker 1,200 次')
     expect(rows[9]).toHaveTextContent('偏高（有窗口）')
     // Another line and range read the history again.
     const user = userEvent.setup()

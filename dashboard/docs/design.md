@@ -289,7 +289,8 @@ affects its own evidence, not the entire layout.
 
 **Styles.** The design tokens are `web/src/styles/tokens.css`: Home's token names, each a reference to the shared
 Personal Cloud tokens in [`packages/ui-tokens`](../../packages/ui-tokens/README.md) (paper `#f3f1ec`, cards `#fcfbf8`,
-ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`), one light scheme only. `styles/tokens.test.ts` measures 4.5:1
+ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`). The page follows the system's dark setting through the
+shared night scheme (`data-color-scheme="auto"` on `<html>`). `styles/tokens.test.ts` measures, in both schemes, 4.5:1
 for every word colour on the grounds it is written on and 3:1 for every status shape and entry icon. The base components are
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
 (shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
@@ -918,7 +919,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
   recommendation and one primary action, and below them the two switches; on the right the agent's latest writes on
   items (each with its day when not today) and every app, site and background service as a card with one status mark
-  and its number (its reason first when it is not ok), opening its page.
+  and its number (its reason first when it is not ok). A card with its own address opens the app itself, with a 详情
+  link in its corner to its page here; a background service's card opens its page. 应用 shows the same cards.
 - **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
   the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
   critical item among them) and links to 事项; beside reminders the strip names the same count. A code with guidance of its own (`lib/alert-guidance.ts`) is explained

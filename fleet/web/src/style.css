@@ -1,8 +1,8 @@
-/* Light theme only: warm paper ground, off-white cards, ink text, one ink-blue accent (Home's palette).
+/* Warm paper ground, off-white cards, ink text, one ink-blue accent (Home's palette); the page opts in to the shared
+   night scheme (data-color-scheme="auto" in index.html), so the dark values come from the shared tokens too.
    Status words carry a shape; colour only reinforces them. Hairlines, no shadows, no gradients. */
 :root {
   /* Fleet's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
-  color-scheme: light;
   --bg: var(--pc-bg);
   --surface: var(--pc-surface);
   --surface-2: var(--pc-surface-2);

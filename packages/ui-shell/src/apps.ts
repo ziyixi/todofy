@@ -1,8 +1,8 @@
 /**
  * The owner apps the switcher lists, with one name each (the name the app's own bar, tab title and Home use).
- * Order inside a group is the switcher's order. `icon` and `hue` equal the app's app.toml entry (`icon`, `accent`)
+ * Order inside a group is the switcher's order. `name`, `icon` and `hue` equal its app.toml entry (`name`, `icon`, `accent`)
  * and `host` in the owner zone is one of its Worker's Custom Domains: .github/scripts/test_ui_shell_apps.py checks
- * both. Keep one app per line in this shape; that check reads this file. Only the subdomain is stored: a page
+ * them all. Keep one app per line in this shape; that check reads this file. Only the subdomain is stored: a page
  * builds the link from its own zone (appUrl), so no absolute URL enters a bundle (the apps' same-origin dist checks).
  */
 import type { Hue } from '@ziyixi/ui-tokens'
@@ -46,12 +46,13 @@ export const APPS: readonly ShellApp[] = [
 
 /**
  * Where an app opens, in the zone of the page that links to it (`home.example.org` links to `tasks.example.org`).
- * `here` is the page's `location` in a browser, or the request URL on a server that renders the switcher.
+ * `here` is the page's `location` in a browser, or the request URL on a server that renders the switcher; `path`, a page
+ * of the app other than its owner page.
  */
-export function appUrl(app: ShellApp, here: { readonly hostname: string }): string {
+export function appUrl(app: ShellApp, here: { readonly hostname: string }, path: string = app.path): string {
   const labels = here.hostname.split('.')
   const zone = labels.length > 2 ? labels.slice(1).join('.') : here.hostname
-  return `https://${app.host}.${zone}${app.path}`
+  return `https://${app.host}.${zone}${path}`
 }
 
 /** An app's one name, for its bar and its tab title (`页 · 应用`). */

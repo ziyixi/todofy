@@ -346,7 +346,7 @@
 
 .seg-btn.is-active {
   background: var(--accent);
-  color: #fcfbf8;
+  color: var(--on-accent);
   font-weight: 550;
 }
 

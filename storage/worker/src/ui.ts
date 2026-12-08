@@ -7,7 +7,7 @@ import shell from '@ziyixi/ui-shell/shell.css';
 import { switcherHtml } from '@ziyixi/ui-shell/markup';
 
 const OWN_STYLE = String.raw`
-:root{color-scheme:light;--bg:var(--pc-bg);--surface:var(--pc-surface);--surface-2:var(--pc-surface-2);--fg:var(--pc-fg);
+:root{--bg:var(--pc-bg);--surface:var(--pc-surface);--surface-2:var(--pc-surface-2);--fg:var(--pc-fg);
 --fg-2:var(--pc-fg-2);--muted:var(--pc-muted);--faint:var(--pc-tick);--border:var(--pc-border);--line:var(--pc-line);
 --axis:var(--pc-border-strong);--accent:var(--pc-accent);--accent-bg:var(--pc-accent-bg);--ok:var(--pc-ok);--warn:var(--pc-warn);
 --warn-bar:var(--pc-warn-bar);--bad:var(--pc-danger);--bad-bar:var(--pc-danger-bar);--bad-bg:var(--pc-danger-bg);--unknown:var(--pc-info);
@@ -103,8 +103,9 @@ const STYLE = tokens + shell + OWN_STYLE;
 /** The console's one document; the switcher links each app in the zone of `hostname`, the request's host. */
 export function page(hostname: string): string {
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>概览 · 存储</title>
-<meta name="theme-color" content="#f3f1ec"><style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body>
+<html lang="zh-CN" data-color-scheme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>概览 · 存储</title>
+<meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)"><style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body>
 <header class="pc-appbar top"><div class="pc-appbar-inner">${switcherHtml({ current: 'storage', here: { hostname } })}
 <nav class="pc-tabs tabs" aria-label="视图"><a class="pc-tab" href="#overview">概览</a><a class="pc-tab" href="#keys">密钥</a><a class="pc-tab" href="#activity">活动</a></nav>
 <div class="pc-appbar-end"><span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button></div></div></header>

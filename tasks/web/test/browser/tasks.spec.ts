@@ -314,7 +314,7 @@ test("property menus search colored project sections, support keyboard choices a
     .getByRole("option", { name: "Priority 1", exact: true })
     .locator("svg")
     .first();
-  await expect(redFlag).toHaveAttribute("fill", "#d1453b");
+  await expect(redFlag).toHaveCSS("fill", "rgb(209, 69, 59)");
   await dialog.getByRole("option", { name: "Priority 2", exact: true }).click();
   await dialog.getByRole("button", { name: "Date", exact: true }).click();
   await expect(

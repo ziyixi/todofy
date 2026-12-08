@@ -17,7 +17,7 @@ position = 34
 
 [[entries]]
 id = "newsletter-console"
-name = "Newsletter"
+name = "每日简报"
 description = "期刊正文、运行、来源、模型调用与 Notion 备份"
 group = "apps"
 icon = "newspaper"

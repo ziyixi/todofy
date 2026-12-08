@@ -26,7 +26,7 @@ position = 3
 
 [[entries]]
 id = "todofy"
-name = "Todofy"
+name = "邮件 › 摘要"
 description = "邮件摘要与每日报告"
 group = "apps"
 icon = "list-checks"

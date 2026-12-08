@@ -127,7 +127,7 @@ export function TaskMenuItems({
             run(actions.scheduleTask(task, today, catalog.timeZone))
           }
         >
-          <Sun size={17} color="#058527" />
+          <Sun size={17} style={{ color: "var(--tasks-green)" }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
@@ -138,7 +138,7 @@ export function TaskMenuItems({
             )
           }
         >
-          <Sunrise size={17} color="#ad6200" />
+          <Sunrise size={17} style={{ color: "var(--tasks-amber)" }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
@@ -147,7 +147,7 @@ export function TaskMenuItems({
             run(actions.scheduleTask(task, nextWeek, catalog.timeZone))
           }
         >
-          <CalendarArrowUp size={17} color="#a146ba" />
+          <CalendarArrowUp size={17} style={{ color: "var(--tasks-violet)" }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
@@ -162,7 +162,7 @@ export function TaskMenuItems({
             )
           }
         >
-          <Sofa size={17} color="#246fe0" />
+          <Sofa size={17} style={{ color: "var(--tasks-blue)" }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
@@ -173,7 +173,12 @@ export function TaskMenuItems({
         </TaskMenuIcon>
       </div>
       <div className="task-menu-shortcuts" aria-label="Priority shortcuts">
-        {["#d1453b", "#eb8909", "#246fe0", "#808080"].map((color, index) => (
+        {[
+          "var(--tasks-red)",
+          "var(--tasks-orange)",
+          "var(--tasks-blue)",
+          "var(--tasks-grey)",
+        ].map((color, index) => (
           <TaskMenuIcon
             key={color}
             className={`task-menu-icon${task.priority === index + 1 ? " is-current" : ""}`}
@@ -181,7 +186,11 @@ export function TaskMenuItems({
             label={`Priority ${index + 1}`}
             onClick={() => run(actions.setPriority(task, index + 1))}
           >
-            <Flag size={16} color={color} fill={index < 3 ? color : "none"} />
+            <Flag
+              size={16}
+              style={{ color }}
+              fill={index < 3 ? "currentColor" : "none"}
+            />
           </TaskMenuIcon>
         ))}
       </div>

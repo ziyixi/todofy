@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // deploy-vars-inputs exec: GITHUB_SHA MODEL_ROUTER_MAINTENANCE_MODE
-// deploy-vars-inputs secrets: MODEL_ROUTER_WORKER_SECRETS MODEL_ROUTER_ANTHROPIC_ADMIN_KEY
+// deploy-vars-inputs secrets: MODEL_ROUTER_WORKER_SECRETS
 import { mergeWorkerSecrets } from '../../tools/cloud-config/worker-secrets.mjs'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -10,8 +10,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const CONFIG = fileURLToPath(new URL('../wrangler.toml', import.meta.url))
 
 const ACCESS_EMAIL = /^(?=[\x21-\x7e]+$)[^\s@]+@[^\s@]+\.[^\s@]+$/
-// The shape worker/src/billing.ts accepts.
-const ADMIN_KEY = /^sk-ant-[A-Za-z0-9_-]{16,300}$/
 const MAX_ALIASES = 8
 const MAX_LIST_CHARS = 2048
 
@@ -65,10 +63,7 @@ function aliases(env) {
 /** Worker secrets for `wrangler deploy --secrets-file`. */
 export function generateSecrets(env) {
   if (!env.MODEL_ROUTER_WORKER_SECRETS) throw new SettingError('MODEL_ROUTER_WORKER_SECRETS')
-  // Optional (docs/design.md "Anthropic bill"): unset or empty sends nothing, so a value an earlier deploy put stays.
-  const admin = typeof env.MODEL_ROUTER_ANTHROPIC_ADMIN_KEY === 'string' ? env.MODEL_ROUTER_ANTHROPIC_ADMIN_KEY.trim() : ''
-  const personal = admin === '' ? {} : { ANTHROPIC_ADMIN_KEY: checked({ MODEL_ROUTER_ANTHROPIC_ADMIN_KEY: admin }, 'MODEL_ROUTER_ANTHROPIC_ADMIN_KEY', ADMIN_KEY) }
-  const secrets = mergeWorkerSecrets('model-router', env, personal, SettingError)
+  const secrets = mergeWorkerSecrets('model-router', env, {}, SettingError)
   checked(secrets, 'ACCESS_OWNER', ACCESS_EMAIL)
   return { ...secrets, ACCESS_OWNER_ALIASES: aliases(secrets).join(',') || ' ' }
 }
@@ -123,7 +118,7 @@ export function run(argv, env = process.env) {
   }
   if (command === 'secrets' && rest.length === 1) {
     writeSecrets(rest[0], env)
-    console.log(`Wrote the secrets file: ${Object.keys(generateSecrets(env)).sort().join(', ')} (values not printed).`)
+    console.log('Wrote the secrets file: ACCESS_OWNER, ACCESS_OWNER_ALIASES (values not printed).')
     return 0
   }
   if (command === 'exec' && rest[0] === '--') {

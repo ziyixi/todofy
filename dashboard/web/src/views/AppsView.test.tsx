@@ -48,19 +48,21 @@ function withRecord(): Scenario {
 }
 
 describe('应用', () => {
-  it('lists every app by group as a card opening its page, Home itself under 平台, from the home view only', async () => {
+  it('lists every app by group as a card opening the app (详情 opens its page), Home itself under 平台, from the home view only', async () => {
     freezeClock()
     const calls = serve(healthy())
     renderApp('#/apps')
     expect(await screen.findByRole('heading', { level: 1, name: '应用' })).toBeInTheDocument()
     const apps = await screen.findByRole('region', { name: '应用' })
-    const mail = await within(apps).findByRole('link', { name: 'Mail Hero：正常，今日收件 37，查看应用页' })
-    expect(mail).toHaveAttribute('href', '#/apps/mail-hero')
+    // A card opens the app itself; its 详情 link opens the app's page here.
+    const mail = await within(apps).findByRole('link', { name: '邮件 › 收件：正常，今日收件 37，打开应用' })
+    expect(mail).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/')
+    expect(within(apps).getByRole('link', { name: '详情：邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero')
     // The same card grid as 首页's at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
     expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
     expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/)
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.
-    expect(within(apps).getByRole('link', { name: '存储：正常，查看应用页' })).toHaveAttribute('href', '#/apps/storage')
+    expect(within(apps).getByRole('link', { name: '存储：正常，打开应用' })).toHaveAttribute('href', 'https://storage.ziyixi.science/')
     expect(within(screen.getByRole('region', { name: '站点' })).getByRole('link', { name: /^个人网站：正常，响应 180 ms/ })).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: '后台服务' })).getByRole('link', { name: /^网站同步：/ })).toHaveAttribute('href', '#/apps/notion-publish')
     const platform = screen.getByRole('region', { name: '平台' })
@@ -75,11 +77,11 @@ describe('应用', () => {
     freezeClock()
     const calls = serve(withRecord())
     renderApp('#/apps/mail-hero')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Mail Hero' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '邮件 › 收件' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '全部应用' })).toHaveAttribute('href', '#/apps')
-    expect(screen.getByRole('link', { name: '打开 Mail Hero（新标签页）' })).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/')
+    expect(screen.getByRole('link', { name: '打开 邮件 › 收件（新标签页）' })).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/')
     // Its own number, today's requests of its Worker, its open items (the record's, once read).
-    const numbers = await screen.findByLabelText('Mail Hero的数字')
+    const numbers = await screen.findByLabelText('邮件 › 收件的数字')
     await waitFor(() => expect(within(numbers).getAllByRole('term').map((term) => term.textContent)).toEqual(['今日收件', '今日请求', '未关闭事项']))
     expect(within(numbers).getAllByRole('definition').map((value) => value.textContent)).toEqual(['37', '268', 'UTC 今天', '1'])
     for (const name of ['信号', '操作', '备份', '用量', '历史事项', '这个应用']) expect(screen.getByRole('region', { name })).toBeInTheDocument()
@@ -92,7 +94,7 @@ describe('应用', () => {
     expect(runs.map((run) => run.textContent)).toEqual(['9月29日 23:00 · Agent · 成功 · M-4', '9月28日 17:00 · 你在 Home 上 · 被拒绝（今天的次数已用完）'])
     expect(within(runs[0] as HTMLElement).getByRole('link', { name: 'M-4' })).toHaveAttribute('href', '#/items/M-4')
     // The guard's shed is the one operation the owner runs here (OverrideGuard); the others run through an item's plan.
-    expect(operations.getByRole('button', { name: 'Mail Hero：延后 24 小时' })).toBeInTheDocument()
+    expect(operations.getByRole('button', { name: '邮件 › 收件：延后 24 小时' })).toBeInTheDocument()
     expect(operations.queryByRole('button', { name: /立即备份/ })).toBeNull()
 
     const backups = within(screen.getByRole('region', { name: '备份' }))
@@ -109,7 +111,7 @@ describe('应用', () => {
     expect(about.getByText('经 Cloudflare Access')).toBeInTheDocument()
     expect(about.getByRole('link', { name: '邮件 → 任务' })).toHaveAttribute('href', '#/flows/mail-to-task')
     // Its level is Home's word, the same as its card's; the app's own word adds nothing here.
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Mail Hero' }).parentElement).toHaveTextContent('正常'))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '邮件 › 收件' }).parentElement).toHaveTextContent('正常'))
     expect(screen.queryByText(/^应用自报/)).toBeNull()
     expect(calls.filter((call) => call.path === `${PATHS.appRecords}mail-hero`)).toHaveLength(1)
   })
@@ -186,8 +188,8 @@ describe('应用', () => {
     const calls = serve(scenario, () => json({ guard: scenario.ops.guard }))
     renderApp('#/apps/todofy')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Todofy：延后 24 小时' }))
-    const dialog = screen.getByRole('dialog', { name: 'Todofy：延后非关键工作？' })
+    await user.click(await screen.findByRole('button', { name: '邮件 › 摘要：延后 24 小时' }))
+    const dialog = screen.getByRole('dialog', { name: '邮件 › 摘要：延后非关键工作？' })
     await user.click(within(dialog).getByRole('button', { name: '确认' }))
     await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1))
     expect(JSON.parse(calls.find((call) => call.method === 'POST')?.body ?? '{}')).toMatchObject({ app: 'todofy', level: 'shed' })
@@ -308,7 +310,7 @@ describe('应用', () => {
     const first = renderApp('#/apps/mail-hero')
     const operations = within(await screen.findByRole('region', { name: '操作' }))
     expect(await operations.findByText(/无法读取操作/)).toBeInTheDocument()
-    expect(await operations.findByRole('button', { name: 'Mail Hero：延后 24 小时' })).toBeInTheDocument()
+    expect(await operations.findByRole('button', { name: '邮件 › 收件：延后 24 小时' })).toBeInTheDocument()
     first.unmount()
 
     renderApp('#/apps/home')
@@ -349,7 +351,7 @@ describe('应用', () => {
 
     renderApp('#/apps/newsletter-console')
     expect(await within(await screen.findByRole('region', { name: '这个应用' })).findByText('ops-v1 状态接口')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Newsletter' }).parentElement).toHaveTextContent('正常'))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '每日简报' }).parentElement).toHaveTextContent('正常'))
   })
 
   it('opens from a reminder about an app: the strip links to its page', async () => {
@@ -357,6 +359,6 @@ describe('应用', () => {
     serve(todofyUnreachable())
     renderApp('#/apps')
     const strip = await screen.findByRole('region', { name: '1 项故障' })
-    expect(within(strip).getByRole('link', { name: /^查看：Todofy：/ })).toHaveAttribute('href', '#/apps/todofy')
+    expect(within(strip).getByRole('link', { name: /^查看：邮件 › 摘要：/ })).toHaveAttribute('href', '#/apps/todofy')
   })
 })

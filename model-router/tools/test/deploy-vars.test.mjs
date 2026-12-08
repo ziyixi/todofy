@@ -13,15 +13,6 @@ test('release requires its complete owner map and leaves owner-machine provider 
   }
 })
 
-test('the optional admin key for the monthly cost read comes only from its own secret, checked and trimmed', () => {
-  const map = JSON.stringify(secrets)
-  const key = 'sk-ant-synthetic-' + '0'.repeat(32)
-  assert.deepEqual(generateSecrets({ MODEL_ROUTER_WORKER_SECRETS: map, MODEL_ROUTER_ANTHROPIC_ADMIN_KEY: `${key}\n` }),
-    { ...secrets, ANTHROPIC_ADMIN_KEY: key, ACCESS_OWNER_ALIASES: ' ' })
-  assert.deepEqual(generateSecrets({ MODEL_ROUTER_WORKER_SECRETS: map, MODEL_ROUTER_ANTHROPIC_ADMIN_KEY: '' }), { ...secrets, ACCESS_OWNER_ALIASES: ' ' })
-  assert.throws(() => generateSecrets({ MODEL_ROUTER_WORKER_SECRETS: map, MODEL_ROUTER_ANTHROPIC_ADMIN_KEY: 'not-a-key' }), /MODEL_ROUTER_ANTHROPIC_ADMIN_KEY/)
-})
-
 test('release identity uses the selected source SHA and refuses caller overrides', () => {
   assert.deepEqual(injectedVars({ GITHUB_SHA: 'a'.repeat(40), BUILD_SOURCE_SHA: 'b'.repeat(40), MODEL_ROUTER_MAINTENANCE_MODE: 'false' }), { BUILD_SHA: 'b'.repeat(40), MAINTENANCE_MODE: 'false' })
   assert.match(refusal(['wrangler', 'deploy', '--env', 'other']), /--env/)

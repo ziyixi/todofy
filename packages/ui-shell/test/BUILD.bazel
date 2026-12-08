@@ -26,6 +26,19 @@ vitest_test(
 )
 
 vitest_test(
+    name = "suite_test",
+    data = [
+        "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:package_metadata",
+        "//packages/ui-shell/src:lib",
+    ],
+    project = "packages/ui-shell",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":suite.test.ts"],
+)
+
+vitest_test(
     name = "switcher_test",
     data = [
         "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
@@ -59,6 +72,7 @@ test_suite(
     tests = [
         ":apps_test",
         ":markup_test",
+        ":suite_test",
         ":switcher_test",
     ],
 )
@@ -85,6 +99,7 @@ copied_source_files(
     srcs = [
         ":apps.test.ts",
         ":markup.test.ts",
+        ":suite.test.ts",
         ":switcher.test.ts",
     ],
 )
