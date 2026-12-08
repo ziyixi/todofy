@@ -47,8 +47,11 @@ Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和�
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
 OpenAI API 共享一枚 Router secret。`OPENAI_MONTHLY_LIMIT_USD` 限定 Router 在当前 UTC 月度已记录费用
-估算达到上限后，停止接受新 OpenAI API 请求。它复用既有请求账本，不增加计费表；在途调用和未知用量
-可能产生差额，因此不等同于供应商的账单硬上限。供应商提供的硬限制可另外配置。
+估算达到上限后，停止接受新 OpenAI API 请求；`ANTHROPIC_MONTHLY_LIMIT_USD` 对 Claude API 请求做同样的事，
+两家各算各的。它复用既有请求账本，不增加计费表（每家一个部分索引）；在途调用和未知用量
+可能产生差额，因此不等同于供应商的账单硬上限。供应商提供的硬限制可另外配置：Router 对 Claude 的估算
+偏高（Haiku 工具循环约为账单的 2 倍），所以 Router 的 Anthropic 上限设在 Console 月度硬上限之上，
+Console 那一道才是真正的账单上限。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
 

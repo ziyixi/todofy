@@ -24,7 +24,7 @@ test("subtasks start folded and load only on expansion, with nested steps, editi
     parent_id: parent.id,
   });
   const step = await create({
-    title: "Synthetic hidden step",
+    title: "Synthetic tree step",
     parent_id: parent.id,
     kind: "step",
     duration_minutes: 30,
@@ -50,7 +50,14 @@ test("subtasks start folded and load only on expansion, with nested steps, editi
   });
   await expect(list.getByText(child.title, { exact: true })).toBeVisible();
   await expect(list.getByText(sibling.title, { exact: true })).toBeVisible();
-  await expect(list.getByText(step.title, { exact: true })).toHaveCount(0);
+  // Steps count in the parent's 0/n, so the branch shows them too: after the Subtasks, one compact line each.
+  await expect(list.getByText(step.title, { exact: true })).toBeVisible();
+  await expect
+    .poll(() => list.locator(":scope > li .task-title").allTextContents())
+    .toEqual([child.title, sibling.title, step.title]);
+  await expect(
+    list.locator(".task-step-row").filter({ hasText: "30m" }),
+  ).toHaveCount(1);
   await expect(
     list.getByText("Synthetic tree grandchild", { exact: true }),
   ).toHaveCount(0);
@@ -108,7 +115,7 @@ test("subtasks start folded and load only on expansion, with nested steps, editi
   expect((await ordered).status()).toBe(200);
   await expect
     .poll(() => list.locator(".task-title").allTextContents())
-    .toEqual([sibling.title, "Synthetic tree edited child"]);
+    .toEqual([sibling.title, "Synthetic tree edited child", step.title]);
   await list
     .getByRole("button", { name: `Complete ${sibling.title}`, exact: true })
     .click();
@@ -143,7 +150,9 @@ test("adding the first child in details makes its parent expandable in the main 
     name: "Task details",
     exact: true,
   });
-  await dialog.getByRole("button", { name: "Add subtask", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Add subtask", exact: true })
+    .click();
   await dialog
     .getByRole("textbox", { name: "New subtask", exact: true })
     .fill("Synthetic first added child");
@@ -373,32 +382,62 @@ test("saving directly opened tasks, subtasks and steps closes each editor and re
   request,
 }) => {
   const create = await creator(request);
-  const parent = await create({ title: `Synthetic saving parent ${crypto.randomUUID()}` });
-  const child = await create({ title: "Synthetic saving subtask", parent_id: parent.id });
-  const step = await create({ title: "Synthetic saving step", parent_id: parent.id, kind: "step", duration_minutes: 30 });
+  const parent = await create({
+    title: `Synthetic saving parent ${crypto.randomUUID()}`,
+  });
+  const child = await create({
+    title: "Synthetic saving subtask",
+    parent_id: parent.id,
+  });
+  const step = await create({
+    title: "Synthetic saving step",
+    parent_id: parent.id,
+    kind: "step",
+    duration_minutes: 30,
+  });
   let patches = 0;
   page.on("request", (r) => {
-    if (r.method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/tasks/"))
+    if (
+      r.method() === "PATCH" &&
+      new URL(r.url()).pathname.startsWith("/api/tasks/")
+    )
       patches++;
   });
-  for (const [task, role] of [[parent, "Task details"], [child, "Task details"], [step, "Step details"]] as const) {
+  for (const [task, role] of [
+    [parent, "Task details"],
+    [child, "Task details"],
+    [step, "Step details"],
+  ] as const) {
     const dialog = page.getByRole("dialog", { name: role, exact: true });
-    const title = dialog.getByRole("textbox", { name: "Task name", exact: true });
+    const title = dialog.getByRole("textbox", {
+      name: "Task name",
+      exact: true,
+    });
     for (const suffix of ["edited", "edited twice"]) {
       await page.goto(`/?task=${task.id}#/inbox`);
       await title.fill(`${task.title} ${suffix}`);
-      await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+      await dialog
+        .getByRole("button", { name: "Save changes", exact: true })
+        .click();
       await expect(dialog).not.toBeVisible();
-      expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title)
-        .toBe(`${task.title} ${suffix}`);
+      expect(
+        (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json())
+          .title,
+      ).toBe(`${task.title} ${suffix}`);
     }
-    const before = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+    const before = await (
+      await request.get(`/api/tasks/v1/tasks/${task.id}`)
+    ).json();
     const writes = patches;
     await page.goto(`/?task=${task.id}#/inbox`);
-    await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
     await expect(dialog).not.toBeVisible();
     expect(patches).toBe(writes);
-    expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).etag).toBe(before.etag);
+    expect(
+      (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).etag,
+    ).toBe(before.etag);
   }
 });
 
@@ -509,5 +548,97 @@ test("main-list dragging can detach a subtask without changing its dates, projec
     })
     .click();
   await expect(page.getByText(grandchild.title, { exact: true })).toBeVisible();
-  await expect(page.getByText(step.title, { exact: true })).toHaveCount(0);
+  // The moved step stays the child's: its branch lists it after the grandchild.
+  await expect(page.getByText(step.title, { exact: true })).toBeVisible();
+});
+
+test("an expanded branch deletes subtasks and steps at once, updates the parent's count and adds children inline", async ({
+  page,
+  request,
+}) => {
+  const create = await creator(request);
+  const parent = await create({
+    title: `Synthetic branch edits ${crypto.randomUUID()}`,
+  });
+  const child = await create({
+    title: "Synthetic branch child",
+    parent_id: parent.id,
+  });
+  const step = await create({
+    title: "Synthetic branch step",
+    parent_id: parent.id,
+    kind: "step",
+    duration_minutes: 45,
+  });
+  await page.goto("/#/inbox");
+  const parentRow = page
+    .locator(".task-row")
+    .filter({ has: page.getByText(parent.title, { exact: true }) });
+  await expect(parentRow.getByText("0/2", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: `Expand subtasks for ${parent.title}`,
+      exact: true,
+    })
+    .click();
+  const list = page.getByRole("list", {
+    name: `Subtasks of ${parent.title}`,
+    exact: true,
+  });
+  await expect(list.getByText(child.title, { exact: true })).toBeVisible();
+  // Nested rows leave the project and description to the parent row.
+  await expect(list.locator(".task-context")).toHaveCount(0);
+
+  // Delete the subtask from its own row menu, without opening it.
+  await list
+    .getByRole("button", {
+      name: `More actions for ${child.title}`,
+      exact: true,
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete task", exact: true }).click();
+  await expect(list.getByText(child.title, { exact: true })).toHaveCount(0);
+  await expect(parentRow.getByText("0/1", { exact: true })).toBeVisible();
+  expect((await request.get(`/api/tasks/v1/tasks/${child.id}`)).status()).toBe(
+    404,
+  );
+
+  // Delete the step with its inline confirmation.
+  await list
+    .getByRole("button", { name: `Delete step ${step.title}`, exact: true })
+    .click();
+  await list.getByRole("button", { name: "Delete step", exact: true }).click();
+  await expect(list.getByText(step.title, { exact: true })).toHaveCount(0);
+  await expect(list.getByText("No subtasks or steps yet.")).toBeVisible();
+
+  // Add two children inline: Enter keeps the composer open for the next one.
+  await list.getByRole("button", { name: "Add subtask", exact: true }).click();
+  const input = list.getByRole("textbox", {
+    name: `New subtask of ${parent.title}`,
+    exact: true,
+  });
+  await input.fill("Synthetic inline subtask");
+  await input.press("Enter");
+  await expect(
+    list.getByText("Synthetic inline subtask", { exact: true }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("");
+  await list
+    .getByRole("combobox", { name: "Child type", exact: true })
+    .selectOption("step");
+  await list
+    .getByRole("textbox", { name: `New step of ${parent.title}`, exact: true })
+    .fill("Synthetic inline step");
+  await list.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(
+    list.locator(".task-step-row").filter({ hasText: "Synthetic inline step" }),
+  ).toContainText("30m");
+  await expect(parentRow.getByText("0/2", { exact: true })).toBeVisible();
+  await list
+    .getByRole("textbox", { name: `New step of ${parent.title}`, exact: true })
+    .press("Escape");
+  await expect(
+    list.getByRole("button", { name: "Add subtask", exact: true }),
+  ).toBeFocused();
 });

@@ -85,6 +85,8 @@ export interface Draft {
   skipConfirmation: boolean
   interval: number
   urgent: boolean
+  /** Confirmed changes also go to Tasks' daily digest; off, they stay in the change inbox and Duet's morning brief. */
+  digest: boolean
   shadow: boolean
   allowHttp: boolean
   ignoreRobots: boolean
@@ -122,6 +124,7 @@ export function emptyDraft(uri = ''): Draft {
     skipConfirmation: false,
     interval: 360,
     urgent: false,
+    digest: false,
     shadow: false,
     allowHttp: false,
     ignoreRobots: false,
@@ -174,6 +177,7 @@ export function draftOf(watch: Watch): Draft {
     skipConfirmation: watch.stability?.skipConfirmation ?? false,
     interval: watch.checkIntervalMinutes === 0 ? 360 : watch.checkIntervalMinutes,
     urgent: watch.notifyPolicy === Watch_NotifyPolicy.URGENT,
+    digest: watch.notifyPolicy === Watch_NotifyPolicy.DIGEST || watch.notifyPolicy === Watch_NotifyPolicy.UNSPECIFIED,
     shadow: watch.shadowMode,
     allowHttp: watch.fetchPolicy?.allowHttp ?? false,
     ignoreRobots: watch.fetchPolicy?.ignoreRobots ?? false,
@@ -220,7 +224,7 @@ export function watchOf(draft: Draft): Watch {
   out.normalize = Object.assign(out.normalize ?? create(NormalizeOptionsSchema), { ignoredLines: [...draft.ignoredLines], maskNumbers: draft.maskNumbers, disableDefaultMasks: draft.disableDefaultMasks })
   out.stability = Object.assign(out.stability ?? create(StabilitySchema), { skipConfirmation: draft.skipConfirmation })
   out.checkIntervalMinutes = draft.interval
-  out.notifyPolicy = draft.urgent ? Watch_NotifyPolicy.URGENT : draft.base?.notifyPolicy === Watch_NotifyPolicy.NONE ? Watch_NotifyPolicy.NONE : Watch_NotifyPolicy.DIGEST
+  out.notifyPolicy = draft.urgent ? Watch_NotifyPolicy.URGENT : draft.digest ? Watch_NotifyPolicy.DIGEST : Watch_NotifyPolicy.NONE
   out.requestLocale = draft.locale.trim()
   out.fetcher = draft.fetcher === 'browser' ? Watch_Fetcher.BROWSER : Watch_Fetcher.HTTP
   out.fetchPolicy = Object.assign(out.fetchPolicy ?? create(FetchPolicySchema), { allowHttp: draft.allowHttp, ignoreRobots: draft.ignoreRobots })
@@ -343,8 +347,8 @@ export function settingsForm(draft: Draft, onInput: () => void, options: FormOpt
       ...triggerFields,
       labelled('检查频率', bind(draft, 'interval', select(draft.fetcher === 'browser' ? INTERVALS.filter(([minutes]) => minutes >= 360) : INTERVALS), onInput)),
       draft.source === 'html' ? check('不等待二次确认', box('skipConfirmation'), '默认约 15 分钟后再抓一次，确认变化不是一闪而过') : null,
-      check('紧急提醒（不进每日摘要）', box('urgent')),
-      ...(draft.base?.notifyPolicy === Watch_NotifyPolicy.NONE && !draft.urgent ? [el('p', { class: 'hint' }, '此监视由 Dots 处理变化，不创建 Tasks 提醒。')] : []),
+      check('紧急提醒', box('urgent'), '每次确认的变化立即建一个 Tasks 任务'),
+      draft.urgent ? null : check('每日摘要进 Tasks', box('digest'), '不勾时变化只在这里的变化列表和 Duet 晨报里出现'),
       check('影子模式（7 天）', box('shadow'), '把会被过滤的变化也显示出来，方便调整规则'),
       check('数字也遮盖', box('maskNumbers'), '计数器、浏览量等数字只是噪声时'),
       check('关闭默认遮盖', box('disableDefaultMasks'), '相对时间、时间戳、随机串也算变化'),

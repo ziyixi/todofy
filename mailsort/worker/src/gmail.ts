@@ -10,6 +10,8 @@
  *   messages_list  GET   /gmail/v1/users/me/messages?labelIds=INBOX&q=newer_than:2d   bounded resync/catch-up
  *                         catch-up also excludes P1-P4, without filtering read/unread state
  *   unread_list    GET   /gmail/v1/users/me/messages?labelIds=UNREAD&maxResults=100  current unread, Spam/Trash excluded
+ *   spam_list      GET   /gmail/v1/users/me/messages?labelIds=SPAM&q=newer_than:2d (no P1-P4)&maxResults<=25
+ *                         spam rescue: recent Spam the model may judge to be real mail
  *   message_get    GET   /gmail/v1/users/me/messages/{id}                   format=full or metadata, fixed fields
  *   labels_list    GET   /gmail/v1/users/me/labels
  *   labels_create  POST  /gmail/v1/users/me/labels                          an exact planned single English name
@@ -18,11 +20,14 @@
  *   labels_delete  DELETE /gmail/v1/users/me/labels/{frozen retired id}     one-time priority setup; mail is kept
  *   message_modify POST  /gmail/v1/users/me/messages/{id}/modify            ledger shapes only:
  *     classify: add one owned label, remove the ledger's original priorities, and change INBOX only when its
- *               original position differs from the intended Inbox/archive position;
- *     undo:     remove that owned label, restore the original priorities and the original INBOX position.
+ *               original position differs from the intended Inbox/archive position; a mail the ledger recorded in
+ *               Spam (spam rescue) also leaves SPAM, and only such a mail;
+ *     undo:     remove that owned label, restore the original priorities, the original INBOX position and, for a
+ *               rescued mail, SPAM.
  *
  * So there is no path to trash, untrash, message deletion, batchDelete, batchModify, send, drafts, filters, settings or
- * forwarding, and no way to touch UNREAD, STARRED, IMPORTANT, SPAM, TRASH, CATEGORY_* or a label mailsort does not own.
+ * forwarding, and no way to touch UNREAD, STARRED, IMPORTANT, TRASH, CATEGORY_* or a label mailsort does not own; SPAM
+ * changes only with a ledger row whose mail was in Spam when its decision read it.
  * Ownership is by Gmail label ID, never by name: a label is mailsort's once its store links it (one it created, or a
  * Gmail label of exactly the planned name that it adopted), and the owner's other labels never are.
  * The OAuth grant is the second wall: gmail.readonly in shadow, gmail.modify in live, never https://mail.google.com/
@@ -32,7 +37,7 @@
  * Nothing here logs. Answers are read with a byte cap and parsed as JSON; their content is untrusted mail data.
  */
 import { ownerPath } from './paths.ts';
-import { GOOGLE_TIMEOUT_MS, MESSAGE_MAX_BYTES, RESPONSE_MAX_BYTES, RECENT_CLASSIFICATION_QUERY, RESYNC_QUERY } from './limits.ts';
+import { GOOGLE_TIMEOUT_MS, MESSAGE_MAX_BYTES, RESPONSE_MAX_BYTES, RECENT_CLASSIFICATION_QUERY, RESYNC_QUERY, SPAM_RESCUE_MAX, SPAM_RESCUE_QUERY } from './limits.ts';
 
 export const GMAIL_HOST = 'gmail.googleapis.com';
 export const TOKEN_HOST = 'oauth2.googleapis.com';
@@ -73,7 +78,7 @@ export function hasControl(text: string): boolean {
   return false;
 }
 
-export type GmailOp = 'token' | 'profile' | 'history' | 'messages_list' | 'unread_list' | 'message_get' | 'labels_list' | 'labels_create' | 'labels_patch' | 'labels_delete' | 'message_modify';
+export type GmailOp = 'token' | 'profile' | 'history' | 'messages_list' | 'unread_list' | 'spam_list' | 'message_get' | 'labels_list' | 'labels_create' | 'labels_patch' | 'labels_delete' | 'message_modify';
 
 /** A ledger row as the guard needs it (store.ts LedgerState). */
 export interface LedgerView {
@@ -83,6 +88,8 @@ export interface LedgerView {
   readonly baseInbox?: boolean;
   /** Original fixed priority labels this classification replaces, frozen in the ledger's base labels. */
   readonly replaceLabels?: readonly string[];
+  /** The mail was in Spam when its decision read it (spam rescue); omitted for every other row. */
+  readonly baseSpam?: boolean;
 }
 
 /** What the guard knows of the app's own state: the labels it owns, the names it plans for them, and its ledger. */
@@ -177,7 +184,7 @@ function checkReplacements(chosen: string, labels: string[], row: LedgerView, ow
     owned(id, ownership);
     if (id === chosen) refuse('replace_labels');
   }
-  const actual = labels.filter((id) => id !== 'INBOX');
+  const actual = labels.filter((id) => id !== 'INBOX' && id !== 'SPAM');
   if (actual.length !== expected.length || !actual.every((id) => expected.includes(id))) refuse('replace_labels');
 }
 
@@ -194,6 +201,8 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
       owned(label, ownership);
       const originalInbox = row.baseInbox ?? true;
       if (add.includes('INBOX') !== (row.archived && originalInbox) || remove.includes('INBOX') !== (!row.archived && !originalInbox)) refuse('archive_mismatch');
+      // A rescued mail goes back to Spam on undo; no other undo touches it.
+      if (add.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
       checkReplacements(label, add, row, ownership);
       return;
     }
@@ -207,6 +216,8 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
     if (row !== null && (row.state === 'intended' || row.state === 'applied')) {
       const originalInbox = row.baseInbox ?? true;
       if (remove.includes('INBOX') !== (row.archived && originalInbox) || add.includes('INBOX') !== (!row.archived && !originalInbox)) refuse('archive_mismatch');
+      // Only a mail recorded in Spam leaves it, and it must: its label alone would leave it unseen in Spam.
+      if (remove.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
       checkReplacements(label, remove, row, ownership);
       return;
     }
@@ -274,6 +285,12 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
       if (single(params, 'labelIds') !== 'UNREAD' || single(params, 'maxResults') !== '100' || request.body !== undefined) refuse('unread_list');
       if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
       return 'unread_list';
+    }
+    if (url.searchParams.get('labelIds') === 'SPAM') {
+      const params = query(url, ['labelIds', 'q', 'maxResults']);
+      const max = Number(single(params, 'maxResults') ?? '');
+      if (single(params, 'labelIds') !== 'SPAM' || single(params, 'q') !== SPAM_RESCUE_QUERY || !Number.isInteger(max) || max < 1 || max > SPAM_RESCUE_MAX || request.body !== undefined) refuse('spam_list');
+      return 'spam_list';
     }
     const params = query(url, ['labelIds', 'q', 'maxResults', 'pageToken']);
     const q = single(params, 'q');
@@ -574,9 +591,18 @@ export class GmailClient {
     return this.recentInboxIds(RECENT_CLASSIFICATION_QUERY, max);
   }
 
+  /** Recent Spam without a priority (spam rescue): one bounded page, newest first. */
+  async recentSpam(max: number): Promise<string[]> {
+    return this.recentIds('spam_list', 'SPAM', SPAM_RESCUE_QUERY, max);
+  }
+
   private async recentInboxIds(q: string, max: number): Promise<string[]> {
-    const params = new URLSearchParams({ labelIds: 'INBOX', q, maxResults: String(max) });
-    const value = assertObject(await this.getJson('messages_list', `${GMAIL_BASE}/messages?${params.toString()}`));
+    return this.recentIds('messages_list', 'INBOX', q, max);
+  }
+
+  private async recentIds(op: 'messages_list' | 'spam_list', labelIds: 'INBOX' | 'SPAM', q: string, max: number): Promise<string[]> {
+    const params = new URLSearchParams({ labelIds, q, maxResults: String(max) });
+    const value = assertObject(await this.getJson(op, `${GMAIL_BASE}/messages?${params.toString()}`));
     const messages = Array.isArray(value['messages']) ? (value['messages'] as unknown[]) : [];
     return messages.flatMap((item) => {
       const id = (item as { id?: unknown } | null)?.id;
@@ -657,15 +683,15 @@ export class GmailClient {
   }
 
   /** Applies the intended priority and Inbox position; the ledger row must be `intended` or `applied`. */
-  async classify(messageId: string, labelId: string, archive: boolean, replaceLabels: readonly string[] = [], baseInbox = true): Promise<void> {
+  async classify(messageId: string, labelId: string, archive: boolean, replaceLabels: readonly string[] = [], baseInbox = true, baseSpam = false): Promise<void> {
     const add = [labelId, ...(!archive && !baseInbox ? ['INBOX'] : [])];
-    const remove = [...replaceLabels, ...(archive && baseInbox ? ['INBOX'] : [])];
+    const remove = [...replaceLabels, ...(archive && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
     await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, { addLabelIds: add, ...(remove.length === 0 ? {} : { removeLabelIds: remove }) });
   }
 
   /** Restores the original priority labels and Inbox position; the ledger row must be `undo_intended`. */
-  async undo(messageId: string, labelId: string, archived: boolean, replaceLabels: readonly string[] = [], baseInbox = true): Promise<void> {
-    const add = [...replaceLabels, ...(archived && baseInbox ? ['INBOX'] : [])];
+  async undo(messageId: string, labelId: string, archived: boolean, replaceLabels: readonly string[] = [], baseInbox = true, baseSpam = false): Promise<void> {
+    const add = [...replaceLabels, ...(archived && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
     const remove = [labelId, ...(!archived && !baseInbox ? ['INBOX'] : [])];
     await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, { removeLabelIds: remove, ...(add.length === 0 ? {} : { addLabelIds: add }) });
   }

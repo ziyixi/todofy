@@ -10,6 +10,7 @@ export function TaskList({
   catalog,
   busyIds,
   selected,
+  selecting = selected.size > 0,
   onSelect,
   onOpen,
   onComplete,
@@ -22,7 +23,9 @@ export function TaskList({
   catalog: Catalog;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
-  onSelect: (id: string) => void;
+  /** Selection mode: checkboxes replace completion circles and a click selects. */
+  selecting?: boolean;
+  onSelect: (id: string, range?: boolean) => void;
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
   groupBy?: "none" | "date" | "section";
@@ -66,6 +69,7 @@ export function TaskList({
     today,
     busyIds,
     selected,
+    selecting,
     onSelect,
     onOpen,
     onComplete,

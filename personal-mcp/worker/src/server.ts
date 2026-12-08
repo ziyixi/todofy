@@ -7,6 +7,7 @@ import { registerWorkTools } from './work-tools.ts';
 import type { WorkStore } from './work-store.ts';
 import { registerWatchTools, type WatchToolEnv } from './watch.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
+import { registerDayBrief } from './day-brief.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -69,12 +70,16 @@ export interface GateApi extends TaskWriteState {
   emitTest(requestId: string): Promise<unknown>;
 }
 
-export function createServer(api: GateApi, buildSha: string, env: TaskToolEnv & ContentToolEnv & WatchToolEnv): McpServer {
+export function createServer(
+  api: GateApi, buildSha: string, env: TaskToolEnv & ContentToolEnv & WatchToolEnv & { EVENTS_FROZEN?: string },
+): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer({ name: 'personal-cloud', version: '0.1.0' }, { capabilities });
+  // A frozen push path lists no events; events/subscribe refuses in the store (events_frozen).
+  const frozen = env.EVENTS_FROZEN === 'true';
 
   server.server.setRequestHandler('events/list', { params: z.object({ cursor: z.string().optional() }) }, () => ({
-    events: [{
+    events: frozen ? [] : [{
       name: TEST_EVENT_NAME,
       description: 'A synthetic event sent by send_test_event to verify this MCP connection.',
       delivery: ['webhook'],
@@ -142,5 +147,6 @@ export function createServer(api: GateApi, buildSha: string, env: TaskToolEnv & 
   registerWorkTools(server, api.work, () => api.refreshWorkSources(), () => api.initializeWorkSources());
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
   registerActionNoticeTools(server, api.actions);
+  registerDayBrief(server, env, api.actions);
   return server;
 }

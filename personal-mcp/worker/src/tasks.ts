@@ -1,7 +1,7 @@
 import { ProtocolError, type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
 import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { FocusTimerSchema } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
-import { PlanSchema } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
+import { PlanSchema, WeeklyBetSchema } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import { TaskSchema, type Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import {
   CatalogSchema,
@@ -217,6 +217,19 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
     const result = await tasks.moveFocusStep({ requestId: input.request_id, taskId: input.task_id,
       sourceDay: input.source_day ?? '', destinationDay: input.destination_day ?? '', beforeTaskId: input.before_task_id ?? '' });
     return toWire(MoveFocusStepResponseSchema, result);
+  }));
+
+  server.registerTool('plan_set_bet', {
+    title: 'Set weekly Bet',
+    description: 'Save one weekly Bet (the one-line goal of a planning week and area) only on explicit owner instruction. Only this week and next week are writable. week_start is the Monday ID that plan_get reports as plan.week_start; next week is 7 days later. Tasks collapses whitespace and allows 160 characters; empty text clears the Bet. etag is that Bet’s etag from plan_get, or empty when the week and area have none. A linked Key Result stays unchanged. Saving the saved text again is a no-op, so an uncertain answer may be retried with identical input; ETAG_MISMATCH means someone else changed it: read plan_get again and confirm with the owner.',
+    inputSchema: z.strictObject({ week_start: day, area: z.enum(['work', 'personal']), text: z.string().max(1000),
+      etag: z.string().max(64) }),
+    annotations: write,
+  }, input => answer(async () => {
+    const bet = await tasks.updateWeeklyBet({ etag: input.etag, updateMask: { paths: ['text'] },
+      weeklyBet: fromWire(WeeklyBetSchema, { name: `weeklyBets/${input.week_start}-${input.area}`, text: input.text },
+        { strict: true }).message });
+    return { weekly_bet: toWire(WeeklyBetSchema, bet) };
   }));
 
   server.registerTool('focus_get', {

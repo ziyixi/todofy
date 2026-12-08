@@ -138,8 +138,8 @@ test("selection replaces the completion circle without moving the title, and nor
     .click();
   const taskRow = row(page, child.id);
   await expect(taskRow.getByRole("checkbox")).toHaveCount(0);
-  const context = await taskRow.locator(".task-context").boundingBox();
-  expect(context!.height).toBeLessThan(20);
+  // A nested row leaves the project to its parent row, so it shows no context column.
+  await expect(taskRow.locator(".task-context")).toHaveCount(0);
   await expect(
     taskRow.getByRole("button", {
       name: `Complete ${child.title}`,
@@ -169,7 +169,7 @@ test("selection replaces the completion circle without moving the title, and nor
   expect(selected?.width).toBe(before?.width);
   await page
     .locator(".selection-bar")
-    .getByRole("button", { name: "Clear", exact: true })
+    .getByRole("button", { name: "Done selecting", exact: true })
     .click();
   await expect(taskRow.getByRole("checkbox")).toHaveCount(0);
   await title.click();

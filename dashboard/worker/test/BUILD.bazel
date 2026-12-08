@@ -108,6 +108,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "alert-mail.test.ts",
         "attention-rollup.test.ts",
         "attention-state.test.ts",
         "backup.test.ts",
@@ -451,6 +452,20 @@ proto_vitest_test(
         "//dashboard/worker/src:registry-types",
         "//dashboard/worker/src:usage",
         "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "alert-mail_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":alert-mail.test.ts"],
+    deps = [
+        "//dashboard/worker/src:alert-mail",
+        "//dashboard/worker/src:time",
     ],
 )
 

@@ -31,6 +31,11 @@ export interface Env {
    * mode in the dashboard is lowered to it; anything else reads as `off` (fail closed).
    */
   readonly MODE?: string;
+  /**
+   * A Router model id: while set, every batch the selected Claude model answered also goes to this model, only to
+   * count how the answers compare (comparison.ts, docs/design.md "Comparison model"). Empty or unset: off.
+   */
+  readonly COMPARISON_MODEL?: string;
 
   // secrets from the deploy (GitHub's production environment)
   readonly ACCESS_OWNER?: string;

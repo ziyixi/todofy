@@ -165,10 +165,25 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "day-brief",
+    srcs = [":day-brief.ts"],
+    deps = [
+        ":content",
+        ":private-actions",
+        ":source-tools",
+        ":tasks",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/tasks/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "server",
     srcs = [":server.ts"],
     deps = [
         ":content",
+        ":day-brief",
         ":events",
         ":private-actions",
         ":tasks",

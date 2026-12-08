@@ -150,6 +150,23 @@
   border-left: 3px solid var(--area-color, var(--plus-area-none));
   border-radius: 6px;
 }
+/* Already queued on a day this week: greyed out and no longer draggable from the tray. */
+.planning-tray-step.is-arranged {
+  background: var(--plus-bg);
+  border-style: dashed;
+  border-left-style: solid;
+  cursor: default;
+}
+/* The area edge keeps its colour; the card's content fades. */
+.planning-tray-step.is-arranged > * {
+  opacity: 0.55;
+}
+.planning-tray-step.is-arranged .planning-step-title {
+  color: var(--plus-muted);
+}
+.plus-root .planning-week .planning-tray-step.is-arranged .planning-drag-handle {
+  visibility: hidden;
+}
 .planning-week .planning-step-title {
   flex: 1;
   min-width: 0;
