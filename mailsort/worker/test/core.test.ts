@@ -172,7 +172,7 @@ describe('auth.ts and http.ts', () => {
     expect(authOk).toEqual({ ok: true, owner: 'owner@example.com', bypassed: true });
 
     const authFail = await authenticate(new Request('https://sort.example.com/api/v2/settings'), { ...env, DEV_AUTH_BYPASS: 'false' });
-    expect(authFail).toEqual({ ok: false, failure: 'missing_token' });
+    expect(authFail).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
 
     const validMutation = new Request('http://127.0.0.1/api/v2/settings', {
       method: 'POST',

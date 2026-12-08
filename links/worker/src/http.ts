@@ -20,7 +20,7 @@
  * which would outlive an edit or a delete. Errors under /_/ are google.rpc.Status bodies, logged as one line with
  * the request ID, status and reason only; the short-link half logs nothing at all (never a key, a path or a target).
  */
-import { STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
@@ -132,7 +132,11 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
   const fail = (error: RpcError): Routed => ({ response: api.errorResponse(error, base.requestId, head), reason: error.reason });
   const auth = await authenticate(request, base.env);
   if (!auth.ok) {
-    if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') return fail(linksError('UNAUTHORIZED'));
+    if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = accessRelogin(request, auth, base.requestId);
+      return relogin === null ? fail(linksError('UNAUTHORIZED')) : { response: relogin, reason: 'UNAUTHORIZED' };
+    }
     return fail(linksError(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED'));
   }
   const ctx: Context = { ...base, now: Date.now(), owner: auth.owner, bypassed: auth.bypassed };

@@ -58,7 +58,8 @@ afterEach(() => {
 
 const OK_MH = { ok: true, owner: MAIL_HERO_OWNER, bypassed: false } as const;
 const OK_TF = { ok: true, owner: TODOFY_OWNER, bypassed: false } as const;
-const failure = (name: string): AccessResult => ({ ok: false, failure: name } as AccessResult);
+/** A refusal with this failure, whatever its detail (the 'failure details' block checks those). */
+const failure = (name: string): unknown => expect.objectContaining({ ok: false, failure: name });
 
 /** A token for the given app's owner, signed by the issuer's key with kid key-1. */
 async function jwt(email: string, claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}, key = issuerKey): Promise<string> {
@@ -168,6 +169,48 @@ describe('service tokens', () => {
       failure('not_configured'),
     );
     expect(await mh(await service(), listing(`${'x'.repeat(129)}`))).toEqual(failure('not_configured'));
+  });
+});
+
+describe('failure details', () => {
+  const url = 'https://mail.example.org/api/v1/overview';
+  const detail = async (request: Request, policy: AccessPolicy = todofyPolicy()): Promise<unknown> => {
+    const result = await verifier.verify(request, policy);
+    return result.ok ? 'ok' : `${result.failure}/${result.detail ?? '-'}`;
+  };
+  const token = async (claims: Record<string, unknown>, header: Record<string, unknown> = {}, key = issuerKey): Promise<Request> =>
+    withToken(await jwt(TODOFY_OWNER, claims, header, key));
+
+  it('names the check that refused a token', async () => {
+    expect(await detail(get(url))).toBe('missing_token/no_token');
+    expect(await detail(get(url, { cookie: 'CF_Authorization=' }))).toBe('missing_token/no_token');
+    expect(await detail(withToken('a'.repeat(ACCESS_MAX_TOKEN_CHARS + 1)))).toBe('missing_token/oversize');
+    expect(await detail(withToken('a.b.c'))).toBe('invalid_token/malformed');
+    expect(await detail(await token({}, { alg: 'RS512' }))).toBe('invalid_token/malformed');
+    expect(await detail(await token({}, { kid: 'key-9' }))).toBe('invalid_token/unknown_key');
+    expect(await detail(await token({}, {}, foreignKey))).toBe('invalid_token/signature');
+    expect(await detail(await token({ iss: 'https://evil.cloudflareaccess.com' }))).toBe('invalid_token/issuer');
+    expect(await detail(await token({ aud: ['someone-else'] }))).toBe('invalid_token/audience');
+    expect(await detail(await token({ exp: NOW }))).toBe('invalid_token/expired');
+    expect(await detail(await token({ iat: NOW + 60 }))).toBe('invalid_token/not_yet_valid');
+    expect(await detail(await token({ nbf: NOW + 61 }))).toBe('invalid_token/not_yet_valid');
+    expect(await detail(await token({ exp: undefined }))).toBe('invalid_token/claims');
+    expect(await detail(await token({ nbf: 'x' }))).toBe('invalid_token/claims');
+    expect(await detail(await token({ sub: '' }))).toBe('invalid_token/claims');
+    expect(await detail(await token({ email: 'intruder@example.com' }))).toBe('invalid_token/not_owner');
+    expect(await detail(await token({ email: undefined, common_name: 'svc.access' }))).toBe('invalid_token/not_owner');
+  });
+
+  it('checks the issuer, then the audience, then the times, then the owner', async () => {
+    expect(await detail(await token({ iss: 'https://evil.cloudflareaccess.com', aud: ['x'], exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/issuer');
+    expect(await detail(await token({ aud: ['x'], exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/audience');
+    expect(await detail(await token({ exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/expired');
+  });
+
+  it('gives no detail for the other failures', async () => {
+    expect(await verifier.verify(get(url), todofyPolicy({ audience: '' }))).toEqual({ ok: false, failure: 'not_configured' });
+    certs.mockImplementationOnce(() => Promise.resolve(new Response('nope', { status: 500 })));
+    expect(await verifier.verify(await token({}), todofyPolicy())).toEqual({ ok: false, failure: 'keys_unavailable' });
   });
 });
 

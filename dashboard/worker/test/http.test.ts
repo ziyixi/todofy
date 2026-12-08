@@ -328,6 +328,32 @@ describe('Access', () => {
     expect(calls.views).toEqual([]);
   });
 
+  it('sends a refused page load back through Access instead of answering JSON, once', async () => {
+    const { env, assets } = makeEnv();
+    const page = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+    const now = Math.floor(Date.now() / 1000);
+    const expired = await token('owner@example.com', { exp: now - 1 });
+    const first = await call(env, '/?tab=ops', { jwt: expired, headers: page });
+    expect(first.status).toBe(303);
+    expect(first.headers.get('location')).toBe(`https://${HOST}/?tab=ops`);
+    const cookies = first.headers.getSetCookie();
+    expect(cookies.filter((cookie) => cookie.startsWith('CF_Authorization=; Max-Age=0;'))).toHaveLength(2);
+    expect(cookies.some((cookie) => cookie.startsWith('__Host-access-relogin=1;'))).toBe(true);
+    expectPrivate(first);
+    // The same refusal while the marker is set: a page that says why, not the JSON, and no third redirect.
+    const again = await call(env, '/?tab=ops', { jwt: expired, headers: { ...page, cookie: '__Host-access-relogin=1' } });
+    expect(again.status).toBe(401);
+    expect(again.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await again.text()).toContain('Access 登录凭据已过期（expired）');
+    expectPrivate(again);
+    expect(assets).toEqual([]);
+    // The UI's own API calls keep the JSON answer, and so does a client that sends no Fetch Metadata.
+    const api = await call(env, PATHS.home, { jwt: expired, headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } });
+    expect(api.status).toBe(401);
+    expect(await reasonOf(api)).toBe('UNAUTHORIZED');
+    expect((await call(env, '/', { jwt: null })).status).toBe(401);
+  });
+
   it('guards the UI assets too', async () => {
     const { env, assets } = makeEnv();
     expect((await call(env, '/', { jwt: null })).status).toBe(401);
@@ -628,7 +654,10 @@ describe('routing', () => {
     await call(env, PATHS.home, { jwt });
     const lines = log.mock.calls.map((args) => String(args[0]));
     expect(lines).toHaveLength(1);
-    expect(Object.keys(JSON.parse(lines[0] ?? '{}') as object).sort()).toEqual(['reason', 'request_id', 'status']);
+    const line = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>;
+    // A refused token also names the Access check that refused it, as a fixed code.
+    expect(Object.keys(line).sort()).toEqual(['detail', 'reason', 'request_id', 'status']);
+    expect(line.detail).toBe('not_owner');
     expect(lines[0]).not.toContain('someone');
     expect(lines[0]).not.toContain(jwt.slice(0, 20));
     expect(lines[0]).not.toContain('homeView');

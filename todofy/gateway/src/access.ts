@@ -3,7 +3,7 @@
  * package (packages/edge-auth, SPEC.md). This file only supplies Todofy's policy values and maps
  * the package's failure reasons to Todofy's error codes.
  */
-import { asciiLowerCase, createAccessVerifier, type AccessPolicy } from '@ziyixi/edge-auth';
+import { asciiLowerCase, createAccessVerifier, type AccessPolicy, type AccessRefusal } from '@ziyixi/edge-auth';
 import { flag, integer, localDev, variable, type Env } from './env.ts';
 import { HttpError } from './http.ts';
 
@@ -47,6 +47,16 @@ function policy(env: Env): AccessPolicy {
   };
 }
 
+/** A missing or refused token: 401 `unauthorized`, keeping the refusal for a page load's re-login (owner.ts). */
+export class AccessRefused extends HttpError {
+  readonly refusal: AccessRefusal;
+
+  constructor(refusal: AccessRefusal) {
+    super(401, 'unauthorized');
+    this.refusal = refusal;
+  }
+}
+
 /** ACCESS_OWNER (ASCII-lowercased) for a valid Access login (an alias maps to it); otherwise throws HttpError. */
 export async function authenticate(request: Request, env: Env): Promise<string> {
   const result = await verifier.verify(request, policy(env));
@@ -56,10 +66,11 @@ export async function authenticate(request: Request, env: Env): Promise<string> 
       throw new HttpError(503, 'unavailable');
     case 'not_configured':
       throw new HttpError(503, 'access_not_configured');
-    // dev_bypass_refused cannot occur with whenNotLocal 'verify'; missing and invalid tokens alike.
+    // dev_bypass_refused cannot occur with whenNotLocal 'verify'.
     case 'dev_bypass_refused':
+      throw new HttpError(401, 'unauthorized');
     case 'missing_token':
     case 'invalid_token':
-      throw new HttpError(401, 'unauthorized');
+      throw new AccessRefused(result);
   }
 }

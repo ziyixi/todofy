@@ -1,9 +1,10 @@
+import { accessRelogin } from '@ziyixi/edge-auth';
 import { BACKUP_PREFIX, handleBackupAPI } from './backup';
 import type { Env } from './types';
 import { handleAPI, refusedResponse } from './api';
 import { API_PREFIX } from './api-v2';
 import { emailHandler } from './ingest';
-import { authenticate, HttpError, json, privateResponse } from './security';
+import { AccessRefused, authenticate, HttpError, json, privateResponse } from './security';
 
 export { MailCoordinator } from './coordinator';
 export { Ops } from './ops';
@@ -33,6 +34,11 @@ export async function fetchHandler(request: Request, env: Env): Promise<Response
     // workers.dev and preview URLs is additional protection, not the auth boundary.
     return privateResponse(await env.ASSETS.fetch(request));
   } catch (error) {
+    if (error instanceof AccessRefused) {
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = accessRelogin(request, error.refusal);
+      if (relogin !== null) return privateResponse(relogin);
+    }
     if (error instanceof HttpError) return privateResponse(json({ error: { code: error.code, message: error.message } }, error.status));
     // Provider errors can include SQL, keys, or URLs. Do not reflect or log them.
     return privateResponse(json({ error: { code: 'service_unavailable', message: '服务暂不可用，请稍后重试' } }, 503));

@@ -17,9 +17,10 @@
  * Errors of the API are google.rpc.Status bodies (proto/todofy/ui/v1/errors.proto, common/errors/v1), logged as
  * one line with the request ID, status and reason only. Every response leaves with the private headers.
  */
+import { accessRelogin } from '@ziyixi/edge-auth';
 import type { RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import { authenticate } from './access.ts';
+import { AccessRefused, authenticate } from './access.ts';
 import { issueCsrf, verifyCsrf } from './csrf.ts';
 import { variable } from './env.ts';
 import { errorEnvelope, HttpError, MESSAGES, withPrivateHeaders, type Context } from './http.ts';
@@ -91,6 +92,11 @@ async function route(ctx: Context): Promise<Response> {
     owner = await authenticate(ctx.request, ctx.env);
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
+    if (error instanceof AccessRefused) {
+      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+      const relogin = accessRelogin(ctx.request, error.refusal, ctx.requestId);
+      if (relogin !== null) return relogin;
+    }
     // An old tab keeps reading its envelope; everything else gets the API's Status.
     if (legacyPath(path)) return errorEnvelope(ctx.requestId, error.status, error.code, MESSAGES[error.code]);
     return statusResponse(ctx, uiError(ACCESS_REASONS[error.code] ?? 'UNAUTHORIZED'));
