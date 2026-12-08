@@ -11,6 +11,8 @@ Archived: 2026-12-07
   outside Access on each tile's own host.
 - The same pin carries that application's entrypoint for other apps in this account (service bindings only); its
   own operations release deploys it before any app binds it.
+- `tools/bazel/ci/private_diagnostics.py` allows four more step names (`oidc_client`, `oidc_secret`, `owner`,
+  `service_tokens`), so an operations release that stops on a bad edge value says which one, without the value.
 
 ## Evidence
 
