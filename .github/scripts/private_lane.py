@@ -704,18 +704,14 @@ def reconcile(environment, api):
 
 
 def standing(environment, api):
-    """(mode, failed) for a Personal cloud reconcile run the lane did not start (the daily run, or a CI completion it
-    follows): in new mode whether the newest lane run on main that decided (see decision) failed. Its reconcile then
-    fails too, so a run that compares only infrastructure never concludes success over a lane failure that stands.
-    Old mode reads nothing: the lane only shadows CI there."""
+    """Whether the newest lane run on main that decided (see decision) failed, for a Personal cloud reconcile run the
+    lane did not start (the daily run). Its reconcile then fails too, so a run that compares only infrastructure never
+    concludes success over a lane failure that stands."""
     repository = environment.get("GITHUB_REPOSITORY", "")
     if not REPOSITORY.fullmatch(repository):
         raise Refused(INPUT_INVALID)
-    lane_mode = mode(environment.get("PRIVATE_LANE", ""))
-    if lane_mode == "old":
-        return lane_mode, False
     api = _Cached(api)
-    return lane_mode, newest_decision(api, repository, lane_runs(api, repository)) == "failure"
+    return newest_decision(api, repository, lane_runs(api, repository)) == "failure"
 
 
 def _write_outputs(path, values):
@@ -773,9 +769,9 @@ def main(argv=None, *, api=None, git=None, environment=None):
             return 0
         if args.operation == "standing":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
-            lane_mode, failed = standing(environment, api)
+            failed = standing(environment, api)
             _write_outputs(args.github_output, {"failed": _text(failed)})
-            print(f"PRIVATE_LANE_STANDING mode={lane_mode} failed={_text(failed)}")
+            print(f"PRIVATE_LANE_STANDING failed={_text(failed)}")
             return 0
         if args.operation == "settle":
             line = settle({

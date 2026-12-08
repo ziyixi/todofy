@@ -4,20 +4,17 @@ The scheduled reconciliation runs this after generating the private catalogue fr
 address comes only from that catalogue: its enabled anonymous `/healthz` checks on its own Worker domains. An
 answer that names `worker_sha` or `collector_sha` must report both; one that names neither comes from another private
 service, which the private release does not ship, and is left out, but at least one answer must report them. They
-match when both equal the pinned gitlink, or, after a pinned
-change that selected no private publication (documentation, for example), when both equal the source of the newest
-verified private deployment record on this main's history and a successful main run of CI has settled the current
-pin since that record. The public log receives one fixed code; addresses, response bodies and provider output stay
-off it.
+match when both equal the pinned gitlink, or, after a pinned change that selected no private publication
+(documentation, for example), when both equal the source of the newest verified private deployment record on this
+main's history; either way the private lane must have settled the current pin. The public log receives one fixed code;
+addresses, response bodies and provider output stay off it.
 
-What settles a pin follows where the private release runs (the repository variable `PRIVATE_LANE`, unset meaning new,
-read with private_lane.mode). In old mode it is a successful main push run of CI that released the private application
-itself (not one that left the release to the private lane). In new mode it is the newest Private lane run on this main's
-history whose `Private lane settled` job succeeded, even when the live sources match the pin: its commit must pin the
-current gitlink. Short of that, a deferral of this pin while less than 36 hours have passed since its first deferral
-since the settled run (unless a lane run at the pin failed after its newest deferral), or a CI or lane run still in
-flight on main, is a warning, and the newest successful CI push run on main, last updated more than an hour ago with no
-lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
+What settles a pin is the private lane, the only path that releases the private application: the newest Private lane
+run on this main's history whose `Private lane settled` job succeeded, even when the live sources match the pin. Its
+commit must pin the current gitlink. Short of that, a deferral of this pin while less than 36 hours have passed since
+its first deferral since the settled run (unless a lane run at the pin failed after its newest deferral), or a CI or
+lane run still in flight on main, is a warning, and the newest successful CI push run on main, last updated more than
+an hour ago with no lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
@@ -41,11 +38,11 @@ IDENTITIES = ("worker_sha", "collector_sha")
 MAX_BODY_BYTES = 65536
 ATTEMPTS = 3
 RETRY_SECONDS = 10
-# The workflow whose successful main push runs select private publications; see tools/bazel/ci/releases.py.
+# CI, whose successful main push runs the private lane follows; the newest SETTLING_RUNS are read.
 CI_WORKFLOW = "ci.yml"
 SETTLING_RUNS = 5
-# New mode: the private lane's runs on main, how long a deferred release may wait, and how long after a successful CI
-# run was last updated its lane run must exist (created after the CI run started, allowing for the two clocks).
+# The private lane's runs on main, how long a deferred release may wait, and how long after a successful CI run was
+# last updated its lane run must exist (created after the CI run started, allowing for the two clocks).
 LANE_WORKFLOW = "private-deploy.yml"
 LANE_RUNS = 30
 DEFERRAL_WINDOW = datetime.timedelta(hours=36)
@@ -63,7 +60,6 @@ RELEASE_UNVERIFIED = "PRIVATE_REVISION_RELEASE_UNVERIFIED"
 RELEASE_PENDING = "PRIVATE_REVISION_RELEASE_PENDING"
 MISMATCH = "PRIVATE_REVISION_MISMATCH"
 CHECK_FAILED = "PRIVATE_REVISION_CHECK_FAILED"
-MODE_INVALID = "PRIVATE_REVISION_MODE_INVALID"
 RELEASE_DEFERRED = "PRIVATE_REVISION_RELEASE_DEFERRED"
 RELEASE_IN_FLIGHT = "PRIVATE_REVISION_RELEASE_IN_FLIGHT"
 LANE_MISSING = "PRIVATE_REVISION_LANE_MISSING"
@@ -256,9 +252,9 @@ def released_source(api, repository, source_sha):
     return private_sha, parent_sha
 
 
-def _ci_runs(api, base, started=False):
-    """The newest successful main push runs of CI, newest first; with `started` (new mode), each also names when its
-    latest attempt started (`run_started_at`)."""
+def _ci_runs(api, base):
+    """The newest successful main push runs of CI, newest first, each naming when its latest attempt started
+    (`run_started_at`)."""
     query = urllib.parse.urlencode(
         {"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS}
     )
@@ -270,36 +266,10 @@ def _ci_runs(api, base, started=False):
             or run["head_branch"] != "main"
             or run["event"] != "push"
             or run["conclusion"] != "success"
-            or (started and private_lane._timestamp(run["run_started_at"]) is None)
+            or private_lane._timestamp(run["run_started_at"]) is None
         ):
             raise Refused(RECORD_INVALID)
     return runs
-
-
-def settled_pin(api, repository, source_sha, release_parent):
-    """The gitlink of the newest successful main push run of CI on this main's history that released the private
-    application itself (old mode).
-
-    A successful run's release selection covers every change since the previous successful run, so a successful run
-    at the current pin shows that whatever publication the pin required succeeded. A run whose `Private release in
-    the private lane` job succeeded left the release to the lane, so it settles nothing here. The newest release must
-    be on that run's history; otherwise a later failed run published a source no successful run has settled.
-    """
-    base = "/repos/" + repository
-    try:
-        for run in _ci_runs(api, base):
-            head = run["head_sha"]
-            # A run for a main newer than this reconciliation's source does not describe it.
-            if not _on_history(api, base, head, source_sha):
-                continue
-            if private_lane.job_succeeded(api, repository, run["id"], private_lane.MARKER):
-                continue
-            if not _on_history(api, base, release_parent, head):
-                raise Refused(RELEASE_PENDING)
-            return _gitlink(api, base, head)
-    except (KeyError, TypeError, AttributeError, ValueError, private_lane.Refused, *TRANSPORT):
-        raise Refused(RECORD_INVALID) from None
-    raise Refused(RELEASE_PENDING)
 
 
 def _created(run):
@@ -310,11 +280,12 @@ def _created(run):
 
 
 def lane_settled(api, repository, source_sha, pinned, release_parent, now):
-    """Whether the private lane settled the pin (new mode); otherwise a fixed code says why not.
+    """Whether the private lane settled the pin; otherwise a fixed code says why not.
 
     The newest lane run on this main's history whose `Private lane settled` job succeeded must be at a commit that
     pins the current gitlink and, when the live sources are an earlier release (`release_parent`), on that release's
-    history. A run that neither settled nor deferred (superseded at admit, an old-mode run) is passed over. Short of a
+    history. A run that neither settled nor deferred (superseded at admit, or one from before the lane released) is
+    passed over. Short of a
     settled pin, a deferral of this pin and then a CI or lane run in flight on main are warnings; anything else is
     pending. The deferral warning lasts DEFERRAL_WINDOW from the pin's first deferral since the settled run, however
     recent its newest deferral is. Only a failed lane run at this pin (private_lane.decision: failed, or cancelled after
@@ -340,7 +311,7 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
             ):
                 raise Refused(RECORD_INVALID)
             _created(run)
-        ci = _ci_runs(api, base, started=True)
+        ci = _ci_runs(api, base)
         if ci:
             # GitHub moves `updated_at` after a run completed (deleting its logs, for one), so it only starts the
             # grace; the lane run a CI completion creates always comes after that CI run started.
@@ -395,7 +366,7 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
     raise Refused(RELEASE_PENDING)
 
 
-def check(source_root, catalogue_file, *, repository, lane_mode, api=github, probe=live_sources, now=None):
+def check(source_root, catalogue_file, *, repository, api=github, probe=live_sources, now=None):
     try:
         pinned = private_catalog.revision(source_root)
         source_sha = private_catalog.git(source_root, "rev-parse", "HEAD")
@@ -409,8 +380,6 @@ def check(source_root, catalogue_file, *, repository, lane_mode, api=github, pro
         catalogue = json.loads(Path(catalogue_file).read_text())
     except (OSError, ValueError):
         raise Refused(CATALOG_INVALID) from None
-    if lane_mode not in private_lane.MODES:
-        raise Refused(MODE_INVALID)
     live = set()
     for url in probe_urls(catalogue):
         live |= probe(url)
@@ -419,18 +388,14 @@ def check(source_root, catalogue_file, *, repository, lane_mode, api=github, pro
         raise Refused(PROBE_MISSING)
     now = now or datetime.datetime.now(datetime.UTC)
     if live == {pinned}:
-        # In new mode the lane must also have settled the pin; CI's own release (old mode) verified it already.
-        if lane_mode == "new":
-            lane_settled(api, repository, source_sha, pinned, None, now)
+        # The lane must also have settled the pin.
+        lane_settled(api, repository, source_sha, pinned, None, now)
         return MATCHES_PIN
     released, release_parent = released_source(api, repository, source_sha)
     if live != {released}:
         raise Refused(MISMATCH)
-    # A pin that advanced past the release counts only once a successful run has settled it.
-    if lane_mode == "new":
-        lane_settled(api, repository, source_sha, pinned, release_parent, now)
-    elif settled_pin(api, repository, source_sha, release_parent) != pinned:
-        raise Refused(RELEASE_PENDING)
+    # A pin that advanced past the release counts only once a lane run on the release's history has settled it.
+    lane_settled(api, repository, source_sha, pinned, release_parent, now)
     return MATCHES_RELEASE
 
 
@@ -440,17 +405,7 @@ def main():
     parser.add_argument("--catalog-file", required=True)
     args = parser.parse_args()
     try:
-        # The same variable and default as CI, the private lane and the reconciliation's trigger.
-        try:
-            lane_mode = private_lane.mode(os.environ.get("PRIVATE_LANE", ""))
-        except private_lane.Refused:
-            raise Refused(MODE_INVALID) from None
-        code = check(
-            args.source_root,
-            args.catalog_file,
-            repository=os.environ.get("GITHUB_REPOSITORY", ""),
-            lane_mode=lane_mode,
-        )
+        code = check(args.source_root, args.catalog_file, repository=os.environ.get("GITHUB_REPOSITORY", ""))
     except Refused as refused:
         code = str(refused)
     except Exception:  # noqa: BLE001 - Unexpected details may name private addresses.

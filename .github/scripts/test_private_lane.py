@@ -1274,7 +1274,7 @@ class Reconcile(unittest.TestCase):
 
 
 def standing_environment(**changes):
-    return {"GITHUB_REPOSITORY": REPOSITORY, "PRIVATE_LANE": "new", **changes}
+    return {"GITHUB_REPOSITORY": REPOSITORY, **changes}
 
 
 class Standing(unittest.TestCase):
@@ -1283,7 +1283,7 @@ class Standing(unittest.TestCase):
     def api(self, lane_runs, other_jobs=None):
         return LaneRunApi(lane_runs=lane_runs, other_jobs=other_jobs)
 
-    def test_new_mode_reports_the_newest_run_that_decided(self):
+    def test_it_reports_the_newest_run_that_decided(self):
         def run(identifier, conclusion, status="completed"):
             return {"id": identifier, "head_branch": "main", "status": status, "conclusion": conclusion}
 
@@ -1309,46 +1309,35 @@ class Standing(unittest.TestCase):
             ("a failure on another branch", [{**run(9003, "failure"), "head_branch": "claude/synthetic"}], {}, False),
         ):
             with self.subTest(row=label):
-                self.assertEqual(private_lane.standing(standing_environment(), self.api(lane_runs, other_jobs)),
-                                 ("new", failed))
+                self.assertIs(private_lane.standing(standing_environment(), self.api(lane_runs, other_jobs)),
+                              failed)
 
-    def test_old_mode_reads_nothing_and_a_bad_value_fails(self):
+    def test_no_variable_is_read_and_a_bad_repository_fails(self):
         failed = [{"id": 9003, "head_branch": "main", "status": "completed", "conclusion": "failure"}]
-        for value in ("old",):
+        # A leftover PRIVATE_LANE value, whatever it is, changes nothing.
+        for value in ("old", "new", "", "bogus"):
             with self.subTest(value=value):
                 api = self.api(failed)
-                self.assertEqual(private_lane.standing(standing_environment(PRIVATE_LANE=value), api), ("old", False))
-                self.assertEqual(api.requests, [])
-        # Unset or empty is the default, new: it reads the lane's runs and reports the failure that stands.
-        unset = {key: value for key, value in standing_environment().items() if key != "PRIVATE_LANE"}
-        for environment in (standing_environment(PRIVATE_LANE=""), unset):
-            with self.subTest(variable=environment.get("PRIVATE_LANE")):
-                api = self.api(failed)
-                self.assertEqual(private_lane.standing(environment, api), ("new", True))
+                self.assertIs(private_lane.standing(standing_environment(PRIVATE_LANE=value), api), True)
                 self.assertTrue(api.requests)
-        for changes, code in (({"PRIVATE_LANE": "bogus"}, private_lane.MODE_INVALID),
-                              ({"GITHUB_REPOSITORY": "not a repository"}, private_lane.INPUT_INVALID)):
-            with self.subTest(changes=changes), self.assertRaises(Refused) as caught:
-                private_lane.standing(standing_environment(**changes), self.api([]))
-            self.assertEqual(str(caught.exception), code)
+        with self.assertRaises(Refused) as caught:
+            private_lane.standing(standing_environment(GITHUB_REPOSITORY="not a repository"), self.api([]))
+        self.assertEqual(str(caught.exception), private_lane.INPUT_INVALID)
 
     def test_main_writes_the_answer_and_logs_only_fixed_words(self):
         failed = [{"id": 9003, "head_branch": "main", "status": "completed", "conclusion": "failure"}]
         self.assertEqual(Main.run_main(self, "standing", standing_environment(), api=self.api(failed)),
-                         (0, "PRIVATE_LANE_STANDING mode=new failed=true\n", "failed=true\n"))
-        self.assertEqual(Main.run_main(self, "standing", standing_environment(PRIVATE_LANE=""), api=self.api(failed)),
-                         (0, "PRIVATE_LANE_STANDING mode=new failed=true\n", "failed=true\n"))
-        self.assertEqual(Main.run_main(self, "standing", standing_environment(PRIVATE_LANE="old"),
-                                       api=self.api(failed)),
-                         (0, "PRIVATE_LANE_STANDING mode=old failed=false\n", "failed=false\n"))
+                         (0, "PRIVATE_LANE_STANDING failed=true\n", "failed=true\n"))
+        self.assertEqual(Main.run_main(self, "standing", standing_environment(), api=self.api([])),
+                         (0, "PRIVATE_LANE_STANDING failed=false\n", "failed=false\n"))
 
         def refusing(path):
             raise private_source.Refused(private_source.UNAVAILABLE)
 
         self.assertEqual(Main.run_main(self, "standing", standing_environment(), api=refusing),
                          (1, "::error::PRIVATE_LANE_UNAVAILABLE\n", ""))
-        self.assertEqual(Main.run_main(self, "standing", standing_environment(PRIVATE_LANE="bogus"), api=refusing),
-                         (1, "::error::PRIVATE_LANE_MODE_INVALID\n", ""))
+        self.assertEqual(Main.run_main(self, "standing", standing_environment(GITHUB_REPOSITORY=""), api=refusing),
+                         (1, "::error::PRIVATE_LANE_INPUT_INVALID\n", ""))
 
 
 class RealGit(unittest.TestCase):
