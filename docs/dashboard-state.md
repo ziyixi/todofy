@@ -80,17 +80,17 @@ Home 的测试会逐项核对清单，遗漏会阻止 CI 通过。
 DO namespace 还没有 id，既不期望也不报告；首次部署后的提交登记 id 并移除该项。
 公开 Actions 日志只显示差异计数，不输出 provider 原始响应。
 
-每天的定时运行还核对私有应用实际运行的源码：探测地址只来自本次生成的私有清单（与 Home 发布一样取自本 main
+每天的定时运行，以及每次 Private lane 运行结算（settled）或推迟（deferred）之后的那次运行，还核对私有应用实际
+运行的源码：探测地址只来自本次生成的私有清单（与 Home 发布一样取自本 main
 历史上最新已发布的私有源码；只用已登记的匿名 `/healthz`，且必须在清单自己的 Worker 域名上）。
 应答里有 `worker_sha` 或 `collector_sha` 时两者都必须有；两者都没有的 JSON 应答（200 或 503）来自另一个单独发布、
 不属于私有发布的私有服务，不参与比较，但至少要有一个应答报告这两个身份（否则 `PRIVATE_REVISION_PROBE_MISSING`）。
 `worker_sha` 和 `collector_sha` 必须都等于固定的 gitlink；gitlink 只因未选中私有发布的改动（例如文档）前进时，
-则必须都等于本 main 历史上最新一条
-已验证成功的私有部署记录的源码，并且本 main 历史上最新一次成功的 CI 推送运行已固定同一 gitlink、不早于该记录。
-成功运行的发布选择覆盖上次成功运行以来的全部改动，所以这证明该 gitlink 需要的发布都已成功；main 失败期间或
-运行尚未完成时报告 `PRIVATE_REVISION_RELEASE_PENDING`。最新记录未验证成功、清单没有探测、探测不可用或不一致
-都会失败。日志只给固定代码（`PRIVATE_REVISION_*`），不显示地址或响应内容。发布后的那次运行不重复这项检查，
-私有发布自己已核对过同样的身份。
+则必须都等于本 main 历史上最新一条已验证成功的私有部署记录的源码。两种情况下，唯一发布私有应用的 Private lane
+都必须已结算当前 gitlink：本 main 历史上最新一次 `Private lane settled` 成功的 lane 运行，其提交固定同一 gitlink。
+否则，推迟中的发布或 main 上仍在进行的 CI、lane 运行只给警告，其余情况报告 `PRIVATE_REVISION_RELEASE_PENDING`
+（规则见 [CI/CD](ci-cd.md#reconciliation-follows-the-lane)）。最新记录未验证成功、清单没有探测、探测不可用或
+不一致都会失败。日志只给固定代码（`PRIVATE_REVISION_*`），不显示地址或响应内容。
 
 立即检查：
 

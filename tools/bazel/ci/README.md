@@ -238,18 +238,20 @@ not read its own tree logs it empty with `REUSE_LOOKUP_FAILED`, which counts as 
 downloads and `--json` prints JSON; it writes nothing.
 
 `metrics.py lane` (the last 15 days by default, or `--since`/`--until`) reports the private lane's adoption from the
-completed `main` push runs of CI and the Private lane runs on `main`. For CI it counts the pushes in each mode (new
-when the run's `Private release in the private lane` job succeeded) by pin class, and whether CI's own private release
-or private Home artifact job still ran. Each pin run is listed with the lane run its completion started at the same
-commit: whether that run settled, released and redeployed Home. For the lane it counts settled, deferred, released and
-failed runs, Home redeploys by the reason the `Compare Home's private inputs` log printed (`digest`, `owed`,
-`force_home`, or `unknown` once the log has expired), and each deferral with its reason (`freeze` or `busy`, from
-the `Private lane deferred` log) and the next settled run that replayed it.
-Its criteria for removing CI's own private release: at least 10 new-mode pushes and none with a private release or
-private Home artifact job in CI, at least 2 lane releases, and every lane Home redeploy on `digest`, `owed` or
-`force_home`; it also counts old-mode pushes after the first new-mode one. It reads only job conclusions and those two
-fixed log lines, names run IDs and public commit prefixes, and writes nothing except a `--save-snapshot` outside the
-repository (`--snapshot` recomputes one offline).
+completed `main` push runs of CI and the Private lane runs on `main`. For CI it counts the pushes in each mode by pin
+class, and whether CI's own private release or private Home artifact job still ran. A push is new mode when its
+`Private release in the private lane` job succeeded, or when it lists neither that job nor any of CI's own private
+release jobs, as every push does since the Private lane became the only path that releases the private application.
+Each pin run is listed with the lane run its completion started at the same commit: whether that run settled,
+released and redeployed Home. For the lane it counts settled, deferred, released and failed runs, Home redeploys by
+the reason the `Compare Home's private inputs` log printed (`digest`, `owed`, `force_home`, or `unknown` once the log
+has expired), and each deferral with the reason its `Private lane deferred` log printed and the next settled run that
+replayed it.
+Its criteria, the ones that led to removing CI's own private release: at least 10 new-mode pushes and none with a
+private release or private Home artifact job in CI, at least 2 lane releases, and every lane Home redeploy on `digest`,
+`owed` or `force_home`; it also counts old-mode pushes after the first new-mode one. It reads only job conclusions and
+those two fixed log lines, names run IDs and public commit prefixes, and writes nothing except a `--save-snapshot`
+outside the repository (`--snapshot` recomputes one offline).
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
 job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
