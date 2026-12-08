@@ -391,9 +391,9 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'personal_cloud.test', 'task.changed', 'task.must_start', 'mail.ready', 'service.attention', 'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(45);
+  expect(tools.tools).toHaveLength(48);
   expect(tools.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
-    'action_notice_get', 'action_notice_confirm', 'mail_dismiss', 'day_brief', 'plan_set_bet', 'work_context', 'work_get', 'work_checkpoint', 'work_report', 'watch_preview', 'watch_create', 'watch_control', 'watch_read', 'watch_view', 'recall_activity', 'recall_view',
+    'action_notice_get', 'action_notice_confirm', 'mail_dismiss', 'day_brief', 'newsletter_today', 'newsletter_feedback_add', 'plan_set_bet', 'work_context', 'work_get', 'work_checkpoint', 'work_report', 'watch_preview', 'watch_create', 'watch_control', 'watch_read', 'watch_view', 'recall_activity', 'recall_view',
   ]));
   const catalogStatus = await call<ToolReply>(first, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(catalogStatus.structuredContent.status?.last_subscription_request).toBeNull();

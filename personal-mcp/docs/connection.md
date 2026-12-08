@@ -44,11 +44,26 @@ the planning week) the full read also reads Plan and adds `week`: the new week's
 Bet, so the morning brief can mention the weekly review in one line. It never creates a review task or writes
 anything; the owner saves Bets with `plan_set_bet` when they choose.
 
+The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
+and topic count; see "Newsletter notes" below), read from the Durable Object itself.
+
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
 The store keeps the newest one per app (`private_weekly_cycles`, backup schema 4), `action_notice_get` returns them
 as `weekly_cycles`, and `day_brief` passes them through under `action_notices`, so the morning brief can say in one
 line where the week stands and what holds it.
+
+## Newsletter notes
+
+`newsletter_today` reads the newest daily newsletter edition (or one issue date's) as its title and each topic's
+headline with one line, with the owner's active feedback; `newsletter_feedback_add` records the owner's feedback on
+topic choices (`more`, `less`, `wrong` or `note`, in the owner's words, idempotent by `request_id`) and
+`newsletter_feedback_remove` retires one (`worker/src/newsletter-notes.ts`). The newsletter runs on the VPS and never
+reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays two calls to
+the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
+editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
+30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
+preference. Both tables are in the backup (schema 5).
 
 ## Operations connections
 

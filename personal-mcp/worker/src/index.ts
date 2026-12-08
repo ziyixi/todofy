@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { connectionFor } from './connections.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
+import type { NewsletterFeedback } from './newsletter-notes.ts';
 import { PRIVATE_ACTION_SOURCES, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 export { SubscriptionStore } from './store.ts';
 export { Ops } from './ops.ts';
@@ -18,6 +19,21 @@ export class PrivateActionBridge extends WorkerEntrypoint<Env, PrivateActionBrid
     }
     return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT))
       .syncPrivateAction(source as PrivateActionSource, input);
+  }
+}
+
+/**
+ * The daily newsletter's notes, through Todofy's hooks host (its only binding, no props): Todofy authenticates the
+ * newsletter with its existing Basic credential and relays two calls. `putEdition` stores an edition's headlines after
+ * a delivery; `feedback` answers the owner's active feedback before the newsletter freezes a run (newsletter-notes.ts).
+ */
+export class NewsletterBridge extends WorkerEntrypoint<Env> {
+  async putEdition(input: unknown): Promise<{ issue_date: string; stored: true }> {
+    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).putNewsletterEdition(input);
+  }
+
+  async feedback(): Promise<{ feedback: NewsletterFeedback[] }> {
+    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).newsletterFeedback();
   }
 }
 

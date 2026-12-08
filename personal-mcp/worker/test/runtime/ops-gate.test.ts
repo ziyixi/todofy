@@ -26,7 +26,7 @@ const SERVICE_TOKEN = 'synthetic-agent-client.access';
 /** The main connection's tools, exactly: no operations tool ever joins them. */
 const MAIN_TOOLS = [
   'action_notice_confirm', 'action_notice_get',
-  'cloud_status', 'connection_status', 'day_brief', 'focus_get', 'mail_collect', 'mail_dismiss', 'mail_list', 'mail_read', 'notes_append_inbox', 'notes_db_query', 'notes_read', 'notes_search', 'plan_arrange', 'plan_get', 'plan_set_bet',
+  'cloud_status', 'connection_status', 'day_brief', 'focus_get', 'mail_collect', 'mail_dismiss', 'mail_list', 'mail_read', 'newsletter_feedback_add', 'newsletter_feedback_remove', 'newsletter_today', 'notes_append_inbox', 'notes_db_query', 'notes_read', 'notes_search', 'plan_arrange', 'plan_get', 'plan_set_bet',
   'recall_activity', 'recall_read', 'recall_search', 'recall_view', 'send_test_event', 'tasks_add_steps', 'tasks_complete',
   'tasks_create_inbox', 'tasks_delete', 'tasks_get', 'tasks_list', 'tasks_update', 'watch_changes', 'watch_control',
   'watch_create', 'watch_get', 'watch_list', 'watch_preview', 'watch_read', 'watch_update', 'watch_view',

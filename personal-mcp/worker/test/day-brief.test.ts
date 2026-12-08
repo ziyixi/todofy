@@ -51,7 +51,7 @@ function home(): ReadHomeResponse {
 }
 
 function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean; now?: Date;
-  weeklyCycles?: unknown[] } = {}) {
+  weeklyCycles?: unknown[]; edition?: { issue_date: string; title: string; items: unknown[] } | 'broken' } = {}) {
   const seen: Seen[] = [];
   const binding = (source: 'mail' | 'tasks', backend: Backend) => ({ fetch(request: Request) {
     const url = new URL(request.url);
@@ -66,7 +66,13 @@ function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDo
     notice_id: 'n1', due: true, status_label: 'Synthetic due', title: 'Synthetic cycle', summary: 'Synthetic summary text',
     items: [{ title: 'Synthetic item', detail: '' }], due_at: null, countdown_days: 0, updated_at: '2026-10-21T00:00:00Z' }] : [],
     ...(sources.weeklyCycles ? { weekly_cycles: sources.weeklyCycles } : {}) }) };
-  const call = createToolCaller('day-brief', server => { registerDayBrief(server, env, notices, () => sources.now ?? NOW); });
+  const newsletter = sources.edition === undefined ? undefined : { today: () => {
+    if (sources.edition === 'broken') throw new Error('Synthetic store failure');
+    return { edition: sources.edition, feedback: [] };
+  } } as unknown as Parameters<typeof registerDayBrief>[4];
+  const call = createToolCaller('day-brief', server => {
+    registerDayBrief(server, env, notices, () => sources.now ?? NOW, newsletter);
+  });
   return { seen, call };
 }
 
@@ -158,4 +164,14 @@ it('passes a private app\'s weekly cycle codes through beside the notices', asyn
   expect((await setup().call('day_brief', {})).result?.structuredContent).toMatchObject({ action_notices: { due: false, notices: [] } });
   expect(((await setup().call('day_brief', {})).result?.structuredContent as { action_notices: object }).action_notices)
     .not.toHaveProperty('weekly_cycles');
+});
+
+it('names the newest newsletter edition in the morning brief only, and never fails on it', async () => {
+  const edition = { issue_date: '2026-10-21', title: 'Synthetic edition title', items: [{}, {}, {}] };
+  const full = (await setup({ edition }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(full['newsletter']).toEqual({ issue_date: '2026-10-21', title: 'Synthetic edition title', topic_count: 3 });
+  expect((await setup({ edition }).call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty('newsletter');
+  const broken = (await setup({ edition: 'broken' }).call('day_brief', {})).result;
+  expect(broken?.isError).toBeUndefined();
+  expect(broken?.structuredContent).not.toHaveProperty('newsletter');
 });
