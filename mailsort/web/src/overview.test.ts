@@ -209,7 +209,7 @@ describe('概览', () => {
     expect([...root.querySelectorAll('.kpi-value')].map((node) => node.textContent)).toEqual(['14', '12', '2', '10'])
     expect([...root.querySelectorAll('.kpi-sub')].map((node) => node.textContent)).toEqual(['7 天 50', '7 天 40', '7 天 81', '7 天 19'])
     expect(root.querySelector('svg.flow-svg')?.getAttribute('aria-label')).toBe('邮件流程：共 20 封')
-    expect(root.querySelectorAll('.tabs a')).toHaveLength(3)
+    expect(root.querySelectorAll('.tabs a')).toHaveLength(6)
     expect(root.textContent).not.toContain('准确率')
     if (fallbackCount === undefined) expect(report?.textContent).not.toContain('明确 P1')
   })

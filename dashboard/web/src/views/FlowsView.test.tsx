@@ -30,7 +30,7 @@ describe('流程', () => {
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed')
     // 首页 lists the flows no more; its app card says the same.
     await user.click(screen.getByRole('link', { name: '首页' }))
-    expect(await screen.findByRole('link', { name: /^Todofy：本批提醒已关闭/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /^邮件 › 摘要：本批提醒已关闭/ })).toBeInTheDocument()
   })
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -124,7 +124,7 @@ describe('流程', () => {
   it('links the Newsletter engine\'s stage to the console its runs and issues are read in', async () => {
     await showFlows(healthy(), '#/flows/daily-newsletter/fetch')
     const detail = within(card('每日 Newsletter')).getByRole('region', { name: /^采编与投递/ })
-    const link = within(detail).getByRole('link', { name: '打开 Newsletter（新标签页）' })
+    const link = within(detail).getByRole('link', { name: '打开 每日简报（新标签页）' })
     expect(link).toHaveAttribute('href', 'https://news.ziyixi.science/')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer noopener')
@@ -159,7 +159,7 @@ describe('流程', () => {
       'href',
       '#/usage/worker/todofy',
     )
-    expect(within(detail).getByRole('link', { name: '打开 Todofy（新标签页）' })).toHaveAttribute('target', '_blank')
+    expect(within(detail).getByRole('link', { name: '打开 邮件 › 摘要（新标签页）' })).toHaveAttribute('target', '_blank')
   })
 
   it('shows another stage on click, and why an unseen stage is unseen', async () => {
@@ -249,6 +249,6 @@ describe('流程', () => {
     const card5 = within(card('邮件 → 任务')).getByRole('region', { name: /^Todofy 摘要/ })
     expect(within(card5).getByText(/原因：无法连接/)).toBeInTheDocument()
     const unclassified = within(card('邮件 → 任务')).getByRole('region', { name: '未归类的信号' })
-    expect(unclassified).toHaveTextContent('Todofy：brand_new_signal')
+    expect(unclassified).toHaveTextContent('邮件 › 摘要：brand_new_signal')
   })
 })

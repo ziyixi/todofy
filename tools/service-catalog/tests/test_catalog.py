@@ -83,6 +83,10 @@ class CatalogTests(unittest.TestCase):
         # reminder (2026-10-21).
         renamed = {"todofy": "邮件摘要与每日报告"}
         existing = [entry | {"description": renamed.get(entry["id"], entry["description"])} for entry in existing]
+        # Every app has one name, the one the shared app switcher, its own bar and its tab title use (2026-12-07).
+        names = {"fleet": "服务器", "model-router": "模型路由", "newsletter-console": "每日简报", "mail-hero": "邮件 › 收件",
+                 "todofy": "邮件 › 摘要", "mailsort": "邮件 › 分拣", "tasks": "任务"}
+        existing = [entry | {"name": names.get(entry["id"], entry["name"])} for entry in existing]
         # The links app answers ops-v1 with its daily backup's age and failures (2026-10-28), and keeps its public probe
         # beside it.
         probe = {key: value for key, value in next(e for e in existing if e["id"] == "links")["status"].items()
@@ -127,7 +131,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(engine["status"], {"type": "ops_v1", "provider": "fleet", "binding": "NEWSLETTER", "guard": False})
         self.assertIn("Notion 为异步备份", engine["description"])
         self.assertEqual((console["name"], console["group"], console["url"], console["access"]),
-                         ("Newsletter", "apps", "https://news.ziyixi.science/", True))
+                         ("每日简报", "apps", "https://news.ziyixi.science/", True))
         # Home reads the console's own availability through its Ops entrypoint; the engine's status is Fleet's.
         self.assertEqual(console["status"], {"type": "ops_v1", "binding": "NEWSLETTER_CONSOLE", "guard": False})
         self.assertEqual(console["app_only_signals"], ["access_not_configured", "ui_unavailable", "upstream_not_configured"])

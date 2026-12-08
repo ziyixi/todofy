@@ -1,6 +1,6 @@
 :root {
-  /* Model Router's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
-  color-scheme: light;
+  /* Model Router's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx); the page
+     opts in to the shared night scheme (data-color-scheme="auto" in index.html). */
   --bg: var(--pc-bg);
   --surface: var(--pc-surface);
   --fg: var(--pc-fg);
@@ -234,7 +234,7 @@ code {
   font-weight: 580;
 }
 .primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 92%, black);
+  background: color-mix(in srgb, var(--accent) 88%, var(--fg));
   border-color: var(--accent);
 }
 main {

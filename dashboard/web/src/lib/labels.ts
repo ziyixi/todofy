@@ -541,11 +541,8 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   comparison_7d_p1_missed: { label: '对照模型 7 天漏判 P1', kind: 'count' },
   comparison_7d_p1_extra: { label: '对照模型 7 天多判 P1', kind: 'count' },
   comparison_7d_failed: { label: '对照模型 7 天未答', kind: 'count' },
-  // model-router's Anthropic bill (model-router/docs/design.md "Anthropic bill")
-  anthropic_billed_month_usd: { label: 'Anthropic 本月账单（官方）', kind: 'usd' },
-  anthropic_billed_age_hours: { label: 'Anthropic 账单数据距今（小时）', kind: 'count' },
+  // model-router's own Anthropic estimate (model-router/docs/design.md "Anthropic estimate")
   anthropic_estimated_month_usd: { label: 'Anthropic 本月 Router 估算', kind: 'usd' },
-  anthropic_billing_failed: { label: 'Anthropic 账单读取失败（1 是）', kind: 'count' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
   // Signals' metrics every app may use (ops-v1 README's signal table).
   count: { label: '数量', kind: 'count' },

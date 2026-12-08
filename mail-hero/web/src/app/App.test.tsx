@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { MAIL_SUITE } from '@ziyixi/ui-shell'
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf'
 import { ActiveAlert_Severity, ActiveAlertSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb'
 import { installFakeServer } from '../test/fakeServer'
@@ -51,12 +52,44 @@ it('shows the receive address and the effective pause from the settings', async 
   expect(screen.getByText('投递已暂停')).toBeTruthy()
 })
 
-it('puts the app switcher and the five tabs in the shared app bar, and names the browser tab after the page', async () => {
+it("puts the app switcher and the 邮件 suite's tabs in the shared app bar, and names the browser tab after the page", async () => {
   installFakeServer({ settings: settings(), overview: overview({ logicalBytes: 100 }) })
   renderAt(<App />, '/synthetic-missing-page')
   await screen.findByText('已用 100 B')
   expect(screen.getByRole('button', { name: '邮件 › 收件，切换应用' })).toBeTruthy()
+  // This app's pages are router paths; the suite's other apps open at their own address in this page's zone.
   const tabs = Array.from(screen.getByRole('navigation', { name: '主导航' }).querySelectorAll('a')).map(link => [link.textContent, link.getAttribute('href')])
-  expect(tabs).toEqual([['投递概览', '/dashboard'], ['收件箱', '/inbox'], ['投递记录', '/deliveries'], ['Webhook 目标', '/endpoints'], ['设置', '/settings']])
+  expect(tabs).toEqual([
+    ['收件箱', '/inbox'], ['摘要', 'https://todofy.localhost/attention'], ['日报', 'https://todofy.localhost/digest'],
+    ['分拣', 'https://sort.localhost/overview'], ['投递', '/dashboard'], ['运行', '/settings'],
+  ])
+  expect(screen.queryByRole('navigation', { name: /的页面$/ })).toBeNull()
   expect(document.title).toBe('邮件 › 收件')
+})
+
+it("shows the current tab's pages under the bar: 投递's three here, 运行's across the suite", async () => {
+  installFakeServer({ settings: settings(), overview: overview({ logicalBytes: 100 }) })
+  renderAt(<App />, '/settings')
+  const run = await screen.findByRole('navigation', { name: '运行的页面' })
+  expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', { name: '运行' }).getAttribute('aria-current')).toBe('page')
+  expect(Array.from(run.querySelectorAll('a')).map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
+    ['摘要健康', 'https://todofy.localhost/health', null], ['模型预算', 'https://todofy.localhost/budget', null],
+    ['摘要设置', 'https://todofy.localhost/setup', null], ['收件设置', '/settings', 'page'], ['分拣设置', 'https://sort.localhost/settings', null],
+  ])
+  cleanup()
+  installFakeServer({ settings: settings(), overview: overview({ logicalBytes: 100 }) })
+  renderAt(<App />, '/endpoints')
+  const delivery = await screen.findByRole('navigation', { name: '投递的页面' })
+  expect(Array.from(delivery.querySelectorAll('a')).map(link => [link.textContent, link.getAttribute('aria-current')])).toEqual([['概览', null], ['记录', null], ['Webhook 目标', 'page']])
+})
+
+it("serves every page the 邮件 suite opens on this app", () => {
+  const paths = MAIL_SUITE.flatMap(tab => [tab, ...tab.pages]).filter(page => page.app === 'mail-hero').map(page => page.path)
+  expect(new Set(paths)).toEqual(new Set(['/inbox', '/dashboard', '/deliveries', '/endpoints', '/settings']))
+  for (const path of paths) {
+    installFakeServer({ settings: settings(), overview: overview() })
+    renderAt(<App />, path)
+    expect(screen.queryByRole('heading', { name: '找不到这个页面' }), path).toBeNull()
+    cleanup()
+  }
 })

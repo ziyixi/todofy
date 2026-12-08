@@ -6,3 +6,4 @@ export { APPS, GROUPS, appName, appUrl, type AppGroup, type ShellApp } from './a
 export { ICONS, icon, type IconName } from './icons.ts'
 export { mountAppSwitcher, type SwitcherOptions } from './switcher.ts'
 export { switcherHtml, type SwitcherHtmlOptions } from './markup.ts'
+export { MAIL_SUITE, mailSuite, type MailSuiteApp, type SuiteLink, type SuiteNav, type SuitePage, type SuiteTab } from './suite.ts'

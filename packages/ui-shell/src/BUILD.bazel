@@ -24,6 +24,7 @@ js_library(
         ":index.ts",
         ":markup.ts",
         ":shell.css",
+        ":suite.ts",
         ":switcher.ts",
     ],
     types = [
@@ -32,6 +33,7 @@ js_library(
         ":icons.ts",
         ":index.ts",
         ":markup.ts",
+        ":suite.ts",
         ":switcher.ts",
     ],
     visibility = ["//visibility:public"],
@@ -50,6 +52,7 @@ copied_source_files(
         "icons.ts",
         "index.ts",
         "markup.ts",
+        "suite.ts",
         "switcher.ts",
     ],
 )

@@ -7,7 +7,8 @@ const OVERLAY = "(display-mode: window-controls-overlay)";
  * Whether the installed app draws its own title bar (Window Controls Overlay, which the owner toggles in
  * Chrome's title bar). The query's `change` event follows the toggle both ways; `geometrychange` stops once
  * the overlay is hidden. While it is on, `html.titlebar-overlay` carries the layout (styles.css) and the theme
- * colour is the page's paper (--pc-surface), so the controls Chrome draws at the right sit on the strip's colour.
+ * colour is the page's paper (--pc-surface, by day or at night), so the controls Chrome draws at the right sit on the
+ * strip's colour.
  */
 export function useTitlebarOverlay(): boolean {
   const [overlay, setOverlay] = useState(
@@ -24,15 +25,27 @@ export function useTitlebarOverlay(): boolean {
   useLayoutEffect(() => {
     if (!overlay) return;
     const root = document.documentElement;
-    const theme = document.querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"]',
-    );
-    const color = theme?.content;
+    // One theme colour by day and one at night (index.html); both take the paper the page shows now.
+    const themes = [
+      ...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
+    ];
+    const colors = themes.map((theme) => theme.content);
+    const night = window.matchMedia("(prefers-color-scheme: dark)");
+    const paint = () => {
+      const paper = getComputedStyle(root)
+        .getPropertyValue("--pc-surface")
+        .trim();
+      if (paper) for (const theme of themes) theme.content = paper;
+    };
     root.classList.add("titlebar-overlay");
-    if (theme) theme.content = "#fcfbf8";
+    paint();
+    night.addEventListener("change", paint);
     return () => {
+      night.removeEventListener("change", paint);
       root.classList.remove("titlebar-overlay");
-      if (theme && color) theme.content = color;
+      themes.forEach((theme, index) => {
+        theme.content = colors[index] ?? theme.content;
+      });
     };
   }, [overlay]);
   return overlay;

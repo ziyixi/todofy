@@ -88,7 +88,7 @@ export function App() {
           </>
         )}
         <footer>
-          <a href={import.meta.env.VITE_HOME_URL}>返回 Home</a>
+          <a href={import.meta.env.VITE_HOME_URL}>返回{appName('home')}</a>
           {snapshot && <> · 监控版本 <code>{snapshot.build_sha || '本地开发'}</code></>}
         </footer>
       </main>

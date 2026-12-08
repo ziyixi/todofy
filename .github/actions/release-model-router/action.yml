@@ -9,10 +9,6 @@ inputs:
     description: Declared owner identity and CSRF secret map
     required: false
     default: ''
-  model-router-anthropic-admin-key:
-    description: Optional organization-scoped Anthropic key for the monthly cost read
-    required: false
-    default: ''
   required:
     description: Release preflight result
     required: false
@@ -36,7 +32,6 @@ runs:
       working-directory: .release-source/model-router/worker
       env:
         MODEL_ROUTER_WORKER_SECRETS: ${{ inputs.model-router-worker-secrets }}
-        MODEL_ROUTER_ANTHROPIC_ADMIN_KEY: ${{ inputs.model-router-anthropic-admin-key }}
       shell: bash -e {0}
       run: node ../tools/deploy-vars.mjs secrets "$RUNNER_TEMP/model-router-secrets.json"
     - name: Deploy and verify the Worker

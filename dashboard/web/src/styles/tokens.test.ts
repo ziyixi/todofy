@@ -6,19 +6,24 @@ import { describe, expect, it } from 'vitest'
 
 // The design tokens (tokens.css, each a reference to the shared @ziyixi/ui-tokens) measured as WCAG 2.1 contrast:
 // every word colour reaches 4.5:1 on each ground it is written on, every status shape 3:1 (a non-text mark, always
-// beside its word), and Home has one, light, scheme.
+// beside its word), in the light scheme and in the shared night scheme the page opts in to.
 const here = import.meta.dirname
 const tokens = readFileSync(join(here, 'tokens.css'), 'utf8')
 const home = parseTokens(tokens)
-const pc = parseTokens(readFileSync(createRequire(import.meta.url).resolve('@ziyixi/ui-tokens/tokens.css'), 'utf8'))
-
-function contrast(foreground: string, background: string): number {
-  return ratio(resolveToken(foreground, home, pc), resolveToken(background, home, pc))
-}
+const shared = readFileSync(createRequire(import.meta.url).resolve('@ziyixi/ui-tokens/tokens.css'), 'utf8')
+const light = parseTokens(shared)
+const SCHEMES = [
+  ['light', light],
+  ['night', { ...light, ...parseTokens(shared, ":root[data-color-scheme='auto']") }],
+] as const
 
 const GROUNDS = ['surface', 'bg', 'surface-2']
 
-describe('design tokens', () => {
+describe.each(SCHEMES)('design tokens (%s)', (_scheme, pc) => {
+  function contrast(foreground: string, background: string): number {
+    return ratio(resolveToken(foreground, home, pc), resolveToken(background, home, pc))
+  }
+
   it('give every word colour 4.5:1 on the page, a card and a quiet panel', () => {
     for (const word of ['fg', 'fg-2', 'muted', 'accent', 'accent-fg', 'ok-text', 'warn-text', 'danger-text', 'info-text']) {
       for (const ground of GROUNDS) expect(contrast(word, ground), `--${word} on --${ground}`).toBeGreaterThanOrEqual(4.5)
@@ -54,11 +59,16 @@ describe('design tokens', () => {
     }
   })
 
-  it('have one light scheme: no dark tokens, no dark media query anywhere', () => {
-    expect(tokens).toMatch(/color-scheme:\s*light;/)
+})
+
+describe('schemes', () => {
+  it('follow the system through the shared night scheme, with no dark values of their own', () => {
+    expect(tokens).not.toMatch(/^\s*color-scheme:/m)
     for (const file of ['tokens.css', 'base.css', 'app.css']) {
       expect(readFileSync(join(here, file), 'utf8'), file).not.toMatch(/prefers-color-scheme/)
     }
-    expect(readFileSync(join(here, '..', '..', 'index.html'), 'utf8')).toMatch(/<meta name="color-scheme" content="light" \/>/)
+    const page = readFileSync(join(here, '..', '..', 'index.html'), 'utf8')
+    expect(page).toMatch(/<html lang="zh-CN" data-color-scheme="auto">/)
+    expect(page).toMatch(/<meta name="color-scheme" content="light dark" \/>/)
   })
 })

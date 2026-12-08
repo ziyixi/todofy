@@ -47,21 +47,29 @@ const FAILED_REFRESH: Readonly<Partial<Record<Link, string>>> = {
   unreachable: '无法连接控制台，或登录已过期',
 };
 
-type Tab = 'overview' | 'issues' | 'runs' | 'sources' | 'models' | 'backup';
-/** The pages with a tab; an issue's own page belongs to 期刊 and a run's to 运行. */
+type Tab = 'overview' | 'issues' | 'runs' | 'sources' | 'models';
+/**
+ * The tabs, 运行 last (the shared rule: places to look, the operations page at the end); an issue's own page belongs
+ * to 期刊, and a run and the Notion backup to 运行.
+ */
 const TABS: readonly { page: Tab; href: string; name: string }[] = [
-  { page: 'overview', href: '#/', name: '概览' },
+  { page: 'overview', href: '#/', name: '今天' },
   { page: 'issues', href: '#/issues', name: '期刊' },
-  { page: 'runs', href: '#/runs', name: '运行' },
   { page: 'sources', href: '#/sources', name: '来源' },
   { page: 'models', href: '#/models', name: '模型' },
+  { page: 'runs', href: '#/runs', name: '运行' },
+];
+/** 运行's pages, in the row under the bar. */
+const RUN_PAGES: readonly { page: 'runs' | 'backup'; href: string; name: string }[] = [
+  { page: 'runs', href: '#/runs', name: '运行记录' },
   { page: 'backup', href: '#/backup', name: '备份' },
 ];
-const tabOf = (route: Route): Tab => (route.page === 'issue' ? 'issues' : route.page === 'run' ? 'runs' : route.page);
+const tabOf = (route: Route): Tab =>
+  route.page === 'issue' ? 'issues' : route.page === 'run' || route.page === 'backup' ? 'runs' : route.page;
 
 function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
-  const fleet = <a href={import.meta.env.VITE_FLEET_URL}>Fleet</a>;
-  const home = <a href={import.meta.env.VITE_HOME_URL}>Home</a>;
+  const fleet = <a href={import.meta.env.VITE_FLEET_URL}>{appName('fleet')}</a>;
+  const home = <a href={import.meta.env.VITE_HOME_URL}>{appName('home')}</a>;
   switch (link) {
     case 'checking':
       return <p role="status" className="muted">正在连接 Newsletter…</p>;
@@ -168,9 +176,11 @@ export function App() {
     ? FAILED_REFRESH[linkOf(false, overview.error)] ?? '无法读取' : null;
   const generated = overview.data?.generate_time;
   const current = tabOf(route);
+  const runPage = route.page === 'backup' ? 'backup' : route.page === 'runs' || route.page === 'run' ? 'runs' : null;
+  const pageName = route.page === 'backup' ? '备份' : TABS.find((tab) => tab.page === current)?.name ?? '';
   useEffect(() => {
-    document.title = `${TABS.find((tab) => tab.page === current)?.name ?? ''} · ${appName('newsletter-console')}`;
-  }, [current]);
+    document.title = `${pageName} · ${appName('newsletter-console')}`;
+  }, [pageName]);
 
   return (
     <>
@@ -191,6 +201,15 @@ export function App() {
           </div>
         </div>
       </header>
+      {runPage === null ? null : (
+        <nav className="pc-subtabs" aria-label="运行的页面">
+          <div className="pc-subtabs-inner">
+            {RUN_PAGES.map((page) => (
+              <a key={page.page} className="pc-subtab" href={page.href} aria-current={page.page === runPage ? 'page' : undefined}>{page.name}</a>
+            ))}
+          </div>
+        </nav>
+      )}
       <div className="frame">
         <h1 className="visually-hidden">每日简报</h1>
         <p className="muted lede">记录以 Newsletter 的 SQLite 为准；Notion 是异步备份。</p>
@@ -206,8 +225,8 @@ export function App() {
             : <section className={`card state${link === 'unavailable' ? ' wide' : ''}`} aria-live="polite"><Notice link={link === 'connected' ? 'checking' : link} /></section>}
         </main>
         <footer>
-          <a href={import.meta.env.VITE_HOME_URL}>返回 Home</a>
-          <a href={import.meta.env.VITE_FLEET_URL}>Fleet</a>
+          <a href={import.meta.env.VITE_HOME_URL}>返回{appName('home')}</a>
+          <a href={import.meta.env.VITE_FLEET_URL}>{appName('fleet')}</a>
           <span>引擎 <code>{short(overview.data?.engine_revision)}</code></span>
           <span>配置 <code>{short(overview.data?.config?.active_revision)}</code></span>
         </footer>

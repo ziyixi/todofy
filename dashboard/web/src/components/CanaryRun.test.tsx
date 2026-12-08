@@ -158,11 +158,11 @@ describe('the canary run and the guard on the apps\' pages', () => {
   it('targets only the selected service and shows its failed receipt', async () => {
     const guard: GuardView = guardShed().ops.guard
     const { calls, actions, user } = await open(healthy(), () => json({ guard }), 'todofy')
-    await user.click(await within(actions).findByRole('button', { name: 'Todofy：延后 24 小时' }))
-    const dialog = screen.getByRole('dialog', { name: 'Todofy：延后非关键工作？' })
-    expect(dialog).toHaveTextContent('只对Todofy生效，24 小时后自动结束')
+    await user.click(await within(actions).findByRole('button', { name: '邮件 › 摘要：延后 24 小时' }))
+    const dialog = screen.getByRole('dialog', { name: '邮件 › 摘要：延后非关键工作？' })
+    expect(dialog).toHaveTextContent('只对邮件 › 摘要生效，24 小时后自动结束')
     await user.click(within(dialog).getByRole('button', { name: '确认' }))
-    await waitFor(() => expect(within(actions).getAllByRole('alert').some(item => item.textContent?.includes('Todofy下发失败'))).toBe(true))
+    await waitFor(() => expect(within(actions).getAllByRole('alert').some(item => item.textContent?.includes('邮件 › 摘要下发失败'))).toBe(true))
     expect(posts(calls)).toHaveLength(1)
     expect(JSON.parse(posts(calls)[0]?.body ?? '{}')).toMatchObject({ app: 'todofy', level: 'shed' })
   })
@@ -181,8 +181,8 @@ describe('the canary run and the guard on the apps\' pages', () => {
   it('restores only Mail Hero and states the automatic override expiry', async () => {
     const scenario = guardShed()
     const { calls, actions, user } = await open(scenario, () => json({ guard: healthy().ops.guard }), 'mail-hero')
-    await user.click(await within(actions).findByRole('button', { name: 'Mail Hero：恢复' }))
-    const dialog = screen.getByRole('dialog', { name: 'Mail Hero：恢复正常执行？' })
+    await user.click(await within(actions).findByRole('button', { name: '邮件 › 收件：恢复' }))
+    const dialog = screen.getByRole('dialog', { name: '邮件 › 收件：恢复正常执行？' })
     expect(dialog).toHaveTextContent('其他服务保持原状态')
     expect(dialog).toHaveTextContent('00:00 UTC')
     await user.click(within(dialog).getByRole('button', { name: '确认' }))
@@ -192,11 +192,11 @@ describe('the canary run and the guard on the apps\' pages', () => {
 
   it('closes on Escape without sending and returns focus; Tab stays inside the dialog', async () => {
     const { calls, actions, user } = await open(healthy(), () => json({}), 'mail-hero')
-    const button = await within(actions).findByRole('button', { name: 'Mail Hero：延后 24 小时' })
+    const button = await within(actions).findByRole('button', { name: '邮件 › 收件：延后 24 小时' })
     button.focus()
     await user.keyboard('{Enter}')
 
-    const dialog = screen.getByRole('dialog', { name: 'Mail Hero：延后非关键工作？' })
+    const dialog = screen.getByRole('dialog', { name: '邮件 › 收件：延后非关键工作？' })
     const cancel = within(dialog).getByRole('button', { name: '取消' })
     expect(cancel).toHaveFocus()
     await user.tab()

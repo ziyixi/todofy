@@ -16,11 +16,6 @@ remain Router secrets and survive normal publication:
 - Executor Access client identity for the existing private Codex endpoint.
 - Newsletter's inference-only credential; it may use Codex and Claude models, not other providers or embeddings.
 
-One optional exception comes through GitHub: the production environment secret `MODEL_ROUTER_ANTHROPIC_ADMIN_KEY`
-becomes the Router secret `ANTHROPIC_ADMIN_KEY` (tools/deploy-vars.mjs), an organization-scoped Console key that only
-`worker/src/billing.ts` uses, to read the month's Anthropic cost ([design](design.md#anthropic-bill)). Unset or
-empty sends nothing and keeps the value an earlier release put.
-
 Application bindings use immutable `props.app`; request JSON cannot choose caller identity. Home binds the
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
 Backups contain no connection credentials or SDK state.

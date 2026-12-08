@@ -2,7 +2,8 @@
    .pc-chip      an app's identity: its icon on its hue (only place a hue appears).
    .pc-switcher  the app name in an app's bar, opening the list of every owner app.
    .pc-appbar    the app bar for apps that adopt the shared frame: name, tabs, actions on the right.
-   .pc-tabs      underline tabs (at most six; actions are buttons, not tabs). */
+   .pc-tabs      underline tabs (at most six; actions are buttons, not tabs).
+   .pc-subtabs   the current tab's pages, a quieter row under the app bar (the 邮件 suite). */
 
 .pc-icon {
   width: 1em;
@@ -234,6 +235,51 @@ summary.pc-switcher-button::-webkit-details-marker {
   font-weight: 600;
 }
 
+/* A tab's pages: one quieter row under the app bar, in the same column; the current page is a filled pill, so the two
+   rows never read as one. */
+.pc-subtabs {
+  background: var(--pc-surface);
+  border-bottom: 1px solid var(--pc-border);
+  font-family: var(--pc-font-sans);
+}
+
+.pc-subtabs-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--pc-space-1);
+  max-width: var(--pc-content);
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 var(--pc-space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pc-subtab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--pc-space-3);
+  border-radius: var(--pc-radius-s);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pc-subtab:hover {
+  background: var(--pc-surface-2);
+  color: var(--pc-fg);
+  text-decoration: none;
+}
+
+.pc-subtab[aria-current='page'] {
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+  font-weight: 600;
+}
+
 @media (min-width: 720px) {
   .pc-appbar-inner {
     min-height: 64px;
@@ -260,5 +306,11 @@ summary.pc-switcher-button::-webkit-details-marker {
     margin: 0 calc(-1 * var(--pc-space-3));
     padding: 0 var(--pc-space-1);
     border-top: 1px solid var(--pc-line);
+  }
+}
+
+@media (max-width: 719px) {
+  .pc-subtabs-inner {
+    padding: 0 var(--pc-space-2);
   }
 }
