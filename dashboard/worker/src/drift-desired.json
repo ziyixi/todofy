@@ -979,6 +979,11 @@
           "source": "config"
         },
         {
+          "name": "NOTES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "OPS_ACCESS_AUDIENCE",
           "type": "plain_text",
           "source": "config"
