@@ -28,8 +28,6 @@ const signingKeys = generateKeyPair('RS256').then(async ({ privateKey, publicKey
   jwks: { keys: [{ ...await exportJWK(publicKey), alg: 'RS256', use: 'sig', kid: 'synthetic-owner-key' }] },
 }))
 
-/** A synthetic organization key of the billing check's shape (billing.ts). */
-export const SYNTHETIC_ADMIN_KEY = 'sk-ant-synthetic-admin-' + '0'.repeat(32)
 let bundle: Promise<string> | undefined
 function script() {
   bundle ??= build({
@@ -50,7 +48,7 @@ function script() {
   return bundle
 }
 
-export async function startHarness({ ownerBypass = true, maintenance = false, anthropic = false, adminKey = false }: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean; adminKey?: boolean } = {}) {
+export async function startHarness({ ownerBypass = true, maintenance = false, anthropic = false }: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'model-router-runtime-'))
   const calls: UpstreamCall[] = []
   const geminiOutputs: string[] = []
@@ -90,13 +88,6 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
         usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150,
           input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 30 } },
       })
-    }
-    if (url.hostname === 'api.anthropic.com' && url.pathname === '/v1/organizations/analytics/cost') {
-      if (request.method !== 'GET' || request.headers.get('x-api-key') !== SYNTHETIC_ADMIN_KEY || !request.headers.get('anthropic-beta'))
-        return Response.json({ type: 'error', error: { type: 'permission_error', message: 'synthetic' } }, { status: 403 })
-      return Response.json({ data: [{ starting_at: url.searchParams.get('starting_at'), ending_at: null, group: {},
-        cost: { amount: '1234.500000', list_amount: '1300.000000', currency: 'USD', requests: 7 } }],
-      has_more: false, next_page: null, data_refreshed_at: new Date(Date.now() - 2 * 3_600_000).toISOString() })
     }
     if (url.hostname === 'api.anthropic.com') {
       if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key' || data.stream !== true)
@@ -191,7 +182,6 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
             CODEX_ACCESS_CLIENT_SECRET: 'synthetic-access-secret',
             GEMINI_API_KEY: 'synthetic-gemini-key',
             ...(anthropic ? { ANTHROPIC_API_KEY: 'synthetic-claude-key' } : {}),
-            ...(adminKey ? { ANTHROPIC_ADMIN_KEY: SYNTHETIC_ADMIN_KEY } : {}),
             OPENAI_API_KEY: 'synthetic-openai-key',
             MODEL_ROUTER_NEWSLETTER_TOKEN: machineToken,
           },

@@ -744,7 +744,7 @@
         {
           "name": "ANTHROPIC_ADMIN_KEY",
           "type": "secret_text",
-          "source": "deploy",
+          "source": "manual",
           "optional": true
         },
         {

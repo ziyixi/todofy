@@ -117,17 +117,12 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。Google Flash 3.8 当前优惠价到
 2026-12-31，届时更新这份小表；不增加自动计价服务。
 
-### Anthropic bill
+### Anthropic estimate
 
-Claude 的估价偏高（Haiku 工具循环约为账单的 2 倍），所以 Router 另读 Anthropic 自己的账：部署有可选 secret
-`ANTHROPIC_ADMIN_KEY`（组织范围的 Console key）时，`worker/src/billing.ts` 向 Usage and Cost Analytics API 的
-`/v1/organizations/analytics/cost` 要当前 UTC 月至今的总额（不分组、不分桶），只保存总额（美分）、API 的
-`data_refreshed_at` 和检查时间，存在 RouterEngine 的存储里。成功结果复用 6 小时，失败后 1 小时内不再请求；
-请求由 Ops status 在回答之后用 `waitUntil` 触发，Home 不等它。Ops 计数：`anthropic_billed_month_usd`、
-`anthropic_billed_age_hours`（数据新鲜度，API 一般 4 小时内、最长 24 小时）、`anthropic_estimated_month_usd`
-（同月 Router 自己的估价，便于对比）和最近一次失败时的 `anthropic_billing_failed`；API 回了 HTTP 状态时另报
-`anthropic_billing_status`（401、403 是这个 key 没有 Admin API 权限，个人 Console 组织就是这样）。没有这个 secret 时不请求、
-不报告。它只用于显示，不参与 `ANTHROPIC_MONTHLY_LIMIT_USD` 的判断；真正的硬上限是 Console 的月度花费上限。
+Ops 计数 `anthropic_estimated_month_usd` 是 Router 自己对当前 UTC 月 Claude 调用的估价（与
+`ANTHROPIC_MONTHLY_LIMIT_USD` 同一查询），只用于显示。它偏高（Haiku 工具循环约为账单的 2 倍）：真实账单要
+Admin API，个人 Console 组织拿不到（2026-12-08 实测 404），owner 选择不转团队组织，所以不读账单；硬上限是
+Console 的月度花费上限。
 
 ## 备份
 
