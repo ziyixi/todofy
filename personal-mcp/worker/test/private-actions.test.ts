@@ -117,3 +117,30 @@ it('syncs private-app action notices, reads them via MCP, and queues idempotent 
     confirmations: [{ request_id: uuid(2), state: 'applied' }],
   });
 });
+
+it('keeps one weekly cycle per private app as codes only, beside the notices', async () => {
+  const store = new ActionNoticeStore(createTestWorkStorage());
+  const call = createToolCaller('weekly-cycle-test', server => { registerActionNoticeTools(server, store); });
+  const cycle = { cycle: '2026-W50', state: 'quality_blocked', pipeline_state: null, reason: 'QUALITY_REPORT_STALE', late: true,
+    blocker_groups: 2, updated_at: '2026-12-08T15:00:00Z' };
+
+  store.sync('private-app', { weekly_cycle: cycle }, '2026-12-08T15:00:00Z');
+  expect((await call('action_notice_get', {})).result?.structuredContent).toEqual({
+    due: false, notices: [], weekly_cycles: [{ source: 'private-app', ...cycle }], confirmations: [],
+  });
+
+  // A later sync replaces the row; a sync without weekly_cycle leaves it as it is.
+  store.sync('private-app', { weekly_cycle: { ...cycle, state: 'frozen', pipeline_state: 'training', reason: null, late: false,
+    blocker_groups: 0 } });
+  store.sync('private-app', {});
+  expect(store.readNotices({ source: 'private-app' })).toMatchObject({
+    weekly_cycles: [{ source: 'private-app', cycle: '2026-W50', state: 'frozen', pipeline_state: 'training', reason: null,
+      late: false, blocker_groups: 0 }],
+  });
+
+  // Free text never gets in: state and reason are codes, and unknown fields are refused.
+  for (const bad of [{ ...cycle, reason: 'Quality gate blocked by 2 groups' }, { ...cycle, state: 'frozen!' },
+    { ...cycle, blocker_groups: -1 }, { ...cycle, note: 'synthetic' }]) {
+    expect(() => store.sync('private-app', { weekly_cycle: bad })).toThrow('invalid_input');
+  }
+});
