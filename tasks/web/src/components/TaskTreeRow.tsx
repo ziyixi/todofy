@@ -4,6 +4,7 @@ import { TaskRow, type TaskRowProps } from "./TaskRow";
 import "./task-tree.css";
 import { useTaskDragState } from "./TaskDrag";
 import { TaskStepRow, TaskTreeAdd } from "./TaskTreeParts";
+import { rememberExpanded, wasExpanded } from "../expanded-tasks";
 
 type RowContext = Omit<
   TaskRowProps,
@@ -36,7 +37,7 @@ export function TaskTreeRow({
   ancestors?: readonly string[];
   peers: readonly Task[];
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(() => wasExpanded(task.id));
   const { lastMove } = useTaskDragState();
   const moveAtMount = useRef(lastMove);
   useEffect(() => {
@@ -173,7 +174,10 @@ export function TaskTreeRow({
       peers={peers}
       ancestors={ancestors}
       expanded={expanded}
-      onToggleChildren={() => setExpanded((value) => !value)}
+      onToggleChildren={() => {
+        rememberExpanded(task.id, !expanded);
+        setExpanded(!expanded);
+      }}
       childListId={childListId}
       childContent={
         expanded && (
