@@ -88,6 +88,16 @@ service TasksUiService {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=tasks/*}"};
     option (google.api.method_signature) = "name";
   }
+  // Restores a deleted task with everything its delete removed: the descendants, Focus queue rows and dependencies
+  // stamped with the same deletion. Its project, section, parent and labels must still exist.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UndeleteTask(UndeleteTaskRequest) returns (Task) {
+    option (google.api.http) = {
+      post: "/api/tasks/v1/{name=tasks/*}:undelete"
+      body: "*"
+    };
+  }
   // Create a project.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -509,6 +519,8 @@ message TaskCount {
 }
 // (-- api-linter: core::0132::request-unknown-fields=disabled
 //     aip.dev/not-precedent: these indexed personal task views use explicit typed selectors, not an unbounded query language. --)
+// (-- api-linter: core::0132::request-show-deleted-required=disabled
+//     aip.dev/not-precedent: UndeleteTask only restores a task its owner just deleted (the list's undo); deleted tasks are never browsed. --)
 // List a view. Inbox/project default to root tasks; parent_id selects direct children.
 message ListTasksRequest {
   // inbox, today, upcoming, project, label, filter, search, all or completed.
@@ -594,6 +606,16 @@ message DeleteTaskRequest {
   string etag = 2 [(google.api.field_behavior) = OPTIONAL];
   // One UUIDv4 or UUIDv5 for this user action.
   string request_id = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+// Input to UndeleteTask.
+message UndeleteTaskRequest {
+  // tasks/{id} of the deleted task.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "tasks.ziyixi.science/Task"
+  ];
+  // One UUIDv4 or UUIDv5 for this user action.
+  string request_id = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input to CreateProject.

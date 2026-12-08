@@ -55,7 +55,8 @@ The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, U
 state in browser storage. Labels & filters, Completed tasks and archived-project browsing occupy the footer.
 Existing project routes, menus, task counts and drag targets retain their contracts.
 
-Main lists also expose collapsed child branches. Expansion reads the existing parent query in bounded
+Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
+reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded
 pages; the same row actions work for children. Today/search children already present in the root result
 are not duplicated. Ordinary lists omit Steps; parent, explicit-ID and `all` reads retain them, and a row's
 `n/m` child count includes them, so an expanded branch lists its Steps after its Subtasks as compact one-line
@@ -95,6 +96,14 @@ description, date, deadline, priority, labels and project in a compact card wher
 once for its full description and etag (the description stays disabled at its final height until then), and Save
 sends the same one etag-checked write as task details. Enter in the name saves, Escape cancels, Details opens the
 full editor; clicking a row still opens task details.
+
+A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
+leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values
+over the action's result etag, reopens a completed task, moves a recurring task's dates back (the occurrence stays in
+its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus
+queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first, and the reference
+triggers refuse it when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran,
+newest first, also after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
 
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;

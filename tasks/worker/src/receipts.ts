@@ -80,6 +80,7 @@ export async function replay(db: D1Database, id: string, hash: RequestHash): Pro
 /**
  * D1 batches are transactional. The CHECK guard aborts the entire batch on a stale revision. `revision` is the
  * resource's current one, null for a new resource, or 'live' when the write only needs the resource to exist.
+ * `deleted` guards a deleted resource's revision instead (UndeleteTask).
  */
 export async function commit(
   db: D1Database,
@@ -89,6 +90,7 @@ export async function commit(
     table: Table;
     id: string;
     revision: number | null | 'live';
+    deleted?: boolean;
     response: string;
     now: number;
   },
@@ -101,7 +103,7 @@ export async function commit(
       ? `NOT EXISTS(SELECT 1 FROM ${input.table} WHERE id=?)`
       : input.revision === 'live'
         ? `EXISTS(SELECT 1 FROM ${input.table} WHERE id=? AND ${deletedAt} IS NULL)`
-        : `EXISTS(SELECT 1 FROM ${input.table} WHERE id=? AND revision=? AND ${deletedAt} IS NULL)`;
+        : `EXISTS(SELECT 1 FROM ${input.table} WHERE id=? AND revision=? AND ${deletedAt} IS ${input.deleted ? 'NOT NULL' : 'NULL'})`;
   const guard = db
     .prepare(
       `INSERT INTO requests(id,fingerprint,response,created_at,revision_guard) VALUES(?,?,?,?,CASE WHEN ${condition} THEN 1 ELSE 0 END)`,

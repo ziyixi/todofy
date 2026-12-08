@@ -794,3 +794,125 @@ it("keeps Plan's completion action across Plan and Focus, and reads Plan again o
     result.current.planRevision,
   ]).toEqual([2, 1]);
 });
+
+it("offers Undo after a completion, an edit and a deletion, and reverses each over the new etag", async () => {
+  const task = create(TaskSchema, {
+    id: "synthetic-undo",
+    name: "tasks/synthetic-undo",
+    title: "Synthetic undo",
+    priority: 4,
+    deadline: "2026-11-01",
+    leadDays: 3,
+    etag: "1",
+  });
+  vi.spyOn(api, "completeTask").mockResolvedValue(
+    create(TaskSchema, { ...task, completed: true, etag: "2" }),
+  );
+  const reopen = vi
+    .spyOn(api, "reopenTask")
+    .mockResolvedValue(create(TaskSchema, { ...task, etag: "3" }));
+  const update = vi
+    .spyOn(api, "updateTask")
+    .mockResolvedValue(create(TaskSchema, { ...task, etag: "5" }));
+  vi.spyOn(api, "deleteTask").mockResolvedValue({} as never);
+  const undelete = vi.spyOn(api, "undeleteTask").mockResolvedValue(task);
+  const list = {
+    tasks: [task],
+    refresh: vi.fn().mockResolvedValue(undefined),
+    replace: vi.fn(),
+    remove: vi.fn(),
+  } as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() =>
+    useTaskActions({ page: "inbox", id: "" }, "sort_order", list, "2026-10-17"),
+  );
+  await act(() => result.current.complete(task));
+  expect(result.current.notice).toBe("Task completed");
+  expect(result.current.canUndo).toBe(true);
+  await act(() => result.current.undo());
+  expect(reopen).toHaveBeenCalledWith(
+    expect.objectContaining({ name: task.name, etag: "2" }),
+  );
+  expect(result.current.notice).toBe("Undone");
+  expect(result.current.canUndo).toBe(false);
+
+  await act(() => result.current.setPriority(task, 1));
+  expect(result.current.canUndo).toBe(true);
+  await act(() => result.current.undo());
+  expect(update.mock.lastCall?.[0]).toMatchObject({
+    etag: "5",
+    task: { priority: 4 },
+    updateMask: { paths: ["priority"] },
+  });
+  // A cleared deadline comes back with its start-ahead days.
+  await act(() => result.current.setDeadline(task, ""));
+  await act(() => result.current.undo());
+  expect(update.mock.lastCall?.[0]).toMatchObject({
+    task: { deadline: "2026-11-01", leadDays: 3 },
+    updateMask: { paths: ["deadline", "lead_days"] },
+  });
+
+  await act(() => result.current.deleteTask(task));
+  expect(result.current.notice).toBe("Task deleted");
+  await act(() => result.current.undo());
+  expect(undelete).toHaveBeenCalledWith(
+    expect.objectContaining({ name: task.name }),
+  );
+  // Any other notice, or Dismiss, withdraws Undo.
+  await act(() => result.current.setPriority(task, 2));
+  expect(result.current.canUndo).toBe(true);
+  act(() => result.current.setNotice(""));
+  expect(result.current.canUndo).toBe(false);
+});
+
+it("a batch's Undo reverses the writes that ran, newest first, also after a failure", async () => {
+  const first = create(TaskSchema, {
+    id: "synthetic-first",
+    name: "tasks/synthetic-first",
+    priority: 4,
+    etag: "1",
+  });
+  const second = create(TaskSchema, {
+    id: "synthetic-second",
+    name: "tasks/synthetic-second",
+    priority: 3,
+    etag: "1",
+  });
+  const third = create(TaskSchema, {
+    id: "synthetic-third",
+    name: "tasks/synthetic-third",
+    priority: 2,
+    etag: "1",
+  });
+  const writes: { name: string; etag: string; priority?: number }[] = [];
+  vi.spyOn(api, "updateTask").mockImplementation(async (request) => {
+    const name = request?.task?.name || "";
+    if (name === third.name && request?.task?.priority === 1)
+      throw new Error("Synthetic failed write");
+    writes.push({
+      name,
+      etag: request?.etag || "",
+      priority: request?.task?.priority,
+    });
+    return create(TaskSchema, { name, etag: "2" });
+  });
+  const list = {
+    tasks: [first, second, third],
+    refresh: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() =>
+    useTaskActions({ page: "inbox", id: "" }, "sort_order", list, "2026-10-17"),
+  );
+  await act(() =>
+    result.current.setSelected(new Set([first.id, second.id, third.id])),
+  );
+  await act(() => result.current.batch("priority", 1));
+  expect(result.current.notice).toMatch(/Could not confirm/);
+  expect(result.current.canUndo).toBe(true);
+  writes.length = 0;
+  await act(() => result.current.undo());
+  expect(writes).toEqual([
+    { name: second.name, etag: "2", priority: 3 },
+    { name: first.name, etag: "2", priority: 4 },
+  ]);
+  expect(result.current.notice).toBe("Undone");
+});

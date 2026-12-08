@@ -79,6 +79,16 @@ test("subtasks start folded and load only on expansion, with nested steps, editi
   await expect(list).not.toBeVisible();
   await expand.click();
   await expect(list.getByText(child.title, { exact: true })).toBeVisible();
+  // The nested branch the owner opened stays open.
+  await expect(
+    list.getByText("Synthetic tree grandchild", { exact: true }),
+  ).toBeVisible();
+  await list
+    .getByRole("button", {
+      name: `Collapse subtasks for ${child.title}`,
+      exact: true,
+    })
+    .click();
   await expect(
     list.getByText("Synthetic tree grandchild", { exact: true }),
   ).toHaveCount(0);
@@ -129,11 +139,11 @@ test("subtasks start folded and load only on expansion, with nested steps, editi
   await expect(
     list.getByRole("button", { name: `Reopen ${sibling.title}`, exact: true }),
   ).toBeVisible();
+  // A reload keeps the branch the owner opened.
   await page.reload();
-  await expect(expand).toBeVisible();
   await expect(
     page.getByText("Synthetic tree edited child", { exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
 });
 
 test("adding the first child in details makes its parent expandable in the main list", async ({
@@ -641,4 +651,45 @@ test("an expanded branch deletes subtasks and steps at once, updates the parent'
   await expect(
     list.getByRole("button", { name: "Add subtask", exact: true }),
   ).toBeFocused();
+});
+
+test("an expanded branch stays open after a reload and in another view until it is collapsed", async ({
+  page,
+  request,
+}) => {
+  const create = await creator(request);
+  const label = await createResource(request, "labels", {
+    title: `synthetic-remembered-${crypto.randomUUID().slice(0, 8)}`,
+    color: "#246fe0",
+  });
+  const parent = await create({
+    title: `Synthetic remembered parent ${crypto.randomUUID()}`,
+    label_ids: [label.id],
+  });
+  const child = await create({
+    title: "Synthetic remembered child",
+    parent_id: parent.id,
+  });
+  await page.goto("/#/inbox");
+  const expand = page.getByRole("button", {
+    name: `Expand subtasks for ${parent.title}`,
+    exact: true,
+  });
+  const collapse = page.getByRole("button", {
+    name: `Collapse subtasks for ${parent.title}`,
+    exact: true,
+  });
+  const childTitle = page.getByText(child.title, { exact: true });
+  await expand.click();
+  await expect(childTitle).toBeVisible();
+  await page.reload();
+  await expect(childTitle).toBeVisible();
+  await expect(collapse).toBeVisible();
+  await page.goto(`/#/label/${label.id}`);
+  await expect(childTitle).toBeVisible();
+  await collapse.click();
+  await expect(childTitle).toHaveCount(0);
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expect(childTitle).toHaveCount(0);
 });
