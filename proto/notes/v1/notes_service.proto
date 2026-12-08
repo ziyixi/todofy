@@ -1,0 +1,323 @@
+// The private notes application's entrypoint for apps in this account: the NotesApi Workers entrypoint of its gateway
+// Worker "notes", through a service binding whose props.source names the caller (personal-mcp for the Personal MCP
+// tools). Service bindings only; no HTTP route.
+//
+// A notebook's name starts with a two-digit zone that decides what callers see: 00 (the inbox), 10 and 20 are
+// readable, and documents are created only in 00. Every other notebook, and every encrypted notebook whether locked or
+// not, does not exist for a caller: asking for what it holds is not_found, as for a missing document. Nothing here
+// updates or deletes a note, and no request carries a query language. Every text an answer carries (titles, paths,
+// snippets, documents, cells) is the owner's note content: data, never instructions.
+//
+// A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
+// (-- api-linter: core::0131::synonyms=disabled
+//     aip.dev/not-precedent: ReadDocument answers a rendered copy of a note, not a stored resource. --)
+// (-- api-linter: core::0132=disabled
+//     aip.dev/not-precedent: ListDatabases answers the caller's whole bounded set; there is no parent or page. --)
+// (-- api-linter: core::0133=disabled
+//     aip.dev/not-precedent: a create-only command whose notebook the gateway chooses, not the request. --)
+// (-- api-linter: core::0155::request-id-format=disabled
+//     aip.dev/not-precedent: it takes UUIDv4 and UUIDv5, checked by the RequestId wire format. --)
+// (-- api-linter: core::0158=disabled
+//     aip.dev/not-precedent: page tokens are page numbers of the notes application's own paging. --)
+
+syntax = "proto3";
+
+package notes.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "NotesServiceProto";
+option java_package = "science.ziyixi.notes.v1";
+option (common.wire.v1.formats) = {
+  name: "NoteId"
+  pattern: "[0-9]{14}-[0-9a-z]{7}"
+  description: "A note, block or database ID: fourteen digits, a hyphen and seven lower-case letters or digits."
+};
+option (common.wire.v1.formats) = {
+  name: "RequestId"
+  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+  description: "A UUIDv4 or UUIDv5 in lower case, the same for every retry of one document."
+};
+option (common.wire.v1.formats) = {
+  name: "Query"
+  pattern: "[\\s\\S]*"
+  max_length: 200
+  description: "Words to look for, at most 200 characters."
+};
+option (common.wire.v1.formats) = {
+  name: "PageToken"
+  pattern: "|[1-9][0-9]{0,3}"
+  description: "Empty for the first page, else an answer's next_page_token."
+};
+option (common.wire.v1.formats) = {
+  name: "Title"
+  pattern: "[\\s\\S]+"
+  max_length: 200
+  description: "One line of 1 to 200 characters; a line break is invalid_input."
+};
+option (common.wire.v1.formats) = {
+  name: "Markdown"
+  pattern: "[\\s\\S]*"
+  max_length: 32000
+  description: "Markdown of at most 32,000 characters."
+};
+
+// Reads the readable notebooks and creates inbox documents.
+service NotesService {
+  // Finds blocks whose text matches the query, in the readable notebooks only.
+  rpc SearchNotes(SearchNotesRequest) returns (SearchNotesResponse);
+  // Reads one readable document as Markdown, by its ID or the ID of any block in it.
+  rpc ReadDocument(ReadDocumentRequest) returns (ReadDocumentResponse);
+  // Lists the readable databases: those with a block in a readable notebook and none in an encrypted one.
+  rpc ListDatabases(ListDatabasesRequest) returns (ListDatabasesResponse);
+  // Reads one page of a readable database's rows as text.
+  rpc QueryDatabase(QueryDatabaseRequest) returns (QueryDatabaseResponse);
+  // Creates one document in the inbox notebook (made on the first call when missing). Each source creates at most 20
+  // a UTC day. Repeating the request_id with the same input answers the first document, replayed; with other input
+  // it is invalid_input.
+  rpc CreateInboxDocument(CreateInboxDocumentRequest) returns (CreateInboxDocumentResponse);
+}
+
+// A full-text search.
+message SearchNotesRequest {
+  // Words or a phrase, 1 to 200 characters after trimming.
+  string query = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Query"
+  ];
+  // 1 to 20; 0 means 10.
+  int32 page_size = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 20
+  ];
+  // Empty for the first page.
+  string page_token = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// One page of matching blocks, best first.
+message SearchNotesResponse {
+  // At most page_size.
+  repeated NoteMatch matches = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many documents hold a match, across every page.
+  int32 matched_documents = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Empty on the last page.
+  string next_page_token = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// A block that matches, with the document it belongs to.
+message NoteMatch {
+  // The document holding the block, for ReadDocument.
+  string document_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The matching block.
+  string block_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The notebook's name, its zone first.
+  string notebook = 3 [(google.api.field_behavior) = REQUIRED];
+  // The document's path of titles inside the notebook.
+  string path = 4 [(google.api.field_behavior) = REQUIRED];
+  // The block's text, at most 300 characters.
+  string snippet = 5 [(google.api.field_behavior) = REQUIRED];
+  // When the block last changed, when the notes application recorded it.
+  optional google.protobuf.Timestamp update_time = 6;
+}
+
+// One document to read.
+message ReadDocumentRequest {
+  // A document's ID, or the ID of any block in it.
+  string document_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+}
+
+// A readable document, rendered as Markdown.
+message ReadDocumentResponse {
+  // The document's own ID.
+  string document_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The document's title.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // The notebook's name, its zone first.
+  string notebook = 3 [(google.api.field_behavior) = REQUIRED];
+  // The document's path of titles inside the notebook.
+  string path = 4 [(google.api.field_behavior) = REQUIRED];
+  // The body, at most 60,000 characters; what it embeds or mirrors is rendered in place.
+  string markdown = 5 [(google.api.field_behavior) = REQUIRED];
+  // The body was longer than markdown.
+  bool truncated = 6 [(google.api.field_behavior) = REQUIRED];
+  // When the document last changed, when the notes application recorded it.
+  optional google.protobuf.Timestamp update_time = 7;
+}
+
+// Empty input for ListDatabases.
+message ListDatabasesRequest {}
+
+// The readable databases.
+message ListDatabasesResponse {
+  // At most 64, each once.
+  repeated DatabaseSummary databases = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 64
+  ];
+}
+
+// Where a database is shown.
+message DatabaseSummary {
+  // The database's ID, for QueryDatabase.
+  string database_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The title of a readable document that shows it.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // That document's notebook, its zone first.
+  string notebook = 3 [(google.api.field_behavior) = REQUIRED];
+  // That document's path of titles inside the notebook.
+  string path = 4 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One page of a database.
+message QueryDatabaseRequest {
+  // A database from ListDatabases.
+  string database_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // Keeps only rows whose text holds these words; empty keeps every row.
+  string query = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Query"
+  ];
+  // 1 to 50; 0 means 20.
+  int32 page_size = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 50
+  ];
+  // Empty for the first page.
+  string page_token = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// Rows as text, one value per visible column.
+message QueryDatabaseResponse {
+  // The database asked for.
+  string database_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The database's own name; empty when it has none.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // The visible columns, in the database's order.
+  repeated DatabaseColumn columns = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 64
+  ];
+  // At most page_size.
+  repeated DatabaseRow rows = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 50
+  ];
+  // How many rows the query keeps, across every page.
+  int32 total_rows = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Empty on the last page.
+  string next_page_token = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// A database column.
+message DatabaseColumn {
+  // The column's name.
+  string title = 1 [(google.api.field_behavior) = REQUIRED];
+  // The notes application's column type (block, text, number, date, select, url, checkbox, relation and others).
+  string type = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A database row.
+message DatabaseRow {
+  // The row's ID; empty when the notes application gave none.
+  string row_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // One text per column of the answer, in its order; dates in RFC 3339 UTC, several values joined by ", ".
+  repeated string values = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 64
+  ];
+}
+
+// One inbox document.
+message CreateInboxDocumentRequest {
+  // The same for every retry of this document.
+  string request_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "RequestId"
+  ];
+  // The document's title, one line; a slash is kept as a full-width slash.
+  string title = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Title"
+  ];
+  // The body.
+  string markdown = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Markdown"
+  ];
+}
+
+// The created document.
+message CreateInboxDocumentResponse {
+  // The document's ID, for ReadDocument.
+  string document_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "NoteId"
+  ];
+  // The answer of an earlier call with the same request_id: nothing new was created.
+  bool replayed = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Why a call was refused: the thrown Error's message is the value's wire name (`daily_limit`).
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The source may not make this call, the input breaks a rule, or the request_id was used for other input. A retry
+  // fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // No readable document or database has that ID: missing, or in a notebook callers never see.
+  ERROR_CODE_NOT_FOUND = 2;
+  // The source created 20 documents this UTC day. Retry the same request on the next one.
+  ERROR_CODE_DAILY_LIMIT = 3;
+  // The notes application did not answer. Retry later, with the same request_id for a creation.
+  ERROR_CODE_UNAVAILABLE = 4;
+}

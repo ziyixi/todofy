@@ -285,6 +285,7 @@ source_audit_files(deps = [
     "//proto/mailsort/ui/v2:source_audit_files",
     "//proto/modelrouter/inference/v1:source_audit_files",
     "//proto/newsletter/ui/v1:source_audit_files",
+    "//proto/notes/v1:source_audit_files",
     "//proto/ops/catalog/v1:source_audit_files",
     "//proto/ops/v1:source_audit_files",
     "//proto/platform/ops/v1:source_audit_files",

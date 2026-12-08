@@ -98,6 +98,3 @@ ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # writes it here; its application id is in infra/ids.tf. "Infra drift" compares this value with the application's
 # every day.
 ACCESS_AUDIENCE = "ab055212313461d3bbafc9152984427cb7a512f0afdbf1e18266b13f7be35b01"
-# The comparison run (docs/design.md "Comparison model"), owner-approved 2026-12-07: a week of Haiku answers counted
-# against the selected Claude model's before the per-mail model moves to Haiku. Remove the line to stop it.
-COMPARISON_MODEL = "claude-haiku-5-5"

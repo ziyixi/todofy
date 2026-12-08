@@ -2,10 +2,12 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { registerTaskTools, type TaskToolEnv, type TaskWriteState } from './tasks.ts';
 import { registerContentTools, type ContentToolEnv } from './content.ts';
+import { registerNotesTools, type NotesToolEnv } from './notes.ts';
 import { SOURCE_NAMES } from './events.ts';
 import { registerWorkTools } from './work-tools.ts';
 import type { WorkStore } from './work-store.ts';
 import { registerWatchTools, type WatchToolEnv } from './watch.ts';
+import { registerNewsletterTools, type NewsletterNotesStore } from './newsletter-notes.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
 
@@ -62,6 +64,7 @@ export type UnsubscribeParams = z.infer<typeof unsubscribeParamsSchema>;
 export interface GateApi extends TaskWriteState {
   readonly work: WorkStore;
   readonly actions: ActionNoticeStore;
+  readonly newsletter: NewsletterNotesStore;
   refreshWorkSources(): Promise<Record<string, unknown>>;
   initializeWorkSources(): Promise<void>;
   subscribe(params: SubscribeParams): Promise<SubscribeResult>;
@@ -71,7 +74,7 @@ export interface GateApi extends TaskWriteState {
 }
 
 export function createServer(
-  api: GateApi, buildSha: string, env: TaskToolEnv & ContentToolEnv & WatchToolEnv & { EVENTS_FROZEN?: string },
+  api: GateApi, buildSha: string, env: TaskToolEnv & ContentToolEnv & NotesToolEnv & WatchToolEnv & { EVENTS_FROZEN?: string },
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer({ name: 'personal-cloud', version: '0.1.0' }, { capabilities });
@@ -144,9 +147,11 @@ export function createServer(
 
   registerTaskTools(server, env, api);
   registerContentTools(server, env);
+  registerNotesTools(server, env);
   registerWorkTools(server, api.work, () => api.refreshWorkSources(), () => api.initializeWorkSources());
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
   registerActionNoticeTools(server, api.actions);
-  registerDayBrief(server, env, api.actions);
+  registerNewsletterTools(server, api.newsletter);
+  registerDayBrief(server, env, api.actions, undefined, api.newsletter);
   return server;
 }

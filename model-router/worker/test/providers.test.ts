@@ -464,6 +464,18 @@ describe('Claude conversations', () => {
     expect(assistant.map(block => block.type)).toEqual(['server_tool_use', 'web_search_tool_result', 'server_tool_use', 'web_fetch_tool_result', 'text']);
   });
 
+  it('prices only the searches the response completed, not a larger reported count', async () => {
+    const failedSearch = { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_search_failed', content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' } };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(blockStream([search, searchResult, failedSearch], 'pause_turn', { server_tool_use: { web_search_requests: 2 } }))
+      .mockResolvedValueOnce(blockStream([{ type: 'text', text: '[]' }], 'end_turn', { server_tool_use: { web_search_requests: 2 } }));
+    const result = await invokeClaude({ ...config({ model: 'claude-sonnet-5-5', outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' },
+      sonnet(fetcher), { history: { messages: [] }, webResearch: true });
+    expect(result.output).toBe('[]');
+    // One completed search in the first response, none in the resumed one: tokens of both requests plus one search.
+    expect(result.usage.estimatedCostMicrousd).toBe(2 * (2000 + 2000) + 10_000);
+  });
+
   it('asks for JSON in the instructions when the API will not constrain a research context', async () => {
     const rejected = Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'synthetic incompatible format' } }, { status: 400 });
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(rejected).mockResolvedValueOnce(blockStream([{ type: 'text', text: '[]' }]));

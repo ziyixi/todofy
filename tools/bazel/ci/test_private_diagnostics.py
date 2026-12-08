@@ -230,7 +230,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             diagnostics.observations({"event": "private_step", "step": "gateway_health", "outcome": "failed"}),
             {("STEP", "GATEWAY_HEALTH", "FAILED")},
         )
-        for step in ("oidc_client", "oidc_secret", "owner", "service_tokens"):
+        for step in ("oidc_client", "oidc_secret", "owner", "service_tokens", "job_upload_refused", "job_no_reason"):
             with self.subTest(step=step):
                 self.assertEqual(
                     diagnostics.observations({"event": "private_step", "step": step, "outcome": "failed"}),
@@ -238,6 +238,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
                 )
         for changes in (
             {"step": "synthetic-private-name"},
+            {"step": "job_synthetic"},
             {"step": "ROLLOUT"},
             {"outcome": "done"},
             {"step": ["rollout"]},

@@ -147,11 +147,34 @@ K3S_REASONS = frozenset(
 )
 
 
+# The fixed codes a private operation's backup jobs log when they fail; the operation reports one as job_<code>.
+JOB_CODES = (
+    "snapshot_failed",
+    "snapshot_unreadable",
+    "notebooks_unreadable",
+    "upload_refused",
+    "snapshot_index_missing",
+    "manifest_refused",
+    "configuration_missing",
+    "file_error",
+    "kernel_not_ready",
+    "gateway_unreachable",
+    "listing_failed",
+    "download_failed",
+    "drill_report_refused",
+    "checkout_failed",
+    "notebooks_mismatch",
+    "no_recorded_snapshot",
+    "mode_invalid",
+    "no_reason",
+)
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
-# written; each fails alone, so a run names the value that is wrong without showing it.
+# written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
+# job_<code>, the fixed code it logged (no_reason when it logged none).
 STEPS = frozenset(
     {
+        *("job_" + code for code in JOB_CODES),
         "source",
         "configuration",
         "oidc_client",

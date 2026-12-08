@@ -75,6 +75,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "notes",
+    srcs = [":notes.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/notes/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "content",
     srcs = [":content.ts"],
     deps = [
@@ -156,6 +168,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "newsletter-notes",
+    srcs = [":newsletter-notes.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+    ],
+)
+
+ts_source_library(
     name = "private-actions",
     srcs = [":private-actions.ts"],
     deps = [
@@ -169,6 +190,7 @@ ts_source_library(
     srcs = [":day-brief.ts"],
     deps = [
         ":content",
+        ":newsletter-notes",
         ":private-actions",
         ":source-tools",
         ":tasks",
@@ -185,6 +207,8 @@ ts_source_library(
         ":content",
         ":day-brief",
         ":events",
+        ":newsletter-notes",
+        ":notes",
         ":private-actions",
         ":tasks",
         ":watch",
@@ -290,6 +314,8 @@ ts_source_library(
         ":content",
         ":events",
         ":guard",
+        ":newsletter-notes",
+        ":notes",
         ":op-runs",
         ":ops-agent-tools",
         ":ops-owner-tools",
@@ -391,6 +417,7 @@ ts_source_library(
     deps = [
         ":connections",
         ":module_group_15",
+        ":newsletter-notes",
         ":private-actions",
     ],
 )
@@ -406,6 +433,8 @@ js_library(
         ":guard",
         ":index",
         ":module_group_15",
+        ":newsletter-notes",
+        ":notes",
         ":op-runs",
         ":ops-agent-tools",
         ":ops-owner-tools",

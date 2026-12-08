@@ -70,6 +70,14 @@ binding = "HOME"
 service = "home"
 entrypoint = "HomeApi"
 
+# A private application's notes entrypoint (proto notes.v1): it reads only the notebooks its owner marked readable and
+# creates documents only in its inbox; props.source names this caller for its policy and daily limit.
+[[services]]
+binding = "NOTES"
+service = "notes"
+entrypoint = "NotesApi"
+props = { source = "personal-mcp" }
+
 [[services]]
 binding = "WATCH"
 service = "watch"

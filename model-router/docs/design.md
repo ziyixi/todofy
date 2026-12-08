@@ -120,9 +120,13 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 ### Anthropic estimate
 
 Ops 计数 `anthropic_estimated_month_usd` 是 Router 自己对当前 UTC 月 Claude 调用的估价（与
-`ANTHROPIC_MONTHLY_LIMIT_USD` 同一查询），只用于显示。它偏高（Haiku 工具循环约为账单的 2 倍）：真实账单要
-Admin API，个人 Console 组织拿不到（2026-12-08 实测 404），owner 选择不转团队组织，所以不读账单；硬上限是
-Console 的月度花费上限。
+`ANTHROPIC_MONTHLY_LIMIT_USD` 同一查询），只用于显示。真实账单要 Admin API，个人 Console 组织拿不到（2026-12-08
+实测 404），owner 选择不转团队组织，所以不读账单；硬上限是 Console 的月度花费上限。
+
+2026-12-08 对照 Console 费用页：token 估价与账单相符（Haiku 超 100k 的高价按每次迭代计，合计每天约 $0.1），
+多出来的是网页搜索：长研究回合的 `server_tool_use.web_search_requests` 约为 Console 计费次数的 2 倍。API 只对返回
+结果的搜索计费，所以每条响应按其自身内容里成功的 `web_search_tool_result` 块计数，与上报值取小（`claudeUsage` 的
+`completedSearches`）。
 
 ## 备份
 
