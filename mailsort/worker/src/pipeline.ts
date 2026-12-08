@@ -7,6 +7,7 @@
 import { ClassificationError, classifyEmails, type ClassificationBatchResult } from './classification-model.ts';
 import type { ClassificationEmail as ClaudeEmail, ClassificationItem as ClaudeItem } from './classification-result.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
+import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
 import { countFlow, skipOutcome, stageOf } from './flow.ts';
@@ -75,6 +76,36 @@ export function nextUtcMidnight(now: number): number {
 export function nextUtcMonth(now: number): number {
   const date = new Date(now);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+/**
+ * The comparison run (comparison.ts): the same batch, prompt and effort to the comparison model, only to count how its
+ * answer compares. It never throws: whatever happens, the selected model's answer labels the mail as before. Its cost
+ * counts toward the Claude month like any request; a failure counts its mail as failed comparisons.
+ */
+async function compareBatch(
+  env: Env, store: Store, transact: PassDeps['transact'], at: number, model: string, emails: readonly ClaudeEmail[],
+  prompt: { readonly baseText: string; readonly personalRules: string }, settings: ReturnType<typeof readSettings>,
+  primary: readonly ClaudeItem[],
+): Promise<void> {
+  let other: readonly ClaudeItem[] | null = null;
+  let usage: Parameters<Store['addClaudeUsage']>[1] | undefined;
+  try {
+    const answer = await classifyEmails(modelRouterBinding(env), 'claude', emails, { basePrompt: prompt.baseText, personalRules: prompt.personalRules },
+      { ...settings, classificationModel: model });
+    other = answer.items;
+    usage = answer.usage;
+  } catch (error) {
+    if (error instanceof ClassificationError) usage = error.usage;
+  }
+  try {
+    transact(() => {
+      if (usage !== undefined) store.addClaudeUsage(utcDay(at), usage);
+      recordComparison(store, at, model, primary, other);
+    });
+  } catch {
+    console.log(JSON.stringify({ event: 'comparison', outcome: 'exception' }));
+  }
 }
 
 function deferModel(store: Store, until: number, now: number, transact: PassDeps['transact']): number {
@@ -534,6 +565,11 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
             store.setMeta(`${provider}_last_success_at`, String(at));
             store.deleteMeta(`${provider}_error`, 'model_deferrals');
           });
+          const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
+          if (compareWith !== '' && budget.has(1)) {
+            budget.left--;
+            await compareBatch(deps.env, store, transact, at, compareWith, emails, prompt, settings, recorded.items);
+          }
         } catch (error) {
           const failure = error instanceof ClassificationError ? error : null;
           const errorCode = failure?.code ?? `${provider}_unexpected`;

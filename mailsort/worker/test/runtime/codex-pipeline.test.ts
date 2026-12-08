@@ -72,6 +72,36 @@ describe('Codex priority pipeline', () => {
     }
   });
 
+  it('also asks the comparison model, counts how it compares in Ops, and labels by the selected model alone', async () => {
+    await initialize({ COMPARISON_MODEL: 'claude-haiku-5-5' });
+    const current = await h.api.getSettings({ name: 'settings' });
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', classificationModel: 'claude-opus-5-5', classificationEffort: 'medium', etag: current.etag }),
+      updateMask: { paths: ['classification_model', 'classification_effort'] }, requestId: op(),
+    });
+    h.up.codex.bucket = 'P1';
+    const input = mail(97);
+    const at = T0 + 16 * MINUTE;
+    deliver(h, input, at - MINUTE);
+    expect(await h.step(at)).toMatchObject({ code: 'ok', decided: 1, applied: 1 });
+    expect(gmailLabels(h, input.id)).toContain(h.up.gmail.labelIdByName('P2'));
+    expect(h.up.codex.requests.map(request => request.model)).toEqual(['claude-haiku-5-5']);
+    expect(h.up.claude.calls).toHaveLength(1);
+    const status = await h.opsStatus() as { counters: Record<string, number> };
+    expect(status.counters).toMatchObject({ comparison_7d_total: 1, comparison_7d_agree: 0, comparison_7d_p1_extra: 1,
+      comparison_7d_p1_missed: 0, comparison_7d_failed: 0 });
+    expect((await h.sql(`SELECT requests FROM claude_usage`)) as unknown).toEqual([{ requests: 2 }]);
+
+    h.up.codex.errorReason = 'MODEL_UNAVAILABLE';
+    h.up.codex.errorCode = 14;
+    const second = mail(98);
+    const later = at + 20 * MINUTE;
+    deliver(h, second, later - MINUTE);
+    expect(await h.step(later)).toMatchObject({ code: 'ok', decided: 1, applied: 1 });
+    expect(gmailLabels(h, second.id)).toContain(h.up.gmail.labelIdByName('P2'));
+    expect(((await h.opsStatus()) as { counters: Record<string, number> }).counters).toMatchObject({ comparison_7d_total: 2, comparison_7d_failed: 1 });
+  });
+
   it.each([
     ['openai/gpt-6.1-sol', ClassificationProvider.OPENAI, 'openai', MailFlow_Stage.OPENAI],
     ['gemini-3.8-flash', ClassificationProvider.GOOGLE, 'google', MailFlow_Stage.GOOGLE],

@@ -18,6 +18,7 @@ import { ALARM_IDLE_MS, MINUTE } from './limits.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+import { comparisonCounters } from './comparison.ts';
 
 /**
  * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts), and no guard. A fact of this version, so
@@ -153,6 +154,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, backup: Ba
       ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
       ...backups.counters,
       ...copies.counters,
+      ...comparisonCounters(store, now),
     };
     if (synced !== null) counters['last_sync_minutes'] = Math.floor((now - synced) / MINUTE);
     return toWire(
