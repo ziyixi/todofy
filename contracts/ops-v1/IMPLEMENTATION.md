@@ -340,7 +340,8 @@ restored like every owner setting.
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,
-and backup counters. Claude spend is observed even when another provider is selected.
+backup counters, and while a comparison run has counts the last seven UTC days' `comparison_7d_total`, `_agree`,
+`_p1_missed`, `_p1_extra` and `_failed` (mailsort/docs/design.md "Comparison model"). Claude spend is observed even when another provider is selected.
 
 Gmail auth/configuration/freshness and backup signals remain separate from the selected provider's failure.
 Provider signals use `<provider>_not_configured`, `<provider>_auth` or `<provider>_unavailable`; Codex can report

@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { accessPolicy, allowedOrigins, authenticate, checkCsrf, JWKS_REFRESH_COOLDOWN_MS, JWKS_TTL_MS, NBF_LEEWAY_SECONDS } from '../src/auth.ts';
-import { classificationItems } from '../src/classification-result.ts';
+import { classificationItems, type ClassificationItem } from '../src/classification-result.ts';
+import { COMPARISON_KEY, comparisonCounters, comparisonModel, recordComparison } from '../src/comparison.ts';
 import type { Env } from '../src/env.ts';
 import { applyFeedback, setCurrentLabels, setVerdict, withdrawVerdict } from '../src/feedback.ts';
 import { GmailRefused, GoogleError, SCOPE_MODIFY, type GmailClient } from '../src/gmail.ts';
@@ -536,5 +537,38 @@ describe('session.ts and writes.ts', () => {
     };
     expect(await executeWrites(rateLimitCtx, [retryId], 10)).toEqual({ applied: 0, undone: 0, failed: 1, stopped: true });
     expect(store.ledgerRow(retryId)).toMatchObject({ state: 'failed', last_code: 'attempts' });
+  });
+});
+
+describe('comparison run', () => {
+  const DAY = 86_400_000;
+  const AT = Date.UTC(2026, 11, 7, 20);
+  const meta = () => {
+    const values = new Map<string, string>();
+    return { values, getMeta: (key: string) => values.get(key) ?? null, setMeta: (key: string, value: string) => { values.set(key, value); } };
+  };
+  const item = (id: string, bucket: ClassificationItem['bucket']): ClassificationItem => ({ id, bucket, reason: 'Synthetic.' });
+
+  it('reads only a plain Router model id from the deployment', () => {
+    expect([comparisonModel(undefined), comparisonModel(' '), comparisonModel('claude-haiku-5-5'), comparisonModel('a b')])
+      .toEqual(['', '', 'claude-haiku-5-5', '']);
+  });
+
+  it('counts agreement, P1 either way and failures per day, keeps no message ids, and starts over for a new model', () => {
+    const store = meta();
+    const primary = [item('a', 'P1'), item('b', 'P2'), item('c', 'P3'), item('d', 'P4'), item('e', 'P2')];
+    recordComparison(store, AT, 'claude-haiku-5-5', primary, [item('a', 'P2'), item('b', 'P2'), item('c', 'P1'), item('d', 'P3')]);
+    recordComparison(store, AT, 'claude-haiku-5-5', [item('f', 'P4')], null);
+    expect(comparisonCounters(store, AT)).toEqual({ comparison_7d_total: 6, comparison_7d_agree: 1, comparison_7d_p1_missed: 1,
+      comparison_7d_p1_extra: 1, comparison_7d_failed: 2 });
+    expect(store.values.get(COMPARISON_KEY)).not.toMatch(/"[a-f]"/);
+    recordComparison(store, AT + 8 * DAY, 'claude-haiku-5-5', [item('g', 'P2')], [item('g', 'P2')]);
+    expect(comparisonCounters(store, AT + 8 * DAY)).toMatchObject({ comparison_7d_total: 1, comparison_7d_agree: 1 });
+    recordComparison(store, AT + 25 * DAY, 'claude-haiku-5-5', [item('h', 'P2')], [item('h', 'P2')]);
+    expect(Object.keys((JSON.parse(store.values.get(COMPARISON_KEY) ?? '{}') as { days: object }).days)).toHaveLength(1);
+    recordComparison(store, AT + 25 * DAY, 'other-model', [item('i', 'P3')], [item('i', 'P4')]);
+    expect(comparisonCounters(store, AT + 25 * DAY)).toEqual({ comparison_7d_total: 1, comparison_7d_agree: 0,
+      comparison_7d_p1_missed: 0, comparison_7d_p1_extra: 0, comparison_7d_failed: 0 });
+    expect(comparisonCounters(meta(), AT)).toEqual({});
   });
 });

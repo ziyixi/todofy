@@ -176,6 +176,24 @@ VPS executor's Access identity; Mailsort needs no endpoint variable, executor Be
 The subscription login stays on the VPS auth PVC. Current connection setup is in the
 [root rebuild guide](../../docs/rebuild.md) and [Model Router deployment](../../model-router/docs/deployment.md).
 
+### Comparison model
+
+Before the per-mail model moves to a cheaper one, the owner approved (2026-12-07) a side-by-side week. The deployment
+variable `COMPARISON_MODEL` (wrangler.toml, `claude-haiku-5-5` now) names a Router model; while it is set, every batch
+the selected Claude model answered is sent once more to that model, with the same masked emails, prompt snapshot and
+effort (`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one exception to one request per batch:
+
+- Only the selected model's answer labels mail, sets grades or enters history. The comparison answer is never stored;
+  per UTC day the app keeps counts only (`total`, `agree`, `p1_missed`: the selected model said P1 and the comparison
+  model did not, `p1_extra`, `failed`) in the meta key `comparison` for 14 days, starting over when the model changes.
+- The comparison request never fails, delays or retries the batch, and it runs only while the pass's call budget has
+  room. Its usage counts toward the $20 Claude month like any request, and an error counts its mail as `failed`.
+- Ops reports the last seven days as `comparison_7d_total`, `_agree`, `_p1_missed`, `_p1_extra` and `_failed`; Home
+  labels them. Codex, OpenAI and Gemini selections never compare.
+
+Removing the variable turns the run off; the kept counts age out. The decision to switch is the owner's, from those
+counts (handoff/mailsort-comparison-acceptance.md).
+
 ## 6. Existing writes and history
 
 Gmail changes retain `intended/applied/undo_intended/undone`, original labels/Inbox state and stable request IDs.

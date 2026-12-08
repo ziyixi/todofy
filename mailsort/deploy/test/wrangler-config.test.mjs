@@ -58,9 +58,11 @@ test("no secret is declared required: a deploy before the owner's first mint-tok
   for (const name of OWNER_ONLY_SECRETS) assert.ok(!values.includes(name), name)
 })
 
-test('vars: public host and Access identity; no vendor endpoint, injected value or secret', () => {
+test('vars: public host, Access identity and the optional comparison model; no vendor endpoint, injected value or secret', () => {
   const names = Object.keys(config.vars).sort()
-  assert.ok(['ACCESS_ISSUER,PUBLIC_HOST', 'ACCESS_AUDIENCE,ACCESS_ISSUER,PUBLIC_HOST'].includes(names.join()), names.join())
+  const required = names.filter(name => name !== 'COMPARISON_MODEL')
+  assert.ok(['ACCESS_ISSUER,PUBLIC_HOST', 'ACCESS_AUDIENCE,ACCESS_ISSUER,PUBLIC_HOST'].includes(required.join()), names.join())
+  if (config.vars.COMPARISON_MODEL !== undefined) assert.match(config.vars.COMPARISON_MODEL, /^claude-[a-z0-9-]+$/)
   assert.equal(config.vars.PUBLIC_HOST, 'sort.ziyixi.science')
   assert.match(config.vars.ACCESS_ISSUER, /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/)
   if (config.vars.ACCESS_AUDIENCE !== undefined) {
