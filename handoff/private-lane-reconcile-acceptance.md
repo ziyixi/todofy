@@ -29,22 +29,21 @@ landed; since the private lane became the default, unset means `new`.
   47932079302 took new mode (`reason=ready`) and settled (`PRIVATE_LANE_SETTLED release=false redeploy=false
   home=current`); its reconcile 47932546184 green (`PRIVATE_LANE_RECONCILE result=success reason=settled`,
   `PRIVATE_REVISION_MATCHES_PIN`); the CI-triggered reconcile 47932079040 skipped.
+- A green lane-triggered reconcile after a lane release past #302's pin: lane run 48014104381 at c8bba23a settled with
+  `release=false`, and its reconcile 48014565613 was green (account inventory 0 changes,
+  `PRIVATE_REVISION_MATCHES_PIN`).
+- Two reconcile runs per CI completion on `main`, which halved the lookback of Home's 10-run page
+  (`ACTIONS_RUNS_PER_PAGE`), are gone: reconcile no longer follows CI, only Private lane runs
+  (`docs/history/handoff/2026-12-08-private-lane-single-path.md`), so a CI completion on `main` leads to at most one
+  reconcile run, through its lane run.
 
 ## Remaining
 
 1. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
    and the next settled or deferred lane run's reconcile clears it.
-2. A green lane-triggered reconcile after a lane release past #302's pin. It needs the second private service's first
-   successful deployment (until then its registration fails `PROVIDER_HTTP_404` and `PRIVATE_REVISION_UNAVAILABLE`),
-   and then its identity-free `/healthz` answer left out of the private revision check
-   (`docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`). #303's lane release
-   (`docs/history/handoff/2026-12-08-private-pin-forward.md`) asked for it.
-3. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
-   lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 
 ## After release
 
 Each settled lane run's reconcile is green and reports the pin settled, a failed one fails `Require the private lane
 result` and Home's reconcile alert until a lane run settles or defers, and `metrics.py lane` shows each pin's lane run.
-Rollback: set `PRIVATE_LANE=old` and follow the runbook in `docs/ci-cd.md`; to remove the change, revert its squash
-commit after that.
+Rollback: revert the squash commit.
