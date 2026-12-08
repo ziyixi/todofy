@@ -87,15 +87,19 @@ const sensors = [
     activatorElements: (source) => [source.element],
     activationConstraints: (event) =>
       event.pointerType === "touch"
-        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        ? [new PointerActivationConstraints.Delay({ value: 120, tolerance: 8 })]
         : [new PointerActivationConstraints.Distance({ value: 6 })],
+    // A finger drags only by a row's handle: on the row itself a swipe completes or reschedules and a still long
+    // press opens the row's menu.
     preventActivation: (event) =>
       event.target instanceof Element &&
-      Boolean(
+      (Boolean(
         event.target.closest(
           "button:not(.task-open):not(.task-child-title):not(.drag-handle):not(.child-drag), input, textarea, select, a[href], [contenteditable=true]",
         ),
-      ),
+      ) ||
+        (event.pointerType === "touch" &&
+          !event.target.closest(".drag-handle, .child-drag"))),
   }),
   KeyboardSensor,
 ];

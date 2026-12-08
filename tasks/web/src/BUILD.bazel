@@ -155,6 +155,12 @@ js_library(
 )
 
 js_library(
+    name = "src__useRowSwipe",
+    srcs = [":useRowSwipe.ts"],
+    deps = ["//tasks/web:node_modules/react"],
+)
+
+js_library(
     name = "src__task-drag",
     srcs = [":task-drag.ts"],
     deps = [":src__api"],
@@ -372,6 +378,7 @@ js_library(
         ":src__components__TaskMetadata",
         ":src__components__TaskQuickEdit",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -1450,6 +1457,7 @@ proto_vitest_test(
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         ":src__useTaskActions",
         ":src__useTaskView",
         "//packages/planning-ui:lib",
@@ -1494,6 +1502,21 @@ proto_vitest_test(
     tests = [":upcoming-layout.test.ts"],
     deps = [
         ":src__upcoming-layout",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useRowSwipe_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useRowSwipe.test.ts"],
+    deps = [
+        ":src__useRowSwipe",
+        "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",
     ],
 )

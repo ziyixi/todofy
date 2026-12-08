@@ -120,6 +120,11 @@ card is the same row with its menu, quick edit, selection and subtasks; dragging
 its date, keeping a timed task's clock time, and offers Undo. The board has no reordering or reparenting drop
 zones, and a column's Add task starts on that day.
 
+On a touch screen a task row follows a sideways swipe: past 80 px to the right it completes (or reopens) the task,
+to the left it opens the row's Date chooser where the finger lifted, and a shorter swipe springs back. A still long
+press opens the row's menu (Base UI's context menu); a finger drags only by the row's handle, which phones now show
+in the gutter. A mouse never swipes, and selection mode turns swiping off.
+
 Main-list subtasks can also be detached as independent tasks. Sidebar drops move to an active project or
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
 project moves preserve descendants. Saved filters have no inferred drop semantics.

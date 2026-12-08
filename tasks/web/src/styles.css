@@ -919,9 +919,6 @@ h1 {
   .view-header {
     margin-top: 0;
   }
-  .drag-handle {
-    display: none;
-  }
   .task-context {
     display: none;
   }
@@ -1290,5 +1287,57 @@ h1 {
 @media (max-width: 760px) {
   .titlebar {
     background: var(--pc-surface);
+  }
+}
+/* Phone gestures: a row follows a sideways swipe over the action it will take; drags start only on the handle. */
+.task-branch {
+  position: relative;
+}
+.task-row {
+  touch-action: pan-y pinch-zoom;
+}
+.task-row.is-swiping {
+  z-index: 1;
+  background: var(--pc-surface);
+  transition: none;
+}
+.task-swipe-hint {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pc-surface);
+  background: var(--muted);
+}
+.task-row.is-swiping .drag-handle {
+  opacity: 0;
+}
+.task-swipe-hint.is-complete {
+  justify-content: flex-start;
+}
+.task-swipe-hint.is-schedule {
+  justify-content: flex-end;
+}
+.task-swipe-hint.is-complete.is-ready {
+  background: #2f7d4f;
+}
+.task-swipe-hint.is-schedule.is-ready {
+  background: var(--accent);
+}
+.drag-handle,
+.child-drag {
+  touch-action: none;
+}
+@media (hover: none) {
+  .drag-handle {
+    opacity: 1;
+    left: -24px;
+    width: 22px;
+    top: 11px;
+    height: 28px;
   }
 }
