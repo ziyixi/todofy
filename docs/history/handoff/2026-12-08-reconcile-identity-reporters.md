@@ -17,10 +17,12 @@ Archived: 2026-12-08
 
 ## Why
 
-The private catalogue registers a second private service's health probes since #302 (2026-12-08). Its `/healthz`
-reports no source identity, so every reconcile after that pin failed `Verify complete account resource registration`
-with `PRIVATE_REVISION_UNAVAILABLE`. The same job's account inventory also failed (`PROVIDER_HTTP_404`) while that
-service's registered Worker was not deployed yet; that clears with its first deployment and is not changed here.
+The private catalogue registers a second private service's Worker and health probes since #302 (2026-12-08). Every
+reconcile after that pin failed `Verify complete account resource registration`: the account inventory with
+`PROVIDER_HTTP_404` and the private revision check with `PRIVATE_REVISION_UNAVAILABLE` after its retries, because
+that service's Worker was not deployed yet and its `/healthz` did not answer. Both clear only with its first
+deployment, which this change does not do. Once deployed, its `/healthz` answers JSON with neither identity (200, or
+503 when its runtime is unreachable), which the check refused before this change; it now leaves that answer out.
 
 ## Evidence
 

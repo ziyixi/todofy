@@ -76,9 +76,10 @@ as a `Branch: none` follow-up until the checks after the release were read; they
   `PRIVATE_LANE_SETTLED release=true redeploy=true home=owed`.
 - Its reconcile 48004756458 failed for two reasons outside this change: the infrastructure comparison because `main`
   moved during it (#321), and the registration job because the second private service that #302 registered was not
-  deployed yet and its `/healthz` reports no source identity (`PRIVATE_REVISION_UNAVAILABLE`). The second is fixed by
-  `docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`; a green reconcile after a lane release is tracked
-  in `handoff/private-lane-reconcile-acceptance.md`. `metrics.py lane` was not run.
+  deployed yet (`PROVIDER_HTTP_404`, `PRIVATE_REVISION_UNAVAILABLE`). That clears with its first deployment, after
+  which `docs/history/handoff/2026-12-08-reconcile-identity-reporters.md` keeps its identity-free `/healthz` answer
+  out of the revision check; a green reconcile after a lane release is tracked in
+  `handoff/private-lane-reconcile-acceptance.md`. `metrics.py lane` was not run.
 
 ## Planned checks
 
