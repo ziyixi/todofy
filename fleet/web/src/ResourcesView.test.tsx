@@ -42,7 +42,7 @@ describe('resources view', () => {
     const summary = daySummary();
     show([NODE], { ...summary, series: summary.series.filter((s) => s.label !== 'root') });
     const disk = await screen.findByRole('group', { name: /^磁盘使用率/ });
-    expect(disk.querySelector('[data-run="k3s"] path:last-child')).toHaveAttribute('stroke', '#eb6834');
+    expect(disk.querySelector<SVGPathElement>('[data-run="k3s"] path:last-child')?.style.stroke).toBe('var(--pc-series-2)');
   });
   it('draws the node charts and workload small multiples for the day', async () => {
     const spy = show([NODE]);
