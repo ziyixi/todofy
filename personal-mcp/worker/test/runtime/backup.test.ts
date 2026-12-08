@@ -103,7 +103,7 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(4);
+  expect(SCHEMA_VERSION).toBe(5);
   expect(await rt.call('fresh', 'tables')).toEqual([
     ['deliveries', ['rowid', 'subscription_id', 'event_id', 'body', 'state', 'attempts', 'next_at', 'accepted_at', 'error_code']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],

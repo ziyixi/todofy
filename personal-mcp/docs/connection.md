@@ -63,7 +63,7 @@ reaches this Worker: Todofy's hooks host authenticates it with its existing Basi
 the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
 editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
 30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
-preference. Both tables are in the backup (schema 4).
+preference. Both tables are in the backup (schema 5).
 
 ## Operations connections
 
