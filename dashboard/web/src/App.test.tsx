@@ -10,7 +10,7 @@ describe('page shell', () => {
     freezeClock()
     const calls = serve(healthy())
     renderApp()
-    await screen.findByRole('link', { name: /^Mail Hero：/ })
+    await screen.findByRole('link', { name: /^邮件 › 收件：/ })
 
     const nav = screen.getByRole('navigation', { name: '视图' })
     const tabs = within(nav).getAllByRole('link')
@@ -34,7 +34,7 @@ describe('page shell', () => {
     const calls = serve(healthy())
     renderApp()
     const user = userEvent.setup()
-    await screen.findByRole('link', { name: /^Mail Hero：/ })
+    await screen.findByRole('link', { name: /^邮件 › 收件：/ })
 
     await user.click(screen.getByRole('link', { name: '流程' }))
     expect(await screen.findByRole('heading', { level: 1, name: '流程' })).toBeInTheDocument()
@@ -115,7 +115,7 @@ describe('page shell', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('无法加载页面配置：服务暂时不可用（请求 aaaaaaaaaaaaaaaa）')
     fail = false
     await userEvent.click(screen.getByRole('button', { name: '重试' }))
-    await screen.findByRole('link', { name: /^Mail Hero：/ })
+    await screen.findByRole('link', { name: /^邮件 › 收件：/ })
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(2)
   })
 
@@ -161,7 +161,7 @@ describe('page shell', () => {
     freezeClock()
     serve(healthy())
     renderApp()
-    await screen.findByRole('link', { name: /^Mail Hero：/ })
+    await screen.findByRole('link', { name: /^邮件 › 收件：/ })
     const user = userEvent.setup()
     const order: string[] = []
     for (let n = 0; n < 10; n++) {
@@ -189,7 +189,7 @@ describe('page shell', () => {
     freezeClock()
     serve(healthy())
     renderApp()
-    await screen.findByRole('link', { name: /^Mail Hero：/ })
+    await screen.findByRole('link', { name: /^邮件 › 收件：/ })
     act(() => {
       window.history.pushState(null, '', '#/flows/site-publish')
       window.dispatchEvent(new HashChangeEvent('hashchange'))

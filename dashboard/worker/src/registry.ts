@@ -47,7 +47,7 @@ const ENTRIES: readonly EntryDef[] = [
   // BEGIN service-catalog entries
   {
     id: 'mail-hero',
-    name: 'Mail Hero',
+    name: '邮件 › 收件',
     description: '固定地址收件、归档与 webhook 投递',
     group: 'apps',
     icon: 'mail',
@@ -61,7 +61,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'todofy',
-    name: 'Todofy',
+    name: '邮件 › 摘要',
     description: '邮件摘要与每日报告',
     group: 'apps',
     icon: 'list-checks',
@@ -169,7 +169,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'fleet',
-    name: '服务器监控',
+    name: '服务器',
     description: 'k3s、系统 daemon 与后台服务状态',
     group: 'apps',
     icon: 'server',
@@ -197,7 +197,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'mailsort',
-    name: '邮件分拣',
+    name: '邮件 › 分拣',
     description: 'Gmail 按阅读时效分级与归档',
     group: 'apps',
     icon: 'mail',
@@ -225,7 +225,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'tasks',
-    name: 'Tasks',
+    name: '任务',
     description: '个人任务与规划',
     group: 'apps',
     icon: 'list-checks',
@@ -267,7 +267,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'model-router',
-    name: 'Model Router',
+    name: '模型路由',
     description: '模型调用、请求记录与试运行',
     group: 'apps',
     icon: 'gauge',
@@ -281,7 +281,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
   {
     id: 'newsletter-console',
-    name: 'Newsletter',
+    name: '每日简报',
     description: '期刊正文、运行、来源、模型调用与 Notion 备份',
     group: 'apps',
     icon: 'newspaper',

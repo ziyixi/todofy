@@ -445,6 +445,38 @@ a.card-link.card-compact > .chevron {
   right: var(--space-2);
 }
 
+/* An app card that opens the app itself (首页, 应用): its 详情 link, in the top right corner beside the card's link, takes
+   the chevron's place and opens the app's page here; the name leaves it room. */
+.app-card {
+  position: relative;
+}
+
+a.card-link.card-compact:has(+ .app-card-detail) {
+  padding-right: 48px;
+}
+
+a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
+  display: none;
+}
+
+.app-card-detail {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--muted);
+  font-size: var(--text-s);
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.app-card-detail:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+  text-decoration: none;
+}
+
 /* An app's one-line description (应用): at most two lines on a phone, where its card is two to a row. */
 .card-desc {
   display: -webkit-box;

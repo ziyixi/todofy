@@ -22,7 +22,7 @@ position = 12
 
 [[entries]]
 id = "mailsort"
-name = "邮件分拣"
+name = "邮件 › 分拣"
 description = "Gmail 按阅读时效分级与归档"
 group = "apps"
 icon = "mail"

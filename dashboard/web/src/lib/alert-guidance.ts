@@ -31,11 +31,11 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         next: '看「被限流」：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或「被限流」为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
       }
     case 'newsletter_config_failed':
-      return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开 Fleet 查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }
+      return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开服务器查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }
     case 'newsletter_config_stale':
-      return { explanation: '超过 30 分钟没有内容配置检查记录。主机报告及时不能替代配置同步检查。', next: '打开 Fleet 核对最近配置检查时间和配置同步进程，恢复检查后刷新状态；可以关闭本次提醒。' }
+      return { explanation: '超过 30 分钟没有内容配置检查记录。主机报告及时不能替代配置同步检查。', next: '打开服务器核对最近配置检查时间和配置同步进程，恢复检查后刷新状态；可以关闭本次提醒。' }
     case 'model_execution_unknown':
-      return { explanation: '有推理请求超过 15 分钟没有留下最终结果。', next: '先在 Model Router 查看对应请求的时间与结果，核对后再发起新请求。' }
+      return { explanation: '有推理请求超过 15 分钟没有留下最终结果。', next: '先在模型路由查看对应请求的时间与结果，核对后再发起新请求。' }
     case 'website_sync_stale':
       return { explanation: '超过 26 小时没有完整的 Notion 内容检查记录。网站可访问不能证明内容同步正常。', next: '先在 Actions 里看具体原因；账本被挡时立即同步无效。处理后点击立即同步并刷新状态。' }
     case 'website_sync_failed':
@@ -45,44 +45,44 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'website_sync_provider_unavailable':
       return { explanation: 'GitHub 同步记录当前不可读取，页面无法确认最新状态。', next: '查看 Actions 和发布凭据，恢复读取后刷新状态。' }
     case 'runtime_drift':
-      return { explanation: 'VPS 的运行配置与已接受的发布有差异。', next: '打开 Fleet 查看具体资源；在 GitHub 的 Personal cloud reconcile 运行 repair，核对修复结果。' }
+      return { explanation: 'VPS 的运行配置与已接受的发布有差异。', next: '打开服务器查看具体资源；在 GitHub 的 Personal cloud reconcile 运行 repair，核对修复结果。' }
     case 'runtime_repair_manual':
-      return { explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。', next: '打开 Fleet 查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。' }
+      return { explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。', next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。' }
     case 'runtime_comparison_unavailable':
-      return { explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。', next: '打开 Fleet 核对 daemon、集群和 Tunnel；入口不可达时按重建手册恢复，再运行检查。' }
+      return { explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。', next: '打开服务器核对 daemon、集群和 Tunnel；入口不可达时按重建手册恢复，再运行检查。' }
     case 'newsletter_side_effect_unknown':
       return {
         explanation: '一些发信、采编或 Notion 备份写入记录缺少最终结果，邮件或 Notion 副本可能已经产生。计数可能重叠；它不等于失败邮件数。',
-        next: '先在 Newsletter 控制台核对相关期刊的投递记录与 Notion 备份状态，再核对实际邮件，避免重复发送；不打算核对这批记录时，可以关闭本次提醒，出现新记录会再次提醒。',
+        next: '先在每日简报核对相关期刊的投递记录与 Notion 备份状态，再核对实际邮件，避免重复发送；不打算核对这批记录时，可以关闭本次提醒，出现新记录会再次提醒。',
       }
     case 'newsletter_unknown':
       return {
         explanation: '一些操作记录缺少最终完成结果。计数可能包含中断活动、采编步骤、Notion 备份写入或发信记录，也可能重叠；它不等于失败邮件数。当前是否运行、是否有在途任务见下方计数。',
-        next: '可能已产生邮件或 Notion 副本的记录会单独提醒；需要重跑时，先在 Newsletter 控制台核对运行与投递记录，再核对实际邮件。',
+        next: '可能已产生邮件或 Notion 副本的记录会单独提醒；需要重跑时，先在每日简报核对运行与投递记录，再核对实际邮件。',
       }
     case 'newsletter_delivery_overdue':
       return {
         explanation: '每日 07:00（洛杉矶）的投递没有按时留下记录：最近一次接管超过 28 小时、结果未确认超过 2.5 小时，或还没有投递记录。',
-        next: '打开 Newsletter 控制台的运行页，查看最近一次运行停在哪个节点及原因；需要补发时先核对实际邮件，避免重复发送。',
+        next: '打开每日简报的运行页，查看最近一次运行停在哪个节点及原因；需要补发时先核对实际邮件，避免重复发送。',
       }
     case 'newsletter_delivery_rejected':
-      return { explanation: '最近一条投递记录显示邮件服务拒绝发送。后台进程健康并不代表这次投递成功。', next: '打开 Newsletter 控制台，在这一期的投递记录中查看错误码并处理发信配置；需要重发时先核对该邮件的结果，避免重复发送。' }
+      return { explanation: '最近一条投递记录显示邮件服务拒绝发送。后台进程健康并不代表这次投递成功。', next: '打开每日简报，在这一期的投递记录中查看错误码并处理发信配置；需要重发时先核对该邮件的结果，避免重复发送。' }
     case 'newsletter_delivery_accepted':
       return { explanation: '最近一次邮件已被邮件服务接管。', next: '无需操作。' }
     case 'newsletter_paused':
-      return { explanation: 'Newsletter 正在排空或已冻结，新任务暂时不会开始。', next: '打开 Fleet 查看发布阶段；确认发布完成或处理暂停原因后，通过对应发布操作恢复。' }
+      return { explanation: 'Newsletter 正在排空或已冻结，新任务暂时不会开始。', next: '打开服务器查看发布阶段；确认发布完成或处理暂停原因后，通过对应发布操作恢复。' }
     case 'newsletter_unavailable':
-      return { explanation: '最新观测未确认 Newsletter 进程可用。', next: '打开 Fleet 核对 Pod、进程和当前发布；恢复服务后刷新状态。' }
+      return { explanation: '最新观测未确认 Newsletter 进程可用。', next: '打开服务器核对 Pod、进程和当前发布；恢复服务后刷新状态。' }
     case 'host_never_seen':
     case 'host_stale':
     case 'host_missing':
-      return { explanation: '主机没有新鲜的观测回执，页面无法确认当前服务状态。', next: '打开 Fleet 看最后报告与系统服务状态，核对观察器和网络连接。' }
+      return { explanation: '主机没有新鲜的观测回执，页面无法确认当前服务状态。', next: '打开服务器看最后报告与系统服务状态，核对观察器和网络连接。' }
     case 'deployment_pending':
     case 'release_in_progress':
-      return { explanation: '目标版本还没有完成实际运行核验，发布进行中不代表部署成功。', next: '打开 Fleet 对比目标和实际版本，再查看本次 GitHub Actions；长期未完成时处理对应发布错误。' }
+      return { explanation: '目标版本还没有完成实际运行核验，发布进行中不代表部署成功。', next: '打开服务器对比目标和实际版本，再查看本次 GitHub Actions；长期未完成时处理对应发布错误。' }
     case 'release_failed':
     case 'release_held':
-      return { explanation: '发布已经失败或暂停，正常升级尚未完成。', next: '打开 Fleet 查看发布请求和阶段，修复错误后继续原发布操作。' }
+      return { explanation: '发布已经失败或暂停，正常升级尚未完成。', next: '打开服务器查看发布请求和阶段，修复错误后继续原发布操作。' }
     case 'backup_stale':
     case 'backup_failed':
       return { explanation: '没有新的完整成功备份记录，部署成功不能替代数据备份。', next: '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。' }
@@ -94,7 +94,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'parse_failed':
     case 'delivery_failed':
     case 'endpoint_blocked':
-      return { explanation: '邮件处理或目标投递出现了需要处理的记录。', next: '打开 Mail Hero 查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。' }
+      return { explanation: '邮件处理或目标投递出现了需要处理的记录。', next: '打开邮件 › 收件查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。' }
     default:
       if (source === 'cloudflare' && code.endsWith('_anomaly')) {
         return {
@@ -121,7 +121,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         }
       }
       return code.startsWith('daemon_')
-        ? { explanation: '最新主机报告显示该系统服务状态异常或尚未确认。', next: '打开 Fleet 查看具体服务状态，处理对应服务后刷新观测。' }
+        ? { explanation: '最新主机报告显示该系统服务状态异常或尚未确认。', next: '打开服务器查看具体服务状态，处理对应服务后刷新观测。' }
         : null
   }
 }

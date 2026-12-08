@@ -41,14 +41,14 @@ function guide(code: string, source?: string) {
 describe('labels', () => {
   it('gives no guidance to a code without its own: no sentence that fits every code', () => {
     expect(alertGuidance('synthetic_unknown_code', 'mail-hero')).toBeNull()
-    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('Fleet')
+    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('打开服务器')
   })
 
   it('names unconfirmed model execution and points to its request record', () => {
     expect(signalLabel('model_execution_unknown')).toBe('推理结果待核对')
     const guidance = guide('model_execution_unknown', 'model-router')
     expect(guidance.explanation).toContain('15 分钟')
-    expect(guidance.next).toContain('Model Router')
+    expect(guidance.next).toContain('模型路由')
     expect(guidance.next).toContain('对应请求')
   })
   it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
@@ -170,16 +170,16 @@ describe('labels', () => {
     expect(signalLabel('newsletter_delivery_overdue')).toBe('Newsletter 每日投递逾期')
   })
 
-  it('sends a run or delivery question to the Newsletter console, and the host and release to Fleet', () => {
+  it('sends a run or delivery question to 每日简报, and the host and release to 服务器', () => {
     // The console reads Newsletter's own record (the failed node, its reason, the delivery); Fleet only counts.
     for (const code of ['newsletter_delivery_overdue', 'newsletter_delivery_rejected', 'newsletter_side_effect_unknown', 'newsletter_unknown']) {
-      expect(guide(code, 'newsletter').next, code).toContain('Newsletter 控制台')
+      expect(guide(code, 'newsletter').next, code).toContain('每日简报')
     }
     expect(guide('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页')
     // A run shows its delivery's state only; the provider's error code is on that issue's delivery record.
     expect(guide('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码')
     for (const code of ['newsletter_unavailable', 'newsletter_paused']) {
-      expect(guide(code, 'newsletter').next, code).toContain('Fleet')
+      expect(guide(code, 'newsletter').next, code).toContain('打开服务器')
     }
     // Notion is the backup copy: its unknown writes are named as backup writes.
     expect(guide('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入')
@@ -197,7 +197,7 @@ describe('labels', () => {
     }
     expect(signalLabel('newsletter_config_current')).toBe('与上次检查目标一致')
     for (const state of ['failed', 'stale']) {
-      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('Fleet')
+      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('打开服务器')
     }
   })
 
