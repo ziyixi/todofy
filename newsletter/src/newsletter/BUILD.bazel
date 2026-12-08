@@ -50,6 +50,7 @@ py_library(
         ":monitoring_api",
         ":ops_api",
         ":package",
+        ":reader_notes",
         ":rendering",
         ":settings",
         ":todofy",
@@ -353,6 +354,7 @@ py_library(
         ":ownership",
         ":package",
         ":preflight",
+        ":reader_notes",
         ":settings",
         ":todofy",
         ":worker",
@@ -577,6 +579,18 @@ py_library(
     srcs = ["provenance.py"],
     imports = [".."],
     deps = [":package"],
+)
+
+py_library(
+    name = "reader_notes",
+    srcs = ["reader_notes.py"],
+    imports = [".."],
+    deps = [
+        ":package",
+        ":todofy",
+        ":types",
+        "@python_deps//httpx",
+    ],
 )
 
 py_library(

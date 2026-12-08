@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreResult } from '../src/coordinator.ts';
+import type { Env } from '../src/env.ts';
 import { bodyText, errorCode, failure, fakes, hooks, logged, NO_CONTENT, ok, send, type CoreCall, type Vars } from './helpers.ts';
 
 async function sha256(text: string): Promise<string> {
@@ -259,5 +260,80 @@ describe('newsletter reports', () => {
       expect(failed.status).toBe(503);
       expect(await errorCode(failed)).toBe('unavailable');
     }
+  });
+});
+
+describe('newsletter notes relay', () => {
+  const FEEDBACK = { feedback: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'less', text: 'Synthetic feedback' }] };
+  const EDITION = { title: 'Synthetic edition', sent_at: '2026-12-08T15:20:00Z',
+    items: [{ heading: 'Synthetic headline', line: 'Synthetic line.' }] };
+
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  async function setup(notes: Partial<NonNullable<Env['NEWSLETTER_NOTES']>> | null) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(REPORT_CREDENTIAL));
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const calls: unknown[][] = [];
+    const { env, core } = fakes({ REPORT_BASIC_AUTH_SHA256: hex }, (call) =>
+      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT);
+    const stub = notes === null ? undefined : {
+      feedback: () => { calls.push(['feedback']); return notes.feedback ? notes.feedback() : Promise.resolve(FEEDBACK); },
+      putEdition: (input: unknown) => {
+        calls.push(['putEdition', input]);
+        return notes.putEdition ? notes.putEdition(input) : Promise.resolve({ issue_date: '2026-12-08', stored: true as const });
+      },
+    };
+    return { env: { ...env, ...(stub ? { NEWSLETTER_NOTES: stub } : {}) }, core, calls };
+  }
+
+  const auth = { authorization: `Basic ${btoa(REPORT_CREDENTIAL)}` };
+  const put = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) =>
+    ({ method: 'PUT', headers, body });
+
+  it('relays the feedback read and an edition put for the newsletter credential, never through the core', async () => {
+    const { env, core, calls } = await setup({});
+    const read = await send(env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual(FEEDBACK);
+    const stored = await send(env, 'http://daily.localhost/api/newsletter/editions/2026-12-08',
+      put(JSON.stringify({ ...EDITION, issue_date: '1999-01-01' })));
+    expect(stored.status).toBe(200);
+    expect(await stored.json()).toEqual({ issue_date: '2026-12-08', stored: true });
+    // The path's date wins over any date in the body.
+    expect(calls).toEqual([['feedback'], ['putEdition', { ...EDITION, issue_date: '2026-12-08' }]]);
+    expect(core).toEqual([]);
+  });
+
+  it('counts a wrong credential like the reports and relays nothing', async () => {
+    const { env, core, calls } = await setup({});
+    const response = await send(env, 'http://daily.localhost/api/newsletter/feedback', {
+      headers: { authorization: `Basic ${btoa('newsletter:wrong')}` } });
+    expect(response.status).toBe(401);
+    expect(core.map((call) => call.method)).toEqual(['newsletter_auth_failure']);
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a bad edition body before or after the relay, and answers 503 without the binding or when it fails', async () => {
+    const { env, calls } = await setup({ putEdition: () => Promise.reject(new Error('invalid_input')) });
+    const path = 'http://daily.localhost/api/newsletter/editions/2026-12-08';
+    expect((await send(env, path, put('{', { ...auth, 'content-type': 'text/plain' }))).status).toBe(415);
+    expect(await errorCode(await send(env, path, put('{')))).toBe('invalid_request');
+    expect(await errorCode(await send(env, path, put('[1]')))).toBe('invalid_request');
+    expect((await send(env, path, put(JSON.stringify({ title: 'x'.repeat(70_000) })))).status).toBe(413);
+    const refused = await send(env, path, put(JSON.stringify(EDITION)));
+    expect(refused.status).toBe(400);
+    expect(await errorCode(refused)).toBe('invalid_request');
+    expect(calls).toHaveLength(1);
+    expect((await send(env, 'http://daily.localhost/api/newsletter/editions/latest', put('{}'))).status).toBe(404);
+
+    const unbound = await setup(null);
+    const missing = await send(unbound.env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
+    expect(await errorCode(missing)).toBe('not_configured');
+    const down = await setup({ feedback: () => Promise.reject(new Error('Synthetic outage')) });
+    const failed = await send(down.env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
+    expect(failed.status).toBe(503);
+    expect(await errorCode(failed)).toBe('unavailable');
   });
 });

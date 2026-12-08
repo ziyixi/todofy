@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping, Sequence
 import datetime
 import logging
 import pathlib
@@ -35,8 +36,15 @@ def freeze_workflow(
     settings: newsletter_settings.Settings,
     state: newsletter_workflow_state.WorkflowState,
     issue_date: str,
+    *,
+    reader_feedback: Sequence[Mapping[str, object]] = (),
 ) -> tuple[list[newsletter_collection_instructions.Instruction], types.Payload]:
-    """Freeze the recipe, sources, history and policy for one issue date."""
+    """Freeze the recipe, sources, history and policy for one issue date.
+
+    ``reader_feedback`` is the owner's active feedback on topic choices
+    (reader_notes.valid_feedback); it is frozen only when there is some, so a
+    run without feedback freezes the same inputs as before.
+    """
     configuration = (
         content_config.load_active(settings.content_config_dir)
         if settings.content_config_dir
@@ -100,6 +108,11 @@ def freeze_workflow(
             "recent_candidates": state.recent(issue_date),
             "editions": editions,
             "policy": policy,
+            **(
+                {"reader_feedback": [dict(item) for item in reader_feedback]}
+                if reader_feedback
+                else {}
+            ),
             "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "timeout_seconds": settings.workflow_timeout_seconds,
             "model": settings.model,

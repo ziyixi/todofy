@@ -1,4 +1,7 @@
-/** Machine endpoints on every TODOFY_HOOKS_HOSTS name: health, the Mail Hero webhook, newsletter reports. */
+/**
+ * Machine endpoints on every TODOFY_HOOKS_HOSTS name: health, the Mail Hero webhook, newsletter reports, and the
+ * newsletter's notes for the owner's assistants, relayed to Personal MCP's NewsletterBridge (NEWSLETTER_NOTES).
+ */
 import { answer, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
 import { csv, flag, variable } from './env.ts';
@@ -8,6 +11,9 @@ const MAX_EVENT_BYTES = 1024 * 1024;
 // Mail Hero backs off on 503 and honours Retry-After; one cron interval.
 const MAINTENANCE_RETRY_AFTER_S = '600';
 const HOUR_S = 3600;
+/** An edition's headlines are a few KiB; Personal MCP bounds every field again. */
+const MAX_EDITION_BYTES = 64 * 1024;
+const EDITION_PATH = /^\/api\/newsletter\/editions\/(\d{4}-\d{2}-\d{2})$/;
 
 /**
  * The UTC hour (YYYY-MM-DDTHH) in which the core last answered a failed Basic login with 429.
@@ -21,6 +27,12 @@ export async function handleHooks(ctx: Context): Promise<Response> {
   if (method === 'POST' && path === '/hooks/mail') return mail(ctx);
   if (method === 'GET' && path === '/api/summary') return report(ctx, 'summary');
   if (method === 'GET' && path === '/api/recommendation') return report(ctx, 'recommendation');
+  if (method === 'GET' && path === '/api/newsletter/feedback') return basicGate(ctx, () => feedback(ctx));
+  const edition = EDITION_PATH.exec(path);
+  if (method === 'PUT' && edition?.[1]) {
+    const date = edition[1];
+    return basicGate(ctx, () => putEdition(ctx, date));
+  }
   if (method === 'GET' && path === '/health') return health(ctx);
   return errorResponse(ctx.requestId, 404, 'not_found');
 }
@@ -82,11 +94,14 @@ async function basicOk(header: string, digests: readonly string[]): Promise<bool
  * 401 until 20, then 429 without further writes.
  */
 async function report(ctx: Context, kind: ReportKind): Promise<Response> {
+  return basicGate(ctx, () => answer(ctx, (core) => core.newsletter(kind, ctx.url.search.slice(1))));
+}
+
+/** The newsletter's Basic credential (REPORT_BASIC_AUTH_SHA256), its failures counted as for the reports. */
+async function basicGate(ctx: Context, admitted: () => Promise<Response>): Promise<Response> {
   const digests = csv(ctx.env, 'REPORT_BASIC_AUTH_SHA256');
   if (digests.length === 0) return errorResponse(ctx.requestId, 503, 'not_configured');
-  if (await basicOk(ctx.request.headers.get('authorization') ?? '', digests)) {
-    return answer(ctx, (core) => core.newsletter(kind, ctx.url.search.slice(1)));
-  }
+  if (await basicOk(ctx.request.headers.get('authorization') ?? '', digests)) return admitted();
   const now = nowSeconds();
   const hour = new Date(now * 1000).toISOString().slice(0, 13);
   if (hour === lockedHour) {
@@ -98,4 +113,44 @@ async function report(ctx: Context, kind: ReportKind): Promise<Response> {
   if (response.status === 401) response.headers.set('www-authenticate', 'Basic realm="todofy"');
   if (response.status === 429) lockedHour = hour;
   return response;
+}
+
+/** The owner's active feedback on topic choices, for the newsletter's next selection. Never touches the core. */
+async function feedback(ctx: Context): Promise<Response> {
+  const notes = ctx.env.NEWSLETTER_NOTES;
+  if (!notes) return errorResponse(ctx.requestId, 503, 'not_configured');
+  try {
+    return jsonResponse(await notes.feedback());
+  } catch {
+    return errorResponse(ctx.requestId, 503, 'unavailable');
+  }
+}
+
+/**
+ * A delivered edition's headlines (`title`, `items` of `heading` and `line`, `sent_at`) for the path's issue date.
+ * Personal MCP validates every field and answers `invalid_input` for anything else; the gateway checks only the media
+ * type and the size, and never logs the body.
+ */
+async function putEdition(ctx: Context, issueDate: string): Promise<Response> {
+  const { env, request, requestId } = ctx;
+  const notes = env.NEWSLETTER_NOTES;
+  if (!notes) return errorResponse(requestId, 503, 'not_configured');
+  if (mediaType(request.headers) !== 'application/json') return errorResponse(requestId, 415, 'unsupported_media_type');
+  const length = request.headers.get('content-length') ?? '';
+  if (/^\d+$/.test(length) && Number(length) > MAX_EDITION_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_EDITION_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return errorResponse(requestId, 400, 'invalid_request');
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return errorResponse(requestId, 400, 'invalid_request');
+  try {
+    return jsonResponse(await notes.putEdition({ ...body, issue_date: issueDate }));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('invalid_input')) return errorResponse(requestId, 400, 'invalid_request');
+    return errorResponse(requestId, 503, 'unavailable');
+  }
 }

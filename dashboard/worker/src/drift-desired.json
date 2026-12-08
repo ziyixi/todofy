@@ -1340,6 +1340,11 @@
           "source": "config"
         },
         {
+          "name": "NEWSLETTER_NOTES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "REPORT_BASIC_AUTH_SHA256",
           "type": "secret_text",
           "source": "manual"

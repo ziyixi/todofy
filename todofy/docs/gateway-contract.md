@@ -31,6 +31,10 @@ from its headers is cancelled; a body forwarded to the core/assets is not consum
 - `POST /hooks/mail` checks configured Bearer digest, credential, maintenance, JSON media type and declared size,
   then forwards the unread stream to `ingest`. The core enforces the actual 1 MiB limit, including chunked bodies.
 - `GET /api/summary` and `/api/recommendation` validate Basic authentication before `newsletter`.
+- `GET /api/newsletter/feedback` and `PUT /api/newsletter/editions/{issue_date}` validate the same Basic credential,
+  then relay to Personal MCP's `NewsletterBridge` (`NEWSLETTER_NOTES`), never to the core: the owner's feedback for
+  the newsletter's next selection, and a delivered edition's headlines (JSON, at most 64 KiB, the path's date wins).
+  Personal MCP keeps and validates both; its `invalid_input` is 400 `invalid_request`, any other failure 503.
 - Other methods/paths return 404. Hooks hosts must not redirect to owner Access.
 
 Bearer uses the configured current/optional previous SHA-256 digests. Basic uses its comma-separated digest set.
