@@ -1,6 +1,7 @@
 /**
  * @ziyixi/edge-auth: the auth code compiled into every Worker in this repository (SPEC.md).
- * Web Crypto only; no runtime dependencies; never reads env, logs or builds response bodies.
+ * Web Crypto only; no runtime dependencies; never reads env or logs, and builds no response body but the re-login
+ * page (SPEC.md §5.6).
  */
 export {
   ACCESS_MAX_ALIASES,
@@ -12,6 +13,7 @@ export {
   asciiLowerCase,
   createAccessVerifier,
   type AccessFailure,
+  type AccessFailureDetail,
   type AccessPolicy,
   type AccessResult,
   type AccessVerifier,
@@ -31,4 +33,5 @@ export { SIGNED_TOKEN_MAX_CHARS, signClaims, verifySignedClaims } from './tokens
 export { deriveHmacKeyHkdf, importHmacKeyHex, type HmacKey } from './keys.ts';
 export { STRICT_CSP, privateHeaders, withPrivateHeaders, type PrivateHeaderOptions } from './headers.ts';
 export { readCookie } from './cookies.ts';
+export { RELOGIN_COOKIE, RELOGIN_WINDOW_SECONDS, accessRelogin, isPageLoad, reloginPage, type AccessRefusal } from './relogin.ts';
 export { base64UrlDecode, base64UrlEncode, constantTimeEqual } from './bytes.ts';

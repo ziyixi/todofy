@@ -1,5 +1,6 @@
 /** Owner Access and machine Bearer checks run before model request bodies are read. */
 import {
+  accessRelogin,
   createAccessVerifier,
   verifyCsrf,
   withPrivateHeaders,
@@ -59,12 +60,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       whenNotLocal: 'refuse',
     },
   });
-  if (!auth.ok)
+  if (!auth.ok) {
+    // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+    const relogin = accessRelogin(request, auth);
+    if (relogin !== null) return relogin;
     throw new RpcError(
       auth.failure === 'keys_unavailable' ? Code.UNAVAILABLE : Code.UNAUTHENTICATED,
       'OWNER_AUTH_REQUIRED',
       'Sign in to open Model Router.',
     );
+  }
   if (url.pathname.startsWith('/api/model/v1/')) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       const origins = [`https://${env.PUBLIC_HOST}`];

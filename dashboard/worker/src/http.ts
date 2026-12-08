@@ -13,18 +13,23 @@
  * - everything else: the UI's static assets (GET and HEAD).
  *
  * Errors are google.rpc.Status bodies (proto/dashboard/ui/v1/errors.proto, common/errors/v1/errors.proto), logged as
- * one line with the request ID, status and reason only. A failed dependency (HomeState, Access's keys) is
+ * one line with the request ID, status and reason only (and, for a refused Access token, which check refused it). A page
+ * load whose token this Worker refuses gets edge-auth's re-login instead (packages/edge-auth/SPEC.md §5.6): Access logs
+ * in again, and only a second refusal within two minutes shows a page, never the JSON. A failed dependency (HomeState, Access's keys) is
  * UNAVAILABLE, which the UI may repeat; anything else unexpected is a bug, INTERNAL. Private headers on every
  * response. Workers Free gives this handler 10 ms of CPU, so it never reads more than a 2 KiB body (a chunked upload
  * is cut off after 2 KiB) and never decodes a view: HomeState serializes each one once (api.ts).
  */
 import {
   STRICT_CSP,
+  accessRelogin,
   asciiLowerCase,
   createAccessVerifier,
   verifyCsrf,
   withPrivateHeaders,
+  type AccessFailureDetail,
   type AccessPolicy,
+  type AccessRefusal,
 } from '@ziyixi/edge-auth';
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
@@ -118,6 +123,16 @@ export function accessPolicy(env: Env): AccessPolicy {
   };
 }
 
+/** A missing or refused Access token: UNAUTHORIZED, or for a page load the re-login of edge-auth (SPEC.md §5.6). */
+class AccessRefused extends Error {
+  readonly refusal: AccessRefusal;
+
+  constructor(refusal: AccessRefusal) {
+    super('access refused');
+    this.refusal = refusal;
+  }
+}
+
 async function authenticate(ctx: Context): Promise<OwnerContext> {
   const result = await verifier.verify(ctx.request, accessPolicy(ctx.env));
   if (result.ok) {
@@ -133,7 +148,7 @@ async function authenticate(ctx: Context): Promise<OwnerContext> {
       throw dashboardError('UNAVAILABLE');
     case 'missing_token':
     case 'invalid_token':
-      throw dashboardError('UNAUTHORIZED');
+      throw new AccessRefused(result);
   }
 }
 
@@ -197,6 +212,8 @@ interface Routed {
   readonly response: Response;
   readonly asset: boolean;
   readonly reason?: string | undefined;
+  /** Which Access check refused the token (an UNAUTHORIZED answer only). */
+  readonly detail?: AccessFailureDetail | undefined;
 }
 
 async function route(base: Context): Promise<Routed> {
@@ -212,13 +229,19 @@ async function route(base: Context): Promise<Routed> {
   try {
     ctx = await authenticate(base);
   } catch (error) {
+    const detail = error instanceof AccessRefused ? error.refusal.detail : undefined;
+    if (error instanceof AccessRefused) {
+      // A page load Access let through but this check refused: Access logs in again instead of a JSON page.
+      const relogin = accessRelogin(request, error.refusal, base.requestId);
+      if (relogin !== null) return { response: relogin, asset: false, reason: 'UNAUTHORIZED', detail };
+    }
     // edge-auth reports a failed key fetch as `keys_unavailable` (UNAVAILABLE): anything it throws is a bug.
-    const rpc = error instanceof RpcError ? error : dashboardError('INTERNAL');
+    const rpc = error instanceof AccessRefused ? dashboardError('UNAUTHORIZED') : error instanceof RpcError ? error : dashboardError('INTERNAL');
     if (legacyApi(url.pathname)) {
       const message = isReason(rpc.reason) ? REASONS[rpc.reason].zh : REASONS.UNAVAILABLE.zh;
-      return { response: legacyError(base, rpc.httpStatus, legacyCode(rpc.reason), message), asset: false, reason: rpc.reason };
+      return { response: legacyError(base, rpc.httpStatus, legacyCode(rpc.reason), message), asset: false, reason: rpc.reason, detail };
     }
-    return fail(rpc);
+    return { ...fail(rpc), detail };
   }
   if (legacyApi(url.pathname)) {
     return { response: legacyError(ctx, 410, LEGACY_RELOAD_CODE, RELOAD_MESSAGE), asset: false, reason: 'RELOAD_REQUIRED' };
@@ -257,8 +280,10 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     result = { response: api.errorResponse(error, ctx.requestId, request.method === 'HEAD'), asset: false, reason: error.reason };
   }
   if (result.reason !== undefined) {
-    // One line per refused request: the request ID, status and reason only (never a path, query or body).
-    console.log(JSON.stringify({ request_id: ctx.requestId, status: result.response.status, reason: result.reason }));
+    // One line per refused request: the request ID, status and reason only (never a path, query or body), plus which
+    // Access check refused a token (a fixed code such as `expired`, never a claim).
+    const line = { request_id: ctx.requestId, status: result.response.status, reason: result.reason };
+    console.log(JSON.stringify(result.detail === undefined ? line : { ...line, detail: result.detail }));
   }
   // An answer given on the headers alone leaves the upload unread: discard it.
   if (request.body !== null && !request.body.locked) await request.body.cancel();
