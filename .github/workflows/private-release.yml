@@ -15,6 +15,10 @@ on:
       manifests:
         type: string
         default: private/k3s/manifests
+      # The caller's commit must still be main's head when the release gets the private-production lock.
+      require_current_main:
+        type: boolean
+        default: false
     secrets:
       private_ssh_key:
         required: true
@@ -53,6 +57,25 @@ jobs:
     timeout-minutes: ${{ inputs.operation == 'restore-check' && 75 || 45 }}
     environment: production
     steps:
+      # First, inside the private-production lock and before any private action: a caller that asks for it releases
+      # only while main still points at its commit, so a release that waited for the lock, or a re-run of an old run,
+      # never puts back an older pin. GitHub's answer is read up to three times; the log gets one fixed code.
+      - name: Require main to still be the caller's commit
+        if: inputs.require_current_main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          head=""
+          for attempt in 1 2 3; do
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null) || head=""
+            if [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then break; fi
+            head=""
+            if [ "$attempt" != 3 ]; then sleep $((5 + RANDOM % 6)); fi
+          done
+          if [ -z "$head" ]; then echo "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE"; exit 1; fi
+          if [ "$head" != "$GITHUB_SHA" ]; then echo "::error::PRIVATE_RELEASE_MAIN_MOVED"; exit 1; fi
+          echo "PRIVATE_RELEASE_MAIN_CURRENT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
