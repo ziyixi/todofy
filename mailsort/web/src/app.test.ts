@@ -39,7 +39,7 @@ describe('the shell', () => {
     const root = await open(server, '/review')
     expect(root.querySelector('.rows')?.textContent).toContain('P2')
     const navigate = async (path: string) => {
-      root.querySelector<HTMLAnchorElement>(`.tabs a[href="${path}"]`)?.click()
+      root.querySelector<HTMLAnchorElement>(`nav a[href="${path}"]`)?.click()
       await settle()
       expect(root.textContent).not.toContain('旧主题')
     }
@@ -49,6 +49,8 @@ describe('the shell', () => {
     await navigate('/settings')
     expect([...root.querySelectorAll('select[aria-label="分级"] option')].map((node) => node.textContent)).toEqual(['全部分级', 'P1', 'P2', 'P3', 'P4'])
     expect(root.querySelector('.replay-mismatches')?.textContent).toContain('P2 → 你的回答：P3')
+    // 分级 sits under 分拣, beside 概览: back to that tab first.
+    await navigate('/overview')
     await navigate('/labels')
     expect([...root.querySelectorAll('.leaf-name')].map((node) => node.textContent)).toEqual(['P1', 'P2', 'P3', 'P4'])
   })
@@ -67,17 +69,24 @@ describe('the shell', () => {
     const server = new FakeServer()
     const root = await open(server, '/')
     expect(root.querySelector('h1')?.textContent).toBe('概览')
-    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('概览')
+    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('分拣')
+    expect(root.querySelector('.pc-subtabs a[aria-current="page"]')?.textContent).toBe('概览')
     expect(server.calls.some((call) => call.path.includes('reviewItems'))).toBe(false)
   })
 
-  it('has exactly three tabs, the quiet status line, and answers an unknown path', async () => {
+  it("has the 邮件 suite's six tabs, the quiet status line, and answers an unknown path", async () => {
     const server = new FakeServer()
     server.reviewItems = [reviewItem('a'), reviewItem('b'), reviewItem('c')]
     const root = await open(server, '/nowhere')
     const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.tabs a')]
-    expect(tabs.map((a) => a.firstChild?.textContent)).toEqual(['概览', '分级', '设置'])
-    expect(tabs.map((a) => a.getAttribute('href'))).toEqual(['/overview', '/labels', '/settings'])
+    expect(tabs.map((a) => a.firstChild?.textContent)).toEqual(['收件箱', '摘要', '日报', '分拣', '投递', '运行'])
+    // This app's page is a path; the suite's other apps open at their own address in this page's zone.
+    expect(tabs.map((a) => a.getAttribute('href'))).toEqual([
+      'https://mail-hero.localhost/inbox', 'https://todofy.localhost/attention', 'https://todofy.localhost/digest', '/overview',
+      'https://mail-hero.localhost/dashboard', '/settings',
+    ])
+    expect(root.querySelectorAll('.tabs a[aria-current]').length).toBe(0)
+    expect(root.querySelector<HTMLElement>('.pc-subtabs')?.hidden).toBe(true)
     expect(root.querySelector('.tabs .chip')).toBeNull()
     const line = root.querySelector('.status-line')
     expect([...(line?.children ?? [])].map((part) => part.textContent)).toEqual(['影子', 'Gmail ✓ 只读', '下次 Gmail 维护 5 分钟后'])
@@ -90,14 +99,20 @@ describe('the shell', () => {
     const root = await open(server, '/settings')
     expect(root.querySelector('.status-line .chip.accent')?.textContent).toBe('正式')
     expect(root.querySelector('.status-line .problem')?.textContent).toBe('Gmail 授权失效')
-    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('设置')
+    // Settings sit under 运行, beside the other suite apps' health and settings.
+    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('运行')
+    const run = root.querySelector('nav.pc-subtabs')
+    expect(run?.getAttribute('aria-label')).toBe('运行的页面')
+    expect([...(run?.querySelectorAll('a') ?? [])].map((a) => [a.textContent, a.getAttribute('aria-current')])).toEqual([
+      ['摘要健康', null], ['模型预算', null], ['摘要设置', null], ['收件设置', null], ['分拣设置', 'page'],
+    ])
   })
 
   it('keeps the focus on a tab chosen by keyboard: the tabs are only marked, never drawn again', async () => {
     const server = new FakeServer()
     server.reviewItems = [reviewItem('a')]
-    const root = await open(server, '/review')
-    const overview = root.querySelector<HTMLAnchorElement>('.tabs a[href="/overview"]')
+    const root = await open(server, '/labels')
+    const overview = root.querySelector<HTMLAnchorElement>('.pc-subtabs a[href="/overview"]')
     if (overview === null) throw new Error('no tab')
     overview.focus()
     overview.click()
@@ -105,6 +120,7 @@ describe('the shell', () => {
     expect(overview.isConnected).toBe(true)
     expect(document.activeElement).toBe(overview)
     expect(overview.getAttribute('aria-current')).toBe('page')
+    expect(root.querySelectorAll('.pc-subtabs a[aria-current]').length).toBe(1)
     expect(root.querySelectorAll('.tabs a[aria-current]').length).toBe(1)
   })
 
@@ -119,11 +135,13 @@ describe('the shell', () => {
     const server = new FakeServer()
     const root = await open(server, '/rules')
     expect(root.textContent).toContain('找不到这个页面')
-    root.querySelector<HTMLAnchorElement>('.tabs a[href="/labels"]')?.click()
+    root.querySelector<HTMLAnchorElement>('.tabs a[href="/overview"]')?.click()
+    await settle()
+    root.querySelector<HTMLAnchorElement>('.pc-subtabs a[href="/labels"]')?.click()
     await settle()
     expect(window.location.pathname).toBe('/labels')
-    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('分级')
-    root.querySelector<HTMLAnchorElement>('.tabs a[href="/overview"]')?.click()
+    expect(root.querySelector('.pc-subtabs a[aria-current="page"]')?.textContent).toBe('分级')
+    root.querySelector<HTMLAnchorElement>('.pc-subtabs a[href="/overview"]')?.click()
     await settle()
     expect(window.location.pathname).toBe('/overview')
     expect(root.querySelector('h1')?.textContent).toBe('概览')

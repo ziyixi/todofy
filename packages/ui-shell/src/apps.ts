@@ -46,12 +46,13 @@ export const APPS: readonly ShellApp[] = [
 
 /**
  * Where an app opens, in the zone of the page that links to it (`home.example.org` links to `tasks.example.org`).
- * `here` is the page's `location` in a browser, or the request URL on a server that renders the switcher.
+ * `here` is the page's `location` in a browser, or the request URL on a server that renders the switcher; `path`, a page
+ * of the app other than its owner page.
  */
-export function appUrl(app: ShellApp, here: { readonly hostname: string }): string {
+export function appUrl(app: ShellApp, here: { readonly hostname: string }, path: string = app.path): string {
   const labels = here.hostname.split('.')
   const zone = labels.length > 2 ? labels.slice(1).join('.') : here.hostname
-  return `https://${app.host}.${zone}${app.path}`
+  return `https://${app.host}.${zone}${path}`
 }
 
 /** An app's one name, for its bar and its tab title (`页 · 应用`). */

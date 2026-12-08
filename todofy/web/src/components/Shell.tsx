@@ -1,7 +1,7 @@
 import { BellRing, Ellipsis, Gauge, HeartPulse, Inbox, Newspaper, Settings, TriangleAlert } from 'lucide-react'
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
+import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell'
 import { type ComponentType, useEffect, useRef } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import { ApiError } from '../api/client'
 import { useOverview } from '../api/queries'
 import { StatusBanner } from './StatusBanner'
@@ -22,45 +22,35 @@ export const MORE_ITEMS: NavItem[] = [
   { to: '/setup', label: '设置', Icon: Settings, description: 'Mail Hero 接入、密钥状态与 Access' },
 ]
 const MORE: NavItem = { to: '/more', label: '更多', Icon: Ellipsis }
-/** The app bar's tabs from 720 px: the three phone tabs, then what 更多 holds on a phone. */
+/** This app's pages by name, for the browser tab's title; the tabs themselves are the 邮件 suite's (mailSuite). */
 const TABS: NavItem[] = [ATTENTION, EVENTS, DIGEST, ...MORE_ITEMS]
 
 function Count({ value }: { value: number | undefined }) {
   if (!value) return null
   return (
-    <span className="nav-count" aria-label={`${value} 个需关注`}>
+    <span className="tab-count" aria-label={`${value} 个需关注`}>
       {value > 99 ? '99+' : value}
     </span>
   )
 }
 
-function Item({ item, count, active }: { item: NavItem; count?: number | undefined; active?: boolean }) {
-  const { Icon } = item
-  return (
-    <NavLink
-      to={item.to}
-      className={({ isActive }) => ['nav-item', isActive || active ? 'active' : ''].join(' ')}
-      aria-current={active ? 'page' : undefined}
-    >
-      <span className="nav-icon">
-        <Icon size={20} aria-hidden={true} />
-        {count !== undefined ? <Count value={count} /> : null}
-      </span>
-      <span className="nav-label">{item.label}</span>
-    </NavLink>
+/** One link of the 邮件 suite's rows: a page of this app through the router, another app's page by its address. */
+function SuiteTabLink({ link, className, count }: { link: SuiteLink; className: string; count?: number | undefined }) {
+  const current = link.current ? 'page' : undefined
+  const body = (
+    <>
+      {link.label}
+      <Count value={count} />
+    </>
   )
-}
-
-function Tab({ item, count }: { item: NavItem; count?: number | undefined }) {
-  return (
-    <NavLink to={item.to} className="pc-tab">
-      {item.label}
-      {count ? (
-        <span className="tab-count" aria-label={`${count} 个需关注`}>
-          {count > 99 ? '99+' : count}
-        </span>
-      ) : null}
-    </NavLink>
+  return link.sameApp ? (
+    <Link to={link.path} className={className} aria-current={current}>
+      {body}
+    </Link>
+  ) : (
+    <a href={link.href} className={className} aria-current={current}>
+      {body}
+    </a>
   )
 }
 
@@ -105,7 +95,7 @@ export function Shell() {
   const overview = useOverview()
   const { pathname } = useLocation()
   const attention = overview.data?.attentionCount
-  const inMore = pathname === MORE.to || MORE_ITEMS.some((item) => pathname.startsWith(item.to))
+  const suite = mailSuite('todofy', pathname, window.location)
 
   useEffect(() => {
     document.title = pageTitle(pathname)
@@ -120,24 +110,27 @@ export function Shell() {
         <div className="pc-appbar-inner">
           <Brand />
           <nav className="pc-tabs app-tabs" aria-label="主导航">
-            {TABS.map((item) => (
-              <Tab key={item.to} item={item} count={item === ATTENTION ? attention : undefined} />
+            {suite.tabs.map((link) => (
+              <SuiteTabLink key={link.label} link={link} className="pc-tab" count={link.path === ATTENTION.to && link.sameApp ? attention : undefined} />
             ))}
           </nav>
         </div>
       </header>
+      {suite.pages.length > 0 ? (
+        <nav className="pc-subtabs" aria-label={`${suite.tab}的页面`}>
+          <div className="pc-subtabs-inner">
+            {suite.pages.map((link) => (
+              <SuiteTabLink key={link.label} link={link} className="pc-subtab" count={link.path === ATTENTION.to && link.sameApp ? attention : undefined} />
+            ))}
+          </div>
+        </nav>
+      ) : null}
       <div className="main-column">
         {overview.isError && !overview.data ? <OverviewFailure error={overview.error} /> : <StatusBanner overview={overview.data} />}
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>
       </div>
-      <nav className="tabbar" aria-label="主导航">
-        <Item item={ATTENTION} count={attention} />
-        <Item item={EVENTS} />
-        <Item item={DIGEST} />
-        <Item item={MORE} active={inMore} />
-      </nav>
     </div>
   )
 }

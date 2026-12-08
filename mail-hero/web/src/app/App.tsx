@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Activity, Boxes, ChevronDown, CircleAlert } from 'lucide-react'
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
+import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell'
 import type { ActiveAlert } from '@ziyixi/proto/mailhero/ui/v2/settings_pb'
 import { overviewQuery, settingsQuery } from '../api/queries'
 import { alertLabel, attentionAlerts, isCritical, isEndpointAlert } from '../components/alerts'
@@ -16,6 +16,7 @@ import SettingsPage from '../pages/SettingsPage'
 import SetupPage from '../pages/SetupPage'
 import DashboardPage from '../pages/DashboardPage'
 
+/** This app's pages by name, for the browser tab's title; the tabs themselves are the 邮件 suite's (mailSuite). */
 const navItems = [
   { to: '/dashboard', label: '投递概览' },
   { to: '/inbox', label: '收件箱' },
@@ -29,6 +30,14 @@ function pageName(pathname: string): string | undefined {
   if (pathname.startsWith('/messages')) return '收件箱'
   if (pathname.startsWith('/setup')) return '接入指引'
   return navItems.find(item => pathname.startsWith(item.to))?.label
+}
+
+/** One link of the 邮件 suite's rows: a page of this app through the router, another app's page by its address. */
+function SuiteTabLink({ link, className, children }: { link: SuiteLink; className: string; children?: React.ReactNode }) {
+  const current = link.current ? 'page' : undefined
+  return link.sameApp
+    ? <Link to={link.path} className={className} aria-current={current}>{link.label}{children}</Link>
+    : <a href={link.href} className={className} aria-current={current}>{link.label}{children}</a>
 }
 
 /** The shared app switcher in place of the app's name: one click to every owner app. */
@@ -53,6 +62,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const receiveAddress = settings.data?.receiveAddress || overview.data?.receiveAddress
   const isPaused = settings.data?.effectiveSendPaused
   const page = pageName(location.pathname)
+  const suite = mailSuite('mail-hero', location.pathname, window.location)
+  const failed = overview.data?.failedDeliveryCount
 
   // "收件箱 · 邮件 › 收件": the page, then the app, as every app names its browser tab.
   useEffect(() => {
@@ -62,9 +73,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <div className="app-shell">
     <header className="pc-appbar top"><div className="pc-appbar-inner">
       <Brand />
-      <nav className="pc-tabs" aria-label="主导航">{navItems.map(({ to, label }) => <NavLink key={to} to={to} className="pc-tab">{label}{to === '/deliveries' && !!overview.data?.failedDeliveryCount && <span className="tab-count" aria-label={`${overview.data.failedDeliveryCount} 次投递失败`}>{overview.data.failedDeliveryCount}</span>}</NavLink>)}</nav>
+      <nav className="pc-tabs" aria-label="主导航">{suite.tabs.map(link => <SuiteTabLink key={link.label} link={link} className="pc-tab">{link.label === '投递' && !!failed && <span className="tab-count" aria-label={`${failed} 次投递失败`}>{failed}</span>}</SuiteTabLink>)}</nav>
       <div className="pc-appbar-end">{isPaused && <Link to="/settings" className="topbar-pause"><span className="pause-dot"/>投递已暂停</Link>}{receiveAddress ? <div className="address-pill"><span className="address-dot"/><code>{receiveAddress}</code><CopyButton value={receiveAddress} label="复制地址"/></div> : <Link to="/setup" className="address-loading">检查收信地址 <ChevronDown size={15}/></Link>}</div>
     </div></header>
+    {suite.pages.length > 0 && <nav className="pc-subtabs" aria-label={`${suite.tab}的页面`}><div className="pc-subtabs-inner">{suite.pages.map(link => <SuiteTabLink key={link.label} link={link} className="pc-subtab" />)}</div></nav>}
     <main className="main-content" data-density="compact"><AlertStrip active={overview.data?.activeAlerts}/>{(overview.data?.warnings?.length || 0) > 0 && <div className="warning-banner"><Activity size={17} /><span>{overview.data?.warnings?.join(' · ')}</span><Link to="/settings">查看状态</Link></div>}{children}</main>
     <footer className="page-footer"><span>你的邮件保存在私有邮件存储中</span><span>{overview.data ? `已用 ${formatBytes(overview.data.logicalBytes)}` : appName('mail-hero')}<span className="footer-divider">·</span><Link to="/setup">接入帮助</Link></span></footer>
   </div>
