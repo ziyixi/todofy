@@ -14,5 +14,5 @@ Archived: 2026-12-08
 ## Verification
 
 - The private shards of this PR's `CI and deploy` run build and test the pinned private sources.
-- After release, the anonymous `GET https://quant.ziyixi.science/healthz` should answer in about a second on every
-  probe, including the first after five idle minutes.
+- After release, the private application's anonymous health probe should answer in about a second on every probe,
+  including the first after five idle minutes.
