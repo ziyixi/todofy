@@ -228,6 +228,14 @@ function observe(message: BetaMessage, observations: { searched: boolean; opened
   }
 }
 
+/** Searches this response completed: a resumed turn's message holds only its own new blocks, and errors are not billed. */
+function completedSearches(message: BetaMessage): number {
+  return message.content.filter(block => {
+    const value = record(block);
+    return value?.['type'] === 'web_search_tool_result' && Array.isArray(value['content']);
+  }).length;
+}
+
 /**
  * A streamed message's TTL split of cache writes stays at message_start's numbers, while message_delta updates the
  * total after server-tool iterations. The Router asks only for 5-minute entries, so with no 1-hour write the whole
@@ -371,7 +379,8 @@ export async function generateClaude(request: GenerateRequest, context: Provider
       message = sent.message;
       if (record(message) === null || !Array.isArray(message.content)) return { ...fail(13, 'claude_invalid_response'), usage: total ?? unknownUsage() };
       base.reportedModel = typeof message.model === 'string' ? message.model : '';
-      total = added(claudeUsage(useStream ? streamedUsage(message.usage) : message.usage, context.route.upstreamModel, base.reportedModel));
+      total = added(claudeUsage(useStream ? streamedUsage(message.usage) : message.usage, context.route.upstreamModel, base.reportedModel,
+        completedSearches(message)));
       base.usage = total;
       observe(message, base.observations);
       const container = record(record(message)?.['container'])?.['id'];

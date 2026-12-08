@@ -97,6 +97,13 @@ describe('pricing after provider usage normalization', () => {
     expect(usage).toMatchObject({ inputTokens: 150, outputTokens: 50, estimatedCostMicrousd: 1506 });
   });
 
+  it('prices the smaller of the reported and the completed Claude web searches', () => {
+    const value = { input_tokens: 1000, output_tokens: 100, server_tool_use: { web_search_requests: 3 } };
+    expect(claudeUsage(value, 'claude-haiku-5-5', 'claude-haiku-5-5').estimatedCostMicrousd).toBe(100 + 50 + 30_000);
+    expect(claudeUsage(value, 'claude-haiku-5-5', 'claude-haiku-5-5', 1).estimatedCostMicrousd).toBe(100 + 50 + 10_000);
+    expect(claudeUsage(value, 'claude-haiku-5-5', 'claude-haiku-5-5', 5).estimatedCostMicrousd).toBe(100 + 50 + 30_000);
+  });
+
   it('prices each Claude server fallback iteration at its own model and cache TTL', () => {
     const usage = claudeUsage({ iterations: [
       { type: 'message', input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 20, cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 10 } },

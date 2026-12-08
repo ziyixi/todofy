@@ -71,14 +71,20 @@ export function addUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
 /** Claude web search: USD 10 per 1,000 searches, billed on top of tokens; web fetch has no fee of its own. */
 export const CLAUDE_WEB_SEARCH_MICROUSD = 10_000;
 
-export function claudeUsage(value: unknown, requestedModel: string, servedModel: string): TokenUsage {
+/**
+ * `completedSearches`, when given, is the number of successful `web_search_tool_result` blocks in the message's own
+ * content. The API bills only searches that return results, and on long research turns `web_search_requests` came out
+ * at about twice the searches the Console billed (2026-12-08), so the smaller of the two is priced.
+ */
+export function claudeUsage(value: unknown, requestedModel: string, servedModel: string, completedSearches?: number): TokenUsage {
   const usage = record(value);
   if (usage === null) return unknownUsage();
   const iterations = Array.isArray(usage['iterations']) ? usage['iterations'].map(record).filter((entry): entry is Record<string, unknown> => entry !== null && (entry['type'] === undefined || entry['type'] === 'message' || entry['type'] === 'fallback_message')) : [];
   const tokens = iterations.length === 0 ? claudeEntry(usage, servedModel) : iterations.map(entry => claudeEntry(entry,
     typeof entry['model'] === 'string' && entry['model'] !== '' ? entry['model']
       : entry['type'] === 'fallback_message' ? '' : requestedModel)).reduce(addUsage);
-  const searches = tokenCount(record(usage['server_tool_use'])?.['web_search_requests'] ?? 0);
+  const reported = tokenCount(record(usage['server_tool_use'])?.['web_search_requests'] ?? 0);
+  const searches = reported === null || completedSearches === undefined ? reported : Math.min(reported, completedSearches);
   if (searches === 0 || tokens.estimatedCostMicrousd === undefined) return tokens;
   const cost = searches === null ? null : tokenCount(tokens.estimatedCostMicrousd + searches * CLAUDE_WEB_SEARCH_MICROUSD);
   if (cost !== null) return { ...tokens, estimatedCostMicrousd: cost };
