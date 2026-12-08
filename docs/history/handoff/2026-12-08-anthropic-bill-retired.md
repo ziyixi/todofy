@@ -16,7 +16,8 @@ Archived: 2026-12-08
   `ANTHROPIC_MONTHLY_LIMIT_USD` uses) on every status, with or without a key; Home labels it; Router design
   "Anthropic estimate" and the ops-v1 implementation reference name it.
 - `ANTHROPIC_ADMIN_KEY` stays declared as an optional manual secret only so the drift check stays quiet while the
-  Worker still holds the dead value; the Console key and the GitHub secret are removed. RouterEngine's stored
+  Worker still holds the dead value. The Console key is deleted, so the GitHub secret of the same name, which nothing
+  reads any more, holds a dead value too. RouterEngine's stored
   `anthropic-billing` document is left as it is (a few bytes, never read).
 
 ## Evidence
