@@ -1,8 +1,10 @@
 """Compare the private application's live source identities with the reconciled main's pinned gitlink.
 
 The scheduled reconciliation runs this after generating the private catalogue from the same source. The probe
-address comes only from that catalogue: its enabled anonymous `/healthz` checks on its own Worker domains. Each
-must report `worker_sha` and `collector_sha`. They match when both equal the pinned gitlink, or, after a pinned
+address comes only from that catalogue: its enabled anonymous `/healthz` checks on its own Worker domains. An
+answer that names `worker_sha` or `collector_sha` must report both; one that names neither comes from another private
+service, which the private release does not ship, and is left out, but at least one answer must report them. They
+match when both equal the pinned gitlink, or, after a pinned
 change that selected no private publication (documentation, for example), when both equal the source of the newest
 verified private deployment record on this main's history and a successful main run of CI has settled the current
 pin since that record. The public log receives one fixed code; addresses, response bodies and provider output stay
@@ -131,6 +133,9 @@ def _document(headers, read):
 
 
 def _identities(document):
+    """Both identities, an empty set for an answer that names neither (another service's), or None."""
+    if isinstance(document, dict) and not any(name in document for name in IDENTITIES):
+        return set()
     values = [
         document.get(name) if isinstance(document, dict) else None
         for name in IDENTITIES
@@ -141,10 +146,11 @@ def _identities(document):
 
 
 def live_sources(url, opener=None, sleep=time.sleep):
-    """Both source identities from one anonymous probe.
+    """Both source identities from one anonymous probe, or none from a service that does not report them.
 
     A degraded 503 JSON answer still reports them; one without both (a briefly unreachable collector, for example)
-    is retried like a gateway error.
+    is retried like a gateway error. A JSON answer, 200 or 503, that names neither identity comes from another
+    private service (released on its own, outside the private release) and yields an empty set.
     """
     opener = opener or urllib.request.build_opener(_NoRedirect)
     request = urllib.request.Request(
@@ -408,6 +414,9 @@ def check(source_root, catalogue_file, *, repository, lane_mode, api=github, pro
     live = set()
     for url in probe_urls(catalogue):
         live |= probe(url)
+    if not live:
+        # Every registered `/healthz` belongs to a service that reports no source identity.
+        raise Refused(PROBE_MISSING)
     now = now or datetime.datetime.now(datetime.UTC)
     if live == {pinned}:
         # In new mode the lane must also have settled the pin; CI's own release (old mode) verified it already.

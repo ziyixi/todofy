@@ -511,6 +511,12 @@ the two starts a reconcile run, most of them `skipped`. Home reads the newest 10
 passes over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on
 `main` between two of its reads, where before the lane it took ten; Home then keeps the state it had.
 
+The private revision check probes each enabled anonymous `/healthz` that the private catalogue registers on its own
+Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both. A JSON answer (200 or 503) that
+names neither comes from another private service, which is released on its own outside the private release, and is
+left out; when no answer reports the identities, the check fails with `PRIVATE_REVISION_PROBE_MISSING`. A service that
+does not answer with JSON still fails it with `PRIVATE_REVISION_UNAVAILABLE`.
+
 In new mode the private revision check (`.github/scripts/private_revision.py`, in the daily run and after each followed
 lane run) counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane settled`
 succeeded is at a commit that pins the current gitlink (and, when the live sources are still the newest release, on that
