@@ -178,8 +178,8 @@ The subscription login stays on the VPS auth PVC. Current connection setup is in
 
 ### Comparison model
 
-Before the per-mail model moves to a cheaper one, the owner approved (2026-12-07) a side-by-side week. The deployment
-variable `COMPARISON_MODEL` (wrangler.toml, `claude-haiku-5-5` now) names a Router model; while it is set, every batch
+Before the per-mail model moves to a cheaper one, Mailsort can answer each batch twice. The deployment variable
+`COMPARISON_MODEL` (wrangler.toml; unset since 2026-12-08) names a Router model; while it is set, every batch
 the selected Claude model answered is sent once more to that model, with the same masked emails, prompt snapshot and
 effort (`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one exception to one request per batch:
 
@@ -191,8 +191,9 @@ effort (`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one excep
 - Ops reports the last seven days as `comparison_7d_total`, `_agree`, `_p1_missed`, `_p1_extra` and `_failed`; Home
   labels them. Codex, OpenAI and Gemini selections never compare.
 
-Removing the variable turns the run off; the kept counts age out. The decision to switch is the owner's, from those
-counts (handoff/mailsort-comparison-acceptance.md).
+Removing the variable turns the run off; the kept counts age out. The first run (Haiku beside Sonnet, from 2026-12-07)
+ended on 2026-12-08 after 13 mail: 10 agreed, no P1 missed or added. The owner did not want to wait out the week, so
+Haiku 5.5 is the selected model (settings page, medium effort) and the variable is gone.
 
 ## 6. Existing writes and history
 

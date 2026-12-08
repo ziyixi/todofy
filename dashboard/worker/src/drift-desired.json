@@ -658,11 +658,6 @@
           "source": "deploy"
         },
         {
-          "name": "COMPARISON_MODEL",
-          "type": "plain_text",
-          "source": "config"
-        },
-        {
           "name": "GMAIL_CLIENT_ID",
           "type": "secret_text",
           "source": "manual",
