@@ -24,25 +24,31 @@ function statusError(httpStatus: number, reason: string): RpcStatusError {
 }
 
 describe('the console shell', () => {
-  it('names the record and the backup, links Home and Fleet, and marks the current tab', async () => {
+  it('names the record and the backup, links 个人控制台 and 服务器, and marks the current tab', async () => {
     serve(world());
     show('#/');
     expect(screen.getByRole('heading', { level: 1, name: '每日简报' })).toBeVisible();
     expect(screen.getByText('记录以 Newsletter 的 SQLite 为准；Notion 是异步备份。')).toBeVisible();
     expect(screen.getByRole('link', { name: '跳到正文' })).toHaveAttribute('href', '#main');
-    expect(screen.getByRole('link', { name: '返回 Home' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
-    expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
+    expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
+    expect(screen.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
     const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-    expect(tabs.getByRole('link', { name: '概览' })).toHaveAttribute('aria-current', 'page');
+    expect(tabs.getByRole('link', { name: '今天' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: '运行的页面' })).toBeNull();
     expect(tabs.getByRole('link', { name: '运行' })).not.toHaveAttribute('aria-current');
     expect(await screen.findByText('数据时间')).toBeVisible();
   });
 
-  it('routes the runs and a run to the 运行 tab', async () => {
+  it('routes the runs, a run and the backup to the 运行 tab, with its two pages under the bar', async () => {
     serve(world());
     show('#/runs');
     const tabs = within(screen.getByRole('navigation', { name: '页面' }));
     expect(tabs.getByRole('link', { name: '运行' })).toHaveAttribute('aria-current', 'page');
+    const pages = within(screen.getByRole('navigation', { name: '运行的页面' }));
+    expect(pages.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
+      ['运行记录', '#/runs', 'page'], ['备份', '#/backup', null],
+    ]);
+    expect(document.title).toBe('运行 · 每日简报');
     expect(await screen.findByRole('heading', { name: '2026年10月' })).toBeVisible();
     cleanup();
     show(`#/${BLOCKED_RUN}`);
@@ -59,15 +65,15 @@ describe('the console shell', () => {
     expect(document.activeElement).toBe(screen.getByRole('main'));
   });
 
-  it('has a tab for each page, and gives an issue to 期刊 and a run to 运行', async () => {
+  it('has a tab for each page, and gives an issue to 期刊 and a run and the backup to 运行', async () => {
     const pages: [string, string][] = [
-      ['#/issues', '期刊'], [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'], ['#/sources', '来源'], ['#/models?days=90', '模型'], ['#/backup', '备份'],
+      ['#/issues', '期刊'], [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'], ['#/sources', '来源'], ['#/models?days=90', '模型'], ['#/backup', '运行'],
     ];
     for (const [hash, tab] of pages) {
       serve(world());
       show(hash);
       const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['概览', '期刊', '运行', '来源', '模型', '备份']);
+      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['今天', '期刊', '来源', '模型', '运行']);
       expect(tabs.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab]);
       await screen.findByText('数据时间');
       cleanup();
@@ -140,14 +146,14 @@ describe('the attention line', () => {
 });
 
 describe('connection states', () => {
-  it('shows the host-down notice, with Fleet and Home, when Newsletter does not answer', async () => {
+  it('shows the host-down notice, with 服务器 and 个人控制台, when Newsletter does not answer', async () => {
     serve({ '/api/v1/overview': status(503, 'UNAVAILABLE') });
     show('#/');
     expect(await screen.findByRole('heading', { name: /无法连接 Newsletter 服务/ })).toBeVisible();
     expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。')).toBeVisible();
     const main = within(screen.getByRole('main'));
-    expect(main.getByRole('link', { name: 'Fleet' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
-    expect(main.getByRole('link', { name: 'Home' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
+    expect(main.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
+    expect(main.getByRole('link', { name: '个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
   });
 
   it('says the transport is not set up while the Worker answers NOT_CONFIGURED', async () => {
