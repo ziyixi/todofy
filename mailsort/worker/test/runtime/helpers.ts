@@ -19,7 +19,9 @@ export function checkGoogleCalls(h: Harness): void {
     const planned = new Set(call.planned ?? []);
     const ledger = (_message: string, labelId: string) => call.ledgerRows?.find(row => row.labelId === labelId) ?? null;
     expect(allowedOperation(call.method, call.url, call.body, { owned, planned, ledger, priorityDeletes: new Set(call.priorityDeletes ?? []) }), `${call.method} ${call.url} ${call.body}`).not.toBeNull();
-    for (const label of FORBIDDEN_LABELS) expect(call.body).not.toContain(`"${label}"`);
+    // SPAM only in a spam rescue's own classify or undo, whose ledger row recorded the mail in Spam.
+    const rescue = call.ledgerRows?.some(row => row.baseSpam === true) === true;
+    for (const label of FORBIDDEN_LABELS) if (label !== 'SPAM' || !rescue) expect(call.body).not.toContain(`"${label}"`);
   }
   expect(h.up.strays).toEqual([]);
 }

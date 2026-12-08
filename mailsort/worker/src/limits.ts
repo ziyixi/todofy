@@ -51,6 +51,12 @@ export const RESYNC_QUERY = 'newer_than:2d';
  */
 export const RECENT_CLASSIFICATION_AGE_MS = 2 * DAY;
 export const RECENT_CLASSIFICATION_QUERY = `${RESYNC_QUERY} -label:P1 -label:P2 -label:P3 -label:P4 -in:sent`;
+/**
+ * Spam rescue (owner 2026-12-07): the same two-day window of Gmail's Spam, without a priority, at most this many per
+ * listing. The model's P1-P3 leave Spam for their usual place; P4 (and real junk) stays in Spam.
+ */
+export const SPAM_RESCUE_QUERY = `${RESYNC_QUERY} -label:P1 -label:P2 -label:P3 -label:P4`;
+export const SPAM_RESCUE_MAX = 25;
 
 // ---- Gmail reads -----------------------------------------------------------------------------------------------------
 
