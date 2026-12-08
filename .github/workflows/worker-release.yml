@@ -273,6 +273,7 @@ jobs:
           required: ${{ steps.preflight.outputs.required }}
           cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           model-router-worker-secrets: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
+          model-router-anthropic-admin-key: ${{ secrets.MODEL_ROUTER_ANTHROPIC_ADMIN_KEY }}
       - name: Release personal-mcp
         id: personal_mcp
         if: inputs.app == 'personal-mcp' && steps.preflight.outputs.required == 'true'

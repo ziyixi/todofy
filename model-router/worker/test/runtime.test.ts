@@ -585,6 +585,25 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     } finally { await isolated.dispose() }
   }, 20000)
 
+  it('reports the Anthropic bill beside the estimate only with the admin key, and never waits for it', async () => {
+    const plain = await (await (await harness.mf.getWorker('router-ops-probe')).fetch(origin)).json() as { counters: Record<string, number> }
+    expect(Object.keys(plain.counters).filter((name) => name.startsWith('anthropic_'))).toEqual([])
+    const isolated = await startHarness({ adminKey: true })
+    try {
+      const ops = await isolated.mf.getWorker('router-ops-probe')
+      const first = await (await ops.fetch(origin)).json() as { counters: Record<string, number> }
+      expect(first.counters.anthropic_estimated_month_usd).toBe(0)
+      let counters = first.counters
+      for (let attempt = 0; attempt < 20 && counters.anthropic_billed_month_usd === undefined; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        counters = (await (await ops.fetch(origin)).json() as { counters: Record<string, number> }).counters
+      }
+      expect(counters).toMatchObject({ anthropic_billed_month_usd: 12.35, anthropic_billed_age_hours: 2 })
+      expect(counters.anthropic_billing_failed).toBeUndefined()
+      expect(isolated.calls.filter((call) => call.path === '/v1/organizations/analytics/cost')).toHaveLength(1)
+    } finally { await isolated.dispose() }
+  }, 20000)
+
   it('keeps Ops content-free, reports backup_stale when backup exceeds 26h, and does not offer quota shedding', async () => {
     await harness.models.generate({ model: sol, input: 'Synthetic private Ops input' })
     const ops = await harness.mf.getWorker('router-ops-probe')

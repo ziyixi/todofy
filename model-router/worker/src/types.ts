@@ -21,6 +21,8 @@ export interface Env {
   OPENAI_MONTHLY_LIMIT_USD?: string;
   ANTHROPIC_MONTHLY_LIMIT_USD?: string;
   ANTHROPIC_API_KEY?: string;
+  /** Optional organization-scoped Console key, read only by billing.ts for the month's cost. */
+  ANTHROPIC_ADMIN_KEY?: string;
   GEMINI_API_KEY?: string;
   CODEX_ACCESS_CLIENT_ID?: string;
   CODEX_ACCESS_CLIENT_SECRET?: string;

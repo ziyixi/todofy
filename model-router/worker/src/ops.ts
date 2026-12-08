@@ -10,7 +10,8 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { DAY } from './store.ts';
+import { DAY, Store } from './store.ts';
+import { billingCounters, billingKey } from './billing.ts';
 import type { RouterEngine } from './engine.ts';
 import { MODEL_ROUTER_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import type { Env } from './types.ts';
@@ -34,6 +35,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .bind(now - 2 * DAY, now - 15 * 60000)
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
+    // The Anthropic bill (billing.ts): the kept month, refreshed after the answer when due, so Home never waits on it.
+    const billing = await engine(this.env).billingDoc();
+    if (billingKey(this.env) !== null) this.ctx.waitUntil(engine(this.env).refreshBillingIfDue().catch(() => undefined));
+    const estimate = billingKey(this.env) === null ? null : await new Store(this.env).monthlyCost('anthropic', now).catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
     const backupStale = backupAge > 26 * 3600;
@@ -63,6 +68,8 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
           failed_today: row?.failed ?? 0,
           interrupted: stuck?.stale ?? 0,
           ...(backup.completedMs ? { backup_age_seconds: backupAge } : {}),
+          ...billingCounters(billing, now),
+          ...(estimate === null ? {} : { anthropic_estimated_month_usd: Math.round(estimate / 10_000) / 100 }),
         },
         signals,
       }),

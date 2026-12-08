@@ -16,6 +16,7 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.ts",
+        "billing.ts",
         "catalog.ts",
         "engine.ts",
         "errors.ts",
@@ -65,6 +66,11 @@ copied_source_files(
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
+)
+
+ts_source_library(
+    name = "billing",
+    srcs = [":billing.ts"],
 )
 
 ts_source_library(
@@ -213,6 +219,7 @@ ts_source_library(
     srcs = [":engine.ts"],
     deps = [
         ":backup",
+        ":billing",
         ":errors",
         ":executor",
         ":module_group_2",
@@ -249,6 +256,7 @@ ts_source_library(
     name = "ops",
     srcs = [":ops.ts"],
     deps = [
+        ":billing",
         ":engine",
         ":module_group_2",
         ":ops-catalog",
@@ -277,6 +285,7 @@ js_library(
     name = "lib",
     deps = [
         ":backup",
+        ":billing",
         ":engine",
         ":errors",
         ":executor",
