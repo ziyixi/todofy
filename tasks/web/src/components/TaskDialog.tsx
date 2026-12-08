@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { Check, Trash2 } from "lucide-react";
 import type { Catalog, Task, TaskDraft } from "../api";
 import { api, describeError } from "../api";
@@ -12,6 +12,7 @@ import { planningChanges, planningDraft } from "../task-planning";
 import { scheduledDate, scheduledTime } from "../task-schedule";
 import { GoalPicker } from "./GoalPicker";
 import { useDeleteConfirmation } from "../useDeleteConfirmation";
+import { PASTE_MAX, pastedTitles } from "../pasted-tasks";
 import "./color-detail.css";
 import "./task-dialog.css";
 
@@ -49,6 +50,7 @@ export function TaskDialog({
   onOpen,
   onComplete,
   onChildAdded,
+  onSaveMany,
 }: {
   task?: Task;
   catalog: Catalog;
@@ -70,6 +72,14 @@ export function TaskDialog({
   onComplete: (task: Task) => Promise<string | undefined>;
   /** A write the dialog sent itself (a child, a step, a dependency): the host reads again. */
   onChildAdded: () => void;
+  /**
+   * New tasks from pasted lines, each with this form's other values and its own stable request ID. Without it, a
+   * paste of several lines is an ordinary paste.
+   */
+  onSaveMany?: (
+    drafts: { draft: TaskDraft; requestId: string }[],
+    planning: ReturnType<typeof planningChanges>,
+  ) => Promise<void>;
 }) {
   const [currentTask, setCurrentTask] = useState(task);
   const [goalTitle, setGoalTitle] = useState(
@@ -96,6 +106,9 @@ export function TaskDialog({
     setConfirmDelete(false),
   );
   const [preview, setPreview] = useState("");
+  // Lines pasted into a new task's name, waiting for the owner's choice; each keeps its request ID for a retry.
+  const [pasted, setPasted] =
+    useState<{ title: string; requestId: string }[]>();
   const [dateText, setDateText] = useState("");
   const isStep = draft.kind === "step";
   const executable = isStep || planning.draft.singleAction;
@@ -145,6 +158,55 @@ export function TaskDialog({
   function submit(event: FormEvent) {
     event.preventDefault();
     void save(true);
+  }
+  function pasteTitles(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (task || !onSaveMany) return;
+    const titles = pastedTitles(event.clipboardData.getData("text/plain"));
+    if (titles.length < 2) return;
+    event.preventDefault();
+    if (titles.length > PASTE_MAX) {
+      setError(`Paste at most ${PASTE_MAX} lines at once.`);
+      return;
+    }
+    setError("");
+    setPasted(
+      titles.map((title) => ({ title, requestId: crypto.randomUUID() })),
+    );
+  }
+  async function addPasted() {
+    if (!pasted || !onSaveMany || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onSaveMany(
+        pasted.map(({ title, requestId }) => ({
+          requestId,
+          draft: {
+            ...draft,
+            title,
+            dueTimezone: draft.dueDatetime
+              ? draft.dueTimezone || catalog.timeZone
+              : "",
+          },
+        })),
+        planningChanges(planning.draft, planningDraft(undefined)),
+      );
+      onClose();
+    } catch (reason) {
+      setError(describeError(reason));
+      setBusy(false);
+    }
+  }
+  function pasteAsOne() {
+    if (!pasted) return;
+    patch(
+      "title",
+      [draft.title.trim(), ...pasted.map((line) => line.title)]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 500),
+    );
+    setPasted(undefined);
   }
   async function previewDate() {
     if (!dateText.trim()) return;
@@ -281,6 +343,7 @@ export function TaskDialog({
           setTime={setTime}
           finish={finish}
           onOpen={onOpen}
+          onTitlePaste={pasteTitles}
           executable={executable}
           leadDays={planning.draft.leadDays}
           onLeadChange={(value) => planning.patch("leadDays", value)}
@@ -388,6 +451,30 @@ export function TaskDialog({
           </button>
         </footer>
       </form>
+      {pasted && (
+        <div className="paste-confirm" role="alert">
+          <p>
+            Add {pasted.length} tasks, one for each pasted line? Each gets this
+            form&apos;s project, date, labels and priority.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={pasteAsOne}
+          >
+            Paste as one
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => void addPasted()}
+          >
+            Add {pasted.length} tasks
+          </button>
+        </div>
+      )}
       {confirmDelete && (
         <div
           className="delete-confirm"

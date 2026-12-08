@@ -107,10 +107,13 @@ export function TaskDragProvider({
   children,
   onDrop,
   onError,
+  carried = () => 1,
 }: {
   children: ReactNode;
   onDrop: (task: Task, target: TaskDrop) => Promise<boolean | void>;
   onError: (message: string) => void;
+  /** How many tasks a drag of this row carries: the whole selection when the row is one of several selected. */
+  carried?: (task: Task) => number;
 }) {
   const [moving, setMoving] = useState<Task>();
   const [lastMove, setLastMove] = useState<{ parentId: string }>();
@@ -160,6 +163,11 @@ export function TaskDragProvider({
                 className={`priority-${source.data.task.priority}`}
               />
               <span>{source.data.task.title}</span>
+              {carried(source.data.task) > 1 && (
+                <span className="task-drag-count">
+                  {carried(source.data.task)} tasks
+                </span>
+              )}
             </div>
           ) : null
         }

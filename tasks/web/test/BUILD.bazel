@@ -290,6 +290,14 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_task_bulk_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-bulk.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_context_dates_test",
     config = "//tasks/web:browser_test_config",
     data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
@@ -333,6 +341,25 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_task_paste_bulk_test",
+    config = "//tasks/web:browser_test_config",
+    data = [
+        ":browser/drag.ts",
+        "//tasks/web:package_json",
+    ] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-paste-bulk.spec.ts",
+)
+
+tasks_browser_test(
+    name = "browser_task_quick_edit_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-quick-edit.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_row_drag_test",
     config = "//tasks/web:browser_test_config",
     data = [
@@ -352,6 +379,14 @@ tasks_browser_test(
     ] + _BROWSER_RUNTIME_DATA,
     project = "tasks/web",
     spec = ":browser/task-tree.spec.ts",
+)
+
+tasks_browser_test(
+    name = "browser_task_undo_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/task-undo.spec.ts",
 )
 
 tasks_browser_test(

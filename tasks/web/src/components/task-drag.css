@@ -88,6 +88,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.task-drag-preview .task-drag-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--pc-surface);
+  font-size: 11px;
+  font-weight: 600;
+}
 .task-child-row .task-drop-zone.drop-before,
 .task-child-row .task-drop-zone.drop-after {
   height: 50%;

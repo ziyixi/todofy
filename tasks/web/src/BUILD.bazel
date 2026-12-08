@@ -145,6 +145,11 @@ js_library(
 )
 
 js_library(
+    name = "src__pasted-tasks",
+    srcs = [":pasted-tasks.ts"],
+)
+
+js_library(
     name = "src__task-drag",
     srcs = [":task-drag.ts"],
     deps = [":src__api"],
@@ -656,6 +661,7 @@ js_library(
         ":src__components__TaskDependencyFields",
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
+        ":src__pasted-tasks",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
@@ -1342,6 +1348,7 @@ proto_vitest_test(
         ":src__dates",
         ":src__goals-client",
         ":src__outdated",
+        ":src__pasted-tasks",
         ":src__recurrence-controls",
         ":src__task-drag",
         ":src__task-order",
@@ -1435,6 +1442,20 @@ proto_vitest_test(
         "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__pasted-tasks_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":pasted-tasks.test.ts"],
+    deps = [
+        ":src__pasted-tasks",
         "//tasks/web:node_modules/vitest",
     ],
 )

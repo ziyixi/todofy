@@ -21,15 +21,19 @@ export type BatchAction =
   | "complete"
   | "move"
   | "date"
+  | "deadline"
   | "priority"
   | "label"
+  | "duplicate"
   | "delete";
 const BATCH_NOTICES: Record<BatchAction, string> = {
   complete: "Selected tasks completed",
   move: "Selected tasks moved",
   date: "Selected tasks rescheduled",
+  deadline: "Deadline set on selected tasks",
   priority: "Selected tasks updated",
   label: "Label added to selected tasks",
+  duplicate: "Selected tasks duplicated",
   delete: "Selected tasks deleted",
 };
 
@@ -241,6 +245,50 @@ export function useTaskActions(
     if (task.parentId && !isPlanning(route.page) && route.page !== "catalog")
       await list.refresh().catch(() => {});
   }
+  /**
+   * Tasks created together from pasted lines, each under the request ID its line keeps, so a retry after a failure
+   * creates none twice. One read of the view afterwards; Undo deletes them.
+   */
+  async function addTasks(
+    drafts: readonly { draft: TaskDraft; requestId: string }[],
+    planning?: ReturnType<typeof planningChanges>,
+  ) {
+    const planned = planning ?? { paths: [], values: {} };
+    const created: Task[] = [];
+    try {
+      for (const { draft, requestId } of drafts) {
+        const { keyResultId, ...content } = draft;
+        const writable =
+          draft.kind === "step"
+            ? content
+            : { ...content, keyResultId: keyResultId ?? "" };
+        created.push(
+          await api.createTask({
+            requestId,
+            taskId: requestId,
+            task: { ...writable, ...planned.values },
+          }),
+        );
+      }
+    } finally {
+      if (created.length) {
+        taskChanged();
+        offerUndo(
+          `${created.length} ${created.length === 1 ? "task" : "tasks"} added`,
+          async () => {
+            for (const task of created.toReversed())
+              await api.deleteTask({
+                name: task.name,
+                etag: task.etag,
+                requestId: crypto.randomUUID(),
+              });
+          },
+        );
+        if (!isPlanning(route.page) && route.page !== "catalog")
+          await list.refresh().catch(() => {});
+      }
+    }
+  }
   /** A subtask or step added from a list's expanded branch: its parent's counts change. */
   function childAdded() {
     taskChanged();
@@ -439,6 +487,13 @@ export function useTaskActions(
     target: TaskDropTarget,
     timeZone: string,
   ) {
+    // A selected row dragged with others selected carries the whole selection, as one batch.
+    if (selected.has(id) && selected.size > 1) {
+      if (target.page === "today") await batch("date", today, timeZone);
+      else if (target.page === "label") await batch("label", target.id);
+      else await batch("move", target.page === "project" ? target.id : "");
+      return;
+    }
     try {
       const task = await api.getTask({ name: `tasks/${id}` });
       if (target.page === "today") {
@@ -584,7 +639,8 @@ export function useTaskActions(
   }
   /**
    * One action on every selected task. `value` is the destination project (move), date (date, "" clears it),
-   * priority (priority) or label (label); `timeZone` is the view's, for a timed step's clock.
+   * deadline (deadline, "" clears it), priority (priority) or label (label); `timeZone` is the view's, for a timed
+   * step's clock.
    */
   async function batch(
     action: BatchAction,
@@ -595,9 +651,13 @@ export function useTaskActions(
     if (!ids.length) return;
     setBusyIds(new Set(ids));
     setNotice("");
-    // Completing, moving or deleting a task changes its descendants too; the other edits are each task's own.
+    // Completing, moving, duplicating or deleting a task changes or copies its descendants too; the other edits are
+    // each task's own.
     const subtree =
-      action === "complete" || action === "move" || action === "delete";
+      action === "complete" ||
+      action === "move" ||
+      action === "duplicate" ||
+      action === "delete";
     // Each confirmed write's reversal, so Undo also covers the part of a batch that ran before a failure.
     const reversals: (() => Promise<void>)[] = [];
     const undoAll = async () => {
@@ -643,9 +703,14 @@ export function useTaskActions(
       for (const task of targets) {
         const reverse = await writeBatch(task, action, value, timeZone);
         if (reverse) reversals.push(reverse);
-        // Rescheduled, completed, moved and deleted tasks usually leave the view, so they leave the selection;
-        // a priority or label change keeps it for the next edit.
-        if (action === "priority" || action === "label") continue;
+        // Rescheduled, completed, moved, duplicated and deleted tasks leave the selection; a deadline, priority or
+        // label change keeps it for the next edit.
+        if (
+          action === "deadline" ||
+          action === "priority" ||
+          action === "label"
+        )
+          continue;
         const done = covered.get(task.id) ?? [task.id];
         setSelected(
           (current) => new Set([...current].filter((id) => !done.includes(id))),
@@ -656,7 +721,6 @@ export function useTaskActions(
       if (reversals.length) offerUndo(describeError(reason), undoAll);
       else setNotice(describeError(reason));
     } finally {
-      setBusyIds(new Set());
       taskChanged();
       try {
         await list.refresh();
@@ -665,6 +729,9 @@ export function useTaskActions(
           `${current} The task list could not refresh. Refresh the view.`.trim(),
         );
       }
+      // The bar stays busy until the rows carry their new etags, so a next bulk action on a kept selection never
+      // writes over a stale one.
+      setBusyIds(new Set());
     }
   }
   /** One task's write in a batch; answers the write that reverses it, or nothing when nothing was written. */
@@ -704,6 +771,27 @@ export function useTaskActions(
       ]);
     if (action === "priority")
       return write({ priority: Number(value) }, ["priority"]);
+    if (action === "deadline")
+      return write({ deadline: String(value) }, ["deadline"]);
+    if (action === "duplicate") {
+      // A copy goes in right after its source, which renumbers the siblings after it; an earlier copy in this batch
+      // may have changed this task's etag, so the copy is made from a fresh read.
+      const source = await api.getTask({ name: task.name });
+      const copy = await api.duplicateTask({
+        name: source.name,
+        etag: source.etag,
+        requestId: crypto.randomUUID(),
+      });
+      // A later copy in the batch may renumber this one too, so its Undo deletes it at its current etag.
+      return async () => {
+        const current = await api.getTask({ name: copy.name });
+        await api.deleteTask({
+          name: current.name,
+          etag: current.etag,
+          requestId: crypto.randomUUID(),
+        });
+      };
+    }
     if (action === "label") {
       if (task.labelIds.includes(String(value))) return undefined;
       return write({ labelIds: [...task.labelIds, String(value)] }, [
@@ -728,6 +816,7 @@ export function useTaskActions(
   }
   return {
     saveTask,
+    addTasks,
     deleteTask,
     childAdded,
     complete,
