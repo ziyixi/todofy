@@ -588,7 +588,10 @@ class Files(unittest.TestCase):
             {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
              "props": {"app": "todofy", "namespace": "todofy-copies"}},
         ])
-        self.assertNotIn("services", gateway)
+        # The gateway's only binding relays the newsletter's notes to the owner's assistant (Personal MCP).
+        self.assertEqual(gateway["services"], [
+            {"binding": "NEWSLETTER_NOTES", "service": "personal-mcp", "entrypoint": "NewsletterBridge"},
+        ])
         for config in (core, gateway):
             # Tasks is the only task store: no source switch remains.
             self.assertNotIn("TASK_SOURCE", config["vars"])

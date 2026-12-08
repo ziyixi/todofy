@@ -7,7 +7,8 @@ info:
     One Worker routes by `Host`; any other host gets 404 `not_found`.
 
     - Machine hosts (each name in `TODOFY_HOOKS_HOSTS`): exactly `POST /hooks/mail`,
-      `GET /api/summary`, `GET /api/recommendation` and `GET /health`, outside Access. Their
+      `GET /api/summary`, `GET /api/recommendation`, `GET /api/newsletter/feedback`,
+      `PUT /api/newsletter/editions/{issue_date}` and `GET /health`, outside Access. Their
       callers are other systems (Mail Hero, the newsletter and its preflight), which keep these
       paths, methods, credentials and bytes; this document describes them, and the bodies are the
       IDL's (`mail-received-v1.schema.json` from proto/mailhero/webhook/v1, the reports' schemas
@@ -28,7 +29,7 @@ servers:
         enum: [todofy-hooks.ziyixi.science, daily.ziyixi.science]
 tags:
   - name: machine
-    description: Mail Hero webhook, newsletter reports and health on the machine hosts.
+    description: Mail Hero webhook, newsletter reports and notes, and health on the machine hosts.
 
 paths:
   /hooks/mail:
@@ -105,6 +106,65 @@ paths:
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/Unavailable'}
 
+  /api/newsletter/feedback:
+    get:
+      operationId: getNewsletterFeedback
+      tags: [machine]
+      summary: The owner's active feedback on the newsletter's topic choices, for its next selection.
+      description: |
+        Relayed to Personal MCP's NewsletterBridge, which keeps the feedback the owner gave through an assistant;
+        Todofy stores none of it. Not retired, at most 90 days old, the newest 30. The text is the owner's own words,
+        which the newsletter weighs only as a reader preference.
+      security:
+        - reportBasic: []
+      responses:
+        '200':
+          description: The active feedback, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewsletterFeedback'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /api/newsletter/editions/{issue_date}:
+    put:
+      operationId: putNewsletterEdition
+      tags: [machine]
+      summary: A delivered edition's headlines, for the owner's assistants.
+      description: |
+        Relayed to Personal MCP's NewsletterBridge, which keeps the newest 14 editions; the path's issue date replaces
+        any in the body, and a repeat replaces the stored edition. At most 64 KiB; Personal MCP bounds every field.
+      security:
+        - reportBasic: []
+      parameters:
+        - name: issue_date
+          in: path
+          required: true
+          schema: {type: string, format: date}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewsletterEdition'}
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issue_date, stored]
+                properties:
+                  issue_date: {type: string, format: date}
+                  stored: {const: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
   /health:
     get:
       operationId: getHealth
@@ -176,6 +236,43 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
 
   schemas:
+    NewsletterEdition:
+      type: object
+      additionalProperties: false
+      required: [title, items, sent_at]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 300}
+        sent_at: {type: string, minLength: 1, maxLength: 64}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            type: object
+            additionalProperties: false
+            required: [heading]
+            properties:
+              heading: {type: string, minLength: 1, maxLength: 300}
+              line: {type: string, maxLength: 400}
+
+    NewsletterFeedback:
+      type: object
+      required: [feedback]
+      properties:
+        feedback:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            required: [id, kind, text, issue_date, heading, created_at]
+            properties:
+              id: {type: string, format: uuid}
+              kind: {enum: [more, less, wrong, note]}
+              text: {type: string, minLength: 1, maxLength: 300}
+              issue_date: {type: [string, 'null'], format: date}
+              heading: {type: [string, 'null'], maxLength: 300}
+              created_at: {type: string}
+
     Error:
       type: object
       required: [error]

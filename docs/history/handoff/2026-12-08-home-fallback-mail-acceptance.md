@@ -1,8 +1,8 @@
 # Home fallback mail: setup and first mail
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-07
+Status: abandoned
+Archived: 2026-12-08
 
 ## Remaining
 
@@ -13,4 +13,5 @@ Updated: 2026-12-07
    holds) instead of `not_configured`.
 3. The first real mail arrives at the owner's address with codes and ids only.
 
-Archive this file once 1-3 are observed.
+Retired on 2026-12-08 at the owner's request before acceptance (the mail went out, three a day, and the owner
+found it noisy); see 2026-12-08-home-mail-retired.md.

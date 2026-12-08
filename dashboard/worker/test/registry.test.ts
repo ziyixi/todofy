@@ -217,9 +217,9 @@ describe('the registry', () => {
     // A private catalog's probes join every refresh: keep room for six of them.
     expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
     expect(MAX_OUTBOUND_PER_REFRESH).toBeLessThan(50);
-    // Those, GraphQL, 4 guarded entries' setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read, 1
-    // read of the CI and infrastructure merges and 1 fallback mail.
-    expect(outboundPerTick()).toBe(40);
+    // Those, GraphQL, 4 guarded entries' setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
+    // read of the CI and infrastructure merges.
+    expect(outboundPerTick()).toBe(39);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {

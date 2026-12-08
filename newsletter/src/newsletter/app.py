@@ -26,6 +26,7 @@ import newsletter.editor as newsletter_editor
 import newsletter.lifecycle as lifecycle
 import newsletter.monitoring_api as monitoring_api
 import newsletter.ops_api as ops_api
+import newsletter.reader_notes as newsletter_reader_notes
 import newsletter.rendering as rendering
 import newsletter.settings as newsletter_settings
 import newsletter.store as store
@@ -45,6 +46,7 @@ def create_app(
     todofy: newsletter_todofy.TodofyAdapter | None = None,
     collector: newsletter_collection_collector.Collector | None = None,
     start_worker: bool = True,
+    reader_notes: newsletter_reader_notes.ReaderNotes | None = None,
 ) -> fastapi.FastAPI:
     """Assemble HTTP routes; the lifespan alone opens providers and storage.
 
@@ -71,6 +73,7 @@ def create_app(
             todofy=todofy,
             collector=collector,
             start_worker=start_worker,
+            reader_notes=reader_notes,
         ),
         docs_url=None,
         redoc_url=None,
@@ -90,6 +93,15 @@ def create_app(
         if start_worker and not task_healthy(app):
             raise fastapi.HTTPException(503, "Collection worker is unavailable")
         value = await _body(settings, request, editorial_pb2.StartRunRequest)
+        # Read before admission so a slow relay never holds the gate; a new
+        # run freezes it, a repeated request ignores it.
+        reader_feedback = (
+            await _reader_notes(app).feedback()
+            if isinstance(
+                _worker(app).pipeline, newsletter_workflow_pipeline.DagPipeline
+            )
+            else []
+        )
         with _store(app).deployment.activity("admission"):
             runs: repository.RunRepository = app.state.runs
             if previous := runs.existing(value):
@@ -118,6 +130,7 @@ def create_app(
                             settings,
                             app.state.workflow_state,
                             value["issue_date"],
+                            reader_feedback=reader_feedback,
                         )
                     )
                 else:
@@ -193,7 +206,9 @@ def create_app(
         dependencies=[fastapi.Depends(_auth(settings, "send"))],
     )
     async def send(
-        edition_id: str, request: fastapi.Request
+        edition_id: str,
+        request: fastapi.Request,
+        background: fastapi.BackgroundTasks,
     ) -> responses.JSONResponse:
         """Send only the explicitly approved frozen normal edition."""
         value = await _approval(settings, edition_id, request)
@@ -203,6 +218,10 @@ def create_app(
             value,
             real_delivery=settings.mail_backend == "resend",
         )
+        if edition.get("delivery_state") == "provider_accepted":
+            # Best effort after the response, so the sender's deadline never
+            # waits on it: the assistant's copy of the headlines.
+            background.add_task(_reader_notes(app).share, edition)
         return _response(edition, editorial_pb2.Edition)
 
     deployment_api.register(app, _auth(settings, "send"))
@@ -249,6 +268,10 @@ def _worker(app: fastapi.FastAPI) -> worker.Worker:
 
 def _mail(app: fastapi.FastAPI) -> adapters.MailAdapter:
     return cast(adapters.MailAdapter, app.state.mail)
+
+
+def _reader_notes(app: fastapi.FastAPI) -> newsletter_reader_notes.ReaderNotes:
+    return cast(newsletter_reader_notes.ReaderNotes, app.state.reader_notes)
 
 
 def task_healthy(app: fastapi.FastAPI) -> bool:

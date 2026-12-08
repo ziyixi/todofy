@@ -132,9 +132,8 @@ export interface Env extends OpsPolicySecrets {
    */
   readonly GITHUB_ACTIONS_TOKEN?: string;
   /**
-   * Optional: the owner's fallback mail (alert-mail.ts), a Resend key that can only send and the sender address on a
-   * domain verified there; mail goes only to ACCESS_OWNER. Sent only to api.resend.com; never logged, served or stored.
-   * Without both Home sends no mail.
+   * Retired with the fallback mail (docs/design.md §5.6): declared so a release accepts the Worker's existing values;
+   * nothing reads them and Home sends no mail.
    */
   readonly ALERT_MAIL_API_KEY?: string;
   readonly ALERT_MAIL_FROM?: string;
