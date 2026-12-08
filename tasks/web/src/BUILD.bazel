@@ -140,6 +140,11 @@ js_library(
 )
 
 js_library(
+    name = "src__expanded-tasks",
+    srcs = [":expanded-tasks.ts"],
+)
+
+js_library(
     name = "src__task-drag",
     srcs = [":task-drag.ts"],
     deps = [":src__api"],
@@ -375,6 +380,7 @@ js_library(
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
         ":src__dates",
+        ":src__expanded-tasks",
         ":src__useDeleteConfirmation",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -1403,6 +1409,7 @@ proto_vitest_test(
         ":src__components__TaskRow",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        ":src__expanded-tasks",
         ":src__outdated",
         ":src__recurrence-controls",
         ":src__routes",
@@ -1428,6 +1435,20 @@ proto_vitest_test(
         "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__expanded-tasks_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":expanded-tasks.test.ts"],
+    deps = [
+        ":src__expanded-tasks",
         "//tasks/web:node_modules/vitest",
     ],
 )

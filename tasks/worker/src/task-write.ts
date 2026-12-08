@@ -8,11 +8,12 @@ import type {
   DeleteTaskRequest,
   CompleteTaskRequest,
   ReopenTaskRequest,
+  UndeleteTaskRequest,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { addDays, clampMonthEnd, daysBetween, localDate, nextOccurrence } from '@ziyixi/task-dates';
 import { checkedId, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
-import { conflict, invalid, precondition } from './errors.ts';
+import { conflict, invalid, missing, precondition, storage } from './errors.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
 import { getTask } from './task-read.ts';
 import { taskValues, validateTask } from './task-validation.ts';
@@ -284,6 +285,69 @@ export async function deleteTask(db: D1Database, input: DeleteTaskRequest, now: 
     ],
   );
   return create(EmptySchema);
+}
+/**
+ * Restores a deleted task with what its delete removed: DeleteTask stamps the subtree, its Focus queue rows and
+ * dependencies with one deletion time, so exactly those come back; anything deleted at another time stays deleted.
+ * The reference triggers refuse a task whose project, section, parent or labels no longer exist, so the subtree is
+ * restored one level per statement, parents first. A replay answers the task as it is now.
+ */
+export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, now: number, zone: string) {
+  const hash = await fingerprint('undeleteTask', input);
+  const id = resourceId(input.name, 'tasks');
+  const previous = await replay(db, input.requestId, hash);
+  if (previous === null) {
+    const old = await storage(() =>
+      db
+        .prepare('SELECT revision,deleted_at FROM tasks WHERE id=?')
+        .bind(checkedId(id))
+        .first<{ revision: number; deleted_at: number | null }>(),
+    );
+    if (!old) missing();
+    const deletedAt = old.deleted_at;
+    if (deletedAt === null) precondition('Task is not deleted');
+    const gone = await storage(() =>
+      db
+        .prepare(
+          `WITH RECURSIVE gone(id,depth) AS (SELECT id,0 FROM tasks WHERE id=? AND deleted_at=? UNION ALL
+          SELECT t.id,g.depth+1 FROM tasks t JOIN gone g ON t.parent_id=g.id WHERE t.deleted_at=? AND g.depth<32)
+          SELECT id,depth FROM gone`,
+        )
+        .bind(id, deletedAt, deletedAt)
+        .all<{ id: string; depth: number }>(),
+    );
+    const levels: string[][] = [];
+    for (const row of gone.results) (levels[row.depth] ??= []).push(row.id);
+    const ids = JSON.stringify(gone.results.map((row) => row.id));
+    await commit(
+      db,
+      { requestId: input.requestId, hash, table: 'tasks', id, revision: old.revision, deleted: true, response: '{}', now },
+      [
+        ...levels.map((level) =>
+          db
+            .prepare(
+              'UPDATE tasks SET deleted_at=NULL,revision=revision+1,updated_at=? WHERE deleted_at=? AND id IN (SELECT value FROM json_each(?))',
+            )
+            .bind(now, deletedAt, JSON.stringify(level)),
+        ),
+        db
+          .prepare(
+            'UPDATE day_steps SET deleted_at=NULL,updated_at=? WHERE deleted_at=? AND task_id IN (SELECT value FROM json_each(?))',
+          )
+          .bind(now, deletedAt, ids),
+        // An edge returns only when both of its tasks are live again.
+        db
+          .prepare(
+            `UPDATE task_dependencies SET deleted_at=NULL,updated_at=? WHERE deleted_at=?
+            AND (task_id IN (SELECT value FROM json_each(?)) OR prerequisite_id IN (SELECT value FROM json_each(?)))
+            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.task_id AND deleted_at IS NULL)
+            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.prerequisite_id AND deleted_at IS NULL)`,
+          )
+          .bind(now, deletedAt, ids, ids),
+      ],
+    );
+  }
+  return taskMessage(await getTask(db, id), localDate(now, zone));
 }
 export async function completeTask(db: D1Database, input: CompleteTaskRequest, now: number, zone: string) {
   const hash = await fingerprint('completeTask', input);

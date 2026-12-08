@@ -397,6 +397,14 @@ export function App() {
           {notice && !outdated && (
             <div className="notice" role="status">
               {notice}
+              {actions.canUndo && (
+                <button
+                  className="text-button"
+                  onClick={() => void actions.undo()}
+                >
+                  Undo
+                </button>
+              )}
               <button className="text-button" onClick={() => setNotice("")}>
                 Dismiss
               </button>

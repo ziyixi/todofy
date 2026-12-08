@@ -183,6 +183,55 @@ test('parent completion and deletion include descendants', async () => {
   expect((await harness.fetch(`/api/tasks/v1/${child.name}`)).status).toBe(404);
 });
 
+test('undelete restores exactly what one delete removed and refuses a child of a deleted parent', async () => {
+  const parent = await createTask('Undelete parent synthetic');
+  const child = await createTask('Undelete child synthetic', { parent_id: parent.id });
+  const earlier = await createTask('Undelete earlier child synthetic', { parent_id: parent.id });
+  const dependent = await createTask('Undelete dependent synthetic');
+  const now = Date.now();
+  await harness.db.batch([
+    harness.db
+      .prepare('INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES(?,?,?,?,?)')
+      .bind('2026-10-20', child.id, 1, now, now),
+    harness.db
+      .prepare('INSERT INTO task_dependencies(task_id,prerequisite_id,created_at,updated_at) VALUES(?,?,?,?)')
+      .bind(dependent.id, child.id, now, now),
+  ]);
+  const remove = (task: WireTask) =>
+    harness.mutate('DELETE', `/api/tasks/v1/${task.name}?etag=${task.etag}&request_id=${randomUUID()}`);
+  // A child deleted on its own, a moment earlier, stays deleted when its parent comes back.
+  expect((await remove(earlier)).status).toBe(200);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const current = (await (await harness.fetch(`/api/tasks/v1/${parent.name}`)).json()) as WireTask;
+  expect((await remove(current)).status).toBe(200);
+  const orphan = await harness.mutate('POST', `/api/tasks/v1/${child.name}:undelete`, { request_id: randomUUID() });
+  expect(orphan.status).toBe(400);
+  expect((await harness.fetch(`/api/tasks/v1/${child.name}`)).status).toBe(404);
+  const requestId = randomUUID();
+  const restored = await harness.mutate('POST', `/api/tasks/v1/${parent.name}:undelete`, { request_id: requestId });
+  expect(restored.status, await restored.clone().text()).toBe(200);
+  const task = (await restored.json()) as WireTask & { child_count?: number };
+  expect(task.id).toBe(parent.id);
+  expect(task.child_count).toBe(1);
+  expect((await harness.fetch(`/api/tasks/v1/${child.name}`)).status).toBe(200);
+  expect((await harness.fetch(`/api/tasks/v1/${earlier.name}`)).status).toBe(404);
+  const queued = await harness.db
+    .prepare('SELECT deleted_at FROM day_steps WHERE task_id=?')
+    .bind(child.id)
+    .first<{ deleted_at: number | null }>();
+  expect(queued?.deleted_at).toBeNull();
+  const edge = await harness.db
+    .prepare('SELECT deleted_at FROM task_dependencies WHERE task_id=? AND prerequisite_id=?')
+    .bind(dependent.id, child.id)
+    .first<{ deleted_at: number | null }>();
+  expect(edge?.deleted_at).toBeNull();
+  // A lost response replays as the task; undeleting a live task is refused.
+  const replayed = await harness.mutate('POST', `/api/tasks/v1/${parent.name}:undelete`, { request_id: requestId });
+  expect(((await replayed.json()) as WireTask).id).toBe(parent.id);
+  const live = await harness.mutate('POST', `/api/tasks/v1/${parent.name}:undelete`, { request_id: randomUUID() });
+  expect(live.status).toBe(400);
+});
+
 test('project archive reaches the change feed without losing task identity', async () => {
   const response = await harness.mutate(
     'POST',
