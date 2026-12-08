@@ -122,12 +122,16 @@ jobs:
     name: Plan the private release
     needs: select
     # Planned from the shadow base (in new mode, the released parent); from the source itself there is nothing to plan.
+    # The pinned private commit must be on the private main (a rehearsal's too) and descend from the base's gitlink
+    # (in new mode, the released private commit), which the base must have.
     if: github.repository == 'ziyixi/todofy' && needs.select.outputs.proceed == 'true' && needs.select.outputs.shadow_base != github.sha
     uses: ./.github/workflows/private-check.yml
     with:
       revision: ${{ needs.select.outputs.revision }}
       base: ${{ needs.select.outputs.shadow_base }}
       verified: true
+      require_on_main: true
+      forward: required
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
@@ -174,7 +178,8 @@ jobs:
 
   # The private release in new mode: CI's private release caller's revision, permissions and secrets, through the
   # same private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
-  # earlier admit and skips it), never with a calibration input, and only when the plan selected a release.
+  # earlier admit and skips it), never with a calibration input, and only when the plan selected a release. Inside
+  # the lock and before any private action, the release refuses to run once main has moved past this commit.
   # Every job from here on states !cancelled() and its needs' results: a bare condition gets GitHub's implicit
   # success(), which reads the whole needs chain and so would skip it after a skipped plan or release that admit or
   # home ran past (actions/runner#491, #2205).
@@ -197,6 +202,7 @@ jobs:
     uses: ./.github/workflows/private-release.yml
     with:
       revision: ${{ needs.select.outputs.revision }}
+      require_current_main: true
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

@@ -216,7 +216,7 @@ function ServiceCard({ service, delivery }: { service: ServiceState | undefined;
       {unknown.length > 0 ? (
         <p className="muted small">{unknown.map(([kind, n]) => `${UNKNOWN_CATEGORIES[kind] ?? kind} ${String(n)}`).join(' · ')}；先核对，再处理。</p>
       ) : null}
-      <p className="muted small">与 Fleet 读取同一份记录；发布冻结时只读查询照常可用。</p>
+      <p className="muted small">与服务器读取同一份记录；发布冻结时只读查询照常可用。</p>
     </section>
   );
 }

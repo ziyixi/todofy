@@ -420,6 +420,8 @@ jobs:
       revision: ${{ needs.private-prep.outputs.private_sha }}
       base: ${{ needs.private-prep.outputs.base }}
       verified: ${{ needs.private-prep.outputs.private_verified == 'true' }}
+      # The pin moves only forward from the base's gitlink; a run without a base (a dispatch) is not checked.
+      forward: when-base
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:

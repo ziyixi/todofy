@@ -1,6 +1,6 @@
 /* Mail Hero's styles on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in main.tsx): every colour is a
-   --pc-* token, the type is the shared stack and scale, borders instead of shadows (overlays excepted). Light only until
-   the site-wide night scheme. */
+   --pc-* token, the type is the shared stack and scale, borders instead of shadows (overlays excepted). The page opts in
+   to the shared night scheme (data-color-scheme="auto" in index.html), so the dark values come from the tokens too. */
 :root {
   font-family: var(--pc-font-sans);
   color: var(--pc-fg);

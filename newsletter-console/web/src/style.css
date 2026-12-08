@@ -1,9 +1,9 @@
-/* Light theme only: the shared Personal Cloud tokens (warm paper ground, off-white cards, ink text, one ink-blue
-   accent) and the shared app bar. Every state is a shape and a word; colour only reinforces them. Hairlines, no
+/* The shared Personal Cloud tokens (warm paper ground, off-white cards, ink text, one ink-blue accent) and the shared
+   app bar; the page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so the dark values
+   come from the shared tokens too. Every state is a shape and a word; colour only reinforces them. Hairlines, no
    shadows, no gradients. Issue text is set in a serif, everything else in the system's CJK sans with tabular numerals. */
 :root {
   /* The console's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
-  color-scheme: light;
   --bg: var(--pc-bg);
   --surface: var(--pc-surface);
   --surface-2: var(--pc-surface-2);
@@ -23,10 +23,14 @@
   --bad: var(--pc-danger);
   --bad-bar: var(--pc-danger-bar);
   --bad-bg: var(--pc-danger-bg);
+  --bad-border: var(--pc-danger-border);
   --unknown: var(--pc-info);
   --notice-bg: var(--pc-warn-bg);
+  --notice-border: var(--pc-warn-border);
   --serif: var(--pc-font-read);
   --mono: var(--pc-font-mono);
+  /* Mail and chart images are drawn for a white page, so they keep one in both schemes. */
+  --light-content: #fff;
 }
 *,
 *::before,
@@ -183,7 +187,7 @@ button:disabled {
 }
 .attention.bad {
   background: var(--bad-bg);
-  border-color: #e6cfc9;
+  border-color: var(--bad-border);
 }
 .refresh-failed {
   margin-top: 10px;
@@ -343,11 +347,11 @@ button:disabled {
 .button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--pc-on-accent);
 }
 .button.primary:hover {
-  background: #244e76;
-  border-color: #244e76;
+  background: color-mix(in srgb, var(--accent) 86%, var(--fg));
+  border-color: color-mix(in srgb, var(--accent) 86%, var(--fg));
 }
 
 /* Service state */
@@ -828,11 +832,11 @@ tbody tr:last-child th {
 }
 .failure.bad {
   background: var(--bad-bg);
-  border-color: #e6cfc9;
+  border-color: var(--bad-border);
 }
 .failure.warn {
   background: var(--notice-bg);
-  border-color: #eadbb8;
+  border-color: var(--notice-border);
 }
 .failure h2 {
   font-size: 1.1rem;
@@ -1156,7 +1160,6 @@ tbody tr:last-child th {
 }
 .issue-card:hover {
   border-color: var(--border-strong);
-  background: #fefdfb;
 }
 .issue-card:hover .issue-title {
   color: var(--accent);
@@ -1341,7 +1344,7 @@ tbody tr:last-child th {
   margin-top: 16px;
   border: 1px solid var(--line);
   border-radius: var(--pc-radius-m);
-  background: #fff;
+  background: var(--light-content);
 }
 .reader-chart figcaption .reader-text {
   margin-top: 12px;
@@ -1472,7 +1475,7 @@ tbody tr:last-child th {
   height: min(80vh, 1200px);
   border: 1px solid var(--border);
   border-radius: var(--pc-radius-l);
-  background: #fff;
+  background: var(--light-content);
 }
 .mail-text {
   margin: 0;
@@ -1631,11 +1634,12 @@ tbody tr:last-child th {
 .models-list {
   overflow-wrap: anywhere;
 }
+/* One hue in three strengths, then a neutral, so stacked bars read as one family in both schemes. */
 .usage-chart {
-  --s0: #2b5c8a;
-  --s1: #7d9dbd;
-  --s2: #b8c9d9;
-  --s3: #8c8578;
+  --s0: var(--pc-series-1);
+  --s1: color-mix(in srgb, var(--pc-series-1) 60%, var(--surface));
+  --s2: color-mix(in srgb, var(--pc-series-1) 35%, var(--surface));
+  --s3: var(--pc-tick);
 }
 .usage-chart .legend {
   margin-bottom: 14px;

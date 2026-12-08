@@ -716,6 +716,10 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             caller["with"]["revision"], "${{ needs.private-prep.outputs.private_sha }}"
         )
         self.assertEqual(caller["with"]["base"], "${{ needs.private-prep.outputs.base }}")
+        # The pin moves only forward from the base's gitlink when the base pins one; its needs stay exactly the prep.
+        self.assertEqual(caller["with"]["forward"], "when-base")
+        self.assertNotIn("require_on_main", caller["with"])
+        self.assertEqual(caller["needs"], "private-prep")
         self.assertEqual(
             caller["secrets"],
             {"private_ssh_key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"},
@@ -737,7 +741,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 "path": "private",
                 "ssh-key": "${{ secrets.private_ssh_key }}",
                 "history": "ancestry",
-                "branch": "${{ github.ref == 'refs/heads/main' && 'main' || 'any' }}",
+                "branch": "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}",
             },
         )
         plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))

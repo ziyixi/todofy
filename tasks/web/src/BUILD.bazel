@@ -1536,6 +1536,20 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__night_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2 + [
+        "//tasks/web:application_sources",
+        "//tasks/web:node_modules/@ziyixi/ui-tokens",
+    ],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":night.test.ts"],
+    deps = ["//tasks/web:node_modules/vitest"],
+)
+
+proto_vitest_test(
     name = "src__dates_test",
     config = "//tasks/web:test_config",
     data = COMMON_TEST_DATA,

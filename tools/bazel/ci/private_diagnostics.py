@@ -148,10 +148,16 @@ K3S_REASONS = frozenset(
 
 
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
+# oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
+# written; each fails alone, so a run names the value that is wrong without showing it.
 STEPS = frozenset(
     {
         "source",
         "configuration",
+        "oidc_client",
+        "oidc_secret",
+        "owner",
+        "service_tokens",
         "tunnel_token",
         "namespace",
         "secrets",
