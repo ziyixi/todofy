@@ -19,6 +19,9 @@ js_library(name = "runtime_test_config", srcs = ["vitest.runtime.config.ts"])
 proto_package(name = "proto_types_package", deps = ["//storage/worker/src:lib"])
 workspace_package_link(name = "proto_types_link", src = ":proto_types_package", runtime_dependencies = ["@bufbuild/protobuf"])
 workspace_package_link(name = "edge_auth_types_link", src = "//packages/edge-auth:pkg")
+# The shared stylesheets and the server-written switcher the owner console inlines (src/ui.ts).
+workspace_package_link(name = "ui_shell_link", src = "//packages/ui-shell:pkg")
+workspace_package_link(name = "ui_tokens_link", src = "//packages/ui-tokens:pkg")
 
 ts_project(
     name = "types",
@@ -27,7 +30,7 @@ ts_project(
     resolve_json_module = True,
     deps = [
         ":edge_auth_types_link", ":proto_types_link", ":node_modules/@cloudflare/workers-types", ":node_modules/@types/node", ":node_modules/smol-toml",
-        ":node_modules/vitest", "//storage/worker/src:lib",
+        ":node_modules/vitest", ":ui_shell_link", ":ui_tokens_link", "//storage/worker/src:lib",
     ],
 )
 alias(name = "typecheck", actual = ":types_typecheck")
@@ -43,7 +46,7 @@ ts_project(
     tsconfig = {"compilerOptions": {"noEmit": True}, "include": [], "exclude": []},
     deps = [
         ":edge_auth_types_link", ":proto_types_link", ":node_modules/@cloudflare/workers-types", ":node_modules/@types/node", ":node_modules/esbuild",
-        ":node_modules/miniflare", ":node_modules/vitest", "//storage/worker/src:lib", "//tools/workerd-cpu:types",
+        ":node_modules/miniflare", ":node_modules/vitest", ":ui_shell_link", ":ui_tokens_link", "//storage/worker/src:lib", "//tools/workerd-cpu:types",
     ],
 )
 wrangler.wrangler_binary(name = "wrangler")
@@ -57,7 +60,8 @@ eslint_test(
         "package.json", "tsconfig.json", ":application_sources", ":edge_auth_types_link", ":proto_types_link",
         ":node_modules/@cloudflare/workers-types", ":node_modules/@eslint/js", ":node_modules/@types/node", ":node_modules/esbuild",
         ":node_modules/eslint", ":node_modules/miniflare", ":node_modules/smol-toml", ":node_modules/typescript", ":node_modules/typescript-eslint",
-        ":node_modules/vitest", "//storage/worker/src:lib", "//storage/worker/test:runtime_helpers", "//storage/worker/test:source_runtime_tsconfig_json",
+        ":node_modules/vitest", ":ui_shell_link", ":ui_tokens_link", "//storage/worker/src:lib", "//storage/worker/test:runtime_helpers",
+        "//storage/worker/test:source_runtime_tsconfig_json",
         "//tools/workerd-cpu:types",
     ],
 )

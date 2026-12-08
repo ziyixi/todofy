@@ -1,31 +1,35 @@
-// The owner console: one HTML document and one same-origin script (CSP script-src 'self'), in Home and Fleet's
-// light warm-paper, ink-blue style. Status words carry a shape; colour only reinforces them. No polling.
-const STYLE = String.raw`
-:root{color-scheme:light;--bg:#f3f1ec;--surface:#fcfbf8;--surface-2:#f6f4ef;--fg:#1d2126;--fg-2:#3a3f46;--muted:#5a5f66;
---faint:#8c8578;--border:#dcd7cc;--line:#eeeae2;--axis:#cfc9bc;--accent:#2b5c8a;--accent-bg:#e4ecf4;--ok:#1e6b43;
---warn:#7a4b00;--warn-bar:#d29a2c;--bad:#9a2b21;--bad-bar:#b8392e;--bad-bg:#f8eeeb;--unknown:#46536a;--notice-bg:#fbf1dc;
---s1:#2b5c8a;--s2:#1b6a64;--s3:#b9ae98;--mono:ui-monospace,'SF Mono',Menlo,monospace}
+// The owner console: one HTML document and one same-origin script (CSP script-src 'self'). The shared stylesheets
+// (@ziyixi/ui-tokens, @ziyixi/ui-shell) come first, inlined as text, then the console's own rules, whose names below
+// are aliases of the shared tokens. The bar is the shared app bar with the server-written switcher. Status words
+// carry a shape; colour only reinforces them. No polling.
+import tokens from '@ziyixi/ui-tokens/tokens.css';
+import shell from '@ziyixi/ui-shell/shell.css';
+import { switcherHtml } from '@ziyixi/ui-shell/markup';
+
+const OWN_STYLE = String.raw`
+:root{color-scheme:light;--bg:var(--pc-bg);--surface:var(--pc-surface);--surface-2:var(--pc-surface-2);--fg:var(--pc-fg);
+--fg-2:var(--pc-fg-2);--muted:var(--pc-muted);--faint:var(--pc-tick);--border:var(--pc-border);--line:var(--pc-line);
+--axis:var(--pc-border-strong);--accent:var(--pc-accent);--accent-bg:var(--pc-accent-bg);--ok:var(--pc-ok);--warn:var(--pc-warn);
+--warn-bar:var(--pc-warn-bar);--bad:var(--pc-danger);--bad-bar:var(--pc-danger-bar);--bad-bg:var(--pc-danger-bg);--unknown:var(--pc-info);
+--notice-bg:var(--pc-warn-bg);--s1:var(--pc-series-1);--s2:var(--pc-series-2);--s3:var(--pc-series-8);--mono:var(--pc-font-mono)}
 *,*::before,*::after{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;
+body{margin:0;background:var(--bg);color:var(--fg);font:var(--pc-text-m)/1.6 var(--pc-font-sans);
 font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
-main{max-width:1120px;margin:0 auto;padding:32px 24px 48px}
+.top{position:sticky;top:0;z-index:10}
+main{width:min(var(--pc-content),100%);margin:0 auto;padding:24px var(--pc-space-4) 48px}
 h1,h2,h3,p,dl,dd,ul{margin:0}ul{padding:0;list-style:none}
-h1{font-size:clamp(1.5rem,3.4vw,1.9rem);font-weight:700;letter-spacing:.01em}h2{font-size:1.05rem;font-weight:700}h3{font-size:.95rem;font-weight:650}
+h1{font-size:var(--pc-text-xl);font-weight:700}h2{font-size:1.05rem;font-weight:700}h3{font-size:.95rem;font-weight:600}
+.page-head{margin-bottom:20px}.page-head .muted{margin-top:4px}
 code{font-family:var(--mono);font-size:.84rem;overflow-wrap:anywhere}a{color:var(--accent)}
-.muted{color:var(--muted);font-size:.87rem}.eyebrow{font-size:.72rem;letter-spacing:.14em;color:var(--muted);margin-bottom:6px}
+.muted{color:var(--muted);font-size:.87rem}
 button,input{font:inherit;color:var(--fg)}
 button{font-size:.9rem;border:1px solid var(--border);border-radius:8px;padding:7px 14px;background:var(--surface);white-space:nowrap;cursor:pointer}
 button:hover{background:var(--surface-2)}button:disabled{opacity:.55;cursor:default}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fcfbf8}button.primary:hover{background:#234b72}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--pc-on-accent)}button.primary:hover{background:var(--pc-accent-fg)}
 button.quiet{border-color:transparent;background:transparent;color:var(--muted);padding:6px 8px}button.quiet:hover{color:var(--fg);background:var(--surface-2)}
-button.danger{color:var(--bad);border-color:#e3a59d;background:var(--bad-bg)}
+button.danger{color:var(--bad);border-color:var(--pc-danger-border);background:var(--bad-bg)}
 a:focus-visible,button:focus-visible,input:focus-visible,.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
-.masthead{display:flex;gap:20px;align-items:flex-end;justify-content:space-between}.masthead .muted{margin-top:6px}
-.refresh{display:flex;align-items:center;gap:12px}
-.tabs{display:flex;gap:28px;margin:24px 0 22px;border-bottom:1px solid var(--border)}
-.tabs a{padding:8px 0 10px;margin-bottom:-1px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent}
-.tabs a[aria-current=page]{color:var(--fg);font-weight:650;border-bottom-color:var(--accent)}
-section{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:22px 24px;margin-bottom:16px}
+main section{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:22px 24px;margin-bottom:16px}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:14px}.head .muted{font-size:.82rem}
 .mark{white-space:nowrap;font-weight:600}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.unknown{color:var(--unknown)}
 .status h2{font-size:1.35rem}.status .line{color:var(--fg-2);margin-top:6px}.status .past{margin-top:2px}
@@ -65,7 +69,7 @@ h2 .muted{font-weight:400;margin-left:4px}.group>h3 span{font-weight:400;color:v
 .row .name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-weight:600;min-width:0;overflow-wrap:anywhere}
 .row .meta{grid-column:1;color:var(--muted);font-size:.84rem}.row .confirm{grid-column:1/-1}
 .badge{display:inline-block;font-size:.75rem;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--fg-2)}
-.badge.rw{background:var(--accent-bg);border-color:#b8cde2;color:var(--accent)}
+.badge.rw{background:var(--accent-bg);border-color:var(--pc-info-border);color:var(--accent)}
 form.create{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto auto;gap:12px;align-items:end;padding:16px;margin-bottom:16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
 form label{display:grid;gap:4px;font-size:.84rem;color:var(--muted)}form.connect{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
 input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
@@ -73,7 +77,7 @@ input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8
 .seg label{position:relative;display:block}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;width:auto}
 .seg span{display:block;padding:5px 12px;border-radius:7px;font-size:.87rem;color:var(--muted);white-space:nowrap}
 .seg input:checked+span{background:var(--accent-bg);color:var(--accent);font-weight:650}
-.issued{margin-bottom:16px;padding:14px 16px;border-radius:10px;border:1px solid #e2c27f;background:var(--notice-bg)}
+.issued{margin-bottom:16px;padding:14px 16px;border-radius:10px;border:1px solid var(--pc-warn-border);background:var(--notice-bg)}
 .issued .secret{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
 .issued code{flex:1 1 20em;min-width:0;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border)}
 .table-scroll{overflow:auto;border:1px solid var(--line);border-radius:8px}
@@ -87,26 +91,32 @@ thead th{background:var(--surface-2);font-weight:600;border-top:0}th:first-child
 footer{margin-top:24px;font-size:.85rem;color:var(--muted)}
 #status:empty{display:none}#status{margin:-8px 0 16px;color:var(--fg-2)}[role=alert]{color:var(--bad)}
 @media(max-width:860px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cards,.facts{grid-template-columns:1fr}form.create{grid-template-columns:1fr 1fr}}
-@media(max-width:600px){main{padding:20px 16px 40px}.masthead{flex-direction:column;align-items:flex-start;gap:12px}
-section{padding:18px 16px;border-radius:10px}.tabs{gap:24px;margin-top:18px}.tiles>div{padding:12px}.tiles dd.value{font-size:1.15rem}
+@media(max-width:600px){main{padding:20px 16px 40px}#updated{display:none}
+main section{padding:18px 16px;border-radius:10px}.tiles>div{padding:12px}.tiles dd.value{font-size:1.15rem}
 form.create{grid-template-columns:1fr}.seg{display:flex}.seg label{flex:1}.seg span{text-align:center}
 .folders li{grid-template-columns:minmax(0,1fr) auto}.folders .size{grid-area:1/2}.folders .bar{grid-area:2/1/3/3}
 .facts div{grid-template-columns:6em 1fr}.events li{grid-template-columns:1fr}.events .detail{text-align:left}}
 `;
 
-export const PAGE = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>存储</title>
-<style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body><main>
-<header class="masthead"><div><p class="eyebrow">PERSONAL CLOUD / STORAGE</p><h1>存储</h1>
+const STYLE = tokens + shell + OWN_STYLE;
+
+/** The console's one document; the switcher links each app in the zone of `hostname`, the request's host. */
+export function page(hostname: string): string {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>概览 · 存储</title>
+<meta name="theme-color" content="#f3f1ec"><style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body>
+<header class="pc-appbar top"><div class="pc-appbar-inner">${switcherHtml({ current: 'storage', here: { hostname } })}
+<nav class="pc-tabs tabs" aria-label="视图"><a class="pc-tab" href="#overview">概览</a><a class="pc-tab" href="#keys">密钥</a><a class="pc-tab" href="#activity">活动</a></nav>
+<div class="pc-appbar-end"><span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button></div></div></header>
+<main><div class="page-head"><h1 id="view-title">概览</h1>
 <p class="muted">应用用命名空间密钥读写独立的 Dropbox 应用文件夹。断开连接或撤销密钥都不会删除文件。</p></div>
-<div class="refresh"><span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button></div></header>
-<nav class="tabs" aria-label="视图"><a href="#overview">概览</a><a href="#keys">密钥</a><a href="#activity">活动</a></nav>
 <p id="status" role="status" aria-live="polite"></p>
 <div data-view="overview"><section class="status" id="summary"><p class="muted">正在读取状态…</p></section>
 <section id="trend" hidden></section><section id="namespaces" hidden></section><section id="connection" hidden></section></div>
 <div data-view="keys" hidden><section id="keys"><p class="muted">正在读取密钥…</p></section></div>
 <div data-view="activity" hidden><section id="failures"><p class="muted">正在读取活动…</p></section><section id="daily" hidden></section><section id="operations" hidden></section></div>
 <footer id="footer"></footer></main></body></html>`;
+}
 
 export const SCRIPT = String.raw`'use strict';
 const byId=(id)=>document.getElementById(id);
@@ -359,8 +369,14 @@ h('p',{class:'note',text:'计数先在内存中累计，约 30 秒写入一次�
 function renderFooter(){byId('footer').replaceChildren('版本 ',h('code',{text:state.build_sha||'本地开发'}),' · 状态库 '+bytes(state.state_size_bytes));}
 function route(){const view=['overview','keys','activity'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';
 for(const el of document.querySelectorAll('[data-view]'))el.hidden=el.dataset.view!==view;
-for(const a of document.querySelectorAll('.tabs a')){if(a.getAttribute('href')==='#'+view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+document.querySelector('.page-head .muted').hidden=view!=='overview';
+for(const a of document.querySelectorAll('.tabs a')){if(a.getAttribute('href')==='#'+view){a.setAttribute('aria-current','page');
+byId('view-title').textContent=a.textContent;document.title=a.textContent+' · 存储';}else a.removeAttribute('aria-current');}
 if(state&&view==='overview')renderTrend();}
+// The shared switcher is a <details> that opens and closes by itself; Escape and a press outside close it too.
+const switcher=document.querySelector('details.pc-switcher');
+addEventListener('keydown',(e)=>{if(e.key==='Escape'&&switcher?.open){switcher.open=false;switcher.querySelector('summary').focus();}});
+addEventListener('pointerdown',(e)=>{if(switcher?.open&&!switcher.contains(e.target))switcher.open=false;});
 function render(){renderSummary();renderTrend();renderNamespaces();renderConnection();renderKeys();renderActivity();renderFooter();byId('updated').textContent='更新于 '+clock(Date.now());}
 async function load(){state=await api('overview');render();}
 addEventListener('hashchange',route);addEventListener('resize',()=>{if(state&&!byId('trend').closest('[data-view]').hidden)renderTrend();});route();
