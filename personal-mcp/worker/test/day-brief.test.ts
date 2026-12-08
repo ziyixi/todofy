@@ -50,7 +50,8 @@ function home(): ReadHomeResponse {
     head_seq: 8, control_unavailable_count: 0 };
 }
 
-function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean; now?: Date } = {}) {
+function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDown?: boolean; now?: Date;
+  weeklyCycles?: unknown[] } = {}) {
   const seen: Seen[] = [];
   const binding = (source: 'mail' | 'tasks', backend: Backend) => ({ fetch(request: Request) {
     const url = new URL(request.url);
@@ -63,7 +64,8 @@ function setup(sources: { mail?: Backend; tasks?: Backend; due?: boolean; homeDo
       readUsage: () => Promise.reject(new Error('unused')) } };
   const notices = { readNotices: () => ({ due: sources.due ?? false, notices: sources.due ? [{ source: 'private-app',
     notice_id: 'n1', due: true, status_label: 'Synthetic due', title: 'Synthetic cycle', summary: 'Synthetic summary text',
-    items: [{ title: 'Synthetic item', detail: '' }], due_at: null, countdown_days: 0, updated_at: '2026-10-21T00:00:00Z' }] : [] }) };
+    items: [{ title: 'Synthetic item', detail: '' }], due_at: null, countdown_days: 0, updated_at: '2026-10-21T00:00:00Z' }] : [],
+    ...(sources.weeklyCycles ? { weekly_cycles: sources.weeklyCycles } : {}) }) };
   const call = createToolCaller('day-brief', server => { registerDayBrief(server, env, notices, () => sources.now ?? NOW); });
   return { seen, call };
 }
@@ -146,4 +148,14 @@ it('names a failed source and still answers the others', async () => {
   expect(answer).not.toHaveProperty('home');
   expect(answer).toHaveProperty('tasks');
   expect((await call('day_brief', { mode: 'loud' })).result?.isError).toBe(true);
+});
+
+it('passes a private app\'s weekly cycle codes through beside the notices', async () => {
+  const cycle = { source: 'private-app', cycle: '2026-W50', state: 'quality_blocked', pipeline_state: null,
+    reason: 'QUALITY_REPORT_STALE', late: true, blocker_groups: 2, updated_at: '2026-10-21T14:00:00Z' };
+  const answer = (await setup({ weeklyCycles: [cycle] }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(answer['action_notices']).toEqual({ due: false, notices: [], weekly_cycles: [cycle] });
+  expect((await setup().call('day_brief', {})).result?.structuredContent).toMatchObject({ action_notices: { due: false, notices: [] } });
+  expect(((await setup().call('day_brief', {})).result?.structuredContent as { action_notices: object }).action_notices)
+    .not.toHaveProperty('weekly_cycles');
 });

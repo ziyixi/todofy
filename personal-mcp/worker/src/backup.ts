@@ -43,8 +43,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * The store's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables).
  * 2: the operation run ledger `op_runs` (op-runs.ts).
  * 3: periodic private action notices and confirmations (private-actions.ts).
+ * 4: each private app's weekly cycle codes `private_weekly_cycles` (private-actions.ts).
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';

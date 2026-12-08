@@ -44,6 +44,12 @@ the planning week) the full read also reads Plan and adds `week`: the new week's
 Bet, so the morning brief can mention the weekly review in one line. It never creates a review task or writes
 anything; the owner saves Bets with `plan_set_bet` when they choose.
 
+A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
+`pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
+The store keeps the newest one per app (`private_weekly_cycles`, backup schema 4), `action_notice_get` returns them
+as `weekly_cycles`, and `day_brief` passes them through under `action_notices`, so the morning brief can say in one
+line where the week stands and what holds it.
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application

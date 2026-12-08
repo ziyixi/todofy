@@ -103,7 +103,7 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(3);
+  expect(SCHEMA_VERSION).toBe(4);
   expect(await rt.call('fresh', 'tables')).toEqual([
     ['deliveries', ['rowid', 'subscription_id', 'event_id', 'body', 'state', 'attempts', 'next_at', 'accepted_at', 'error_code']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
@@ -111,6 +111,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
     ['own_changes', ['rowid', 'task_id', 'etag']],
     ['private_action_confirmations', ['rowid', 'request_id', 'source', 'notice_id', 'input_hash', 'payload_json', 'state', 'requested_at', 'applied_at', 'result_summary']],
     ['private_action_notices', ['rowid', 'source', 'notice_id', 'due', 'status_label', 'title', 'summary', 'items_json', 'due_at', 'countdown_days', 'updated_at']],
+    ['private_weekly_cycles', ['rowid', 'source', 'cycle', 'state', 'pipeline_state', 'reason', 'late', 'blocker_groups', 'updated_at']],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
     ['subscriptions', ['rowid', 'id', 'owner', 'url', 'secret', 'expires_at', 'verified_at', 'name', 'arguments']],
     ['test_events', ['rowid', 'id']],
