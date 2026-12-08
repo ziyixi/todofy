@@ -1,8 +1,8 @@
 # Move the private pin only forward and release only from the current main
 
-Branch: none
-Status: follow-up
-Updated: 2026-12-08
+Branch: claude/project-thread-gvj3gz
+Status: merged
+Archived: 2026-12-08
 
 ## Done
 
@@ -36,10 +36,10 @@ Updated: 2026-12-08
   the `with:` of every Private Bazel and Private release caller.
 - `handoff/private-lane-reconcile-acceptance.md`: the checks after #286 merged moved to Done.
 
-## Remaining
+## Merged
 
-- Merged as #303 (88d7f3a0, 2026-12-08) without archiving this file; it stays here as a follow-up until the checks
-  under "After release" are observed, then moves to `docs/history/handoff/<date>-private-pin-forward.md`.
+Squash 88d7f3a0 (#303, 2026-12-08 06:31Z), gitlink 2027f309. It merged without archiving this file, so #321 kept it
+as a `Branch: none` follow-up until the checks after the release were read; they are below.
 
 ## Merge order
 
@@ -66,7 +66,21 @@ Updated: 2026-12-08
   comment only); `recipe:` is empty. Of the changed labels only `private-release.yml` is an input of the private
   `:release`, so the plan selects a private release.
 
-## After release
+## After release (observed 2026-12-08)
+
+- Merge CI 48002954429 green: `Private release in the private lane` and `Defer Home to the private lane` succeeded,
+  `Dashboard deploy` and `Private deploy` skipped, `CI gate` green, Private Bazel printed `PRIVATE_PIN_FORWARD`.
+- Lane 48003469713 at the merge commit: the plan printed `PRIVATE_PIN_FORWARD` (`forward: required`) from the private
+  `main` checkout, `PRIVATE_LANE_ADMIT go=true reason=ready release_required=true`, `Private deploy` printed
+  `PRIVATE_RELEASE_MAIN_CURRENT` and `PRIVATE_PUBLICATION_COMPLETE`, Home was built and deployed, and
+  `PRIVATE_LANE_SETTLED release=true redeploy=true home=owed`.
+- Its reconcile 48004756458 failed for two reasons outside this change: the infrastructure comparison because `main`
+  moved during it (#321), and the registration job because the second private service that #302 registered was not
+  deployed yet and its `/healthz` reports no source identity (`PRIVATE_REVISION_UNAVAILABLE`). The second is fixed by
+  `docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`; a green reconcile after a lane release is tracked
+  in `handoff/private-lane-reconcile-acceptance.md`. `metrics.py lane` was not run.
+
+## Planned checks
 
 - The merge's CI: the mode marker and `Defer Home to the private lane` succeed, `Dashboard deploy` is skipped,
   `CI gate` is green and Private Bazel prints `PRIVATE_PIN_FORWARD`.

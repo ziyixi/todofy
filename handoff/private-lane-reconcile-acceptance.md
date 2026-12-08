@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 ## Done
 
@@ -34,7 +34,10 @@ landed; since the private lane became the default, unset means `new`.
 
 1. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
    and the next settled or deferred lane run's reconcile clears it.
-2. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
+2. A green lane-triggered reconcile after a lane release past #302's pin, with the second private service's probe left
+   out of the private revision check (`docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`); #303's
+   lane release (`docs/history/handoff/2026-12-08-private-pin-forward.md`) asked for it.
+3. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
    lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 
 ## After release

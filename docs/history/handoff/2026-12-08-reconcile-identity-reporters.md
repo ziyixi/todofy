@@ -1,8 +1,8 @@
 # Leave other private services out of the reconcile's source identity check
 
 Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-08
+Status: merged
+Archived: 2026-12-08
 
 ## Done
 
@@ -22,10 +22,6 @@ reports no source identity, so every reconcile after that pin failed `Verify com
 with `PRIVATE_REVISION_UNAVAILABLE`. The same job's account inventory also failed (`PROVIDER_HTTP_404`) while that
 service's registered Worker was not deployed yet; that clears with its first deployment and is not changed here.
 
-## Remaining
-
-- Squash merge, then the checks under "After release".
-
 ## Evidence
 
 - `test_private_revision` 38 OK; three mutations (no empty-set answer, no neither-named test, no reporter check) each
@@ -34,5 +30,6 @@ service's registered Worker was not deployed yet; that clears with its first dep
 ## After release
 
 - The next lane-triggered reconcile: `Verify complete account resource registration` passes, with the private
-  revision check printing `PRIVATE_REVISION_MATCHES_PIN` once the other service is deployed.
+  revision check printing `PRIVATE_REVISION_MATCHES_PIN` once the other service is deployed. Tracked as item 2 of
+  `handoff/private-lane-reconcile-acceptance.md`.
 - Rollback: revert the squash commit (no release follows; the script is not an input of any release).
