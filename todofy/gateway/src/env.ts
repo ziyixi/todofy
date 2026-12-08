@@ -1,9 +1,19 @@
 import type { Coordinator } from './coordinator.ts';
 
 /** Bindings, vars and secrets of the gateway Worker, read the way the Python `config.py` read them. */
+/**
+ * Personal MCP's NewsletterBridge entrypoint: the newsletter's notes for the owner's assistants. The hooks host relays
+ * the newsletter's two Basic-authenticated calls to it (hooks.ts); absent until the binding is configured.
+ */
+export interface NewsletterNotes {
+  putEdition(input: unknown): Promise<{ issue_date: string; stored: true }>;
+  feedback(): Promise<{ feedback: unknown[] }>;
+}
+
 export interface Env {
   readonly ASSETS: Fetcher;
   readonly COORDINATOR: DurableObjectNamespace<Coordinator>;
+  readonly NEWSLETTER_NOTES?: NewsletterNotes;
   /** Analytics Engine dataset todofy_metrics; absent in unit tests. */
   readonly METRICS?: AnalyticsEngineDataset;
   readonly TODOFY_PUBLIC_HOST?: string;
@@ -25,7 +35,7 @@ export interface Env {
   readonly JWKS_REFRESH_COOLDOWN_MS?: string;
 }
 
-type VarName = Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS'>;
+type VarName = Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES'>;
 
 /** A trimmed var; the fallback applies only when the var is not set at all. */
 export function variable(env: Env, name: VarName, fallback = ''): string {

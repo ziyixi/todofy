@@ -30,6 +30,8 @@ MACHINE_SECURITY = {
     "/hooks/mail": [{"mailWebhook": []}],
     "/api/summary": [{"reportBasic": []}],
     "/api/recommendation": [{"reportBasic": []}],
+    "/api/newsletter/feedback": [{"reportBasic": []}],
+    "/api/newsletter/editions/{issue_date}": [{"reportBasic": []}],
     "/health": [],
 }
 
@@ -52,7 +54,7 @@ def validator(schema_name: str) -> Any:
 
 def operations() -> Iterator[tuple[str, str, dict[str, Any]]]:
     for path, item in SPEC["paths"].items():
-        for method in ("get", "post"):
+        for method in ("get", "post", "put"):
             if method in item:
                 yield path, method, item[method]
 

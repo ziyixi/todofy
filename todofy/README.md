@@ -16,7 +16,8 @@ Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go 
 
 - Owner UI: the configured `TODOFY_PUBLIC_HOST`, protected by Access.
 - Mail Hero: `POST /hooks/mail` on a configured hooks host, with its existing Bearer credential.
-- Newsletter: summary/recommendation endpoints on the hooks host, with Basic authentication.
+- Newsletter: summary/recommendation endpoints on the hooks host, with Basic authentication; with the same
+  credential, the hooks host relays its edition headlines and its read of the owner's feedback to Personal MCP.
 - Tasks and Personal MCP: the private [Mail entrypoint](docs/mail-api.md), with their declared read/write access.
 
 The owner selects mail and report models separately in settings. Changes apply to future calls; completed mail stays

@@ -407,6 +407,7 @@ class EditorialNodes:
             reader_profile=ctx.run_inputs.get("policy", {}).get(
                 "reader-profile.md", ""
             ),
+            reader_feedback=ctx.run_inputs.get("reader_feedback", []),
             threads=history.get("threads"),
             recent=history.get("recent_candidates"),
             candidate_threads=pool.get("threads"),

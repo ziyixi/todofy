@@ -150,6 +150,19 @@ Notion 是便于阅读和整理的副本，不是服务的主数据库。候选�
 Todofy 事件放在公共内容之后，不进入公开研究上下文或材料库；只有显式允许时，才写入
 私人简报档案。建库、字段和同步规则见[Notion 说明](notion.md)。
 
+### 读者反馈与标题
+
+配置了 Todofy（`NEWSLETTER_TODOFY=todofy`）时，Newsletter 用同一组 Basic 凭据调用 Todofy hooks 主机的两条路由，
+Todofy 再经 service binding 交给个人 MCP 保存：
+
+- 新运行准入前读 `GET /api/newsletter/feedback`：owner 通过助手留下的有效反馈（more/less/wrong/note，最多 30 条）。
+  有反馈时冻结进运行输入的 `reader_feedback`，选题提示与 `reader_profile` 同级读取；它只影响取舍和排序，不能覆盖
+  安全、来源、必知事件、工具和预算规则。没有反馈时冻结输入与以前相同。
+- 正常发送被投递商接受后，在响应之后 `PUT /api/newsletter/editions/{issue_date}`：刊名、各节标题及其第一句（最多
+  12 节），供助手当天朗读和对照反馈。
+
+两者都是尽力而为：失败只记有限错误码，不影响运行或发送，也不重试；读取有 5 秒上限。
+
 旧的整期工作流（`legacy-daily`）、其一次性修订续跑和 `NEWSLETTER_WORKFLOW=legacy`
 后端已移除；`NEWSLETTER_WORKFLOW` 只接受 `dag`。旧冻结刊期、回执和修订记录仍可读取、
 预览和计入用量。旧整期刊期仍按所采用材料的逐条投影状态把关：任一投影失败或结果未知时，

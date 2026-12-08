@@ -30,6 +30,7 @@ import newsletter.notion_journal as notion_journal
 import newsletter.notion_sync as notion_sync
 import newsletter.ownership as ownership
 import newsletter.preflight as preflight
+import newsletter.reader_notes as newsletter_reader_notes
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
 import newsletter.todofy as newsletter_todofy
@@ -130,6 +131,7 @@ async def service_lifespan(
     todofy: newsletter_todofy.TodofyAdapter | None = None,
     collector: newsletter_collection_collector.Collector | None = None,
     start_worker: bool = True,
+    reader_notes: newsletter_reader_notes.ReaderNotes | None = None,
 ) -> AsyncIterator[None]:
     """Own dependencies and workers under one exclusive database lifetime.
 
@@ -200,6 +202,11 @@ async def service_lifespan(
                 adapters.FakeNotion(settings.data_dir / "notion")
                 if settings.notion_backend == "fake"
                 else adapters.DisabledNotion()
+            )
+            # The owner's assistant notes ride Todofy's relay with the
+            # private digest's credential; without it there are none.
+            app.state.reader_notes = (
+                reader_notes or newsletter_reader_notes.configured(settings)
             )
             app.state.mail = mail or (
                 adapters.FakeMail(settings.data_dir / "outbox")
