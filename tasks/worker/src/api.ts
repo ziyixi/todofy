@@ -9,7 +9,7 @@ import { invalid } from './errors.ts';
 import { accountZone, type Env } from './env.ts';
 import { taskMessage, resourceId } from './model.ts';
 import { getTask, listTasks } from './task-read.ts';
-import { createTask, updateTask, deleteTask, completeTask, reopenTask } from './task-write.ts';
+import { createTask, updateTask, deleteTask, undeleteTask, completeTask, reopenTask } from './task-write.ts';
 import { duplicateTask } from './task-copy.ts';
 import { reorderTasks } from './task-order.ts';
 import { listFocusDays, moveFocusStep } from './focus.ts';
@@ -39,6 +39,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
   createTask: (input, { env, now }) => createTask(env.DB, input, now, accountZone(env)),
   updateTask: (input, { env, now }) => updateTask(env.DB, input, now, accountZone(env)),
   deleteTask: (input, { env, now }) => deleteTask(env.DB, input, now),
+  undeleteTask: (input, { env, now }) => undeleteTask(env.DB, input, now, accountZone(env)),
   completeTask: (input, { env, now }) => completeTask(env.DB, input, now, accountZone(env)),
   reopenTask: (input, { env, now }) => reopenTask(env.DB, input, now, accountZone(env)),
   duplicateTask: (input, { env, now }) => duplicateTask(env.DB, input, now, accountZone(env)),
