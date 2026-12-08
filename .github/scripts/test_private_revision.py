@@ -143,6 +143,14 @@ class LiveSources(unittest.TestCase):
         sources, paths, _ = self.probe(*[unreachable] * 3)
         self.assertEqual((sources, len(paths)), ("PRIVATE_REVISION_UNAVAILABLE", 3))
 
+    def test_an_answer_naming_neither_identity_reports_none_at_once(self):
+        # Another private service's health answer, healthy or degraded: no identity, no retry.
+        for response in (answer(document={"status": "healthy", "build": PINNED}),
+                         answer(503, {"status": "unreachable", "build": ""}), answer(document={})):
+            with self.subTest(response=response[:2]):
+                sources, paths, sleeps = self.probe(response)
+                self.assertEqual((sources, len(paths), sleeps), (set(), 1, []))
+
     def test_gateway_errors_retry_a_bounded_number_of_times(self):
         sources, paths, sleeps = self.probe(answer(502, body=b"gateway"), answer(504, body=b"gateway"),
                                             answer(document=identities()))
@@ -332,6 +340,28 @@ class Comparison(unittest.TestCase):
         self.runs = {"workflow_runs": [self.ci_run(SETTLED)]}
         self.settled_contents = {"type": "submodule", "sha": PINNED.upper()}
         self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RECORD_INVALID")
+
+    def test_a_service_that_reports_no_source_identity_is_left_out(self):
+        other = "other-private.example.invalid"
+        self.catalogue.write_text(json.dumps(catalogue(health(), health("https://" + other + "/healthz"),
+                                                       domains=(HOST, other))))
+        answers = {"https://" + HOST + "/healthz": {PINNED}, "https://" + other + "/healthz": set()}
+
+        def check():
+            try:
+                return private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
+                                              lane_mode="old", api=self.api, probe=answers.__getitem__, now=NOW)
+            except Refused as refused:
+                return str(refused)
+
+        self.assertEqual(check(), "PRIVATE_REVISION_MATCHES_PIN")
+        answers["https://" + other + "/healthz"] = {OTHER}
+        self.assertEqual(check(), "PRIVATE_REVISION_MISMATCH")
+        # With no answer reporting the identities, nothing was compared.
+        answers.update(dict.fromkeys(answers, set()))
+        self.calls.clear()
+        self.assertEqual(check(), "PRIVATE_REVISION_PROBE_MISSING")
+        self.assertEqual(self.calls, [])
 
     def test_mixed_or_other_live_sources_are_a_mismatch(self):
         for live in ((PINNED, RELEASED), (OTHER,), (RELEASED, OTHER)):
