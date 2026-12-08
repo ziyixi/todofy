@@ -28,6 +28,7 @@ interface RuntimeOptions {
   watch?: (request: Request) => Response | Promise<Response>;
   home?: HomeService['readHome'];
   callbackStatus?: number;
+  eventsFrozen?: boolean;
 }
 
 function emptyHome(): ReadHomeResponse {
@@ -59,7 +60,8 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
     },
     bindings: { PUBLIC_HOST: 'mcp.example.org', ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
       ACCESS_AUDIENCE: 'test', ACCESS_OWNER: 'owner@example.org', DEV_AUTH_BYPASS: 'true',
-      BUILD_SHA: 'a'.repeat(40), CALLBACK_HOSTS: 'receiver.example.org' },
+      BUILD_SHA: 'a'.repeat(40), CALLBACK_HOSTS: 'receiver.example.org',
+      ...(options.eventsFrozen ? { EVENTS_FROZEN: 'true' } : {}) },
     outboundService: async (request: Request) => {
       expect(request.url).toBe(callback.url);
       const body = await request.text();
@@ -389,9 +391,9 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'personal_cloud.test', 'task.changed', 'task.must_start', 'mail.ready', 'service.attention', 'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(39);
+  expect(tools.tools).toHaveLength(41);
   expect(tools.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
-    'action_notice_get', 'action_notice_confirm', 'mail_dismiss', 'work_context', 'work_get', 'work_checkpoint', 'work_report', 'watch_preview', 'watch_create', 'watch_control', 'watch_read', 'watch_view', 'recall_activity', 'recall_view',
+    'action_notice_get', 'action_notice_confirm', 'mail_dismiss', 'day_brief', 'plan_set_bet', 'work_context', 'work_get', 'work_checkpoint', 'work_report', 'watch_preview', 'watch_create', 'watch_control', 'watch_read', 'watch_view', 'recall_activity', 'recall_view',
   ]));
   const catalogStatus = await call<ToolReply>(first, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(catalogStatus.structuredContent.status?.last_subscription_request).toBeNull();
@@ -473,6 +475,24 @@ it('keeps Step identities across restart after a partial native write and report
   const ops = await (await (await second.getWorker('ops-probe')).fetch('https://ops.internal/')).json();
   expect(ops).toMatchObject({ app: 'personal-mcp', health: 'ok', counters: { active_subscriptions: 0, pending_deliveries: 0 } });
   expect(JSON.stringify(ops)).not.toContain('Synthetic');
+});
+
+it('lists no events and refuses subscriptions while the push path is frozen, with tools and unsubscribe unchanged', async () => {
+  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
+  directories.push(persist);
+  const received: unknown[] = [];
+  const mf = await start(persist, received, { eventsFrozen: true });
+  expect((await call<{ events: unknown[] }>(mf, 'events/list')).events).toEqual([]);
+  const params = { name: 'personal_cloud.test', arguments: {}, delivery: callback, ttlMs: null, cursor: null };
+  const response = await request(mf, 'events/subscribe', params);
+  expect(await response.json()).toMatchObject({ error: { code: -32000, data: { reason: 'events_frozen' } } });
+  const status = await call<ToolReply>(mf, 'tools/call', { name: 'connection_status', arguments: {} });
+  expect(status.structuredContent.status?.subscriptions).toBe(0);
+  expect(status.structuredContent.status?.last_subscription_request).toMatchObject({ phase: 'rejected', rpc_code: -32000,
+    reason: 'events_frozen' });
+  await call(mf, 'events/unsubscribe', { name: 'personal_cloud.test', arguments: {}, delivery: { mode: 'webhook', url: callback.url } });
+  expect((await call<{ tools: unknown[] }>(mf, 'tools/list')).tools.length).toBeGreaterThan(30);
+  expect(received).toHaveLength(0);
 });
 
 it('reports only safe subscription fields for host, signed challenge and pre-schema failures', async () => {

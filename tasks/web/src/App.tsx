@@ -201,6 +201,11 @@ export function App() {
       },
     });
   }, [catalog, loadCatalog]);
+  /** Add task from a day of Upcoming's board: that date, no project. */
+  const addTaskOn = useCallback((dueDate: string) => {
+    ++taskOpenSequence.current;
+    setEditor({ defaults: { projectId: "", dueDate } });
+  }, []);
   const openTask = useCallback(
     async (id: string, fromLink = false, previous?: string[]) => {
       const request = ++taskOpenSequence.current;
@@ -328,6 +333,11 @@ export function App() {
   return (
     <TaskDragProvider
       onError={actions.setNotice}
+      carried={(task) =>
+        actions.selected.has(task.id) && actions.selected.size > 1
+          ? actions.selected.size
+          : 1
+      }
       onDrop={async (task, target) => {
         if (target.kind === "category")
           return actions.dropOnCategory(
@@ -336,6 +346,8 @@ export function App() {
             catalog.timeZone,
           );
         if (target.kind === "detach") return actions.detach(task);
+        if (target.kind === "day")
+          return actions.dropOnDay(task, target.date, catalog.timeZone);
         return actions.dropInList(task, target);
       }}
     >
@@ -397,6 +409,14 @@ export function App() {
           {notice && !outdated && (
             <div className="notice" role="status">
               {notice}
+              {actions.canUndo && (
+                <button
+                  className="text-button"
+                  onClick={() => void actions.undo()}
+                >
+                  Undo
+                </button>
+              )}
               <button className="text-button" onClick={() => setNotice("")}>
                 Dismiss
               </button>
@@ -486,6 +506,7 @@ export function App() {
               orderBy={orderBy}
               setOrderBy={setOrderBy}
               addTask={addTask}
+              addTaskOn={addTaskOn}
               openTask={openTask}
               editCatalog={editCatalog}
             />
@@ -543,6 +564,7 @@ export function App() {
                   setEditor({ task, previous: editor.previous?.slice(0, -1) });
               }}
               onSave={saveTask}
+              onSaveMany={actions.addTasks}
               onDelete={deleteTask}
               onComplete={complete}
               onOpen={(id) =>

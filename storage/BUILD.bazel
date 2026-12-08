@@ -13,7 +13,10 @@ filegroup(
 )
 worker_artifact(
     name = "storage",
-    srcs = [":config", "//storage/worker:application_sources", "//storage/worker:edge_auth_types_link", "//storage/worker:proto_types_link", "//storage/worker/src:lib"],
+    srcs = [
+        ":config", "//storage/worker:application_sources", "//storage/worker:edge_auth_types_link", "//storage/worker:proto_types_link",
+        "//storage/worker:ui_shell_link", "//storage/worker:ui_tokens_link", "//storage/worker/src:lib",
+    ],
     tool = "//storage/worker:wrangler",
     bundle_visibility = ["//storage:__subpackages__"],
     visibility = ["//visibility:public"],

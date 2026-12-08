@@ -19,15 +19,19 @@ js_library(
     name = "lib",
     srcs = [
         ":apps.ts",
+        ":icon-paths.ts",
         ":icons.ts",
         ":index.ts",
+        ":markup.ts",
         ":shell.css",
         ":switcher.ts",
     ],
     types = [
         ":apps.ts",
+        ":icon-paths.ts",
         ":icons.ts",
         ":index.ts",
+        ":markup.ts",
         ":switcher.ts",
     ],
     visibility = ["//visibility:public"],
@@ -42,8 +46,10 @@ copied_source_files(
     name = "typecheck_sources",
     srcs = [
         "apps.ts",
+        "icon-paths.ts",
         "icons.ts",
         "index.ts",
+        "markup.ts",
         "switcher.ts",
     ],
 )

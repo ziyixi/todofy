@@ -28,6 +28,7 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.test.ts",
+        "billing.test.ts",
         "executor.test.ts",
         "openai.test.ts",
         "ops-catalog.test.ts",
@@ -59,6 +60,7 @@ proto_vitest_test(
     data = [
         "//model-router/migrations:0001_router.sql_data",
         "//model-router/migrations:0005_openai_started_index.sql_data",
+        "//model-router/migrations:0006_claude_started_index.sql_data",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
     ],
@@ -71,6 +73,20 @@ proto_vitest_test(
         "//model-router/worker/src:backup",
         "//model-router/worker/src:store",
     ],
+)
+
+proto_vitest_test(
+    name = "billing_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":billing.test.ts"],
+    deps = ["//model-router/worker/src:billing"],
 )
 
 proto_vitest_test(

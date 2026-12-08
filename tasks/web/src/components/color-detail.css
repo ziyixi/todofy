@@ -10,7 +10,7 @@
   align-items: center;
   gap: 9px;
   padding: 8px 10px;
-  border: 1px solid #d9ddd2;
+  border: 1px solid var(--pc-border);
   background: white;
   font-size: 13px;
   text-align: left;
@@ -37,7 +37,7 @@
   background: white;
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 5px 24px #17220c22;
+  box-shadow: 0 5px 24px #00000022;
   padding: 4px;
   overflow: hidden;
 }
@@ -60,12 +60,12 @@
 }
 .color-picker-option[data-highlighted],
 .color-picker-option[data-selected] {
-  background: #f1f1f1;
+  background: var(--pc-hover);
 }
 .color-picker-check {
   display: flex;
   justify-content: center;
-  color: #333;
+  color: var(--pc-fg-2);
 }
 .color-picker-check:not([data-selected]) {
   visibility: hidden;
@@ -111,7 +111,7 @@
   color: #916c32;
 }
 .subtask-row.is-completed .subtask-title {
-  color: #8c9385;
+  color: var(--subtle);
   text-decoration: line-through;
 }
 .subtask-row .subtask-link.is-completed {

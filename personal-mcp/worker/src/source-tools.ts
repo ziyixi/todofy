@@ -30,7 +30,7 @@ const HOME_REFUSALS: Readonly<Record<string, string>> = {
 /** Any other failure of an operations call: Home may or may not have carried out a write. */
 const OPS_UNANSWERED = 'Home did not answer this call. Read the current state before repeating a write; repeat an owner write with the same request_id.';
 
-export async function answer(source: 'MAIL' | 'RECALL' | 'HOME' | 'WATCH' | 'OPS', action: () => Promise<Record<string, unknown>>, collect = false): Promise<CallToolResult> {
+export async function answer(source: 'MAIL' | 'RECALL' | 'HOME' | 'WATCH' | 'OPS' | 'DAY', action: () => Promise<Record<string, unknown>>, collect = false): Promise<CallToolResult> {
   try {
     const result = await action();
     return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };

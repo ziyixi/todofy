@@ -585,6 +585,25 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     } finally { await isolated.dispose() }
   }, 20000)
 
+  it('reports the Anthropic bill beside the estimate only with the admin key, and never waits for it', async () => {
+    const plain = await (await (await harness.mf.getWorker('router-ops-probe')).fetch(origin)).json() as { counters: Record<string, number> }
+    expect(Object.keys(plain.counters).filter((name) => name.startsWith('anthropic_'))).toEqual([])
+    const isolated = await startHarness({ adminKey: true })
+    try {
+      const ops = await isolated.mf.getWorker('router-ops-probe')
+      const first = await (await ops.fetch(origin)).json() as { counters: Record<string, number> }
+      expect(first.counters.anthropic_estimated_month_usd).toBe(0)
+      let counters = first.counters
+      for (let attempt = 0; attempt < 20 && counters.anthropic_billed_month_usd === undefined; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        counters = (await (await ops.fetch(origin)).json() as { counters: Record<string, number> }).counters
+      }
+      expect(counters).toMatchObject({ anthropic_billed_month_usd: 12.35, anthropic_billed_age_hours: 2 })
+      expect(counters.anthropic_billing_failed).toBeUndefined()
+      expect(isolated.calls.filter((call) => call.path === '/v1/organizations/analytics/cost')).toHaveLength(1)
+    } finally { await isolated.dispose() }
+  }, 20000)
+
   it('keeps Ops content-free, reports backup_stale when backup exceeds 26h, and does not offer quota shedding', async () => {
     await harness.models.generate({ model: sol, input: 'Synthetic private Ops input' })
     const ops = await harness.mf.getWorker('router-ops-probe')
@@ -760,5 +779,21 @@ describe('Claude research contexts', () => {
     expect(await harness.bucket.head(key)).toBeNull()
     expect(harness.calls.some((call) => call.path.endsWith(':close'))).toBe(false)
     await expect(harness.newsletter.generate({ conversation: name, input: 'After close' })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
+  })
+
+  it('stops new Claude calls at the monthly estimated Anthropic limit and leaves OpenAI on its own limit', async () => {
+    await harness.db.prepare('DELETE FROM requests').run()
+    harness.calls.length = 0
+    const haiku = 'claude-haiku-5-5'
+    const now = new Date()
+    await seedCost(harness, 150_000_000, { model: haiku, started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1 })
+    await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5' })
+    const below = await harness.models.generate({ model: haiku, input: 'Synthetic below-limit Claude request', timeoutMs: 300_000 })
+    expect(below.error, JSON.stringify(below.error)).toBeUndefined()
+    await expect(harness.models.generate({ model: haiku, input: 'Synthetic after-limit Claude request' })).rejects.toMatchObject({
+      status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT', message: 'The Router monthly estimated Anthropic usage limit has been reached.' },
+    })
+    expect((await harness.models.generate({ model: api, input: 'Synthetic OpenAI request under its own limit' })).error).toBeUndefined()
+    expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages', '/v1/responses'])
   })
 })

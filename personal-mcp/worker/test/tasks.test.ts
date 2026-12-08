@@ -233,3 +233,27 @@ it('rejects oversized lists and excessive Steps before reaching Tasks', async ()
     steps: Array.from({ length: 9 }, () => ({ title: 'Synthetic Step' })) })).result?.isError).toBe(true);
   expect(client.seen).toEqual([]);
 });
+
+it('saves one weekly Bet text through UpdateWeeklyBet and keeps its Key Result link', async () => {
+  const client = tools(() => Response.json({ name: 'weeklyBets/2026-10-26-personal', week_start: '2026-10-26',
+    area: 'personal', text: 'Synthetic goal', etag: '1', key_result_id: 'kr-1' }));
+  const result = await client.call('plan_set_bet', { week_start: '2026-10-26', area: 'personal',
+    text: 'Synthetic goal', etag: '' });
+  expect(result.result?.structuredContent).toMatchObject({ weekly_bet: { text: 'Synthetic goal', etag: '1',
+    key_result_id: 'kr-1' } });
+  expect(client.seen).toEqual([expect.objectContaining({ method: 'PATCH',
+    path: '/api/tasks/v1/weeklyBets/2026-10-26-personal', body: { text: 'Synthetic goal' } })]);
+  expect(Object.fromEntries(client.seen[0]?.query ?? [])).toEqual({ update_mask: 'text' });
+  const stale = tools(() => Response.json({ error: { code: 409, status: 'ABORTED', message: 'Refresh before editing.',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'ETAG_MISMATCH', domain: 'tasks.ziyixi.science' }] } }, { status: 409 }));
+  const refusal = await stale.call('plan_set_bet', { week_start: '2026-10-26', area: 'work', text: '', etag: '4' });
+  expect(refusal.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'ETAG_MISMATCH' } } });
+  expect(stale.seen[0]?.query.get('etag')).toBe('4');
+  // The wire profile omits empty text; the text mask makes it a clear.
+  expect(stale.seen[0]?.body).toEqual({});
+  expect(stale.seen[0]?.query.get('update_mask')).toBe('text');
+  const unknown = tools(() => { throw new Error('Unexpected native request'); });
+  expect((await unknown.call('plan_set_bet', { week_start: '2026-10-26', area: 'team', text: 'x', etag: '' }))
+    .result?.isError).toBe(true);
+  expect(unknown.seen).toEqual([]);
+});

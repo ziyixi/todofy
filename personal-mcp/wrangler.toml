@@ -44,6 +44,9 @@ OPS_ACCESS_AUDIENCE = "9b29f09efd411fdac3387b90c9a794290b36489ce72756b66565c77ad
 OPS_OWNER_HOST = "mcp-owner.ziyixi.science"
 OPS_OWNER_ACCESS_AUDIENCE = "ba995f41c8e55dfae4c1e449b4d1296793648978753dd967838342ba47386bc7"
 CALLBACK_HOSTS = "connectors.api.openai.com"
+# The ChatGPT push path is frozen (owner, 2026-12-07: the OpenAI subscription ended and no subscription is active):
+# events/list is empty and events/subscribe refuses. Remove this line to reopen it (docs/connection.md).
+EVENTS_FROZEN = "true"
 
 [[services]]
 binding = "TASKS"

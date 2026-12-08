@@ -31,6 +31,7 @@ type Drop = (event: {
 type Sortable = {
   accept?: string | ((source: { data?: Record<string, unknown> }) => boolean);
   data?: Record<string, unknown>;
+  disabled?: boolean;
   plugins?: unknown[];
 };
 const drops = vi.hoisted(() => ({
@@ -1096,15 +1097,32 @@ it("reorders a next step among its siblings at once, with one ReorderTasks of th
   expect(moved.getAttribute("aria-busy")).toBe("true");
   expect(
     within(moved).getByRole("button", {
-      name: "Drag step: Write the introduction, Updating…",
+      // "copy" is queued on Tuesday, so its grip also says it is already planned.
+      name: "Drag step: Write the introduction, already planned on Tue, Updating…",
     }),
   ).toBeTruthy();
   await act(() => reorders[0]!.confirm());
   expect(moved.getAttribute("aria-busy")).toBeNull();
   expect(trayTitles()[1]).toBe("Write the introduction");
-  // A drop on a day still plans the step there.
+  // A step already queued this week (layout, on Monday) is greyed out and never planned again from the tray.
+  const arranged = document.querySelector<HTMLElement>(
+    '.planning-tray-step[data-task-id="layout"]',
+  )!;
+  expect(arranged.classList.contains("is-arranged")).toBe(true);
+  expect(
+    (
+      within(arranged).getByRole("button", {
+        name: "Drag step: Check the layout on a phone, already planned on Mon",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  expect(drops.sortables.get("tray:layout")?.disabled).toBe(true);
   await drop(step("layout"), { date: "2026-10-16" });
-  expect(moves.map((call) => call.args[0])).toEqual(["layout"]);
+  expect(moves).toHaveLength(0);
+  // An unplanned one still plans there, and its card stays draggable.
+  expect(drops.sortables.get("tray:crop")?.disabled).toBe(false);
+  await drop(step("crop"), { date: "2026-10-16" });
+  expect(moves.map((call) => call.args[0])).toEqual(["crop"]);
 });
 
 /** The fixture with this many more tasks like `template`, from `fields`. */

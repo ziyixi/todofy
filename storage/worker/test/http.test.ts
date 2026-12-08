@@ -8,7 +8,7 @@ import { errorResponse, failure, readJson } from '../src/errors.ts';
 import { handleRequest } from '../src/http.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
-import { PAGE, SCRIPT } from '../src/ui.ts';
+import { SCRIPT, page } from '../src/ui.ts';
 import { ownerParts, seedNamespaceAndKey, setupConnected, sqliteStore, TEST_ENV } from './sqlite.ts';
 
 function environment() {
@@ -65,7 +65,7 @@ describe('owner gates', () => {
     const getPage = await handleRequest(new Request('http://127.0.0.1/'), devEnv);
     expect(getPage.status).toBe(200);
     expect(getPage.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(await getPage.text()).toBe(PAGE);
+    expect(await getPage.text()).toBe(page('storage.example.test'));
 
     const headPage = await handleRequest(new Request('http://127.0.0.1/', { method: 'HEAD' }), devEnv);
     expect(headPage.status).toBe(200);
@@ -238,7 +238,8 @@ describe('machine gate', () => {
 describe('owner console', () => {
   it('ships a script that parses, reads only the overview and never polls', () => {
     expect(() => new Script(SCRIPT)).not.toThrow();
-    for (const tab of ['#overview', '#keys', '#activity']) expect(PAGE).toContain('href="' + tab + '"');
+    const html = page('storage.example.test');
+    for (const tab of ['#overview', '#keys', '#activity']) expect(html).toContain('href="' + tab + '"');
     expect(SCRIPT.match(/api\('[a-z]+'\)/g)).toEqual(["api('overview')"]);
     expect(SCRIPT).not.toMatch(/setInterval|setTimeout/);
     // Revoking and disconnecting each need a second, explicit confirmation.
@@ -253,6 +254,23 @@ describe('owner console', () => {
     expect(SCRIPT).toContain("api('namespaces/'+name+'?update_mask=tier'");
     expect(SCRIPT).toContain('Recall 的归档用自己的 Dropbox 连接');
     expect(SCRIPT).toContain('QUOTA_EXCEEDED');
+  });
+
+  it('wears the shared frame: tokens and shell styles first, the app bar with the switcher, links in its own zone', () => {
+    const html = page('storage.example.test');
+    const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+    expect(style.indexOf('--pc-paper-0:')).toBeGreaterThan(0);
+    expect(style.indexOf('--pc-paper-0:')).toBeLessThan(style.indexOf('.pc-switcher-button'));
+    expect(style.indexOf('.pc-switcher-button')).toBeLessThan(style.indexOf('--bg:var(--pc-bg)'));
+    // The console's own rules name tokens, not colours, apart from the theme colour.
+    expect(style.slice(style.indexOf('--bg:var(--pc-bg)'))).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(html).toContain('<header class="pc-appbar top">');
+    expect(html).toContain('aria-label="存储，切换应用"');
+    expect(html).toContain('<a class="pc-switcher-link" href="https://storage.example.test/" aria-current="page">');
+    expect(html).toContain('href="https://tasks.example.test/"');
+    expect(html).toContain('<title>概览 · 存储</title>');
+    expect(SCRIPT).toContain("document.title=a.textContent+' · 存储'");
+    expect(SCRIPT).toContain("e.key==='Escape'");
   });
 });
 

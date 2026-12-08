@@ -12,7 +12,7 @@ export interface TableContext {
    */
   readonly planned: ReadonlySet<string>;
   /** The ledger row's state and archive flag for (message, Gmail label), or null. */
-  readonly ledger: (messageId: string, labelId: string) => { state: string; archived: boolean; baseInbox?: boolean; replaceLabels?: readonly string[] } | null;
+  readonly ledger: (messageId: string, labelId: string) => { state: string; archived: boolean; baseInbox?: boolean; replaceLabels?: readonly string[]; baseSpam?: boolean } | null;
   /** Explicit frozen owned retirement set from priority setup, never inferred from the requested label. */
   readonly priorityDeletes?: ReadonlySet<string>;
 }
@@ -76,6 +76,11 @@ export function allowedOperation(method: string, rawUrl: string, body: string, c
       const token = url.searchParams.get('pageToken');
       return only('labelIds', 'maxResults', 'pageToken') && url.searchParams.getAll('labelIds').length === 1 && url.searchParams.getAll('maxResults').length === 1 && url.searchParams.getAll('pageToken').length <= 1 && url.searchParams.get('maxResults') === '100' && (token === null || /^[0-9A-Za-z_-]{1,256}$/.test(token)) && body === '' ? 'unread_list' : null;
     }
+    // Spam rescue: the two-day Spam window without a priority, one page of at most 25.
+    if (url.searchParams.get('labelIds') === 'SPAM') {
+      const max = Number(url.searchParams.get('maxResults'));
+      return only('labelIds', 'q', 'maxResults') && params.length === 3 && url.searchParams.get('q') === 'newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4' && Number.isInteger(max) && max >= 1 && max <= 25 && body === '' ? 'spam_list' : null;
+    }
     return only('labelIds', 'q', 'maxResults', 'pageToken') && url.searchParams.get('labelIds') === 'INBOX' && ['newer_than:2d', 'newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4 -in:sent'].includes(url.searchParams.get('q') ?? '') ? 'messages_list' : null;
   }
   if (method === 'GET' && path[0] === 'messages' && path.length === 2) {
@@ -107,7 +112,7 @@ export function allowedOperation(method: string, rawUrl: string, body: string, c
     if (Object.keys(value).some((key) => key !== 'addLabelIds' && key !== 'removeLabelIds')) return null;
     const replacementsMatch = (chosen: string, labels: string[], row: { replaceLabels?: readonly string[] }) => {
       const replacements = row.replaceLabels ?? [];
-      const actual = labels.filter((label) => label !== 'INBOX');
+      const actual = labels.filter((label) => label !== 'INBOX' && label !== 'SPAM');
       return new Set(replacements).size === replacements.length &&
         replacements.every((label) => /^Label_[0-9]{1,24}$/.test(label) && ctx.owned.has(label) && label !== chosen) && actual.length === replacements.length && actual.every((label) => replacements.includes(label));
     };
@@ -117,7 +122,7 @@ export function allowedOperation(method: string, rawUrl: string, body: string, c
       const row = ctx.ledger(id, chosen);
       if (row?.state === 'undo_intended') {
         const originalInbox = row.baseInbox ?? true;
-        return add.includes('INBOX') === (row.archived && originalInbox) && remove.includes('INBOX') === (!row.archived && !originalInbox) && replacementsMatch(chosen, add, row) ? 'undo' : null;
+        return add.includes('INBOX') === (row.archived && originalInbox) && remove.includes('INBOX') === (!row.archived && !originalInbox) && add.includes('SPAM') === (row.baseSpam === true) && replacementsMatch(chosen, add, row) ? 'undo' : null;
       }
     }
     const classifyLabels = add.filter(label => label !== 'INBOX');
@@ -126,7 +131,7 @@ export function allowedOperation(method: string, rawUrl: string, body: string, c
       const row = ctx.ledger(id, chosen);
       if (row !== null && ['intended', 'applied'].includes(row.state)) {
         const originalInbox = row.baseInbox ?? true;
-        return remove.includes('INBOX') === (row.archived && originalInbox) && add.includes('INBOX') === (!row.archived && !originalInbox) && replacementsMatch(chosen, remove, row) ? 'classify' : null;
+        return remove.includes('INBOX') === (row.archived && originalInbox) && add.includes('INBOX') === (!row.archived && !originalInbox) && remove.includes('SPAM') === (row.baseSpam === true) && replacementsMatch(chosen, remove, row) ? 'classify' : null;
       }
     }
     return null;
@@ -134,5 +139,8 @@ export function allowedOperation(method: string, rawUrl: string, body: string, c
   return null;
 }
 
-/** Labels Gmail owns or that carry meaning beyond mailsort's: never in any modify mailsort sends. */
+/**
+ * Labels Gmail owns or that carry meaning beyond mailsort's: never in any modify mailsort sends, except SPAM in the
+ * spam rescue's own shapes (removed by a classify, restored by an undo, of a row recorded in Spam).
+ */
 export const FORBIDDEN_LABELS = ['UNREAD', 'STARRED', 'IMPORTANT', 'SPAM', 'TRASH', 'SENT', 'DRAFT', 'CHAT', 'CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS', 'CATEGORY_PERSONAL'];

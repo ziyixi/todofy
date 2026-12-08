@@ -140,6 +140,27 @@ js_library(
 )
 
 js_library(
+    name = "src__expanded-tasks",
+    srcs = [":expanded-tasks.ts"],
+)
+
+js_library(
+    name = "src__pasted-tasks",
+    srcs = [":pasted-tasks.ts"],
+)
+
+js_library(
+    name = "src__upcoming-layout",
+    srcs = [":upcoming-layout.ts"],
+)
+
+js_library(
+    name = "src__useRowSwipe",
+    srcs = [":useRowSwipe.ts"],
+    deps = ["//tasks/web:node_modules/react"],
+)
+
+js_library(
     name = "src__task-drag",
     srcs = [":task-drag.ts"],
     deps = [":src__api"],
@@ -207,6 +228,7 @@ js_library(
         ":src__components__CatalogMenu",
         ":src__components__TaskDrag",
         ":src__routes",
+        "//tasks/web:node_modules/@ziyixi/ui-shell",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -327,6 +349,25 @@ js_library(
 )
 
 js_library(
+    name = "src__components__TaskQuickEdit",
+    srcs = [
+        ":components/TaskQuickEdit.tsx",
+        ":components/task-quick-edit.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__LabelPicker",
+        ":src__components__PriorityPicker",
+        ":src__components__ProjectPicker",
+        ":src__components__SchedulePicker",
+        ":src__task-date-actions",
+        ":src__task-schedule",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskRow",
     srcs = [":components/TaskRow.tsx"],
     deps = [
@@ -335,7 +376,9 @@ js_library(
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskMetadata",
+        ":src__components__TaskQuickEdit",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -345,6 +388,7 @@ js_library(
 js_library(
     name = "src__components__TaskTreeRow",
     srcs = [
+        ":components/TaskTreeParts.tsx",
         ":components/TaskTreeRow.tsx",
         ":components/task-tree.css",
     ],
@@ -352,6 +396,10 @@ js_library(
         ":src__api",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
+        ":src__dates",
+        ":src__expanded-tasks",
+        ":src__useDeleteConfirmation",
+        "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -370,6 +418,23 @@ js_library(
 )
 
 js_library(
+    name = "src__components__UpcomingBoard",
+    srcs = [
+        ":components/UpcomingBoard.tsx",
+        ":components/upcoming-board.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__TaskDrag",
+        ":src__components__TaskMenu",
+        ":src__components__TaskTreeRow",
+        ":src__dates",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__CompletedHistory",
     srcs = [":components/CompletedHistory.tsx"],
     deps = [
@@ -382,14 +447,34 @@ js_library(
 )
 
 js_library(
+    name = "src__components__TaskSelectionBar",
+    srcs = [
+        ":components/TaskSelectionBar.tsx",
+        ":components/task-selection.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__Dialog",
+        ":src__components__SchedulePicker",
+        ":src__useDeleteConfirmation",
+        ":src__useTaskActions",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskWorkspace",
     srcs = [":components/TaskWorkspace.tsx"],
     deps = [
         ":src__api",
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
+        ":src__components__TaskSelectionBar",
+        ":src__components__UpcomingBoard",
         ":src__dates",
         ":src__routes",
+        ":src__upcoming-layout",
         ":src__useTaskActions",
         ":src__useTaskView",
         "//tasks/web:node_modules/lucide-react",
@@ -607,6 +692,7 @@ js_library(
         ":src__components__TaskDependencyFields",
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
+        ":src__pasted-tasks",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
@@ -890,6 +976,8 @@ js_library(
     srcs = [":main.tsx"],
     deps = [
         ":src__App",
+        "//tasks/web:node_modules/@ziyixi/ui-shell",
+        "//tasks/web:node_modules/@ziyixi/ui-tokens",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/react-dom",
     ],
@@ -1291,6 +1379,7 @@ proto_vitest_test(
         ":src__dates",
         ":src__goals-client",
         ":src__outdated",
+        ":src__pasted-tasks",
         ":src__recurrence-controls",
         ":src__task-drag",
         ":src__task-order",
@@ -1322,11 +1411,13 @@ proto_vitest_test(
     name = "src__components__TaskList_test",
     config = "//tasks/web:test_config",
     data = [
+        ":components/label-picker.css",
         ":components/property-pickers.css",
         ":components/recurrence-picker.css",
         ":components/task-drag.css",
         ":components/task-menus.css",
         ":components/task-metadata.css",
+        ":components/task-quick-edit.css",
         ":components/task-tree.css",
         ":planning-ui_link",
         "//tasks/web:node_modules/@vitejs/plugin-react",
@@ -1343,6 +1434,8 @@ proto_vitest_test(
         ":src__api",
         ":src__components__DateCalendar",
         ":src__components__Dialog",
+        ":src__components__LabelPicker",
+        ":src__components__PriorityPicker",
         ":src__components__ProjectPicker",
         ":src__components__RecurrencePicker",
         ":src__components__SchedulePicker",
@@ -1350,9 +1443,11 @@ proto_vitest_test(
         ":src__components__TaskList",
         ":src__components__TaskMenu",
         ":src__components__TaskMetadata",
+        ":src__components__TaskQuickEdit",
         ":src__components__TaskRow",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        ":src__expanded-tasks",
         ":src__outdated",
         ":src__recurrence-controls",
         ":src__routes",
@@ -1362,6 +1457,7 @@ proto_vitest_test(
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
+        ":src__useRowSwipe",
         ":src__useTaskActions",
         ":src__useTaskView",
         "//packages/planning-ui:lib",
@@ -1378,6 +1474,63 @@ proto_vitest_test(
         "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__pasted-tasks_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":pasted-tasks.test.ts"],
+    deps = [
+        ":src__pasted-tasks",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__upcoming-layout_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":upcoming-layout.test.ts"],
+    deps = [
+        ":src__upcoming-layout",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useRowSwipe_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useRowSwipe.test.ts"],
+    deps = [
+        ":src__useRowSwipe",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__expanded-tasks_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":expanded-tasks.test.ts"],
+    deps = [
+        ":src__expanded-tasks",
         "//tasks/web:node_modules/vitest",
     ],
 )

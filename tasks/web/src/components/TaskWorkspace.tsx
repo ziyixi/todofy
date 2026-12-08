@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -14,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  SquareCheck,
 } from "lucide-react";
 import type { Catalog, CatalogItem, CatalogKind } from "../api";
 import { shiftDate, todayDate } from "../dates";
@@ -22,6 +25,13 @@ import type { useTaskView } from "../useTaskView";
 import type { useTaskActions } from "../useTaskActions";
 import { TaskList } from "./TaskList";
 import { CompletedHistory } from "./CompletedHistory";
+import { TaskSelectionBar } from "./TaskSelectionBar";
+import { UpcomingBoard } from "./UpcomingBoard";
+import {
+  rememberUpcomingLayout,
+  upcomingLayout,
+  type UpcomingLayout,
+} from "../upcoming-layout";
 
 interface Props {
   title: string;
@@ -42,6 +52,8 @@ interface Props {
   orderBy: string;
   setOrderBy: Dispatch<SetStateAction<string>>;
   addTask: () => void;
+  /** Add task on one day of Upcoming's board. */
+  addTaskOn: (date: string) => void;
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
@@ -63,14 +75,86 @@ export function TaskWorkspace({
   orderBy,
   setOrderBy,
   addTask,
+  addTaskOn,
   openTask,
   editCatalog,
 }: Props) {
   const { batch, busyIds, selected, setSelected, complete } = actions;
   const [historyVisible, setHistoryVisible] = useState(false);
+  const [layout, setLayout] = useState<UpcomingLayout>(upcomingLayout);
+  const board = route.page === "upcoming" && layout === "board";
+  function chooseLayout(next: UpcomingLayout) {
+    rememberUpcomingLayout(next);
+    setLayout(next);
+  }
   const project = catalog.projects.find((item) => item.id === route.id);
+  // Selection mode: the Select button, or any selected task (menu, Ctrl/Cmd/Shift-click). A new view leaves it.
+  const [selectMode, setSelectMode] = useState(false);
+  const selecting = selectMode || selected.size > 0;
+  const view = useRef<HTMLDivElement>(null);
+  const anchor = useRef("");
+  const [viewKey, setViewKey] = useState(`${route.page}:${route.id || ""}`);
+  if (viewKey !== `${route.page}:${route.id || ""}`) {
+    setViewKey(`${route.page}:${route.id || ""}`);
+    setSelectMode(false);
+    anchor.current = "";
+  }
+  /** The rows the view shows, in order: top-level tasks and the children of expanded branches. */
+  function visibleIds() {
+    const rows = view.current?.querySelectorAll<HTMLElement>(
+      ".task-row[data-task-id]",
+    );
+    return [...new Set([...(rows ?? [])].map((row) => row.dataset.taskId!))];
+  }
+  /** A click toggles one task; a Shift-click adds every row between the last clicked one and this one. */
+  function select(id: string, range = false) {
+    const from = anchor.current;
+    anchor.current = id;
+    if (range && from && from !== id) {
+      const ids = visibleIds();
+      const [start, end] = [ids.indexOf(from), ids.indexOf(id)].sort(
+        (a, b) => a - b,
+      );
+      if (start! >= 0) {
+        setSelected(
+          (current) => new Set([...current, ...ids.slice(start, end! + 1)]),
+        );
+        return;
+      }
+    }
+    setSelected((current) =>
+      current.has(id)
+        ? new Set([...current].filter((item) => item !== id))
+        : new Set([...current, id]),
+    );
+  }
+  function stopSelecting() {
+    setSelectMode(false);
+    setSelected(new Set());
+    anchor.current = "";
+  }
+  useEffect(() => {
+    if (!selecting) return;
+    function keyboard(event: KeyboardEvent) {
+      // Escape leaves selection mode unless a field, dialog or popup takes it first.
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement ||
+        document.querySelector("dialog[open], [data-open]")
+      )
+        return;
+      setSelectMode(false);
+      setSelected(new Set());
+      anchor.current = "";
+    }
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [selecting, setSelected]);
   return (
-    <div className="list-view">
+    <div className={`list-view${board ? " is-board" : ""}`} ref={view}>
       <header className="view-header">
         <div>
           <h1>{title}</h1>
@@ -98,6 +182,20 @@ export function TaskWorkspace({
               />
               Completed
             </label>
+          )}
+          {route.page !== "completed" && (
+            <button
+              type="button"
+              className="icon-button selection-toggle"
+              aria-label="Select tasks"
+              aria-pressed={selecting}
+              title="Select tasks"
+              onClick={() =>
+                selecting ? stopSelecting() : setSelectMode(true)
+              }
+            >
+              <SquareCheck size={17} />
+            </button>
           )}
           <select
             className="sort-select"
@@ -162,6 +260,22 @@ export function TaskWorkspace({
               year: "numeric",
             })}
           </span>
+          <span
+            className="upcoming-layout"
+            role="group"
+            aria-label="Upcoming layout"
+          >
+            {(["list", "board"] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={layout === choice}
+                onClick={() => chooseLayout(choice)}
+              >
+                {choice === "list" ? "List" : "Board"}
+              </button>
+            ))}
+          </span>
           <button
             className="icon-button"
             aria-label="Previous week"
@@ -186,46 +300,15 @@ export function TaskWorkspace({
           </button>
         </div>
       )}
-      {selected.size > 0 && (
-        <div className="selection-bar">
-          <span>{selected.size} selected</span>
-          <button
-            className="text-button"
-            disabled={busyIds.size > 0}
-            onClick={() => void batch("complete")}
-          >
-            <Check size={15} />
-            Complete
-          </button>
-          <select
-            aria-label="Move selected tasks"
-            value=""
-            disabled={busyIds.size > 0}
-            onChange={(event) => {
-              if (event.target.value)
-                void batch(
-                  "move",
-                  event.target.value === "__inbox" ? "" : event.target.value,
-                );
-            }}
-          >
-            <option value="">Move to…</option>
-            <option value="__inbox">Inbox</option>
-            {catalog.projects
-              .filter((item) => !item.archived)
-              .map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.title}
-                </option>
-              ))}
-          </select>
-          <button
-            className="text-button"
-            onClick={() => setSelected(new Set())}
-          >
-            Clear
-          </button>
-        </div>
+      {selecting && (
+        <TaskSelectionBar
+          count={selected.size}
+          catalog={catalog}
+          busy={busyIds.size > 0}
+          onBatch={(action, value) => batch(action, value, catalog.timeZone)}
+          onSelectAll={() => setSelected(new Set(visibleIds()))}
+          onDone={stopSelecting}
+        />
       )}
       {list.error && (
         <p role="alert" className="error-message">
@@ -241,33 +324,48 @@ export function TaskWorkspace({
           Loading tasks…
         </p>
       )}
-      <TaskList
-        key={`${route.page}:${route.id || ""}:${route.page === "upcoming" ? date : ""}`}
-        showCompleted={includeCompleted || route.page === "completed"}
-        orderBy={orderBy}
-        menuActions={actions}
-        tasks={list.tasks}
-        catalog={catalog}
-        busyIds={busyIds}
-        selected={selected}
-        onSelect={(id) =>
-          setSelected((current) =>
-            current.has(id)
-              ? new Set([...current].filter((item) => item !== id))
-              : new Set([...current, id]),
-          )
-        }
-        onOpen={(id) => void openTask(id)}
-        onComplete={(task) => void complete(task)}
-        groupBy={
-          route.page === "upcoming"
-            ? "date"
-            : route.page === "project"
-              ? "section"
-              : "none"
-        }
-      />
-      {!list.loading &&
+      {board ? (
+        <UpcomingBoard
+          key={date}
+          start={date}
+          tasks={list.tasks}
+          catalog={catalog}
+          busyIds={busyIds}
+          selected={selected}
+          selecting={selecting}
+          onSelect={select}
+          onOpen={(id) => void openTask(id)}
+          onComplete={(task) => void complete(task)}
+          onAdd={addTaskOn}
+          menuActions={actions}
+          showCompleted={includeCompleted}
+          orderBy={orderBy}
+        />
+      ) : (
+        <TaskList
+          key={`${route.page}:${route.id || ""}:${route.page === "upcoming" ? date : ""}`}
+          showCompleted={includeCompleted || route.page === "completed"}
+          orderBy={orderBy}
+          menuActions={actions}
+          tasks={list.tasks}
+          catalog={catalog}
+          busyIds={busyIds}
+          selected={selected}
+          selecting={selecting}
+          onSelect={select}
+          onOpen={(id) => void openTask(id)}
+          onComplete={(task) => void complete(task)}
+          groupBy={
+            route.page === "upcoming"
+              ? "date"
+              : route.page === "project"
+                ? "section"
+                : "none"
+          }
+        />
+      )}
+      {!board &&
+        !list.loading &&
         !list.error &&
         !catalogLoading &&
         !list.tasks.length && (
@@ -291,7 +389,7 @@ export function TaskWorkspace({
             </p>
           </div>
         )}
-      {route.page !== "completed" && (
+      {route.page !== "completed" && !board && (
         <button className="list-add" onClick={addTask}>
           <Plus size={18} />
           Add task

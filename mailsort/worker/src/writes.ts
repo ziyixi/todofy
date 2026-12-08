@@ -57,7 +57,8 @@ export interface WriteContext {
 
 /**
  * Records the intent to add `label` to `messageId` (and archive it). `labelIds` are the labels the mail carries as the
- * decision read it; its user labels are kept for the later-pass check (mailChanged). Run inside the caller's transaction.
+ * decision read it; its user labels are kept for the later-pass check (mailChanged), and SPAM for a mail read in Spam
+ * (spam rescue: the write takes it out of Spam, an undo puts it back). Run inside the caller's transaction.
  */
 export function intend(store: Store, messageId: string, label: LabelRow, archive: boolean, origin: 'auto' | 'owner', now: number, labelIds?: readonly string[]): string {
   const id = timeId(now);
@@ -70,7 +71,7 @@ export function intend(store: Store, messageId: string, label: LabelRow, archive
     archive ? 1 : 0,
     origin,
     now,
-    JSON.stringify((labelIds ?? []).filter(isUserLabelId)),
+    JSON.stringify((labelIds ?? []).filter((id) => isUserLabelId(id) || id === 'SPAM')),
     labelIds === undefined || labelIds.includes('INBOX') ? 1 : 0,
   );
   return id;
@@ -86,7 +87,14 @@ export function mailChanged(row: LedgerRow, labelIds: readonly string[]): boolea
   const ownWrite = row.gmail_label_id !== null && labelIds.includes(row.gmail_label_id) && inbox === (row.archived !== 1);
   if (inbox !== (row.base_inbox === 1) && !ownWrite) return true;
   const base = new Set(JSON.parse(row.base_labels) as string[]);
+  // A rescue whose mail already left Spam (the owner moved it) is the owner's choice now.
+  if (base.has('SPAM') && !labelIds.includes('SPAM') && !ownWrite) return true;
   return labelIds.some((id) => isUserLabelId(id) && id !== row.gmail_label_id && !base.has(id));
+}
+
+/** Whether the row's mail was in Spam when its decision read it (spam rescue). */
+function inSpam(row: LedgerRow): boolean {
+  return (JSON.parse(row.base_labels) as string[]).includes('SPAM');
 }
 
 /** Only other priority labels present when this message's write was intended may be replaced. */
@@ -324,7 +332,7 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
           ctx.transact(() => store.run(`UPDATE ledger SET gmail_label_id = ? WHERE id = ?`, gmailId, row.id));
           row = { ...row, gmail_label_id: gmailId };
         }
-        await ctx.gmail.classify(row.message_id, gmailId, row.archived === 1, replacedPriorities(store, row), row.base_inbox === 1);
+        await ctx.gmail.classify(row.message_id, gmailId, row.archived === 1, replacedPriorities(store, row), row.base_inbox === 1, inSpam(row));
         const now = ctx.now();
         ctx.transact(() => {
           store.run(`UPDATE ledger SET state = 'applied', apply_time = ?, last_code = NULL WHERE id = ?`, now, row.id);
@@ -346,7 +354,7 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
           continue;
         }
         const replaced = replacedPriorities(store, row);
-        await ctx.gmail.undo(row.message_id, row.gmail_label_id, row.archived === 1, replaced, row.base_inbox === 1);
+        await ctx.gmail.undo(row.message_id, row.gmail_label_id, row.archived === 1, replaced, row.base_inbox === 1, inSpam(row));
         const now = ctx.now();
         ctx.transact(() => {
           store.run(`UPDATE ledger SET state = 'undone', undo_time = ?, last_code = NULL WHERE id = ?`, now, row.id);

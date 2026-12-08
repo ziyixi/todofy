@@ -19,6 +19,8 @@ export class FakeUpstream {
     calls: [] as ClaudeEmail[][],
     systems: [] as { text: string; cache: boolean }[][],
     bucket: 'P2' as 'P1' | 'P2' | 'P3' | 'P4',
+    /** Per message ID: the bucket the model answers for that mail instead of `bucket`. */
+    buckets: {} as Record<string, 'P1' | 'P2' | 'P3' | 'P4'>,
     configured: true,
     errorReason: '',
     errorCode: 0,
@@ -130,7 +132,7 @@ export class FakeUpstream {
       const reason = !engine.configured ? 'MODEL_NOT_CONFIGURED' : isClaude && this.claude.spendLimit ? 'MODEL_SPEND_LIMIT' : engine.errorReason;
       const code = !engine.configured ? 9 : isClaude && this.claude.spendLimit ? 8 : engine.errorCode;
       const poisoned = isClaude && this.claude.poison !== '' && emails.some(email => email.id === this.claude.poison);
-      const items = engine.badItems || poisoned ? [] : emails.map(email => ({ id: email.id, bucket: engine.bucket, reason: 'Synthetic reading priority.' }));
+      const items = engine.badItems || poisoned ? [] : emails.map(email => ({ id: email.id, bucket: (isClaude ? this.claude.buckets[email.id] : undefined) ?? engine.bucket, reason: 'Synthetic reading priority.' }));
       const cacheWrite = isClaude ? this.claude.cacheWriteTokens : 0;
       const cacheRead = isClaude ? this.claude.cacheReadTokens : 0;
       const inputTokens = engine.inputTokens + cacheWrite + cacheRead;

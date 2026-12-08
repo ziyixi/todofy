@@ -60,7 +60,7 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
     for (const app of members) {
       const item = document.createElement('li')
       const link = document.createElement('a')
-      link.href = appUrl(app)
+      link.href = appUrl(app, location)
       link.className = 'pc-switcher-link'
       const label = document.createElement('span')
       label.textContent = app.name

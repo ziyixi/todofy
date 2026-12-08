@@ -188,6 +188,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "comparison",
+    srcs = [":comparison.ts"],
+    deps = [
+        ":classification-result",
+        ":module_group_6",
+    ],
+)
+
+ts_source_library(
     name = "priority-prompt",
     srcs = [":priority-prompt.ts"],
     deps = [
@@ -286,6 +295,7 @@ ts_source_library(
         ":backup",
         ":classification-prompt",
         ":classification-result",
+        ":comparison",
         ":examples",
         ":feedback",
         ":flow",

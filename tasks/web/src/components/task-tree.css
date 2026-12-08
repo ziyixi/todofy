@@ -7,6 +7,7 @@
 .task-expand {
   display: grid;
   place-items: center;
+  margin-top: 2px;
   padding: 0;
   color: var(--muted);
   border-radius: 3px;
@@ -15,20 +16,157 @@
   background: var(--selected);
   color: inherit;
 }
+.task-expand svg {
+  transition: transform 120ms;
+}
 .task-expand[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
+/* An expanded branch: children indented under the parent's circle, compact rows, no box. */
 .task-child-list {
   list-style: none;
-  margin: 0 0 0 24px;
-  padding: 0 0 0 12px;
-  border-left: 1px solid var(--line);
+  margin: 0;
+  padding: 0 0 2px 24px;
+}
+.task-row.is-nested {
+  min-height: 38px;
+  padding: 7px 0 6px;
+  gap: 8px;
+}
+.task-row.is-nested .task-title {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.task-row.is-nested .task-open {
+  gap: 2px;
+}
+.task-row.is-nested .task-meta:empty {
+  display: none;
+}
+.task-row.is-nested .drag-handle {
+  top: 9px;
+}
+/* A Step under its parent: one line, its date and estimate at the right. */
+.task-row.task-step-row {
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 0;
+}
+.task-step-row .task-open {
+  flex-direction: row;
+  align-items: center;
+}
+.task-step-row .task-title {
+  font-size: 13px;
+}
+.task-step-row .complete-button {
+  height: 20px;
+}
+.task-step-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.task-step-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.task-step-meta .overdue {
+  color: var(--danger);
+}
+.task-step-kind {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  line-height: 16px;
+}
+.task-step-delete {
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  color: var(--muted);
+}
+.task-step-row:hover .task-step-delete,
+.task-step-delete:focus-visible {
+  opacity: 1;
+}
+.task-step-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px 24px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--selected);
+  font-size: 12px;
+}
+.task-step-confirm span {
+  flex: 1;
+}
+.task-step-confirm .danger {
+  color: var(--danger);
 }
 .task-tree-status,
 .task-tree-more {
-  margin: 6px 0 8px 16px;
+  margin: 6px 0 8px 24px;
   font-size: 12px;
   color: var(--muted);
+}
+/* "Add subtask" at the end of a branch, aligned with the children's titles. */
+.task-tree-add {
+  padding: 2px 0 6px 24px;
+}
+.task-tree-add-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-tree-add-trigger svg {
+  color: var(--accent);
+}
+.task-tree-add-trigger:hover {
+  color: var(--accent);
+}
+.task-tree-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.task-tree-composer > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.task-tree-composer:focus-within {
+  border-color: var(--muted);
+}
+.task-tree-composer input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.task-tree-composer input:focus-visible {
+  outline: 0;
+}
+.task-tree-composer select {
+  padding: 3px 5px;
+  font-size: 12px;
+}
+.task-tree-composer .primary-button,
+.task-tree-composer .secondary-button {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 .task-detach-zone {
   display: grid;

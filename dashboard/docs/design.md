@@ -202,7 +202,8 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 
 ### 5.5 Digest
 
-The digest is Home's list of current warning and critical conditions; it is never sent anywhere. Each tick, refresh,
+The digest is Home's list of current warning and critical conditions; it is never sent anywhere (the fallback mail of
+§5.6 is not the digest). Each tick, refresh,
 guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
@@ -214,6 +215,28 @@ The attention strip and badges, the ops view's digest list (at most 20 undismiss
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
 events. Home creates no task in Tasks. The former daily task's fields stay in the owner API with neutral values
 (`Digest.enabled` false, no last send, receipt or next due time; `HomeDigest` empty), so the wire shape is unchanged.
+
+### 5.6 Fallback mail
+
+Duet is the only reader of the brief (§11), so nothing tells the owner when it stops reading. After the digest, each
+tick checks three conditions (`worker/src/alert-mail.ts`) and, when one is new, makes at most one Resend call
+(`ALERT_MAIL_CALLS_PER_TICK`, counted in `outboundPerTick()`) that mails the owner's own address (`ACCESS_OWNER`):
+
+- `brief_unread_long`: the brief's last read is older than the ops policy's unread threshold, judged as the brief
+  judges it (never before the first read or without a policy);
+- `agent_missing`: the agent missed the policy's number of rounds in a row (§14);
+- `critical_unread`: an open critical item, not the self-test or an operation's expected signal, became critical two
+  hours ago or more and no brief was read since.
+
+One mail carries every condition that holds; each condition (each item) is mailed again only after 24 hours while it
+holds, a condition that recovers is forgotten, and at most three attempts are made per UTC day (a failed send stays
+due within them). The mail holds codes, item ids, counts and times in the policy's time zone; an item of the security
+class is only counted, as in the brief. Reading the conditions records no brief read. The decision lives in the
+`alert_mail` document (keys mailed and when, the day's attempts, the last outcome), written only when it changes, and
+the tick's log line carries the outcome (`sent`, `quiet`, `not_configured`, `daily_cap`, `send_failed`,
+`send_refused`, `send_timeout`). Only the optional secrets `ALERT_MAIL_API_KEY` (a Resend key that can only send) and
+`ALERT_MAIL_FROM` enable it ([setup](setup.md)); without them Home sends nothing. Home cannot mail about its own stopped
+ticks: that is what the brief's `home_tick_stale` is for.
 
 ## 6. Owner API and UI
 

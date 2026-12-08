@@ -40,6 +40,13 @@ what it had, so deleting the GitHub secret does not remove the Worker's: revoke 
 Home reads nothing, reports nothing and the brief's `infra_changes` is `not_configured`. Its expiry is the owner's: once
 it expires the reads fail with 401 and `actions_unavailable` says so.
 
+The optional `ALERT_MAIL_API_KEY` and `ALERT_MAIL_FROM` turn on the fallback mail ([design §5.6](design.md#56-fallback-mail)):
+a Resend API key with sending access only, limited to the sender's domain, and the sender (`addr@domain` or
+`Name <addr@domain>`) on a domain verified in Resend. The mail goes only to `ACCESS_OWNER`. Put them in the GitHub
+environment secrets `DASHBOARD_ALERT_MAIL_API_KEY` and `DASHBOARD_ALERT_MAIL_FROM`, both or neither (one alone fails
+the deploy); the next Home release uploads them. Unset or empty, the deploy sends nothing and the Worker keeps what it
+had: revoke the key in Resend to stop the mail.
+
 The optional `PLATFORM_OPS_TOKEN`, `PLATFORM_OPS_ACCESS_CLIENT_ID` and `PLATFORM_OPS_ACCESS_CLIENT_SECRET` (manual Worker
 secrets in the same map) let Home start the VPS applications' operations through the deployment daemon
 ([design §17](design.md#17-vps-operations)): the first is the daemon's operations bearer (the value in

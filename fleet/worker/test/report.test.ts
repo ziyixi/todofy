@@ -5,7 +5,7 @@ import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/workload_inventory.json';
 import type { Env } from '../src/env.ts';
-import { statusSnapshot } from '../src/health.ts';
+import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot } from '../src/health.ts';
 import { handleRequest } from '../src/http.ts';
 import { CodexGatewayOps, NewsletterOps, Ops } from '../src/ops.ts';
 import { handleReceipt } from '../src/receipt.ts';
@@ -148,6 +148,19 @@ describe('metadata report boundary', () => {
     expect(reportCodes(read({ ...fresh, daemons: { ...fresh.daemons, ssh: { state: 'failed' } },
       configured_daemons: { ...configured, ssh: { state: 'failed' } } }))).toContain('daemon_ssh_failed');
     expect(reportCodes(read({ ...fixture, daemons: { ...fixture.daemons, cloudflared: { state: 'failed' } } }))).toContain('daemon_cloudflared_failed');
+  });
+  it('keeps an unreadable daemon a warning for one freshness window, then critical like any daemon state', () => {
+    const configured = { k3s: { state: 'active' }, ssh: { state: 'unknown' }, cloudflared_platform: { state: 'active' } };
+    const report = read({ ...fixture, daemons: { ...configured, cloudflared: { state: 'active' } }, configured_daemons: configured });
+    const severity = (since?: (code: string) => number | null) =>
+      statusSnapshot('fleet', report, NOW, NOW, 'fleet.example.test', since).signals
+        .find((item) => item.code === 'daemon_ssh_unknown')?.severity;
+    expect(severity(() => NOW - 60_000)).toBe('warning');
+    expect(severity(() => NOW - DAEMON_UNKNOWN_GRACE_MS - 1)).toBe('critical');
+    expect(severity()).toBe('critical');
+    const failed = { ...configured, ssh: { state: 'failed' } };
+    expect(statusSnapshot('fleet', read({ ...fixture, daemons: { ...failed, cloudflared: { state: 'active' } }, configured_daemons: failed }), NOW, NOW,
+      'fleet.example.test', () => NOW).signals).toContainEqual({ code: 'daemon_ssh_failed', severity: 'critical', metrics: {} });
   });
   it('refuses empty, incomplete, unknown or inconsistent configured daemon maps', () => {
     for (const configured of [{}, { k3s: { state: 'active' } },

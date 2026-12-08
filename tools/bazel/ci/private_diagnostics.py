@@ -93,8 +93,9 @@ RETRY_REASONS = frozenset(
 
 # The private cluster session's scope and its failed commands, in fixed words only. They carry no phase: they are
 # evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows K3S,SCOPE,REHEARSAL
-# and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION.
-K3S_SCOPES = frozenset({"administrator", "rehearsal", "release"})
+# and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION. The administration workflow's own
+# user shows K3S,SCOPE,ADMINISTRATION.
+K3S_SCOPES = frozenset({"administrator", "administration", "rehearsal", "release"})
 K3S_OPERATIONS = frozenset(
     {
         "auth_whoami",
@@ -110,6 +111,20 @@ K3S_OPERATIONS = frozenset(
         "diff",
         "kustomize",
         "other",
+    }
+)
+# The check operation's comparison of the issued Actions token with the cluster's authentication policy, made before
+# the API verifies anything: whether every rule matched, whether the token is the administration workflow's, and the
+# names of the rules that did not match. Claim values never leave the boundary.
+K3S_CLAIMS = frozenset(
+    {
+        "repository_id",
+        "repository_owner_id",
+        "repository",
+        "ref",
+        "environment",
+        "job_workflow_ref",
+        "administration_dispatch",
     }
 )
 K3S_REASONS = frozenset(
@@ -184,6 +199,24 @@ def cluster_access(event):
     return {("K3S", "FAILURE", f"{operation}_{reason}".upper())}
 
 
+def claim_metadata(event):
+    matches, claims = event.get("matches"), event.get("claim_matches")
+    if type(matches) is not bool or not isinstance(claims, dict):
+        return set()
+    result = {("K3S", "CLAIMS", "MATCH" if matches else "MISMATCH")}
+    if event.get("administrator") is True:
+        result.add(("K3S", "CLAIMS", "ADMINISTRATOR"))
+    result.update(
+        ("K3S", "CLAIMS", name.upper() + "_MISMATCH")
+        for name, value in claims.items()
+        if allowed(name, K3S_CLAIMS) and value is False
+    )
+    for field, name in (("issuer_matches", "ISSUER"), ("audience_matches", "AUDIENCE")):
+        if event.get(field) is False:
+            result.add(("K3S", "CLAIMS", name + "_MISMATCH"))
+    return result
+
+
 def operation_step(event):
     name, outcome = event.get("step"), event.get("outcome")
     if not (allowed(name, STEPS) and allowed(outcome, STEP_OUTCOMES)):
@@ -194,6 +227,8 @@ def operation_step(event):
 def observations(event):
     if not isinstance(event, dict):
         return set()
+    if event.get("event") == "k3s_actions_claim_metadata":
+        return claim_metadata(event)
     if event.get("event") == "private_release_retry":
         return release_retry(event)
     if event.get("event") in {"k3s_identity", "k3s_kubectl_failure"}:
