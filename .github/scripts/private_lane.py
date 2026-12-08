@@ -15,12 +15,11 @@ when another arrives, so admit defers a needed release (`busy`) while another CI
 run is queued, waiting or in progress.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
-redeployed, `admit` and `settle` gate and check the run, and `mode` answers CI's mode step. `reconcile` is Personal
-cloud reconcile's reading of a completed lane run on `main`: a failure it reports, a settled or deferred run it
-reconciles, any other run it passes over (still reporting a failure no later lane run has decided past), and
-`standing` is the same report for a reconcile run the lane did not start. Every input arrives through the
-environment; dispatch inputs are validated here, and the GitHub API is read with private_source.GitHub (GET only,
-retried).
+redeployed, and `admit` and `settle` gate and check the run. `reconcile` is Personal cloud reconcile's reading of a
+completed lane run on `main`: a failure it reports, a settled or deferred run it reconciles, any other run it passes
+over (still reporting a failure no later lane run has decided past), and `standing` is the same report for a reconcile
+run the lane did not start. Every input arrives through the environment; dispatch inputs are validated here, and the
+GitHub API is read with private_source.GitHub (GET only, retried).
 """
 
 import argparse
@@ -34,12 +33,7 @@ from pathlib import Path
 
 import private_source
 
-# The mode CI and the lane run in when the owner has not chosen one; `old` stays the explicit rollback. The literal
-# default in Personal cloud reconcile's condition equals this value.
-DEFAULT_MODE = "new"
-MODES = ("old", "new")
-# The CI jobs that mark a run: the private release left to the lane, and Home deferred to it.
-MARKER = "Private release in the private lane"
+# The CI job that marks a run whose Home deploy it deferred to the lane.
 HOME_MARKER = "Defer Home to the private lane"
 # A CI run's jobs are read a page at a time (each job's latest attempt); more pages than this fail closed.
 JOB_PAGES = 5
@@ -70,10 +64,8 @@ SOURCE_INVALID = "PRIVATE_LANE_SOURCE_INVALID"
 UNAVAILABLE = "PRIVATE_LANE_UNAVAILABLE"
 RECEIPT_INVALID = "PRIVATE_LANE_RECEIPT_INVALID"
 HOME_INVALID = "PRIVATE_LANE_HOME_INVALID"
-MODE_INVALID = "PRIVATE_LANE_MODE_INVALID"
 NOT_SETTLED = "PRIVATE_LANE_NOT_SETTLED"
-CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, MODE_INVALID,
-         NOT_SETTLED}
+CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, NOT_SETTLED}
 
 # Why a run proceeds or stops. It proceeds on `ready` (a main run with nothing else at the private release lock),
 # `rehearsal` (a dispatch on another ref) and `private_busy` (another CI run on main, of any event, or a Private
@@ -149,15 +141,6 @@ def _timestamp(value):
     if not isinstance(value, str) or not TIMESTAMP.fullmatch(value):
         return None
     return datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
-
-
-def mode(value):
-    """The lane's mode from the `PRIVATE_LANE` variable: unset is DEFAULT_MODE, and only `old` or `new` is a mode."""
-    if value == "":
-        return DEFAULT_MODE
-    if value not in MODES:
-        raise Refused(MODE_INVALID)
-    return value
 
 
 class Git:
@@ -733,17 +716,12 @@ def _home_inputs(environment):
 
 def main(argv=None, *, api=None, git=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("mode", "select", "home-plan", "home-compare", "admit", "settle",
-                                              "reconcile", "standing"))
+    parser.add_argument("operation", choices=("select", "home-plan", "home-compare", "admit", "settle", "reconcile",
+                                              "standing"))
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
     try:
-        if args.operation == "mode":
-            value = mode(environment.get("PRIVATE_LANE", ""))
-            _write_outputs(args.github_output, {"mode": value})
-            print("PRIVATE_LANE_MODE mode=" + value)
-            return 0
         if args.operation == "select":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = select(environment, api, git or Git())

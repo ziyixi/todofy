@@ -32,7 +32,7 @@ class Literals(unittest.TestCase):
 class Context(unittest.TestCase):
     def test_absent_inputs_and_event_fields_are_null(self):
         context = {"github.event_name": "push"}
-        for expression in ("inputs.force_home", "github.event.workflow_run.head_sha", "vars.PRIVATE_LANE",
+        for expression in ("inputs.force_home", "github.event.workflow_run.head_sha", "vars.SYNTHETIC_SWITCH",
                            "needs.select.outputs.proceed", "github.event['workflow_run'].id"):
             with self.subTest(expression=expression):
                 self.assertIsNone(value(expression, context))
@@ -42,7 +42,7 @@ class Context(unittest.TestCase):
             "github.event.workflow_run.head_repository.full_name": "synthetic/repository",
             "github.event": {"inputs": {"Force_Home": "true"}, "commits": [{"id": "a"}, {"id": "b"}]},
             "needs.select.outputs.proceed": "true",
-            "vars.PRIVATE_LANE": "old",
+            "vars.SYNTHETIC_SWITCH": "old",
         }
         self.assertEqual(value("github.event.workflow_run.head_repository.full_name", context), "synthetic/repository")
         # Property names ignore case.
@@ -51,7 +51,7 @@ class Context(unittest.TestCase):
         self.assertEqual(value("github.event.commits[1].id", context), "b")
         self.assertIsNone(value("github.event.commits[5].id", context))
         self.assertEqual(value("needs.select.outputs.proceed", context), "true")
-        self.assertEqual(value("vars.private_lane", context), "old")
+        self.assertEqual(value("vars.synthetic_switch", context), "old")
         self.assertEqual(value("github.event.commits.*.id", context), ["a", "b"])
 
     def test_strict_evaluation_refuses_an_unset_value(self):

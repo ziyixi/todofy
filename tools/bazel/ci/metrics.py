@@ -65,8 +65,8 @@ JOB_RULES = [
         (r"^Prepare private verification$", "private-check"),
         (r"^Private Bazel( / .*)?$", "private-check"),
         (r"^Private deploy( / .*)?$", "private-release"),
-        # The private lane's two echo-only markers in new mode: the run left its private release, or Home's deploy,
-        # to the Private lane. They release nothing themselves.
+        # The private lane's echo-only markers: the run left its private release (until the lane became the only
+        # path), or Home's deploy, to the Private lane. They release nothing themselves.
         (r"^(Private release in the private lane|Defer Home to the private lane)$", "private-lane"),
         (
             (
@@ -1576,7 +1576,8 @@ def reuse_main(argv: list[str], *, github: GitHub | None = None, stdout=None) ->
 
 LANE_WORKFLOW = "private-deploy.yml"
 LANE_DAYS = 15
-# CI's two marker jobs in new mode, and the lane's jobs whose conclusions and fixed log lines the report reads.
+# CI's marker jobs (the first only in runs from before the lane became the only path), and the lane's jobs whose
+# conclusions and fixed log lines the report reads.
 LANE_MARKER = "Private release in the private lane"
 LANE_HOME_MARKER = "Defer Home to the private lane"
 LANE_ADMIT = "Admit the private release"
@@ -1609,19 +1610,23 @@ def log_match(text: str | None, pattern: re.Pattern) -> tuple[str, ...] | None:
 
 
 def lane_ci_row(github: GitHub, git: Git, repo: str, raw: dict) -> dict:
-    """A completed CI push run on main: its mode (the marker job succeeded) and whether CI's own private release or
-    private Home artifact job ran."""
+    """A completed CI push run on main: its mode and whether CI's own private release or private Home artifact job
+    ran. A run is new mode when its LANE_MARKER job succeeded, or when it lists neither that marker nor any of CI's own
+    private release jobs: CI has had none of them since the Private lane became the only path."""
     jobs = run_jobs(github, repo, raw["id"], scope="latest")
 
     def succeeded(name: str) -> bool:
         return any(job.get("name") == name and job.get("conclusion") == "success" for job in jobs)
+
+    names = [job.get("name") or "" for job in jobs]
+    old_path = any(name in (LANE_MARKER, HOME_ARTIFACT) or classify_job(name) == "private-release" for name in names)
 
     return {
         "id": int(raw["id"]),
         "head_sha": raw["head_sha"],
         "created_at": raw.get("created_at"),
         "conclusion": raw.get("conclusion"),
-        "mode": "new" if succeeded(LANE_MARKER) else "old",
+        "mode": "new" if succeeded(LANE_MARKER) or not old_path else "old",
         "private_release": any(classify_job(job.get("name") or "") == "private-release" and ran(job) for job in jobs),
         "home_artifact": any(job.get("name") == HOME_ARTIFACT and ran(job) for job in jobs),
         "home_deferred": succeeded(LANE_HOME_MARKER),

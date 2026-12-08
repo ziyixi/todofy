@@ -475,16 +475,14 @@ class Select(unittest.TestCase):
         self.assertEqual(api.requests.count(BASE + "/deployments?environment=private&per_page=100"), 1)
 
 
-class Mode(unittest.TestCase):
-    def test_the_variable_is_old_or_new_and_unset_is_the_default(self):
-        self.assertEqual(private_lane.mode(""), private_lane.DEFAULT_MODE)
-        self.assertEqual(private_lane.mode(""), "new")
-        self.assertEqual(private_lane.mode("old"), "old")
-        self.assertEqual(private_lane.mode("new"), "new")
-        for value in ("OLD", "New", " old", "new\n", "shadow", "true", "false", "0", "old,new", "sha"):
-            with self.subTest(value=value), self.assertRaises(Refused) as caught:
-                private_lane.mode(value)
-            self.assertEqual(str(caught.exception), private_lane.MODE_INVALID)
+class SinglePath(unittest.TestCase):
+    def test_the_lane_has_no_mode_to_read(self):
+        # The lane is the only path that releases the private application: nothing reads a switch.
+        for name in ("mode", "MODES", "DEFAULT_MODE", "MODE_INVALID", "MARKER"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(private_lane, name))
+        self.assertNotIn("PRIVATE_LANE_MODE_INVALID", private_lane.CODES)
+        self.assertNotIn("PRIVATE_LANE", Path(private_lane.__file__).read_text().replace("PRIVATE_LANE_", ""))
 
 
 class HomeOwed(unittest.TestCase):
@@ -976,21 +974,15 @@ class Main(unittest.TestCase):
 
 
 class MainGates(unittest.TestCase):
-    """The public log of the mode, admit and settle steps: fixed codes, booleans and SHAs only."""
+    """The public log of the admit and settle steps: fixed codes, booleans and SHAs only."""
 
     def run_main(self, operation, environment, **options):
         return Main.run_main(self, operation, environment, **options)
 
-    def test_the_mode_step_writes_the_mode_or_fails_with_one_code(self):
-        self.assertEqual(self.run_main("mode", {}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
-        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": ""}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
-        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": "new"}), (0, "PRIVATE_LANE_MODE mode=new\n", "mode=new\n"))
-        self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": "old"}),
-                         (0, "PRIVATE_LANE_MODE mode=old\n", "mode=old\n"))
-        for value in ("NEW", "synthetic-private-value", "old\nmode=new"):
-            with self.subTest(value=value):
-                self.assertEqual(self.run_main("mode", {"PRIVATE_LANE": value}),
-                                 (1, "::error::PRIVATE_LANE_MODE_INVALID\n", ""))
+    def test_there_is_no_mode_step(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            self.run_main("mode", {"PRIVATE_LANE": "old"})
+        self.assertEqual(caught.exception.code, 2)
 
     def test_admit_writes_its_decision_and_logs_it(self):
         status, stdout, output = self.run_main("admit", admission(), api=FakeApi())

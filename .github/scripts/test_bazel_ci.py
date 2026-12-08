@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import private_lane
-from workflow_sources import evaluate, job_condition, workflow_data
+from workflow_sources import job_condition, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 
@@ -88,7 +88,6 @@ class BazelCI(unittest.TestCase):
                 "checks",
                 "artifacts",
                 "private",
-                "private-home-artifact",
             },
         )
         script = gate["steps"][0]["run"]
@@ -115,11 +114,8 @@ class BazelCI(unittest.TestCase):
                         "HAS_ARTIFACTS": "true",
                         "PRIVATE": private,
                         "HAS_PRIVATE": "true",
-                        "PRIVATE_HOME_ARTIFACT": "success",
-                        "HAS_PRIVATE_HOME_ARTIFACT": "true",
                         "REUSE_SCOPE": "none",
                         "REUSE_RUN": "",
-                        "PRIVATE_LANE_MODE": "old",
                     },
                     check=False,
                 )
@@ -137,39 +133,13 @@ class BazelCI(unittest.TestCase):
                     "HAS_ARTIFACTS": "false",
                     "PRIVATE": "skipped",
                     "HAS_PRIVATE": "false",
-                    "PRIVATE_HOME_ARTIFACT": "skipped",
-                    "HAS_PRIVATE_HOME_ARTIFACT": "false",
                     "REUSE_SCOPE": "none",
                     "REUSE_RUN": "",
-                    "PRIVATE_LANE_MODE": "old",
                 },
                 check=False,
             ).returncode,
             0,
         )
-        for status in ("failure", "cancelled", "skipped"):
-            with self.subTest(private_home_artifact=status):
-                result = subprocess.run(
-                    ["bash", "-e", "-c", script],
-                    env={
-                        **os.environ,
-                        "CHANGES": "success",
-                        "PRIVATE_PREP": "success",
-                        "CHECKS": "success",
-                        "ARTIFACTS": "success",
-                        "HAS_CHECKS": "true",
-                        "HAS_ARTIFACTS": "true",
-                        "PRIVATE": "success",
-                        "HAS_PRIVATE": "true",
-                        "PRIVATE_HOME_ARTIFACT": status,
-                        "HAS_PRIVATE_HOME_ARTIFACT": "true",
-                        "REUSE_SCOPE": "none",
-                        "REUSE_RUN": "",
-                        "PRIVATE_LANE_MODE": "old",
-                    },
-                    check=False,
-                )
-                self.assertNotEqual(result.returncode, 0)
         self.assertNotEqual(
             subprocess.run(
                 ["bash", "-e", "-c", script],
@@ -183,11 +153,8 @@ class BazelCI(unittest.TestCase):
                     "HAS_ARTIFACTS": "false",
                     "PRIVATE": "skipped",
                     "HAS_PRIVATE": "false",
-                    "PRIVATE_HOME_ARTIFACT": "skipped",
-                    "HAS_PRIVATE_HOME_ARTIFACT": "false",
                     "REUSE_SCOPE": "none",
                     "REUSE_RUN": "",
-                    "PRIVATE_LANE_MODE": "old",
                 },
                 check=False,
             ).returncode,
@@ -276,7 +243,7 @@ class BazelCI(unittest.TestCase):
         )
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact"},
+            {"changes", "private-prep", "checks", "artifacts", "private"},
         )
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
@@ -292,11 +259,8 @@ class BazelCI(unittest.TestCase):
             "HAS_ARTIFACTS": "true",
             "PRIVATE": "success",
             "HAS_PRIVATE": "true",
-            "PRIVATE_HOME_ARTIFACT": "success",
-            "HAS_PRIVATE_HOME_ARTIFACT": "true",
             "REUSE_SCOPE": "none",
             "REUSE_RUN": "",
-            "PRIVATE_LANE_MODE": "old",
             **overrides,
         }
         script = self.jobs["gate"]["steps"][0]["run"]
@@ -321,8 +285,7 @@ class BazelCI(unittest.TestCase):
                     0,
                 )
                 for producer, selected in (("CHECKS", "HAS_CHECKS"), ("ARTIFACTS", "HAS_ARTIFACTS"),
-                                           ("PRIVATE", "HAS_PRIVATE"),
-                                           ("PRIVATE_HOME_ARTIFACT", "HAS_PRIVATE_HOME_ARTIFACT")):
+                                           ("PRIVATE", "HAS_PRIVATE")):
                     for status in ("failure", "cancelled", "skipped"):
                         self.assertNotEqual(
                             self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{selected: "true", producer: status}),
@@ -347,8 +310,7 @@ class BazelCI(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-e", "-c", self.jobs["gate"]["steps"][0]["run"]],
                 env={**environment, "CHANGES": "success", "PRIVATE_PREP": "success", "HAS_CHECKS": "false",
-                     "HAS_ARTIFACTS": "false", "HAS_PRIVATE": "false", "HAS_PRIVATE_HOME_ARTIFACT": "false",
-                     "PRIVATE_LANE_MODE": "old"},
+                     "HAS_ARTIFACTS": "false", "HAS_PRIVATE": "false"},
                 check=False,
             )
             self.assertNotEqual(result.returncode, 0)
@@ -619,7 +581,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         self.assertEqual(self.jobs["gate"]["if"], "always()")
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-home-artifact"},
+            {"changes", "private-prep", "checks", "artifacts", "private"},
         )
 
     def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
@@ -2075,7 +2037,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 "checks",
                 "artifacts",
                 "private",
-                "private-home-artifact",
             },
         )
 
@@ -2271,7 +2232,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             [name for name, job in self.jobs.items()
              if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access", "private-deploy"],
+            ["observer-access"],
         )
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
@@ -2349,9 +2310,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(job["with"]["source_sha"], "${{ github.sha }}")
                 self.assertEqual(
                     job["with"]["artifact_run_id"],
-                    "${{ needs.changes.outputs.dashboard_deploy != 'true' && github.run_id || needs.changes.outputs.artifact_run_id || github.run_id }}"
-                    if name == "dashboard-deploy"
-                    else "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
+                    "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
                 )
                 self.assertEqual(job["permissions"]["actions"], "read")
         release = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"][
@@ -2367,7 +2326,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self,
     ):
         for name, job in self.jobs.items():
-            if name in {"observer-access", "private-deploy"}:
+            if name == "observer-access":
                 self.assertEqual(job["permissions"]["id-token"], "write")
                 self.assertEqual(job["uses"], "./.github/workflows/private-release.yml")
                 self.assertNotIn("steps", job)
@@ -2456,8 +2415,8 @@ exec "$SYNTHETIC_GIT" "$@"
             self.assertIn(clause, check["if"])
         self.assertNotIn("id-token", check["permissions"])
         self.assertNotIn("worker-recipe-check", self.jobs["gate"]["needs"])
-        self.assertNotIn("worker-recipe-check", self.jobs["private-deploy"]["needs"])
-        self.assertNotIn("worker-recipe-check", self.jobs["private-deploy"]["if"])
+        self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["needs"])
+        self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["if"])
         wait = (
             "&& (needs.worker-recipe-check.result == 'success'"
             " || needs.changes.outputs.recipe_check != 'true')"
@@ -2495,7 +2454,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertIn("args+=(--gateway-only)", source)
 
     def test_artifact_producers_have_no_production_permissions(self):
-        for name in ("changes", "checks", "artifacts", "private-home-artifact", "gate"):
+        for name in ("changes", "checks", "artifacts", "gate"):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertNotIn("environment", job)
@@ -2509,53 +2468,10 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertNotIn("deployments", job.get("permissions", {}))
 
 
-# The four old-path conditions exactly as they read before the private lane switch. In old mode the switched ones
-# must decide every row as these do.
-ORIGINAL = {
-    "private-home-artifact": """
-      ${{ needs.changes.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.private_sha != ''
-      && needs.changes.outputs.dashboard_deploy != 'true'
-      && (github.event_name == 'push'
-        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}""",
-    "HAS_PRIVATE_HOME_ARTIFACT": (
-        "${{ github.ref == 'refs/heads/main' && needs.changes.outputs.private_sha != '' "
-        "&& needs.changes.outputs.dashboard_deploy != 'true' && (github.event_name == 'push' "
-        "|| (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)) }}"),
-    "private-deploy": """
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && needs.private.result == 'success'
-      && !contains(needs.*.result, 'failure')
-      && !contains(needs.*.result, 'cancelled')
-      && (needs.observer-access.result == 'success' || needs.changes.outputs.platform_deploy != 'true' || vars.VPS_DEPLOY_ENABLED != 'true')
-      && (needs.newsletter-deploy.result == 'success' || needs.changes.outputs.newsletter_deploy != 'true')
-      && (needs.platform-image.result == 'success' || needs.changes.outputs.platform_publish != 'true')
-      && (needs.codex-gateway-image.result == 'success' || needs.changes.outputs.codex_gateway_deploy != 'true')
-      && (needs.vps-bootstrap-bundle.result == 'success' || needs.changes.outputs.platform_publish != 'true')
-      && (needs.vps-deploy.result == 'success' || needs.changes.outputs.platform_deploy != 'true' || vars.VPS_DEPLOY_ENABLED != 'true')
-      && (needs.codex-gateway-deploy.result == 'success' || needs.changes.outputs.codex_gateway_deploy != 'true' || vars.VPS_DEPLOY_ENABLED != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
-      && (needs.mail-hero-deploy.result == 'success' || needs.changes.outputs.mail_hero_deploy != 'true')
-      && (needs.links-deploy.result == 'success' || needs.changes.outputs.links_deploy != 'true')
-      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
-      && (needs.watch-deploy.result == 'success' || needs.changes.outputs.watch_deploy != 'true')
-      && (needs.mailsort-deploy.result == 'success' || needs.changes.outputs.mailsort_deploy != 'true')
-      && (needs.recall-deploy.result == 'success' || needs.changes.outputs.recall_deploy != 'true')
-      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
-      && (needs.personal-mcp-deploy.result == 'success' || needs.changes.outputs.personal_mcp_deploy != 'true')
-      && (needs.newsletter-console-deploy.result == 'success' || needs.changes.outputs.newsletter_console_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && (needs.website-deploy.result == 'success' || needs.changes.outputs.website_deploy != 'true')
-      && (needs.website-relay-deploy.result == 'success' || needs.changes.outputs.website_relay_deploy != 'true')
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && (github.event_name == 'push'
-        || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))
-      && needs.private.outputs.release_required == 'true' }}""",
+# The two conditions that decided Home's deploy around the private release, exactly as they read on main while CI's own
+# private release was still kept behind the PRIVATE_LANE switch (the private lane mode `new`). With the old path
+# removed, the current conditions must decide every row as these did in that mode.
+BEFORE_SINGLE_PATH = {
     "dashboard-deploy": """
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -2574,16 +2490,31 @@ ORIGINAL = {
       && (needs.website-relay-deploy.result == 'success' || needs.website-relay-deploy.result == 'skipped')
       && (needs.storage-deploy.result == 'success' || needs.storage-deploy.result == 'skipped')
       && (needs.newsletter-console-deploy.result == 'success' || needs.newsletter-console-deploy.result == 'skipped')
-      && (needs.private-deploy.result == 'success'
+      && (needs.changes.outputs.private_lane == 'new'
+        || (needs.private-deploy.result == 'success'
         || !(needs.private.outputs.release_required == 'true'
           && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release))))
+            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
       && github.ref == 'refs/heads/main'
-      && (needs.changes.outputs.dashboard_deploy == 'true'
+      && ((needs.changes.outputs.private_lane == 'old'
+        && (needs.changes.outputs.dashboard_deploy == 'true'
         || (needs.private.outputs.release_required == 'true'
           && (github.event_name == 'push'
-            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))) }}""",
+            || (github.event_name == 'workflow_dispatch' && inputs.app == 'all' && !inputs.resume_vps_release)))))
+        || (needs.changes.outputs.private_lane == 'new'
+          && needs.changes.outputs.dashboard_deploy == 'true'
+          && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push'))) }}""",
+    "home-lane-marker": """
+      ${{ needs.changes.result == 'success'
+      && github.repository == 'ziyixi/todofy'
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.private_lane == 'new'
+      && needs.changes.outputs.dashboard_deploy == 'true'
+      && needs.changes.outputs.private_pending == 'true'
+      && github.event_name == 'push' }}""",
 }
+# What dashboard-deploy needed then, beyond what it needs now: Private Bazel's plan and CI's own private release.
+BEFORE_SINGLE_PATH_NEEDS = ("private", "private-deploy")
 
 # What each CI event sets: event name, ref, inputs.app and inputs.resume_vps_release (a push has no inputs).
 CI_EVENTS = {
@@ -2595,92 +2526,66 @@ CI_EVENTS = {
     "branch-all": ("workflow_dispatch", "refs/heads/feature", "all", False),
 }
 
-# mode, event (push and `all`/`dashboard` dispatches on main, a branch push), private_pending, dashboard_deploy,
-# release_required | whether private-home-artifact (and the gate's HAS_PRIVATE_HOME_ARTIFACT), Private deploy,
-# Dashboard deploy, `Private release in the private lane` and `Defer Home to the private lane` run. The lane follows
-# CI push runs only, so in new mode a dispatch of `all` marks nothing and defers no Home deploy (Changes computes
-# private_pending only for a push; a dispatch row's value stands for a stale or forged output and changes nothing).
-SWITCH_TABLE = """
-old  push   true  true  true  | 0 1 1 0 0
-old  push   true  true  false | 0 0 1 0 0
-old  push   true  false true  | 1 1 1 0 0
-old  push   true  false false | 1 0 0 0 0
-old  push   false true  true  | 0 1 1 0 0
-old  push   false true  false | 0 0 1 0 0
-old  push   false false true  | 1 1 1 0 0
-old  push   false false false | 1 0 0 0 0
-old  all    true  true  true  | 0 1 1 0 0
-old  all    true  true  false | 0 0 1 0 0
-old  all    true  false true  | 1 1 1 0 0
-old  all    true  false false | 1 0 0 0 0
-old  all    false true  true  | 0 1 1 0 0
-old  all    false true  false | 0 0 1 0 0
-old  all    false false true  | 1 1 1 0 0
-old  all    false false false | 1 0 0 0 0
-old  app    true  true  true  | 0 0 1 0 0
-old  app    true  true  false | 0 0 1 0 0
-old  app    true  false true  | 0 0 0 0 0
-old  app    true  false false | 0 0 0 0 0
-old  app    false true  true  | 0 0 1 0 0
-old  app    false true  false | 0 0 1 0 0
-old  app    false false true  | 0 0 0 0 0
-old  app    false false false | 0 0 0 0 0
-old  branch true  true  true  | 0 0 0 0 0
-old  branch true  true  false | 0 0 0 0 0
-old  branch true  false true  | 0 0 0 0 0
-old  branch true  false false | 0 0 0 0 0
-old  branch false true  true  | 0 0 0 0 0
-old  branch false true  false | 0 0 0 0 0
-old  branch false false true  | 0 0 0 0 0
-old  branch false false false | 0 0 0 0 0
-new  push   true  true  true  | 0 0 0 1 1
-new  push   true  true  false | 0 0 0 1 1
-new  push   true  false true  | 0 0 0 1 0
-new  push   true  false false | 0 0 0 1 0
-new  push   false true  true  | 0 0 1 1 0
-new  push   false true  false | 0 0 1 1 0
-new  push   false false true  | 0 0 0 1 0
-new  push   false false false | 0 0 0 1 0
-new  all    true  true  true  | 0 0 1 0 0
-new  all    true  true  false | 0 0 1 0 0
-new  all    true  false true  | 0 0 0 0 0
-new  all    true  false false | 0 0 0 0 0
-new  all    false true  true  | 0 0 1 0 0
-new  all    false true  false | 0 0 1 0 0
-new  all    false false true  | 0 0 0 0 0
-new  all    false false false | 0 0 0 0 0
-new  app    true  true  true  | 0 0 1 0 0
-new  app    true  true  false | 0 0 1 0 0
-new  app    true  false true  | 0 0 0 0 0
-new  app    true  false false | 0 0 0 0 0
-new  app    false true  true  | 0 0 1 0 0
-new  app    false true  false | 0 0 1 0 0
-new  app    false false true  | 0 0 0 0 0
-new  app    false false false | 0 0 0 0 0
-new  branch true  true  true  | 0 0 0 0 0
-new  branch true  true  false | 0 0 0 0 0
-new  branch true  false true  | 0 0 0 0 0
-new  branch true  false false | 0 0 0 0 0
-new  branch false true  true  | 0 0 0 0 0
-new  branch false true  false | 0 0 0 0 0
-new  branch false false true  | 0 0 0 0 0
-new  branch false false false | 0 0 0 0 0
+# event (push and `all`/`dashboard` dispatches on main, a branch push), private_pending, dashboard_deploy,
+# release_required | whether Dashboard deploy and `Defer Home to the private lane` run. The Private lane is the only
+# path that releases the private application, so the private plan decides nothing here. The lane follows CI push runs
+# only, so a dispatch defers no Home deploy (Changes computes private_pending only for a push; a dispatch row's value
+# stands for a stale or forged output and changes nothing).
+HOME_TABLE = """
+push   true  true  true  | 0 1
+push   true  true  false | 0 1
+push   true  false true  | 0 0
+push   true  false false | 0 0
+push   false true  true  | 1 0
+push   false true  false | 1 0
+push   false false true  | 0 0
+push   false false false | 0 0
+all    true  true  true  | 1 0
+all    true  true  false | 1 0
+all    true  false true  | 0 0
+all    true  false false | 0 0
+all    false true  true  | 1 0
+all    false true  false | 1 0
+all    false false true  | 0 0
+all    false false false | 0 0
+app    true  true  true  | 1 0
+app    true  true  false | 1 0
+app    true  false true  | 0 0
+app    true  false false | 0 0
+app    false true  true  | 1 0
+app    false true  false | 1 0
+app    false false true  | 0 0
+app    false false false | 0 0
+branch true  true  true  | 0 0
+branch true  true  false | 0 0
+branch true  false true  | 0 0
+branch true  false false | 0 0
+branch false true  true  | 0 0
+branch false true  false | 0 0
+branch false false true  | 0 0
+branch false false false | 0 0
 """
-SWITCHED = ("private-home-artifact", "private-deploy", "dashboard-deploy", "private-lane-marker", "home-lane-marker")
+HOME_JOBS = ("dashboard-deploy", "home-lane-marker")
+# The jobs and outputs of CI's own private release, removed when the Private lane became the only path.
+REMOVED_JOBS = ("private-deploy", "private-home-artifact", "private-lane-marker")
+REMOVED_TEXT = ("vars.PRIVATE_LANE", "private_lane", "PRIVATE_LANE_MODE", "HAS_PRIVATE_HOME_ARTIFACT",
+                "private-home-artifact", "Build Home artifact for private publication",
+                "Private release in the private lane", "PRIVATE_LANE_RELEASE", "release_required")
 
 
-class PrivateLaneSwitch(unittest.TestCase):
-    """The PRIVATE_LANE switch in CI: old keeps the private release and Home's redeploy here, new leaves them to the
-    Private lane. Conditions are evaluated with workflow_sources (GitHub's semantics, implied success() included, over
-    the whole needs chain), strictly: every context value a condition reads is set."""
+class PrivateLaneOnly(unittest.TestCase):
+    """The Private lane is the only path that releases the private application: CI releases nothing private itself,
+    and deploys Home here unless the pinned private source is not released yet. Conditions are evaluated with
+    workflow_sources (GitHub's semantics, implied success() included, over the whole needs chain), strictly: every
+    context value a condition reads is set."""
 
     def setUp(self):
         self.workflow = workflow_data(ROOT / ".github/workflows/ci.yml")
         self.jobs = self.workflow["jobs"]
 
-    def context(self, mode, event, pending, dashboard, release, **changes):
-        """A main run (or branch push) with every producer and deploy before the private path succeeded or skipped,
-        a pinned private commit, and the given switch, Changes outputs and private plan."""
+    def context(self, event, pending, dashboard, release, **changes):
+        """A main run (or branch push) with every producer and deploy before Home succeeded or skipped, a pinned
+        private commit, and the given Changes outputs and private plan."""
         name, ref, app, resume = CI_EVENTS[event]
         value = {"github.repository": "ziyixi/todofy", "github.event_name": name, "github.ref": ref,
                  "inputs.app": app, "inputs.resume_vps_release": resume, "vars.VPS_DEPLOY_ENABLED": "true"}
@@ -2689,7 +2594,6 @@ class PrivateLaneSwitch(unittest.TestCase):
         value.update({
             "needs.changes.result": "success", "needs.gate.result": "success", "needs.private.result": "success",
             "needs.changes.outputs.private_sha": "a" * 40,
-            "needs.changes.outputs.private_lane": mode,
             "needs.changes.outputs.private_pending": pending,
             "needs.changes.outputs.dashboard_deploy": dashboard,
             "needs.private.outputs.release_required": release,
@@ -2697,183 +2601,118 @@ class PrivateLaneSwitch(unittest.TestCase):
         value.update(changes)
         return value
 
-    def decide(self, context, *, cancelled=False, original=False):
-        """Whether each switched job runs, Dashboard deploy seeing Private deploy's result, and the gate's
-        HAS_PRIVATE_HOME_ARTIFACT; with `original`, the four old-path conditions as they read before the switch."""
-        def runs(name, value):
+    def decide(self, context, *, cancelled=False, before=False):
+        """Whether Dashboard deploy and the Home marker run; with `before`, as their conditions decided in the
+        private lane mode `new`, when CI's own private release was skipped."""
+        jobs = self.jobs
+        if before:
+            context = {**context, "needs.changes.outputs.private_lane": "new", "needs.private-deploy.result": "skipped"}
+            jobs = {**jobs, "private-deploy": {"needs": ["changes", "gate", "private"]}}
+        decision = {}
+        for name in HOME_JOBS:
             job = self.jobs[name]
-            if original:
-                job = {**job, "if": ORIGINAL[name]}
-            return job_condition(job, value, cancelled=cancelled, strict=True, jobs=self.jobs)
-        decision = {name: runs(name, context) for name in ("private-home-artifact", "private-deploy")}
-        if "needs.private-deploy.result" not in context or context["needs.private-deploy.result"] == "skipped":
-            context = {**context, "needs.private-deploy.result": "success" if decision["private-deploy"] else "skipped"}
-        decision["dashboard-deploy"] = runs("dashboard-deploy", context)
-        if not original:
-            for name in ("private-lane-marker", "home-lane-marker"):
-                decision[name] = runs(name, context)
-        gate = self.jobs["gate"]["steps"][0]["env"]["HAS_PRIVATE_HOME_ARTIFACT"]
-        decision["HAS_PRIVATE_HOME_ARTIFACT"] = evaluate(
-            ORIGINAL["HAS_PRIVATE_HOME_ARTIFACT"] if original else gate, context, strict=True)
+            if before:
+                needs = list(job["needs"])
+                if name == "dashboard-deploy":
+                    needs[3:3] = BEFORE_SINGLE_PATH_NEEDS
+                job = {**job, "needs": needs, "if": BEFORE_SINGLE_PATH[name]}
+            decision[name] = job_condition(job, context, cancelled=cancelled, strict=True, jobs=jobs)
         return decision
 
-    def test_each_mode_runs_the_expected_jobs_for_every_event_and_plan(self):
-        rows = [line.split() for line in SWITCH_TABLE.strip().splitlines()]
-        self.assertEqual(len(rows), 64)
-        self.assertEqual(len({tuple(row[:5]) for row in rows}), 64)
-        for mode, event, pending, dashboard, release, bar, *expected in rows:
+    def test_home_runs_here_or_is_deferred_to_the_lane_for_every_event_and_plan(self):
+        rows = [line.split() for line in HOME_TABLE.strip().splitlines()]
+        self.assertEqual(len(rows), 32)
+        self.assertEqual(len({tuple(row[:4]) for row in rows}), 32)
+        for event, pending, dashboard, release, bar, *expected in rows:
             self.assertEqual(bar, "|")
-            with self.subTest(mode=mode, event=event, pending=pending, dashboard_deploy=dashboard,
-                              release_required=release):
-                decision = self.decide(self.context(mode, event, pending, dashboard, release))
-                self.assertEqual([decision[name] for name in SWITCHED], [value == "1" for value in expected])
-                self.assertIs(decision["HAS_PRIVATE_HOME_ARTIFACT"], decision["private-home-artifact"])
+            with self.subTest(event=event, pending=pending, dashboard_deploy=dashboard, release_required=release):
+                decision = self.decide(self.context(event, pending, dashboard, release))
+                self.assertEqual([decision[name] for name in HOME_JOBS], [value == "1" for value in expected])
 
-    def test_new_mode_redeploys_home_here_when_the_pinned_private_source_is_already_released(self):
+    def test_home_redeploys_here_when_the_pinned_private_source_is_already_released(self):
         # The #200 shape: Home and a private release input changed while the gitlink did not, so the released
         # private source is the pinned one and Home deploys in this run, before the lane's private release.
-        decision = self.decide(self.context("new", "push", "false", "true", "true"))
-        self.assertTrue(decision["dashboard-deploy"])
-        self.assertFalse(decision["private-deploy"])
-        self.assertFalse(decision["home-lane-marker"])
-        self.assertTrue(decision["private-lane-marker"])
+        decision = self.decide(self.context("push", "false", "true", "true"))
+        self.assertEqual(decision, {"dashboard-deploy": True, "home-lane-marker": False})
         # Pinned but not released: Home waits for the lane, and the marker says so.
-        decision = self.decide(self.context("new", "push", "true", "true", "true"))
-        self.assertFalse(decision["dashboard-deploy"])
-        self.assertTrue(decision["home-lane-marker"])
+        decision = self.decide(self.context("push", "true", "true", "true"))
+        self.assertEqual(decision, {"dashboard-deploy": False, "home-lane-marker": True})
+        # A private release input alone no longer deploys Home here: the lane compares Home's private inputs.
+        for event in ("push", "all"):
+            with self.subTest(event=event):
+                self.assertEqual(self.decide(self.context(event, "false", "false", "true")),
+                                 {"dashboard-deploy": False, "home-lane-marker": False})
 
-    def test_old_mode_decides_every_row_as_the_conditions_before_the_switch(self):
-        """The four old-path conditions gained only a mode clause: with PRIVATE_LANE old, every combination of event,
-        pending output, plan, pinned commit, Private deploy result, upstream failure, cancellation and repository
-        decides as before, and the two markers never run."""
+    def test_every_row_decides_as_the_new_mode_conditions_did(self):
+        """Removing the old path changed nothing the new mode decided: every combination of event, pending output,
+        plan, pinned commit, upstream failure, cancellation and repository decides as it did with PRIVATE_LANE new."""
         upstream = {
             "ok": {},
             "changes": {"needs.changes.result": "failure"},
             "gate": {"needs.gate.result": "failure"},
             "deploy": {"needs.todofy-deploy.result": "failure", "needs.changes.outputs.todofy_deploy": "true"},
+            "recipe": {"needs.worker-recipe-check.result": "failure", "needs.changes.outputs.recipe_check": "true"},
+            "private": {"needs.private.result": "failure"},
             "fork": {"github.repository": "someone/todofy"},
         }
         rows = 0
         for event in CI_EVENTS:
             for pending in ("", "true", "false"):
-                for dashboard in ("true", "false"):
+                for dashboard in ("true", "false", ""):
                     for release in ("true", "false", ""):
                         for private_sha in ("a" * 40, ""):
-                            for deploy in ("skipped", "success", "failure", "cancelled"):
-                                for failure, changes in upstream.items():
+                            for failure, changes in upstream.items():
+                                for cancelled in (False, True):
                                     context = self.context(
-                                        "old", event, pending, dashboard, release,
-                                        **{"needs.changes.outputs.private_sha": private_sha,
-                                           "needs.private-deploy.result": deploy, **changes})
+                                        event, pending, dashboard, release,
+                                        **{"needs.changes.outputs.private_sha": private_sha, **changes})
                                     with self.subTest(event=event, pending=pending, dashboard=dashboard,
                                                       release=release, private_sha=bool(private_sha),
-                                                      deploy=deploy, upstream=failure):
-                                        decision = self.decide(context)
-                                        self.assertFalse(decision.pop("private-lane-marker"))
-                                        self.assertFalse(decision.pop("home-lane-marker"))
-                                        self.assertEqual(decision, self.decide(context, original=True))
+                                                      upstream=failure, cancelled=cancelled):
+                                        self.assertEqual(self.decide(context, cancelled=cancelled),
+                                                         self.decide(context, cancelled=cancelled, before=True))
                                     rows += 1
-        self.assertEqual(rows, 6 * 3 * 2 * 3 * 2 * 4 * 5)
-        context = self.context("old", "push", "", "false", "true")
-        self.assertEqual(self.decide(context, cancelled=True), {
-            **self.decide(context, cancelled=True, original=True),
-            "private-lane-marker": False, "home-lane-marker": False})
+        self.assertEqual(rows, 6 * 3 * 3 * 3 * 2 * 7 * 2)
 
-    def test_old_path_jobs_require_old_and_the_text_before_the_switch_is_kept(self):
-        """Old-path jobs name `old` (an empty or unknown mode runs neither path), and each switched condition still
-        holds its earlier text, apart from the mode clause, so old mode reads as it read before."""
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertNotIn("private_lane != ", source)
-        squash = lambda text: re.sub(r"\s+", " ", text).strip()
-        clause = " && needs.changes.outputs.private_lane == 'old' }}"
-        for name in ("private-home-artifact", "private-deploy"):
+    def test_ci_releases_nothing_private_and_reads_no_switch(self):
+        for name in REMOVED_JOBS:
             with self.subTest(job=name):
-                self.assertEqual(squash(self.jobs[name]["if"]), squash(ORIGINAL[name])[:-3].rstrip() + clause)
-        gate = self.jobs["gate"]["steps"][0]["env"]["HAS_PRIVATE_HOME_ARTIFACT"]
-        self.assertEqual(gate, ORIGINAL["HAS_PRIVATE_HOME_ARTIFACT"][:-3].rstrip() + clause)
-        dashboard, original = squash(self.jobs["dashboard-deploy"]["if"]), squash(ORIGINAL["dashboard-deploy"])
-        old_release = original[original.index("(needs.private-deploy.result"):original.index(" && github.ref ==")]
-        old_trigger = original[original.index("(needs.changes.outputs.dashboard_deploy"):-3].rstrip()
-        self.assertIn("&& (needs.changes.outputs.private_lane == 'new' || " + old_release + ") &&", dashboard)
-        self.assertIn("&& ((needs.changes.outputs.private_lane == 'old' && " + old_trigger + ") || ", dashboard)
-        for mode in ("", "OLD ", "shadow", "true"):
-            for event in ("push", "all", "app"):
-                with self.subTest(mode=mode, event=event):
-                    decision = self.decide(self.context(mode, event, "true", "true", "true"))
-                    self.assertEqual(set(decision.values()), {False})
+                self.assertNotIn(name, self.jobs)
+        source = (ROOT / ".github/workflows/ci.yml").read_text()
+        for text in REMOVED_TEXT:
+            with self.subTest(text=text):
+                self.assertNotIn(text, source)
+        self.assertNotIn("private_lane", self.jobs["changes"]["outputs"])
+        self.assertFalse(any(step.get("id") == "lane" for step in self.jobs["changes"]["steps"]))
+        self.assertEqual(set(self.jobs["gate"]["needs"]), {"changes", "checks", "artifacts", "private-prep", "private"})
+        self.assertEqual(set(self.jobs["gate"]["steps"][0]["env"]), {
+            "CHANGES", "CHECKS", "ARTIFACTS", "HAS_CHECKS", "HAS_ARTIFACTS", "PRIVATE_PREP", "PRIVATE", "HAS_PRIVATE",
+            "REUSE_SCOPE", "REUSE_RUN"})
+        dashboard = self.jobs["dashboard-deploy"]
+        for name in BEFORE_SINGLE_PATH_NEEDS:
+            self.assertNotIn(name, dashboard["needs"])
+            self.assertNotIn(f"needs.{name}.", dashboard["if"])
+        # The private release left in CI: Observer workload access, the one private-release.yml caller.
+        self.assertEqual(
+            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
+            ["observer-access"],
+        )
 
-    def test_the_mode_step_always_runs_and_is_the_only_reader_of_the_switch(self):
+    def test_the_pending_comparison_runs_for_main_pushes_and_fails_closed(self):
         changes = self.jobs["changes"]
-        step = next(step for step in changes["steps"] if step.get("id") == "lane")
-        self.assertEqual(step, {
-            "name": "Read the private lane mode",
-            "id": "lane",
-            "env": {"PRIVATE_LANE": "${{ vars.PRIVATE_LANE }}"},
-            "run": 'python3 .github/scripts/private_lane.py mode --github-output "$GITHUB_OUTPUT"',
-        })
-        self.assertEqual(changes["outputs"]["private_lane"], "${{ steps.lane.outputs.mode }}")
+        step = next(step for step in changes["steps"] if step.get("id") == "pending")
         self.assertEqual(changes["outputs"]["private_pending"], "${{ steps.pending.outputs.pending }}")
-        self.assertEqual((ROOT / ".github/workflows/ci.yml").read_text().count("vars.PRIVATE_LANE"), 1)
         self.assertNotIn("if", changes)
-        # It reads the variable with the real script: unset and empty mean new; only `old` and `new` pass.
-        with tempfile.TemporaryDirectory() as temporary:
-            shim = Path(temporary) / "bin" / "python3"
-            shim.parent.mkdir()
-            shim.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
-            shim.chmod(0o755)
-            output = Path(temporary) / "output"
-            base = {key: value for key, value in os.environ.items() if key != "PRIVATE_LANE"}
-            base["PATH"] = f"{shim.parent}{os.pathsep}{base['PATH']}"
-            for value, mode in ((None, "new"), ("", "new"), ("old", "old"), ("new", "new"), ("NEW", None),
-                                ("new ", None), (" old", None), ("shadow", None), ("true", None)):
-                with self.subTest(value=value):
-                    output.write_text("")
-                    environment = {**base, "GITHUB_OUTPUT": str(output)}
-                    if value is not None:
-                        environment["PRIVATE_LANE"] = value
-                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=ROOT, env=environment,
-                                            capture_output=True, text=True, check=False)
-                    if mode is None:
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertEqual(result.stdout, "::error::PRIVATE_LANE_MODE_INVALID\n")
-                        self.assertEqual(output.read_text(), "")
-                    else:
-                        self.assertEqual(result.returncode, 0, result.stdout)
-                        self.assertEqual(result.stdout, f"PRIVATE_LANE_MODE mode={mode}\n")
-                        self.assertEqual(output.read_text(), f"mode={mode}\n")
-
-    def test_the_gate_refuses_a_missing_or_unknown_mode(self):
-        gate = self.jobs["gate"]["steps"][0]
-        self.assertEqual(gate["env"]["PRIVATE_LANE_MODE"], "${{ needs.changes.outputs.private_lane }}")
-        base = {"CHANGES": "success", "PRIVATE_PREP": "success", "HAS_CHECKS": "false", "HAS_ARTIFACTS": "false",
-                "HAS_PRIVATE": "false", "HAS_PRIVATE_HOME_ARTIFACT": "false", "REUSE_SCOPE": "none", "REUSE_RUN": ""}
-        for mode, passes in (("old", True), ("new", True), ("", False), ("NEW", False), ("old ", False),
-                             ("shadow", False)):
-            with self.subTest(mode=mode):
-                result = subprocess.run(["bash", "-e", "-c", gate["run"]], capture_output=True, text=True,
-                                        env={"PATH": os.environ["PATH"], **base, "PRIVATE_LANE_MODE": mode},
-                                        check=False)
-                self.assertEqual(result.returncode == 0, passes)
-                self.assertEqual("::error::PRIVATE_LANE_MODE_INVALID" in result.stdout, not passes)
-        result = subprocess.run(["bash", "-e", "-c", gate["run"]], capture_output=True, text=True,
-                                env={"PATH": os.environ["PATH"], **base}, check=False)
-        self.assertNotEqual(result.returncode, 0)
-
-    def test_the_pending_comparison_runs_for_new_mode_main_pushes_and_fails_closed(self):
-        step = next(step for step in self.jobs["changes"]["steps"] if step.get("id") == "pending")
         self.assertEqual(step["name"], "Compare the pinned and released private sources")
         self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}", "PRIVATE_SHA": "${{ steps.private.outputs.sha }}"})
-        names = [entry.get("id") for entry in self.jobs["changes"]["steps"]]
-        self.assertLess(names.index("private"), names.index("lane"))
-        self.assertLess(names.index("lane"), names.index("pending"))
-        for mode in ("old", "new"):
-            for event in CI_EVENTS:
-                name, ref, app, resume = CI_EVENTS[event]
-                context = {"steps.lane.outputs.mode": mode, "github.ref": ref, "github.event_name": name,
-                           "inputs.app": app, "inputs.resume_vps_release": resume}
-                with self.subTest(mode=mode, event=event):
-                    self.assertIs(job_condition({"if": step["if"]}, context, strict=True),
-                                  mode == "new" and event == "push")
+        names = [entry.get("id") for entry in changes["steps"]]
+        self.assertLess(names.index("private"), names.index("pending"))
+        for event in CI_EVENTS:
+            name, ref, app, resume = CI_EVENTS[event]
+            context = {"github.ref": ref, "github.event_name": name, "inputs.app": app,
+                       "inputs.resume_vps_release": resume}
+            with self.subTest(event=event):
+                self.assertIs(job_condition({"if": step["if"]}, context, strict=True), event == "push")
         sha, gitlink = "b" * 40, "c" * 40
         for answer, status, pending in (("pending=false", 0, "false"), ("pending=true", 0, "true"),
                                         ("pending=false", 1, "true"), ("", 0, "true"), ("::error::X", 1, "true"),
@@ -2897,29 +2736,17 @@ class PrivateLaneSwitch(unittest.TestCase):
                 self.assertEqual(output.read_text(), f"pending={pending}\n")
                 self.assertEqual(result.stdout, f"PRIVATE_LANE_PENDING pending={pending}\n")
 
-    def test_the_markers_only_print_and_hold_nothing(self):
-        for name, title, step, line in (
-                ("private-lane-marker", "Private release in the private lane",
-                 "Leave the private release to the private lane", 'echo "PRIVATE_LANE_RELEASE mode=new"'),
-                ("home-lane-marker", "Defer Home to the private lane", "Leave Home's deploy to the private lane",
-                 'echo "PRIVATE_LANE_HOME deferred=true"')):
-            with self.subTest(job=name):
-                job = self.jobs[name]
-                self.assertEqual(set(job), {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions",
-                                            "steps"})
-                self.assertEqual((job["name"], job["needs"], job["permissions"]), (title, ["changes"], {}))
-                self.assertEqual(job["steps"], [{"name": step, "run": line}])
-                self.assertIn("github.repository == 'ziyixi/todofy'", job["if"])
-                # Nothing waits on a marker: the lane reads it from the run's jobs.
-                self.assertFalse(any(name in (other.get("needs") or []) for other in self.jobs.values()))
-        # The lane and later readers find the markers by these exact names.
-        self.assertEqual(self.jobs["private-lane-marker"]["name"], private_lane.MARKER)
-        self.assertEqual(self.jobs["home-lane-marker"]["name"], private_lane.HOME_MARKER)
-        self.assertEqual(
-            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            ["observer-access", "private-deploy"],
-        )
-
+    def test_the_home_marker_only_prints_and_holds_nothing(self):
+        job = self.jobs["home-lane-marker"]
+        self.assertEqual(set(job), {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"})
+        self.assertEqual((job["name"], job["needs"], job["permissions"]),
+                         ("Defer Home to the private lane", ["changes"], {}))
+        self.assertEqual(job["steps"], [{"name": "Leave Home's deploy to the private lane",
+                                         "run": 'echo "PRIVATE_LANE_HOME deferred=true"'}])
+        self.assertIn("github.repository == 'ziyixi/todofy'", job["if"])
+        # Nothing waits on the marker: the lane reads it from the run's jobs, by this exact name.
+        self.assertFalse(any("home-lane-marker" in (other.get("needs") or []) for other in self.jobs.values()))
+        self.assertEqual(job["name"], private_lane.HOME_MARKER)
 
 if __name__ == "__main__":
     unittest.main()

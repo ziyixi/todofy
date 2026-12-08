@@ -232,7 +232,6 @@ class WorkflowContract(unittest.TestCase):
             metrics.CHANGES,
             metrics.GATE,
             metrics.HOME_RELEASE,
-            metrics.HOME_ARTIFACT,
             metrics.PRIVATE_PLAN,
             metrics.PRIVATE_AGGREGATE,
             metrics.EXTENSION_JOB,
@@ -256,14 +255,19 @@ class WorkflowContract(unittest.TestCase):
                 self.assertEqual(metrics.classify_job(name), "recipe-check")
                 self.assertIsNone(metrics.WORKER_RELEASE_JOB.match(name))
         self.assertEqual(metrics.classify_job("Bazel (${{ matrix.group }})"), "public-check")
-        # The private lane's markers are their own private category; Private deploy keeps its historical one.
+        # The private lane's markers are their own private category; Private deploy keeps its historical one. CI
+        # still runs the Home marker; the release marker, the private Home artifact and Private deploy are gone from
+        # it and keep their categories for older runs.
         for name in ("Private release in the private lane", "Defer Home to the private lane"):
             with self.subTest(name=name):
-                self.assertIn(name, names)
+                self.assertEqual(name in names, name == metrics.LANE_HOME_MARKER)
                 self.assertEqual(metrics.classify_job(name), "private-lane")
                 self.assertIn("private-lane", metrics.PRIVATE_CATEGORIES)
         self.assertEqual(metrics.classify_job("Private deploy"), "private-release")
         self.assertEqual(metrics.classify_job("Private deploy / Release pinned private sources"), "private-release")
+        self.assertEqual(metrics.classify_job(metrics.HOME_ARTIFACT), "artifact")
+        self.assertFalse({"Private deploy", metrics.HOME_ARTIFACT} & names)
+        self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
 
     def test_step_names_the_metrics_rely_on_exist(self):
@@ -283,8 +287,11 @@ class WorkflowContract(unittest.TestCase):
 
     def test_the_lane_report_reads_jobs_and_lines_that_exist(self):
         ci = self.job_names()
-        for name in (metrics.LANE_MARKER, metrics.LANE_HOME_MARKER, metrics.HOME_ARTIFACT):
-            self.assertIn(name, ci)
+        self.assertIn(metrics.LANE_HOME_MARKER, ci)
+        # CI's release marker and private Home artifact are gone; the report still reads them in older runs, and a
+        # run that lists neither nor any private release job is new mode.
+        for name in (metrics.LANE_MARKER, metrics.HOME_ARTIFACT):
+            self.assertNotIn(name, ci)
         lane = self.job_names(".github/workflows/private-deploy.yml")
         for name in (metrics.LANE_ADMIT, metrics.LANE_HOME_COMPARE, metrics.LANE_DEFERRED, metrics.LANE_SETTLED,
                      metrics.HOME_RELEASE):
@@ -1266,11 +1273,13 @@ class LaneAdoption(unittest.TestCase):
                     "conclusion": "success", "created_at": created, "display_title": SENTINEL + "title", **extra}
 
         routes = {
-            ci_runs: {"total_count": 4, "workflow_runs": [
+            ci_runs: {"total_count": 6, "workflow_runs": [
                 run(11, "a" * 40, "2026-12-18T08:00:00Z"),
                 run(12, "b" * 40, "2026-12-18T09:00:00Z"),
                 run(13, "c" * 40, "2026-12-18T10:00:00Z", head_branch=SENTINEL + "branch"),
                 run(14, "d" * 40, "2026-12-18T11:00:00Z", event="workflow_dispatch"),
+                run(15, "e" * 40, "2026-12-18T12:00:00Z"),
+                run(16, "f" * 40, "2026-12-18T07:00:00Z"),
             ]},
             "repos/o/r/actions/runs/11/jobs?filter=latest&per_page=50&page=1": jobs(
                 (1, "Private release in the private lane", "success"), (2, "Defer Home to the private lane", "success"),
@@ -1279,6 +1288,13 @@ class LaneAdoption(unittest.TestCase):
             "repos/o/r/actions/runs/12/jobs?filter=latest&per_page=50&page=1": jobs(
                 (6, "Private release in the private lane", "skipped"),
                 (7, "Private deploy / Release pinned private sources", "success"), (8, metrics.HOME_ARTIFACT, "success")),
+            # The single path: no release marker and none of CI's own private release jobs.
+            "repos/o/r/actions/runs/15/jobs?filter=latest&per_page=50&page=1": jobs(
+                (9, "Defer Home to the private lane", "skipped"),
+                (10, "Dashboard deploy / dashboard production release", "success")),
+            # Before the release marker existed: CI's own private release, skipped with nothing to release.
+            "repos/o/r/actions/runs/16/jobs?filter=latest&per_page=50&page=1": jobs(
+                (17, "Private deploy", "skipped"), (18, metrics.HOME_ARTIFACT, "success")),
             lane_runs: {"total_count": 4, "workflow_runs": [
                 run(21, "a" * 40, "2026-12-18T09:00:00Z", event="workflow_run"),
                 run(22, "a" * 40, "2026-12-18T09:30:00Z", event="schedule"),
@@ -1316,12 +1332,18 @@ class LaneAdoption(unittest.TestCase):
         snapshot = metrics.collect_lane(github, git, "o/r", "A", "B")
         self.assertEqual(
             snapshot["ci"],
-            [{"id": 11, "head_sha": "a" * 40, "created_at": "2026-12-18T08:00:00Z", "conclusion": "success",
+            [{"id": 16, "head_sha": "f" * 40, "created_at": "2026-12-18T07:00:00Z", "conclusion": "success",
+              "mode": "old", "private_release": False, "home_artifact": True, "home_deferred": False,
+              "pin_class": None},
+             {"id": 11, "head_sha": "a" * 40, "created_at": "2026-12-18T08:00:00Z", "conclusion": "success",
               "mode": "new", "private_release": False, "home_artifact": False, "home_deferred": True,
               "pin_class": "pin-only"},
              {"id": 12, "head_sha": "b" * 40, "created_at": "2026-12-18T09:00:00Z", "conclusion": "success",
               "mode": "old", "private_release": True, "home_artifact": True, "home_deferred": False,
-              "pin_class": "no-pin"}],
+              "pin_class": "no-pin"},
+             {"id": 15, "head_sha": "e" * 40, "created_at": "2026-12-18T12:00:00Z", "conclusion": "success",
+              "mode": "new", "private_release": False, "home_artifact": False, "home_deferred": False,
+              "pin_class": None}],
         )
         self.assertEqual(
             snapshot["lane"],
