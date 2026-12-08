@@ -1,8 +1,8 @@
 # Move the private pin only forward and release only from the current main
 
-Branch: claude/project-thread-gvj3gz
-Status: in-progress
-Updated: 2026-12-07
+Branch: none
+Status: follow-up
+Updated: 2026-12-08
 
 ## Done
 
@@ -38,10 +38,8 @@ Updated: 2026-12-07
 
 ## Remaining
 
-- Queue (one private release at a time): the private application's resumed weekly freeze finishes, then the notes
-  pin (#302) lands and its lane run settles; then this branch merges `main` again.
-- Before the merge the lander checks that no long-running job of the private application is live.
-- The last commit archives this file to `docs/history/handoff/<date>-private-pin-forward.md`.
+- Merged as #303 (88d7f3a0, 2026-12-08) without archiving this file; it stays here as a follow-up until the checks
+  under "After release" are observed, then moves to `docs/history/handoff/<date>-private-pin-forward.md`.
 
 ## Merge order
 
