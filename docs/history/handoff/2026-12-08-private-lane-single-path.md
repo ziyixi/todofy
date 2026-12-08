@@ -18,15 +18,17 @@ Archived: 2026-12-08
   release with `require_current_main: true`, the plan's `require_on_main: true` and `forward: required`, Home's
   `owed`, `digest` and `force_home`, and the settled and deferred jobs. `private_lane.py` lost `mode`, `MODES`,
   `DEFAULT_MODE`, `MODE_INVALID`, the release marker's name and the `mode` operation.
-- Personal cloud reconcile follows only Private lane runs (its CI trigger is gone); its daily `standing` step and the
-  private revision check read no variable. `private_revision.py` lost the old rule where a CI push run settled a pin;
-  a settled lane run is the only rule. Everything #322 added stays.
+- Personal cloud reconcile follows, as before, each Private lane run on `main` that decided and each successful CI run
+  on `main` the lane does not follow (a dispatch), plus its daily run and dispatches; its condition, its `standing`
+  step (daily and CI-triggered runs) and the private revision check read no variable. `private_revision.py` lost the
+  old rule where a CI push run settled a pin; a settled lane run is the only rule. Everything #322 added stays.
 - The workflow variable allowlists no longer admit `PRIVATE_LANE`, and tests assert nothing reads it. `metrics.py`
   keeps its historical job rules and reads a CI push with neither the release marker nor any of CI's own private
   release jobs as new mode.
 - Docs: `docs/ci-cd.md` (single path, rollback is a revert, no switch or old-mode runbooks), `docs/dashboard-state.md`
   (the lane's settle rule), `tools/bazel/ci/README.md` (`metrics.py lane`).
-- `handoff/private-lane-reconcile-acceptance.md`: items 2 and 3 moved to Done.
+- `handoff/private-lane-reconcile-acceptance.md`: items 1 (the failed lane runs of 2026-12-07 and the settled run
+  that cleared them) and 2 moved to Done; Home's lookback follow-up stays its only Remaining item.
 
 ## Evidence
 
@@ -40,9 +42,11 @@ Archived: 2026-12-08
 - Bazel: `//.github/scripts:audit_test`, `//.github/scripts:docs_test`, `//handoff:check_test` and
   `//tools/bazel/ci:check` pass; `python3 tools/handoff/handoff_check.py --repo .` has no finding.
 - 11 mutations each fail a test: Dashboard deploy without the pending deferral or needing Private Bazel, the Home
-  marker or the pending step on a dispatch, a step or the lane reading the switch, reconcile following CI or running
-  `standing` after a lane run, a pin settled without a lane run, the marker-only metrics rule, a second CI caller of
-  Private release.
+  marker or the pending step on a dispatch, a step or the lane reading the switch, reconcile following a CI push run
+  or running `standing` after a lane run, a pin settled without a lane run, the marker-only metrics rule, a second CI
+  caller of Private release. 7 more on reconcile's CI trigger each fail one: dropping CI from its `workflow_run` list
+  or its CI dispatch clause, following a CI push run, a failed CI dispatch or another branch's CI run, `standing` on
+  the daily run only, and Workers compared after CI.
 - Workflows parse as YAML; actionlint is clean on the three changed workflows.
 - Release impact: none. No `release:` or `recipe:` target depends on a changed file, and no changed file is an input
   of the private `:release`, directly or through the public labels it lists, so the merge selects no private release

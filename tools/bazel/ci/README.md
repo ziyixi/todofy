@@ -49,8 +49,9 @@ or every Worker when `release_all` is true, and publishes `recipe_check` and `re
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
 runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
 recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
-private check reuse still recomputes cumulative `release_required`, runs `private-home-artifact` and production
-verification when selected, and by itself never narrows the public check plan. Its GitHub reads make up to three
+private check reuse skips Private Bazel's checks but not its plan (its cumulative `release_required`, which CI no
+longer reads: the Private lane plans and releases the private application itself and builds Home's archive after its
+release), and by itself never narrows the public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
 at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
 archives are named `worker-<app>-<tree>`, so a run of another commit with the same tree can supply them; images

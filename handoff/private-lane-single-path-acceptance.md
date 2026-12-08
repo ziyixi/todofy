@@ -15,7 +15,7 @@ CI no longer releases the private application; the Private lane is the only path
    `Private release in the private lane` job, and `CI gate` is green.
 2. The lane run at the merge commit settles (`PRIVATE_LANE_SETTLED`).
 3. That lane run's Personal cloud reconcile is green, `Require the private lane result` and the private revision
-   check included, and no reconcile run starts for the merge's CI run itself.
+   check included, and the reconcile run the merge's CI push run triggers concludes `skipped`.
 4. The owner deletes the repository variable `PRIVATE_LANE`, which nothing reads.
 
 Archive this file once 1 to 4 are observed. Rollback: revert the squash commit.

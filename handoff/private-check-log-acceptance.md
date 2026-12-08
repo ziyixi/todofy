@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-04
+Updated: 2026-12-08
 
 ## Done
 
@@ -26,4 +26,4 @@ private job.
 ## After release
 
 Archive this file in the next pull request after 2026-12-11, with the counts. If the retries hide a real failure
-pattern or a passing job prints a label, fix it forward in a small pull request or revert the change on a weekday.
+pattern or a passing job prints a label, fix it forward in a small pull request or revert the change.
