@@ -15,7 +15,7 @@
    and the dialog (.modal, Modal) and the form field (.field).
 
    Mobile first (390 px): one column, a fixed bottom tab bar; from 720 px a tab row under the title; the content width
-   from 1264 px. No gradients, no dark scheme. */
+   from 1264 px. No gradients; light and night both come from the shared tokens. */
 
 *,
 *::before,

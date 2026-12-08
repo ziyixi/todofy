@@ -1,13 +1,13 @@
 /**
  * A line chart over a fixed step grid, hand-drawn in SVG. Missing steps are gaps (a lone step is a dot); a
  * crosshair snaps to the nearest step on hover or arrow keys and lists every series; a data table is the
- * non-visual twin. Light theme only.
+ * non-visual twin. Colours are the shared series tokens, so the chart follows the light and night schemes.
  */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { formatValue, RANGE_LABELS, runs, stepLabel, timeTicks, valueScale, type RangeName, type Unit } from './chart.ts';
 
-/** Categorical slots in fixed order (validated: adjacent and all-pairs for three, light surface). */
-export const SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100'] as const;
+/** Categorical slots in fixed order: the shared series tokens, each 3:1 on a card in both schemes. */
+export const SERIES_COLORS = ['var(--pc-series-1)', 'var(--pc-series-2)', 'var(--pc-series-3)', 'var(--pc-series-4)'] as const;
 
 export interface ChartLine {
   readonly key: string;
@@ -163,13 +163,13 @@ export function TimeChart(props: Props) {
           )}
           {lines.map((line) => runs(line.values).map((run) => {
             const first = run[0] ?? 0;
-            if (run.length === 1) return <circle key={`${line.key}-${first}`} cx={xOf(first)} cy={yOf(line.values[first] ?? 0)} r={2.5} fill={line.color} />;
+            if (run.length === 1) return <circle key={`${line.key}-${first}`} cx={xOf(first)} cy={yOf(line.values[first] ?? 0)} r={2.5} style={{ fill: line.color }} />;
             const path = run.map((i, n) => `${n ? 'L' : 'M'}${xOf(i).toFixed(1)},${yOf(line.values[i] ?? 0).toFixed(1)}`).join('');
             const last = run[run.length - 1] ?? first;
             return (
               <g key={`${line.key}-${first}`} data-run={line.key}>
-                {compact && <path d={`${path}L${xOf(last).toFixed(1)},${baseline}L${xOf(first).toFixed(1)},${baseline}Z`} fill={line.color} fillOpacity={0.1} />}
-                <path d={path} fill="none" stroke={line.color} strokeWidth={compact ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
+                {compact && <path d={`${path}L${xOf(last).toFixed(1)},${baseline}L${xOf(first).toFixed(1)},${baseline}Z`} style={{ fill: line.color }} fillOpacity={0.1} />}
+                <path d={path} fill="none" style={{ stroke: line.color }} strokeWidth={compact ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
               </g>
             );
           }))}
@@ -179,7 +179,7 @@ export function TimeChart(props: Props) {
               {lines.map((line) => {
                 const value = line.values[active];
                 return value == null ? null : (
-                  <circle key={line.key} cx={xOf(active)} cy={yOf(value)} r={4} fill={line.color} className="marker" />
+                  <circle key={line.key} cx={xOf(active)} cy={yOf(value)} r={4} style={{ fill: line.color }} className="marker" />
                 );
               })}
             </g>

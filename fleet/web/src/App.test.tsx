@@ -93,7 +93,7 @@ describe('Fleet owner page', () => {
     expect(screen.getByText(/后台进程：健康/)).toBeVisible();
     expect(screen.getByText(/合计并非失败邮件数/)).toBeVisible();
     expect(screen.queryByText(/关闭提醒/)).toBeNull();
-    expect(screen.getByRole('link', { name: '返回 Home' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
+    expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
     // Fleet counts; the Newsletter console reads the runs, issues and Notion backup behind those counts.
     expect(screen.getByRole('link', { name: '运行、期刊与备份详情 →' })).toHaveAttribute('href', import.meta.env.VITE_NEWSLETTER_URL);
     expect(import.meta.env.VITE_NEWSLETTER_URL).toMatch(/^https:\/\/[a-z0-9.-]+\/$/);

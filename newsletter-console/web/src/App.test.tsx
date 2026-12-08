@@ -103,11 +103,16 @@ describe('the console shell', () => {
     expect(routeOf('#/backup')).toEqual({ page: 'backup' });
   });
 
-  it('is light only', () => {
+  it('follows the system through the shared night scheme, with no colours of its own', () => {
     const css = readFileSync(join(import.meta.dirname, 'style.css'), 'utf8');
     expect(css).not.toContain('prefers-color-scheme');
-    expect(css).toContain('color-scheme: light');
-    expect(readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8')).toContain('<meta name="color-scheme" content="light" />');
+    expect(css).not.toMatch(/^\s*color-scheme:/m);
+    // Only mail and chart images keep a white page under them (--light-content).
+    const own = css.replace(/\/\*[\s\S]*?\*\//g, '').replace('--light-content: #fff;', '');
+    expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+    const page = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+    expect(page).toContain('<html lang="zh-CN" data-color-scheme="auto">');
+    expect(page).toContain('<meta name="color-scheme" content="light dark" />');
   });
 });
 
