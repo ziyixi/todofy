@@ -138,12 +138,14 @@ test("bulk Deadline and Duplicate, and dragging a selection onto a sidebar proje
   await title(3).click();
   await title(2).first().click();
   await expect(bar.getByText("2 selected", { exact: true })).toBeVisible();
-  await beginTaskDrag(page, title(3));
-  await expect(page.locator(".task-drag-preview")).toContainText("2 tasks");
   const link = page
     .locator(".sidebar")
     .getByRole("link", { name: destination.title })
     .first();
+  // Earlier tests leave many projects; the sidebar holds still during a drag, so bring the link into view first.
+  await link.scrollIntoViewIfNeeded();
+  await beginTaskDrag(page, title(3));
+  await expect(page.locator(".task-drag-preview")).toContainText("2 tasks");
   const box = await link.boundingBox();
   if (!box) throw new Error("Sidebar project is not visible");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
