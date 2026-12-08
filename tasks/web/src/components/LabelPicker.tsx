@@ -36,8 +36,10 @@ export function LabelPicker({
               className="selected-label"
               key={label.id}
               style={{
-                color: "#4a4a4a",
-                background: label.color ? `${label.color}14` : "#f0f0ee",
+                color: "var(--pc-fg-2)",
+                background: label.color
+                  ? `color-mix(in srgb, ${label.color} 8%, transparent)`
+                  : "var(--pc-surface-2)",
               }}
             >
               <Tag size={12} style={{ color: label.color || undefined }} />

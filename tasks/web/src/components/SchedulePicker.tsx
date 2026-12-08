@@ -105,24 +105,24 @@ export function SchedulePicker({
     }
   }
   const choices = [
-    { label: "Today", date: today, Icon: Sun, color: "#058527" },
+    { label: "Today", date: today, Icon: Sun, color: "var(--tasks-green)" },
     {
       label: "Tomorrow",
       date: shiftDate(today, 1),
       Icon: Sunrise,
-      color: "#ad6200",
+      color: "var(--tasks-amber)",
     },
     {
       label: "This weekend",
       date: shiftDate(today, (6 - weekday + 7) % 7),
       Icon: Sofa,
-      color: "#246fe0",
+      color: "var(--tasks-blue)",
     },
     {
       label: "Next week",
       date: shiftDate(today, (7 - weekday) % 7 || 7),
       Icon: CalendarArrowUp,
-      color: "#a146ba",
+      color: "var(--tasks-violet)",
     },
   ];
   return (
@@ -148,12 +148,12 @@ export function SchedulePicker({
                 ? {
                     color:
                       value < today
-                        ? "#d1453b"
+                        ? "var(--tasks-red)"
                         : value === today
-                          ? "#058527"
+                          ? "var(--tasks-green)"
                           : value === shiftDate(today, 1)
-                            ? "#ad6200"
-                            : "#692fc2",
+                            ? "var(--tasks-amber)"
+                            : "var(--tasks-purple)",
                   }
                 : undefined
             }
@@ -247,7 +247,7 @@ export function SchedulePicker({
                     disabled={busy}
                     onClick={() => void choose(date)}
                   >
-                    <Icon size={17} color={color} />
+                    <Icon size={17} style={{ color }} />
                     <span className="property-value">{title}</span>
                     <small>
                       {new Date(`${date}T12:00:00`).toLocaleDateString("en", {

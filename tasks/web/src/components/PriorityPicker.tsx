@@ -3,11 +3,12 @@ import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown, Flag } from "lucide-react";
 import "./property-pickers.css";
 
+/** Todoist's flag colours (styles.css --tasks-*, lifted at night); a flag is filled except for priority 4. */
 const PRIORITIES = [
-  { value: 1, label: "Priority 1", color: "#d1453b" },
-  { value: 2, label: "Priority 2", color: "#eb8909" },
-  { value: 3, label: "Priority 3", color: "#246fe0" },
-  { value: 4, label: "Priority 4", color: "#808080" },
+  { value: 1, label: "Priority 1", color: "var(--tasks-red)" },
+  { value: 2, label: "Priority 2", color: "var(--tasks-orange)" },
+  { value: 3, label: "Priority 3", color: "var(--tasks-blue)" },
+  { value: 4, label: "Priority 4", color: "var(--tasks-grey)" },
 ];
 
 export function PriorityPicker({
@@ -48,8 +49,8 @@ export function PriorityPicker({
         >
           <Flag
             size={16}
-            color={selected.color}
-            fill={value < 4 ? selected.color : "none"}
+            style={{ color: selected.color }}
+            fill={value < 4 ? "currentColor" : "none"}
           />
           <span className="property-value">{selected.label}</span>
           <ChevronDown size={12} className="property-chevron" />
@@ -71,8 +72,8 @@ export function PriorityPicker({
                   >
                     <Flag
                       size={16}
-                      color={item.color}
-                      fill={item.value < 4 ? item.color : "none"}
+                      style={{ color: item.color }}
+                      fill={item.value < 4 ? "currentColor" : "none"}
                     />
                     <Select.ItemText className="property-value">
                       {item.label}
