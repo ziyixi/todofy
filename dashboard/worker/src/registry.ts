@@ -24,7 +24,7 @@
  * to an `apps` or `sites` entry whose url is on one of its hosts (only `home` is exempt), so a newly deployed app
  * cannot stay off the dashboard.
  */
-import { ACTIONS_CALLS_PER_TICK, ALERT_MAIL_CALLS_PER_TICK, CHANGES_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
+import { ACTIONS_CALLS_PER_TICK, CHANGES_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
@@ -1143,14 +1143,13 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
  * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
- * read (at most CHANGES_CALLS_PER_TICK) and the owner's fallback mail (at most ALERT_MAIL_CALLS_PER_TICK).
+ * read (at most CHANGES_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK + ACTIONS_CALLS_PER_TICK + CHANGES_CALLS_PER_TICK
-    + ALERT_MAIL_CALLS_PER_TICK;
+  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK + ACTIONS_CALLS_PER_TICK + CHANGES_CALLS_PER_TICK;
 }
 
 /** Outbound calls of one owner refresh: status() and probes of /home, or GraphQL and a drift batch of /cloudflare. */

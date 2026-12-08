@@ -88,7 +88,7 @@ import { ACTIONS_CODES, actionsResolved, pollActions, storedActions } from './gi
 import { changesView, pollChanges, storedChanges } from './infra-changes.ts';
 import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
-import { ITEM_SCHEMA, OPEN_STATES, isSelftest, type InboxPolicy, type Item, type Via } from './items/schema.ts';
+import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
 import {
   hashProof, PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView,
   type PasskeyView, type ProofCheck, type ProofRefusal, type ProofView, type RegistrationInput, type RequestOptions,
@@ -97,7 +97,6 @@ import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { Guardrails } from './guardrails/gate.ts';
-import { alertMailConfig, NO_ALERT_MAIL, runAlertMail, type AlertMailDoc, type AlertOutcome } from './alert-mail.ts';
 import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { HOME_OPERATIONS, OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
@@ -107,7 +106,7 @@ import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
 import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
-import { briefPolicy, inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type OpsPolicy, type PolicyState } from './ops-policy.ts';
+import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type OpsPolicy, type PolicyState } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, newsletterBatchCleared, type AttentionCondition } from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -378,8 +377,6 @@ export class HomeState extends DurableObject<Env> {
   private readonly attentionState: AttentionState;
   /** The incident inbox (items/store.ts); no view reads it. */
   private readonly inbox: ItemStore;
-  /** The guardrails' facts the fallback mail reads (alert-mail.ts). */
-  private readonly guardrails: Guardrails;
   /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
   private readonly guardSwitches: Switches;
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
@@ -438,7 +435,6 @@ export class HomeState extends DurableObject<Env> {
     const guarded = withSelftestOps(this.registry);
     const guardrails = new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
       registry: guarded, proofs: this.passkeys });
-    this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
     this.home = new OpsHome({ guardrails, registry: guarded, inbox: this.inbox, readRows, policy: () => this.policyState ?? POLICY_MISSING, lastTickAt });
@@ -574,11 +570,6 @@ export class HomeState extends DurableObject<Env> {
       const guard = await this.runGuard(now, observed);
       const canary = await this.runCanary(now, true);
       const digest = this.runDigest(now, now);
-      const alertMail: AlertOutcome | 'exception' = await this.runAlertMail(now).catch(() => {
-        // A failed read of the inbox (or anything else unexpected) must not stop the tick.
-        console.log(JSON.stringify({ event: 'alert_mail', outcome: 'exception' }));
-        return 'exception' as const;
-      });
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
       this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
@@ -598,38 +589,10 @@ export class HomeState extends DurableObject<Env> {
           guard_calls: guard.calls,
           canary: canary,
           items: digest.items,
-          alert_mail: alertMail,
         }),
       );
       return { ran: true };
     });
-  }
-
-  /**
-   * The owner's fallback mail (alert-mail.ts, docs/design.md §5.6): at most one Resend call, after the digest. Reads the
-   * brief's reads without recording one, the agent's missed rounds and the open critical items.
-   */
-  private async runAlertMail(now: number): Promise<AlertOutcome> {
-    const state = this.policyState ?? POLICY_MISSING;
-    const policy = briefPolicy(state, TICK_STALE_MS);
-    const criticals = this.inbox.open()
-      .filter((item) => !isSelftest(item) && item.severity === 'critical' && OPEN_STATES.includes(item.state)
-        && !(item.linked_until !== null && item.linked_until > now))
-      .map((item) => ({ id: item.id, app: item.app, code: item.code, since: Math.max(item.opened_at, item.critical_at ?? 0),
-        security: policy.security(item.app, item.code) }));
-    const facts = {
-      now,
-      last_read_at: this.inbox.briefReads().last_read_at,
-      brief_unread_ms: policy.brief_unread_ms,
-      agent_missing: this.guardrails.briefFacts(now).health.agent_missing,
-      criticals,
-      time_zone: state.policy?.policy.time_zone ?? null,
-    };
-    const previous = this.doc<AlertMailDoc>('alert_mail') ?? NO_ALERT_MAIL;
-    const result = await runAlertMail(alertMailConfig(this.env), facts, previous, publicHost(this.env),
-      (url, init) => globalThis.fetch(url, init));
-    if (JSON.stringify(result.doc) !== JSON.stringify(previous)) this.putDoc('alert_mail', result.doc, now);
-    return result.outcome;
   }
 
   /**

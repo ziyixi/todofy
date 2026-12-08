@@ -16,7 +16,6 @@ copied_source_files(
     name = "types_srcs",
     srcs = [
         "account-inventory.json",
-        "alert-mail.ts",
         "api.ts",
         "api-types.ts",
         "attention-rollup.ts",
@@ -136,12 +135,6 @@ copied_source_files(
 ts_source_library(
     name = "account-inventory_json",
     srcs = [":account-inventory.json"],
-)
-
-ts_source_library(
-    name = "alert-mail",
-    srcs = [":alert-mail.ts"],
-    deps = [":time"],
 )
 
 ts_source_library(
@@ -731,7 +724,6 @@ ts_source_library(
         ":website-sync.ts",
     ],
     deps = [
-        ":alert-mail",
         ":api-types",
         ":attention-rollup",
         ":attention-state",
