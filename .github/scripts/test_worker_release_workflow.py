@@ -283,13 +283,12 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertIn("--source-root .release-source", stage["run"])
         uploads = {
             step["with"]["name"]: step.get("if")
-            for job in ("artifacts", "private-home-artifact")
+            for job in ("artifacts",)
             for step in self.caller_data[job]["steps"]
             if step.get("uses", "").startswith("actions/upload-artifact@")
         }
         self.assertEqual(uploads, {
             "worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}": "matrix.kind == 'worker'",
-            "worker-dashboard-${{ needs.changes.outputs.tree }}": None,
             # The extension embeds the commit (its version name is the short SHA), so it keeps the SHA name.
             "recall-extensions-${{ github.sha }}": "matrix.kind == 'extension'",
         })

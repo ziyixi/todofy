@@ -8,15 +8,15 @@ locks, deployment ordering and live verification.
 
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
-| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications and Home (with `PRIVATE_LANE=old`, the rollback, also the private application) |
+| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected publications and Home |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by CI, by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Called by CI and by the Private lane (Private release also by Private operations) | Check and publish the pinned private source |
-| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main` (with `PRIVATE_LANE=old`, the rollback, after each successful `main` CI instead); daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (in new mode also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; in new mode fails for a failed lane run ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
+| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, and `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace |
-| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | `PRIVATE_LANE` unset or `new` (the default): releases the private application and redeploys Home when needed; `old` (the rollback): in shadow, plans the private release and compares Home's private inputs as the lane would, runs a read-only private check and reports `PRIVATE_LANE_SHADOW`, deploying nothing ([Private lane](#private-lane)) |
+| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 
 | I want to | Use |
@@ -33,15 +33,13 @@ locks, deployment ordering and live verification.
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
-| Calibrate the private lane's shadow | Only with `PRIVATE_LANE=old`: Private lane on `main` with `calibrate_base`, `compare_with` or `force_home` ([Private lane](#private-lane)) |
-| Move the private release back to CI (the rollback), or to the private lane again | Repository variable `PRIVATE_LANE=old` (any day) and the rollback steps in [New mode](#new-mode); back to the lane with `new` or by deleting the variable, then at once a Private lane dispatch on `main` without inputs ([Reconciliation follows the mode](#reconciliation-follows-the-mode)) |
-| Rehearse the private lane on a branch | Private lane dispatched on that branch, with `force_home` or `compare_with`; nothing releases or deploys |
+| Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the lane's daily run (15:23 UTC) or a dispatch |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 07:00 America/Los_Angeles |
-| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run. With `PRIVATE_LANE=old` (the rollback): CI green and the reconcile after CI at that SHA |
+| Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
 Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the
 [infra README](../infra/README.md#apply-p4).
@@ -92,11 +90,10 @@ Workers instead and runs no check. A dispatch releases what it names and ignores
 
 A failed or cancelled check holds those 13 deploys, and with them the VPS rollout when a selected Fleet or Model Router
 deploy is held and the Codex gateway rollout when a selected Fleet deploy is held, and it fails the run, so the next
-`main` push still has the recipe change in its cumulative diff and repeats the canary and the checks. The canary, the
-gate and the private release do not need the check to pass (the canary and the private release still start only after it
-finishes, through the VPS rollout and the Worker deploys they follow): after a recipe-only change the private release
-can still follow the canary while Home waits for the check, and a Worker that was releasing for its own change and is
-held by a failed check holds the private release as well.
+`main` push still has the recipe change in its cumulative diff and repeats the canary and the checks. The canary and
+the gate do not need the check to pass (the canary still starts only after it finishes, through the VPS rollout it
+follows), while Home waits for it. The private release runs only in the [Private lane](#private-lane), which follows a
+successful CI run, so a failed check holds it until a later run on `main` succeeds.
 
 The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
@@ -169,10 +166,10 @@ The log shows only `GUARDED_PATHS_OK` or a fixed code with a count (`GUARDED_PAT
 `GUARDED_PATHS_UNCOVERED`, `GUARDED_PATHS_SEMANTICS_MISMATCH`, `GUARDED_PATHS_CHECK_FAILED`). A pinned revision from
 before the check is skipped (`GUARDED_PATHS_CHECK_SKIPPED_OLD_PIN`); a later one without it fails
 (`GUARDED_PATHS_CHECK_MISSING`). So a pull request that renames, moves or removes a guarded file, or changes the path
-semantics, pins the matching private change in the same pull request: that is a full private release, merged on a
-weekday. The step names the private commit that added the check (`GUARD_SINCE`); a pinned revision that carries the
-check without that commit in its history fails (`GUARDED_PATHS_GUARD_SINCE_STALE`), since the commit was rewritten or
-squash-merged, so the pull request that pins such a revision updates `GUARD_SINCE` too.
+semantics, pins the matching private change in the same pull request: that is a full private release. The step names
+the private commit that added the check (`GUARD_SINCE`); a pinned revision that carries the check without that commit
+in its history fails (`GUARDED_PATHS_GUARD_SINCE_STALE`), since the commit was rewritten or squash-merged, so the pull
+request that pins such a revision updates `GUARD_SINCE` too.
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the
@@ -212,27 +209,24 @@ bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summ
 ```
 
 Production secrets, credentials and private deployment outputs remain protected.
-Scheduled Personal cloud reconcile runs (and in new mode the one after each settled or deferred Private lane run)
-compare the live private sources with the pinned gitlink (or its newest settled release).
+Scheduled Personal cloud reconcile runs (and the one after each settled or deferred Private lane run) compare the live
+private sources with the pinned gitlink (or its newest settled release).
 
 For each selected VPS publication, the observer access job first checks and applies the canonical read-only
 discovery grants through native Actions. The VPS rollout waits for both that job and the Fleet consumer, so a new
 observer does not arrive before its receiver or access is ready. A refused access plan preserves the running version.
 
-Normal private publication runs in the [Private lane](#private-lane) after CI while `PRIVATE_LANE` is unset or `new`
-(the default). With `PRIVATE_LANE=old`, the rollback, it is part of the main workflow: the pinned private check uses
-the same Target Determinator and its release dependency graph to select it; documentation changes do not select
-publication. After the gate and selected public publications pass,
-[Private release](../.github/workflows/private-release.yml) runs, then Home publishes once. A private-only selection
-builds Home's public archive without private credentials. Branch checks never deploy. An explicit `all` dispatch
-follows the same order; app-specific dispatches retain their scope.
+The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
+source (Private Bazel) and grants the observer access a VPS publication needs, but releases nothing private itself,
+not even for a dispatch of `all`; Private operations `release` publishes the private application again on demand.
+Branch checks never deploy.
 
 Private release takes `require_current_main` (default false). When it is true, the release job's first step, inside
 the `private-production` lock and before any checkout or private action, reads `main`'s head (up to three times) and
 prints `PRIVATE_RELEASE_MAIN_CURRENT` only when it is still the caller's commit; otherwise it fails with
 `PRIVATE_RELEASE_MAIN_MOVED` (`PRIVATE_RELEASE_MAIN_UNAVAILABLE` when GitHub does not answer). The Private lane's
-release passes true, and Private operations passes it for `release` only; CI's callers (the rollback's private release
-and Observer workload access) and every other operation keep the default. So a release that waited for the lock while
+release passes true, and Private operations passes it for `release` only; CI's one caller (Observer workload access)
+and every other operation keep the default. So a release that waited for the lock while
 `main` moved on, or a re-run of an old run, never puts an older pin back.
 
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
@@ -271,101 +265,39 @@ reconciliation owners.
 
 ## Private lane
 
-[Private lane](../.github/workflows/private-deploy.yml) is where the private release runs after CI. The repository
-variable `PRIVATE_LANE` is the switch:
+[Private lane](../.github/workflows/private-deploy.yml) is the only path that releases the private application, after
+CI. CI leaves the private release to it, and Home's redeploy too when the pinned private source is not released yet.
+The repository variable `PRIVATE_LANE`, which once chose between this lane and a release inside CI, is read by nothing;
+the owner deletes it once this path has merged. To see what a run did:
 
-- unset or `new` (the default): CI leaves the private release, and Home's redeploy after it, to the lane
-  ([New mode](#new-mode)). Deleting the variable keeps new mode.
-- `old` (the rollback): CI releases the private application and Home exactly as described above, and the lane runs in
-  shadow ([Old mode: the shadow](#old-mode-the-shadow)).
-- anything else: CI's Changes job and its gate fail with `PRIVATE_LANE_MODE_INVALID`, so nothing deploys until the
-  value is corrected.
-
-Set `old` only to roll back (the steps under **Rolling back to old mode** in [New mode](#new-mode)); after returning to
-new mode, dispatch Private lane on `main` without inputs right away. Personal cloud reconcile follows the same
-variable: in new mode it runs after the lane instead of after CI's push runs, a failed lane run fails it, and Home's
-reconcile alert reports that.
-
-The variable is read when a run starts: by CI's `Read the private lane mode` step, by the lane's `select` step (the
-lane's concurrency group also reads it, only to keep an old-mode daily run out of `main`'s group), and by Personal
-cloud reconcile's `Select current main and requested operation` job (its job-level condition and its `standing` step)
-and its private revision check. Every later job of a CI or lane run reads the mode those steps wrote, so the run keeps
-the mode it started with, while a reconcile follows or skips a completed run by the mode in force when the reconcile
-starts. Change the variable only with no CI or lane run in flight. To see which path a run took:
-
-- CI's Changes log prints `PRIVATE_LANE_MODE mode=<old|new>`. In an old-mode run on `main`, `Private deploy` and
-  `Build Home artifact for private publication` run as before and the two private lane jobs are skipped. In a new-mode
-  `main` push `Private release in the private lane` succeeds and those two are skipped.
-- The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a
-  new-mode CI dispatch of `all` releases nothing private, marks nothing and defers nothing: its `Dashboard deploy`
-  reads the released private source. A pinned source that is not released yet goes out with the next push, the daily
-  run or a lane dispatch on `main`; to publish the private application again, use Private operations `release`.
-- In a new-mode push Changes also prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
+- The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a CI
+  dispatch of `all` releases nothing private and defers nothing: its `Dashboard deploy` reads the released private
+  source. A pinned source that is not released yet goes out with the next push, the daily run or a lane dispatch on
+  `main`; to publish the private application again, use Private operations `release`.
+- On a `main` push Changes prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
   released yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes
   still deploy in CI's `Dashboard deploy`. When something is, `Defer Home to the private lane` runs instead and the
   lane redeploys Home after the private release, so Home's registration and compiled ops policy change together with
-  the private release, as they do in old mode.
-- A lane run started by CI takes that CI run's mode (new exactly when its `Private release in the private lane`
-  succeeded), so one CI run's release never goes to both paths. A release the lane deferred, or whose lane run never
-  ran or was replaced, before a switch back to `old` goes to neither: old-mode CI plans from the newest green `main`
-  push run, which a new-mode run is, and the old-mode daily run does nothing. The rollback steps below find and
-  repair it. The daily run and a dispatch on `main` read the variable. `select` prints `PRIVATE_LANE_SELECT
-  mode=<old|new> proceed=<b> reason=<reason> ...`.
+  the private release.
+- `select` prints `PRIVATE_LANE_SELECT proceed=<b> reason=<reason> revision=<sha> shadow_base=<sha>`; `shadow_base`
+  is the plan's base, the released parent (the name is older than the single path).
 
 The lane starts when a `CI and deploy` push run on `main` succeeds at `main`'s current head (any other completion,
 including a pull request's or a fork's, skips every job), daily at 07:23 PST / 08:23 PDT, and on a manual dispatch.
 Runs on a ref share one concurrency group: a running one is never cancelled, and a newer one replaces a pending one,
-which it covers because it works from what is released when it runs. A run that can neither release nor redeploy
-Home (a CI completion it skips, the daily run in old mode, a calibration dispatch) takes a group of its own, so it
-never replaces a pending run.
+which it covers because it works from what is released when it runs. A CI completion the lane skips can neither
+release nor redeploy Home, so it takes a group of its own and never replaces a pending run.
 Its `select` job (`.github/scripts/private_lane.py`) stops the run with `proceed=false` when `main` no longer points at
-the run's commit (`superseded`), when a newer CI push run on `main` is queued or in progress (`ci_busy`; that run's own
-success starts the lane again) and, in old mode, on the daily run (`old_mode_schedule`). Otherwise it reads the run's
-private gitlink, the newest released private source, Home's receipts and, in new mode, whether Home is owed a deferred
-deploy. `plan` runs Private Bazel's plan (verified, so no private tests run; skipped when the base is the source
-itself), and `home` generates Home's private catalogue and compiled ops policy from the lane's private commit and from
-the one Home ran before, compares their SHA-256 digests on the runner and removes the files; `home-artifact` builds
-Home's archive when Home is to be redeployed. Every input and failed GitHub read fails with a fixed `PRIVATE_LANE_*` or
-`PRIVATE_SOURCE_*` code, and the log shows only these codes, booleans and SHAs.
+the run's commit (`superseded`) or when a newer CI push run on `main` is queued or in progress (`ci_busy`; that run's
+own success starts the lane again). Otherwise it reads the run's private gitlink, the newest released private source,
+Home's receipts and whether Home is owed a deferred deploy. `plan` runs Private Bazel's plan (verified, so no private
+tests run; skipped when the base is the source itself), and `home` generates Home's private catalogue and compiled ops
+policy from the lane's private commit and from the one Home ran before, compares their SHA-256 digests on the runner
+and removes the files; `home-artifact` builds Home's archive when Home is to be redeployed. Every input and failed
+GitHub read fails with a fixed `PRIVATE_LANE_*` or `PRIVATE_SOURCE_*` code, and the log shows only these codes,
+booleans and SHAs.
 
-### Old mode: the shadow
-
-In old mode (the rollback) the lane releases and deploys nothing. It plans from the newest released private source
-as it stood before the triggering CI run (the shadow base) and compares Home's inputs from the newly released private
-commit with those Home ran before that run.
-
-A read-only private check runs through Private release with fixed inputs, only after a CI run on `main`, outside the
-weekly freeze (Saturday 16:00 to Sunday 06:00 America/Los_Angeles; `select` reports it as its `freeze` output, and this
-check is all it still holds), and only when `select` answered `reason=ready` in the same run attempt. The check takes
-the private release lock (the `private-production` concurrency group) that CI's Private deploy and Observer workload
-access, the lane's release and every Private operations run also take, and GitHub keeps at most one waiting entry per
-lock, cancelling it when another entry arrives. So while any other CI run on `main` (of any event, older ones included)
-or any Private operations run is queued, waiting or in progress, `select` answers `private_busy`: the shadow runs and
-the check does not. A short window remains between `select`'s reads and the check joining the lock: an entry that starts
-waiting in it can still be replaced by the check, and a waiting check is replaced by the next entry, which ends that
-lane run cancelled through no fault of the lane.
-
-The `report` job prints one line:
-
-```text
-PRIVATE_LANE_SHADOW old_release=<b> lane_release=<b> old_home=<b> lane_home=<b> truth_home=<b> agree=<b>
-```
-
-- `old_release`: CI released the private application for this event (a release newer than the shadow base);
-  `lane_release`: the lane's plan selects a private release.
-- `old_home`: CI redeployed Home in that run; `lane_home`: Home's private inputs differ, so the lane would redeploy
-  Home; `truth_home`: Home's private inputs really changed over the CI run (`false` on a dispatch, `unknown` when
-  Home's receipt after the run names neither compared commit).
-- `agree`: the two release decisions match and the lane redeploys Home whenever its private inputs really changed (a
-  redeploy that changes nothing still agrees). Agreement is a notice and a disagreement a warning; the shadow never
-  fails a run for it. An unfinished plan or comparison fails `report` with `PRIVATE_LANE_SHADOW_INCOMPLETE`.
-
-A dispatch on `main` in old mode calibrates the shadow: `calibrate_base` (a full public commit on `main`'s history)
-plans from that commit instead, `compare_with` (a full private commit on the private `main`) compares Home's inputs
-with that commit instead of the released one, and `force_home` treats Home's inputs as changed, so its archive is
-built. No dispatch runs the private check.
-
-### New mode
+### Admit, release and Home
 
 `plan` starts from the released parent (the public commit of the newest released private source). `admit` then
 decides whether this run may release now and prints `PRIVATE_LANE_ADMIT go=<b> reason=<reason>
@@ -374,12 +306,8 @@ release_required=<b> attempt=<n>`:
 - `superseded`: `main` no longer points at the run's commit; the newer commit's run takes over.
 - `ci_not_green`: the newest completed CI run at the commit did not succeed.
 - `busy`: a release is needed while another CI run on `main` or a Private operations run is queued, waiting, pending,
-  requested or in progress.
+  requested or in progress. It is the only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
-
-`admit` no longer defers a release for the weekly freeze: a needed release goes ahead in it, and `busy` is the only
-deferral. `freeze` stays a value the lane's deferral and settle jobs and `metrics.py lane` accept, but `admit` no
-longer answers it.
 
 On `ready`, the lane's `Private deploy` runs Private release with the gitlink at the run's commit and CI's permissions
 and secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
@@ -405,18 +333,14 @@ redeploy=<b> home=<reason>`; anything else, a failed or cancelled release includ
 `PRIVATE_LANE_NOT_SETTLED`. A run `admit` deferred prints `PRIVATE_LANE_DEFERRED reason=busy` from `Private lane
 deferred`, and neither a deferred nor a superseded run settles: the next CI run on `main`, the daily run or a
 dispatch on `main` picks the release up. A failed lane run fails the reconcile that follows it
-([Reconciliation follows the mode](#reconciliation-follows-the-mode)).
+([Reconciliation follows the lane](#reconciliation-follows-the-lane)).
 
-`calibrate_base` and `compare_with` belong to the shadow and to rehearsals: a new-mode dispatch on `main` with either
-fails with `PRIVATE_LANE_INPUT_SHADOW_ONLY`, and neither ever reaches the release or Home's deploy.
-
-A dispatch on any other ref is a rehearsal: the new-mode logic for that ref's commit (`plan`, `admit` without the
+A dispatch on any other ref is a rehearsal: the same logic for that ref's commit (`plan`, `admit` without the
 `superseded` check, `home`, Home's archive and `settle`), while the release and Home's deploy need `main` and are
 skipped. Its plan, like any lane plan, needs the ref's pinned private commit on the private `main` and forward of the
-released one. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. A rehearsal
-with `compare_with` calibrates the digest comparison, so it never counts Home as owed and compares Home's inputs
-(`digest` when they differ). Without it the owed rule applies to the branch's history as it would to `main`'s, so a
-branch that does not hold the commit of Home's newest receipt reports `owed`.
+released one. Its settle line is `PRIVATE_LANE_REHEARSED go=<b> release=<b> redeploy=<b> home=<reason>`. The owed rule
+applies to the branch's history as it would to `main`'s, so a branch that does not hold the commit of Home's newest
+receipt reports `owed`.
 
 **Replaying a run.** A run `admit` deferred (`busy`) is replayed by the lane's daily run (cron
 `23 15 * * *`, 15:23 UTC, which GitHub often starts late) or by a dispatch of the lane on `main`; the next CI push run
@@ -426,77 +350,57 @@ skipped and `Private lane settled` fails. A red CI run does not start the lane; 
 and its success starts the lane again.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
-from the newest released private source, and in new mode Home deploys from the lane whenever the pinned source is not
-released yet. If the lane's release fails, Home keeps the registration and policy of the private source that is
-actually running, and its deferred deploy stays owed. Once the cause is fixed, a fresh dispatch on `main` releases and
-then redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
+from the newest released private source, and Home deploys from the lane whenever the pinned source is not released
+yet. If the lane's release fails, Home keeps the registration and policy of the private source that is actually
+running, and its deferred deploy stays owed. Once the cause is fixed, a fresh dispatch on `main` releases and then
+redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 
 **Residual overlap.** `admit` refuses while another CI run on `main` is in flight, but a push that lands after `admit`
 can still run its own VPS deploy while the lane's private release rolls out. The two are not serialized.
 
-**Rolling back to old mode.** `old` is the rollback; the owner may set it on any day.
+**Rolling back.** Revert the squash commit that made the lane the only path. The revert brings back CI's own private
+release behind the `PRIVATE_LANE` switch, which keeps the release in the lane while the variable is unset; the
+docs/ci-cd.md it restores describes moving the release back to CI from there.
 
-1. The owner sets `PRIVATE_LANE=old`.
-2. Wait until every CI and lane run that started before the change has finished.
-3. Compare the released private source at `main` (`python3 .github/scripts/private_source.py released --source-sha
-   <main SHA>`, with `GH_TOKEN` and `GITHUB_REPOSITORY` set) with `main`'s gitlink (`git ls-tree <main SHA> private`),
-   and the `private_sha` of Home's newest receipt with that released commit. Also check whether any CI run on `main`
-   after the commit of Home's newest receipt ran `Defer Home to the private lane`: Home's own changes then waited for
-   the lane too.
-4. If the release is behind: dispatch Private operations with `operation=release` (a fresh dispatch, never a re-run;
-   a re-run once `main` has moved fails with `PRIVATE_RELEASE_MAIN_MOVED`), then CI and deploy with `app=dashboard`.
-5. If only Home is behind (its receipt's `private_sha` is not the released commit, or a run deferred Home): CI and
-   deploy with `app=dashboard`.
+### Reconciliation follows the lane
 
-To remove a change to the lane or to its default as well, set `old` and follow the steps above first, then revert the
-change. Unset means new, so leave `old` set until the revert has landed.
-
-### Reconciliation follows the mode
-
-Personal cloud reconcile reads the same `PRIVATE_LANE` variable, with the same default (`new` when unset), when each
-of its runs starts, and its `Select current main and requested operation` job decides at job level which completions
-it follows, so every other one concludes `skipped` and Home passes over it:
-
-- `new` (the default): each Private lane run on `main` that concluded `success`, `failure`, `timed_out`,
-  `startup_failure` or `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a
-  dispatch (one application's or every application's publication, or a held VPS release resumed). A CI push
-  completion is skipped; the completion of the lane run it starts is followed instead.
-- `old` (the rollback): each successful `CI and deploy` run on `main`, as before the lane. A Private lane completion
-  is skipped.
-
-A completion is followed or skipped by the mode in force when its reconcile starts, not by the mode its run took, so
-the variable changes only with no CI or lane run in flight.
+Personal cloud reconcile follows each Private lane run on `main` that concluded `success`, `failure`, `timed_out`,
+`startup_failure` or `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a
+dispatch (one application's or every application's publication, or a held VPS release resumed). A CI push completion
+is skipped; the completion of the lane run it starts is followed instead. Its `Select current main and requested
+operation` job decides that at job level, so every other completion concludes `skipped` and Home passes over it. It
+also runs daily and on a dispatch of its own.
 
 What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
 cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
 succeeded), or it is **still running past `admit`**, so its own completion decides. Any other run decided nothing: it
-skipped every job, `select` stopped it, `admit` found it superseded, it ran in old mode, it was cancelled before
-`admit`, or it is still short of `admit` (its `select` may yet skip or stop it).
+skipped every job, `select` stopped it, `admit` found it superseded, it was cancelled before `admit`, or it is still
+short of `admit` (its `select` may yet skip or stop it).
 
 For a lane run the job runs `.github/scripts/private_lane.py reconcile`, which prints `PRIVATE_LANE_RECONCILE
 result=<success|failure|ignore> reason=<reason>`:
 
 - `success`: `Private lane settled` (`settled`) or `Private lane deferred` (`deferred`) succeeded and the newest
-  completed CI run at the run's commit is green. The run then reconciles as one after CI does, from that commit while
-  it is still `main`'s head; after the lane's own daily run it also compares every Worker, as the daily run does.
+  completed CI run at the run's commit is green. The run then compares what the reconcile after a CI dispatch compares
+  (infrastructure, the VPS and resource registration, not the Workers) from that commit while it is still `main`'s
+  head, and also the live private sources with the pin; after the lane's own daily run it also compares every Worker,
+  as the daily run does.
 - `failure`: the run failed (`failure`, `timed_out`, `startup_failure`, or `cancelled` after `admit`) and no newer lane
   run on `main` has decided since. Also `standing`: the newest lane run on `main` that decided failed, and this run is
   an older failed run or one of those passed over below. Nothing else runs, and `Require the private lane result`
   fails with `PRIVATE_LANE_FAILED`.
 - `ignore`: a failed run after which a newer lane run settled, deferred or got past `admit` (`newer_run`), and, while
-  no failure stands, a run superseded at `admit` (`superseded`), an old-mode run (`shadow`), one `select` stopped
-  (`stopped`), one cancelled before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred
-  one whose commit's newest CI run is no longer green (`ci_not_green`). Such a run compares nothing, and its reconcile
-  concludes `success` (not `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer
-  main revision exists`); Home counts it as a successful reconcile. While a lane failure stands, the answer is
-  `failure` (`standing`) instead.
+  no failure stands, a run superseded at `admit` (`superseded`), one `select` stopped (`stopped`), one cancelled
+  before `admit` (`not_proceeded`), one running again (`running`), or a settled or deferred one whose commit's newest
+  CI run is no longer green (`ci_not_green`). Such a run compares nothing, and its reconcile concludes `success` (not
+  `skipped`), like the reconcile of a CI run on `main` that a newer push superseded (`A newer main revision exists`);
+  Home counts it as a successful reconcile. While a lane failure stands, the answer is `failure` (`standing`) instead.
 
 The daily run and a run after a CI completion run `private_lane.py standing`, which prints `PRIVATE_LANE_STANDING
-mode=<old|new> failed=<b>`: in new mode, when the newest lane run on `main` that decided failed, they still compare
-everything and `Require the private lane result` fails them too. So once a lane run fails, the reconcile stays red
-until a lane run settles or defers, and no reconcile run that compares only infrastructure clears it. Old mode reads
-nothing there.
+failed=<b>`: when the newest lane run on `main` that decided failed, they still compare everything they compare and
+`Require the private lane result` fails them too. So once a lane run fails, the reconcile stays red until a lane run
+settles or defers, and no reconcile run that compares only infrastructure clears it.
 
 A lane run whose `admit` answered `ci_not_green` (the newest completed CI run at its commit, push or dispatch, did not
 succeed) fails `Private lane settled` and so fails the reconcile as well. Make that commit's CI green first (re-run the
@@ -505,11 +409,11 @@ the lane on `main`.
 
 Home watches Personal cloud reconcile, not the lane: a failed lane run raises `actions_reconcile_failed`. Home reads
 one watched workflow per 30-minute refresh, so the alert comes up to about 90 minutes after the lane run ends, and the
-next successful reconcile clears it (in new mode once a lane run settled or deferred). Every completed `CI and deploy`
-run on `main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of
-the two starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and
-passes over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on
-`main` between two of its reads, where before the lane it took ten; Home then keeps the state it had.
+next successful reconcile clears it (once a lane run settled or deferred). Every completed `CI and deploy` run on
+`main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of the two
+starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and passes
+over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on `main`
+between two of its reads, where before the lane it took ten; Home then keeps the state it had.
 
 The private revision check probes each enabled anonymous `/healthz` that the private catalogue registers on its own
 Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both. A JSON answer (200 or 503) that
@@ -517,8 +421,8 @@ names neither comes from another private service, which is released on its own o
 left out; when no answer reports the identities, the check fails with `PRIVATE_REVISION_PROBE_MISSING`. A service that
 does not answer with JSON still fails it with `PRIVATE_REVISION_UNAVAILABLE`.
 
-In new mode the private revision check (`.github/scripts/private_revision.py`, in the daily run and after each followed
-lane run) counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane settled`
+The private revision check (`.github/scripts/private_revision.py`, in the daily run and after each followed lane run)
+counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane settled`
 succeeded is at a commit that pins the current gitlink (and, when the live sources are still the newest release, on that
 release's history), even when the live sources already match the pin. Short of that, a deferral of this pin
 (`PRIVATE_REVISION_RELEASE_DEFERRED`) and then a CI or lane run in flight on `main`
@@ -531,16 +435,7 @@ run. When the newest successful CI push run on `main` was last updated more than
 since that run started, the check fails with `PRIVATE_REVISION_LANE_MISSING`. It measures the hour from the run's
 `updated_at`, which GitHub also moves after the run completed (when its logs are deleted, for one), so a later value
 only delays the check; and it counts a lane run created at or after the run's `run_started_at` (less two minutes for the
-two clocks), since the lane run a CI completion creates always comes after that run started. In old mode a CI push run
-whose `Private release in the private lane` succeeded settles nothing, since it left the release to the lane.
-
-**Returning to new mode.** Old-mode lane runs never settle, so after a rollback, once the owner sets `new` again or
-deletes the variable, the private revision check fails with `PRIVATE_REVISION_RELEASE_PENDING` until a new-mode lane
-run settles the current pin, even when old-mode CI released it. Make the change with no CI or lane run in flight, and
-dispatch Private lane on `main` without inputs right after it, before the next daily reconcile (13:41 UTC, ahead of
-the lane's own daily run). That run settles (`PRIVATE_LANE_SETTLED`), its reconcile passes and the private revision
-check reports the pin settled. A lane run that fails afterwards fails `Require the private lane result` and Home's
-reconcile alert until a lane run settles or defers.
+two clocks), since the lane run a CI completion creates always comes after that run started.
 
 ## Checked artifacts
 
@@ -664,10 +559,10 @@ The existing bootstrap, draining, admission and persistence rules continue to ap
 After merging a branch whose run passed `CI gate` with the same code tree, wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
 production is running the revision or that drift is resolved.
-The reconcile after CI (or in new mode after a Private lane run that CI or a dispatch started) does not compare
-Workers: CI's release jobs verify the Workers it publishes, and every Worker is compared in the daily run, in new mode
-also after the lane's own daily run when that run settled or deferred and `main` has not moved on (so it fails on the
-Worker drift the daily run found instead of clearing that run's failure), or in a manual `check`. A daily lane run
+The reconcile after a CI dispatch, or after a Private lane run that CI or a dispatch started, does not compare
+Workers: CI's release jobs verify the Workers it publishes, and every Worker is compared in the daily run, also after
+the lane's own daily run when that run settled or deferred and `main` has not moved on (so it fails on the Worker
+drift the daily run found instead of clearing that run's failure), or in a manual `check`. A daily lane run
 the reconcile passes over (stopped, superseded or `ci_not_green`), or one after which `main` moved on, compares
 nothing and its reconcile still concludes success.
 

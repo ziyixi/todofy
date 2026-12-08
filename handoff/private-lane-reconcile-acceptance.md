@@ -6,20 +6,25 @@ Updated: 2026-12-08
 
 ## Done
 
-Personal cloud reconcile follows the mode in `PRIVATE_LANE`: after each Private lane run (and each CI dispatch) in new
-mode, after each successful CI run in old mode, and a failed lane run fails `Require the private lane result` until a
-lane run settles or defers (`docs/history/handoff/2026-12-04-private-lane-reconcile.md`). Unset meant `old` when it
-landed; since the private lane became the default, unset means `new`.
+Personal cloud reconcile follows each Private lane run on `main` that decided and each successful CI run on `main` the
+lane does not follow (a dispatch), besides its daily run and its own dispatches, and a failed lane run fails `Require
+the private lane result` until a lane run settles or defers
+(`docs/history/handoff/2026-12-04-private-lane-reconcile.md`). Since
+`docs/history/handoff/2026-12-08-private-lane-single-path.md` this is the only path, and no variable picks it.
 
-- After the squash merge (8b629522), in old mode: main CI 47426536372 green; the lane run it started, 47426988708, took
-  old mode, reported `agree=true` and `PRIVATE_LANE_HOME redeploy=false reason=current`; the CI-triggered reconcile
-  47426988454 green; the lane-triggered reconcile 47427417653 concluded `skipped`.
+- After the squash merge (8b629522), in the old mode of the time: main CI 47426536372 green; the lane run it started,
+  47426988708, took old mode, reported `agree=true` and `PRIVATE_LANE_HOME redeploy=false reason=current`; the
+  CI-triggered reconcile 47426988454 green; the lane-triggered reconcile 47427417653 concluded `skipped`.
 - The variable drill was waived by the owner on 2026-12-04. `PRIVATE_LANE=new` was set that evening (21:37 PT) and
-  stays `new`.
+  stayed `new`.
 - The first new-mode lane run, 47484711082, settled; its reconcile 47484794215 passed `Require the private lane result`
   and the private revision check, and failed only the infrastructure comparison (`RECONCILE_SOURCE_UNVERIFIED`), which
-  #271 fixed. From the first real release through the lane (47485699473, reconcile 47486245034) on, every
-  lane-triggered reconcile was green, infrastructure included, and every CI-triggered reconcile skipped.
+  #271 fixed. The first real release through the lane (47485699473) had a green reconcile (47486245034),
+  infrastructure included. Since then, besides the lane failures below, every red reconcile run on `main` (all on
+  2026-12-08, before 48014565613) failed in `Verify complete account resource registration`: five (01:24Z to 04:31Z)
+  on the account inventory alone, one resource change, with `PRIVATE_REVISION_MATCHES_PIN`; five (06:20Z to 07:35Z)
+  after #302's pin, with `PROVIDER_HTTP_404` and `PRIVATE_REVISION_UNAVAILABLE` (two of them also failed the
+  infrastructure comparison). The reconcile run a CI push run triggers concludes `skipped`.
 - The lane's daily runs in new mode, 47576756096 (2026-12-05) and 47709977501 (2026-12-06), settled with
   `release=false`, and their reconciles 47577055904 and 47710086257 were green.
 - A lane-driven Home redeploy: 47705161710 at 7826b94d settled with `redeploy=true home=digest`, its reconcile green.
@@ -29,22 +34,28 @@ landed; since the private lane became the default, unset means `new`.
   47932079302 took new mode (`reason=ready`) and settled (`PRIVATE_LANE_SETTLED release=false redeploy=false
   home=current`); its reconcile 47932546184 green (`PRIVATE_LANE_RECONCILE result=success reason=settled`,
   `PRIVATE_REVISION_MATCHES_PIN`); the CI-triggered reconcile 47932079040 skipped.
+- A green lane-triggered reconcile after a lane release past #302's pin, once the second private service had deployed
+  and its identity-free `/healthz` answer was left out of the private revision check
+  (`docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`): lane run 48014104381 at c8bba23a settled with
+  `release=false`, and its reconcile 48014565613 was green (account inventory 0 changes,
+  `PRIVATE_REVISION_MATCHES_PIN`).
+- A failed lane run fails `Require the private lane result` until a settled lane run's reconcile clears it. Lane runs
+  47921498018 (d04b5b63, 2026-12-07 21:19Z) and 47923610125 (88519608, 21:30Z) concluded failure: the lane's Home
+  deploy failed at `Select the checked source under the release lock`, and `Private lane settled` printed
+  `PRIVATE_LANE_NOT_SETTLED`. Their reconciles 47923188912 and 47927890065 (`PRIVATE_LANE_RECONCILE result=failure
+  reason=failure`), and 47927946179 after the select-only lane run 47926995561 (`reason=standing`), failed `Require
+  the private lane result` (`PRIVATE_LANE_FAILED`). Lane run 47928510152 at 9db0bd0d settled (`PRIVATE_LANE_SETTLED
+  release=false redeploy=true home=owed`), and its reconcile 47929438766 was green (`result=success reason=settled`),
+  which cleared it. Home's alert itself was not observed: the red window, 21:28Z to 22:02Z, was about 34 minutes.
 
 ## Remaining
 
-1. The first failed lane run (none so far) fails `Require the private lane result` and raises Home's reconcile alert,
-   and the next settled or deferred lane run's reconcile clears it.
-2. A green lane-triggered reconcile after a lane release past #302's pin. It needs the second private service's first
-   successful deployment (until then its registration fails `PROVIDER_HTTP_404` and `PRIVATE_REVISION_UNAVAILABLE`),
-   and then its identity-free `/healthz` answer left out of the private revision check
-   (`docs/history/handoff/2026-12-08-reconcile-identity-reporters.md`). #303's lane release
-   (`docs/history/handoff/2026-12-08-private-pin-forward.md`) asked for it.
-3. Follow-up (a Home change, so not here): each CI completion on `main` now starts two reconcile runs, which halves the
-   lookback of Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
+1. Follow-up (a Home change, so not here): each CI completion on `main` starts two reconcile runs, one for the CI run
+   (`skipped` unless it is a successful dispatch) and one for the lane run it creates, which halves the lookback of
+   Home's 10-run page (`ACTIONS_RUNS_PER_PAGE`); raise it if a red reconcile is ever missed.
 
 ## After release
 
 Each settled lane run's reconcile is green and reports the pin settled, a failed one fails `Require the private lane
 result` and Home's reconcile alert until a lane run settles or defers, and `metrics.py lane` shows each pin's lane run.
-Rollback: set `PRIVATE_LANE=old` and follow the runbook in `docs/ci-cd.md`; to remove the change, revert its squash
-commit after that.
+Rollback: revert the squash commit.
