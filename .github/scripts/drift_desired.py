@@ -185,8 +185,6 @@ def _placeholder(name: str) -> str:
         return "placeholder"
     if name.endswith("_ALERT_MAIL_API_KEY"):
         return "re_" + "0" * 32
-    if name.endswith("_ANTHROPIC_ADMIN_KEY"):
-        return "sk-ant-" + "0" * 32
     if name.endswith("_KEY"):
         return "0" * 64
     if name.endswith("_GITHUB_ACTIONS_TOKEN"):

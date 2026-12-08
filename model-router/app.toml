@@ -6,10 +6,11 @@ operations_test = "model-router/worker/test/ops-catalog.test.ts"
 
 [[workers]]
 config = "model-router/wrangler.toml"
-# ANTHROPIC_ADMIN_KEY: an organization-scoped Console key that worker/src/billing.ts uses only to read the month's
-# Anthropic cost; the optional GitHub secret MODEL_ROUTER_ANTHROPIC_ADMIN_KEY (tools/deploy-vars.mjs, AGENTS exception).
-personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "ANTHROPIC_ADMIN_KEY"]
-manual_secrets = []
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
+# ANTHROPIC_ADMIN_KEY is retired (2026-12-08, owner kept Router's estimate only): nothing reads it and the Console key
+# is revoked, but the Worker may still hold the dead value until `wrangler secret delete ANTHROPIC_ADMIN_KEY`, so it
+# stays declared (optional) to keep the drift check quiet. Remove it here once the Worker no longer has it.
+manual_secrets = ["ANTHROPIC_ADMIN_KEY"]
 optional_secrets = ["ACCESS_OWNER_ALIASES", "ANTHROPIC_ADMIN_KEY"]
 # Put by the owner, preserved by the release recipe, never sent through GitHub.
 owner_machine_secrets = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET", "MODEL_ROUTER_NEWSLETTER_TOKEN"]
