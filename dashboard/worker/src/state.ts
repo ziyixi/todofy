@@ -359,8 +359,9 @@ interface AppliedRow extends Record<string, SqlStorageValue> {
 /**
  * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
  * policy, never a security item (the owner's, on Home), never one the owner returned with a note for a new diagnosis
- * (it waits for the round), and only once a full brief read came after it opened or turned critical, so the owner could
- * have seen even an incident of the night.
+ * (it waits for the round), and only once a full brief read came after it opened or turned critical. The brief names no
+ * item that only waits for this close (items/brief.ts), so that read does not show it to the owner: it only keeps even an
+ * incident of the night on Home's pages, quietly, until the owner's next report has come.
  */
 export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | null, item: Item): boolean {
   if (policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code))) return false;

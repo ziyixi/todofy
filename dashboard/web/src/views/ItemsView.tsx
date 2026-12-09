@@ -111,7 +111,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         {/* One mark, the item's state; its severity and whether its condition holds are words beside it. */}
         <div className="cluster">
           <Pill tone={state.tone} strong>{state.label}</Pill>
-          <span className="small muted">{SEVERITY[item.severity].label} · {item.active ? '条件仍存在' : '条件已消失'}</span>
+          <span className="small muted">{SEVERITY[item.severity].label} · {item.active ? '条件仍存在' : '条件已恢复'}</span>
           <SourceLink reg={reg} source={item.app} />
         </div>
         {item.security ? (

@@ -125,6 +125,54 @@ describe('首页', () => {
     expect(screen.getByRole('region', { name: '需要你处理' }).querySelectorAll('article')).toHaveLength(3)
   })
 
+  it('counts no item whose condition recovered: 全部正常 stays, 事项 has no badge, and the cards stay below, quietly', async () => {
+    await showHome({ ...healthy(), inbox: opsInbox({ needs_owner: [
+      itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false }),
+      itemSummary({ name: 'opsItems/M-20', severity: 'critical', active: false }),
+    ] }) })
+    expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument()
+    expect(screen.queryByText(/件需要你处理/)).toBeNull()
+    expect(within(screen.getByRole('navigation', { name: '视图' })).getByRole('link', { name: '事项' })).toBeInTheDocument()
+    // Nothing to do, said without hiding the items still listed.
+    const needs = screen.getByRole('region', { name: '需要你处理' })
+    expect(needs).toHaveTextContent('没有需要你处理的事；条件已恢复的事项列在下面。')
+    expect(within(within(needs).getByRole('region', { name: '条件已恢复' })).getAllByRole('article')).toHaveLength(2)
+  })
+
+  it('counts only the items whose condition is present, and is critical only for those', async () => {
+    await showHome({ ...healthy(), inbox: opsInbox({ needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false })] }) })
+    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ })
+    expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-warn')).not.toBeNull()
+    expect(within(screen.getByRole('navigation', { name: '视图' })).getByRole('link', { name: '事项，1 项需关注' })).toBeInTheDocument()
+  })
+
+  it('counts a security item whose condition recovered, as Home never closes it by itself: critical, among the cards that wait', async () => {
+    await showHome({ ...healthy(), inbox: opsInbox({ needs_owner: [
+      itemSummary({ name: 'opsItems/M-19', severity: 'critical', security: true, active: false }),
+      itemSummary({ name: 'opsItems/M-20', active: false }),
+    ] }) })
+    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ })
+    expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger')).not.toBeNull()
+    const needs = screen.getByRole('region', { name: '需要你处理' })
+    expect(needs).not.toHaveTextContent('没有需要你处理的事')
+    const recovered = within(needs).getByRole('region', { name: '条件已恢复' })
+    expect(within(recovered).getAllByRole('article').map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-20'])
+  })
+
+  // The Worker lists the live items first: what it left out recovered too once its list holds a recovered item.
+  const cut: [string, ReturnType<typeof itemSummary>[], number, string][] = [
+    ['ends with recovered items, so the ones left out recovered too',
+      [...Array.from({ length: 18 }, (_, n) => itemSummary({ name: `opsItems/M-${String(n + 1)}` })),
+        itemSummary({ name: 'opsItems/M-31', active: false }), itemSummary({ name: 'opsItems/M-32', active: false })], 18, '还有 3 项条件已恢复的，在事项页查看。'],
+    ['holds live items only, so the ones left out count as live',
+      Array.from({ length: 20 }, (_, n) => itemSummary({ name: `opsItems/M-${String(n + 1)}` })), 23, '还有 3 项，在事项页查看。'],
+  ]
+  it.each(cut)('reads a cut list that %s', async (_name, items, count, more) => {
+    await showHome({ ...healthy(), inbox: opsInbox({ needs_owner: items, needs_owner_omitted: 3 }) })
+    expect(screen.getByRole('region', { name: new RegExp(`^有 ${String(count)} 件需要你处理 ?· 下次巡检 01:30$`) })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '需要你处理' })).toHaveTextContent(more)
+  })
+
   it('shows one warning on its card and the strip, without a sentence that fits every code', async () => {
     await showHome(oneWarning())
     const strip = screen.getByRole('region', { name: '1 项需关注' })

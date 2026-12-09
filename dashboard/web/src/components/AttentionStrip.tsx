@@ -21,7 +21,10 @@ export function itemText(item: Pick<AttentionItem, 'code' | 'metrics' | 'observe
 
 type StripLevel = 'critical' | 'unknown' | 'warning'
 
-/** The incident inbox's count for the owner, and whether any of it is critical (an incident, or a critical item). */
+/**
+ * The incident inbox's count for the owner, and whether any of it is critical (an incident, or a critical item):
+ * OpsCards.tsx ownerWaiting, which leaves out the items that only wait for Home to close them.
+ */
 interface OwnerWaiting {
   readonly count: number
   readonly critical: boolean

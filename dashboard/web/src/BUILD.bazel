@@ -821,6 +821,7 @@ ts_source_library(
         ":src__api__queries",
         ":src__components__AttentionActions",
         ":src__components__AttentionStrip",
+        ":src__components__OpsCards",
         ":src__components__TabBar",
         ":src__components__ui",
         ":src__lib__format",

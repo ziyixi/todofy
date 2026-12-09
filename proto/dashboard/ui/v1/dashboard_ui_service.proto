@@ -1503,7 +1503,10 @@ message OpsInbox {
       ]
     }
   ];
-  // The items that need the owner (not shelved), critical first, then the oldest; Home's self-test item left out.
+  // The items that need the owner (not shelved): first those that wait for the owner, then those that only wait for
+  // Home to close them (`active` false on an item with a condition of its own, not of the security class), each critical
+  // first, then the oldest; Home's self-test item left out. Once it lists one that awaits its close, every one
+  // `needs_owner_omitted` counts awaits its close too.
   repeated OpsItemSummary needs_owner = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 20
