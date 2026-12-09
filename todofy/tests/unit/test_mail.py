@@ -145,6 +145,60 @@ def test_a_brief_ending_in_no_action_marks_the_mail_as_needing_none(stack):
     assert (inbox["pending_count"], inbox["needs_action_count"]) == (4, 2)
 
 
+def test_a_summary_that_ends_a_sentence_with_no_action_needs_none(stack):
+    # The model often closes the second line with the phrase; the brief (the first sentence) never shows it.
+    stack.mail(E1, brief="合成订单已成交。", summary="合成订单已成交。\n确认单明日提供。无需操作。")
+    stack.mail(E2, brief="合成推广。", summary="合成推广。这是推广，无需操作。\n条款见正文。", received=NOW - 2 * 3600)
+    stack.mail(E3, brief="合成提醒。", summary="合成提醒，可选择取消。\n不需要可取消。", received=NOW - 3 * 3600)
+    stack.mail("half", brief="合成说明。", summary="合成：无需操作的已完成，需周五前确认。", received=NOW - 4 * 3600)
+    stack.mail("older", brief="合成商家推广，无必办事项。", received=NOW - 5 * 3600)
+    items = {item["id"]: item.get("needs_action", False) for item in stack.call("ListMailItems")["mail_items"]}
+    assert items == {E1: False, E2: False, E3: True, "half": True, "older": False}
+    acting = stack.call("ListMailItems", needs_action_only=True)["mail_items"]
+    assert [item["id"] for item in acting] == [E3, "half"]
+    assert stack.call("GetMailInbox", name="mailInbox")["needs_action_count"] == 2
+    assert stack.call("GetMailItem", name=f"mailItems/{E1}").get("needs_action", False) is False
+
+
+@pytest.mark.parametrize(
+    ("brief", "summary"),
+    [
+        ("", ""),
+        (None, "x"),
+        ("订单已付款，无需操作。", "x"),
+        ("订单已付款", "订单已付款，无需操作 "),
+        ("x", "第一行。\n第二行，无需处理\n第三行"),
+        ("x", "No action needed. More."),
+        ("x", "no action needed."),
+        ("x", "无需操作的部分已完成。"),
+        ("x", "仅供阅读！"),
+        ("x", "无需行动，但需回复。"),
+        ("x", "这是推广，无需处理事项。"),
+        ("无需操作…", "x"),
+    ],
+)
+def test_the_d1_filter_agrees_with_needs_action(stack, brief, summary):
+    from todofy.core import mailbox
+    from todofy.core.sql import mailbox as sql
+
+    stack.mail(E1, brief=brief, summary=summary)
+    flag = stack.d1.db.execute(f"SELECT NOT {sql.no_action('brief', 'summary')} AS n FROM summaries").fetchone()[0]
+    assert bool(flag) is mailbox.needs_action(brief, summary)
+
+
+def test_every_no_action_pattern_fits_d1s_glob_limit():
+    # D1 refuses a LIKE or GLOB pattern over 50 bytes; host SQLite does not, so measure each one.
+    import re
+
+    from todofy.core.sql import mailbox as sql
+
+    patterns = re.findall(r"GLOB ('[^']*'(?: \|\| char\(10\) \|\| '[^']*')?)", sql.no_action("b", "s"))
+    assert len(patterns) == 30
+    for pattern in patterns:
+        text = "".join(re.findall(r"'([^']*)'", pattern)) + ("\n" if "char(10)" in pattern else "")
+        assert len(text.encode()) <= 50, pattern
+
+
 # ---- readiness ------------------------------------------------------------------------------------------------
 
 

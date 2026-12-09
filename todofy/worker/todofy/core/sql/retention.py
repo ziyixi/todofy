@@ -34,10 +34,10 @@ EXPIRE_LEGACY_TEXT_OLD = Query(
     " (SELECT rowid FROM legacy_mail_text WHERE created_at < ? ORDER BY created_at LIMIT ?)",
     "legacy_mail_text_created",
 )
-# Pending mail whose stored brief needs no action (core/mailbox.needs_action), summarised before the cutoff, leaves
+# Pending mail that needs no action (core/mailbox.needs_action), summarised before the cutoff, leaves
 # the inbox as if the owner had dismissed it. Bind the time, the cutoff, then the batch size.
 AUTO_DISMISS = Query(
     "UPDATE summaries SET triaged_at=? WHERE rowid IN (SELECT rowid FROM summaries INDEXED BY summaries_pending"
-    f" WHERE {NATIVE_PENDING} AND created_at < ? AND {no_action('brief')} LIMIT ?)",
+    f" WHERE {NATIVE_PENDING} AND created_at < ? AND {no_action('brief', 'summary')} LIMIT ?)",
     "summaries_pending",
 )
