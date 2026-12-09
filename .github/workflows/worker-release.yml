@@ -254,6 +254,7 @@ jobs:
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
       - name: Release fleet
         id: fleet
         if: inputs.app == 'fleet' && steps.preflight.outputs.required == 'true'

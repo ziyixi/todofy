@@ -17,6 +17,10 @@ export interface Env {
   readonly STORAGE_BACKUPS?: R2Bucket;
   /** BackupObjects' allowlist (backup-objects.ts): a JSON object of calling app to its namespace; absent, no caller. */
   readonly BACKUP_OBJECT_CALLERS?: string;
+  /** `on`: the Alarm restores each second copy's and its own newest backup into a scratch object monthly (drill.ts). */
+  readonly RESTORE_DRILLS?: string;
+  /** The VPS backup job's machine key (vps-backup.ts), derived at deploy from the Fleet report key; absent, no such key. */
+  readonly VPS_BACKUP_KEY?: string;
   readonly PUBLIC_HOST?: string;
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;

@@ -106,7 +106,9 @@ The helper does not restore data or recreate persistent resources.
 
 Missing required secrets, undeclared bindings, changed binding types, changed operational switches,
 stateful binding changes, route removal, and hostname ownership conflicts require manual recovery.
-A binding the live version does not have yet is `BINDING_MISSING`, which the release adds; only a live
+A binding the live version does not have yet is `BINDING_MISSING`, which the release adds; a missing secret that
+the deploy step writes from its own inputs (`source: deploy` in `drift-desired.json` and outside the Worker's secret
+manifest, such as Storage's derived `VPS_BACKUP_KEY`) is `DEPLOY_SECRET_MISSING`, which the release writes; only a live
 binding that points at another D1 database, R2 bucket or Durable Object namespace is a stateful
 binding change. A new bucket must still exist before the release that binds it.
 Cloudflare returns secret names without their values; these checks cannot recover or verify a secret's

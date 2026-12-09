@@ -1172,6 +1172,11 @@
           "source": "config"
         },
         {
+          "name": "RESTORE_DRILLS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "STORAGE",
           "type": "durable_object_namespace",
           "source": "config"
@@ -1180,6 +1185,11 @@
           "name": "STORAGE_BACKUPS",
           "type": "r2_bucket",
           "source": "config"
+        },
+        {
+          "name": "VPS_BACKUP_KEY",
+          "type": "secret_text",
+          "source": "deploy"
         }
       ],
       "personal": []

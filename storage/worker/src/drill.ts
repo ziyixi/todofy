@@ -1,0 +1,717 @@
+/**
+ * Restore drills (docs/restore-drill.md): once every DRILL_INTERVAL_MS per app, StorageState's Alarm restores the newest
+ * complete backup of each app whose second copy it holds (BACKUP_OBJECT_CALLERS, `<app>-copies` in Dropbox), and of
+ * Storage itself (its own R2 bucket), into an empty scratch database and checks it against the backup's manifest.
+ *
+ * A drill reads the newest `backups/<job start>/` whose manifest is there and plans every table the manifest names (the
+ * apps' formats share one shape: a `tables` list, at the top or under the one key that holds it, each with its columns
+ * and parts of `{key, rows, bytes, sha256}`, plus Personal MCP's `kv` family of `[key, value]` rows). Then it loads the
+ * parts in bounded steps, one Alarm invocation each, from where the last step stopped; each step reads the manifest
+ * again and checks it is the one planned. A part is streamed, never held whole: its bytes are counted and hashed as
+ * they pass, gunzipped and split into rows (one JSON array per line, every row as wide as the table's columns; values
+ * are null, numbers, strings, `{"blob": base64}`, `{"base64": base64}` or `{"real": "Infinity"}`) that go into the
+ * scratch database in batches; at its end its size, SHA-256 and row count must be the manifest's. When every part is
+ * in, each table's row count must equal the manifest's and SQLite's quick_check must pass; then the scratch is wiped.
+ *
+ * The scratch is a second StorageState object (SCRATCH_NAME), which runs no Alarm and answers only the drill's calls
+ * (state.ts): its tables are `drill_t<n>` with untyped columns, so a drill checks the data, not each app's schema or
+ * restore code (each app's own tests restore into its real schema). No backup and no copy is changed; the drill only
+ * reads. Logs and the status carry app ids, counts and codes, never row content.
+ */
+import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import type { Dropbox } from './dropbox.ts';
+import { providerPath, providerRoot } from './keys.ts';
+
+const DAY_MS = 86_400_000;
+/** A passed drill is repeated after this long; a failed one after DRILL_RETRY_MS. */
+export const DRILL_INTERVAL_MS = 30 * DAY_MS;
+export const DRILL_RETRY_MS = DAY_MS;
+/** restore_drill_stale: no passed drill for this long (counted from the first drill state while there is none). */
+export const DRILL_STALE_MS = 35 * DAY_MS;
+/** The second copies that are not this layout: the private application drills its own repository every month. */
+export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
+/** Storage's own backup, drilled from its R2 bucket. */
+export const SELF = 'storage';
+export const SCRATCH_NAME = 'restore-drill';
+export const DRILL_KEY = 'restore_drill';
+export const MANIFEST = 'manifest.json';
+/** A step reads at most this many parts, or this many of their bytes by the manifest (at least one part). */
+export const STEP_PARTS = 20;
+export const STEP_BYTES = 8 << 20;
+/** A larger backup is not drilled (`too_large`): the scratch's writes stay a small share of the account's. */
+export const MAX_PARTS = 10_000;
+export const MAX_ROWS = 5_000_000;
+export const MAX_TABLES = 64;
+/** SQLite in a Durable Object takes at most 100 columns a table and 100 bound parameters a statement. */
+export const MAX_WIDTH = 100;
+export const MAX_MANIFEST_BYTES = 8 << 20;
+export const MAX_PART_BYTES = 32 << 20;
+/** A part's text once gunzipped, in UTF-16 code units. */
+export const MAX_TEXT = 128 << 20;
+/** One scratch call inserts at most this many rows, or about this much of their text. */
+export const LOAD_ROWS = 2000;
+export const LOAD_TEXT = 1 << 20;
+export const CONTINUE_MS = 1000;
+export const ERROR_RETRY_MS = 60_000;
+export const MAX_ERRORS = 3;
+const PREFIX = /^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+const KV_FAMILY = '__kv';
+/** Backup folders a drill lists at most (pages), and how many of the newest it tries for a manifest. */
+const MAX_LIST_PAGES = 10;
+const NEWEST_TRIES = 3;
+/** Per-app counters stop past this many apps, so the status keeps within ops-v1's 32 counters. */
+const MAX_APP_COUNTERS = 12;
+
+export type DrillReason =
+  | 'no_backup' | 'manifest_invalid' | 'manifest_changed' | 'format_unsupported' | 'too_large' | 'part_missing'
+  | 'size_mismatch' | 'sha256_mismatch' | 'gzip_invalid' | 'rows_mismatch' | 'row_invalid' | 'count_mismatch'
+  | 'integrity_failed' | 'provider_error' | 'scratch_error';
+/** Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry. */
+export const INCONCLUSIVE: ReadonlySet<DrillReason> = new Set<DrillReason>(['provider_error', 'scratch_error']);
+
+export interface PlanTable {
+  /** The manifest's table name (or `__kv`), kept for the log only. */
+  readonly name: string;
+  readonly width: number;
+  readonly rows: number;
+  /** Personal MCP's KV family: `[key, any JSON value]`, loaded as the key and the value's JSON text. */
+  readonly kv?: true;
+}
+export interface PlanPart {
+  readonly table: number;
+  readonly key: string;
+  readonly rows: number;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+export interface DrillJob {
+  readonly app: string;
+  readonly backup: string;
+  /** The planned manifest's SHA-256: each step checks it read the same one. */
+  readonly manifest_sha256: string;
+  readonly started_at: number;
+  readonly tables: readonly PlanTable[];
+  readonly parts: number;
+  next: number;
+  errors: number;
+  due: number;
+  bytes: number;
+}
+export interface DrillResult {
+  readonly at: number;
+  readonly ok: boolean;
+  readonly reason: DrillReason | null;
+  /** The last passed drill, kept through failed ones. */
+  readonly ok_at: number | null;
+  readonly backup: string | null;
+  readonly tables: number;
+  readonly rows: number;
+  readonly parts: number;
+  readonly bytes: number;
+  readonly duration_ms: number;
+}
+export interface DrillState {
+  /** When drills began on this object: restore_drill_stale counts from here while an app has no passed drill. */
+  readonly since: number;
+  job: DrillJob | null;
+  apps: Record<string, DrillResult>;
+}
+
+/** Where a drill reads one app's backups. Both methods throw on a provider failure. */
+export interface DrillSource {
+  /** The newest complete backup's prefix and its manifest's bytes; null when there is none. */
+  newest(): Promise<{ readonly backup: string; readonly manifest: Uint8Array } | null>;
+  /** An object's body, or null when it is absent. */
+  open(key: string): Promise<ReadableStream<Uint8Array> | null>;
+}
+
+/** The scratch database (a second StorageState, state.ts), over RPC. */
+export interface Scratch {
+  drillReset(): Promise<void>;
+  /** Inserts the rows into table `table` (`width` untyped columns) and answers the rows it now holds. */
+  drillLoad(table: number, width: number, rows: unknown[][]): Promise<number>;
+  /** Keeps the first `rows` rows of table `table` (a fresh table's rowids are 1..n): a part that failed mid-read. */
+  drillTrim(table: number, rows: number): Promise<void>;
+  /** SQLite's quick_check: `ok`, `failed`, or `unsupported` where the runtime refuses the pragma. */
+  drillCheck(): Promise<string>;
+  drillWipe(): Promise<void>;
+}
+
+export class DrillFailure extends Error {
+  readonly reason: DrillReason;
+  constructor(reason: DrillReason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const reasonOf = (error: unknown, otherwise: DrillReason): DrillReason => error instanceof DrillFailure ? error.reason : otherwise;
+const hexOf = (digest: ArrayBuffer): string => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+export function drillState(kv: Pick<DurableObjectStorage['kv'], 'get'>): DrillState | null {
+  return kv.get<DrillState>(DRILL_KEY) ?? null;
+}
+
+/**
+ * The apps drilled: every second copy but the excluded ones, any `extra` copy (the VPS's, vps-backup.ts), and Storage
+ * itself when its bucket is bound.
+ */
+export function drilledApps(callers: ReadonlyMap<string, string>, self: boolean, extra: readonly string[] = []): string[] {
+  const apps = [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
+  return self ? [...apps, SELF] : apps;
+}
+
+const nextAt = (result: DrillResult | undefined): number =>
+  result === undefined ? -Infinity : result.at + (result.ok ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
+
+/** When the next drill step or drill is due: Infinity without a job and without apps. */
+export function drillDue(state: DrillState | null, apps: readonly string[], now: number): number {
+  if (state !== null && state.job !== null) return state.job.due;
+  if (apps.length === 0) return Infinity;
+  if (state === null) return now;
+  return Math.max(Math.min(...apps.map((app) => nextAt(state.apps[app]))), now);
+}
+
+/** The app whose drill is due first at `now`, or null. */
+function dueApp(state: DrillState, apps: readonly string[], now: number): string | null {
+  let found: string | null = null;
+  let foundAt = Infinity;
+  for (const app of apps) {
+    const at = nextAt(state.apps[app]);
+    if (at <= now && at < foundAt) {
+      found = app;
+      foundAt = at;
+    }
+  }
+  return found;
+}
+
+/**
+ * The tables a manifest names, in its order, with their parts: a `tables` list at the top, or under the one key whose
+ * value holds it (Tasks' `tasks`, the links app's `links`), and a `kv` family.
+ */
+export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  if (!isRecord(manifest) || typeof manifest.format !== 'string' || !/^[a-z][a-z0-9-]{0,47}-v\d+$/.test(manifest.format)) {
+    throw new DrillFailure('manifest_invalid');
+  }
+  let list: unknown = manifest.tables;
+  if (list === undefined) {
+    const nested = Object.values(manifest).filter((value) => isRecord(value) && Array.isArray(value.tables));
+    if (nested.length !== 1) throw new DrillFailure('format_unsupported');
+    list = (nested[0] as Record<string, unknown>).tables;
+  }
+  if (!Array.isArray(list)) throw new DrillFailure('format_unsupported');
+  const families: { name: string; width: number; kv: boolean; rows: unknown; parts: unknown }[] = [];
+  for (const table of list as unknown[]) {
+    if (!isRecord(table) || typeof table.name !== 'string' || table.name.length === 0 || table.name.length > 128
+      || !Array.isArray(table.columns) || table.columns.length === 0 || table.columns.some((column) => typeof column !== 'string')) {
+      throw new DrillFailure('manifest_invalid');
+    }
+    if (table.columns.length > MAX_WIDTH) throw new DrillFailure('format_unsupported');
+    families.push({ name: table.name, width: table.columns.length, kv: false, rows: table.rows, parts: table.parts });
+  }
+  if (manifest.kv !== undefined) {
+    if (!isRecord(manifest.kv)) throw new DrillFailure('manifest_invalid');
+    families.push({ name: KV_FAMILY, width: 2, kv: true, rows: manifest.kv.rows, parts: manifest.kv.parts });
+  }
+  if (families.length > MAX_TABLES) throw new DrillFailure('format_unsupported');
+  const tables: PlanTable[] = [];
+  const parts: PlanPart[] = [];
+  let total = 0;
+  for (const [index, family] of families.entries()) {
+    if (!Array.isArray(family.parts) || (family.rows !== undefined && !isCount(family.rows))) throw new DrillFailure('manifest_invalid');
+    let rows = 0;
+    for (const part of family.parts as unknown[]) {
+      if (!isRecord(part) || typeof part.key !== 'string' || !part.key.startsWith(backup) || part.key.length > 1024
+        || part.key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
+        || !isCount(part.rows) || !isCount(part.bytes) || typeof part.sha256 !== 'string' || !SHA256.test(part.sha256)) {
+        throw new DrillFailure('manifest_invalid');
+      }
+      if (part.bytes > MAX_PART_BYTES || parts.length >= MAX_PARTS) throw new DrillFailure('too_large');
+      parts.push({ table: index, key: part.key, rows: part.rows, bytes: part.bytes, sha256: part.sha256 });
+      rows += part.rows;
+    }
+    if (family.rows !== undefined && family.rows !== rows) throw new DrillFailure('manifest_invalid');
+    total += rows;
+    if (total > MAX_ROWS) throw new DrillFailure('too_large');
+    tables.push(family.kv ? { name: family.name, width: family.width, rows, kv: true } : { name: family.name, width: family.width, rows });
+  }
+  return { tables, parts };
+}
+
+function manifestOf(bytes: Uint8Array, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
+  } catch {
+    throw new DrillFailure('manifest_invalid');
+  }
+  return planOf(manifest, backup);
+}
+
+/** Thrown into a part's stream when the provider failed mid-read: a retry, not a finding. */
+class SourceFailure extends Error {}
+
+/**
+ * A part's body, counted and hashed as it passes (crypto.DigestStream): the manifest's size is a ceiling, so a longer
+ * body stops at the first extra byte. `checked()` answers once the body ended: its size and SHA-256 matched.
+ */
+export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 'bytes' | 'sha256'>) {
+  const reader = body.getReader();
+  const hasher = new crypto.DigestStream('SHA-256');
+  const writer = hasher.getWriter();
+  let size = 0;
+  let failure: Error | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch {
+        failure = new SourceFailure();
+        controller.error(failure);
+        return;
+      }
+      if (chunk.done) {
+        await writer.close();
+        controller.close();
+        return;
+      }
+      size += chunk.value.byteLength;
+      if (size > part.bytes) {
+        failure = new DrillFailure('size_mismatch');
+        controller.error(failure);
+        await reader.cancel().catch(() => undefined);
+        return;
+      }
+      await writer.write(chunk.value);
+      controller.enqueue(chunk.value);
+    },
+    async cancel() {
+      await reader.cancel().catch(() => undefined);
+    },
+  }, { highWaterMark: 0 });
+  return {
+    stream,
+    /** The failure the body itself raised (the provider, or too many bytes), if any. */
+    failure: (): Error | null => failure,
+    async checked(): Promise<void> {
+      if (size !== part.bytes) throw new DrillFailure('size_mismatch');
+      if (hexOf(await hasher.digest) !== part.sha256) throw new DrillFailure('sha256_mismatch');
+    },
+  };
+}
+
+/** A part's lines, gunzipped as a stream; at most MAX_TEXT of text. A body failure wins over the gunzip's. */
+export async function* partLines(body: ReadableStream<Uint8Array>, failure: () => Error | null = () => null): AsyncGenerator<string> {
+  const reader = body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream('utf-8', { fatal: true, ignoreBOM: false })).getReader();
+  let rest = '';
+  let total = 0;
+  try {
+    for (;;) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch {
+        throw failure() ?? new DrillFailure('gzip_invalid');
+      }
+      if (chunk.done) break;
+      total += chunk.value.length;
+      if (total > MAX_TEXT) throw new DrillFailure('too_large');
+      const lines = (rest + chunk.value).split('\n');
+      rest = lines.pop() ?? '';
+      yield* lines;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  if (rest !== '') yield rest;
+}
+
+function decodeValue(value: unknown): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (isRecord(value) && Object.keys(value).length === 1) {
+    const encoded = value.blob ?? value.base64;
+    if (typeof encoded === 'string') {
+      try {
+        return Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)).buffer;
+      } catch {
+        throw new DrillFailure('row_invalid');
+      }
+    }
+    if (value.real === 'Infinity' || value.real === '-Infinity' || value.real === 'NaN') return Number(value.real);
+  }
+  throw new DrillFailure('row_invalid');
+}
+
+/** One line as the scratch's row: `table.width` decoded values (the KV family: the key and the value's JSON text). */
+export function rowOf(line: string, table: PlanTable): unknown[] {
+  let row: unknown;
+  try {
+    row = JSON.parse(line);
+  } catch {
+    throw new DrillFailure('row_invalid');
+  }
+  if (!Array.isArray(row) || row.length !== table.width) throw new DrillFailure('row_invalid');
+  if (table.kv === true) {
+    if (typeof row[0] !== 'string') throw new DrillFailure('row_invalid');
+    return [row[0], JSON.stringify(row[1] ?? null)];
+  }
+  return row.map(decodeValue);
+}
+
+/** Streams one part into the scratch, in batches; then its line count, size and SHA-256 must be the manifest's. */
+async function loadPart(body: ReadableStream<Uint8Array>, part: PlanPart, table: PlanTable, scratch: Scratch): Promise<void> {
+  const source = measured(body, part);
+  let batch: unknown[][] = [];
+  let text = 0;
+  let rows = 0;
+  const flush = async (): Promise<void> => {
+    if (batch.length === 0) return;
+    try {
+      await scratch.drillLoad(part.table, table.width, batch);
+    } catch {
+      throw new DrillFailure('scratch_error');
+    }
+    batch = [];
+    text = 0;
+  };
+  for await (const line of partLines(source.stream, source.failure)) {
+    rows += 1;
+    if (rows > part.rows) throw new DrillFailure('rows_mismatch');
+    batch.push(rowOf(line, table));
+    text += line.length;
+    if (batch.length >= LOAD_ROWS || text >= LOAD_TEXT) await flush();
+  }
+  await source.checked();
+  if (rows !== part.rows) throw new DrillFailure('rows_mismatch');
+  await flush();
+}
+
+function finished(state: DrillState, job: DrillJob, now: number, reason: DrillReason | null): void {
+  const previous = state.apps[job.app];
+  state.apps[job.app] = {
+    at: now,
+    ok: reason === null,
+    reason,
+    ok_at: reason === null ? now : previous?.ok_at ?? null,
+    backup: job.backup === '' ? null : job.backup,
+    tables: job.tables.length,
+    rows: job.tables.reduce((sum, table) => sum + table.rows, 0),
+    parts: job.next,
+    bytes: job.bytes,
+    duration_ms: Math.max(now - job.started_at, 0),
+  };
+  state.job = null;
+  console.log(JSON.stringify({ event: 'restore_drill', app: job.app, ok: reason === null, reason, tables: job.tables.length,
+    parts: job.next, bytes: job.bytes }));
+}
+
+export interface DrillDeps {
+  readonly kv: Pick<DurableObjectStorage['kv'], 'get' | 'put'>;
+  readonly apps: readonly string[];
+  readonly source: (app: string) => DrillSource;
+  readonly scratch: Scratch;
+}
+
+/**
+ * One drill step at `now`: start the due app's drill (find its newest backup and plan it), load the next parts, or
+ * check and finish. The caller arms the Alarm for drillDue().
+ */
+export async function drillStep(deps: DrillDeps, now: number): Promise<void> {
+  const state = drillState(deps.kv) ?? { since: now, job: null, apps: {} };
+  try {
+    if (state.job === null) {
+      const app = dueApp(state, deps.apps, now);
+      if (app !== null) await start(state, app, deps, now);
+    } else if (state.job.due <= now) {
+      await load(state, state.job, deps, now);
+    }
+  } finally {
+    deps.kv.put(DRILL_KEY, state);
+  }
+}
+
+async function start(state: DrillState, app: string, deps: DrillDeps, now: number): Promise<void> {
+  const job: DrillJob = {
+    app, backup: '', manifest_sha256: '', started_at: now, tables: [], parts: 0, next: 0, errors: 0, due: now + CONTINUE_MS, bytes: 0,
+  };
+  let newest;
+  try {
+    newest = await deps.source(app).newest();
+  } catch (error) {
+    // Nothing is planned yet: a provider failure is retried as a failed drill is, a day later.
+    finished(state, job, now, reasonOf(error, 'provider_error'));
+    return;
+  }
+  if (newest === null) {
+    finished(state, job, now, 'no_backup');
+    return;
+  }
+  let planned: DrillJob = { ...job, backup: newest.backup };
+  try {
+    if (newest.manifest.byteLength > MAX_MANIFEST_BYTES) throw new DrillFailure('too_large');
+    const plan = manifestOf(newest.manifest, newest.backup);
+    planned = {
+      ...planned, manifest_sha256: hexOf(await crypto.subtle.digest('SHA-256', newest.manifest)),
+      tables: plan.tables, parts: plan.parts.length,
+    };
+  } catch (error) {
+    finished(state, planned, now, reasonOf(error, 'manifest_invalid'));
+    return;
+  }
+  try {
+    await deps.scratch.drillReset();
+  } catch {
+    finished(state, planned, now, 'scratch_error');
+    return;
+  }
+  state.job = planned;
+}
+
+/** A provider failure in a step: tried again ERROR_RETRY_MS later from the same part, MAX_ERRORS times in a row. */
+function retry(job: DrillJob, now: number): void {
+  job.errors += 1;
+  if (job.errors >= MAX_ERRORS) throw new DrillFailure('provider_error');
+  job.due = now + ERROR_RETRY_MS;
+}
+
+/** The planned manifest's parts, read again: null after a provider failure. */
+async function plannedParts(source: DrillSource, job: DrillJob): Promise<PlanPart[] | null> {
+  let body: ReadableStream<Uint8Array> | null;
+  let bytes: Uint8Array;
+  try {
+    body = await source.open(job.backup + MANIFEST);
+    if (body === null) throw new DrillFailure('part_missing');
+    bytes = await readBounded(body, MAX_MANIFEST_BYTES);
+  } catch (error) {
+    if (error instanceof DrillFailure) throw error;
+    return null;
+  }
+  if (hexOf(await crypto.subtle.digest('SHA-256', bytes)) !== job.manifest_sha256) {
+    throw new DrillFailure('manifest_changed');
+  }
+  return manifestOf(bytes, job.backup).parts;
+}
+
+async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: number): Promise<void> {
+  const source = deps.source(job.app);
+  try {
+    const parts = await plannedParts(source, job);
+    if (parts === null) {
+      retry(job, now);
+      return;
+    }
+    let bytes = 0;
+    for (let taken = 0; taken < STEP_PARTS; taken += 1) {
+      const part = parts[job.next];
+      if (part === undefined || (taken > 0 && bytes + part.bytes > STEP_BYTES)) break;
+      const table = job.tables[part.table];
+      if (table === undefined) throw new DrillFailure('manifest_changed');
+      let body: ReadableStream<Uint8Array> | null;
+      try {
+        body = await source.open(part.key);
+      } catch {
+        retry(job, now);
+        return;
+      }
+      if (body === null) throw new DrillFailure('part_missing');
+      try {
+        await loadPart(body, part, table, deps.scratch);
+      } catch (error) {
+        if (!(error instanceof SourceFailure)) throw error;
+        // The provider failed mid-part: drop the part's rows already in (a fresh table's rowids are 1..n), then retry.
+        const before = parts.slice(0, job.next).reduce((sum, earlier) => sum + (earlier.table === part.table ? earlier.rows : 0), 0);
+        try {
+          await deps.scratch.drillTrim(part.table, before);
+        } catch {
+          throw new DrillFailure('scratch_error');
+        }
+        retry(job, now);
+        return;
+      }
+      job.next += 1;
+      job.errors = 0;
+      job.bytes += part.bytes;
+      bytes += part.bytes;
+    }
+    if (job.next < parts.length) {
+      job.due = now + CONTINUE_MS;
+      return;
+    }
+    // Every part is in: each table must hold exactly the manifest's rows, and the database must be sound.
+    for (const [index, table] of job.tables.entries()) {
+      if (table.rows === 0) continue;
+      let count: number;
+      try {
+        count = await deps.scratch.drillLoad(index, table.width, []);
+      } catch {
+        throw new DrillFailure('scratch_error');
+      }
+      if (count !== table.rows) throw new DrillFailure('count_mismatch');
+    }
+    let check: string;
+    try {
+      check = await deps.scratch.drillCheck();
+    } catch {
+      throw new DrillFailure('scratch_error');
+    }
+    if (check === 'failed') throw new DrillFailure('integrity_failed');
+    await wipe(deps.scratch);
+    finished(state, job, now, null);
+  } catch (error) {
+    await wipe(deps.scratch);
+    finished(state, job, now, reasonOf(error, 'scratch_error'));
+  }
+}
+
+async function wipe(scratch: Scratch): Promise<void> {
+  try {
+    await scratch.drillWipe();
+  } catch {
+    // The next drill resets the scratch first.
+  }
+}
+
+/**
+ * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
+ * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings: restore_drill_failed (an app's
+ * newest drill found its backup wrong) and restore_drill_stale (an app without a passed drill for DRILL_STALE_MS).
+ */
+export function drillOps(state: DrillState | null, apps: readonly string[], now: number) {
+  const counters: Record<string, number> = {};
+  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  if (state === null || apps.length === 0) return { counters, signals };
+  let failed = 0;
+  let stale = 0;
+  let passed = 0;
+  for (const app of apps) {
+    const result = state.apps[app];
+    const okAt = result?.ok_at ?? null;
+    if (okAt !== null && apps.length <= MAX_APP_COUNTERS) {
+      counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
+    }
+    if (result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason)) failed += 1;
+    if (now - (okAt ?? state.since) > DRILL_STALE_MS) stale += 1;
+    else if (okAt !== null) passed += 1;
+  }
+  counters.restore_drill_passed_apps = passed;
+  counters.restore_drill_failed_apps = failed;
+  if (failed > 0) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: { apps: failed } });
+  if (stale > 0) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: { apps: stale } });
+  return { counters, signals };
+}
+
+/** The prefix of a backup named by `latest.json` or a folder, checked. */
+export function backupPrefix(value: unknown): string | null {
+  return typeof value === 'string' && PREFIX.test(value) ? value : null;
+}
+
+/** A small JSON body (a manifest) read whole, at most `maxBytes`: one more byte is `too_large`. */
+export async function readBounded(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > maxBytes) {
+      await reader.cancel();
+      throw new DrillFailure('too_large');
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return all;
+}
+
+const emptyBody = (): ReadableStream<Uint8Array> => new ReadableStream({ start(controller) { controller.close(); } });
+
+/** Storage's own backups, from its R2 bucket: `latest.json` names the newest complete one. */
+export function bucketSource(bucket: Pick<R2Bucket, 'get'>): DrillSource {
+  return {
+    async newest() {
+      const latest = await bucket.get('latest.json');
+      if (latest === null) return null;
+      let backup: string | null;
+      try {
+        backup = backupPrefix((JSON.parse(await latest.text()) as { key?: unknown }).key);
+      } catch {
+        backup = null;
+      }
+      if (backup === null) throw new DrillFailure('manifest_invalid');
+      const manifest = await bucket.get(backup + MANIFEST);
+      if (manifest === null) return null;
+      return { backup, manifest: await readBounded(manifest.body as ReadableStream<Uint8Array>, MAX_MANIFEST_BYTES) };
+    },
+    async open(key) {
+      const object = await bucket.get(key);
+      return object === null ? null : object.body as ReadableStream<Uint8Array>;
+    },
+  };
+}
+
+const notFound = (error: unknown) => error instanceof RpcError && error.code === Code.NOT_FOUND;
+
+/**
+ * An app's second copy in Dropbox (`<app>-copies`): the newest `backups/<job start>/` folder whose manifest is there
+ * (a copy writes its manifest last, so a folder without one is incomplete).
+ */
+export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, namespace: string): DrillSource {
+  const open = async (key: string): Promise<ReadableStream<Uint8Array> | null> => {
+    let download;
+    try {
+      download = await dropbox.download(providerPath(namespace, key), null);
+    } catch (error) {
+      if (notFound(error)) return null;
+      throw error;
+    }
+    if (!download.response.ok) {
+      await download.response.body?.cancel();
+      throw new Error('PROVIDER_RESPONSE_INVALID');
+    }
+    return download.response.body ?? emptyBody();
+  };
+  return {
+    async newest() {
+      const folders: string[] = [];
+      let answer: Record<string, unknown>;
+      try {
+        answer = await dropbox.json('files/list_folder', {
+          path: providerRoot(namespace) + '/backups', recursive: false, include_deleted: false, limit: 2000,
+        });
+      } catch (error) {
+        if (notFound(error)) return null;
+        throw error;
+      }
+      for (let page = 1; ; page += 1) {
+        if (!Array.isArray(answer.entries)) throw new Error('PROVIDER_RESPONSE_INVALID');
+        for (const entry of answer.entries as unknown[]) {
+          if (!isRecord(entry) || entry['.tag'] !== 'folder' || typeof entry.name !== 'string') continue;
+          const backup = backupPrefix('backups/' + entry.name + '/');
+          if (backup !== null) folders.push(backup);
+        }
+        if (answer.has_more !== true || page >= MAX_LIST_PAGES) break;
+        answer = await dropbox.json('files/list_folder/continue', { cursor: answer.cursor });
+      }
+      folders.sort().reverse();
+      for (const backup of folders.slice(0, NEWEST_TRIES)) {
+        const body = await open(backup + MANIFEST);
+        if (body !== null) return { backup, manifest: await readBounded(body, MAX_MANIFEST_BYTES) };
+      }
+      return null;
+    },
+    open,
+  };
+}

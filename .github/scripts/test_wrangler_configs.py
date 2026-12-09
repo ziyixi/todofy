@@ -551,7 +551,8 @@ class Files(unittest.TestCase):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id and
         `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs in
-        its Python Worker, todofy-core, under the app's id."""
+        its Python Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
+        config is not in this repository; its name is generic like everything public about it."""
         app_of = {"todofy-core": "todofy"}
         bound = {}
         for worker, path in PRODUCTION.items():
@@ -568,6 +569,7 @@ class Files(unittest.TestCase):
                     bound[service["props"]["app"]] = service["props"]["namespace"]
         self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "todofy", "home"})
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
+        self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):

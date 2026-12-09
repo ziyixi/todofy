@@ -101,14 +101,16 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
         actual = live.get(name)
         if actual is None:
             if not binding.get("optional"):
-                changes.append(
-                    {
-                        "field": name,
-                        "reason": "SECRET_MISSING"
-                        if binding["type"] == "secret_text"
-                        else "BINDING_MISSING",
-                    }
-                )
+                # A secret the deploy step writes from its own inputs (`source: deploy`, outside the secret
+                # manifest, such as a derived key) is added by the release like a binding; the manifest's
+                # secrets, which lose `source` in release_inputs, still need manual recovery.
+                if binding["type"] != "secret_text":
+                    reason = "BINDING_MISSING"
+                elif binding.get("source") == "deploy":
+                    reason = "DEPLOY_SECRET_MISSING"
+                else:
+                    reason = "SECRET_MISSING"
+                changes.append({"field": name, "reason": reason})
         elif actual.get("type") != binding["type"]:
             changes.append({"field": name, "reason": "BINDING_TYPE_CHANGED"})
     for name in sorted(set(live) - set(expected)):

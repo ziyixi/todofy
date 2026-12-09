@@ -28,6 +28,34 @@
       "after": 13,
       "since": "2026-10-25",
       "reason": "Match the thirteen fixed runtime manifests, including the three Codex Gateway resources. Deploy Fleet consumers before Platform producers; no producer emits more than thirteen changes."
+    },
+    {
+      "message": "platform.runtime.v1.ReconcileChange",
+      "field": "resource_key",
+      "number": 1,
+      "rule": "format",
+      "before": [
+        "(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release)",
+        0,
+        ""
+      ],
+      "after": [
+        "(newsletter|newsletter-config-sync|platform-runtime|newsletter-daily|platform-observer|newsletter-service|platform-service|newsletter-release|platform-release|platform-runtime-config|codex-gateway|codex-gateway-service|codex-gateway-release|platform-backup)",
+        0,
+        ""
+      ],
+      "since": "2026-12-09",
+      "reason": "Add the fixed alias of the daily backup CronJob (storage/docs/vps-backup.md), rendered like the observer CronJob. Deploy Fleet consumers before Platform producers; older observations remain valid."
+    },
+    {
+      "message": "platform.runtime.v1.ReconcilePlan",
+      "field": "changes",
+      "number": 7,
+      "rule": "max_items",
+      "before": 13,
+      "after": 14,
+      "since": "2026-12-09",
+      "reason": "Match the fourteen fixed runtime manifests, including the backup CronJob. Deploy Fleet consumers before Platform producers; no producer emits more than fourteen changes."
     }
   ]
 }

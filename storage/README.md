@@ -32,6 +32,9 @@ with 401 before waking the Durable Object. The three machine paths are:
 | `PUT /api/storage/v1/content?key=...` | Binary body and a write precondition | The complete object metadata |
 | `POST /api/storage/v1/content` | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order |
 
+Application keys come from the owner console, except one: the [VPS backup](docs/vps-backup.md) job's key, which the
+deployment derives and which may only create objects in batches, stat and list them in the namespace `vps-copies`.
+
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,
 backslashes, URI escapes and Dropbox `id:`, `ns:` and `rev:` selectors are rejected. Dropbox retains its
@@ -216,10 +219,14 @@ Dropbox:
 | `provider_error`, `provider_unavailable` | warning, info | Another provider error, or a rate limit or outage, while it still occurs |
 | `quota_warning`, `quota_exceeded` | warning, critical | The namespaces' bytes reached 80%, or all, of the quota |
 | `scan_stale` | warning | Connected, and no object scan set the totals for a week (or ever) |
+| `restore_drill_failed` | warning | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metric `apps`) |
+| `restore_drill_stale` | warning | An app without a passed restore drill for 35 days (metric `apps`) |
+| `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
-`backup_age_seconds`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`backup_age_seconds`; with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case
@@ -281,7 +288,7 @@ second copy of its backups in Dropbox through a service binding, without an appl
 of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
-Watch, Todofy and Home, each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
+Watch, Todofy, Home and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
 with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
 Todofy's Python Worker calls it over JS RPC like the others. Mail Hero's copy is not bound yet: it waits for a rolling
 retention, since its namespace would keep the mail Mail Hero's own retention deletes. Second copies are

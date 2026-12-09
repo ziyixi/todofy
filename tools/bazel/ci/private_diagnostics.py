@@ -166,6 +166,15 @@ JOB_CODES = (
     "notebooks_mismatch",
     "no_recorded_snapshot",
     "mode_invalid",
+    "copy_unconfigured",
+    "copy_conflict",
+    "copy_too_large",
+    "copy_missing",
+    "copy_quota",
+    "copy_unavailable",
+    "copy_refused",
+    "copy_failed",
+    "copy_record_refused",
     "no_reason",
 )
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
@@ -190,6 +199,7 @@ STEPS = frozenset(
         "gateway",
         "gateway_health",
         "snapshot",
+        "copy",
         "drill",
     }
 )

@@ -1,0 +1,77 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+py_library(
+    name = "package",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+)
+
+unittest_test(
+    name = "backup_test_export_restore",
+    size = "small",
+    srcs = ["test_export_restore.py"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+    ],
+    modules = ["tests.backup.test_export_restore"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/backup:export",
+        "//platform/src/personal_cloud/backup:package",
+        "//platform/src/personal_cloud/backup:restore",
+    ],
+)
+
+unittest_test(
+    name = "backup_test_upload_job",
+    size = "small",
+    srcs = ["test_upload_job.py"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+    ],
+    modules = ["tests.backup.test_upload_job"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/backup:export",
+        "//platform/src/personal_cloud/backup:job",
+        "//platform/src/personal_cloud/backup:package",
+        "//platform/src/personal_cloud/backup:upload",
+    ],
+)
+
+test_suite(
+    name = "tests",
+    tests = [
+        ":backup_test_export_restore",
+        ":backup_test_upload_job",
+    ],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(
+        ["**/*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//visibility:public"],
+)

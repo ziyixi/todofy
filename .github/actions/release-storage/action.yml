@@ -17,6 +17,10 @@ inputs:
     description: "Existing Home identity map"
     required: false
     default: ''
+  fleet-report-hmac-key:
+    description: "The Fleet report key, from which the VPS backup job's Storage key is derived"
+    required: false
+    default: ''
   required:
     description: "Whether the checked release is required"
     required: false
@@ -42,6 +46,7 @@ runs:
         STORAGE_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}
         STORAGE_ACCESS_OWNER_ALIASES: ${{ inputs.dashboard-access-owner-aliases }}
         DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}
+        FLEET_REPORT_HMAC_KEY: ${{ inputs.fleet-report-hmac-key }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/storage-secrets.json"
     - name: Deploy and verify the Worker

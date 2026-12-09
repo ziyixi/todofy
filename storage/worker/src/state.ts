@@ -10,6 +10,8 @@ import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
+import { callers } from './backup-callers.ts';
+import { bucketSource, drillDue, drilledApps, drillState, drillStep, dropboxSource, MAX_WIDTH, SCRATCH_NAME, SELF, type Scratch } from './drill.ts';
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
@@ -24,6 +26,7 @@ import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
+import { manifestCommitted, VPS_APP, VPS_CLIENT_ID, VPS_NAMESPACE, vpsAllowed, vpsClient, vpsCommitted, vpsConfigured, vpsState } from './vps-backup.ts';
 
 const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext>(StorageUiService, handlers, {
   domain: DOMAIN, maxBodyBytes: 16 * 1024,
@@ -88,8 +91,14 @@ export class StorageState extends DurableObject<Env> {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
-      // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too.
-      if (this.routed() && await ctx.storage.getAlarm() === null) await this.arm(Date.now());
+      vpsConfigured(ctx.storage.kv, env.VPS_BACKUP_KEY, Date.now());
+      // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too. An
+      // Alarm set later than a job already due (one a release turned on, as the restore drills) is moved up.
+      if (this.routed()) {
+        const alarm = await ctx.storage.getAlarm();
+        const next = nextAlarm(this.dues(), Date.now());
+        if (alarm === null || (!restoreUnfinished(ctx.storage) && next !== null && next < alarm)) await this.arm(Date.now());
+      }
     });
   }
 
@@ -98,9 +107,12 @@ export class StorageState extends DurableObject<Env> {
     if (!MACHINE_AUTHORIZATION.test(authorization)) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-    const client = this.store.authenticate(await digest(authorization.slice('Bearer '.length)));
+    const hash = await digest(authorization.slice('Bearer '.length));
+    // The VPS backup job's fixed key (vps-backup.ts) creates, stats and lists in its namespace only.
+    const client = this.store.authenticate(hash) ?? await vpsClient(this.env.VPS_BACKUP_KEY, hash);
     if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     const operation = operationOf(request, new URL(request.url).pathname);
+    if (client.id === VPS_CLIENT_ID && !vpsAllowed(operation)) throw failure(Code.PERMISSION_DENIED, 'PERMISSION_DENIED', 403);
     try {
       const { response, amounts } = await this.perform(operation, request, client);
       this.usage.succeeded(client.id, operation, amounts);
@@ -130,9 +142,14 @@ export class StorageState extends DurableObject<Env> {
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
       }
       case 'batch_create': {
+        // The VPS's copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
+        if (client.id === VPS_CLIENT_ID) this.quota.startTier(client.namespace, 'a');
         if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
         const result = await batchCreate(request, client, this.dropbox);
         this.quota.add(client.namespace, result.createdBytes);
+        if (client.id === VPS_CLIENT_ID && result.response.ok && manifestCommitted(request.headers.get('x-storage-batch'))) {
+          vpsCommitted(this.ctx.storage.kv, Date.now());
+        }
         return { response: result.response, amounts: { objects: result.objectCount, uploadBytes: contentLength(request.headers) } };
       }
       case 'stat':
@@ -179,11 +196,101 @@ export class StorageState extends DurableObject<Env> {
    */
   private dues(): Dues {
     if (restoreUnfinished(this.ctx.storage)) {
-      return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity };
+      return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity,
+        drill: Infinity };
     }
     const scanning = storedScan(this.store)?.state === 'running';
     return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(),
-      cleanup: scanning ? Infinity : this.cleanup.due() };
+      cleanup: scanning ? Infinity : this.cleanup.due(),
+      drill: this.drills() ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now()) : Infinity };
+  }
+
+  /** Whether the monthly restore drills run (drill.ts): the deployment's RESTORE_DRILLS is `on`. */
+  private drills(): boolean {
+    return this.env.RESTORE_DRILLS === 'on';
+  }
+
+  /** The apps the restore drills cover (drill.ts): every second copy Storage holds but the excluded, and itself. */
+  private drillApps(): string[] {
+    // The VPS's copies join once its first backup committed: before that, there is nothing to restore yet.
+    const vps = this.env.VPS_BACKUP_KEY !== undefined && (vpsState(this.ctx.storage.kv)?.at ?? null) !== null;
+    return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), this.env.STORAGE_BACKUPS !== undefined, vps ? [VPS_APP] : []);
+  }
+
+  /** One restore drill step (drill.ts): the scratch is a second StorageState, which runs no Alarm. */
+  private async runDrill(now: number): Promise<void> {
+    const allowlist = callers(this.env.BACKUP_OBJECT_CALLERS);
+    const scratch = this.env.STORAGE.get(this.env.STORAGE.idFromName(SCRATCH_NAME)) as unknown as Scratch;
+    await drillStep({
+      kv: this.ctx.storage.kv,
+      apps: this.drillApps(),
+      source: (app) => app === SELF && this.env.STORAGE_BACKUPS !== undefined
+        ? bucketSource(this.env.STORAGE_BACKUPS)
+        : dropboxSource(this.dropbox, app === VPS_APP ? VPS_NAMESPACE : allowlist.get(app) ?? ''),
+      scratch,
+    }, now);
+  }
+
+  /** The drill's scratch calls answer only on the scratch object, never on the routed one. */
+  private scratchOnly(): void {
+    if (this.routed() || !this.ctx.id.equals(this.env.STORAGE.idFromName(SCRATCH_NAME))) throw new Error('NOT_SCRATCH');
+  }
+
+  /** Scratch (drill.ts): empty the scratch database. */
+  async drillReset(): Promise<void> {
+    this.scratchOnly();
+    await this.ctx.storage.deleteAll();
+  }
+
+  /**
+   * Scratch (drill.ts): insert `rows` into `drill_t<table>` (`width` untyped columns), in one transaction, and answer the
+   * rows it holds. Values are already decoded: null, numbers, strings and ArrayBuffers.
+   */
+  drillLoad(table: number, width: number, rows: unknown[][]): number {
+    this.scratchOnly();
+    if (!Number.isSafeInteger(table) || table < 0 || table > 1000 || !Number.isSafeInteger(width) || width < 1 || width > MAX_WIDTH) {
+      throw new Error('BAD_REQUEST');
+    }
+    const name = `drill_t${String(table)}`;
+    const columns = Array.from({ length: width }, (_, index) => `c${String(index)}`);
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec(`CREATE TABLE IF NOT EXISTS ${name} (${columns.join(', ')})`);
+      const insert = `INSERT INTO ${name} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
+      for (const row of rows) {
+        if (!Array.isArray(row) || row.length !== width) throw new Error('BAD_REQUEST');
+        sql.exec(insert, ...(row as (string | number | null | ArrayBuffer)[]));
+      }
+    });
+    return Number(sql.exec(`SELECT count(*) AS n FROM ${name}`).one().n);
+  }
+
+  /** Scratch (drill.ts): keep the first `rows` rows of `drill_t<table>`, dropping a part that failed mid-read. */
+  drillTrim(table: number, rows: number): void {
+    this.scratchOnly();
+    if (!Number.isSafeInteger(table) || table < 0 || table > 1000 || !Number.isSafeInteger(rows) || rows < 0) throw new Error('BAD_REQUEST');
+    const name = `drill_t${String(table)}`;
+    if (this.ctx.storage.sql.exec('SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?', 'table', name).toArray().length === 0) return;
+    this.ctx.storage.sql.exec(`DELETE FROM ${name} WHERE rowid > ?`, rows);
+  }
+
+  /** Scratch (drill.ts): SQLite's quick_check over the loaded tables. */
+  drillCheck(): string {
+    this.scratchOnly();
+    let rows: Record<string, unknown>[];
+    try {
+      rows = this.ctx.storage.sql.exec('PRAGMA quick_check').toArray();
+    } catch {
+      return 'unsupported';
+    }
+    const first = rows.length === 1 ? rows[0] : undefined;
+    return first !== undefined && Object.values(first)[0] === 'ok' ? 'ok' : 'failed';
+  }
+
+  /** Scratch (drill.ts): drop what a drill loaded. */
+  async drillWipe(): Promise<void> {
+    this.scratchOnly();
+    await this.ctx.storage.deleteAll();
   }
 
   /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
@@ -219,6 +326,7 @@ export class StorageState extends DurableObject<Env> {
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
       else if (job === 'scan') await this.runScanJob();
       else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now);
+      else if (job === 'drill') await this.runDrill(now);
     }
     await this.arm(now + CONTINUE_MS);
   }
@@ -328,6 +436,8 @@ export class StorageState extends DurableObject<Env> {
       providerError: this.store.get('provider_error') as ProviderError | null, lastSuccess: time('last_success'),
       lastWriteSuccess: time('last_write_success'), quota: this.quota.facts(),
       uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
+      ...(this.drills() ? { drill: { state: drillState(this.ctx.storage.kv), apps: this.drillApps() } } : {}),
+      ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
     });
   }
 
