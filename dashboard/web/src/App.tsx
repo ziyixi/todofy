@@ -6,6 +6,7 @@ import { ApiError } from './api/client'
 import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries'
 import { AttentionStrip } from './components/AttentionStrip'
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions'
+import { ownerWaiting } from './components/OpsCards'
 import { TabBar, tabLabel } from './components/TabBar'
 import { Button, Notice, useNow } from './components/ui'
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format'
@@ -51,11 +52,10 @@ export function App() {
   const ops = useView('ops', shellView === 'ops')
   const inbox = useOpsInbox(tab === 'home' || tab === 'items')
   const active = { home, flows, cloudflare, ops }[shellView]
-  const waiting = inbox.data ? inbox.data.needs_owner.length + inbox.data.needs_owner_omitted + inbox.data.incidents.length : 0
-  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read).
-  const owner = inbox.data
-    ? { count: waiting, critical: inbox.data.incidents.length > 0 || inbox.data.needs_owner.some((item) => item.severity === 'critical') }
-    : undefined
+  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item whose
+  // condition recovered only waits for Home to close it, so neither counts it.
+  const owner = inbox.data ? ownerWaiting(inbox.data) : undefined
+  const waiting = owner?.count ?? 0
   const shell: ShellFields | undefined = active.data
   const badges: Record<TabId, number> = {
     home: shell?.badges.home ?? 0,

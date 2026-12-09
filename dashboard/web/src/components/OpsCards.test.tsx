@@ -37,6 +37,41 @@ describe('首页 inbox', () => {
     expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toHaveAttribute('href', '#/items')
   })
 
+  it('lists the items whose condition recovered after the others, quietly: no severity, no approval, and what Home does with them', async () => {
+    freezeClock()
+    serve({
+      ...healthy(),
+      inbox: opsInbox({
+        needs_owner: [
+          itemSummary(),
+          // An owner's question is never active (it has no condition of its own) and still waits for the owner.
+          itemSummary({ name: 'opsItems/M-21', code: 'owner_question', severity: 'info', active: false, conclusion: '合成：回答你的问题。' }),
+          itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false }),
+          itemSummary({ name: 'opsItems/M-20', app: 'cloudflare', severity: 'critical', security: true, active: false,
+            recommendation: planOption({ type: 'owner_only', op: '', params: {}, approvable: false }) }),
+        ],
+      }),
+    })
+    renderApp()
+    const needs = await screen.findByRole('region', { name: '需要你处理' })
+    const recovered = within(needs).getByRole('region', { name: '条件已恢复' })
+    const live = within(needs).getAllByRole('article').filter((card) => !recovered.contains(card))
+    expect(live.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-17', 'card-M-21'])
+    const cards = within(recovered).getAllByRole('article')
+    expect(cards.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-19', 'card-M-20'])
+    const [plain, security] = cards as [HTMLElement, HTMLElement]
+    expect(plain).toHaveTextContent('已恢复，Home 会自动关闭。')
+    expect(plain).not.toHaveTextContent('严重')
+    expect(plain).not.toHaveClass('card-tone-critical')
+    // The decisions stay on its page, none on the card.
+    expect(within(plain).queryByRole('button')).toBeNull()
+    expect(within(plain).getByRole('link', { name: '详情 →' })).toHaveAttribute('href', '#/items/M-19')
+    // Home never closes a security item: it says so.
+    expect(security).toHaveTextContent('已恢复；安全类事项不会自动关闭，看过后可在详情里关闭。')
+    expect(within(security).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('link', { name: '事项，2 项需关注' })).toHaveAttribute('href', '#/items')
+  })
+
   it("says so when nothing needs the owner, and shows Duet's last read and the last round", async () => {
     freezeClock()
     serve(healthy())

@@ -30,6 +30,19 @@ describe('事项', () => {
     expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull()
   })
 
+  it('marks an open item whose condition recovered on its card, and keeps listing it by its state', async () => {
+    freezeClock()
+    serve({
+      ...healthy(),
+      inbox: opsInbox({ states: { needs_owner: 2 } }),
+      items: [itemSummary(), itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false })],
+    })
+    renderApp('#/items/state/needs_owner')
+    const recovered = await screen.findByRole('link', { name: 'M-19：邮件 › 收件，需要你处理' })
+    expect(recovered).toHaveTextContent(/^.*严重.*条件已恢复$/)
+    expect(screen.getByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })).not.toHaveTextContent('条件已恢复')
+  })
+
   it('asks the API for one state', async () => {
     const calls = serve({ ...healthy(), items: [] })
     renderApp('#/items/state/shelved')

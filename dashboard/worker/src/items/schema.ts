@@ -235,6 +235,17 @@ export function isSelftest(item: Pick<Item, 'app' | 'code'>): boolean {
   return item.app === 'dashboard' && item.code === SELFTEST_CODE;
 }
 
+/**
+ * Whether `item`'s condition has recovered: the projection saw it go away (project.ts, `active` false) on an item that
+ * has a condition of its own (object '', as store.ts recoveredOpen reads it: an owner's question has none, so it is never
+ * "present" and never recovers). Such an item only waits for Home to close it once the condition stayed away (project.ts
+ * RECOVERED_CLOSE_MS), so nothing counts it as waiting for the owner: GetOpsInbox lists it after the others
+ * (../ops-home.ts), and the brief neither lists it nor speaks for it (brief.ts).
+ */
+export function conditionRecovered(item: Pick<Item, 'active' | 'object'>): boolean {
+  return !item.active && item.object === '';
+}
+
 export function itemId(number: number): string {
   return `M-${String(number)}`;
 }

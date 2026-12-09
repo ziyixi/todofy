@@ -16,6 +16,8 @@ import { DAY, item, NOW, option, plan, text } from './items-fixture.ts';
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const SINCE = NOW - 11 * HOUR;
+/** A synthetic owner's question's object: the request id it was asked with. */
+const QUESTION = '00000000-0000-4000-8000-000000000009';
 
 /** A synthetic policy: Home's tick stale after 70 minutes, the brief unread after 19 hours, its own light list, and a
  * rule that makes Home's synthetic `synthetic_drift` a security item, a code without security words. */
@@ -63,12 +65,22 @@ describe('when Duet speaks', () => {
     ['the agent only did its routine work', { activity: [row(1), row(2, { op: 'fixed' })], activity_counts: { start: 1, fixed: 1, harmless: 2 } }, [], []],
     ['an item needs the owner', { items: [waiting()] }, ['owner_action_open'], []],
     ['the item is shelved', { items: [waiting({ state: 'shelved', shelved_until: NOW + DAY })] }, [], []],
+    // A condition that went away by itself leaves the item only for Home to close: nothing for the owner to do.
+    ['an item needs the owner but its condition recovered', { items: [waiting({ active: false })] }, [], []],
+    ['one item needs the owner, another one recovered', { items: [waiting(), waiting({ number: 2, active: false })] }, ['owner_action_open'], []],
+    // An owner's question has no condition of its own (never active, an object of its own): it still waits for the owner.
+    ["an owner's question needs the owner", { items: [waiting({ code: 'owner_question', object: QUESTION, severity: 'info', active: false })] },
+      ['owner_action_open'], []],
+    ['a critical item opened in the window needs the owner, its condition recovered', { items: [waiting({ severity: 'critical', opened_at: SINCE + HOUR, active: false })] },
+      [], []],
     ['a critical item opened in the window', { items: [critical()] }, ['new_critical'], ['new_critical']],
     ['a critical item fixed and waiting for verification', { items: [critical({ state: 'fixed_pending_verify' })] }, ['new_critical'], ['new_critical']],
     ['a critical item opened before the window', { items: [critical({ opened_at: SINCE - 1 })] }, [], []],
     ['a warning opened before the window turned critical in it', { items: [critical({ opened_at: SINCE - DAY, critical_at: SINCE + HOUR })] }, ['new_critical'], ['new_critical']],
     ['a warning turned critical before the window', { items: [critical({ opened_at: SINCE - DAY, critical_at: SINCE - 1 })] }, [], []],
-    ['a critical item opened in the window whose condition recovered, still open', { items: [critical({ active: false })] }, ['new_critical'], ['new_critical']],
+    ['a critical item opened in the window whose condition recovered, still open', { items: [critical({ active: false })] }, [], []],
+    ['a warning turned critical in the window, then its condition recovered', { items: [critical({ opened_at: SINCE - DAY, critical_at: SINCE + HOUR, active: false })] },
+      [], []],
     ['a critical item harmless, shelved or closed', { items: [critical({ state: 'harmless' }), critical({ number: 2, state: 'shelved' }), critical({ number: 3, state: 'closed' })] }, [], []],
     ['a warning opened in the window', { items: [critical({ severity: 'warning' })] }, [], []],
     ["a critical item an operation's expected signal opened", { items: [critical({ linked_to: 4, linked_until: NOW + 1 })] }, [], []],
@@ -174,6 +186,28 @@ describe('what the brief lists', () => {
     const many = buildBrief(input({ mode: 'light', items: Array.from({ length: NEW_CRITICAL_MAX + 4 }, (_u, n) => critical({ number: n + 1 })) }));
     expect(many.new_critical.items).toHaveLength(NEW_CRITICAL_MAX);
     expect(many.new_critical.omitted).toBe(4);
+  });
+
+  it('leaves out the items whose condition recovered, wherever they wait: they are Home\'s to close, not the owner\'s', () => {
+    const items = [
+      waiting({ number: 2, app: 'demo-weekly', code: 'synthetic_freeze_failed', severity: 'critical', opened_at: SINCE + HOUR, active: false }),
+      waiting({ number: 3, app: 'demo-weekly', code: 'synthetic_overdue', severity: 'critical', opened_at: SINCE + HOUR }),
+      waiting({ number: 4, app: 'dashboard', code: 'synthetic_drift', active: false }),
+      waiting({ number: 5, code: 'owner_question', object: QUESTION, severity: 'info', active: false }),
+      critical({ number: 6, app: 'demo-weekly', code: 'synthetic_source_down', state: 'in_progress', active: false }),
+    ];
+    const full = buildBrief(input({ items }));
+    expect(full.speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'new_critical'] });
+    // The live critical item and the owner's question; the recovered security item is not counted either.
+    expect(full.needs_owner.items.map((entry) => entry.id)).toEqual(['M-3', 'M-5']);
+    expect(full.needs_owner.security).toEqual({ count: 0, details: 'home_only' });
+    expect(full.new_critical.items.map((entry) => entry.id)).toEqual(['M-3']);
+    // Only recovered ones: the brief has nothing to say about them.
+    const recovered = buildBrief(input({ items: items.filter((entry) => !entry.active && entry.object === '') }));
+    expect(recovered.speak).toEqual({ level: 'none', reasons: [] });
+    expect(recovered.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
+    expect(recovered.new_critical).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
+    expect(buildBrief(input({ mode: 'light', items })).speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
   });
 
   it("takes the security class from the item's rule, from the code's name where no rule covers it, and for every item without a policy", () => {

@@ -395,8 +395,10 @@ condition's item records when (its evidence's `recovered` time, 恢复于). An i
 reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself
 needs no one to close it, the owner could still have seen it, and its return opens the item again with its own
 evidence. A security item stays the owner's, an item the owner returned with a note waits for the round, an owner's
-question has no condition and never closes this way, and nothing closes without a valid policy. A failed projection
-writes nothing and the digest goes on.
+question has no condition and never closes this way, and nothing closes without a valid policy. Until it closes, an
+item whose condition recovered (`active` false on an item with a condition of its own: `conditionRecovered`) asks
+nothing of the owner, even in `needs_owner`: Home's pages list it after the others, quietly, and count it nowhere (§19),
+and the brief neither lists it nor speaks for it. A failed projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -446,7 +448,9 @@ refused run names an operation of the catalog, or `op_unknown`), the changes in 
 window's CI and infrastructure merges (§4.2, at most 20, newest first), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
-when the agent only did its routine work. CI and infrastructure merges are information, never a reason: a full read
+when the agent only did its routine work. An item whose condition recovered is in neither list (nor in a security
+count) and is reason for neither: it only waits for Home to close it, so Duet does not ask the owner to act on a problem
+that went away by itself. CI and infrastructure merges are information, never a reason: a full read
 whose window holds one reports (with the reasons it has, possibly none), a light read never speaks for them. The tick and unread thresholds are the policy's too. Without a valid policy a
 full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
 threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
@@ -902,16 +906,23 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   lowered, until the owner raises it (as Duet's brief lists it). Then, in two columns on a wide screen and one on a
   phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
-  recommendation and one primary action, and below them the two switches; on the right the agent's latest writes on
+  recommendation and one primary action. After them, under 条件已恢复, the items that need the owner whose condition
+  recovered (§11): a quiet card each (no severity mark, no action, the decisions on its page) saying 「已恢复，Home 会自动关闭」,
+  or for a security item that Home never closes it. GetOpsInbox lists those last (each group critical first), so the
+  page reads what its 20 left out as recovered once the list holds a recovered item, and as waiting otherwise; with
+  nothing else waiting the section says so and points to them. Below it the two switches; on the right the agent's latest writes on
   items (each with its day when not today) and every app, site and background service as a card with one status mark
   and its number (its reason first when it is not ok). A card with its own address opens the app itself, with a 详情
   link in its corner to its page here; a background service's card opens its page. 应用 shows the same cards.
 - **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
   the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to 事项; beside reminders the strip names the same count. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
+  critical item among them) and links to 事项; beside reminders the strip names the same count, and 事项's tab badge too.
+  The count is the incidents and the items that need the owner whose condition has not recovered: one that recovered
+  neither counts nor makes it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
   on 首页 and folded under 说明 on the other tabs; a code without any gets no sentence.
 - **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
-  that have items), 50 a page by number; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
+  that have items, each with its count: a list, not an alarm), 50 a page by number, an open item whose condition
+  recovered marked 条件已恢复 on its card; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
   ids as Home observed them, by their names), the plan (conclusion, root cause, consequence, marked once as the
   agent's, and each option with its operation or the files a code change may touch), its newest runs with their
   verification, its newest audit rows, and the decisions open now.

@@ -9,6 +9,9 @@
  * - full: `report` for the reasons the policy's full list names (any unshelved item that needs the owner is
  *   `owner_action_open`); `none` when the agent only did its own routine work.
  *
+ * An item whose condition recovered (schema.ts conditionRecovered) is neither: it only waits for Home to close it
+ * (project.ts), so the brief never lists it as needing the owner or as new and critical, and speaks for none of them.
+ *
  * The thresholds, the speak lists and the security class are the ops policy's (BriefPolicy, ../ops-policy.ts
  * briefPolicy); the public code holds none of them. The brief enters claude.ai's conversation history, so it carries no
  * security detail: no rule ids, leases, margins of the guardrails or exact grant times, and an item of the security
@@ -19,7 +22,7 @@
  */
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
-import { isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import { conditionRecovered, isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
 import { CHANGES_AREAS, CHANGES_ENTRIES_MAX, NO_CHANGES_VIEW, type InfraChangesView } from '../infra-changes.ts';
 
 export type BriefMode = 'full' | 'light';
@@ -228,15 +231,21 @@ function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
   };
 }
 
+/** An item that waits for the owner: one in needs_owner (not shelved) whose condition has not recovered. */
+function ownerAction(item: Item): boolean {
+  return item.state === 'needs_owner' && !conditionRecovered(item);
+}
+
+/** A critical item new in the window and still open, whose condition has not recovered (that went away by itself). */
 function isNewCritical(item: Item, since: number, now: number): boolean {
-  return item.severity === 'critical' && OPEN_STATES.includes(item.state) && Math.max(item.opened_at, item.critical_at ?? 0) >= since
-    && !(item.linked_until !== null && item.linked_until > now);
+  return item.severity === 'critical' && OPEN_STATES.includes(item.state) && !conditionRecovered(item)
+    && Math.max(item.opened_at, item.critical_at ?? 0) >= since && !(item.linked_until !== null && item.linked_until > now);
 }
 
 function reasons(input: BriefInput, since: number): SpeakReason[] {
   const { now, items, health, headline } = input;
   const found = new Set<SpeakReason>();
-  if (items.some((item) => item.state === 'needs_owner')) found.add('owner_action_open');
+  if (items.some(ownerAction)) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
   if (items.some((item) => isNewCritical(item, since, now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
@@ -343,7 +352,7 @@ export function buildBrief(facts: BriefInput): Brief {
   const input = bounded(facts);
   const { now, health } = input;
   const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
-  const waiting = input.items.filter((item) => item.state === 'needs_owner').sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
+  const waiting = input.items.filter(ownerAction).sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
   const security = input.policy.security;
   const listed = waiting.filter((item) => !security(item.app, item.code));
   const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);

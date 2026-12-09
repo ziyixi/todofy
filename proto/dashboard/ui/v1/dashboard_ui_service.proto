@@ -1503,7 +1503,9 @@ message OpsInbox {
       ]
     }
   ];
-  // The items that need the owner (not shelved), critical first, then the oldest; Home's self-test item left out.
+  // The items that need the owner (not shelved), those whose condition is present (or that have none: an owner's
+  // question) first, then those whose condition recovered (`active` false), each critical first, then the oldest; Home's
+  // self-test item left out. Once it lists a recovered item, every one `needs_owner_omitted` counts recovered too.
   repeated OpsItemSummary needs_owner = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 20

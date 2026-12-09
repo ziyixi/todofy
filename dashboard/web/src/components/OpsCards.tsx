@@ -28,6 +28,34 @@ export function toneOf(severity: string): CardTone | undefined {
   return severity === 'critical' || severity === 'warning' || severity === 'info' ? severity : undefined
 }
 
+/** The code of an owner's question relayed by Duet (worker/src/guardrails/rules.ts OWNER_QUESTION). */
+const OWNER_QUESTION = 'owner_question'
+
+/**
+ * Whether an item's condition has recovered (worker/src/items/schema.ts conditionRecovered): Home saw it go away and
+ * only waits to close the item. An owner's question is never active, as it has no condition of its own; the Worker tells
+ * it apart by its object (only a question has one), which a summary does not carry, so its code does here.
+ */
+export function conditionRecovered(item: Pick<OpsItemSummary, 'active' | 'code'>): boolean {
+  return !item.active && item.code !== OWNER_QUESTION
+}
+
+/**
+ * What of the inbox waits for the owner, as the strip's 「有 N 件需要你处理」 and the 事项 tab's badge count it: the open
+ * incidents and the items that need the owner whose condition has not recovered, critical with an incident or a critical
+ * one among those items. The Worker lists those items first (worker/src/ops-home.ts), critical first: once its list
+ * holds a recovered item, the ones it left out recovered too; else they count as waiting (at worst some of them
+ * recovered, while the list is full of items that have not).
+ */
+export function ownerWaiting(inbox: Pick<OpsInbox, 'needs_owner' | 'needs_owner_omitted' | 'incidents'>): { count: number; critical: boolean } {
+  const live = inbox.needs_owner.filter((item) => !conditionRecovered(item))
+  const omitted = live.length < inbox.needs_owner.length ? 0 : inbox.needs_owner_omitted
+  return {
+    count: live.length + omitted + inbox.incidents.length,
+    critical: inbox.incidents.length > 0 || live.some((item) => item.severity === 'critical'),
+  }
+}
+
 /** A time on a timeline: the clock today, with the day otherwise ("昨天 23:30", "11月27日 09:06"). */
 export function timelineAt(iso: string, now: Date): string {
   const today = new Date(iso).toDateString() === now.toDateString()
@@ -117,7 +145,8 @@ export function ChangesLine({ reg, changes, switches, now }: { reg: Reg; changes
 
 /**
  * One item as a card opening it (事项's list, an app's 历史事项): its id, its source (`withApp`; an app's own page leaves
- * it out), its state, one line of reason, its severity and when its state last changed.
+ * it out), its state, one line of reason, its severity and when its state last changed, and on an open item whose
+ * condition recovered that it did (a list, not an alarm: the card keeps its state and severity).
  */
 export function ItemCard({ reg, item, now, withApp = true }: { reg: Reg; item: OpsItemSummary; now: Date; withApp?: boolean }) {
   const id = itemIdOf(item.name)
@@ -135,6 +164,7 @@ export function ItemCard({ reg, item, now, withApp = true }: { reg: Reg; item: O
           {SEVERITY[item.severity].label}{item.conclusion !== null ? ` · ${reasonLabel(item.code)}` : ''} · <span className="nowrap">{formatTime(item.state_at, now)}</span>
           {item.shelved_until !== null ? <> · 搁置到 <span className="nowrap">{formatTime(item.shelved_until, now)}</span></> : ''}
           {item.security ? ' · 安全类' : ''}
+          {item.state !== 'closed' && conditionRecovered(item) ? ' · 条件已恢复' : ''}
         </span>
       </CardLink>
     </li>
@@ -198,6 +228,33 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
   )
 }
 
+/**
+ * One item that needs the owner whose condition recovered: quiet (no severity mark or hairline, no action of its own),
+ * saying what happens to it. Home closes it once the condition stayed away (worker/src/items/project.ts), but never a
+ * security item, which stays the owner's to close. Its page still offers every decision.
+ */
+function RecoveredCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now: Date }) {
+  const id = itemIdOf(item.name)
+  return (
+    <article className="card" aria-labelledby={`card-${id}`}>
+      <header className="card-head">
+        <h4 id={`card-${id}`} className="card-title">
+          <Parts>{[<a key="id" href={itemHash(item.name)}>{id}</a>, <SourceName key="app" reg={reg} source={item.app} />]}</Parts>
+        </h4>
+        <Pill tone="neutral">已恢复</Pill>
+      </header>
+      <p className="wrap muted">{item.conclusion ?? reasonLabel(item.code)}</p>
+      <p className="small muted">
+        {item.security ? '已恢复；安全类事项不会自动关闭，看过后可在详情里关闭。' : '已恢复，Home 会自动关闭。'}
+      </p>
+      <footer className="card-foot">
+        <a className="small" href={itemHash(item.name)}>详情 →</a>
+        <span className="small muted nowrap">{formatRelative(item.state_at, now)}转给你</span>
+      </footer>
+    </article>
+  )
+}
+
 /** One of the guardrails' incidents: what happened, what it holds down, and its clearing with a passkey. */
 export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Date }) {
   const name = (incident.name ?? '').replace(/^opsIncidents\//, '') as IncidentName
@@ -231,22 +288,39 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
   )
 }
 
-/** 「需要你处理」: the incidents first, then the items, one card each. */
+/**
+ * 「需要你处理」: the incidents first, then the items, one card each; after them, under 条件已恢复, the items whose condition
+ * recovered, quietly (ownerWaiting counts none of them). The items the Worker left out are recovered ones once its list
+ * holds one, else waiting ones (ownerWaiting), and each kind is counted under its own cards.
+ */
 export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now: Date }) {
-  const empty = inbox.incidents.length === 0 && inbox.needs_owner.length === 0
+  const live = inbox.needs_owner.filter((item) => !conditionRecovered(item))
+  const recovered = inbox.needs_owner.filter(conditionRecovered)
+  const omittedRecovered = recovered.length > 0 ? inbox.needs_owner_omitted : 0
+  const omittedLive = inbox.needs_owner_omitted - omittedRecovered
+  const empty = inbox.incidents.length === 0 && live.length === 0
+  const more = (count: number, what: string) => (
+    <p className="small">
+      还有 {String(count)} 项{what}，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>在事项页查看</a>。
+    </p>
+  )
   return (
     <Section id="ops-needs" title="需要你处理" aside={<a href={routeHash({ view: 'items' })}>全部事项 →</a>}>
-      {empty ? <Empty>没有需要你处理的事。</Empty> : null}
+      {/* Never "nothing to do" alone over items that are still listed: it says where they are. */}
+      {empty ? <Empty>{recovered.length > 0 ? '没有需要你处理的事；条件已恢复的事项列在下面。' : '没有需要你处理的事。'}</Empty> : null}
       {empty ? null : (
         <div className="stack">
           {inbox.incidents.map((incident) => <IncidentCard key={incident.name} incident={incident} now={now} />)}
-          {inbox.needs_owner.map((item) => <NeedsOwnerCard key={item.name} reg={reg} item={item} now={now} />)}
+          {live.map((item) => <NeedsOwnerCard key={item.name} reg={reg} item={item} now={now} />)}
         </div>
       )}
-      {inbox.needs_owner_omitted > 0 ? (
-        <p className="small">
-          还有 {String(inbox.needs_owner_omitted)} 项，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>在事项页查看</a>。
-        </p>
+      {omittedLive > 0 ? more(omittedLive, '') : null}
+      {recovered.length > 0 ? (
+        <section className="stack" aria-labelledby="ops-recovered-title">
+          <h3 id="ops-recovered-title" className="subhead">条件已恢复</h3>
+          {recovered.map((item) => <RecoveredCard key={item.name} reg={reg} item={item} now={now} />)}
+          {omittedRecovered > 0 ? more(omittedRecovered, '条件已恢复的') : null}
+        </section>
       ) : null}
     </Section>
   )
