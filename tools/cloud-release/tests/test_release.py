@@ -527,6 +527,34 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("changed.example.com", json.dumps(changes))
         self.assertNotIn("unknown", json.dumps(changes))
 
+    def test_a_missing_secret_the_deploy_writes_is_released_and_a_manifest_secret_is_manual(self):
+        desired = {
+            "bindings": [
+                {"name": "DERIVED", "type": "secret_text", "source": "deploy"},
+                {"name": "MANIFEST", "type": "secret_text"},
+                {"name": "PUT_BY_OWNER", "type": "secret_text", "source": "manual"},
+            ]
+        }
+        changes = binding_differences({}, desired, {}, [], SHA)
+        self.assertEqual(
+            changes,
+            [
+                {"field": "DERIVED", "reason": "DEPLOY_SECRET_MISSING"},
+                {"field": "MANIFEST", "reason": "SECRET_MISSING"},
+                {"field": "PUT_BY_OWNER", "reason": "SECRET_MISSING"},
+            ],
+        )
+        self.assertNotIn("DEPLOY_SECRET_MISSING", control.MANUAL)
+        self.assertIn("SECRET_MISSING", control.MANUAL)
+        # Storage's derived key keeps `source: deploy` through release_inputs (it is outside the secret manifest),
+        # while the manifest's own secrets lose it and stay manual.
+        _profile, _resources, configs, inputs = control.release_inputs(REPO, "storage")
+        bindings = {item["name"]: item for item in inputs[configs[0]["name"]]["bindings"]}
+        self.assertEqual(
+            bindings["VPS_BACKUP_KEY"], {"name": "VPS_BACKUP_KEY", "type": "secret_text", "source": "deploy"}
+        )
+        self.assertNotIn("source", bindings["ACCESS_OWNER"])
+
     def test_a_declared_code_tree_must_be_the_selected_sources_tree(self):
         identity = [
             {"name": "BUILD_SHA", "type": "plain_text", "source": "deploy"},
