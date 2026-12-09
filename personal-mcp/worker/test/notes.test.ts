@@ -31,6 +31,8 @@ function tools(answers: Partial<Record<keyof NotesService, unknown>> = {}) {
     listDatabases(request) { seen.push(['listDatabases', request]); return answer('listDatabases'); },
     queryDatabase(request) { seen.push(['queryDatabase', request]); return answer('queryDatabase'); },
     createInboxDocument(request) { seen.push(['createInboxDocument', request]); return answer('createInboxDocument'); },
+    // Archive copies belong to other apps' bindings; no tool calls it.
+    archiveDocument(request) { seen.push(['archiveDocument', request]); return answer('archiveDocument'); },
   };
   const call = createToolCaller('synthetic-notes', server => { registerNotesTools(server, { NOTES }); });
   return { seen, call };

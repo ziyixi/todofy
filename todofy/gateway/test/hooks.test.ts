@@ -337,3 +337,73 @@ describe('newsletter notes relay', () => {
     expect(await errorCode(failed)).toBe('unavailable');
   });
 });
+
+describe('newsletter archive relay', () => {
+  const COPY = { key: 'edition:synthetic', title: '2026-12-09｜Synthetic', folders: ['简报'], markdown: 'Synthetic body.' };
+
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  async function setup(archive: ((input: unknown) => Promise<unknown>) | null) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(REPORT_CREDENTIAL));
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const calls: unknown[] = [];
+    const { env, core } = fakes({ REPORT_BASIC_AUTH_SHA256: hex }, (call) =>
+      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT);
+    const stub = archive === null ? undefined : {
+      archiveDocument: (input: unknown) => {
+        calls.push(input);
+        return archive(input);
+      },
+    };
+    return { env: { ...env, ...(stub ? { NEWSLETTER_ARCHIVE: stub } : {}) }, core, calls };
+  }
+
+  const auth = { authorization: `Basic ${btoa(REPORT_CREDENTIAL)}` };
+  const post = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) =>
+    ({ method: 'POST', headers, body });
+  const PATH = 'http://daily.localhost/api/newsletter/archive';
+
+  it('relays a copy for the newsletter credential and answers the notes application, never through the core', async () => {
+    const { env, core, calls } = await setup(() => Promise.resolve({ document_id: '20261209000000-abcdefg', outcome: 'created' }));
+    const answer = await send(env, PATH, post(JSON.stringify(COPY)));
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ document_id: '20261209000000-abcdefg', outcome: 'created' });
+    expect(calls).toEqual([COPY]);
+    expect(core).toEqual([]);
+  });
+
+  it('counts a wrong credential and relays nothing', async () => {
+    const { env, core, calls } = await setup(() => Promise.resolve({}));
+    const response = await send(env, PATH, post(JSON.stringify(COPY), {
+      authorization: `Basic ${btoa('newsletter:wrong')}`, 'content-type': 'application/json' }));
+    expect(response.status).toBe(401);
+    expect(core.map((call) => call.method)).toEqual(['newsletter_auth_failure']);
+    expect(calls).toEqual([]);
+  });
+
+  it('maps refusals: 400 invalid input, 429 until the next UTC day, 503 otherwise or without the binding', async () => {
+    const { env, calls } = await setup(() => Promise.reject(new Error('invalid_input')));
+    expect((await send(env, PATH, post('{', { ...auth, 'content-type': 'text/plain' }))).status).toBe(415);
+    expect(await errorCode(await send(env, PATH, post('{')))).toBe('invalid_request');
+    expect(await errorCode(await send(env, PATH, post('[1]')))).toBe('invalid_request');
+    expect((await send(env, PATH, post(JSON.stringify({ markdown: 'x'.repeat(9 * 1024 * 1024) })))).status).toBe(413);
+    const refused = await send(env, PATH, post(JSON.stringify(COPY)));
+    expect(refused.status).toBe(400);
+    expect(calls).toHaveLength(1);
+
+    const limited = await setup(() => Promise.reject(new Error('daily_limit')));
+    const later = await send(limited.env, PATH, post(JSON.stringify(COPY)));
+    expect(later.status).toBe(429);
+    const wait = Number(later.headers.get('retry-after'));
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThanOrEqual(86_400);
+
+    const down = await setup(() => Promise.reject(new Error('unavailable')));
+    expect(await errorCode(await send(down.env, PATH, post(JSON.stringify(COPY))))).toBe('unavailable');
+    const unbound = await setup(null);
+    expect(await errorCode(await send(unbound.env, PATH, post(JSON.stringify(COPY))))).toBe('not_configured');
+    expect((await send(env, PATH, { method: 'PUT', headers: auth, body: '{}' })).status).toBe(404);
+  });
+});

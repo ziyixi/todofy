@@ -10,10 +10,20 @@ export interface NewsletterNotes {
   feedback(): Promise<{ feedback: unknown[] }>;
 }
 
+/**
+ * A private application's notes entrypoint (proto notes.v1 NotesApi, props {source: "newsletter"}): the hooks host relays
+ * the newsletter's archive copies to its ArchiveDocument (hooks.ts), which writes only into the newsletter's own archive
+ * notebook; absent until the binding is configured.
+ */
+export interface NewsletterArchive {
+  archiveDocument(input: unknown): Promise<unknown>;
+}
+
 export interface Env {
   readonly ASSETS: Fetcher;
   readonly COORDINATOR: DurableObjectNamespace<Coordinator>;
   readonly NEWSLETTER_NOTES?: NewsletterNotes;
+  readonly NEWSLETTER_ARCHIVE?: NewsletterArchive;
   /** Analytics Engine dataset todofy_metrics; absent in unit tests. */
   readonly METRICS?: AnalyticsEngineDataset;
   readonly TODOFY_PUBLIC_HOST?: string;
@@ -35,7 +45,7 @@ export interface Env {
   readonly JWKS_REFRESH_COOLDOWN_MS?: string;
 }
 
-type VarName = Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES'>;
+type VarName = Exclude<keyof Env, 'ASSETS' | 'COORDINATOR' | 'METRICS' | 'NEWSLETTER_NOTES' | 'NEWSLETTER_ARCHIVE'>;
 
 /** A trimmed var; the fallback applies only when the var is not set at all. */
 export function variable(env: Env, name: VarName, fallback = ''): string {

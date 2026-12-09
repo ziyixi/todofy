@@ -61,6 +61,10 @@ class Settings:
     notion_materials_data_source_id: str = ""
     notion_editions_data_source_id: str = ""
     notion_archive_private: bool = False
+    # Copies of the Notion journal's materials and editions in the notes
+    # app's archive (notes_archive.py), sent through Todofy's hooks host with
+    # the private digest's credential: "disabled" or "todofy".
+    notes_archive: str = "disabled"
     mail_backend: str = "fake"
     allow_send: bool = False
     resend_api_key: str = dataclasses.field(default="", repr=False)
@@ -121,6 +125,7 @@ class Settings:
             notion_archive_private=_boolean_env(
                 "NEWSLETTER_NOTION_ARCHIVE_PRIVATE"
             ),
+            notes_archive=os.getenv("NEWSLETTER_NOTES_ARCHIVE", "disabled"),
             mail_backend=os.getenv("NEWSLETTER_MAIL", "fake"),
             allow_send=os.getenv("NEWSLETTER_ALLOW_SEND", "false").lower()
             == "true",
@@ -236,6 +241,10 @@ class Settings:
             raise ValueError("Mock mode forbids real Todofy requests")
         if self.mode == "live" and self.todofy_backend == "fake":
             raise ValueError("Live mode forbids fake personal events")
+        if self.notes_archive not in {"disabled", "todofy"}:
+            raise ValueError(
+                "NEWSLETTER_NOTES_ARCHIVE must be disabled or todofy"
+            )
 
     def _validate_runtime(self) -> None:
         directory = self.data_dir.resolve()

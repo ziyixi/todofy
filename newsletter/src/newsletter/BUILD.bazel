@@ -348,6 +348,7 @@ py_library(
         ":drain",
         ":editor",
         ":model_client",
+        ":notes_archive",
         ":notion_api",
         ":notion_journal",
         ":notion_sync",
@@ -426,6 +427,22 @@ py_library(
     deps = [
         ":drain",
         ":package",
+    ],
+)
+
+py_library(
+    name = "notes_archive",
+    srcs = ["notes_archive.py"],
+    imports = [".."],
+    deps = [
+        ":contracts",
+        ":diagnostics",
+        ":notion_content",
+        ":notion_journal",
+        ":package",
+        ":todofy",
+        ":types",
+        "@python_deps//httpx",
     ],
 )
 

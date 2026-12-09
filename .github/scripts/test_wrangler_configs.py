@@ -588,9 +588,12 @@ class Files(unittest.TestCase):
             {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
              "props": {"app": "todofy", "namespace": "todofy-copies"}},
         ])
-        # The gateway's only binding relays the newsletter's notes to the owner's assistant (Personal MCP).
+        # The gateway's bindings relay the newsletter's notes to the owner's assistant (Personal MCP) and its archive
+        # copies to the notes application, which writes them only into the newsletter's own archive notebook.
         self.assertEqual(gateway["services"], [
             {"binding": "NEWSLETTER_NOTES", "service": "personal-mcp", "entrypoint": "NewsletterBridge"},
+            {"binding": "NEWSLETTER_ARCHIVE", "service": "notes", "entrypoint": "NotesApi",
+             "props": {"source": "newsletter"}},
         ])
         for config in (core, gateway):
             # Tasks is the only task store: no source switch remains.

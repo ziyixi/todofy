@@ -225,3 +225,22 @@ workflow attempt 照常。
 - 两库另建“同步待检查”视图，显示同步状态不为已同步的条目。
 
 视图和列隐藏只影响浏览，不是权限隔离；包含私人事件的档案即使隐藏相关列，也必须维持数据库本身的私密授权。
+
+## 思源笔记副本
+
+`NEWSLETTER_NOTES_ARCHIVE=todofy` 时（生产清单默认开启），另一个后台任务（`notes_archive.py`）把同一份本地日志里的
+材料和简报再复制一份到 owner 的笔记应用：每个实体最新一版正文转成 Markdown（标题、列表、引用、链接，图表作为图片），
+材料的分类、进度、作者、原始链接等列写在正文开头和文档属性里，简报末尾列出所用材料的块引用。请求经 Todofy 钩子主机的
+`POST /api/newsletter/archive` 转给笔记应用的 `ArchiveDocument`（`proto/notes/v1`），用的是已有的 Todofy Basic 凭据，
+不新增密钥。笔记应用按稳定同步键一份文档、重复发送回答 `unchanged`，所以重启或重发不会产生重复文档。
+
+- 它与 Notion 副本并行、互不影响：读的是 Notion 日志已冻结的投影，失败只记在自己的 `notes_archive` 表里，
+  不碰发送、packet、workflow attempt 或 Notion 同步回执。依赖 `NEWSLETTER_NOTION=notion`（日志由 Notion 同步填充）
+  和 `NEWSLETTER_TODOFY=todofy`；缺一时只记 `notes_archive_unconfigured`。
+- 每个实体的输入指纹（投影、正文版本、关联的材料文档）记在 `notes_archive` 表；只有指纹变了才再发。材料先于简报，
+  简报等本批材料发完再发，以便列出它们的文档。
+- 笔记应用或中转不可用（5xx、超时、无效回答）时本批停止，按 1 分钟起翻倍、至多 6 小时退避；每日上限（429）按
+  `retry-after` 等待；拒收（400/413）的那一条一天后再试，其余照常。部署排空期间不发新请求。
+- 归档是单向镜像：在笔记里改了的文档会在 Newsletter 内容变化时被覆盖；在笔记里删掉的文档不再重建。
+- 正文超过 19 万字符时在块边界截断并注明；图片超过 1.5 MiB 时只留正文。
+
