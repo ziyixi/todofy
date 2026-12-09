@@ -131,7 +131,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.assertEqual(self.controller.reconcile(request), result)
         self.assertFalse(self.controller.step())
         self.assertTrue(all(event[0] == "admission" for event in self.events))
-        self.assertEqual(len(self.kube.dry_run.call_args_list), 20)
+        self.assertEqual(len(self.kube.dry_run.call_args_list), 22)
 
     def test_repair_persists_new_identity_frozen_targets_and_distinct_drain(self):
         self.drift()
