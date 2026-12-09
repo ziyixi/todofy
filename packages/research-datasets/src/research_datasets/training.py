@@ -1530,14 +1530,21 @@ def _extract_exit_ordinals(
 
 
 def _anchor_reuse_mode(
-    dataset: Any, sampling: str, next_session: str | date
+    dataset: Any,
+    sampling: str,
+    next_session: str | date,
+    *,
+    include_final_session: bool = False,
 ) -> tuple[str, date | None]:
     """Classify how next_session affects sampled anchors relative to the frozen bundle."""
     cal_base = candidates.calendar(dataset, dataset.calendar, next_session=None)
     cal_next = candidates.calendar(dataset, dataset.calendar, next_session=next_session)
     pos_base = candidates.sample_positions(cal_base.days, sampling, None)
     pos_next = candidates.sample_positions(
-        cal_next.days, sampling, cal_next.next_session
+        cal_next.days,
+        sampling,
+        cal_next.next_session,
+        include_final_session=include_final_session,
     )
     if np.array_equal(pos_base, pos_next):
         if len(pos_next) == 0 or int(pos_next[-1]) < len(cal_next.days) - 1:
@@ -1559,6 +1566,7 @@ def _bundle_reuse_mode(
     *,
     recipe_yaml: str | Mapping[str, Any] | None,
     next_session: str | date | None,
+    include_final_session: bool = False,
 ) -> tuple[str, date | None]:
     """Classify server bundle reuse against verified bundle metadata."""
     if recipe_yaml is None and next_session is None:
@@ -1574,7 +1582,12 @@ def _bundle_reuse_mode(
             return "fallback", None
     if next_session is not None:
         sampling = str(meta.get("sampling") or "weekly")
-        return _anchor_reuse_mode(dataset, sampling, next_session)
+        return _anchor_reuse_mode(
+            dataset,
+            sampling,
+            next_session,
+            include_final_session=include_final_session,
+        )
     return "exact", None
 
 
@@ -1598,6 +1611,7 @@ def _prefilter_reuse_mode(
     *,
     recipe_yaml: str | Mapping[str, Any] | None,
     next_session: str | date | None,
+    include_final_session: bool = False,
 ) -> tuple[str, date | None, str | None, str]:
     """Zero-I/O prefilter before reading bundle.json."""
     if desc is None:
@@ -1617,7 +1631,12 @@ def _prefilter_reuse_mode(
         or "weekly"
     )
     if next_session is not None:
-        mode, tail_day = _anchor_reuse_mode(dataset, sampling, next_session)
+        mode, tail_day = _anchor_reuse_mode(
+            dataset,
+            sampling,
+            next_session,
+            include_final_session=include_final_session,
+        )
         return mode, tail_day, requested_sha, sampling
     return "exact", None, requested_sha, sampling
 
@@ -1637,6 +1656,7 @@ def _materialize_final_anchor_tail(
     last_day: date,
     recipe_yaml: str | Mapping[str, Any] | None,
     next_session: str | date,
+    include_final_session: bool = False,
     price_store: PriceStore,
     macro_store: MacroStore,
     horizons: tuple[int, ...],
@@ -1657,6 +1677,7 @@ def _materialize_final_anchor_tail(
         include_stores=False,
         include_labels=True,
         next_session=next_session,
+        include_final_session=include_final_session,
         _preloaded_price_store=price_store,
         _preloaded_macro_store=macro_store,
     )
@@ -1922,12 +1943,17 @@ def load_training_bundle(
     progress: bool = True,
     recipe_yaml: str | Mapping[str, Any] | None = None,
     next_session: str | date | None = None,
+    include_final_session: bool = False,
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
     desc = training_bundle_descriptor(dataset.manifest)
     prefilter_mode, prefilter_tail_day, requested_sha, prefilter_sampling = (
         _prefilter_reuse_mode(
-            dataset, desc, recipe_yaml=recipe_yaml, next_session=next_session
+            dataset,
+            desc,
+            recipe_yaml=recipe_yaml,
+            next_session=next_session,
+            include_final_session=include_final_session,
         )
     )
     if prefilter_mode == "append_final_anchor" and next_session is not None:
@@ -1949,6 +1975,7 @@ def load_training_bundle(
                     last_day=prefilter_tail_day,
                     recipe_yaml=recipe_yaml,
                     next_session=next_session,
+                    include_final_session=include_final_session,
                     price_store=cached_base.price_store,
                     macro_store=cached_base.macro_store,
                     horizons=cached_base.horizons,
@@ -1974,7 +2001,11 @@ def load_training_bundle(
         b_path = client._artifact(desc["bundle_json"])
         meta = json.loads(b_path.read_text(encoding="utf-8"))
         reuse_mode, tail_day = _bundle_reuse_mode(
-            dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session
+            dataset,
+            meta,
+            recipe_yaml=recipe_yaml,
+            next_session=next_session,
+            include_final_session=include_final_session,
         )
     bundle_recipe_sha: str | None = None
     bundle_sampling: str | None = None
@@ -2104,6 +2135,7 @@ def load_training_bundle(
                     last_day=tail_day,
                     recipe_yaml=recipe_yaml,
                     next_session=next_session,
+                    include_final_session=include_final_session,
                     price_store=price_store,
                     macro_store=macro_store,
                     horizons=horizons,
@@ -2147,6 +2179,7 @@ def load_training_bundle(
             include_stores=True,
             include_labels=True,
             next_session=next_session,
+            include_final_session=include_final_session,
         )
         assert mat.stores is not None and mat.y is not None
         anc_df = mat.anchors.frame.copy()

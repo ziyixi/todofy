@@ -1082,6 +1082,7 @@ class Dataset:
         as_of: str | date | None = None,
         fit_end: str | date | None = None,
         next_session: str | date | None = None,
+        include_final_session: bool = False,
         pad_to: int = 1280,
         recipe_yaml: str | Mapping[str, Any] | None = None,
         include_stores: bool = True,
@@ -1092,6 +1093,8 @@ class Dataset:
         """Causal training view; explicit next_session locally adds the last forecast-only anchor.
 
         Supply a confirmed next trading session to rebuild from frozen source families.
+        Set ``include_final_session=True`` (with ``next_session``) to include the final
+        frozen trading session as a prospective anchor even on mid-week cutoffs.
         The published training bundle and the default historical view remain unchanged.
         ``residual_horizons`` (opt-in) adds the multi-horizon residual labels to ``y``.
         """
@@ -1106,6 +1109,8 @@ class Dataset:
         if next_session is not None:
             next_session = clocks.day(next_session).isoformat()
             cache_key += f":next-session:{next_session}"
+            if include_final_session:
+                cache_key += ":final-anchor"
         loaded = self._training_bundle_cache.get(cache_key)
         if loaded is None:
             show_progress = (
@@ -1118,6 +1123,7 @@ class Dataset:
                 progress=show_progress,
                 recipe_yaml=recipe_yaml,
                 next_session=next_session,
+                include_final_session=include_final_session,
             )
             self._training_bundle_cache[cache_key] = loaded
         return slice_training_view(
