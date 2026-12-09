@@ -14,7 +14,7 @@ Archived: 2026-12-09
 - Todofy (`core/mailbox.needs_action`, `core/sql/mailbox.no_action`): a mail needs no action when its brief ends with
   a `NO_ACTION` phrase, as before, or its stored summary ends with one or has one followed by `。.!！` or a line
   break. Wordings earlier summaries used were added (`无需处理事项`, `无必办事项`, `无需立即处理`, `无需立即操作`,
-  `无需必须操作`, `无需必须处理`, `无需必须处理的事项`, `无必须处理事项`, `无明确待办`, `无需回复`).
+  `无需必须操作`, `无需必须处理`, `无需必须办理`, `无需必须处理的事项`, `无必须处理事项`, `无明确待办`, `无需回复`).
   The list query computes the flag in SQL (`needs_action` column), so an item, the filter, the count and the 72-hour
   auto-dismiss all read the same predicate; every GLOB pattern stays within D1's 50-byte limit (unit test). Existing
   summaries benefit at once: the retention tick dismisses the newly matched pending mail once it is 72 hours old.
