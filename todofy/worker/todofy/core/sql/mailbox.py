@@ -11,11 +11,21 @@ from . import Query
 NATIVE_PENDING = "imported = 0 AND triaged_at IS NULL"
 
 
+def _any(terms: list[str]) -> str:
+    """The terms ORed as a balanced tree: D1 refuses an expression tree deeper than 100, and a flat chain of OR is
+    one level per term."""
+    if len(terms) == 1:
+        return terms[0]
+    half = len(terms) // 2
+    return f"({_any(terms[:half])} OR {_any(terms[half:])})"
+
+
 def no_action(brief: str, summary: str) -> str:
     """core/mailbox.needs_action's negation over a stored brief and summary: the brief ends with a NO_ACTION phrase
     once the trailing marks are trimmed, or the summary does, or it holds one followed by a NO_ACTION_ENDS mark. GLOB,
     not LIKE, so that the match is case-sensitive like Python's; no phrase holds a GLOB wildcard, the marks sit in one
-    bracket set (a newline as char(10)), and SQLite's rtrim, like str.rstrip, trims characters, not bytes."""
+    bracket set (a newline as char(10)), each pattern stays within D1's 50 bytes, and SQLite's rtrim, like
+    str.rstrip, trims characters, not bytes."""
     ends = NO_ACTION_ENDS.replace("\n", "")
     terms = []
     for column, anywhere in ((brief, False), (summary, True)):
@@ -24,7 +34,7 @@ def no_action(brief: str, summary: str) -> str:
         terms += [f"{trimmed} GLOB '*{phrase}'" for phrase in NO_ACTION]
         if anywhere:
             terms += [f"{text} GLOB '*{phrase}[{ends}' || char(10) || ']*'" for phrase in NO_ACTION]
-    return "(" + " OR ".join(terms) + ")"
+    return _any(terms)
 
 
 # What a MailItem is made of; the received time is the event's, else the summary's (an imported row has no event).

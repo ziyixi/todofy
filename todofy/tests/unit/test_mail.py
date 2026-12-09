@@ -188,6 +188,23 @@ def test_the_d1_filter_agrees_with_needs_action(stack, brief, summary):
     assert bool(flag) is mailbox.needs_action(brief, summary)
 
 
+def test_the_needs_action_reads_fit_d1s_limits(stack):
+    # D1 refuses an expression tree deeper than 100 and a GLOB pattern over 50 bytes; host SQLite allows more.
+    import sqlite3
+
+    from todofy.core.sql import retention
+
+    stack.d1.db.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 100)
+    stack.d1.db.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 50)
+    stack.mail(E1, brief="合成。", summary="合成。\n确认单明日提供。无需操作。", received=NOW - 4 * DAY)
+    stack.mail(E2, brief="需在周五前补缴40元。")
+    assert [item["id"] for item in stack.call("ListMailItems", needs_action_only=True)["mail_items"]] == [E2]
+    assert stack.call("GetMailInbox", name="mailInbox")["needs_action_count"] == 1
+    assert stack.call("GetMailItem", name=f"mailItems/{E1}").get("needs_action", False) is False
+    stack.d1.db.execute(retention.AUTO_DISMISS.sql, (NOW, NOW - 72 * 3600, 100))
+    assert stack.row(E1)["triaged_at"] == NOW and stack.row(E2)["triaged_at"] is None
+
+
 def test_every_no_action_pattern_fits_d1s_glob_limit():
     # D1 refuses a LIKE or GLOB pattern over 50 bytes; host SQLite does not, so measure each one.
     import re
