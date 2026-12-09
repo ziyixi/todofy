@@ -112,6 +112,8 @@ def test_core_vars() -> None:
             "entrypoint": "BackupObjects",
             "props": {"app": "todofy", "namespace": "todofy-copies"},
         },
+        # The notes application's ArchiveDocument for the daily report's copy (runtime/notes_archive.py).
+        {"binding": "NOTES_ARCHIVE", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "todofy"}},
     ]
     assert "GEMINI_API_BASE" not in variables
     assert DOMAIN.fullmatch(variables["TODOFY_PUBLIC_HOST"])

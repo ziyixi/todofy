@@ -1441,6 +1441,11 @@
           "source": "config"
         },
         {
+          "name": "NOTES_ARCHIVE",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROCESSING_PAUSED",
           "type": "plain_text",
           "source": "deploy"

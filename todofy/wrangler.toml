@@ -66,6 +66,14 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "todofy", namespace = "todofy-copies" }
 
+# The daily mail report's copy in the owner's notes (runtime/notes_archive.py): the notes application's
+# ArchiveDocument, which these props name as the source of Todofy's own archive notebook.
+[[services]]
+binding = "NOTES_ARCHIVE"
+service = "notes"
+entrypoint = "NotesApi"
+props = { source = "todofy" }
+
 [vars]
 # Home's tile links to the owner UI on this host (the gateway's TODOFY_PUBLIC_HOST).
 TODOFY_PUBLIC_HOST = "todofy.ziyixi.science"
