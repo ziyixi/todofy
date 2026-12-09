@@ -26,6 +26,7 @@ import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
+import { manifestCommitted, VPS_APP, VPS_CLIENT_ID, VPS_NAMESPACE, vpsAllowed, vpsClient, vpsCommitted, vpsConfigured, vpsState } from './vps-backup.ts';
 
 const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext>(StorageUiService, handlers, {
   domain: DOMAIN, maxBodyBytes: 16 * 1024,
@@ -90,6 +91,7 @@ export class StorageState extends DurableObject<Env> {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
+      vpsConfigured(ctx.storage.kv, env.VPS_BACKUP_KEY, Date.now());
       // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too. An
       // Alarm set later than a job already due (one a release turned on, as the restore drills) is moved up.
       if (this.routed()) {
@@ -105,9 +107,12 @@ export class StorageState extends DurableObject<Env> {
     if (!MACHINE_AUTHORIZATION.test(authorization)) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-    const client = this.store.authenticate(await digest(authorization.slice('Bearer '.length)));
+    const hash = await digest(authorization.slice('Bearer '.length));
+    // The VPS backup job's fixed key (vps-backup.ts) creates, stats and lists in its namespace only.
+    const client = this.store.authenticate(hash) ?? await vpsClient(this.env.VPS_BACKUP_KEY, hash);
     if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     const operation = operationOf(request, new URL(request.url).pathname);
+    if (client.id === VPS_CLIENT_ID && !vpsAllowed(operation)) throw failure(Code.PERMISSION_DENIED, 'PERMISSION_DENIED', 403);
     try {
       const { response, amounts } = await this.perform(operation, request, client);
       this.usage.succeeded(client.id, operation, amounts);
@@ -137,9 +142,14 @@ export class StorageState extends DurableObject<Env> {
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
       }
       case 'batch_create': {
+        // The VPS's copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
+        if (client.id === VPS_CLIENT_ID) this.quota.startTier(client.namespace, 'a');
         if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
         const result = await batchCreate(request, client, this.dropbox);
         this.quota.add(client.namespace, result.createdBytes);
+        if (client.id === VPS_CLIENT_ID && result.response.ok && manifestCommitted(request.headers.get('x-storage-batch'))) {
+          vpsCommitted(this.ctx.storage.kv, Date.now());
+        }
         return { response: result.response, amounts: { objects: result.objectCount, uploadBytes: contentLength(request.headers) } };
       }
       case 'stat':
@@ -202,7 +212,9 @@ export class StorageState extends DurableObject<Env> {
 
   /** The apps the restore drills cover (drill.ts): every second copy Storage holds but the excluded, and itself. */
   private drillApps(): string[] {
-    return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), this.env.STORAGE_BACKUPS !== undefined);
+    // The VPS's copies join once its first backup committed: before that, there is nothing to restore yet.
+    const vps = this.env.VPS_BACKUP_KEY !== undefined && (vpsState(this.ctx.storage.kv)?.at ?? null) !== null;
+    return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), this.env.STORAGE_BACKUPS !== undefined, vps ? [VPS_APP] : []);
   }
 
   /** One restore drill step (drill.ts): the scratch is a second StorageState, which runs no Alarm. */
@@ -214,7 +226,7 @@ export class StorageState extends DurableObject<Env> {
       apps: this.drillApps(),
       source: (app) => app === SELF && this.env.STORAGE_BACKUPS !== undefined
         ? bucketSource(this.env.STORAGE_BACKUPS)
-        : dropboxSource(this.dropbox, allowlist.get(app) ?? ''),
+        : dropboxSource(this.dropbox, app === VPS_APP ? VPS_NAMESPACE : allowlist.get(app) ?? ''),
       scratch,
     }, now);
   }
@@ -425,6 +437,7 @@ export class StorageState extends DurableObject<Env> {
       lastWriteSuccess: time('last_write_success'), quota: this.quota.facts(),
       uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
       ...(this.drills() ? { drill: { state: drillState(this.ctx.storage.kv), apps: this.drillApps() } } : {}),
+      ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
     });
   }
 

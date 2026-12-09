@@ -156,9 +156,12 @@ export function drillState(kv: Pick<DurableObjectStorage['kv'], 'get'>): DrillSt
   return kv.get<DrillState>(DRILL_KEY) ?? null;
 }
 
-/** The apps drilled: every second copy but the excluded ones, and Storage itself when its bucket is bound. */
-export function drilledApps(callers: ReadonlyMap<string, string>, self: boolean): string[] {
-  const apps = [...callers.keys()].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
+/**
+ * The apps drilled: every second copy but the excluded ones, any `extra` copy (the VPS's, vps-backup.ts), and Storage
+ * itself when its bucket is bound.
+ */
+export function drilledApps(callers: ReadonlyMap<string, string>, self: boolean, extra: readonly string[] = []): string[] {
+  const apps = [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
   return self ? [...apps, SELF] : apps;
 }
 

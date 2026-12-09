@@ -32,6 +32,9 @@ with 401 before waking the Durable Object. The three machine paths are:
 | `PUT /api/storage/v1/content?key=...` | Binary body and a write precondition | The complete object metadata |
 | `POST /api/storage/v1/content` | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order |
 
+Application keys come from the owner console, except one: the [VPS backup](docs/vps-backup.md) job's key, which the
+deployment derives and which may only create objects in batches, stat and list them in the namespace `vps-copies`.
+
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,
 backslashes, URI escapes and Dropbox `id:`, `ns:` and `rev:` selectors are rejected. Dropbox retains its
@@ -218,11 +221,12 @@ Dropbox:
 | `scan_stale` | warning | Connected, and no object scan set the totals for a week (or ever) |
 | `restore_drill_failed` | warning | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metric `apps`) |
 | `restore_drill_stale` | warning | An app without a passed restore drill for 35 days (metric `apps`) |
+| `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
 `backup_age_seconds`; with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill). `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case

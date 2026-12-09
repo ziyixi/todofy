@@ -59,7 +59,7 @@ class BootstrapTests(unittest.TestCase):
             "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
         }
         runtime = prepare.render(ROOT, SHA, images)
-        self.assertEqual(len(runtime["items"]), 13)
+        self.assertEqual(len(runtime["items"]), 14)
         configured = next(
             item
             for item in runtime["items"]

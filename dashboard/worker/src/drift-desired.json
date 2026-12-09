@@ -1185,6 +1185,11 @@
           "name": "STORAGE_BACKUPS",
           "type": "r2_bucket",
           "source": "config"
+        },
+        {
+          "name": "VPS_BACKUP_KEY",
+          "type": "secret_text",
+          "source": "deploy"
         }
       ],
       "personal": []

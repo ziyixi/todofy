@@ -95,10 +95,13 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
  * - owner: the input holding the owner's address, whose aliases are `<owner>_ALIASES`; or null when the owner and the
  *   optional aliases come from the app's own map, which is then required;
  * - secrets: every other personal input, a {name, from, pattern} row like the injected ones;
+ * - derived: Worker secrets computed from a checked input by the row's `derive(value)` (a one-way derivation, so the
+ *   Worker never holds the input itself), {name, from, pattern, derive}; they are written beside the map's bindings
+ *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too;
  * - ownerOnly: secrets the owner puts from their own machine, never by a deploy: a map that names one is refused;
  * - guard: {identifier: rule} (IDENTIFIERS, RULES), checked in this order.
  */
-export function workerDeploy(url, { worker, injected, owner, secrets = [], ownerOnly = [], guard }) {
+export function workerDeploy(url, { worker, injected, owner, secrets = [], derived = [], ownerOnly = [], guard }) {
   const CONFIG = fileURLToPath(new URL('../wrangler.toml', url))
   const map = workerSecretSpec(worker).github_secret
   for (const [key, rule] of Object.entries(guard)) {
@@ -137,6 +140,10 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], owner
       }, SettingError)
     }
     if (ownerOnly.some((name) => Object.hasOwn(merged, name))) throw new SettingError(map)
+    for (const { name, from, pattern, derive } of derived) {
+      if (Object.hasOwn(merged, name)) throw new SettingError(map)
+      merged[name] = derive(checked(env, from, pattern))
+    }
     return merged
   }
 
@@ -186,7 +193,7 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], owner
       : `${blocked} is missing from the committed config, malformed or all zeros (a deploy needs the real resource)`
   }
 
-  const written = ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', ...secrets.map(({ name }) => name)]
+  const written = ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', ...secrets.map(({ name }) => name), ...derived.map(({ name }) => name)]
   function run(argv, env = process.env) {
     const [command, ...rest] = argv
     if (command === 'check' && rest.length === 0) {

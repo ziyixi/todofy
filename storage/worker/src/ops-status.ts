@@ -10,8 +10,9 @@
  * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
  * (critical, at the quota: tier-B writes are refused), scan_stale (warning: no object scan set the namespace totals
  * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
- * drill.ts; metric `apps`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
- * backup_age_seconds, restore_drill_passed_apps, restore_drill_failed_apps and `drill_<app>_age_hours` per app.
+ * drill.ts; metric `apps`), and vps_backup_stale (warning, vps-backup.ts; metric `has_backup`). Counters: total_bytes,
+ * tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes, backup_age_seconds, restore_drill_passed_apps,
+ * restore_drill_failed_apps, `drill_<app>_age_hours` per app and vps_backup_age_hours.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -21,6 +22,7 @@ import { backupOps, type BackupFacts } from './backup.ts';
 import { drillOps, type DrillState } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
+import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 
 /** scan_stale: no scan set the namespace totals for this long (a week). */
 export const SCAN_STALE_SIGNAL_MS = 7 * 86_400_000;
@@ -39,6 +41,8 @@ export interface StatusFacts {
   readonly uiUrl: string | null;
   /** The restore drills (drill.ts); absent in callers that predate them. */
   readonly drill?: { readonly state: DrillState | null; readonly apps: readonly string[] };
+  /** The VPS backup job's copies (vps-backup.ts); absent without its key. */
+  readonly vps?: VpsBackupState | null;
 }
 
 type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
@@ -81,6 +85,11 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
       const drill = drillOps(facts.drill.state, facts.drill.apps, now);
       Object.assign(counters, drill.counters);
       signals.push(...drill.signals);
+    }
+    if (facts.vps !== undefined) {
+      const vps = vpsOps(facts.vps, now);
+      Object.assign(counters, vps.counters);
+      signals.push(...vps.signals);
     }
     if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
     if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });

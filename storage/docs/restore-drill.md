@@ -11,6 +11,8 @@ Storage's tile.
   copy is an encrypted repository, which it drills itself every month). A copy lives in the app's namespace
   (`<app>-copies`) under the same keys as in the app's own bucket; the drill takes the newest `backups/<job start>/`
   folder whose `manifest.json` is there (a copy writes its manifest last).
+- **The VPS's backup.** Once its first backup committed, the newest in `vps-copies` as the app `vps`
+  ([VPS backup](vps-backup.md)).
 - **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names.
 
 The apps' backup formats share one shape, which is all a drill relies on: a manifest with a `format` of the form

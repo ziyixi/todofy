@@ -1,0 +1,58 @@
+# The VPS backup
+
+The VPS keeps two SQLite databases that nothing else holds: Newsletter's database (its runs, editions, feedback and
+delivery ledger; Notion holds only a replica of some of it) and the release ledger of the deployment daemon. Once a day
+the `platform-backup` CronJob (`platform/k3s/newsletter/backup.yaml`) writes both, in the shared backup format, into
+Storage's namespace `vps-copies`. Storage reports a missing backup and drills the newest one monthly, as it does for
+every other copy it holds.
+
+## The job
+
+`personal-cloud backup` (`platform/src/personal_cloud/backup/`) runs at 11:20 UTC:
+
+1. **Snapshot.** Each database is opened read-only and copied with SQLite's online backup API into the job's scratch
+   volume, a page batch at a time, so the live writer is never held for long and the copy is consistent (WAL included).
+2. **Export.** Every table of the snapshot becomes gzip parts of JSON-array rows (a rowid table's rows lead with their
+   rowid), at most 8 MiB of rows a part: `backups/<job start>/<database>/<table>/<n>.ndjson.gz`. The manifest
+   (`vps-backup-v1`) names each database's schema (every CREATE statement), `user_version` and AUTOINCREMENT sequences,
+   and each table (`<database>/<table>`) with its columns, rows and parts of `{key, rows, bytes, sha256}`.
+3. **Upload.** The objects go to `POST /api/storage/v1/content` in create-only batches of at most 32 objects and
+   24 MiB, the manifest last and alone, so a prefix without `manifest.json` is incomplete. A batch refused as retryable
+   (429, 5xx, no answer) is sent again as it is, at most four times: Storage reuses an object that already holds the
+   same bytes.
+
+It prints one JSON line, counts on success and a fixed code on failure, and never a value, a path value or a key.
+
+## The key
+
+The job authenticates as an ordinary application key, `sto_` and 43 characters, that no owner console made: it is
+HKDF-SHA256 of the Fleet report key, which the VPS already holds for the observer, under the info string
+`todofy storage vps-backup v1`. Storage's deploy (`storage/deploy/deploy-vars.mjs`) derives the same key from the same
+input and uploads only the result, as the Worker secret `VPS_BACKUP_KEY`; Storage never holds the Fleet key, and the
+Fleet key cannot be recovered from the derived one.
+
+The key reaches the namespace `vps-copies` only, and only to create objects in batches, stat and list them: a
+replacing PUT or a read is refused with 403. Like every write, nothing it does can delete or overwrite an object.
+The namespace starts in tier A, as BackupObjects' namespaces do. Without the secret, no such key exists.
+
+## What Storage reports
+
+- `vps_backup_age_hours`: hours since a batch last committed a backup's `manifest.json`.
+- `vps_backup_stale` (warning, metric `has_backup`): no backup committed for 36 hours, counted from the first time
+  Storage saw the key before the first backup. Home shows it on Storage's tile.
+- Once the first backup committed, the monthly [restore drill](restore-drill.md) restores the newest one as the app
+  `vps` (`drill_vps_age_hours`).
+
+## Restore
+
+Download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
+on any machine with the repository:
+
+```sh
+cd platform && PYTHONPATH=src python3 -m personal_cloud.backup.restore <download> backups/<time>/ <target>
+```
+
+It checks every part's size, SHA-256 and row count, rebuilds `<target>/<database>.sqlite3` (tables, rows with their
+rowids, sequences, indexes, triggers, views, `user_version`), checks the counts again and runs `PRAGMA
+integrity_check`. It never replaces a file: put a restored database in place only with its service stopped
+([rebuild](../../docs/rebuild.md)).

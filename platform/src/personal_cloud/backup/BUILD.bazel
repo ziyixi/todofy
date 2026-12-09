@@ -1,0 +1,81 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+py_library(
+    name = "package",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    deps = ["//platform/src/personal_cloud:package"],
+)
+
+py_library(
+    name = "export",
+    srcs = ["export.py"],
+    imports = ["../.."],
+    deps = [":package"],
+)
+
+py_library(
+    name = "restore",
+    srcs = ["restore.py"],
+    imports = ["../.."],
+    deps = [
+        ":export",
+        ":package",
+    ],
+)
+
+py_library(
+    name = "upload",
+    srcs = ["upload.py"],
+    imports = ["../.."],
+    deps = [
+        ":export",
+        ":package",
+    ],
+)
+
+py_library(
+    name = "job",
+    srcs = ["job.py"],
+    imports = ["../.."],
+    deps = [
+        ":export",
+        ":package",
+        ":upload",
+    ],
+)
+
+py_library(
+    name = "library",
+    deps = [
+        ":export",
+        ":job",
+        ":package",
+        ":restore",
+        ":upload",
+    ],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(
+        ["**/*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//visibility:public"],
+)
