@@ -191,7 +191,8 @@ export class FakeDropbox {
 /** What the Ops caller Worker answers: a method's value, or its rejection's message. */
 export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
 
-export async function harness(inspect = false): Promise<{
+/** `drills`: RESTORE_DRILLS is on (drill.ts), which every other suite leaves off so its Alarm runs only its own jobs. */
+export async function harness(inspect = false, options: { readonly drills?: boolean } = {}): Promise<{
   readonly provider: FakeDropbox;
   readonly runtime: Miniflare;
   owner(path: string, method?: string, body?: unknown): Promise<Response>;
@@ -227,7 +228,7 @@ export async function harness(inspect = false): Promise<{
       durableObjects: { STORAGE: { className: 'StorageState', useSQLite: true } },
       r2Buckets: { STORAGE_BACKUPS: 'storage-backups' },
       bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50',
-        BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}' },
+        BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}', ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}) },
       outboundService: (request) => provider.fetch(request as unknown as Request),
     }, {
       // Home, reduced to a loopback for the test: it only ever calls OPS.<method>.

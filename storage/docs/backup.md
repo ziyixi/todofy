@@ -11,9 +11,10 @@ Storage's code because apps never import each other. File data lives in Dropbox 
 
 StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC, and at once when the object has no
 backup state yet: after the release that bound the bucket, and after a restore. The same Alarm runs a restore, the
-owner's or an operation's object scan and a manifest cleanup's steps (`worker/src/schedule.ts`): every invocation runs
-only the job due first and arms the Alarm for the next, so a backup step never adds its R2 calls to a scan run's
-subrequests and none starves another. A lost Alarm comes back with the object's next request. There is no cron, no secret and no binding to another
+owner's or an operation's object scan, a manifest cleanup's steps and the monthly [restore drills](restore-drill.md)
+(`worker/src/schedule.ts`): every invocation runs only the job due first and arms the Alarm for the next, so a backup
+step never adds its R2 calls to a scan run's subrequests and none starves another. A lost Alarm comes back with the
+object's next request, and one set later than a job already due is moved up. There is no cron, no secret and no binding to another
 app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespaces`, `op_runs`,

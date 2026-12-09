@@ -45,3 +45,6 @@ ACCESS_AUDIENCE = "1ca727574ca3794f6a3fe7d16127223f5045d8ee669f26beb688da91d1fd1
 # BackupObjects' allowlist (README "BackupObjects"): each app with a second backup copy and the one namespace its
 # binding's props name. Each namespace starts at tier A the first time BackupObjects writes into it.
 BACKUP_OBJECT_CALLERS = '{"home":"home-copies","links":"links-copies","mailsort":"mailsort-copies","personal-mcp":"personal-mcp-copies","private-backup":"private-backup-copies","tasks":"tasks-copies","todofy":"todofy-copies","watch":"watch-copies"}'
+# Monthly restore drills (docs/restore-drill.md): each copy above but the private one, and Storage's own backup, is
+# restored into a scratch Durable Object and checked against its manifest. Anything but "on" stops them.
+RESTORE_DRILLS = "on"
