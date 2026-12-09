@@ -245,6 +245,15 @@ class Settings:
             raise ValueError(
                 "NEWSLETTER_NOTES_ARCHIVE must be disabled or todofy"
             )
+        # The journal alone feeds only the notes archive: without it, the
+        # frozen records would be kept nowhere outside this disk.
+        if self.notion_backend == "journal" and (
+            self.notes_archive != "todofy" or self.todofy_backend != "todofy"
+        ):
+            raise ValueError(
+                "NEWSLETTER_NOTION=journal requires "
+                "NEWSLETTER_NOTES_ARCHIVE=todofy and the Todofy relay"
+            )
 
     def _validate_runtime(self) -> None:
         directory = self.data_dir.resolve()
@@ -268,9 +277,9 @@ class Settings:
             raise ValueError("NEWSLETTER_CONSOLE_PORT must be 0 or 1024..65535")
         if self.editor_backend not in {"mock", "codex"}:
             raise ValueError("NEWSLETTER_EDITOR must be mock or codex")
-        if self.notion_backend not in {"disabled", "fake", "notion"}:
+        if self.notion_backend not in {"disabled", "fake", "notion", "journal"}:
             raise ValueError(
-                "NEWSLETTER_NOTION must be disabled, fake or notion"
+                "NEWSLETTER_NOTION must be disabled, fake, notion or journal"
             )
         if self.mail_backend not in {"fake", "resend"}:
             raise ValueError("NEWSLETTER_MAIL must be fake or resend")
@@ -338,6 +347,14 @@ class Settings:
                     "Notion materials and editions require different data "
                     "sources"
                 )
+        if self.notion_backend == "journal" and not self.notion_v2:
+            # The journal stays bound to its destination pair, so a later
+            # return to Notion writes catches up without a migration.
+            raise ValueError(
+                "NEWSLETTER_NOTION=journal keeps "
+                "NOTION_MATERIALS_DATA_SOURCE_ID and "
+                "NOTION_EDITIONS_DATA_SOURCE_ID"
+            )
         if self.notion_backend == "notion":
             if not self.notion_token:
                 raise ValueError("Notion requires NOTION_TOKEN")

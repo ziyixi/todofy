@@ -350,6 +350,7 @@ py_library(
         ":model_client",
         ":notes_archive",
         ":notion_api",
+        ":notion_intake",
         ":notion_journal",
         ":notion_sync",
         ":ownership",

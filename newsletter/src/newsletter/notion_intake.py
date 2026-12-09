@@ -7,6 +7,7 @@ from being archived. These receipts are not editorial admission decisions.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import logging
@@ -77,6 +78,28 @@ class NotionIntake:
         return datetime.datetime.fromisoformat(
             created_at
         ) < datetime.datetime.fromisoformat(self.bootstrap_at)
+
+    async def run(self) -> None:
+        """Import frozen artifacts until cancelled, writing nothing to Notion.
+
+        The journal-only mode (``NEWSLETTER_NOTION=journal``): the notes
+        archive copies what the journal holds; no consumer projects it.
+        """
+        while True:
+            try:
+                with self.journal.store.deployment.activity(
+                    "notion_intake", required=False
+                ) as admitted:
+                    imported = self.scan() if admitted else 0
+            except asyncio.CancelledError:
+                raise
+            # Keep source data out of diagnostics, as the projection does.
+            except Exception as exc:  # noqa: BLE001
+                diagnostics.record_failure(
+                    logger, phase="notion_intake", error=exc
+                )
+                imported = 0
+            await asyncio.sleep(1 if imported else 60)
 
     def scan(self) -> int:
         """Import available frozen artifacts and repair cited relations."""

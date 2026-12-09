@@ -235,12 +235,24 @@ workflow attempt 照常。
 不新增密钥。笔记应用按稳定同步键一份文档、重复发送回答 `unchanged`，所以重启或重发不会产生重复文档。
 
 - 它与 Notion 副本并行、互不影响：读的是 Notion 日志已冻结的投影，失败只记在自己的 `notes_archive` 表里，
-  不碰发送、packet、workflow attempt 或 Notion 同步回执。依赖 `NEWSLETTER_NOTION=notion`（日志由 Notion 同步填充）
-  和 `NEWSLETTER_TODOFY=todofy`；缺一时只记 `notes_archive_unconfigured`。
+  不碰发送、packet、workflow attempt 或 Notion 同步回执。依赖 `NEWSLETTER_NOTION=notion` 或 `journal`（日志由
+  导入任务填充）和 `NEWSLETTER_TODOFY=todofy`；缺一时只记 `notes_archive_unconfigured`。
 - 每个实体的输入指纹（投影、正文版本、关联的材料文档）记在 `notes_archive` 表；只有指纹变了才再发。材料先于简报，
   简报等本批材料发完再发，以便列出它们的文档。
 - 笔记应用或中转不可用（5xx、超时、无效回答）时本批停止，按 1 分钟起翻倍、至多 6 小时退避；每日上限（429）按
   `retry-after` 等待；拒收（400/413）的那一条一天后再试，其余照常。部署排空期间不发新请求。
 - 归档是单向镜像：在笔记里改了的文档会在 Newsletter 内容变化时被覆盖；在笔记里删掉的文档不再重建。
 - 正文超过 19 万字符时在块边界截断并注明；图片超过 1.5 MiB 时只留正文。
+
+### 只留日志、不写 Notion
+
+生产清单自 2026-12-09 起使用这个模式（`platform/k3s/newsletter/deployment.yaml` 覆盖私有设置里的 `notion`）。
+`NEWSLETTER_NOTION=journal` 时只运行日志导入（`notion_intake.py` 的 `run`），不建 Notion 客户端、不读写 Notion，
+笔记副本照常从同一份日志复制。两个 data source ID 必须保留：日志绑定的目的地不变，所以随时改回 `notion` 时，
+Notion 同步会把这段时间新增的实体和版本补写上去，不需要迁移。`NOTION_TOKEN` 不再使用，可以留着。
+
+- 这个模式要求 `NEWSLETTER_NOTES_ARCHIVE=todofy` 和 `NEWSLETTER_TODOFY=todofy`，否则拒绝启动：冻结的记录不能只留在本机磁盘上。
+- live 采集在这个模式下照常放行（笔记副本代替 Notion 作为持久副本）；启动前检查不再探测 Notion。
+- 控制台的 Notion 备份页显示为未开启；已有的 Notion 页面不会被删除或改动，Notion 冲突处理和 `newsletter_notion_*`
+  运维命令回答 `notion_disabled`。
 
