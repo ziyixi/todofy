@@ -174,6 +174,8 @@ def test_a_summary_that_ends_a_sentence_with_no_action_needs_none(stack):
         ("x", "仅供阅读！"),
         ("x", "无需行动，但需回复。"),
         ("x", "这是推广，无需处理事项。"),
+        ("合成职位推送，无需必须处理的事项。", "x"),
+        ("x", "合成投递预告，无需回复。\n可在线查看。"),
         ("无需操作…", "x"),
     ],
 )
@@ -190,10 +192,11 @@ def test_every_no_action_pattern_fits_d1s_glob_limit():
     # D1 refuses a LIKE or GLOB pattern over 50 bytes; host SQLite does not, so measure each one.
     import re
 
+    from todofy.core import mailbox
     from todofy.core.sql import mailbox as sql
 
     patterns = re.findall(r"GLOB ('[^']*'(?: \|\| char\(10\) \|\| '[^']*')?)", sql.no_action("b", "s"))
-    assert len(patterns) == 30
+    assert len(patterns) == 3 * len(mailbox.NO_ACTION)
     for pattern in patterns:
         text = "".join(re.findall(r"'([^']*)'", pattern)) + ("\n" if "char(10)" in pattern else "")
         assert len(text.encode()) <= 50, pattern

@@ -109,7 +109,13 @@ NO_ACTION = (
     "无需处理事项",
     "无必办事项",
     "无需立即处理",
+    "无需立即操作",
     "无需必须操作",
+    "无需必须处理",
+    "无需必须处理的事项",
+    "无必须处理事项",
+    "无明确待办",
+    "无需回复",
 )
 # What may follow the phrase at the end of the text: a full stop, an exclamation mark or spaces, stripped before the
 # comparison.
