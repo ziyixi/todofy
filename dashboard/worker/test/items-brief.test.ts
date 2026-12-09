@@ -73,6 +73,13 @@ describe('when Duet speaks', () => {
       ['owner_action_open'], []],
     ['a critical item opened in the window needs the owner, its condition recovered', { items: [waiting({ severity: 'critical', opened_at: SINCE + HOUR, active: false })] },
       [], []],
+    // Home never closes a security item by itself (state.ts recoveredClosable): recovered, it still waits for the owner.
+    ['a security item needs the owner, its condition recovered', { items: [waiting({ app: 'dashboard', code: 'synthetic_drift', active: false })] },
+      ['owner_action_open'], []],
+    ['a critical security item opened in the window, its condition recovered', { items: [critical({ app: 'dashboard', code: 'synthetic_drift', active: false })] },
+      ['new_critical'], ['new_critical']],
+    // Nor anything without a valid policy: every item is of the security class then (a light read speaks only for new_critical).
+    ['without a policy, an item needs the owner, its condition recovered', { items: [waiting({ active: false })], policy: NO_POLICY }, ['owner_action_open'], []],
     ['a critical item opened in the window', { items: [critical()] }, ['new_critical'], ['new_critical']],
     ['a critical item fixed and waiting for verification', { items: [critical({ state: 'fixed_pending_verify' })] }, ['new_critical'], ['new_critical']],
     ['a critical item opened before the window', { items: [critical({ opened_at: SINCE - 1 })] }, [], []],
@@ -188,7 +195,7 @@ describe('what the brief lists', () => {
     expect(many.new_critical.omitted).toBe(4);
   });
 
-  it('leaves out the items whose condition recovered, wherever they wait: they are Home\'s to close, not the owner\'s', () => {
+  it('leaves out the items whose condition recovered, wherever they wait, but a security item: they are Home\'s to close, not the owner\'s', () => {
     const items = [
       waiting({ number: 2, app: 'demo-weekly', code: 'synthetic_freeze_failed', severity: 'critical', opened_at: SINCE + HOUR, active: false }),
       waiting({ number: 3, app: 'demo-weekly', code: 'synthetic_overdue', severity: 'critical', opened_at: SINCE + HOUR }),
@@ -198,16 +205,23 @@ describe('what the brief lists', () => {
     ];
     const full = buildBrief(input({ items }));
     expect(full.speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'new_critical'] });
-    // The live critical item and the owner's question; the recovered security item is not counted either.
+    // The live critical item and the owner's question; the recovered security item stays the owner's (Home never closes
+    // it), counted as before.
     expect(full.needs_owner.items.map((entry) => entry.id)).toEqual(['M-3', 'M-5']);
-    expect(full.needs_owner.security).toEqual({ count: 0, details: 'home_only' });
+    expect(full.needs_owner.security).toEqual({ count: 1, details: 'home_only' });
     expect(full.new_critical.items.map((entry) => entry.id)).toEqual(['M-3']);
-    // Only recovered ones: the brief has nothing to say about them.
-    const recovered = buildBrief(input({ items: items.filter((entry) => !entry.active && entry.object === '') }));
-    expect(recovered.speak).toEqual({ level: 'none', reasons: [] });
-    expect(recovered.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
-    expect(recovered.new_critical).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
+    // Only those that wait for Home to close them: the brief has nothing to say about them.
+    const recovered = items.filter((entry) => entry.number === 2 || entry.number === 6);
+    const closing = buildBrief(input({ items: recovered }));
+    expect(closing.speak).toEqual({ level: 'none', reasons: [] });
+    expect(closing.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
+    expect(closing.new_critical).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
     expect(buildBrief(input({ mode: 'light', items })).speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
+    // Without a valid policy Home closes none of them: each is the owner's, counted as a security item.
+    const noPolicy = buildBrief(input({ items: recovered, policy: NO_POLICY }));
+    expect(noPolicy.speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'new_critical'] });
+    expect(noPolicy.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 1, details: 'home_only' } });
+    expect(noPolicy.new_critical).toEqual({ items: [], omitted: 0, security: { count: 2, details: 'home_only' } });
   });
 
   it("takes the security class from the item's rule, from the code's name where no rule covers it, and for every item without a policy", () => {

@@ -12,19 +12,28 @@ Archived: 2026-12-09
   批准建议 buttons, and the brief named them under `owner_action_open` and `new_critical`. Nothing was left to do.
 - `dashboard/worker/src/items/schema.ts` `conditionRecovered`: `active` false on an item with a condition of its own
   (object `''`, the same test as `ItemStore.recoveredOpen`; an owner's question is never active and is not recovered).
-- GetOpsInbox (`ops-home.ts`) lists the live `needs_owner` items first and the recovered ones after them, each group
-  critical first, then the oldest, so `needs_owner_omitted` is recovered items whenever the list holds one. The IDL
-  comment of `OpsInbox.needs_owner` says so; no field or schema changed.
-- Home's web app (`components/OpsCards.tsx` `ownerWaiting`) counts only incidents and live items for the strip's
-  「有 N 件需要你处理」, its critical mark and the 事项 tab's badge. 首页 lists recovered items after the others under
-  条件已恢复 as quiet cards (no severity mark or hairline, no action, 「已恢复，Home 会自动关闭」, or for a security
-  item that Home never closes it; the decisions stay on the item's page). With nothing live it says
-  「没有需要你处理的事；条件已恢复的事项列在下面。」. 事项's cards mark an open recovered item 条件已恢复.
-- The brief (`items/brief.ts`): a recovered item is not `owner_action_open`, not in `needs_owner` (nor its security
-  count) and not `new_critical` (nor in its list). Recovered items had no place of their own in the brief, so they are
-  left out; the policy's speak lists and the ops round are unchanged.
-- Design doc §11 and §19, the Home README; worker tests (inbox order and cut, brief reasons and lists) and web tests
-  (strip, badge, quiet cards, cut list, 事项 marker).
+  `awaitsClose`: recovered and not of the security class, which Home never closes by itself (`state.ts`
+  `recoveredClosable`; without a valid policy every item is of it). Only such an item stops asking the owner: a
+  recovered security item still waits for the owner and counts as before.
+- GetOpsInbox (`ops-home.ts`) lists the `needs_owner` items that wait for the owner first and those that await their
+  close after them, each group critical first, then the oldest, so `needs_owner_omitted` is items awaiting their close
+  whenever the list holds one. The IDL comment of `OpsInbox.needs_owner` says so; no field or schema changed.
+- Home's web app (`components/OpsCards.tsx` `ownerWaiting`, by the summary's `security`) counts only incidents and the
+  items that do not await their close for the strip's 「有 N 件需要你处理」, its critical mark and the 事项 tab's
+  badge. 首页 lists those that await their close after the others under 条件已恢复 as quiet cards (a neutral 已恢复
+  mark, no severity mark or hairline, no action, 「Home 会自动关闭。」; the decisions stay on the item's page). A
+  recovered security item keeps its card, noted 「条件已恢复，但 Home 不会自动关闭它：看过后由你决定。」. With nothing
+  else waiting it says 「没有需要你处理的事；条件已恢复的事项列在下面。」. 事项's cards mark an open recovered item
+  条件已恢复, and an item's page says 条件已恢复 (was 条件已消失) for one whose condition went away.
+- The brief (`items/brief.ts`): an item awaiting its close is not `owner_action_open`, not in `needs_owner` (nor its
+  security count) and not `new_critical` (nor in its list). Recovered items had no place of their own in the brief, so
+  they are left out; the policy's speak lists and the ops round are unchanged. A consequence: a critical item that
+  opens and recovers between two full reads is never named by Duet, and Home closes it after the next full read; the
+  full-read wait before that close now only keeps it on Home's pages until then (`recoveredClosable`, design §11).
+- Design doc §11 and §19 (also: Home's guardrail codes and `backup_verify_due` count as recovered when absent even
+  when their facts were not judged, so such an item goes quiet then too), the Home README; worker tests (inbox order
+  and cut, security items, brief reasons and lists, without a policy) and web tests (strip, badge, quiet cards,
+  recovered security card, cut list, 事项 marker, no marker on a closed item).
 
 ## Verification
 

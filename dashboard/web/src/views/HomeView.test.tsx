@@ -146,6 +146,19 @@ describe('首页', () => {
     expect(within(screen.getByRole('navigation', { name: '视图' })).getByRole('link', { name: '事项，1 项需关注' })).toBeInTheDocument()
   })
 
+  it('counts a security item whose condition recovered, as Home never closes it by itself: critical, among the cards that wait', async () => {
+    await showHome({ ...healthy(), inbox: opsInbox({ needs_owner: [
+      itemSummary({ name: 'opsItems/M-19', severity: 'critical', security: true, active: false }),
+      itemSummary({ name: 'opsItems/M-20', active: false }),
+    ] }) })
+    const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ })
+    expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger')).not.toBeNull()
+    const needs = screen.getByRole('region', { name: '需要你处理' })
+    expect(needs).not.toHaveTextContent('没有需要你处理的事')
+    const recovered = within(needs).getByRole('region', { name: '条件已恢复' })
+    expect(within(recovered).getAllByRole('article').map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-20'])
+  })
+
   // The Worker lists the live items first: what it left out recovered too once its list holds a recovered item.
   const cut: [string, ReturnType<typeof itemSummary>[], number, string][] = [
     ['ends with recovered items, so the ones left out recovered too',

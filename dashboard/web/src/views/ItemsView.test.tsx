@@ -43,6 +43,13 @@ describe('事项', () => {
     expect(screen.getByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })).not.toHaveTextContent('条件已恢复')
   })
 
+  it('marks no closed item, whose condition is gone with it', async () => {
+    freezeClock()
+    serve({ ...healthy(), inbox: opsInbox({ states: { closed: 1 } }), items: [itemSummary({ name: 'opsItems/M-19', state: 'closed', active: false })] })
+    renderApp('#/items/state/closed')
+    expect(await screen.findByRole('link', { name: /^M-19：/ })).not.toHaveTextContent('条件已恢复')
+  })
+
   it('asks the API for one state', async () => {
     const calls = serve({ ...healthy(), items: [] })
     renderApp('#/items/state/shelved')

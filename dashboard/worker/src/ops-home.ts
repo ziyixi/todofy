@@ -5,11 +5,11 @@
  * guardrails' facts; every write goes through the guardrails (guardrails/gate.ts) as the connection `home`, the
  * owner behind Access whose mutations the owner API checked for Origin and CSRF.
  *
- * - The inbox: the items that need the owner (not shelved; those whose condition is present first, then those whose
- *   condition recovered, which only wait for Home to close them; critical first within each, then the oldest), the
- *   agent's latest successful writes on items, the changes in effect an operation made, the two switches, the open
- *   incidents, the agent's health and Duet's last read of the brief (read here, never recorded: only ops_brief records
- *   its reads).
+ * - The inbox: the items that need the owner (not shelved; first those that wait for the owner, then those whose
+ *   condition recovered and that only wait for Home to close them, a security item never among them: critical first
+ *   within each, then the oldest), the agent's latest successful writes on items, the changes in effect an operation
+ *   made, the two switches, the open incidents, the agent's health and Duet's last read of the brief (read here, never
+ *   recorded: only ops_brief records its reads).
  * - Home shows the security class's items in full: only Home decides them. Home's self-test item is left out of the
  *   inbox, the list and the counts, as the brief leaves it out; its own page still answers.
  * - Text an agent wrote (a fix plan's) and the owner's relayed words reach the page bounded as the inbox stored them;
@@ -25,7 +25,7 @@ import type * as W from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import type { ActivityRow, ReadRows } from './items/audit.ts';
-import { conditionRecovered, itemId, ITEMS_MAX, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption } from './items/schema.ts';
+import { awaitsClose, itemId, ITEMS_MAX, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption } from './items/schema.ts';
 import { BRIEF_READS_KEY, type ItemStore } from './items/store.ts';
 import { INCIDENT_ITEM, type Guardrails, type GuardCode, type HomeChange, type HomeItemView, type Outcome, type SwitchView } from './guardrails/gate.ts';
 import { appOfSource, HOME_SOURCE, sourceOf } from './guardrails/rules.ts';
@@ -149,15 +149,6 @@ function urgency(a: Item, b: Item): number {
   return critical !== 0 ? critical : a.state_at - b.state_at || a.number - b.number;
 }
 
-/**
- * The order of what needs the owner: the items whose condition is present first, then those whose condition recovered
- * (items/schema.ts conditionRecovered), each by urgency. The page reads the cut list by it: when the list holds a
- * recovered item, every item it left out (`needs_owner_omitted`) recovered too; else it counts them as present.
- */
-function waitingOrder(a: Item, b: Item): number {
-  return Number(conditionRecovered(a)) - Number(conditionRecovered(b)) || urgency(a, b);
-}
-
 export class OpsHome {
   private readonly deps: OpsHomeDeps;
 
@@ -177,7 +168,12 @@ export class OpsHome {
   /** GetOpsInbox. */
   inbox(now: number): W.OpsInbox {
     const state = this.deps.policy();
-    const waiting = this.deps.inbox.list({ state: 'needs_owner', after: 0, limit: ITEMS_MAX }).sort(waitingOrder);
+    // What needs the owner: those that wait for the owner first, then those that only wait for Home to close them
+    // (items/schema.ts awaitsClose), each by urgency. The page reads the cut list by it: when the list holds one that
+    // awaits its close, every item it left out (`needs_owner_omitted`) does too; else it counts them as waiting.
+    const all = this.deps.inbox.list({ state: 'needs_owner', after: 0, limit: ITEMS_MAX });
+    const closing = (item: Item): boolean => awaitsClose(item, this.deps.guardrails.isSecurity(item));
+    const waiting = [...all.filter((item) => !closing(item)).sort(urgency), ...all.filter(closing).sort(urgency)];
     const facts = this.deps.guardrails.homeFacts(now);
     const activity = this.deps.readRows<ActivityRow>(`SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op,
         a.result AS result, a.verify AS verify FROM ops_audit a JOIN ops_items i ON i.number = a.item

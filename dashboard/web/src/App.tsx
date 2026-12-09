@@ -52,8 +52,8 @@ export function App() {
   const ops = useView('ops', shellView === 'ops')
   const inbox = useOpsInbox(tab === 'home' || tab === 'items')
   const active = { home, flows, cloudflare, ops }[shellView]
-  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item whose
-  // condition recovered only waits for Home to close it, so neither counts it.
+  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item that
+  // only waits for Home to close it (its condition recovered, not a security item) asks nothing, so neither counts it.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined
   const waiting = owner?.count ?? 0
   const shell: ShellFields | undefined = active.data

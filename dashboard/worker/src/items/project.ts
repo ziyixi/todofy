@@ -20,8 +20,8 @@
  * - A recovered condition's item records when (its evidence's `recovered` time). An item in new, in_progress,
  *   needs_owner or fixed_pending_verify whose condition has stayed away RECOVERED_CLOSE_MS since then is closed as
  *   recovered, unless `closable` keeps it (HomeState's: a security item, an item the owner returned with a note, one no
- *   full brief read has shown yet). An owner's question has no condition and is never closed. A return opens the item
- *   again like any closed item, with the condition's own evidence.
+ *   full brief read has come after yet). An owner's question has no condition and is never closed. A return opens the
+ *   item again like any closed item, with the condition's own evidence.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AttentionItem, OpsSeverity } from '../api-types.ts';

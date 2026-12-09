@@ -96,7 +96,7 @@ describe('the inbox', () => {
     expect(home.inbox(ROUND)).toMatchObject({ policy: 'missing', switches: [{ value: 'off' }, { value: 'read_only' }] });
   });
 
-  it('lists the items whose condition recovered after the live ones, each by urgency, and an owner\'s question among the live ones', async () => {
+  it('lists the items whose condition recovered after the live ones, each by urgency, and an owner\'s question and a security item among the live ones', async () => {
     const { h, home } = await setUp();
     const waits = (code: string, severity: 'warning' | 'critical', stateAt: number, active: boolean, object = ''): Item =>
       h.items.update(newItem(h, code, { app: 'demo-weekly', severity, object }), { state: 'needs_owner', state_at: stateAt, active });
@@ -107,12 +107,18 @@ describe('the inbox', () => {
     const liveCritical = waits('synthetic_stale', 'critical', ROUND, true);
     // An owner's question is never active: it has no condition of its own, so it never recovers.
     const question = waits('owner_question', 'warning', ROUND - 2 * HOUR, false, '00000000-0000-4000-8000-000000000003');
+    // Home never closes a security item by itself (a code of the class by its name): recovered, it still waits for the owner.
+    const security = waits('synthetic_token_rejected', 'warning', ROUND - 4 * HOUR, false);
     const inbox = home.inbox(ROUND + HOUR);
-    expect(inbox.needs_owner.map((entry) => [entry.name, entry.active])).toEqual([
-      [`opsItems/${liveCritical.id}`, true], [`opsItems/${question.id}`, false], [`opsItems/${liveWarning.id}`, true],
-      [`opsItems/${recoveredCritical.id}`, false], [`opsItems/${recoveredWarning.id}`, false],
+    expect(inbox.needs_owner.map((entry) => [entry.name, entry.active, entry.security])).toEqual([
+      [`opsItems/${liveCritical.id}`, true, false], [`opsItems/${security.id}`, false, true], [`opsItems/${question.id}`, false, false],
+      [`opsItems/${liveWarning.id}`, true, false], [`opsItems/${recoveredCritical.id}`, false, false], [`opsItems/${recoveredWarning.id}`, false, false],
     ]);
-    expect(inbox).toMatchObject({ needs_owner_omitted: 0, states: { needs_owner: 5 } });
+    expect(inbox).toMatchObject({ needs_owner_omitted: 0, states: { needs_owner: 6 } });
+    // Without a valid policy Home closes nothing: every item is of the security class, and the list is by urgency alone.
+    h.state = { status: 'missing', policy: null };
+    expect(home.inbox(ROUND + HOUR).needs_owner.map((entry) => entry.name)).toEqual([recoveredCritical, liveCritical, security, recoveredWarning, question, liveWarning]
+      .map((item) => `opsItems/${item.id}`));
   });
 
   it('cuts the list so that what it leaves out is recovered whenever it lists a recovered item, and live otherwise', async () => {

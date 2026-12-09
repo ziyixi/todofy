@@ -32,23 +32,31 @@ export function toneOf(severity: string): CardTone | undefined {
 const OWNER_QUESTION = 'owner_question'
 
 /**
- * Whether an item's condition has recovered (worker/src/items/schema.ts conditionRecovered): Home saw it go away and
- * only waits to close the item. An owner's question is never active, as it has no condition of its own; the Worker tells
- * it apart by its object (only a question has one), which a summary does not carry, so its code does here.
+ * Whether an item's condition has recovered (worker/src/items/schema.ts conditionRecovered): Home saw it go away. An
+ * owner's question is never active, as it has no condition of its own; the Worker tells it apart by its object (only a
+ * question has one), which a summary does not carry, so its code does here.
  */
 export function conditionRecovered(item: Pick<OpsItemSummary, 'active' | 'code'>): boolean {
   return !item.active && item.code !== OWNER_QUESTION
 }
 
 /**
+ * Whether an item only waits for Home to close it (worker/src/items/schema.ts awaitsClose): its condition recovered and
+ * it is not of the security class, which Home never closes by itself (without a valid policy, every item is of it).
+ */
+export function awaitsClose(item: Pick<OpsItemSummary, 'active' | 'code' | 'security'>): boolean {
+  return conditionRecovered(item) && !item.security
+}
+
+/**
  * What of the inbox waits for the owner, as the strip's 「有 N 件需要你处理」 and the 事项 tab's badge count it: the open
- * incidents and the items that need the owner whose condition has not recovered, critical with an incident or a critical
- * one among those items. The Worker lists those items first (worker/src/ops-home.ts), critical first: once its list
- * holds a recovered item, the ones it left out recovered too; else they count as waiting (at worst some of them
- * recovered, while the list is full of items that have not).
+ * incidents and the items that need the owner, less those that only wait for Home to close them, critical with an
+ * incident or a critical one among those items. The Worker lists those items first (worker/src/ops-home.ts), critical
+ * first: once its list holds one that awaits its close, the ones it left out do too; else they count as waiting (at
+ * worst some of them await their close, while the list is full of items that do not).
  */
 export function ownerWaiting(inbox: Pick<OpsInbox, 'needs_owner' | 'needs_owner_omitted' | 'incidents'>): { count: number; critical: boolean } {
-  const live = inbox.needs_owner.filter((item) => !conditionRecovered(item))
+  const live = inbox.needs_owner.filter((item) => !awaitsClose(item))
   const omitted = live.length < inbox.needs_owner.length ? 0 : inbox.needs_owner_omitted
   return {
     count: live.length + omitted + inbox.incidents.length,
@@ -198,6 +206,8 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
           <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Duet 只看到条数。
         </p>
       ) : null}
+      {/* Recovered, yet Home does not close it (awaitsClose): it stays the owner's. */}
+      {conditionRecovered(item) ? <p className="small muted">条件已恢复，但 Home 不会自动关闭它：看过后由你决定。</p> : null}
       <footer className="card-foot">
         {option?.approvable === true ? (
           <ConfirmAction
@@ -229,9 +239,9 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
 }
 
 /**
- * One item that needs the owner whose condition recovered: quiet (no severity mark or hairline, no action of its own),
- * saying what happens to it. Home closes it once the condition stayed away (worker/src/items/project.ts), but never a
- * security item, which stays the owner's to close. Its page still offers every decision.
+ * One item that needs the owner but only waits for Home to close it (awaitsClose): quiet (no severity mark or hairline,
+ * no action of its own), saying that Home closes it once the condition stayed away (worker/src/items/project.ts). Its
+ * page still offers every decision.
  */
 function RecoveredCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now: Date }) {
   const id = itemIdOf(item.name)
@@ -244,9 +254,7 @@ function RecoveredCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now
         <Pill tone="neutral">已恢复</Pill>
       </header>
       <p className="wrap muted">{item.conclusion ?? reasonLabel(item.code)}</p>
-      <p className="small muted">
-        {item.security ? '已恢复；安全类事项不会自动关闭，看过后可在详情里关闭。' : '已恢复，Home 会自动关闭。'}
-      </p>
+      <p className="small muted">Home 会自动关闭。</p>
       <footer className="card-foot">
         <a className="small" href={itemHash(item.name)}>详情 →</a>
         <span className="small muted nowrap">{formatRelative(item.state_at, now)}转给你</span>
@@ -289,13 +297,13 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
 }
 
 /**
- * 「需要你处理」: the incidents first, then the items, one card each; after them, under 条件已恢复, the items whose condition
- * recovered, quietly (ownerWaiting counts none of them). The items the Worker left out are recovered ones once its list
- * holds one, else waiting ones (ownerWaiting), and each kind is counted under its own cards.
+ * 「需要你处理」: the incidents first, then the items, one card each; after them, under 条件已恢复, the items that only wait
+ * for Home to close them, quietly (ownerWaiting counts none of them). The items the Worker left out are of that kind once
+ * its list holds one, else waiting ones (ownerWaiting), and each kind is counted under its own cards.
  */
 export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now: Date }) {
-  const live = inbox.needs_owner.filter((item) => !conditionRecovered(item))
-  const recovered = inbox.needs_owner.filter(conditionRecovered)
+  const live = inbox.needs_owner.filter((item) => !awaitsClose(item))
+  const recovered = inbox.needs_owner.filter(awaitsClose)
   const omittedRecovered = recovered.length > 0 ? inbox.needs_owner_omitted : 0
   const omittedLive = inbox.needs_owner_omitted - omittedRecovered
   const empty = inbox.incidents.length === 0 && live.length === 0
