@@ -183,8 +183,17 @@ class SamplingTest(unittest.TestCase):
         def last(frozen: list[date], following: date | None) -> date:
             return frozen[candidates.sample_positions(frozen, "weekly", following)[-1]]
 
-        # A next session in the same week does not complete it; one a week later does.
+        # A next session in the same week does not complete it by default; include_final_session
+        # explicitly adds the mid-week cutoff as a prospective anchor.
         self.assertEqual(last(days, date(2026, 4, 30)), date(2026, 4, 24))
+        self.assertEqual(
+            days[
+                candidates.sample_positions(
+                    days, "weekly", date(2026, 4, 30), include_final_session=True
+                )[-1]
+            ],
+            date(2026, 4, 29),
+        )
         self.assertEqual(last(days, date(2026, 5, 4)), date(2026, 4, 29))
         self.assertEqual(last(days[:-3], None), date(2026, 4, 17))
         self.assertEqual(last(days[:-3], date(2026, 4, 27)), date(2026, 4, 24))

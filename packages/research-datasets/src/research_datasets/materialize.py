@@ -444,6 +444,7 @@ def _build_anchors(
     fund_store: FundStore,
     event_store: EventStore,
     deduplicate_issuers: bool = True,
+    include_final_session: bool = False,
 ) -> tuple[Anchors, int]:
     cands = _candidates.build_candidates(
         version,
@@ -455,6 +456,7 @@ def _build_anchors(
         keep_non_members=False,
         benchmark=benchmark,
         next_session=cal.next_session,
+        include_final_session=include_final_session,
     )
     if cands.empty:
         raise ValueError("No candidate rows: no selected security is a member in range")
@@ -797,6 +799,7 @@ def materialize(
     end: str | date | None = None,
     max_date: str | date | None = None,
     next_session: str | date | None = None,
+    include_final_session: bool = False,
     sampling: str | None = None,
     time_policy: str | None = None,
     universe: str = "pit",
@@ -879,6 +882,7 @@ def materialize(
             "deduplicate_issuers": bool(deduplicate_issuers),
             "include_news_events": bool(include_news_events),
             **({"next_session": next_d.isoformat()} if next_d is not None else {}),
+            **({"include_final_session": True} if include_final_session else {}),
         },
         sort_keys=True,
     )
@@ -1026,6 +1030,7 @@ def materialize(
             fund_store=fstore,
             event_store=estore,
             deduplicate_issuers=deduplicate_issuers,
+            include_final_session=include_final_session,
         )
         anchors.benchmark_id = bench_id
         stores = Stores(

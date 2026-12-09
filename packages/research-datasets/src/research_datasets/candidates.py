@@ -128,11 +128,17 @@ def unknown(count: int) -> pd.arrays.BooleanArray:
 
 
 def sample_positions(
-    days: Sequence[date], sampling: str, next_session: date | None = None
+    days: Sequence[date],
+    sampling: str,
+    next_session: date | None = None,
+    *,
+    include_final_session: bool = False,
 ) -> np.ndarray:
     """Calendar positions of signal sessions: every session, or the last session of
     each completed ISO week or calendar month. A period is complete once a later session
-    (or ``next_session``) falls in a later period."""
+    (or ``next_session``) falls in a later period. When ``include_final_session`` is True
+    and ``next_session`` is supplied, the final frozen session is also included as a
+    prospective mid-period anchor."""
     if sampling not in SAMPLINGS:
         raise ValueError(f"sampling must be one of {SAMPLINGS}")
     if sampling == "daily":
@@ -148,7 +154,12 @@ def sample_positions(
     positions = [
         index for index in range(len(days) - 1) if keys[index] != keys[index + 1]
     ]
-    if next_session is not None and period(next_session) != keys[-1]:
+    if (
+        next_session is not None
+        and days
+        and (include_final_session or period(next_session) != keys[-1])
+        and (not positions or positions[-1] != len(days) - 1)
+    ):
         positions.append(len(days) - 1)
     return np.array(positions, dtype=np.int64)
 
@@ -158,13 +169,20 @@ def signal_positions(
     start: Any = None,
     end: Any = None,
     sampling: str = "daily",
+    *,
+    include_final_session: bool = False,
 ) -> np.ndarray:
     """Sampled signal positions inside [start, end] (whole calendar by default)."""
     first = clocks.day(start) if start is not None else cal.days[0]
     last = clocks.day(end) if end is not None else cal.days[-1]
     if first > last:
         raise ValueError("Require start <= end")
-    positions = sample_positions(cal.days, sampling, cal.next_session)
+    positions = sample_positions(
+        cal.days,
+        sampling,
+        cal.next_session,
+        include_final_session=include_final_session,
+    )
     chosen = [p for p in positions if first <= cal.days[p] <= last]
     if not chosen:
         raise ValueError("No frozen signal sessions in [start, end]")
@@ -295,6 +313,7 @@ def build_candidates(
     keep_non_members: bool = False,
     benchmark: str | None = None,
     next_session: str | date | None = None,
+    include_final_session: bool = False,
 ) -> pd.DataFrame:
     """Candidate ``(asset_id, signal_session)`` rows with their decision clocks.
 
@@ -321,7 +340,9 @@ def build_candidates(
     if not asset_ids:
         raise ValueError("No candidate securities selected")
     cal = calendar(version, version.calendar, next_session=next_session)
-    positions = signal_positions(cal, start, end, sampling)
+    positions = signal_positions(
+        cal, start, end, sampling, include_final_session=include_final_session
+    )
     rule = membership_rule(
         "universe_membership" in families(version), universe, version
     )
