@@ -5,25 +5,44 @@ once Tasks converted it (or before the native cutover, by the task an older rele
 the brief and its 600-character fallback; the full text is read for one chosen mail.
 """
 
-from ..mailbox import BRIEF_SOURCE_CHARS, NO_ACTION, NO_ACTION_TRAILING
+from ..mailbox import BRIEF_SOURCE_CHARS, NO_ACTION, NO_ACTION_ENDS, NO_ACTION_TRAILING
 from . import Query
 
 NATIVE_PENDING = "imported = 0 AND triaged_at IS NULL"
 
 
-def no_action(column: str) -> str:
-    """core/mailbox.needs_action's negation over a stored brief: it ends with a NO_ACTION phrase once the trailing
-    marks are trimmed. GLOB, not LIKE, so that the match is case-sensitive like Python's; no phrase holds a GLOB
-    wildcard, and SQLite's rtrim, like str.rstrip, trims characters, not bytes."""
-    trimmed = f"rtrim(coalesce({column},''),'{NO_ACTION_TRAILING}')"
-    return "(" + " OR ".join(f"{trimmed} GLOB '*{phrase}'" for phrase in NO_ACTION) + ")"
+def _any(terms: list[str]) -> str:
+    """The terms ORed as a balanced tree: D1 refuses an expression tree deeper than 100, and a flat chain of OR is
+    one level per term."""
+    if len(terms) == 1:
+        return terms[0]
+    half = len(terms) // 2
+    return f"({_any(terms[:half])} OR {_any(terms[half:])})"
+
+
+def no_action(brief: str, summary: str) -> str:
+    """core/mailbox.needs_action's negation over a stored brief and summary: the brief ends with a NO_ACTION phrase
+    once the trailing marks are trimmed, or the summary does, or it holds one followed by a NO_ACTION_ENDS mark. GLOB,
+    not LIKE, so that the match is case-sensitive like Python's; no phrase holds a GLOB wildcard, the marks sit in one
+    bracket set (a newline as char(10)), each pattern stays within D1's 50 bytes, and SQLite's rtrim, like
+    str.rstrip, trims characters, not bytes."""
+    ends = NO_ACTION_ENDS.replace("\n", "")
+    terms = []
+    for column, anywhere in ((brief, False), (summary, True)):
+        text = f"coalesce({column},'')"
+        trimmed = f"rtrim({text},'{NO_ACTION_TRAILING}')"
+        terms += [f"{trimmed} GLOB '*{phrase}'" for phrase in NO_ACTION]
+        if anywhere:
+            terms += [f"{text} GLOB '*{phrase}[{ends}' || char(10) || ']*'" for phrase in NO_ACTION]
+    return _any(terms)
 
 
 # What a MailItem is made of; the received time is the event's, else the summary's (an imported row has no event).
 _ITEM = (
     "s.event_id,s.created_at,s.subject,s.task_id,s.triaged_at,s.imported,s.brief,"
     f" substr(s.summary,1,{BRIEF_SOURCE_CHARS}) AS head,s.summary<>'' AS has_summary,"
-    " coalesce(e.created_at,s.created_at) AS received_at"
+    " coalesce(e.created_at,s.created_at) AS received_at,"
+    f" NOT {no_action('s.brief', 's.summary')} AS needs_action"
 )
 
 NATIVE_ITEMS = Query(
@@ -33,11 +52,11 @@ NATIVE_ITEMS = Query(
     " ORDER BY s.created_at DESC,s.event_id DESC LIMIT ?",
     "summaries_pending",
 )
-# The same page, of the pending mail whose brief needs action only (ListMailItems' needs_action_only).
+# The same page, of the pending mail that needs action only (ListMailItems' needs_action_only).
 NATIVE_ITEMS_NEEDING_ACTION = Query(
     f"SELECT {_ITEM}"
     " FROM summaries s LEFT JOIN mail_events e ON e.source_id=? AND e.event_id=s.event_id"
-    f" WHERE s.{NATIVE_PENDING} AND (s.created_at,s.event_id)<(?,?) AND NOT {no_action('s.brief')}"
+    f" WHERE s.{NATIVE_PENDING} AND (s.created_at,s.event_id)<(?,?) AND NOT {no_action('s.brief', 's.summary')}"
     " ORDER BY s.created_at DESC,s.event_id DESC LIMIT ?",
     "summaries_pending",
 )
@@ -54,7 +73,7 @@ NATIVE_COUNT = Query(
 # Of the pending mail, how much needs action.
 NEEDS_ACTION_COUNT = Query(
     f"SELECT count(*) AS n FROM summaries INDEXED BY summaries_pending"
-    f" WHERE {NATIVE_PENDING} AND NOT {no_action('brief')}",
+    f" WHERE {NATIVE_PENDING} AND NOT {no_action('brief', 'summary')}",
     "summaries_pending",
 )
 # Pending mail that arrived in a window (bind its start and end): the morning brief's carryover pool without its cap.

@@ -328,6 +328,7 @@ pytest_test(
     ],
     deps = [
         ":host_support",
+        "//todofy/worker/todofy/core/sql:retention",
         "//todofy/worker/todofy/runtime:mail",
         "//todofy/worker/todofy/runtime:package",
         "@python_deps//pytest_xdist",

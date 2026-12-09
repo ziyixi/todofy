@@ -113,8 +113,8 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 
 - 按返回的 `instructions` 讲：它随工具下发，决定怎么讲、讲几句；与本技能的授权规则冲突时以本技能为准，它从不扩大
   写入授权。`speak.level` 为 `none` 时什么都不输出。`unavailable` 里的来源这次没读到，提一句即可。
-- 定时读（晨报、轻读）只调用 `day_brief`，以及运维的 `ops_brief`，不调用任何写工具。要处理的邮件问 owner 要收进 Tasks
-  还是忽略，owner 当场回答后再分别用 `mail_collect` 或 `mail_dismiss`。
+- 定时读（晨报、轻读）只调用 `day_brief`，以及运维的 `ops_brief`，不调用任何写工具。要处理的邮件只列出，不逐封问
+  收进 Tasks 还是忽略；owner 自己说要收或忽略哪封时，再分别用 `mail_collect` 或 `mail_dismiss`。
 - 运维事项（M-n）不在 `day_brief` 里，仍只看 `ops_brief`；`day_brief` 只报服务提醒的条数。
 
 ## 每日简报 Newsletter（newsletter_today / newsletter_feedback_add）

@@ -5,7 +5,7 @@ auth-failure counters 30 days; imported legacy mail text until its
 ``expires_at`` and, when LEGACY_TEXT_RETENTION_DAYS is above 0, for that many
 days (0 keeps it). ``mail_events`` is never deleted: it is the webhook dedupe
 ledger. Nor are ``summaries`` (since 2026-10, the owner's rule): a summary is
-Mail's content and goes only when the owner deletes it. Pending mail whose brief
+Mail's content and goes only when the owner deletes it. Pending mail that
 needs no action (core/mailbox.needs_action) is dismissed after
 AUTO_DISMISS_HOURS, as the owner would with DismissMailItems; its summary stays.
 """

@@ -86,7 +86,7 @@ def _item(row: Mapping[str, Any], *, summary: bool = False) -> pb.MailItem:
         task_id=row["task_id"],
         summary=text,
         pending=_pending(row),
-        needs_action=mailbox.needs_action(row["brief"]),
+        needs_action=bool(row["needs_action"]),
     )
 
 
@@ -99,8 +99,8 @@ async def _row(core: Any, event_id: str) -> dict[str, Any] | None:
 
 
 async def _list(core: Any, request: pb.ListMailItemsRequest) -> pb.ListMailItemsResponse:
-    """A page of pending mail, newest first, by a keyset cursor: one read. ``needs_action_only`` skips the mail whose
-    brief needs no action."""
+    """A page of pending mail, newest first, by a keyset cursor: one read. ``needs_action_only`` skips the mail that
+    needs no action (core/mailbox.needs_action, computed in the same read)."""
     size = request.page_size or DEFAULT_PAGE
     if not 1 <= size <= MAX_PAGE:
         raise MailError("BAD_REQUEST")

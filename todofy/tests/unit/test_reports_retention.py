@@ -110,19 +110,20 @@ def test_legacy_text_retention_days_deletes_old_imported_text(probe: HostProbe) 
 
 
 def test_pending_mail_that_needs_no_action_is_dismissed_after_72_hours(probe: HostProbe) -> None:
-    def mail(event_id: str, hours: int, brief: str | None, **columns: object) -> None:
+    def mail(event_id: str, hours: int, brief: str | None, summary: str = "x", **columns: object) -> None:
         probe.insert(
             "summaries",
             event_id=event_id,
             created_at=NOW - hours * 3600,
             subject="s",
-            summary="x",
+            summary=summary,
             model="m",
             brief=brief,
             **columns,
         )
 
     mail("receipt", 73, "订单已付款，无需操作。")
+    mail("closing", 73, "合成订单已成交。", summary="合成订单已成交。\n确认单明日提供。无需操作。")
     mail("promo", 100, "Synthetic promotion. No action needed.")
     mail("young", 71, "订单已付款，无需操作。")
     mail("bill", 200, "自动扣款未付清，需在周五前补缴40元。")
@@ -135,6 +136,7 @@ def test_pending_mail_that_needs_no_action_is_dismissed_after_72_hours(probe: Ho
     rows = {row["event_id"]: row["triaged_at"] for row in probe.sql("SELECT event_id, triaged_at FROM summaries")}
     assert rows == {
         "receipt": NOW,
+        "closing": NOW,
         "promo": NOW,
         "young": None,
         "bill": None,
@@ -142,7 +144,7 @@ def test_pending_mail_that_needs_no_action_is_dismissed_after_72_hours(probe: Ho
         "converted": 5,
         "imported": None,
     }
-    assert count(probe, "summaries") == 7
+    assert count(probe, "summaries") == 8
 
 
 def test_a_large_no_action_backlog_is_dismissed_in_bounded_batches(probe: HostProbe) -> None:

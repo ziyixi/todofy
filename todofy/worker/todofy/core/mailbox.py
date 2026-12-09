@@ -92,19 +92,49 @@ def brief_of(text: str) -> str:
 
 # ---- whether a mail asks the owner to act --------------------------------------------------------------------
 
-# The phrases a brief ends with when its mail asks nothing of the owner: a receipt, a confirmation, a notice or a
-# promotion (core/prompts.SUMMARY_EMAIL asks for the first; the others are what earlier summaries wrote). Only a
-# stored brief counts, never one read again from the summary's head, so the D1 filter (core/sql/mailbox.py) and an
-# item's needs_action always agree. A brief that ends otherwise, an empty one or one cut at MAX_BRIEF_CHARS needs
-# action: a doubt keeps the mail in front of the owner.
-NO_ACTION = ("无需操作", "无需处理", "无需行动", "仅供阅读", "No action needed", "No action required")
-# What may follow the phrase: a full stop, an exclamation mark or spaces, stripped before the comparison.
+# The phrases a summary uses when its mail asks nothing of the owner: a receipt, a confirmation, a notice or a
+# promotion (core/prompts.SUMMARY_EMAIL asks for the first; the others are what earlier summaries wrote). A mail needs
+# no action when its stored brief ends with one, or when one ends a sentence or a line anywhere in its stored summary:
+# the prompt asks for the phrase at the end of the first line, but the model often closes the second line with it
+# ("…这是推广内容，无需操作。"), which the brief, the first sentence, never shows. Python and the D1 filter
+# (core/sql/mailbox.no_action) read the same stored columns, so an item's needs_action and the filter always agree. A
+# summary without the phrase, an empty one or a missing one needs action: a doubt keeps the mail in front of the owner.
+NO_ACTION = (
+    "无需操作",
+    "无需处理",
+    "无需行动",
+    "仅供阅读",
+    "No action needed",
+    "No action required",
+    "无需处理事项",
+    "无必办事项",
+    "无需立即处理",
+    "无需立即操作",
+    "无需必须操作",
+    "无需必须处理",
+    "无需必须办理",
+    "无需必须处理的事项",
+    "无必须处理事项",
+    "无明确待办",
+    "无需回复",
+)
+# What may follow the phrase at the end of the text: a full stop, an exclamation mark or spaces, stripped before the
+# comparison.
 NO_ACTION_TRAILING = "。.!！ "
+# What follows the phrase where it ends a sentence or a line inside the text.
+NO_ACTION_ENDS = "。.!！\n"
 
 
-def needs_action(brief: str | None) -> bool:
-    """Whether a stored brief leaves the owner something to do (False only when it ends with a NO_ACTION phrase)."""
-    return not (brief or "").rstrip(NO_ACTION_TRAILING).endswith(NO_ACTION)
+def _says_no_action(text: str, *, anywhere: bool) -> bool:
+    if text.rstrip(NO_ACTION_TRAILING).endswith(NO_ACTION):
+        return True
+    return anywhere and any(phrase + end in text for phrase in NO_ACTION for end in NO_ACTION_ENDS)
+
+
+def needs_action(brief: str | None, summary: str | None = None) -> bool:
+    """Whether a stored mail leaves the owner something to do: False only when its brief ends with a NO_ACTION phrase
+    or its summary has one at the end of a sentence or a line."""
+    return not (_says_no_action(brief or "", anywhere=False) or _says_no_action(summary or "", anywhere=True))
 
 
 # ---- the Mail entry's requests ---------------------------------------------------------------------------------

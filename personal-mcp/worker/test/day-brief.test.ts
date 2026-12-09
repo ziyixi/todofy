@@ -156,14 +156,21 @@ it('names a failed source and still answers the others', async () => {
   expect((await call('day_brief', { mode: 'loud' })).result?.isError).toBe(true);
 });
 
-it('passes a private app\'s weekly cycle codes through beside the notices', async () => {
+it('passes a private app\'s weekly cycle codes through beside the notices only while the week is stuck', async () => {
   const cycle = { source: 'private-app', cycle: '2026-W50', state: 'quality_blocked', pipeline_state: null,
     reason: 'QUALITY_REPORT_STALE', late: true, blocker_groups: 2, updated_at: '2026-10-21T14:00:00Z' };
   const answer = (await setup({ weeklyCycles: [cycle] }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
   expect(answer['action_notices']).toEqual({ due: false, notices: [], weekly_cycles: [cycle] });
   expect((await setup().call('day_brief', {})).result?.structuredContent).toMatchObject({ action_notices: { due: false, notices: [] } });
   expect(((await setup().call('day_brief', {})).result?.structuredContent as { action_notices: object }).action_notices)
-    .not.toHaveProperty('weekly_cycles');
+    .not.toHaveProperty('weekly_cycles');  // A week that runs on its own, quality blockers included, stays out of the brief.
+  const running = [{ ...cycle, state: 'companions_done', pipeline_state: 'companions_done', reason: null, late: false,
+    blocker_groups: 1 }];
+  expect(((await setup({ weeklyCycles: running }).call('day_brief', {})).result?.structuredContent as
+    { action_notices: object }).action_notices).toEqual({ due: false, notices: [] });
+  const held = { ...cycle, late: false };
+  expect(((await setup({ weeklyCycles: [...running, held] }).call('day_brief', {})).result?.structuredContent as
+    { action_notices: object }).action_notices).toEqual({ due: false, notices: [], weekly_cycles: [held] });
 });
 
 it('names the newest newsletter edition in the morning brief only, and never fails on it', async () => {
