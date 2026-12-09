@@ -14,7 +14,7 @@ locks, deployment ordering and live verification.
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | After each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed (branch CI already validated it in the candidate image) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan |
-| [Private operations](../.github/workflows/private-ops.yml) | Manual only | Private infrastructure, k3s, publication and verification operations |
+| [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, and `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
@@ -259,7 +259,10 @@ The temporary file stays on the runner, is validated by Home's parser and is del
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
 (see above). Successful publication records its verified identity through GitHub Deployments.
-The main-only `Private operations` workflow remains available for recovery and explicit operating commands.
+The main-only `Private operations` workflow remains available for recovery and explicit operating commands. Its one
+schedule (19:41 UTC on the 3rd of each month) runs only `restore-check`, the scratch off-site restore whose marker the
+private application's `/healthz/backup` probe reads (stale after 35 days); like a dispatch it counts as busy for the
+Private lane.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and
 reconciliation owners.
 
