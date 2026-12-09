@@ -19,6 +19,7 @@ NAMES = {
     ("Deployment", "platform-runtime"),
     ("CronJob", "newsletter-daily"),
     ("CronJob", "platform-observer"),
+    ("CronJob", "platform-backup"),
     ("Service", "newsletter"),
     ("Service", "platform-runtime"),
     ("ConfigMap", "newsletter-release"),

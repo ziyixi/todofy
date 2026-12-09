@@ -235,7 +235,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
     def test_ownership_conflicts_unavailable_and_wrong_baked_source_are_manual(self):
         self.kube.dry_run.side_effect = DependencyUnavailable(conflict=True)
         plan = self.controller.plan(fresh=True)
-        self.assertEqual((plan.state, len(plan.changes)), ("manual_required", 10))
+        self.assertEqual((plan.state, len(plan.changes)), ("manual_required", 11))
         self.assertTrue(all(item.action == "conflict" for item in plan.changes))
         self.kube.dry_run.side_effect = DependencyUnavailable()
         self.assertEqual(self.controller.plan(fresh=True).state, "unavailable")

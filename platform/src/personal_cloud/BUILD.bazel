@@ -9,6 +9,7 @@ py_library(
     imports = [".."],
     deps = [
         ":package",
+        "//platform/src/personal_cloud/backup:job",
         "//platform/src/personal_cloud/observer:cli",
         "//platform/src/personal_cloud/observer:systemd_snapshot",
         "//platform/src/personal_cloud/status_daemon:adapters",
@@ -27,6 +28,7 @@ py_library(
     deps = [
         ":__main__",
         ":package",
+        "//platform/src/personal_cloud/backup:library",
         "//platform/src/personal_cloud/deployment:library",
         "//platform/src/personal_cloud/observer:library",
         "//platform/src/personal_cloud/status_daemon:library",
@@ -39,6 +41,7 @@ filegroup(
         ["**/*.py"],
         allow_empty = True,
     ) + [
+        "//platform/src/personal_cloud/backup:python_sources",
         "//platform/src/personal_cloud/deployment:python_sources",
         "//platform/src/personal_cloud/observer:python_sources",
         "//platform/src/personal_cloud/status_daemon:python_sources",
@@ -49,6 +52,7 @@ filegroup(
 source_audit_files(
     patterns = ["**"],
     deps = [
+        "//platform/src/personal_cloud/backup:source_audit_files",
         "//platform/src/personal_cloud/deployment:source_audit_files",
         "//platform/src/personal_cloud/observer:source_audit_files",
         "//platform/src/personal_cloud/status_daemon:source_audit_files",

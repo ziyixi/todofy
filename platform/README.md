@@ -34,6 +34,7 @@ resume; retrying CreateRelease alone never reopens admission or forces ambiguous
 | `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations, signed operations channel |
 | `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
+| `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the release ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), and their offline restore |
 | `k3s/` | Standard Kustomize runtime, volumes and least-privilege bootstrap resources |
 | `systemd/` | Host boundary contract; unit templates are in `tools/vps-bootstrap/prepare.py` |
 | `versions.json` | Pinned k3s and manifest compiler versions/checksums |

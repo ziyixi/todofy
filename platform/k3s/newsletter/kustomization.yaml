@@ -10,3 +10,4 @@ resources:
   - daily.yaml
   - release.yaml
   - observer.yaml
+  - backup.yaml

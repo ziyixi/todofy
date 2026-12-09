@@ -641,20 +641,21 @@ class Rendering(unittest.TestCase):
 
     def test_only_baked_resources_and_fixed_repository_images_can_be_rendered(self):
         values = Renderer(CONFIG, asset=asset()).render(TARGETS, IDENTITY)
-        self.assertEqual(len(values), 10)
+        self.assertEqual(len(values), 11)
         self.assertTrue(
             all(item["metadata"]["namespace"] == CONFIG.namespace for item in values)
         )
         for item in values:
             if item["kind"] == "CronJob":
                 observer = item["metadata"]["name"] == "platform-observer"
-                if observer:
+                platform = item["metadata"]["name"].startswith("platform-")
+                if platform:
                     self.assertIs(item["spec"]["suspend"], False)
                 else:
                     self.assertNotIn("suspend", item["spec"])
                 expected = (
                     "ghcr.io/example/project-platform@" + TARGETS[1].image_digest
-                    if observer
+                    if platform
                     else "ghcr.io/example/project-newsletter@" + TARGETS[0].image_digest
                 )
                 pod = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]

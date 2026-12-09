@@ -111,6 +111,29 @@ test('a personal secret row is checked after the owner and lands beside the owne
   })
 })
 
+test('a derived row writes only its derivation, also for a borrowed identity, and never one a map holds', () => {
+  scratch((_, url) => {
+    const derive = (value) => 'derived-' + value.slice(0, 4)
+    const deploy = standard(url, {
+      worker: 'storage', owner: 'STORAGE_ACCESS_OWNER',
+      derived: [{ name: 'DERIVED_KEY', from: 'ROOT_KEY', pattern: /^[0-9a-f]{64}$/, derive }],
+    })
+    const env = { STORAGE_ACCESS_OWNER: 'owner@example.org', STORAGE_ACCESS_OWNER_ALIASES: '', ROOT_KEY: 'd'.repeat(64) }
+    assert.deepEqual(deploy.generateSecrets(env), { ACCESS_OWNER: 'owner@example.org', ACCESS_OWNER_ALIASES: ' ', DERIVED_KEY: 'derived-dddd' })
+    for (const value of [undefined, 'd'.repeat(63)]) {
+      assert.throws(() => deploy.generateSecrets({ ...env, ROOT_KEY: value }),
+        (error) => error instanceof SettingError && error.setting === 'ROOT_KEY', String(value))
+    }
+    const owned = standard(url, {
+      worker: 'fleet', owner: 'FLEET_ACCESS_OWNER',
+      derived: [{ name: 'REPORT_HMAC_KEY', from: 'ROOT_KEY', pattern: /^[0-9a-f]{64}$/, derive }],
+    })
+    const map = { FLEET_WORKER_SECRETS: JSON.stringify({ REPORT_HMAC_KEY: 'e'.repeat(64) }) }
+    assert.throws(() => owned.generateSecrets({ FLEET_ACCESS_OWNER: 'owner@example.org', FLEET_ACCESS_OWNER_ALIASES: '', ROOT_KEY: 'd'.repeat(64), ...map }),
+      (error) => error instanceof SettingError && error.setting === 'FLEET_WORKER_SECRETS')
+  })
+})
+
 test('a null owner takes the owner and optional aliases from the complete map, which is then required', () => {
   scratch((_, url) => {
     const deploy = standard(url, { worker: 'tasks', owner: null })

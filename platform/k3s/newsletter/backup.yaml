@@ -1,0 +1,86 @@
+# The daily off-site backup of the VPS's SQLite state (storage/docs/vps-backup.md): a consistent snapshot of the
+# Newsletter database and the release ledger, written in the shared backup format into Storage's VPS namespace. The
+# Storage key is derived from the Fleet report key (never stored); the job logs counts and fixed codes only.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: platform-backup
+  labels:
+    fleet.ziyixi.science/workload: platform-backup
+spec:
+  schedule: '20 11 * * *'
+  timeZone: Etc/UTC
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: platform-backup
+            fleet.ziyixi.science/workload: platform-backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: ghcr.io/ziyixi/todofy-platform:bootstrap-required
+              args: [backup]
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              env:
+                - name: FLEET_REPORT_HMAC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY
+                - name: STORAGE_ORIGIN
+                  value: https://storage.ziyixi.science
+                - name: BACKUP_DATABASES
+                  value: newsletter=/var/lib/newsletter/newsletter.sqlite3,platform=/var/lib/personal-cloud/releases.sqlite3
+                - name: BACKUP_WORK_DIR
+                  value: /var/tmp/backup
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              # Read-write only because a reader of a WAL database writes its shared-memory index; the job opens
+              # each database read-only and copies it with SQLite's online backup API.
+              volumeMounts:
+                - name: newsletter-data
+                  mountPath: /var/lib/newsletter
+                - name: platform-state
+                  mountPath: /var/lib/personal-cloud
+                - name: work
+                  mountPath: /var/tmp/backup
+          volumes:
+            - name: newsletter-data
+              persistentVolumeClaim:
+                claimName: newsletter-data
+            - name: platform-state
+              persistentVolumeClaim:
+                claimName: platform-state
+            - name: work
+              emptyDir:
+                sizeLimit: 4Gi
