@@ -383,6 +383,8 @@ message ArchiveDocumentRequest {
 }
 
 // An image of an archive copy.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: An image inside one request, named only for the body's links, is not a resource. --)
 message ArchiveAsset {
   // The name the body links.
   string name = 1 [
