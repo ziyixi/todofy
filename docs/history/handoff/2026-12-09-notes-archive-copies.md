@@ -1,8 +1,8 @@
 # Newsletter archive copies in the notes
 
 Branch: claude/project-thread-1k97pm
-Status: in-progress
-Updated: 2026-12-09
+Status: merged
+Archived: 2026-12-09
 
 ## Done
 
@@ -25,15 +25,6 @@ Updated: 2026-12-09
   modules. Todofy gateway vitest 130 passed, tsc clean; `test_machine_api.py` 7 passed; wrangler pin test 50 passed;
   cloud config and drift checks clean. Personal MCP's notes fake gained the new method.
 
-## To do
+## Follow-up
 
-- Merge order: the private submodule's gateway PR first, then re-pin `private/` to its main commit and merge this.
-- After merge: the notes application's release operation deploys the gateway (main CI green first); the Todofy gateway
-  and Newsletter deploy with main.
-
-## Post-release checks
-
-- The newsletter's archive notebook shows `材料`/`简报` folders by month, charts render, and the backfill drains
-  (`notes_archive` errors empty, pending 0).
-- A second pass sends nothing (fingerprints unchanged), and an edition lists its materials as block references.
-- Then: the daily mail report as a second writer, and the owner's decision on retiring the Notion copy.
+- `handoff/notes-archive-acceptance.md` keeps the live checks.
