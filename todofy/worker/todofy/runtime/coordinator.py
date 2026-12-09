@@ -77,6 +77,7 @@ from todofy.runtime import (
     metrics,
     model,
     model_settings,
+    notes_archive,
     op_catalog,
     ops,
     reports,
@@ -175,6 +176,7 @@ class TodofyCore(DurableObject):
             *ops.DO_SCHEMA,
             *op_catalog.DO_SCHEMA,
             *second_copy.DO_SCHEMA,
+            *notes_archive.DO_SCHEMA,
         ):
             self.sql.exec(statement)
         self.running = False
@@ -678,6 +680,15 @@ class TodofyCore(DurableObject):
             except Exception as exc:
                 # Its state stays as it was; the step is due again.
                 _log(second_copy="error", error=type(exc).__name__)
+        if not worked and notes_archive.due_s(env, self.sql) <= now_s():
+            # The day's mail report copy in the owner's notes: two D1 reads and at most one call of the notes
+            # application. Every outcome sets its own next time, which _next_alarm_ms reads.
+            await self._arm_watchdog()
+            try:
+                await notes_archive.run(env, self.sql, now_s())
+            except Exception as exc:
+                _log(notes_archive="error", error=type(exc).__name__)
+                notes_archive.defer(self.sql, now_s())
         await self._ticks()
         await storage.setAlarm(await self._next_alarm_ms(worked))
 
@@ -915,4 +926,6 @@ class TodofyCore(DurableObject):
             times.append(due)
         if math.isfinite(copy_at := second_copy.due_ms(self.env, self.sql)):
             times.append(math.ceil(copy_at / 1000))
+        if math.isfinite(archive_at := notes_archive.due_s(self.env, self.sql)):
+            times.append(math.ceil(archive_at))
         return max(min(times) * 1000, soon)

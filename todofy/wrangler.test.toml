@@ -40,6 +40,13 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "todofy", namespace = "todofy-copies" }
 
+# Unconnected in the runtime tests: a report's copy fails and backs off (tests/unit/test_notes_archive.py has its rules).
+[[services]]
+binding = "NOTES_ARCHIVE"
+service = "notes"
+entrypoint = "NotesApi"
+props = { source = "todofy" }
+
 [vars]
 TODOFY_PUBLIC_HOST = "todofy.localhost"
 BUILD_SHA = "test"

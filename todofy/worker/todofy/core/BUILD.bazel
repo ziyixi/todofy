@@ -99,6 +99,13 @@ py_library(
 )
 
 py_library(
+    name = "notes_archive",
+    srcs = ["notes_archive.py"],
+    imports = ["../.."],
+    deps = [":package"],
+)
+
+py_library(
     name = "second_copy",
     srcs = ["second_copy.py"],
     imports = ["../.."],

@@ -47,6 +47,11 @@ A daily backup copies D1 and keeps the 7 newest and one for each of the last 6 w
 through Storage's `BackupObjects`. Restore into a new empty database, verify it, then change bindings under
 maintenance. See [setup and recovery](docs/cloudflare-setup.md). Tasks has its own backups.
 
+Each day's stored summary, with that day's recommendation, is also copied into the owner's notes: one document per UTC
+day in Todofy's own archive notebook, through the notes application's `ArchiveDocument` on the core's `NOTES_ARCHIVE`
+binding (runtime/notes_archive.py). The alarm loop looks at most every 30 minutes and sends only a changed copy;
+failures back off and never touch reports, the newsletter or Mail. Without the binding nothing is sent.
+
 CI selects actual dependencies and publishes the tested core/gateway/UI archive. The core deploys before the gateway;
 Tasks deploys afterwards. Require matching main publication and Personal cloud reconcile. See
 [CI/CD](docs/ci-cd.md), [developer notes](docs/dev-notes.md) and [verification](docs/verification.md).
