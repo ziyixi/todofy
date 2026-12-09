@@ -1172,6 +1172,11 @@
           "source": "config"
         },
         {
+          "name": "RESTORE_DRILLS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "STORAGE",
           "type": "durable_object_namespace",
           "source": "config"

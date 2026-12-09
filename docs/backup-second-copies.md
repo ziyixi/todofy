@@ -12,6 +12,10 @@ This page describes the layout and estimates how many Storage and Durable Object
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
 run's counters (`parts`), or from the account's own usage page.
 
+Storage restores the newest copy in each namespace into a scratch database every month and checks it against its
+manifest ([restore drills](../storage/docs/restore-drill.md)); a finding or a month without a pass warns on Storage's
+Home tile.
+
 ## Layout
 
 Each app's binding `BACKUP_COPIES` carries the props `{ app, namespace }` (`<app>` and `<app>-copies`, `<app>` its

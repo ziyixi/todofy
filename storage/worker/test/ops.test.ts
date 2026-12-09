@@ -75,6 +75,21 @@ describe('the ops-v1 status', () => {
   });
 });
 
+describe('the restore drills in the status', () => {
+  it('adds each app\'s age since its last passed drill, and a failed or stale drill as warnings', () => {
+    const at = NOW - 48 * HOUR;
+    const passed = { at, ok: true, reason: null, ok_at: at, backup: 'backups/2026-11-26T061300Z/', tables: 1, rows: 1, parts: 1, bytes: 10, duration_ms: 5 };
+    const failed = { ...passed, ok: false, reason: 'count_mismatch' as const };
+    const drill = (apps: Record<string, typeof passed | typeof failed>) => ({ state: { since: NOW - 40 * 24 * HOUR, job: null, apps }, apps: ['tasks', 'storage'] });
+    expect(status(facts({ drill: drill({ tasks: passed, storage: passed }) }))).toMatchObject({ health: 'ok', signals: [],
+      counters: { drill_tasks_age_hours: 48, drill_storage_age_hours: 48, restore_drill_passed_apps: 2, restore_drill_failed_apps: 0 } });
+    const warned = status(facts({ drill: drill({ tasks: failed }) }));
+    expect(warned.signals).toEqual([{ code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
+      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } }]);
+    expect(warned.health).toBe('degraded');
+  });
+});
+
 describe('the operations app.toml declares', () => {
   interface Declared {
     readonly id: string; readonly method: string; readonly tier: string; readonly undo: string; readonly until_max_hours?: number;
@@ -171,26 +186,27 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan, cleanup order, and arms for the earliest next one', () => {
-    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity }, NOW)).toBeNull();
-    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity }, NOW)).toBe('scan');
-    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity }, NOW)).toBe('restore');
-    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity }, NOW)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity }, NOW + 1000)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity }, NOW)).toBeNull();
+  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill order, and arms for the earliest next one', () => {
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW - 1 }, NOW)).toBe('drill');
+    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity, drill: Infinity }, NOW)).toBeNull();
+    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity, drill: Infinity }, NOW)).toBe('scan');
+    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity, drill: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity, drill: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW)).toBe('restore');
+    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity, drill: Infinity }, NOW)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW + 1000)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW)).toBeNull();
   });
 
-  it('interleaves a running scan, a backup job and a cleanup a run at a time, so none starves another', () => {
-    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW };
+  it('interleaves a running scan, a backup job, a cleanup and a restore drill a run at a time, so none starves another', () => {
+    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW, drill: NOW };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 6; at += 1000) {
+    for (let at = NOW; ran.length < 8; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
       dues[job] = at + 1000;
     }
-    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'backup', 'scan', 'cleanup']);
+    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'drill', 'backup', 'scan', 'cleanup', 'drill']);
   });
 });
