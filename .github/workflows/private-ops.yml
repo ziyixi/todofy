@@ -1,6 +1,11 @@
 name: Private operations
 
 on:
+  # Monthly on the 3rd at 19:41 UTC (11:41 PST / 12:41 PDT): the scratch off-site restore-check, so the private
+  # application's /healthz/backup (stale after 35 days) stays green while each month's check passes. A schedule runs
+  # restore-check only; every other operation stays dispatch-only.
+  schedule:
+    - cron: '41 19 3 * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -84,9 +89,9 @@ jobs:
     uses: ./.github/workflows/private-release.yml
     with:
       revision: ${{ needs.context.outputs.revision }}
-      operation: ${{ inputs.operation }}
+      operation: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
       expect: ${{ inputs.expect }}
-      manifests: ${{ inputs.manifests }}
+      manifests: ${{ inputs.manifests || 'private/k3s/manifests' }}
       # A release refuses once main has moved past the dispatched commit (a re-run of an old run included).
       require_current_main: ${{ inputs.operation == 'release' }}
     secrets:

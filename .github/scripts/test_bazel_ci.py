@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import private_lane
-from workflow_sources import job_condition, workflow_data
+from workflow_sources import evaluate, job_condition, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 
@@ -2236,7 +2236,9 @@ exec "$SYNTHETIC_GIT" "$@"
         )
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
-        self.assertEqual(set(operations["on"]), {"workflow_dispatch"})
+        # Dispatch, plus one monthly schedule that runs restore-check only (asserted with the operate job below).
+        self.assertEqual(set(operations["on"]), {"workflow_dispatch", "schedule"})
+        self.assertEqual(operations["on"]["schedule"], [{"cron": "41 19 3 * *"}])
         self.assertIn(
             "data-check",
             operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
@@ -2263,7 +2265,21 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             operate["with"]["revision"], "${{ needs.context.outputs.revision }}"
         )
-        self.assertEqual(operate["with"]["operation"], "${{ inputs.operation }}")
+        self.assertEqual(
+            operate["with"]["operation"],
+            "${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}",
+        )
+        for choice in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
+            with self.subTest(dispatch=choice):
+                self.assertEqual(
+                    evaluate(operate["with"]["operation"],
+                             {"github.event_name": "workflow_dispatch", "inputs.operation": choice}, strict=True),
+                    choice,
+                )
+        scheduled = {"github.event_name": "schedule", "inputs.operation": None, "inputs.manifests": None}
+        self.assertEqual(evaluate(operate["with"]["operation"], scheduled, strict=True), "restore-check")
+        self.assertEqual(evaluate(operate["with"]["manifests"], scheduled, strict=True), "private/k3s/manifests")
+        self.assertIs(evaluate(operate["with"]["require_current_main"], scheduled, strict=True), False)
         self.assertFalse(
             any(
                 job.get("uses") == "./.github/workflows/ci.yml" for job in jobs.values()
