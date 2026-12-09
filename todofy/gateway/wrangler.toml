@@ -64,6 +64,14 @@ binding = "NEWSLETTER_NOTES"
 service = "personal-mcp"
 entrypoint = "NewsletterBridge"
 
+# A private application's notes entrypoint (proto notes.v1): the hooks host relays the newsletter's archive copies to
+# its ArchiveDocument, which writes only into the newsletter's own archive notebook (props.source names it there).
+[[services]]
+binding = "NEWSLETTER_ARCHIVE"
+service = "notes"
+entrypoint = "NotesApi"
+props = { source = "newsletter" }
+
 [triggers]
 crons = ["*/10 * * * *"]
 

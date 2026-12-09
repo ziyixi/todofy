@@ -35,6 +35,11 @@ from its headers is cancelled; a body forwarded to the core/assets is not consum
   then relay to Personal MCP's `NewsletterBridge` (`NEWSLETTER_NOTES`), never to the core: the owner's feedback for
   the newsletter's next selection, and a delivered edition's headlines (JSON, at most 64 KiB, the path's date wins).
   Personal MCP keeps and validates both; its `invalid_input` is 400 `invalid_request`, any other failure 503.
+- `POST /api/newsletter/archive` validates the same Basic credential, then relays one archive copy (notes.v1
+  `ArchiveDocumentRequest`, JSON, at most 9 MiB) to the notes application's `ArchiveDocument`
+  (`NEWSLETTER_ARCHIVE`, source `newsletter`), never to the core. The notes application validates every field; its
+  `invalid_input` is 400 `invalid_request`, its `daily_limit` 429 `rate_limited` with a retry time at the next UTC
+  midnight, any other failure 503. The body is never logged.
 - Other methods/paths return 404. Hooks hosts must not redirect to owner Access.
 
 Bearer uses the configured current/optional previous SHA-256 digests. Basic uses its comma-separated digest set.

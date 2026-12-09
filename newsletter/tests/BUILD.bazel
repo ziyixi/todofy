@@ -764,6 +764,31 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_notes_archive",
+    srcs = ["test_notes_archive.py"],
+    config = _TEST_CONFIG,
+    data = _TEST_DATA,
+    env = _TEST_ENV,
+    imports = _TEST_IMPORTS,
+    plugins = ["pytest_asyncio.plugin"],
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:contracts",
+        "//newsletter/src/newsletter:drain",
+        "//newsletter/src/newsletter:notes_archive",
+        "//newsletter/src/newsletter:notion_content",
+        "//newsletter/src/newsletter:notion_journal",
+        "//newsletter/src/newsletter:settings",
+        "//newsletter/tests/support:editor",
+        "//newsletter/tests/support:notion_content",
+        "//newsletter/tests/support:story_editor",
+        "//newsletter/tests/support:story_pipeline",
+        "@python_deps//httpx",
+        "@python_deps//pytest_asyncio",
+    ],
+)
+
+pytest_test(
     name = "test_notion_api",
     srcs = ["test_notion_api.py"],
     config = _TEST_CONFIG,
@@ -1916,6 +1941,7 @@ test_suite(
         ":test_monitoring_api",
         ":test_news_first_policy",
         ":test_notion_api",
+        ":test_notes_archive",
         ":test_notion_content",
         ":test_notion_intake",
         ":test_notion_sync",

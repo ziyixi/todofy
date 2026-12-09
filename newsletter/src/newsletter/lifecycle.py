@@ -25,6 +25,7 @@ import newsletter.console_read as console_read
 import newsletter.diagnostics as diagnostics
 import newsletter.editor as newsletter_editor
 import newsletter.model_client as model_client
+import newsletter.notes_archive as notes_archive
 import newsletter.notion_api as notion_api
 import newsletter.notion_journal as notion_journal
 import newsletter.notion_sync as notion_sync
@@ -297,6 +298,16 @@ async def service_lifespan(
                 else None
             )
             app.state.notion_sync_task = sync_task
+            archive = notes_archive.configured(
+                settings, sync.journal if sync else None
+            )
+            app.state.notes_archive = archive
+            archive_task = (
+                asyncio.create_task(archive.run())
+                if archive and start_worker
+                else None
+            )
+            app.state.notes_archive_task = archive_task
             console = (
                 _start_console(
                     settings,
@@ -313,6 +324,10 @@ async def service_lifespan(
                 yield
             finally:
                 await _stop_console(console)
+                if archive_task:
+                    archive_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await archive_task
                 if sync_task:
                     sync_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):

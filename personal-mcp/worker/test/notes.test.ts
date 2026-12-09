@@ -1,6 +1,6 @@
 import type {
-  CreateInboxDocumentRequest, ListDatabasesRequest, NotesService, QueryDatabaseRequest, ReadDocumentRequest,
-  SearchNotesRequest,
+  ArchiveDocumentRequest, CreateInboxDocumentRequest, ListDatabasesRequest, NotesService, QueryDatabaseRequest,
+  ReadDocumentRequest, SearchNotesRequest,
 } from '@ziyixi/proto/notes/v1/notes_service_wire';
 import { expect, it } from 'vitest';
 import { registerNotesTools } from '../src/notes.ts';
@@ -14,7 +14,8 @@ const AT = '2026-12-08T17:02:38Z';
 
 type Call =
   | ['searchNotes', SearchNotesRequest] | ['readDocument', ReadDocumentRequest] | ['listDatabases', ListDatabasesRequest]
-  | ['queryDatabase', QueryDatabaseRequest] | ['createInboxDocument', CreateInboxDocumentRequest];
+  | ['queryDatabase', QueryDatabaseRequest] | ['createInboxDocument', CreateInboxDocumentRequest]
+  | ['archiveDocument', ArchiveDocumentRequest];
 
 /** A synthetic NotesApi: answers from `answers`, or throws the named refusal. */
 function tools(answers: Partial<Record<keyof NotesService, unknown>> = {}) {
@@ -31,6 +32,8 @@ function tools(answers: Partial<Record<keyof NotesService, unknown>> = {}) {
     listDatabases(request) { seen.push(['listDatabases', request]); return answer('listDatabases'); },
     queryDatabase(request) { seen.push(['queryDatabase', request]); return answer('queryDatabase'); },
     createInboxDocument(request) { seen.push(['createInboxDocument', request]); return answer('createInboxDocument'); },
+    // Archive copies belong to other apps' bindings; no tool calls it.
+    archiveDocument(request) { seen.push(['archiveDocument', request]); return answer('archiveDocument'); },
   };
   const call = createToolCaller('synthetic-notes', server => { registerNotesTools(server, { NOTES }); });
   return { seen, call };

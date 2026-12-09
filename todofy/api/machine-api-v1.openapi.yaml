@@ -8,7 +8,8 @@ info:
 
     - Machine hosts (each name in `TODOFY_HOOKS_HOSTS`): exactly `POST /hooks/mail`,
       `GET /api/summary`, `GET /api/recommendation`, `GET /api/newsletter/feedback`,
-      `PUT /api/newsletter/editions/{issue_date}` and `GET /health`, outside Access. Their
+      `PUT /api/newsletter/editions/{issue_date}`, `POST /api/newsletter/archive` and `GET /health`,
+      outside Access. Their
       callers are other systems (Mail Hero, the newsletter and its preflight), which keep these
       paths, methods, credentials and bytes; this document describes them, and the bodies are the
       IDL's (`mail-received-v1.schema.json` from proto/mailhero/webhook/v1, the reports' schemas
@@ -165,6 +166,41 @@ paths:
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/Unavailable'}
 
+  /api/newsletter/archive:
+    post:
+      operationId: archiveNewsletterDocument
+      tags: [machine]
+      summary: One archive copy of a newsletter material or edition, for the owner's notes.
+      description: |
+        Relayed to the notes application's ArchiveDocument (proto/notes/v1, source `newsletter`), which keeps one
+        document per key in the newsletter's archive notebook and answers `unchanged` for a copy it already has; Todofy
+        stores none of it and never logs the body. At most 9 MiB; the notes application validates every field. After
+        3,000 written copies in a UTC day it answers 429 until the next UTC day.
+      security:
+        - reportBasic: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewsletterArchiveCopy'}
+      responses:
+        '200':
+          description: The copy's document and what happened to it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [document_id, outcome]
+                properties:
+                  document_id: {type: string, pattern: '^[0-9]{14}-[0-9a-z]{7}$'}
+                  outcome: {enum: [created, updated, unchanged, skipped]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
   /health:
     get:
       operationId: getHealth
@@ -254,6 +290,35 @@ components:
             properties:
               heading: {type: string, minLength: 1, maxLength: 300}
               line: {type: string, maxLength: 400}
+
+    NewsletterArchiveCopy:
+      description: notes.v1 ArchiveDocumentRequest (proto/notes/v1/notes_service.proto), which the notes application checks.
+      type: object
+      additionalProperties: false
+      required: [key, title, markdown]
+      properties:
+        key: {type: string, minLength: 1, maxLength: 300}
+        title: {type: string, minLength: 1, maxLength: 200}
+        folders:
+          type: array
+          maxItems: 3
+          items: {type: string, minLength: 1, maxLength: 100}
+        markdown: {type: string, maxLength: 200000}
+        attributes:
+          type: object
+          maxProperties: 24
+          propertyNames: {pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$', maxLength: 40}
+          additionalProperties: {type: string}
+        assets:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, data_base64]
+            properties:
+              name: {type: string, pattern: '^[a-z0-9][a-z0-9_.-]{0,59}[.](png|jpg|jpeg|webp)$'}
+              data_base64: {type: string, contentEncoding: base64}
 
     NewsletterFeedback:
       type: object

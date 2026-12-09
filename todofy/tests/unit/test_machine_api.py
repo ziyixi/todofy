@@ -32,6 +32,7 @@ MACHINE_SECURITY = {
     "/api/recommendation": [{"reportBasic": []}],
     "/api/newsletter/feedback": [{"reportBasic": []}],
     "/api/newsletter/editions/{issue_date}": [{"reportBasic": []}],
+    "/api/newsletter/archive": [{"reportBasic": []}],
     "/health": [],
 }
 

@@ -1350,6 +1350,11 @@
           "source": "config"
         },
         {
+          "name": "NEWSLETTER_ARCHIVE",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "NEWSLETTER_NOTES",
           "type": "service",
           "source": "config"

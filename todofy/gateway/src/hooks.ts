@@ -1,6 +1,7 @@
 /**
- * Machine endpoints on every TODOFY_HOOKS_HOSTS name: health, the Mail Hero webhook, newsletter reports, and the
- * newsletter's notes for the owner's assistants, relayed to Personal MCP's NewsletterBridge (NEWSLETTER_NOTES).
+ * Machine endpoints on every TODOFY_HOOKS_HOSTS name: health, the Mail Hero webhook, newsletter reports, the
+ * newsletter's notes for the owner's assistants, relayed to Personal MCP's NewsletterBridge (NEWSLETTER_NOTES), and the
+ * newsletter's archive copies, relayed to the notes application's ArchiveDocument (NEWSLETTER_ARCHIVE).
  */
 import { answer, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
@@ -14,6 +15,9 @@ const HOUR_S = 3600;
 /** An edition's headlines are a few KiB; Personal MCP bounds every field again. */
 const MAX_EDITION_BYTES = 64 * 1024;
 const EDITION_PATH = /^\/api\/newsletter\/editions\/(\d{4}-\d{2}-\d{2})$/;
+/** An archive copy: at most 200,000 characters of Markdown and four images of 1.5 MiB, in base64. */
+const MAX_ARCHIVE_BYTES = 9 * 1024 * 1024;
+const DAY_S = 86_400;
 
 /**
  * The UTC hour (YYYY-MM-DDTHH) in which the core last answered a failed Basic login with 429.
@@ -28,6 +32,7 @@ export async function handleHooks(ctx: Context): Promise<Response> {
   if (method === 'GET' && path === '/api/summary') return report(ctx, 'summary');
   if (method === 'GET' && path === '/api/recommendation') return report(ctx, 'recommendation');
   if (method === 'GET' && path === '/api/newsletter/feedback') return basicGate(ctx, () => feedback(ctx));
+  if (method === 'POST' && path === '/api/newsletter/archive') return basicGate(ctx, () => archive(ctx));
   const edition = EDITION_PATH.exec(path);
   if (method === 'PUT' && edition?.[1]) {
     const date = edition[1];
@@ -151,6 +156,41 @@ async function putEdition(ctx: Context, issueDate: string): Promise<Response> {
     return jsonResponse(await notes.putEdition({ ...body, issue_date: issueDate }));
   } catch (error) {
     if (error instanceof Error && error.message.includes('invalid_input')) return errorResponse(requestId, 400, 'invalid_request');
+    return errorResponse(requestId, 503, 'unavailable');
+  }
+}
+
+/**
+ * One archive copy (notes.v1 ArchiveDocumentRequest) for the newsletter's own archive notebook. The notes application
+ * validates every field and answers `invalid_input` (400 here) for anything else, `daily_limit` (429 until the next UTC
+ * day) after 3,000 written copies; the gateway checks only the media type, the size and that the body is an object, and
+ * never logs it.
+ */
+async function archive(ctx: Context): Promise<Response> {
+  const { env, request, requestId } = ctx;
+  const target = env.NEWSLETTER_ARCHIVE;
+  if (!target) return errorResponse(requestId, 503, 'not_configured');
+  if (mediaType(request.headers) !== 'application/json') return errorResponse(requestId, 415, 'unsupported_media_type');
+  const length = request.headers.get('content-length') ?? '';
+  if (/^\d+$/.test(length) && Number(length) > MAX_ARCHIVE_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_ARCHIVE_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return errorResponse(requestId, 400, 'invalid_request');
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return errorResponse(requestId, 400, 'invalid_request');
+  try {
+    return jsonResponse(await target.archiveDocument(body));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('invalid_input')) return errorResponse(requestId, 400, 'invalid_request');
+    if (message.includes('daily_limit')) {
+      const now = nowSeconds();
+      return errorResponse(requestId, 429, 'rate_limited', { 'retry-after': String(DAY_S - (now % DAY_S)) });
+    }
     return errorResponse(requestId, 503, 'unavailable');
   }
 }
