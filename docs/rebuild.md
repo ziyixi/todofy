@@ -266,6 +266,8 @@ Tasks、Personal MCP、Links、Mailsort、Watch、Todofy 和 Home 的最新完�
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Mailsort、MCP、Watch、Links、Home 的完整恢复
+已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Storage 每月把每个第二副本（以及它自己的备份）
+的最新一份逐表恢复进临时库核对（[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；
+它核对字节、行数和数据库完整性，不走各应用自己的恢复代码。Mailsort、MCP、Watch、Links、Home 按应用手册的完整恢复
 目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。
