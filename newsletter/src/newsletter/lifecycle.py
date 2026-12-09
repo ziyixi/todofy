@@ -27,6 +27,7 @@ import newsletter.editor as newsletter_editor
 import newsletter.model_client as model_client
 import newsletter.notes_archive as notes_archive
 import newsletter.notion_api as notion_api
+import newsletter.notion_intake as notion_intake
 import newsletter.notion_journal as notion_journal
 import newsletter.notion_sync as notion_sync
 import newsletter.ownership as ownership
@@ -197,8 +198,9 @@ async def service_lifespan(
                 else None
             )
             # Real Notion writes go through the dual-database sync below. The
-            # worker's packet projection only serves the offline fixture.
-            notion_v2 = settings.notion_backend == "notion"
+            # worker's packet projection only serves the offline fixture. The
+            # journal-only mode keeps the sync's journal, without Notion.
+            notion_v2 = settings.notion_backend in {"notion", "journal"}
             chosen_notion = notion or (
                 adapters.FakeNotion(settings.data_dir / "notion")
                 if settings.notion_backend == "fake"
@@ -269,19 +271,21 @@ async def service_lifespan(
             app.state.store, app.state.worker = store, worker
             app.state.runs = runs
             app.state.workflow_state = workflow_state
-            sync = None
+            sync = journal = intake = None
             if notion_v2:
+                # Same destination pair in both modes: the journal's binding
+                # never changes, so either mode can follow the other.
+                journal = notion_journal.NotionJournal(
+                    store,
+                    {
+                        "materials": settings.notion_materials_data_source_id,
+                        "editions": settings.notion_editions_data_source_id,
+                        "include_personal": settings.notion_archive_private,
+                    },
+                )
+            if journal and settings.notion_backend == "notion":
                 sync = notion_sync.NotionSync(
-                    notion_journal.NotionJournal(
-                        store,
-                        {
-                            "materials": (
-                                settings.notion_materials_data_source_id
-                            ),
-                            "editions": settings.notion_editions_data_source_id,
-                            "include_personal": settings.notion_archive_private,
-                        },
-                    ),
+                    journal,
                     notion_api.NotionWorkspace(
                         settings.notion_token,
                         settings.notion_materials_data_source_id,
@@ -289,18 +293,21 @@ async def service_lifespan(
                     ),
                     include_personal=settings.notion_archive_private,
                 )
+            elif journal:
+                intake = notion_intake.NotionIntake(
+                    journal, include_personal=settings.notion_archive_private
+                )
             app.state.notion_sync = sync
             task = asyncio.create_task(worker.run()) if start_worker else None
             app.state.worker_task = task
+            consumer = sync or intake
             sync_task = (
-                asyncio.create_task(sync.run())
-                if sync and start_worker
+                asyncio.create_task(consumer.run())
+                if consumer and start_worker
                 else None
             )
             app.state.notion_sync_task = sync_task
-            archive = notes_archive.configured(
-                settings, sync.journal if sync else None
-            )
+            archive = notes_archive.configured(settings, journal)
             app.state.notes_archive = archive
             archive_task = (
                 asyncio.create_task(archive.run())

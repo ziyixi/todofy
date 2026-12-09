@@ -25,8 +25,10 @@ import newsletter.contracts as contracts
 import newsletter.drain as drain
 import newsletter.editor as editor
 import newsletter.lifecycle as lifecycle
+import newsletter.notes_archive as notes_archive
 import newsletter.notion_cli as notion_cli
 import newsletter.notion_content as newsletter_notion_content
+import newsletter.notion_intake as notion_intake
 import newsletter.notion_journal as notion_journal
 import newsletter.notion_sync as notion_sync
 import newsletter.preflight as preflight
@@ -1338,6 +1340,116 @@ async def test_consumers_stop_before_store_and_skip_legacy_projection(
         ).read_bytes() == before
         assert not app.state.store.db.execute("SELECT 1 FROM sends").fetchone()
     assert events == ["worker-start", "sync-start", "sync-stop", "worker-stop"]
+
+
+def journal_settings(live_settings):
+    return dataclasses.replace(
+        live_settings,
+        notion_backend="journal",
+        notion_token="",
+        notes_archive="todofy",
+        todofy_backend="todofy",
+        todofy_base_url="https://daily.example.test",
+        todofy_user="synthetic-user",
+        todofy_password="synthetic-password",
+        editor_token="synthetic-editor-token-0001",
+        send_token="synthetic-send-token-00002",
+    )
+
+
+async def test_journal_mode_imports_for_the_notes_without_notion(
+    live_settings, monkeypatch
+):
+    events = []
+
+    async def checked(*args, **kwargs):
+        return preflight.PreflightReport((), ())
+
+    def idle(name):
+        async def run(self):
+            events.append(name + "-start")
+            try:
+                await asyncio.Event().wait()
+            finally:
+                events.append(name + "-stop")
+
+        return run
+
+    def no_notion(*args, **kwargs):
+        raise AssertionError("journal mode must not build a Notion client")
+
+    monkeypatch.setattr(preflight, "preflight", checked)
+    monkeypatch.setattr(worker.Worker, "run", idle("worker"))
+    monkeypatch.setattr(notion_intake.NotionIntake, "run", idle("intake"))
+    monkeypatch.setattr(notes_archive.NotesArchive, "run", idle("archive"))
+    monkeypatch.setattr(notion_sync, "NotionSync", no_notion)
+    monkeypatch.setattr(lifecycle.notion_api, "NotionWorkspace", no_notion)
+    settings = journal_settings(live_settings)
+    settings.validate()
+    app = fastapi.FastAPI()
+    async with lifecycle.service_lifespan(
+        app, settings=settings, editor=editor.MockEditor()
+    ):
+        await asyncio.sleep(0)
+        assert sorted(events) == [
+            "archive-start",
+            "intake-start",
+            "worker-start",
+        ]
+        assert app.state.notion_sync is None
+        assert isinstance(app.state.notes_archive, notes_archive.NotesArchive)
+        assert app.state.worker.skip_packet_projection
+        assert app.state.worker.pipeline.packet_projection is False
+    assert {"archive-stop", "intake-stop", "worker-stop"} <= set(events)
+
+
+def test_journal_mode_needs_the_notes_copy_and_its_destination(
+    live_settings,
+):
+    settings = journal_settings(live_settings)
+    settings.validate()
+    for change in (
+        {"notes_archive": "disabled"},
+        {"todofy_backend": "disabled"},
+    ):
+        with pytest.raises(ValueError, match="NEWSLETTER_NOTION=journal"):
+            dataclasses.replace(settings, **change).validate()
+    with pytest.raises(ValueError, match="NEWSLETTER_NOTION=journal keeps"):
+        dataclasses.replace(
+            settings,
+            notion_materials_data_source_id="",
+            notion_editions_data_source_id="",
+        ).validate()
+    with pytest.raises(ValueError, match="NEWSLETTER_NOTION must be"):
+        dataclasses.replace(settings, notion_backend="siyuan").validate()
+
+
+async def test_intake_run_imports_until_cancelled_and_survives_failures(
+    tmp_path, monkeypatch
+):
+    store = newsletter_store.Store(tmp_path / "intake.sqlite3", "mock")
+    journal = notion_journal.NotionJournal(store, DESTINATION)
+    intake = notion_intake.NotionIntake(journal, include_personal=False)
+    results = [ValueError("synthetic"), 2, 0]
+    waits = []
+
+    def scan():
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        if not results:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(intake, "scan", scan)
+    monkeypatch.setattr(notion_intake.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await intake.run()
+    assert waits == [60, 1, 60]
+    store.close()
 
 
 async def test_destination_failure_does_not_leave_content_worker_running(

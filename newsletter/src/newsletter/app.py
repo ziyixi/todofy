@@ -115,7 +115,12 @@ def create_app(
                     editorial_pb2.CollectionRun,
                     202,
                 )
-            if settings.mode == "live" and settings.notion_backend != "notion":
+            # The journal-only mode keeps its copy in the notes archive
+            # (settings require it there).
+            if settings.mode == "live" and settings.notion_backend not in {
+                "notion",
+                "journal",
+            }:
                 raise fastapi.HTTPException(
                     409, "Full live collection requires Notion persistence"
                 )
