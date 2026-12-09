@@ -53,8 +53,8 @@ jobs:
     name: Release pinned private sources
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    # A slow private rollout plus its later observation and checks; restore-check carries a 60m pod deadline.
-    timeout-minutes: ${{ inputs.operation == 'restore-check' && 75 || 45 }}
+    # A slow private rollout plus its later observation and checks; restore-check carries a 3h pod deadline.
+    timeout-minutes: ${{ inputs.operation == 'restore-check' && 200 || 45 }}
     environment: production
     steps:
       # First, inside the private-production lock and before any private action: a caller that asks for it releases

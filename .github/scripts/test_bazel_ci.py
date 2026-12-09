@@ -2307,7 +2307,7 @@ exec "$SYNTHETIC_GIT" "$@"
         # The private rollout may wait out its whole startup window before observation and checks begin.
         self.assertEqual(
             publisher["jobs"]["release"]["timeout-minutes"],
-            "${{ inputs.operation == 'restore-check' && 75 || 45 }}",
+            "${{ inputs.operation == 'restore-check' && 200 || 45 }}",
         )
 
     def test_ci_triggers_are_only_push_and_dispatch(self):
