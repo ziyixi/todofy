@@ -246,6 +246,7 @@ workflow attempt 照常。
 
 ### 只留日志、不写 Notion
 
+生产清单自 2026-12-09 起使用这个模式（`platform/k3s/newsletter/deployment.yaml` 覆盖私有设置里的 `notion`）。
 `NEWSLETTER_NOTION=journal` 时只运行日志导入（`notion_intake.py` 的 `run`），不建 Notion 客户端、不读写 Notion，
 笔记副本照常从同一份日志复制。两个 data source ID 必须保留：日志绑定的目的地不变，所以随时改回 `notion` 时，
 Notion 同步会把这段时间新增的实体和版本补写上去，不需要迁移。`NOTION_TOKEN` 不再使用，可以留着。

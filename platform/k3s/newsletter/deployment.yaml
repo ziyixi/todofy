@@ -59,6 +59,10 @@ spec:
             # Archive copies into the owner's notes, relayed by Todofy's hooks host (notes_archive.py).
             - name: NEWSLETTER_NOTES_ARCHIVE
               value: todofy
+            # Owner, 2026-12-09: the notes copy replaces the Notion copy. Overrides the settings secret's `notion`: the
+            # journal is still filled, nothing is written to Notion. Remove to write Notion again; it catches up.
+            - name: NEWSLETTER_NOTION
+              value: journal
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -1,8 +1,8 @@
 # Newsletter without Notion writes
 
 Branch: claude/project-thread-1k97pm
-Status: in-progress
-Updated: 2026-12-09
+Status: merged
+Archived: 2026-12-09
 
 ## Done
 
@@ -13,7 +13,14 @@ Updated: 2026-12-09
 - Docs: `newsletter/docs/notion.md#只留日志不写-notion`, `.env.example`, README.
 - Local checks: `test_notion_sync.py`, `test_notes_archive.py`, `test_preflight.py` pass; ruff, mypy clean.
 
-## To do
+## Switch
 
-- The production switch (`NEWSLETTER_NOTION=journal` in `platform/k3s/newsletter/deployment.yaml`, overriding the
-  secret's `notion`) lands only after the owner decides to stop the Notion copy; existing Notion pages stay untouched.
+- Owner, 2026-12-09 (decision card): stop the Notion copy. `platform/k3s/newsletter/deployment.yaml` sets
+  `NEWSLETTER_NOTION=journal`, overriding the settings secret's `notion`. Existing Notion pages stay untouched; removing
+  the entry writes Notion again and catches up.
+- Before the switch Home showed `unknown_notion_entities`/`unknown_notion_versions` at 0, so no uncertain Notion write
+  is left behind. The notes archive acceptance (`2026-12-09-notes-archive-acceptance.md`) was observed first.
+
+## Follow-up
+
+- `handoff/newsletter-notion-journal-acceptance.md`.
