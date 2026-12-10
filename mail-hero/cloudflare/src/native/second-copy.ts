@@ -16,8 +16,8 @@
  * snapshot holds (its control export names its tables). Without the binding nothing is copied and Ops hears nothing.
  */
 import {
-  copyDue, copyFacts, copyOps, manifestJson, runCopy, type BackupObjects, type CopyDeps, type CopyFacts, type CopyKv,
-  type Newest, type SourceObject,
+  contentHashOf, COPY_KEY, copyDue, copyFacts, copyOps, manifestJson, runCopy, type BackupObjects, type CopyDeps,
+  type CopyFacts, type CopyKv, type CopyState, type Newest, type SourceObject,
 } from '@ziyixi/backup-copy';
 
 /** The newest complete snapshot, as the runner completed it (recordNewest): the copy's `newest`. */
@@ -124,4 +124,239 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv): CopyFacts {
 export function secondCopyOps(facts: CopyFacts | null | undefined, now: number) {
   if (facts === null || facts === undefined) return { counters: {}, warnings: [] };
   return copyOps(facts, now, SECOND_COPY_STALE_MS);
+}
+
+// ---- Rolling retention ------------------------------------------------------------------------------------------
+
+/*
+ * The copy keeps the newest KEEP_SNAPSHOTS complete snapshots (owner 2026-12-10; docs/backup-second-copies.md "Rolling
+ * retention"). Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest
+ * snapshot copied (status ok), a retention job lists `snapshots-v2/`, keeps the newest seven complete ones (the copied
+ * one among them) and retires every file under a snapshot prefix older than the oldest kept one; then every object file
+ * under `objects/` that no kept manifest names. The kept manifests are read from BACKUP_STORE and must have the bytes the
+ * namespace holds: without all seven, no object file is retired that day. It writes a storage-cleanup-v1 manifest of at
+ * most MAX_RETIRED entries, with the kept manifests as its roots, and asks Storage to `retire` it: Storage checks every
+ * root and entry again, moves the entries into the namespace's trash and deletes them only after its grace period.
+ * A copy that starts or completes while a job runs (its copied snapshot changes) drops the job: it plans again later.
+ * Nothing here reads a mail's content: keys, revisions, sizes and hashes only.
+ */
+export const KEEP_SNAPSHOTS = 7;
+export const RETENTION_KEY = 'second_copy_retention';
+export const RETENTION_INTERVAL_MS = 86_400_000;
+export const RETENTION_RETRY_MS = 3_600_000;
+/** Storage's bounds on one cleanup manifest (storage/worker/src/cleanup.ts): its entries and its JSON. */
+export const MAX_RETIRED = 1000;
+export const MAX_CLEANUP_BYTES = 256 * 1024;
+/** The snapshot listing is read in one step, at most this many pages; `objects/` at most OBJECT_PAGES_PER_STEP a step. */
+export const SNAPSHOT_PAGES = 40;
+export const OBJECT_PAGES_PER_STEP = 10;
+const SNAPSHOTS_ROOT = 'snapshots-v2/';
+const CLEANUP_PREFIX = '.storage-cleanup/';
+const NAMESPACE = 'mail-hero-copies';
+const SNAPSHOT_PREFIX = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\//;
+
+/** One listed object as the cleanup manifest names it. */
+export interface Listed { readonly key: string; readonly revision: string; readonly size_bytes: number; readonly content_hash: string }
+export interface RetentionJob {
+  /** The copied snapshot the job planned with: another one drops the job. */
+  readonly copied: string;
+  readonly kept: readonly { readonly key: string; readonly revision: string; readonly content_hash: string }[];
+  entries: Listed[];
+  /** Whether the job still lists `objects/`, and from where. */
+  objects: boolean;
+  cursor: string;
+  /** Files were left out at a bound (MAX_RETIRED, the manifest's bytes): the next job comes within the hour. */
+  cut: boolean;
+  /** Object files were not considered: a kept manifest was not in BACKUP_STORE with the namespace's bytes. */
+  unchecked: boolean;
+  /** The cleanup manifest this job wrote, once it did: a later step only asks Storage to retire it again. */
+  manifest_id?: string;
+}
+export interface RetentionState {
+  next_at: number;
+  job: RetentionJob | null;
+  /** Object files no kept snapshot names may be left: the next job lists `objects/` with no snapshot to retire too. */
+  objects_pending?: boolean;
+  last: { readonly at: number; readonly code: string; readonly manifest_id?: string; readonly entries?: number } | null;
+}
+/** BackupObjects with `retire`, which Storage gives a namespace under rolling retention. */
+interface Retiring extends BackupObjects { retire(manifestId: string): Promise<unknown> }
+
+const retiring = (copies: BackupObjects | undefined): copies is Retiring =>
+  copies !== undefined && typeof (copies as Partial<Retiring>).retire === 'function';
+
+function listed(value: unknown): Listed | null {
+  if (!isRecord(value) || typeof value.key !== 'string' || typeof value.revision !== 'string' || !isCount(value.size_bytes)
+    || typeof value.content_hash !== 'string') return null;
+  return { key: value.key, revision: value.revision, size_bytes: value.size_bytes, content_hash: value.content_hash };
+}
+
+/** One listing page: its objects and the continuation, or null when the answer is not one. */
+async function page(copies: BackupObjects, prefix: string, cursor: string): Promise<{ objects: Listed[]; next: string } | null> {
+  const answer = await copies.list(prefix, cursor, 100);
+  if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string') return null;
+  const objects = (answer.objects as unknown[]).map(listed);
+  return objects.every((item) => item !== null) ? { objects: objects as Listed[], next: answer.next_cursor } : null;
+}
+
+/**
+ * What a listing of `snapshots-v2/` retires: the newest KEEP_SNAPSHOTS complete snapshots' manifests (newest first), and
+ * every file under a snapshot prefix older than the oldest kept one (complete or not), in key order. Nothing while
+ * seven or fewer are complete.
+ */
+export function plan(files: readonly Listed[]): { kept: Listed[]; retired: Listed[] } {
+  const manifests = files.filter((file) => MANIFEST_KEY.test(file.key)).sort((a, b) => (a.key < b.key ? 1 : -1));
+  if (manifests.length <= KEEP_SNAPSHOTS) return { kept: manifests, retired: [] };
+  const kept = manifests.slice(0, KEEP_SNAPSHOTS);
+  const oldest = kept[kept.length - 1]!.key.slice(0, -'manifest.json'.length);
+  const retired = files.filter((file) => {
+    const prefix = SNAPSHOT_PREFIX.exec(file.key)?.[0];
+    return prefix !== undefined && prefix < oldest;
+  }).sort((a, b) => (a.key < b.key ? -1 : 1));
+  return { kept, retired };
+}
+
+/** The object files the kept manifests name, read from BACKUP_STORE; null unless every one is there with the bytes the
+ * namespace holds. */
+async function referenced(bucket: R2Bucket, kept: RetentionJob['kept']): Promise<ReadonlySet<string> | null> {
+  const names = new Set<string>();
+  for (const manifest of kept) {
+    const object = await bucket.get(manifest.key);
+    if (object === null) return null;
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    if (await contentHashOf(bytes) !== manifest.content_hash) return null;
+    const objects = sharedObjects(new TextDecoder().decode(bytes));
+    if (objects.size === 0) return null;
+    for (const name of objects) names.add(name);
+  }
+  return names;
+}
+
+function retentionState(kv: CopyKv): RetentionState {
+  const value = kv.get<RetentionState>(RETENTION_KEY);
+  return isRecord(value) && Number.isSafeInteger(value.next_at) ? value : { next_at: 0, job: null, last: null };
+}
+
+/** The snapshot the copy holds while it is idle with the newest one copied (status ok); null otherwise. */
+function idleCopy(env: CopyEnv, kv: CopyKv): string | null {
+  if (secondCopyFacts(env, kv).status !== 'ok') return null;
+  return kv.get<CopyState>(COPY_KEY)?.copied?.prefix ?? null;
+}
+
+/**
+ * When the next retention step is due: Infinity without the binding (or Storage's `retire`), while `held`, and while
+ * the copy is not idle with the newest snapshot copied.
+ */
+export function retentionDue(env: CopyEnv, kv: CopyKv, held: boolean): number {
+  if (held || env.BACKUP_STORE === undefined || !retiring(env.BACKUP_COPIES) || idleCopy(env, kv) === null) return Infinity;
+  return retentionState(kv).next_at;
+}
+
+/** The manifest id of a retention written at `now`: `retention-<UTC time>`. */
+export function retentionId(now: number): string {
+  return 'retention-' + new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'z').toLowerCase();
+}
+
+/** The cleanup manifest's bytes and how many of the job's entries it names: cut until it is within Storage's bound. */
+function cleanupManifest(id: string, now: number, job: RetentionJob): { bytes: Uint8Array<ArrayBuffer>; entries: number } {
+  const entries = job.entries.slice(0, MAX_RETIRED);
+  for (;;) {
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      format: 'storage-cleanup-v1', manifest_id: id, namespace: NAMESPACE, created_at: new Date(now).toISOString(),
+      roots: job.kept.map((root) => ({ namespace: NAMESPACE, key: root.key, revision: root.revision })), entries,
+    }));
+    if (bytes.byteLength <= MAX_CLEANUP_BYTES) return { bytes, entries: entries.length };
+    entries.length = Math.floor(entries.length * 0.9);
+  }
+}
+
+const errorCode = (error: unknown): string =>
+  error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message.toLowerCase() : 'internal';
+
+/** One retention step due at `now`. */
+export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promise<void> {
+  const copies = env.BACKUP_COPIES, bucket = env.BACKUP_STORE;
+  const copied = idleCopy(env, kv);
+  if (!retiring(copies) || bucket === undefined || copied === null) return;
+  const state = retentionState(kv);
+  const save = (job: RetentionJob | null, nextAt = state.next_at, code?: string) => kv.put(RETENTION_KEY, {
+    ...state, next_at: nextAt, job, ...(code === undefined ? {} : { last: { at: now, code } }),
+  } satisfies RetentionState);
+  const end = (code: string, job: RetentionJob | null, nextIn: number) => {
+    const entries = job?.manifest_id === undefined ? undefined : job.entries.length;
+    kv.put(RETENTION_KEY, {
+      next_at: now + nextIn, job: null, objects_pending: job === null ? state.objects_pending === true : job.cut || job.unchecked,
+      last: { at: now, code, ...(job?.manifest_id === undefined ? {} : { manifest_id: job.manifest_id, entries }) },
+    } satisfies RetentionState);
+    console.log(JSON.stringify({ second_copy_retention: { code, ...(entries === undefined ? {} : { entries }) } }));
+  };
+  let job = state.job;
+  if (job !== null && job.copied !== copied) {
+    // A copy ran since the job planned: what the kept snapshots name may have changed. Plan again.
+    save(null);
+    return;
+  }
+  try {
+    if (job === null) {
+      const files: Listed[] = [];
+      let cursor = '';
+      for (let pages = 0; ; pages += 1) {
+        if (pages >= SNAPSHOT_PAGES) { end('snapshots_too_many', null, RETENTION_INTERVAL_MS); return; }
+        const answer = await page(copies, SNAPSHOTS_ROOT, cursor);
+        if (answer === null) { end('list_invalid', null, RETENTION_RETRY_MS); return; }
+        files.push(...answer.objects);
+        cursor = answer.next;
+        if (cursor === '') break;
+      }
+      const { kept, retired } = plan(files);
+      if (!kept.some((file) => file.key === copied + 'manifest.json')) { end('copied_not_kept', null, RETENTION_RETRY_MS); return; }
+      if (kept.length < KEEP_SNAPSHOTS || (retired.length === 0 && state.objects_pending !== true)) { end('nothing', null, RETENTION_INTERVAL_MS); return; }
+      const cut = retired.length > MAX_RETIRED;
+      save({
+        copied, kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),
+        entries: retired.slice(0, MAX_RETIRED), objects: retired.length < MAX_RETIRED, cursor: '', cut, unchecked: false,
+      });
+      return;
+    }
+    if (job.objects && job.manifest_id === undefined) {
+      const names = await referenced(bucket, job.kept);
+      if (names === null) { job.objects = false; job.unchecked = true; }
+      for (let pages = 0; names !== null && job.objects && pages < OBJECT_PAGES_PER_STEP; pages += 1) {
+        const answer = await page(copies, OBJECTS_ROOT, job.cursor);
+        if (answer === null) { end('list_invalid', null, RETENTION_RETRY_MS); return; }
+        for (const object of answer.objects) {
+          if (!OBJECT_PATH.test(object.key) || names.has(object.key)) continue;
+          if (job.entries.length >= MAX_RETIRED) { job.cut = true; break; }
+          job.entries.push(object);
+        }
+        job.cursor = answer.next;
+        if (job.cursor === '' || job.cut) job.objects = false;
+      }
+      save(job);
+      if (job.objects) return;
+    }
+    if (job.entries.length === 0) { end('nothing', job, RETENTION_INTERVAL_MS); return; }
+    if (job.manifest_id === undefined) {
+      const id = retentionId(now);
+      const manifest = cleanupManifest(id, now, job);
+      if (manifest.entries < job.entries.length) { job.entries = job.entries.slice(0, manifest.entries); job.cut = true; }
+      await copies.create(CLEANUP_PREFIX + id + '.json', manifest.bytes.byteLength, await contentHashOf(manifest.bytes),
+        new Response(manifest.bytes).body!);
+      job.manifest_id = id;
+      save(job);
+    }
+    try {
+      await copies.retire(job.manifest_id);
+    } catch (error) {
+      // An earlier ask started it and its answer was lost.
+      if (!(error instanceof Error && error.message === 'MANIFEST_REUSED')) {
+        // Another batch runs in Storage (BUSY), or the ask failed: ask again within the hour, with the same manifest.
+        save(job, now + RETENTION_RETRY_MS, errorCode(error));
+        return;
+      }
+    }
+    end('retired', job, job.cut ? RETENTION_RETRY_MS : RETENTION_INTERVAL_MS);
+  } catch (error) {
+    end(errorCode(error), null, RETENTION_RETRY_MS);
+  }
 }

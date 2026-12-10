@@ -337,8 +337,9 @@ describe('a drill', () => {
 });
 
 describe('which apps, and when', () => {
-  it('drills every second copy but the private one, and Storage itself last when its bucket is bound', () => {
-    const callers = new Map([['tasks', 'tasks-copies'], ['private-backup', 'private-backup-copies'], ['home', 'home-copies']]);
+  it('drills every second copy but the private one and Mail Hero\'s, and Storage itself last when its bucket is bound', () => {
+    const callers = new Map([['tasks', 'tasks-copies'], ['private-backup', 'private-backup-copies'], ['home', 'home-copies'],
+      ['mail-hero', 'mail-hero-copies']]);
     expect(drilledApps(callers, true)).toEqual(['home', 'tasks', 'storage']);
     expect(drilledApps(callers, false)).toEqual(['home', 'tasks']);
     expect(drillDue(null, [], NOW)).toBe(Infinity);

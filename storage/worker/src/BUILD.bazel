@@ -6,6 +6,9 @@ package(default_visibility = ["//storage:__subpackages__"])
 
 exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//storage:__subpackages__"])
 
+# The monthly drill's exclusions, which the platform completeness check reads (tools/service-catalog/completeness.py).
+filegroup(name = "drill_exclusions", srcs = ["drill.ts"], visibility = ["//tools/service-catalog/tests:__pkg__"])
+
 copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "application_sources_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "lint_sources", srcs = glob(["*.ts"]))

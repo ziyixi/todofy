@@ -59,6 +59,7 @@ unittest_test(
         "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
         "//handoff:files",
         "//packages/ui-shell/src:lib",
+        "//storage/worker/src:drill_exclusions",
         "//tools:repository_test_data",
         "//tools/service-catalog:python_sources",
     ],

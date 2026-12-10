@@ -155,10 +155,13 @@ class RepositoryTests(unittest.TestCase):
         pending = sorted((app, name, item["handoff"]) for app, platform in loaded.platform.items()
                          for name, item in platform["capabilities"].items() if item["opt_out"] == "pending")
         self.assertEqual(pending, [
-            ("mail-hero", "restore_drill", "mail-hero-second-copy"), ("mail-hero", "second_copy", "mail-hero-second-copy"),
+            ("mail-hero", "restore_drill", "mail-hero-copy-drill"),
             ("model-router", "restore_drill", "platform-capability-gaps"), ("newsletter", "second_copy", "platform-capability-gaps"),
             ("platform", "second_copy", "platform-capability-gaps"), ("recall", "restore_drill", "platform-capability-gaps"),
         ])
+
+    def test_the_drill_leaves_out_the_private_copy_and_mail_hero(self):
+        self.assertEqual(completeness.drill_excluded(catalog.load_catalog().root), frozenset({"mail-hero", "private-backup"}))
 
     def test_vault_checklist_names_manual_owner_machine_and_held_credentials(self):
         rows = completeness.vault_checklist(catalog.load_catalog())
@@ -229,6 +232,16 @@ class FindingTests(unittest.TestCase):
         fixture.demo(platform=platform, bindings='[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "demo-backups"\n')
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "restore_drill")])
+
+    def test_a_storage_drill_of_a_copy_the_drill_leaves_out(self):
+        fixture = Fixture(self)
+        fixture.write("storage/worker/src/drill.ts", "export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);\n")
+        self.assertEqual(fixture.findings(), [])
+        fixture.write("storage/worker/src/drill.ts", "export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['demo', 'private-backup']);\n")
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "restore_drill")])
+        fixture.write("storage/worker/src/drill.ts", "export const DRILL_EXCLUDED = new Set();\n")
+        with self.assertRaises(catalog.CatalogError):
+            fixture.findings()
 
     def test_a_self_drill_without_its_signals(self):
         fixture = Fixture(self)
