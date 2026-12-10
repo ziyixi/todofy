@@ -366,7 +366,11 @@ Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github
 unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
-`reconcile-record-options`) is every unit the shared release recipe publishes.
+`reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
+action `.github/actions/release-<unit>` is generated too ([`worker-release.yml`](../.github/workflows/worker-release.yml)
+regions `release-steps` and `release-url`): each input the action declares gets the GitHub secret of the same name in
+upper snake case, `cf-api-token` the deploy token, `required` the preflight's answer and an input `<name>-file` the file
+`<name>.json` the recipe writes.
 
 The check above proves the repository consistent, not that a declared capability runs. Home closes that loop at run
 time: [`capability-report.ts`](../dashboard/worker/src/capability-report.ts) (region `capability-reports`) lists, for
