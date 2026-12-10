@@ -28,7 +28,7 @@ import { BACKUP_KEY, LATEST, rowLine, timestamp, type BackupStorage, type SqlBac
 /** The restore's state in the object's KV (every app stored it under this key). */
 export const RESTORE_KEY = 'restore';
 /** Row JSON a step loads (at least one part), from at most RESTORE_STEP_PARTS parts. */
-export const RESTORE_STEP_BYTES = 4 << 20;
+export const RESTORE_STEP_BYTES = 4_194_304; // 4 MiB (a literal, see write.ts's constants)
 export const RESTORE_STEP_PARTS = 20;
 export const RESTORE_CONTINUE_MS = 1000;
 export const RESTORE_RETRY_MS = 30_000;
