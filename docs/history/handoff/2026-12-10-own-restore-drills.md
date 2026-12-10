@@ -1,8 +1,8 @@
 # Own restore drills: each app restores its newest backup monthly with its own restore code
 
 Branch: claude/project-thread-x003io
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
