@@ -32,9 +32,14 @@ After reviewing a metadata change, regenerate with:
 
 ```sh
 python3 tools/service-catalog/catalog.py
-git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts
+python3 tools/service-catalog/rebuild_order.py --write
+git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
+
+`rebuild_order.py --write` rewrites the [rebuild plan](rebuild.md#rebuild-plan) between `<!-- BEGIN rebuild-plan -->`
+and `<!-- END rebuild-plan -->`: the deploy order from the bindings and one row per app from its `[platform]` block.
+`//tools/service-catalog:completeness_test` fails while that region is stale.
 
 Generation replaces only the explicit `BEGIN/END service-catalog` regions. It fails if a boundary is
 missing or ambiguous. Commit the manifests and generated literal regions together. `--check` writes

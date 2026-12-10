@@ -5,7 +5,7 @@
 
 首次部署需要修改 [cloud.toml](../config/cloud.toml)，填写仓库外的一个私有 JSON，运行 bootstrap，再做一次 VPS 主机初始化。
 资源 ID 自动写入 [resources.toml](../config/resources.toml)。账户启用、OAuth 注册和应用登录需要 owner 完成。
-历史恢复见 [恢复边界](#data-recovery)，实际验收见 [实施记录](rebuild-verification.md)。
+发布顺序和各应用的数据清单见 [重建计划](#rebuild-plan)，历史恢复见 [恢复边界](#data-recovery)，实际验收见 [实施记录](rebuild-verification.md)。
 
 ## 1. 准备账户
 
@@ -242,6 +242,46 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" \
 即使其他 job 失败，成功生成的同 SHA bundle 仍可用于该发布。Actions artifact 保留 30 天；下载后自行保留。
 过期时用原接受 SHA 和账本中的两个 digest，按 [固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
 
+## Rebuild plan
+
+<!-- BEGIN rebuild-plan -->
+<!-- 由 tools/service-catalog/rebuild_order.py --write 按绑定和 app.toml 的 [platform] 生成，不要手改。 -->
+
+新账户按绑定顺序发布 Worker，被绑定的先发：
+
+1. 先发占位（只导出绑定用到的入口，随后由真实版本覆盖）：`personal-mcp`（入口 `NewsletterBridge`、`Ops`），以及私有仓库的 1 个 Worker。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `mail-hero` → `mailsort` → `todofy-core` → `todofy` → `tasks` → `watch` → `home` → `personal-mcp`。
+   互相绑定的 `home`、`personal-mcp`、`tasks`、`todofy`、`watch` 靠占位打开循环。
+
+各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
+
+| 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |
+| --- | --- | --- | --- | --- | --- |
+| `fleet` | Cloudflare | 无：只存最近一次上报和指标，下次上报即重建 | — | — | — |
+| `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 待补：只有 R2 备份，还没有恢复演练 |
+| `newsletter-console` | Cloudflare | 无 | — | — | — |
+| `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 待补：存档还没有定期回读核对 |
+| `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
+| `website` | Cloudflare | 无 | — | — | — |
+| `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
+| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | 待补：副本是原生快照格式，Storage 月度演练还读不了 |
+| `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | Storage 每月 |
+| `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
+| `tasks` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `tasks-copies` | Storage 每月 |
+| `watch` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `watch-copies` | Storage 每月 |
+| `dashboard` | Cloudflare | 有 | R2 `HOME_BACKUPS` | Dropbox `home-copies` | Storage 每月 |
+| `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | Storage 每月 |
+| `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
+| `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | 待补：每日备份只进 Storage 一处 | Storage 每月 |
+| `platform` | VPS | 有；卷 `observer-state`、`platform-state` | VPS 作业 `platform-backup` | 待补：发布记录的每日备份只进 Storage 一处 | Storage 每月 |
+
+换服务器或账户后由 owner 重新做的凭据（不进 vault）：
+
+- `codex-gateway` 的 `codex_login`：换服务器后重新登录 Codex
+
+私有应用的声明和发布在私有仓库。
+<!-- END rebuild-plan -->
+
 ## Data recovery
 
 空环境 bootstrap 创建空业务状态。历史恢复先停旧写入，保留冻结事件身份、原加密材料、数据库/对象、
@@ -257,9 +297,12 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
 | Newsletter 与发布账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；发布账本属于原主机，新安装另起，旧账本只按需离线恢复查看 |
+| Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
+| Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
+| Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；没有恢复回 Worker 的工具，存档本身就是历史 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
-Tasks、Personal MCP、Links、Mailsort、Watch、Todofy、Home 和 Mail Hero 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
+[重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）：R2 丢失时，把对应命名空间里的 `backups/<job start>/`
 （Watch 另加清单列出的 `evidence/`）下载进新桶，再按各应用手册恢复（副本里没有 `latest.json`，Home 的恢复按名指定
 这份备份）。Mail Hero 的副本只留最新 7 份快照（滚动保留），对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`

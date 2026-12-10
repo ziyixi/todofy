@@ -1,4 +1,5 @@
-"""Rebuild order: the repository's bindings give a complete callee-first plan; synthetic graphs show each rule."""
+"""Rebuild order: the repository's bindings give a complete callee-first plan; synthetic graphs show each rule; and
+docs/rebuild.md shows the current plan and every app's declared recovery capabilities."""
 
 import sys
 import unittest
@@ -53,6 +54,54 @@ class RepositoryPlanTest(unittest.TestCase):
                 self.assertTrue(name in self.plan.external or name in in_cycle)
         for cycle in self.plan.cycles:
             self.assertTrue(set(cycle) & set(self.plan.placeholders), cycle)
+
+
+class RebuildDocTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.catalog = catalog.load_catalog()
+        cls.plan = rebuild_order.plan(cls.catalog)
+        cls.region = rebuild_order.doc_region(cls.catalog)
+
+    def test_the_doc_shows_the_current_plan(self) -> None:
+        current = (self.catalog.root / rebuild_order.DOC).read_text()
+        self.assertEqual(rebuild_order.doc_file(self.catalog), current,
+                         "run python3 tools/service-catalog/rebuild_order.py --write")
+
+    def test_every_app_has_one_row_in_deploy_order_first(self) -> None:
+        rows = [line.split(" | ")[0].removeprefix("| ") for line in self.region.splitlines() if line.startswith("| `")]
+        self.assertEqual(sorted(rows), sorted(f"`{app}`" for app in self.catalog.platform))
+        owner = {worker["script"]: worker["app"] for worker in self.catalog.workers}
+        first = list(dict.fromkeys(owner[script] for script in self.plan.order))
+        self.assertEqual(rows[:len(first)], [f"`{app}`" for app in first])
+
+    def test_private_workers_are_counted_not_named(self) -> None:
+        for name in self.plan.external:
+            with self.subTest(name=name):
+                self.assertNotIn(f"`{name}`", self.region)
+                for entrypoint in self.plan.placeholders[name]:
+                    self.assertNotIn(entrypoint, self.region)
+
+    def test_cells_say_what_is_declared_or_why_not(self) -> None:
+        self.assertEqual(rebuild_order.backup_cell({"form": "process", "name": "checkpoint", "every_hours": 1}),
+                         "进程 `checkpoint`，每 1 小时")
+        self.assertEqual(rebuild_order.backup_cell({"form": "binding", "name": "BACKUPS", "every_hours": None}),
+                         "R2 `BACKUPS`")
+        self.assertEqual(rebuild_order.drill_cell({"by": "self", "job": "drill"}), "自带（`drill`）")
+        self.assertEqual(rebuild_order.drill_cell({"by": "storage", "job": None}), "Storage 每月")
+        self.assertEqual(rebuild_order.skipped({"opt_out": "covered_by", "note": "x", "app": "storage"}), "随 `storage`")
+        self.assertEqual(rebuild_order.skipped({"opt_out": "pending", "note": "还没做", "app": None}), "待补：还没做")
+        block = {"state": "stateful", "note": None, "vps": {"volumes": ["a", "b"]}, "capabilities": {}}
+        self.assertEqual(rebuild_order.state_cell(block), "有；卷 `a`、`b`")
+        self.assertEqual(rebuild_order.capability(block, "backup", rebuild_order.backup_cell), "—")
+        self.assertEqual(rebuild_order.cell("a|b"), "a\\|b")
+
+    def test_a_doc_without_one_region_is_refused(self) -> None:
+        with self.assertRaisesRegex(catalog.CatalogError, "needs one"):
+            rebuild_order.replace_doc_region("# no region\n", "body")
+        self.assertEqual(rebuild_order.replace_doc_region(
+            f"x\n{rebuild_order.DOC_START}\nold\n{rebuild_order.DOC_END}\ny\n", "new"),
+            f"x\n{rebuild_order.DOC_START}\nnew\n{rebuild_order.DOC_END}\ny\n")
 
 
 class SyntheticPlanTest(unittest.TestCase):
