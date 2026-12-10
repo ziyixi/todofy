@@ -74,6 +74,11 @@ class Settings:
     model_router_token: str = dataclasses.field(default="", repr=False)
     model: str = DEFAULT_MODEL
     writing_model: str = DEFAULT_WRITING_MODEL
+    # Research turns through the provider's batch API at half the token
+    # price (NEWSLETTER_BATCH); a turn still queued after the patience reruns
+    # streamed. Frozen into each run like the models.
+    batch: bool = False
+    batch_patience_seconds: float = 2700
     todofy_backend: str = "disabled"
     todofy_base_url: str = "https://daily.ziyixi.science"
     todofy_user: str = dataclasses.field(default="", repr=False)
@@ -137,6 +142,10 @@ class Settings:
             model=os.getenv("NEWSLETTER_MODEL", DEFAULT_MODEL),
             writing_model=os.getenv(
                 "NEWSLETTER_WRITING_MODEL", DEFAULT_WRITING_MODEL
+            ),
+            batch=_boolean_env("NEWSLETTER_BATCH"),
+            batch_patience_seconds=_number_env(
+                "NEWSLETTER_BATCH_PATIENCE_SECONDS", "2700", float
             ),
             todofy_backend=os.getenv("NEWSLETTER_TODOFY", "disabled"),
             todofy_base_url=os.getenv(
@@ -204,6 +213,13 @@ class Settings:
         ):
             raise ValueError(
                 "Content configuration requires a dedicated directory"
+            )
+        if (
+            not math.isfinite(self.batch_patience_seconds)
+            or not 60 <= self.batch_patience_seconds <= 21000
+        ):
+            raise ValueError(
+                "NEWSLETTER_BATCH_PATIENCE_SECONDS must be between 60 and 21000"
             )
         if (
             not math.isfinite(self.workflow_timeout_seconds)

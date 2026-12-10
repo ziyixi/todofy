@@ -38,7 +38,7 @@ locks, deployment ordering and live verification.
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content | Edit `newsletter/content-config/` and push to `main`; after its CI passes, Newsletter Content Config publishes it when the bundle changed |
-| Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 07:00 America/Los_Angeles |
+| Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 06:00 America/Los_Angeles |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 
 Beyond the reconcile's routine repair, Infra apply is the only write of `infra/` resources; see the

@@ -5,7 +5,9 @@ metadata:
   labels:
     fleet.ziyixi.science/workload: newsletter-daily
 spec:
-  schedule: 0 7 * * *
+  # 06:00: batch research turns wait in the provider's queue; a slow queue falls back to streamed turns by
+  # 07:20 (NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS minus the streamed reserve), so delivery stays before 08:00.
+  schedule: 0 6 * * *
   timeZone: America/Los_Angeles
   suspend: true
   concurrencyPolicy: Forbid
@@ -15,7 +17,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 7500
+      activeDeadlineSeconds: 9300
       template:
         metadata:
           labels:
@@ -32,7 +34,7 @@ spec:
           containers:
             - name: trigger
               image: newsletter-release
-              command: [newsletter-trigger, --send, --timeout, '7200']
+              command: [newsletter-trigger, --send, --timeout, '9000']
               envFrom:
                 - secretRef:
                     name: newsletter-trigger

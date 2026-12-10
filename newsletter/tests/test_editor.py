@@ -5,6 +5,7 @@ import copy
 import dataclasses
 import json
 import re
+import time
 
 import model_router_client as models
 import pytest
@@ -377,6 +378,64 @@ async def test_model_error_categories_are_sanitized(
     with pytest.raises(newsletter_errors.EditorError) as error:
         await run(editor.live_editor(tmp_path), tmp_path / "job")
     assert error.value.code == code
+
+
+async def test_batch_context_polls_until_its_result(tmp_path, fake_router):
+    fake_router.batch_polls = 2
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    text, opened, searched = await editor.live_editor(
+        tmp_path, batch=True, batch_patience_seconds=60, poll_seconds=0.01
+    ).execute("{}", {}, "fixture", workspace)
+    assert json.loads(text)["review"]["passed"] and searched
+    assert opened == {"https://example.com/evidence"}
+    assert [c.batch for c in fake_router.conversations] == [True]
+    # Patience plus the margin for the last check and the close.
+    assert fake_router.conversations[0].timeout_ms == 360_000
+    assert fake_router.polls == 3
+    assert fake_router.closed
+
+
+async def test_batch_turn_past_its_patience_reruns_streamed(
+    tmp_path, fake_router
+):
+    fake_router.batch_polls = None
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    records = []
+    with usage.usage_scope(records.append, "discovery:fixture"):
+        text, _, _ = await editor.live_editor(
+            tmp_path,
+            batch=True,
+            batch_patience_seconds=0.2,
+            poll_seconds=0.05,
+        ).execute("{}", {}, "fixture", workspace)
+    assert json.loads(text)["review"]["passed"]
+    assert [c.batch for c in fake_router.conversations] == [True, False]
+    assert fake_router.conversations[1].timeout_ms == 840_000
+    assert fake_router.closed
+    assert records[-1]["status"] == "completed"
+    assert records[-1]["turns_started"] == 2
+    assert records[-1]["turns_completed"] == 1
+
+
+async def test_no_batch_wait_starts_after_the_run_cut_off(
+    tmp_path, fake_router
+):
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    await editor.live_editor(
+        tmp_path, batch=True, batch_until=time.time() - 1
+    ).execute("{}", {}, "fixture", workspace)
+    assert [c.batch for c in fake_router.conversations] == [False]
+    assert fake_router.polls == 0
+
+
+def test_batch_settings_are_bounded(tmp_path):
+    with pytest.raises(newsletter_errors.EditorError):
+        editor.live_editor(tmp_path, batch=True, batch_patience_seconds=0)
+    with pytest.raises(newsletter_errors.EditorError):
+        editor.live_editor(tmp_path, batch=True, batch_patience_seconds=21_301)
 
 
 async def test_timeout_interrupts_and_closes(tmp_path, fake_router):

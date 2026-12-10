@@ -423,16 +423,30 @@ class WorkflowRepository:
             self._write(run)
 
     def claim(
-        self, run_id: str, node_id: str, item_id: str, input_value: Any
+        self,
+        run_id: str,
+        node_id: str,
+        item_id: str,
+        input_value: Any,
+        *,
+        alongside: bool = False,
     ) -> str | None:
-        """Reserve one ready node or child while enforcing serial execution."""
+        """Reserve one ready node or child while enforcing serial execution.
+
+        With ``alongside`` a child may start while other children of the same
+        map node run (the engine's ``map_concurrency``); anything else running
+        still blocks it.
+        """
         _, digest = json_value(input_value)
         with self.store.transaction():
             run = self.get(run_id)
             if run["state"] not in {"queued", "running"}:
                 return None
             if self.store.db.execute(
-                "SELECT 1 FROM workflow_attempts WHERE state='running' LIMIT 1"
+                "SELECT 1 FROM workflow_attempts WHERE state='running' "
+                "AND NOT (? AND run_id=? AND node_id=? AND item_id!='') "
+                "LIMIT 1",
+                (alongside and bool(item_id), run_id, node_id),
             ).fetchone():
                 return None
             node = run["nodes"].get(node_id)
@@ -555,7 +569,7 @@ class WorkflowRepository:
                     node.update(
                         {"state": finished_state, "error_code": error_code}
                     )
-                elif all(
+                elif node["state"] not in {"failed", "unknown"} and all(
                     item["state"] in {*SUCCESS_STATES, "failed", "unknown"}
                     for item in node["items"]
                 ):

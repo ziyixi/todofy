@@ -104,6 +104,15 @@ class EditorialNodes:
             path /= ctx.item_id
         path = model_io.prepare_workspace(path, ctx.run_inputs["issue_date"])
         timeout = ctx.params.get("timeout_seconds", 600)
+        if getattr(self.editor, "batch", False) and kind not in {
+            "history",
+            "api_feed",
+            "deduplicate",
+        }:
+            # A batch turn may queue far longer than a node's streamed
+            # budget; the editor's own patience falls back to streaming and
+            # the run's deadline bounds the whole graph.
+            timeout = None
         try:
             with usage.usage_scope(
                 self.state.usage_sink(ctx.run_id),

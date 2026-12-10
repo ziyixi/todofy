@@ -232,6 +232,68 @@ async def test_dynamic_fanout_preserves_input_order_and_runs_each_item_once(
     assert repo.attempts("run") == attempts and seen == ["z", "a"]
 
 
+async def test_map_items_run_together_up_to_the_concurrency_and_each_records(
+    repo,
+):
+    graph = definition(
+        node(
+            "discover",
+            on_error="continue",
+            map={"from": "run.instructions", "max_items": 5},
+        )
+    )
+    pinned = [{"id": f"d{index}", "text": "fixture"} for index in range(5)]
+    repo.start("run", graph, {"instructions": pinned})
+    running, peak, release = set(), [0], asyncio.Event()
+
+    async def handler(context):
+        running.add(context.item_id)
+        peak[0] = max(peak[0], len(running))
+        if len(running) == 3:
+            release.set()
+        await release.wait()
+        running.discard(context.item_id)
+        if context.item_id == "d1":
+            raise newsletter_workflow_engine.NodeError("invalid_output")
+        return {"id": context.item_id}
+
+    engine = newsletter_workflow_engine.WorkflowEngine(
+        repo, {"discovery": handler}, map_concurrency=3
+    )
+    assert await engine.step("run") is True  # map expansion
+    assert await engine.step("run") is True  # d0..d2 together
+    assert peak[0] == 3
+    items = repo.get("run")["nodes"]["discover"]["items"]
+    assert [item["state"] for item in items] == [
+        "succeeded",
+        "failed",
+        "succeeded",
+        "pending",
+        "pending",
+    ]
+    release.clear()
+    running.clear()
+    # The last two run together; the event is set by the time both wait.
+    release.set()
+    assert await engine.step("run") is True
+    discover = repo.get("run")["nodes"]["discover"]
+    assert [item["state"] for item in discover["items"]][3:] == [
+        "succeeded",
+        "succeeded",
+    ]
+    assert discover["state"] == "succeeded" and discover["degraded"]
+    assert len(repo.output("run", "discover")) == 4
+    assert await engine.step("run") is False
+
+
+def test_map_concurrency_is_bounded(repo):
+    for value in (0, 33):
+        with pytest.raises(newsletter_workflow_engine.NodeError):
+            newsletter_workflow_engine.WorkflowEngine(
+                repo, {}, map_concurrency=value
+            )
+
+
 async def test_engine_runs_selected_research_by_frozen_priority_not_item_id(
     repo,
 ):
