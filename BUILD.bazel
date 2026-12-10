@@ -95,6 +95,7 @@ source_audit_files(
 APP_ROOTS = [
     "//codex-gateway",
     "//dashboard",
+    "//demo",
     "//fleet",
     "//links",
     "//mail-hero",

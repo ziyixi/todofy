@@ -1,5 +1,6 @@
 {
   "workers": [
+    "demo",
     "fleet",
     "home",
     "links",

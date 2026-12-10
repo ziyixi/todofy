@@ -269,7 +269,7 @@ export type CanaryState = Omit<CanaryView, 'id'>;
  * exactly the apps it binds.
  */
 // BEGIN service-catalog ops-apps
-export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage';
+export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage' | 'demo';
 // END service-catalog ops-apps
 
 // ---- transport outside the service --------------------------------------------------------------------------

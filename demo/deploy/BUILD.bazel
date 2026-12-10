@@ -1,0 +1,38 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//demo:__subpackages__"])
+
+test_suite(
+    name = "check",
+    tests = [":bundle_budget_test"],
+)
+
+js_test(
+    name = "bundle_budget_test",
+    args = ["$(rootpath //demo:worker_bundle)"],
+    data = [
+        ":source_bundle_size_mjs",
+        "//demo:worker_bundle",
+    ],
+    entry_point = "bundle-size.mjs",
+    preserve_symlinks_main = False,
+)
+
+# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
+# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag.
+js_library(
+    name = "source_deploy_vars_mjs",
+    srcs = ["deploy-vars.mjs"],
+    deps = [
+        "//tools/cloud-config/secrets:demo",
+    ],
+)
+
+js_library(
+    name = "source_bundle_size_mjs",
+    srcs = ["bundle-size.mjs"],
+    deps = ["//tools/bundle-size:library"],
+)
+
+source_audit_files(patterns = ["*"])

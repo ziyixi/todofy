@@ -40,6 +40,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'recall', name: '浏览记录', group: 'daily', icon: 'notebook-pen', hue: 'violet', host: 'recall', path: '/' },
   { id: 'watch', name: '网页监视', group: 'daily', icon: 'eye', hue: 'blue', host: 'watch', path: '/' },
   { id: 'links', name: '短链接', group: 'daily', icon: 'link', hue: 'slate', host: 's', path: '/_/' },
+  { id: 'demo', name: '示例', group: 'daily', icon: 'globe', hue: 'slate', host: 'demo', path: '/' },
   { id: 'home', name: '个人控制台', group: 'ops', icon: 'gauge', hue: 'slate', host: 'home', path: '/' },
   { id: 'fleet', name: '服务器', group: 'ops', icon: 'server', hue: 'slate', host: 'fleet', path: '/' },
   { id: 'model-router', name: '模型路由', group: 'ops', icon: 'gauge', hue: 'green', host: 'models', path: '/' },
