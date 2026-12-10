@@ -250,6 +250,7 @@ ts_source_library(
         ":module_group_2",
         ":ops-catalog",
         ":store",
+        "//packages/ops-kit:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",

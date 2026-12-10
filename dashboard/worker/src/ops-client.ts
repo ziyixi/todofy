@@ -138,6 +138,9 @@ export const asStartCanaryResult: Conformer<ops.StartCanaryResult> = conformer(S
 export const asCanaryDelivery: Conformer<ops.CanaryDelivery> = conformer(CanaryDeliverySchema);
 export const asCanaryResult: Conformer<ops.CanaryResult> = conformer(CanaryResultSchema);
 
+/** An OpsStatus of any app: a probe's body (probe.ts), whose app Home does not bind. */
+export const asAnyStatus: Conformer<ops.OpsStatus> = conformer(OpsStatusSchema);
+
 /** An OpsStatus of `app` (the contract allows every app). */
 export function asStatus(app: OpsApp): Conformer<ops.OpsStatus> {
   return (value) => {

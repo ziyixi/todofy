@@ -104,9 +104,14 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
       }
     }
     if (url.hostname === 'api.anthropic.com') {
-      if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key' || data.stream !== true)
+      if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key')
         return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } }, { status: 400 })
       const reply = claudeReplies.shift() ?? { content: [{ type: 'text', text: '{"answer":"synthetic Claude result"}' }] }
+      // The private callers' short calls are not streamed: one whole message.
+      if (data.stream !== true)
+        return Response.json({ id: 'msg_synthetic', type: 'message', role: 'assistant', model: data.model, content: reply.content,
+          stop_reason: reply.stop ?? 'end_turn', stop_sequence: null,
+          usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } })
       const sse = (type: string, value: unknown) => `event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`
       const chunks = [sse('message_start', { message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: data.model, content: [],
         stop_reason: null, usage: { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })]
@@ -219,7 +224,7 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
           script: `export default {async fetch(request,env){try{const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.json():null;return Response.json(path==='/guard'?await env.OPS.setGuard(body):path==='/run-op'?await env.OPS.runOp(body):path==='/op-run'?await env.OPS.getOpRun(body.run_id):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
           serviceBindings: { OPS: { name: 'model-router', entrypoint: 'Ops' } },
         },
-        ...['todofy', 'mailsort', 'private-app', 'unknown'].map((app) => ({
+        ...['todofy', 'mailsort', 'private-app', 'private-jobs', 'unknown'].map((app) => ({
           name: `caller-${app}`,
           modules: true,
           compatibilityDate: '2026-09-08',

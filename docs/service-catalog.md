@@ -142,7 +142,7 @@ Each entry has one status kind:
 | Kind | Fields and meaning |
 | --- | --- |
 | `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). The explicit VPS Fleet adapters use `NEWSLETTER`/`NewsletterOps` or `CODEX_GATEWAY`/`CodexGatewayOps`. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
-| `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate` |
+| `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
@@ -341,7 +341,16 @@ must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | 
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
 `release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as Home's ops
-policy and private registration parts).
+policy and private registration parts) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
+machine writes from the vault itself, Home's `VAULT_FINGERPRINTS`).
+
+Each app's Ops status reports the fingerprints of the vaulted credentials it holds (contracts/ops-v1 `credentials`), and
+Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_unchecked`). Their names are generated:
+`VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
+that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
+public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
+fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website, whose shared
+code is only proto/, so its relay's dispatch token stays unchecked.
 
 ## Generated outputs and consumers
 

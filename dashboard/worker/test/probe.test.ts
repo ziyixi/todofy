@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROBE_TIMEOUT_MS } from '../src/api-types.ts';
-import { mediaType, nextProbeDoc, probeDue, probeUrl, type ProbeTarget } from '../src/probe.ts';
+import type { OpsStatus } from '../src/api-types.ts';
+import { NO_STATUS } from '../src/docs.ts';
+import { mediaType, nextProbeDoc, PROBE_BODY_MAX_BYTES, probeDue, probeStatusDoc, probeUrl, type ProbeTarget } from '../src/probe.ts';
 import type { FetchLike } from '../src/usage.ts';
 
 const URL_ = 'https://www.example.com/build-info.json';
@@ -115,5 +117,39 @@ describe('the probe document', () => {
     expect(probeDue(doc, NOW + 9 * 60_000)).toBe(false);
     expect(probeDue(doc, NOW + 10 * 60_000)).toBe(true);
     expect(probeDue(doc, NOW - 1)).toBe(true);
+  });
+});
+
+describe('a probe that reads an OpsStatus (body ops_v1)', () => {
+  const OPS: ProbeTarget = { url: 'https://private.example.com/healthz/ops', expect: [200], content_type: 'application/json', body: 'ops_v1' };
+  const STATUS = { version: 'ops-v1', app: 'private-demo', generated_at: '2026-09-29T14:29:00Z', health: 'degraded', modes: { maintenance: false },
+    guard: { level: 'normal', deferred: [] }, signals: [{ code: 'backup_stale', severity: 'warning', metrics: {} }], counters: { backup_age_hours: 30 } } as unknown as OpsStatus;
+  /** The contract's reader stands behind this in production (ops-client.ts asAnyStatus); here: version ops-v1 or null. */
+  const conform = (value: unknown): OpsStatus | null =>
+    typeof value === 'object' && value !== null && (value as { version?: unknown }).version === 'ops-v1' ? (value as OpsStatus) : null;
+  const answer = (body: BodyInit | null, status = 200): FetchLike => () =>
+    Promise.resolve(new Response(body, { status, headers: { 'content-type': 'application/json' } }));
+
+  it('keeps a passing answer as the status, in the document and as an app status from that probe', async () => {
+    const result = await probeUrl(OPS, answer(JSON.stringify(STATUS)), clock(0, 25), conform);
+    expect(result).toEqual({ ok: true, http_status: 200, latency_ms: 25, error: null, status: STATUS });
+    const doc = nextProbeDoc(null, result, NOW);
+    expect(doc.status).toEqual(STATUS);
+    expect(probeStatusDoc(doc)).toEqual({ checked_at: NOW, ok: true, error: null, consecutive_failures: 0, status: STATUS, status_at: NOW });
+    // Without body the same answer is never read.
+    expect(await probeUrl({ url: OPS.url, expect: OPS.expect, content_type: 'application/json' }, answer(JSON.stringify(STATUS)), clock(0, 25), conform)).not.toHaveProperty('status');
+  });
+
+  it("fails as content_type when the answer is not an OpsStatus, too large or not JSON, and never reads a failed one", async () => {
+    for (const body of ['{"version":"other"}', 'not json', ' '.repeat(PROBE_BODY_MAX_BYTES) + JSON.stringify(STATUS)]) {
+      const result = await probeUrl(OPS, answer(body), clock(0, 5), conform);
+      expect(result).toEqual({ ok: false, http_status: 200, latency_ms: 5, error: 'content_type' });
+      expect(probeStatusDoc(nextProbeDoc(null, result, NOW))).toMatchObject({ ok: false, status: null, status_at: null });
+    }
+    let cancelled = false;
+    const failed: FetchLike = () => Promise.resolve(new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 503 }));
+    expect(await probeUrl(OPS, failed, clock(0, 5), conform)).toMatchObject({ ok: false, error: 'http_status' });
+    expect(cancelled).toBe(true);
+    expect(probeStatusDoc(null)).toEqual(NO_STATUS);
   });
 });

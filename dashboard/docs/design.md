@@ -209,7 +209,12 @@ sorted by severity/source/code; `since` comes from producer evidence or the firs
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
 `backup_failed` (warning) report its own backup, `backup_verify_failed` (warning) its last failed verification, and
 `second_copy_failed` and `second_copy_stale` (warnings) its second copy ([backup](backup.md)); the `actions_*` warnings
-report GitHub Actions on `main` (§4.1).
+report GitHub Actions on `main` (§4.1). `vault_copy_stale` (warning, source the app or `dashboard`, metrics
+`credentials_unmatched`, `credentials_reported`) reports a credential an app or Home holds whose fingerprint
+(contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (warning, source
+`dashboard`, metrics `credentials_reported`, `fingerprints_invalid`) that Home has no readable copy of the copy's
+fingerprints (the optional Worker secret `VAULT_FINGERPRINTS`) while some app reports one; both compare fingerprints
+only (worker/src/vault-copy.ts).
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`

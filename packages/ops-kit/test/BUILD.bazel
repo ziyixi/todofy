@@ -23,6 +23,7 @@ workspace_link(
     data = [
         ":helpers.ts",
         ":proto_test_link",
+        "//contracts:ops-v1/credential-fingerprints.json_data",
         "//packages/ops-kit:package_metadata",
         "//packages/ops-kit/src:lib",
     ],
@@ -36,6 +37,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":credentials_test",
         ":ledger_test",
         ":operations_test",
     ],

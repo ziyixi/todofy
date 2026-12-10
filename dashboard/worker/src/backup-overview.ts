@@ -79,14 +79,16 @@ export function appBackup(entry: string, doc: StatusDoc | undefined): AppBackup 
 }
 
 /**
- * The overview: Home's own (`home`, its registry entry of status `self`) and every ops_v1 entry's, in the registry's
- * order, each from its stored status in `statuses` (by entry id).
+ * The overview: Home's own (`home`, its registry entry of status `self`) and every ops_v1 entry's, and every public_http
+ * entry's whose probe answers an OpsStatus (`body: 'ops_v1'`), in the registry's order, each from its stored status in
+ * `statuses` (by entry id).
  */
 export function backupOverview(registry: RegistryDef, statuses: Readonly<Record<string, StatusDoc>>,
   home: Omit<AppBackup, 'entry' | 'status_at'>): BackupOverview {
   const apps = registry.entries.flatMap((entry): AppBackup[] => {
     if (entry.status.type === 'self') return [{ entry: entry.id, status_at: null, ...home }];
-    return entry.status.type === 'ops_v1' ? [appBackup(entry.id, statuses[entry.id])] : [];
+    const reported = entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1');
+    return reported ? [appBackup(entry.id, statuses[entry.id])] : [];
   });
   return { name: 'backupOverview', apps };
 }

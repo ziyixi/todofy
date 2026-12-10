@@ -351,6 +351,7 @@ ts_source_library(
         ":native_second-copy",
         ":native_security",
         ":native_types",
+        "//packages/ops-kit:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",

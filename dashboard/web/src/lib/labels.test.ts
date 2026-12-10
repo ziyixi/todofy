@@ -79,6 +79,10 @@ describe('labels', () => {
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' })
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
   })
+  it("names a probed app's own runtime and unlock warnings (its status read from the probe's answer)", () => {
+    expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接')
+    expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久')
+  })
   it('names the second copy warnings and says the backup in R2 stands', () => {
     expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
     expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')
@@ -87,6 +91,13 @@ describe('labels', () => {
     expect(signalLabel('second_copy_retention_held')).toBe('第二副本暂停滚动保留')
     expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天')
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left']) expect(isKnownCounter(metric), metric).toBe(true)
+  })
+  it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
+    expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致')
+    expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对')
+    expect(alertGuidance('vault_copy_stale', 'model-router')?.explanation).toContain('只比较指纹')
+    expect(alertGuidance('vault_copy_unchecked', 'dashboard')?.next).toContain('刷新 Home 的指纹')
+    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid']) expect(isKnownCounter(metric), metric).toBe(true)
   })
   it("names every code a second copy's job fails with, its states and its warnings' metrics", () => {
     // @ziyixi/backup-copy COPY_FAILURES and COPY_STATUSES (but `ok`, which 备份 shows as the copy's time).

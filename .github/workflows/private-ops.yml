@@ -37,6 +37,9 @@ on:
           - notes-infra-plan
           - notes-infra-apply
           - notes-release
+          - graph-infra-plan
+          - graph-infra-apply
+          - graph-release
       expect:
         description: Reviewed plan fingerprint or exact running source identity for checks
         type: string
