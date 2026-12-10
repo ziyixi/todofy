@@ -32,6 +32,6 @@ After the private PR.
 
 ## After release
 
-- `graph-release` in `private-ops.yml` ships the new gateway with its first Durable Object namespace. The account
-  inventory reports it as one unregistered namespace until the private side records its ID (a follow-up pin); no new
-  secret, route or CronJob.
+- `graph-release` in `private-ops.yml` ships the new gateway with its first Durable Object namespace, then runs the
+  application's page job once, which fills the copy (step `replica`). The account inventory reports one unregistered
+  namespace until the private side records its ID (a follow-up pin); no new secret, route or CronJob.
