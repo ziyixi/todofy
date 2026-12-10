@@ -212,6 +212,11 @@ class CatalogTests(unittest.TestCase):
                                                           "backup": {"opt_out": None, "form": "binding", "name": "X", "every_hours": None}}}
         with self.assertRaisesRegex(catalog.CatalogError, "platform.platform backup report"):
             catalog.capability_reports(dataclasses.replace(loaded, platform=platform))
+        # Home's own drill is its own condition; a drill Storage runs for Home is a report.
+        home = loaded.platform["dashboard"]
+        own = {**loaded.platform, "dashboard": {**home, "capabilities": {**home["capabilities"],
+                                                                         "restore_drill": {"opt_out": None, "by": "self", "job": None}}}}
+        self.assertNotIn("dashboard", {row["source"] for row in catalog.capability_reports(dataclasses.replace(loaded, platform=own))})
 
     def test_generated_regions_are_fresh_and_deterministic(self):
         loaded = catalog.load_catalog()

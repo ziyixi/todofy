@@ -10,7 +10,8 @@ Archived: 2026-12-10
   for each declared backup, second copy and restore drill of a public app, the status that reports its evidence and the
   counter (`last_backup_at`, `second_copy_at_ms`, `restore_drill_age_hours`, or Storage's `vps_backup_age_hours`,
   `vps_copy_age_hours`, `drill_<caller>_age_hours`). Generation refuses a declared capability whose evidence no status
-  Home keeps can report. Home's own backup and second copy, an `archive` backup and opt-outs have no row.
+  Home keeps can report. Home's own backup, second copy and drill (`by = "self"`), an `archive` backup and opt-outs
+  have no row.
 - Home: each digest run keeps a clock per declared capability (`state` key `capability_watch`); the digest raises
   `capability_unreported` (warning, one per source) once a fresh status has lacked the evidence for longer than its
   deadline: a backup 26 hours, a second copy 3 days, a drill 35 days. Labels, metric names and guidance on the web.

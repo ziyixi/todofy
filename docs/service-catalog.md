@@ -374,8 +374,8 @@ each declared backup, second copy and restore drill, the status that reports its
 `last_backup_at` (a `binding` or `process` backup), `second_copy_at_ms` (a namespace copy) and `restore_drill_age_hours`
 (`by = "self"`; Storage's own is `drill_storage_age_hours`), or Storage's `vps_backup_age_hours` (a `job` backup),
 `vps_copy_age_hours` (`by = "storage"`) and `drill_<caller>_age_hours` (a drill `by = "storage"`, the caller being the
-copy's `BackupObjects` app, `vps` for the VPS backup's). Home's own backup and second copy are its own conditions, and an
-`archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
+copy's `BackupObjects` app, `vps` for the VPS backup's). Home's own backup, second copy and drill are its own
+conditions, and an `archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
 can report. Home's digest raises `capability_unreported` for a source whose fresh status has not reported a declared
 capability for longer than its deadline (a backup 26 hours, a second copy 3 days, a drill 35 days;
 [design §5.5](../dashboard/docs/design.md)).

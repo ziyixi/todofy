@@ -978,7 +978,7 @@ def drill_counter(caller: str) -> str:
 def capability_reports(catalog: Catalog) -> list[dict]:
     """What Home expects each declared capability's status to report: the item's source (the app's status entry, Home's
     own `dashboard`), the entry whose status holds the evidence, and the counter (None: `last_backup_at`). Home's own
-    backup and second copy are its own conditions (digest.ts), not a report."""
+    backup, second copy and drill are its own conditions (digest.ts), not a report; a drill Storage runs for it is."""
     storage = [e["id"] for e in catalog.entries if e["id"] in {x["id"] for x in catalog.apps.get(STORAGE_APP, {}).get("entries", [])}
                and e["status"]["type"] == "ops_v1"]
     callers = {namespace: caller for caller, namespace in copy_callers(catalog).items()}
@@ -1014,7 +1014,7 @@ def capability_reports(catalog: Catalog) -> list[dict]:
                 caller = VPS_DRILL_CALLER if copy is not None and copy["by"] == STORAGE_APP else callers.get(copy["namespace"]) if copy else None
                 require(caller is not None, f"{app}.restore_drill caller")
                 expect("restore_drill", storage[0] if storage else None, drill_counter(caller))
-            else:
+            elif not home:
                 expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
     return rows
 
