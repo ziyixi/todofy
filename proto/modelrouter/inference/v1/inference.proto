@@ -86,6 +86,38 @@ service ModelService {
     };
     option (google.api.method_signature) = "name";
   }
+  // Submits standalone generations as one provider batch at half the token price, for the private callers only. It
+  // answers the batch while it runs; GetBatch returns each entry's result once the provider has ended it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreateBatch(CreateBatchRequest) returns (Batch) {
+    // (-- api-linter: core::0133::http-body=disabled
+    //     aip.dev/not-precedent: The caller sends only its entries; the Router names and fills in the batch. --)
+    option (google.api.http) = {
+      post: "/api/model/v1/batches"
+      body: "*"
+    };
+    option (google.api.method_signature) = "entries";
+  }
+  // Returns a batch: running, or done with every entry's result. Repeatable while the provider keeps the results.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetBatch(GetBatchRequest) returns (Batch) {
+    option (google.api.http) = {get: "/api/model/v1/{name=batches/*}"};
+    option (google.api.method_signature) = "name";
+  }
+  // Asks the provider to stop a running batch; entries it already finished keep their results and their cost.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: Cancelling answers the batch as GetBatch does, with what the provider ran. --)
+  rpc CancelBatch(CancelBatchRequest) returns (Batch) {
+    option (google.api.http) = {
+      post: "/api/model/v1/{name=batches/*}:cancel"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // One actual provider model, never an application policy or fallback-chain alias.
@@ -248,6 +280,72 @@ message AwaitTurnRequest {
   string name = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
+// One generation of a batch: an independent Generate request under the caller's own ID for it.
+message BatchEntry {
+  // Unique in its batch: 1 to 64 letters, digits, `_` or `-`. The entry's result carries it.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The same request Generate takes, without conversation, fallback or deadline: every entry uses the batch's one
+  // model, and its output schema, when given, has an object root.
+  GenerateRequest request = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Standalone generations to run together through the provider's batch API.
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: The Router names each batch; a retried submission is a new batch. --)
+// (-- api-linter: core::0133::request-parent-required=disabled
+//     aip.dev/not-precedent: Batches belong to the calling application and have no parent resource. --)
+// (-- api-linter: core::0133::request-resource-field=disabled
+//     aip.dev/not-precedent: The caller sends only its entries; the Router names and fills in the batch. --)
+message CreateBatchRequest {
+  // At most one hundred entries, all with the same model.
+  // (-- api-linter: core::0133::request-required-fields=disabled
+  //     aip.dev/not-precedent: The entries are the batch's whole input. --)
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: The entries are the batch's whole input. --)
+  repeated BatchEntry entries = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One entry's final result.
+message BatchResult {
+  // The entry's ID.
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its result, as Generate returns it but not checked against the output schema (the Router keeps no request):
+  // the caller checks its own format. Its name is the batch's request record.
+  Generation generation = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A batch of standalone generations; the provider keeps its results for 29 days.
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: A batch is a short-lived handle on the provider's batch; only its request record persists. --)
+message Batch {
+  // Server-generated batches/{UUID}.
+  string name = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The entries' model.
+  string model = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The provider has ended the batch; results holds every entry it ran or stopped.
+  bool done = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Entries in the batch.
+  int32 entry_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Each entry's result once done, in the provider's order.
+  repeated BatchResult results = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The whole batch once done (half the token price); while it runs, the estimate reserved against the spend limits.
+  Usage usage = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The batch to read.
+message GetBatchRequest {
+  // batches/{UUID} from CreateBatch.
+  // (-- api-linter: core::0131::request-name-reference=disabled
+  //     aip.dev/not-precedent: Batches have no resource annotation; see Batch. --)
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The batch to stop.
+message CancelBatchRequest {
+  // batches/{UUID} from CreateBatch.
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
 // Safe repeated close of a context; no separate operation identity is needed.
 message CloseConversationRequest {
   // conversations/{UUID} to close.
@@ -335,6 +433,9 @@ message ModelError {
   // MODEL_NOT_FOUND, MODEL_CAPABILITY_UNSUPPORTED or a field-specific reason,
   // and the executor answers an unknown method with MODEL_METHOD_UNSUPPORTED
   // (12); the call itself must change.
+  //
+  // GetBatch and CancelBatch answer a batch that is unknown or another
+  // caller's with BATCH_NOT_FOUND (5); submit its entries again.
   string reason = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Provider retry delay in seconds, when supplied.
   // (-- api-linter: core::0140::prepositions=disabled

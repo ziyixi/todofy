@@ -17,7 +17,7 @@ import {
   type ListRequestsRequest,
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { providerFor } from './catalog.ts';
+import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
 import type { Env } from './types.ts';
 import { Code, RpcError, invalid } from './errors.ts';
 
@@ -28,12 +28,39 @@ export const METADATA_DAYS = 90;
 export const STUCK_MS = 20 * 60_000;
 /** A batch turn (RequestRecord.batch) runs at most its context's six hours; one still running after seven lost its context. */
 export const BATCH_STUCK_MS = 7 * 3_600_000;
+/**
+ * A private batch (engine.ts createBatch, a batch row of a private caller: they have no contexts) runs at most the
+ * provider's 24 hours, then waits for its caller to collect it; one still running after 25 was not collected.
+ */
+export const PRIVATE_BATCH_STUCK_MS = 25 * 3_600_000;
+const PRIVATE_APPS = PRIVATE_CALLER_APPS.map((app) => `'${app}'`).join(',');
+/**
+ * Whether a running batch row is past its time, beside the ordinary STUCK_MS bound: `contextCutoff` and
+ * `privateCutoff` are SQL parameters for the start times before which a batch turn or a private batch counts as lost.
+ */
+export function batchLostSql(contextCutoff: string, privateCutoff: string): string {
+  return `(json_extract(generation_json,'$.batch') IS NOT 1 OR started_ms < CASE WHEN app IN (${PRIVATE_APPS}) THEN ${privateCutoff} ELSE ${contextCutoff} END)`;
+}
 
 export function timestamp(ms: number): Timestamp {
   return timestampFromDate(new Date(ms));
 }
 export function millis(value: Timestamp | undefined): number {
   return value ? timestampDate(value).getTime() : 0;
+}
+/**
+ * A private batch as the Router keeps it (migration 0007): the provider's batch behind batches/{UUID}, its owner and
+ * size, with its request row's (the same UUID) model, state, start and recorded estimate. The estimate is the reserved
+ * amount until the batch is settled, then its usage's.
+ */
+export interface BatchRow {
+  app: string;
+  providerBatch: string;
+  entryCount: number;
+  model: string;
+  state: string;
+  startedMs: number;
+  costMicrousd: number;
 }
 export interface RequestRow {
   id: string;
@@ -323,6 +350,42 @@ export class Store {
       return false;
     }
   }
+  /** Registers a submitted private batch in one transaction: its mapping, and its request row running at the reservation. */
+  async startBatch(value: RequestRecord, providerBatch: string, entryCount: number): Promise<void> {
+    const generation = value.generation!;
+    const id = generation.name.slice('requests/'.length);
+    const startedMs = millis(value.startedAt);
+    await this.env.DB.batch([
+      this.env.DB.prepare('INSERT INTO batches (id,app,provider_batch,entry_count,created_ms) VALUES (?,?,?,?,?)')
+        .bind(id, value.app, providerBatch, entryCount, startedMs),
+      this.env.DB.prepare('INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,\'\',?)')
+        .bind(id, value.app, generation.model, value.state, startedMs, `requests/${value.app}/${id}.json`, millis(value.contentExpireTime), metadata(value)),
+    ]);
+  }
+  /** A private batch, or null when there is none under this ID. */
+  async batch(id: string): Promise<BatchRow | null> {
+    const row = await this.env.DB.prepare(`SELECT b.app, b.provider_batch, b.entry_count, r.model, r.state, r.started_ms,
+        json_extract(COALESCE(json_extract(r.generation_json,'$.generation'),r.generation_json),'$.usage.estimated_cost_microusd') AS cost
+        FROM batches b JOIN requests r ON r.id = b.id WHERE b.id = ?`)
+      .bind(id)
+      .first<{ app: string; provider_batch: string; entry_count: number; model: string; state: string; started_ms: number; cost: number | null }>();
+    return row ? {
+      app: row.app, providerBatch: row.provider_batch, entryCount: row.entry_count, model: row.model, state: row.state,
+      startedMs: row.started_ms, costMicrousd: row.cost ?? 0,
+    } : null;
+  }
+  /**
+   * Settles a private batch's request row once: its final state and usage, from running (or from interrupted, when the
+   * daily sweep reached it before its caller collected it). Answers whether this call settled it.
+   */
+  async settleBatch(value: RequestRecord): Promise<boolean> {
+    const id = value.generation!.name.slice('requests/'.length);
+    const result = await this.env.DB.prepare(`UPDATE requests SET state = ?, completed_ms = ?, generation_json = ?
+        WHERE id = ? AND state IN ('running','interrupted')`)
+      .bind(value.state, millis(value.completedAt), metadata(value), id)
+      .run();
+    return (result.meta.changes ?? 0) > 0;
+  }
   async detail(id: string): Promise<RequestRecord> {
     const row = await this.env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
     if (!row) throw new RpcError(Code.NOT_FOUND, 'REQUEST_NOT_FOUND', 'Request metadata is no longer available.');
@@ -457,10 +520,14 @@ export class Store {
     await this.env.DB.prepare(`UPDATE requests SET state = 'interrupted', completed_ms = ?1,
       generation_json = json_set(generation_json, '$.state', 'interrupted', '$.completed_at', ?2)
       WHERE id IN (SELECT id FROM requests WHERE state = 'running' AND started_ms < ?3
-        AND (json_extract(generation_json,'$.batch') IS NOT 1 OR started_ms < ?4) LIMIT 1000)`)
-      .bind(now, new Date(now).toISOString(), now - STUCK_MS, now - BATCH_STUCK_MS)
+        AND ${batchLostSql('?4', '?5')} LIMIT 1000)`)
+      .bind(now, new Date(now).toISOString(), now - STUCK_MS, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
       .run();
     await this.env.DB.prepare('DELETE FROM requests WHERE id IN (SELECT id FROM requests WHERE started_ms < ? LIMIT 1000)')
+      .bind(now - METADATA_DAYS * DAY)
+      .run();
+    // A private batch's mapping goes with its request row's metadata.
+    await this.env.DB.prepare('DELETE FROM batches WHERE id IN (SELECT id FROM batches WHERE created_ms < ? LIMIT 1000)')
       .bind(now - METADATA_DAYS * DAY)
       .run();
   }

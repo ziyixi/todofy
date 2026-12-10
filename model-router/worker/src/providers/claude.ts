@@ -1,6 +1,7 @@
 /**
  * Claude Messages API. Streaming stays internal; callers receive one final result. A batch context sends the same
- * requests through Message Batches (submitClaudeBatch, advanceClaudeBatch) at half the token price.
+ * requests through Message Batches (submitClaudeBatch, advanceClaudeBatch) at half the token price, and so does a private
+ * caller's batch of standalone generations (submitClaudeEntries, readClaudeEntries).
  */
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type { BetaMessageBatchIndividualResponse } from '@anthropic-ai/sdk/resources/beta/messages/batches';
@@ -515,16 +516,21 @@ function batchClient(key: string, context: ProviderContext): Anthropic {
   return new Anthropic({ apiKey: key, fetch: watchedFetch(context.fetcher, () => undefined, RESEARCH_RESPONSE_MAX_BYTES), maxRetries: 0, timeout: BATCH_CALL_MS, defaultHeaders: { 'anthropic-version': '2026-10-21' } });
 }
 
+/** Why a batch call (submit, check, results, cancel) failed. */
+function callFailure(context: ProviderContext, error: unknown): ReturnType<typeof providerStatus> {
+  if (context.signal.aborted) return timedOut(context.signal) ? providerStatus(4, 'claude_deadline') : providerStatus(1, 'claude_cancelled');
+  if (error instanceof APIConnectionTimeoutError) return providerStatus(4, 'claude_headers_timeout');
+  if (isApiError(error) && error.status !== undefined) return apiErrorStatus(error.status, error.error, error.headers);
+  if (error instanceof APIConnectionError) return providerStatus(14, 'claude_connection');
+  return providerStatus(13, 'claude_invalid_response');
+}
+
 /** A failed batch call: the turn's usage so far (nothing more was billed) and the call's error. */
 function batchFailure(s: Setup, turn: ClaudeTurn, error: unknown): ClaudeResult {
   const result = resultOf(turn);
   const status = isApiError(error) ? error.status : undefined;
   if (turn.usage === null && status !== undefined && refusedBeforeGeneration(status)) result.usage = zeroUsage();
-  if (s.context.signal.aborted) return { ...result, error: timedOut(s.context.signal) ? providerStatus(4, 'claude_deadline') : providerStatus(1, 'claude_cancelled') };
-  if (error instanceof APIConnectionTimeoutError) return { ...result, error: providerStatus(4, 'claude_headers_timeout') };
-  if (isApiError(error) && status !== undefined) return { ...result, error: apiErrorStatus(status, error.error, error.headers) };
-  if (error instanceof APIConnectionError) return { ...result, error: providerStatus(14, 'claude_connection') };
-  return { ...result, error: providerStatus(13, 'claude_invalid_response') };
+  return { ...result, error: callFailure(s.context, error) };
 }
 
 async function submit(s: Setup, turn: ClaudeTurn): Promise<ClaudeBatchStep> {
@@ -610,5 +616,84 @@ export async function cancelClaudeBatch(context: ProviderContext, batchId: strin
     await batchClient(key, context).beta.messages.batches.cancel(batchId, {}, { signal: context.signal });
   } catch {
     // The batch ends by itself; its context is gone either way.
+  }
+}
+
+/** One standalone generation of a private caller's batch: the caller's ID for it (its custom_id) and its request. */
+export interface ClaudeBatchEntry {
+  id: string;
+  request: GenerateRequest;
+}
+/** An ended entry of a private caller's batch: its ID and its result. */
+export interface ClaudeEntryResult {
+  id: string;
+  result: ProviderResult;
+}
+type CallError = NonNullable<ProviderResult['error']>;
+
+/**
+ * Submits a private caller's standalone generations as one Message Batch, each entry the request an unstreamed call
+ * would send (instructions with their cache hints, effort, output cap and constrained JSON) under the entry's ID: the
+ * batch's ID, or why it was not submitted (a request that could not be built, or the provider's refusal).
+ */
+export async function submitClaudeEntries(entries: ClaudeBatchEntry[], context: ProviderContext): Promise<{ batchId: string } | { error: CallError }> {
+  const requests: { custom_id: string; params: MessageCreateParamsBase }[] = [];
+  let key = '';
+  for (const entry of entries) {
+    const s = setup(entry.request, context);
+    if (!isSetup(s)) return { error: s.error ?? providerStatus(13, 'claude_invalid_response') };
+    key = s.key;
+    requests.push({ custom_id: entry.id, params: body(s, newTurn(s)) });
+  }
+  try {
+    const batch = await batchClient(key, context).beta.messages.batches.create({ requests }, { signal: context.signal });
+    return { batchId: batch.id };
+  } catch (error) {
+    return { error: callFailure(context, error) };
+  }
+}
+
+/**
+ * An ended entry's result. The provider bills no errored, canceled or expired request
+ * (https://platform.claude.com/docs/en/build-with-claude/batch-processing): those are zero usage.
+ */
+function entryResult(outcome: BetaMessageBatchIndividualResponse['result'], model: string): ProviderResult {
+  const none: ProviderResult = { output: '', reportedModel: '', usage: zeroUsage(), observations: { searched: false, openedUrls: [] } };
+  if (outcome.type === 'canceled') return { ...none, error: providerStatus(1, 'claude_cancelled') };
+  if (outcome.type === 'expired') return { ...none, error: providerStatus(4, 'claude_batch_expired') };
+  if (outcome.type === 'errored') {
+    const type = record(record(outcome.error)?.['error'])?.['type'];
+    return { ...none, error: apiErrorStatus((typeof type === 'string' ? BATCH_ERROR_STATUS[type] : undefined) ?? 500, outcome.error) };
+  }
+  const message = outcome.message;
+  if (record(message) === null || !Array.isArray(message.content))
+    return { ...none, usage: unknownUsage(), error: providerStatus(13, 'claude_invalid_response') };
+  const reportedModel = typeof message.model === 'string' ? message.model : '';
+  const base: ProviderResult = { ...none, reportedModel, usage: claudeUsage(message.usage, model, reportedModel, completedSearches(message), true) };
+  if (message.stop_reason === 'refusal') return { ...base, error: providerStatus(9, 'claude_refused', 'MODEL_REFUSED') };
+  if (message.stop_reason === 'max_tokens') return { ...base, error: providerStatus(13, 'claude_output_limit', 'MODEL_OUTPUT_LIMIT') };
+  if (message.stop_reason !== 'end_turn') return { ...base, error: providerStatus(13, 'claude_incomplete') };
+  const output = textOf(message);
+  if (output === null || output.trim() === '') return { ...base, error: providerStatus(13, 'claude_invalid_response') };
+  return { ...base, output };
+}
+
+/**
+ * Reads a private caller's batch once: `running` while the provider has not ended it, else every entry's result in the
+ * provider's order; or why it could not be read now.
+ */
+export async function readClaudeEntries(context: ProviderContext, batchId: string): Promise<{ running: true } | { results: ClaudeEntryResult[] } | { error: CallError }> {
+  const key = apiKey(context, 'ANTHROPIC');
+  if (key === null) return { error: providerStatus(9, 'claude_not_configured') };
+  const client = batchClient(key, context);
+  try {
+    const batch = await client.beta.messages.batches.retrieve(batchId, {}, { signal: context.signal });
+    if (batch.processing_status !== 'ended') return { running: true };
+    const results: ClaudeEntryResult[] = [];
+    for await (const item of await client.beta.messages.batches.results(batchId, {}, { signal: context.signal }))
+      results.push({ id: item.custom_id, result: entryResult(item.result, context.route.upstreamModel) });
+    return { results };
+  } catch (error) {
+    return { error: callFailure(context, error) };
   }
 }

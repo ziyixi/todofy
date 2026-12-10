@@ -915,7 +915,7 @@ describe('the second private caller', () => {
       const now = new Date()
       // Last month's spend does not count; this month's does.
       await seedCost(harness, 50_000_000, { model: haiku, app: 'private-jobs', started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1 })
-      await seedCost(harness, 10_000_000, { model: haiku, app: 'private-jobs' })
+      await seedCost(harness, 30_000_000, { model: haiku, app: 'private-jobs' })
       await expect(harness.forCaller('private-jobs').generate(request)).rejects.toMatchObject({
         status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_SPEND_LIMIT' },
       })
@@ -927,7 +927,7 @@ describe('the second private caller', () => {
   }, 30000)
 
   it('yields once the account reaches the yield level while the other callers go on', async () => {
-    for (const [account, yielded] of [[74_999_999, false], [75_000_000, true]] as const) {
+    for (const [account, yielded] of [[89_999_999, false], [90_000_000, true]] as const) {
       const harness = await startHarness({ anthropic: true })
       try {
         await seedCost(harness, account - 1_000_000, { model: 'claude-sonnet-5-5', app: 'todofy' })
@@ -944,4 +944,162 @@ describe('the second private caller', () => {
       }
     }
   }, 60000)
+})
+
+describe('private batches', () => {
+  const haiku = 'claude-haiku-5-5'
+  const entry = (id: string, override: Record<string, unknown> = {}) => ({
+    id,
+    request: { model: haiku, input: `Synthetic batch entry ${id}`, maxOutputTokens: 1024, outputSchemaJson: schema,
+      instructions: [{ text: 'Synthetic batch instructions', cache: true }], ...override },
+  })
+  const haikuSuccess = (text: string) => ({ type: 'succeeded', message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: haiku,
+    content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null,
+    usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })
+  // Haiku 5.5 at the batch API's half price: (1000 × 0.1 + 100 × 0.5) / 2 microusd.
+  const entryCost = 75
+
+  it('runs standalone generations as one provider batch, reserving their cost until it settles them at half price', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const client = harness.forCaller('private-jobs')
+      harness.claudeBatch.running = 1
+      const created = await client.createBatch({ entries: [entry('e-1'), entry('e-2'), entry('e-3')] })
+      expect(created).toMatchObject({ model: haiku, done: false, entryCount: 3, results: [] })
+      expect(created.name).toMatch(/^batches\/[0-9a-f-]{36}$/)
+      const reservation = created.usage?.estimatedCostMicrousd ?? 0
+      expect(reservation).toBeGreaterThan(3 * entryCost)
+      const submitted = harness.calls.filter((call) => call.path === '/v1/messages/batches')
+      expect(submitted).toHaveLength(1)
+      const requests = submitted[0]!.body.requests as { custom_id: string; params: Record<string, unknown> }[]
+      expect(requests.map((request) => request.custom_id)).toEqual(['e-1', 'e-2', 'e-3'])
+      expect(requests[0]!.params).toMatchObject({ model: haiku, max_tokens: 1024, messages: [{ role: 'user', content: 'Synthetic batch entry e-1' }],
+        system: [{ type: 'text', text: 'Synthetic batch instructions', cache_control: { type: 'ephemeral', ttl: '5m' } }],
+        output_config: { effort: 'low', format: { type: 'json_schema' } } })
+      expect(requests[0]!.params.stream).toBeUndefined()
+      const trace = `requests/${created.name.slice('batches/'.length)}`
+      expect(await harness.owner.getRequest({ name: trace })).toMatchObject({ app: 'private-jobs', state: 'running', batch: true, contentAvailable: false,
+        generation: { usage: { estimatedCostMicrousd: reservation } } })
+
+      expect(await client.getBatch({ name: created.name })).toMatchObject({ done: false, entryCount: 3, results: [] })
+      harness.claudeBatch.results.push(haikuSuccess('{"answer":"synthetic first"}'),
+        { type: 'errored', error: { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } } })
+      const done = await client.getBatch({ name: created.name })
+      expect(done).toMatchObject({ done: true, entryCount: 3, usage: { available: true, inputTokens: 2000, outputTokens: 200, estimatedCostMicrousd: 2 * entryCost } })
+      expect(done.results.map((result) => [result.id, result.generation?.output, result.generation?.error?.reason ?? ''])).toEqual([
+        ['e-1', '{"answer":"synthetic first"}', ''],
+        ['e-2', '', 'MODEL_INVALID_REQUEST'],
+        ['e-3', '{"answer":"synthetic batch result"}', ''],
+      ])
+      expect(done.results[1]?.generation?.usage).toMatchObject({ available: true, estimatedCostMicrousd: 0 })
+      expect(done.results.every((result) => result.generation?.name === trace)).toBe(true)
+      const settled = await harness.owner.getRequest({ name: trace })
+      expect(settled).toMatchObject({ state: 'failed', batch: true, reportedModel: haiku,
+        generation: { usage: { estimatedCostMicrousd: 2 * entryCost }, error: { reason: 'MODEL_INVALID_REQUEST', message: '1 of 3 batch entries failed.' } } })
+      // The results can be read again; the batch is settled once.
+      expect((await client.getBatch({ name: created.name })).results.map((result) => result.id)).toEqual(['e-1', 'e-2', 'e-3'])
+      expect(await harness.owner.getRequest({ name: trace })).toMatchObject({ state: 'failed', completedAt: settled.completedAt })
+      // Nothing of the content is stored.
+      expect((await harness.bucket.list()).objects).toHaveLength(0)
+      expect(harness.calls.some((call) => call.path === '/v1/messages')).toBe(false)
+    } finally {
+      await harness.dispose()
+    }
+  }, 30000)
+
+  it('refuses what a batch cannot hold, another caller\'s batch and callers off the private route', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const client = harness.forCaller('private-jobs')
+      const refused: [Record<string, unknown>[], string][] = [
+        [[], 'INVALID_BATCH'],
+        [Array.from({ length: 101 }, (_, index) => entry(`e-${String(index)}`)), 'INVALID_BATCH'],
+        [[entry('same'), entry('same')], 'INVALID_BATCH'],
+        [[entry('not an id')], 'INVALID_BATCH'],
+        [[entry('e-1', { maxOutputTokens: 0 })], 'INVALID_PARAMETER'],
+        [[entry('e-1', { timeoutMs: 60000 })], 'INVALID_PARAMETER'],
+        [[entry('e-1', { model: 'claude-sonnet-5-5' })], 'MODEL_NOT_ALLOWED'],
+        [[entry('e-1', { outputSchemaJson: JSON.stringify({ type: 'array', items: { type: 'string' } }) })], 'INVALID_SCHEMA'],
+      ]
+      for (const [entries, reason] of refused)
+        await expect(client.createBatch({ entries }), reason).rejects.toMatchObject({ status: { reason } })
+      const app = harness.forCaller('private-app')
+      await expect(app.createBatch({ entries: [entry('e-1', { model: 'openai/gpt-6-luna' })] }))
+        .rejects.toMatchObject({ status: { reason: 'MODEL_CAPABILITY_UNSUPPORTED' } })
+      await expect(app.createBatch({ entries: [entry('e-1'), entry('e-2', { model: 'openai/gpt-6-luna' })] }))
+        .rejects.toMatchObject({ status: { reason: 'INVALID_BATCH' } })
+      expect(harness.calls).toHaveLength(0)
+
+      const created = await client.createBatch({ entries: [entry('e-1')] })
+      await expect(app.getBatch({ name: created.name })).rejects.toMatchObject({ status: { status: 'NOT_FOUND', reason: 'BATCH_NOT_FOUND' } })
+      await expect(app.cancelBatch({ name: created.name })).rejects.toMatchObject({ status: { reason: 'BATCH_NOT_FOUND' } })
+      await expect(client.getBatch({ name: `batches/${crypto.randomUUID()}` })).rejects.toMatchObject({ status: { reason: 'BATCH_NOT_FOUND' } })
+      // The other callers use batch contexts.
+      for (const other of [harness.newsletter, harness.forCaller('todofy')]) {
+        await expect(other.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({ status: { status: 'PERMISSION_DENIED', reason: 'METHOD_NOT_ALLOWED' } })
+        await expect(other.getBatch({ name: created.name })).rejects.toMatchObject({ status: { reason: 'METHOD_NOT_ALLOWED' } })
+      }
+      expect(harness.calls.filter((call) => call.path === '/v1/messages/batches')).toHaveLength(1)
+    } finally {
+      await harness.dispose()
+    }
+  }, 30000)
+
+  it('counts a running batch\'s reservation against the caller\'s stops and settles a cancelled batch at what ran', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const client = harness.forCaller('private-jobs')
+      harness.claudeBatch.running = 1
+      const created = await client.createBatch({ entries: [entry('e-1'), entry('e-2')] })
+      const reservation = created.usage?.estimatedCostMicrousd ?? 0
+      // With its own month at its limit less one such reservation, the next batch of the same size no longer fits.
+      const fresh = await startHarness({ anthropic: true })
+      try {
+        await seedCost(fresh, 30_000_000 - reservation, { model: haiku, app: 'private-jobs' })
+        await expect(fresh.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }))
+          .rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_SPEND_LIMIT' } })
+        // A single call still fits: only the batch's reservation does not.
+        expect((await fresh.forCaller('private-jobs').generate({ model: haiku, input: 'Synthetic call', maxOutputTokens: 1024 })).error).toBeUndefined()
+        expect(fresh.calls.map((call) => call.path)).toEqual(['/v1/messages'])
+      } finally {
+        await fresh.dispose()
+      }
+
+      expect(await client.cancelBatch({ name: created.name })).toMatchObject({ done: false })
+      expect(harness.claudeBatch.cancelled).toEqual(['msgbatch_1'])
+      harness.claudeBatch.results.push(haikuSuccess('{"answer":"synthetic ran"}'), { type: 'canceled' })
+      const done = await client.getBatch({ name: created.name })
+      expect(done.results.map((result) => [result.id, result.generation?.error?.reason ?? ''])).toEqual([['e-1', ''], ['e-2', 'MODEL_CANCELLED']])
+      expect(done.usage?.estimatedCostMicrousd).toBe(entryCost)
+      expect(await harness.owner.getRequest({ name: `requests/${created.name.slice('batches/'.length)}` }))
+        .toMatchObject({ state: 'failed', generation: { usage: { estimatedCostMicrousd: entryCost }, error: { reason: 'MODEL_CANCELLED' } } })
+    } finally {
+      await harness.dispose()
+    }
+  }, 60000)
+
+  it('sweeps an uncollected batch after a day and still settles it when its caller collects it', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const client = harness.forCaller('private-jobs')
+      const created = await client.createBatch({ entries: [entry('e-1')] })
+      const id = created.name.slice('batches/'.length)
+      const age = async (hours: number) => harness.db.prepare('UPDATE requests SET started_ms = ? WHERE id = ?').bind(Date.now() - hours * 3_600_000, id).run()
+      const ops = await harness.mf.getWorker('router-ops-probe')
+      const status = async () => (await (await ops.fetch(origin)).json() as { counters: Record<string, number> }).counters.interrupted
+      // Past a batch context's seven hours but within the provider's day: not lost.
+      await age(8)
+      expect(await status()).toBe(0)
+      await harness.mf.dispatchFetch(origin + '/__test/cleanup')
+      expect(await harness.owner.getRequest({ name: `requests/${id}` })).toMatchObject({ state: 'running' })
+      await age(26)
+      expect(await status()).toBe(1)
+      await harness.mf.dispatchFetch(origin + '/__test/cleanup')
+      expect(await harness.owner.getRequest({ name: `requests/${id}` })).toMatchObject({ state: 'interrupted' })
+      expect((await client.getBatch({ name: created.name })).done).toBe(true)
+      expect(await harness.owner.getRequest({ name: `requests/${id}` })).toMatchObject({ state: 'succeeded', generation: { usage: { estimatedCostMicrousd: entryCost } } })
+    } finally {
+      await harness.dispose()
+    }
+  }, 30000)
 })

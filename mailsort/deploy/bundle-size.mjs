@@ -28,6 +28,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // in Linux CI. 164 KiB keeps the same modest build headroom.
 // December 10: the second copy's pull-back into an empty bucket (packages/backup-copy pull.ts) brings it to 164.2 KiB
 // in Linux CI. 168 KiB keeps the same modest build headroom.
-export const BUDGET_GZIP_BYTES = 168 * 1024
+// December 10: Model Router's private batch RPCs on ModelService (their messages ride in the inference descriptor every
+// Router client carries) bring it from 167.9 to 168.3 KiB in Linux CI. 172 KiB keeps the same modest build headroom.
+export const BUDGET_GZIP_BYTES = 172 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The mailsort app', process.argv[2], BUDGET_GZIP_BYTES)

@@ -9,6 +9,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
+import { matchTemplate, splitPath } from '@ziyixi/proto/http-path';
 import { RpcStatusError, HttpResponseError } from '@ziyixi/proto/http-client';
 import {
   ModelService,
@@ -19,24 +20,29 @@ import {
   UsageSchema,
   ObservationsSchema,
   ListModelsResponseSchema,
+  BatchSchema,
+  BatchResultSchema,
+  type Batch,
+  type CreateBatchRequest,
   type GenerateRequest,
   type Generation,
   type CreateConversationRequest,
   type EmbedRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type SpendProvider } from './store.ts';
+import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type BatchRow, type SpendProvider } from './store.ts';
 import { validateConfig, outputProblem, providerOutputSchema, callerOutput, budget, lifetime, MAX_INPUT_BYTES } from './schema.ts';
 import { modelCatalog, privateCaller, providerFor, routeFor, PRIVATE_INFERENCE_APP, type CatalogRoute } from './catalog.ts';
 import { executorClient } from './executor.ts';
 import {
-  advanceClaudeBatch, cancelClaudeBatch, generateClaude, submitClaudeBatch, type ClaudeHistory, type ClaudeResult, type ClaudeTurn,
+  advanceClaudeBatch, cancelClaudeBatch, generateClaude, readClaudeEntries, submitClaudeBatch, submitClaudeEntries,
+  type ClaudeEntryResult, type ClaudeHistory, type ClaudeResult, type ClaudeTurn,
 } from './providers/claude.ts';
 import { generateGemini } from './providers/gemini.ts';
 import { generateOpenAI } from './providers/openai.ts';
 import { embedWorkersAI } from './providers/workers-ai.ts';
-import { estimateCostMicrousd } from './providers/pricing.ts';
-import { unknownUsage } from './providers/usage.ts';
+import { batchReservationMicrousd, estimateCostMicrousd } from './providers/pricing.ts';
+import { addUsage, estimateTokens, unknownUsage, zeroUsage } from './providers/usage.ts';
 import { timedOut } from './providers/common.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import {
@@ -53,6 +59,9 @@ interface ModelEngine {
   createConversation(req: CreateConversationRequest, app: string): ReturnType<RouterEngine['createConversation']>;
   closeConversation(name: string, app: string): ReturnType<RouterEngine['closeConversation']>;
   awaitTurn(name: string, app: string): Promise<Generation>;
+  createBatch(req: CreateBatchRequest, app: string): Promise<Batch>;
+  getBatch(name: string, app: string): Promise<Batch>;
+  cancelBatch(name: string, app: string): Promise<Batch>;
 }
 interface ModelContext {
   engine: ModelEngine;
@@ -125,6 +134,8 @@ interface SpendHooks {
   /** The caller's own recorded estimate for the month (private callers with a monthly limit). */
   readCallerMonthCost?(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
   recordMonthCost(provider: SpendProvider, monthSuffix: string, cost: number, recordedInD1: boolean): Promise<void> | void;
+  /** Moves the month's cached estimates by `delta` (a settled batch's usage minus its reservation), if that month's. */
+  adjustMonthCost?(provider: SpendProvider, monthSuffix: string, delta: number): void;
 }
 
 const privateSpendCache: Partial<Record<SpendProvider, { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }>> = {};
@@ -368,7 +379,7 @@ const callerSpendCache = new Map<string, { month: string; costMicrousd: number; 
  */
 export async function handlePrivateInference(request: Request, env: Env, app: string): Promise<Response> {
   if (!allowsPrivateRoute(request, app))
-    return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models, generate text or embed when allowed.'), crypto.randomUUID(), request.method === 'HEAD');
+    return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models, generate text, run batches or embed when allowed.'), crypto.randomUUID(), request.method === 'HEAD');
   const store = new Store(env);
   const hooks: SpendHooks = {
     readMonthCost: async (provider, started, monthSuffix) => {
@@ -426,6 +437,14 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
         });
       }
     },
+    adjustMonthCost: (provider, monthSuffix, delta) => {
+      // D1 already holds the settled row; another month's cache, or none, reads it at its next sync.
+      const cache = privateSpendCache[provider];
+      if (cache?.month === monthSuffix) privateSpendCache[provider] = { ...cache, costMicrousd: Math.max(0, cache.costMicrousd + delta) };
+      const key = `${app}:${provider}`;
+      const own = callerSpendCache.get(key);
+      if (own?.month === monthSuffix) callerSpendCache.set(key, { ...own, costMicrousd: Math.max(0, own.costMicrousd + delta) });
+    },
   };
   const notAllowed = () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.'));
   const target: ModelEngine = {
@@ -438,9 +457,181 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
     createConversation: notAllowed,
     closeConversation: notAllowed,
     awaitTurn: notAllowed,
+    createBatch: (req, caller) => createBatch(req, caller, env, store, hooks),
+    getBatch: (name, caller) => readBatch(name, caller, env, store, hooks),
+    cancelBatch: async (name, caller) => {
+      const { row } = await ownBatch(name, caller, store);
+      await cancelClaudeBatch(batchCallContext(env, caller, routeFor(row.model)), row.providerBatch);
+      return readBatch(name, caller, env, store, hooks);
+    },
   };
   const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
   return result?.response ?? new Response(null, { status: 404 });
+}
+
+/** A private batch's most entries: all their results fit one answer, each output capped at 8192 tokens. */
+const MAX_BATCH_ENTRIES = 100;
+/** The provider's custom_id (https://platform.claude.com/docs/en/build-with-claude/batch-processing). */
+const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Tokens reserved per entry beyond its text's estimate: message framing and the output format's own instructions. */
+const BATCH_ENTRY_OVERHEAD_TOKENS = 500;
+
+/** One provider call of a private batch (submit, read or cancel), bounded like a batch context's. */
+function batchCallContext(env: Env, app: string, route: CatalogRoute, signal = AbortSignal.timeout(BATCH_CALL_MS)): ProviderContext {
+  return { env, caller: app, route, signal, deadlineMs: Date.now() + BATCH_CALL_MS, fetcher: (input, init) => fetch(input, init) };
+}
+
+/** The provider's refusal of a private batch call as the call's own status, with the ModelError reason. */
+function batchCallRefused(error: NonNullable<ProviderResult['error']>): RpcError {
+  return new RpcError(error.code as Code, error.reason ?? 'MODEL_UNAVAILABLE', 'The model provider did not complete the batch call.',
+    error.retryAfterSeconds ? { headers: { 'retry-after': String(error.retryAfterSeconds) } } : {});
+}
+
+/**
+ * A private batch's entries, each checked as the caller's Generate request (validateStandaloneGenerate, validateConfig)
+ * with a unique ID, the batch's one Claude model, no deadline of its own and an object-root output schema; and the
+ * batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from its text's token estimate.
+ */
+function batchEntries(req: CreateBatchRequest, app: string): { model: string; route: CatalogRoute; reservation: number } {
+  if (req.entries.length < 1 || req.entries.length > MAX_BATCH_ENTRIES)
+    invalid('INVALID_BATCH', `A batch has between 1 and ${String(MAX_BATCH_ENTRIES)} entries.`);
+  const model = req.entries[0]?.request?.model ?? '';
+  const ids = new Set<string>();
+  let reservation = 0;
+  for (const entry of req.entries) {
+    const request = entry.request;
+    if (!request || !BATCH_ENTRY_ID.test(entry.id) || ids.has(entry.id))
+      invalid('INVALID_BATCH', 'Give each entry a request and a unique ID of 1 to 64 letters, digits, _ or -.');
+    ids.add(entry.id);
+    validateStandaloneGenerate(request, app);
+    validateConfig(request);
+    if (request.model !== model) invalid('INVALID_BATCH', 'Every entry of a batch uses the same model.');
+    if (request.timeoutMs) invalid('INVALID_PARAMETER', 'A batch entry has no deadline of its own.');
+    if (routeFor(model).provider !== 'anthropic') invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use Claude models.');
+    if (providerOutputSchema(request.outputSchemaJson) !== request.outputSchemaJson)
+      invalid('INVALID_SCHEMA', "A batch entry's output schema has an object root.");
+    const text = [request.input, request.outputSchemaJson, ...request.instructions.map((block) => block.text)].join('\n');
+    const most = batchReservationMicrousd(model, estimateTokens(text) + BATCH_ENTRY_OVERHEAD_TOKENS, request.maxOutputTokens);
+    if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude models.');
+    reservation += most;
+  }
+  return { model, route: routeFor(model), reservation };
+}
+
+/**
+ * Private batch: checks the entries and that their reservation fits under the provider limit and the caller's own
+ * stops (beginGeneration's, with the reservation added), submits them as one provider batch, and registers it: the
+ * mapping and a running request row whose estimate is the reservation, so later calls count it until it is settled.
+ */
+async function createBatch(req: CreateBatchRequest, app: string, env: Env, store: Store, hooks: SpendHooks): Promise<Batch> {
+  const { model, route, reservation } = batchEntries(req, app);
+  const started = Date.now();
+  const monthSuffix = new Date(started).toISOString().slice(0, 7);
+  const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
+  if (monthCost + reservation >= spendLimitMicrousd(env, 'anthropic'))
+    throw new RpcError(Code.RESOURCE_EXHAUSTED, 'MODEL_SPEND_LIMIT', 'The Router monthly estimated Anthropic usage limit leaves no room for this batch.');
+  await checkCallerSpend(privateCaller(app), 'anthropic', monthCost + reservation, async () =>
+    ((await hooks.readCallerMonthCost?.('anthropic', started, monthSuffix)) ?? 0) + reservation);
+  const submitted = await submitClaudeEntries(req.entries.map((entry) => ({ id: entry.id, request: entry.request! })), batchCallContext(env, app, route));
+  if ('error' in submitted) throw batchCallRefused(submitted.error);
+  const id = crypto.randomUUID();
+  const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
+  const { value, trace } = running(`requests/${id}`, model, app, route.provider, started, true);
+  trace.generation = { ...value, usage };
+  try {
+    await store.startBatch(trace, submitted.batchId, req.entries.length);
+  } catch {
+    // A batch nobody can collect would only cost: stop it.
+    await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
+    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
+  }
+  await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
+  return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: req.entries.length, usage });
+}
+
+/** The caller's own private batch, or BATCH_NOT_FOUND. */
+async function ownBatch(name: string, app: string, store: Store): Promise<{ id: string; row: BatchRow }> {
+  const id = resourceId(name, 'batches');
+  let row: BatchRow | null;
+  try {
+    row = await store.batch(id);
+  } catch {
+    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be read.');
+  }
+  if (!row || row.app !== app) throw new RpcError(Code.NOT_FOUND, 'BATCH_NOT_FOUND', 'Batch is unavailable.');
+  return { id, row };
+}
+
+/** An entry's result as Generate answers it, under the batch's request record, without the output format check. */
+function entryGeneration(trace: string, route: CatalogRoute, result: ProviderResult): Generation {
+  return create(GenerationSchema, {
+    name: trace,
+    model: result.reportedModel || route.upstreamModel,
+    output: result.error ? '' : result.output,
+    usage: create(UsageSchema, result.usage),
+    observations: create(ObservationsSchema, result.observations),
+    ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
+  });
+}
+
+/**
+ * A settled batch's request record: succeeded when every entry did, else failed (cancelled when no entry ran) with the
+ * first failure's reason. Its usage is the entries' sum; one entry without a known cost leaves the reserved estimate.
+ */
+function settledBatch(id: string, app: string, row: BatchRow, results: ClaudeEntryResult[], usage: ReturnType<typeof zeroUsage>) {
+  const failures = results.filter(({ result }) => result.error);
+  const missing = Math.max(0, row.entryCount - results.length);
+  const failed = failures.length + missing;
+  const first = failures[0]?.result.error;
+  const state = failed === 0 ? 'succeeded'
+    : failures.length === results.length && failures.every(({ result }) => result.error?.code === Code.CANCELLED) && missing === 0 ? 'cancelled' : 'failed';
+  const completed = Date.now();
+  return create(RequestRecordSchema, {
+    generation: {
+      name: `requests/${id}`,
+      model: row.model,
+      usage: create(UsageSchema, usage),
+      ...(failed ? { error: create(ModelErrorSchema, { code: first?.code ?? Code.INTERNAL, reason: first?.reason ?? 'MODEL_INVALID_ANSWER',
+        message: `${String(failed)} of ${String(row.entryCount)} batch entries failed.` }) } : {}),
+    },
+    app,
+    provider: providerFor(row.model),
+    reportedModel: results.find(({ result }) => result.reportedModel)?.result.reportedModel ?? '',
+    state,
+    startedAt: timestamp(row.startedMs),
+    completedAt: timestamp(completed),
+    durationMs: completed - row.startedMs,
+    contentExpireTime: timestamp(row.startedMs + CONTENT_DAYS * DAY),
+    contentAvailable: false,
+    batch: true,
+  });
+}
+
+/**
+ * GetBatch: the caller's private batch from the provider, running or done with every entry's result. The first read
+ * after it ended settles its request row (state and usage in place of the reservation) and moves the cached month
+ * estimates by the difference; the results can be read again while the provider keeps them.
+ */
+async function readBatch(name: string, app: string, env: Env, store: Store, hooks: SpendHooks): Promise<Batch> {
+  const { id, row } = await ownBatch(name, app, store);
+  const route = routeFor(row.model);
+  const read = await readClaudeEntries(batchCallContext(env, app, route), row.providerBatch);
+  if ('error' in read) throw batchCallRefused(read.error);
+  const batch = { name, model: row.model, entryCount: row.entryCount };
+  if ('running' in read) return create(BatchSchema, { ...batch, done: false, usage: { billingKind: 'api', estimatedCostMicrousd: row.costMicrousd } });
+  const total = read.results.map(({ result }) => result.usage).reduce(addUsage, zeroUsage());
+  const usage = total.estimatedCostMicrousd === undefined ? { ...total, available: false, estimatedCostMicrousd: row.costMicrousd } : total;
+  if (row.state === 'running' || row.state === 'interrupted') {
+    const settled = await store.settleBatch(settledBatch(id, app, row, read.results, usage)).catch(() => false);
+    // A failed write leaves the reservation recorded: the next read settles it.
+    if (settled) hooks.adjustMonthCost?.('anthropic', new Date(row.startedMs).toISOString().slice(0, 7), (usage.estimatedCostMicrousd ?? 0) - row.costMicrousd);
+  }
+  return create(BatchSchema, {
+    ...batch,
+    done: true,
+    results: read.results.map(({ id: entry, result }) => create(BatchResultSchema, { id: entry, generation: entryGeneration(`requests/${id}`, route, result) })),
+    usage: create(UsageSchema, usage),
+  });
 }
 
 /**
@@ -591,6 +782,9 @@ const modelApi = new HttpTranscoder(ModelService, {
   createConversation: (req, ctx) => ctx.engine.createConversation(req, ctx.app),
   closeConversation: (req, ctx) => ctx.engine.closeConversation(req.name, ctx.app),
   awaitTurn: (req, ctx) => ctx.engine.awaitTurn(req.name, ctx.app),
+  createBatch: (req, ctx) => ctx.engine.createBatch(req, ctx.app),
+  getBatch: (req, ctx) => ctx.engine.getBatch(req.name, ctx.app),
+  cancelBatch: (req, ctx) => ctx.engine.cancelBatch(req.name, ctx.app),
 }, { domain: 'modelrouter.inference.v1', maxBodyBytes: 3 * 1024 * 1024, authorize: () => {} });
 const consoleApi = new HttpTranscoder(ConsoleService, {
   listRequests: (req, ctx: ApiContext) => ctx.engine.store.list(req),
@@ -609,13 +803,22 @@ function privateModelsOf<T extends { id: string }>(app: string, models: T[]): T[
   return policy ? models.filter((model) => policy.generateModels.has(model.id) || policy.embedModels.has(model.id)) : models;
 }
 
-/** The methods a private caller may call: list and generate, and embed when it lists an embedding model. */
+/** The methods a private caller may call: list, generate and its batches, and embed when it lists an embedding model. */
 function allowsPrivateRoute(request: Request, app: string): boolean {
-  const path = new URL(request.url).pathname;
-  const methods = ['listModels', 'generate', ...(privateCaller(app)?.embedModels.size ? ['embed'] : [])];
-  return modelApi.routes().some((route) =>
-    methods.includes(route.method.localName) && route.httpMethod === request.method && route.template.source === path,
-  );
+  const path = splitPath(new URL(request.url).pathname);
+  const methods = ['listModels', 'generate', 'createBatch', 'getBatch', 'cancelBatch', ...(privateCaller(app)?.embedModels.size ? ['embed'] : [])];
+  return path !== null && modelApi.routes().some((route) => {
+    if (!methods.includes(route.method.localName) || route.httpMethod !== request.method) return false;
+    try {
+      return matchTemplate(route.template, path) !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function privateBatchesOnly(): RpcError {
+  return new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Batches are for the private callers; the other callers use a batch context.');
 }
 
 export class RouterEngine extends DurableObject<Env> {
@@ -711,7 +914,7 @@ export class RouterEngine extends DurableObject<Env> {
     };
   }
   private providerContext(route: CatalogRoute, app: string, signal: AbortSignal): ProviderContext {
-    return { env: this.env, caller: app, route, signal, deadlineMs: Date.now() + BATCH_CALL_MS, fetcher: (input, init) => fetch(input, init) };
+    return batchCallContext(this.env, app, route, signal);
   }
   /**
    * A batch context's turn: registered like any turn, then submitted as a Message Batch. The caller gets pending (or the
@@ -917,6 +1120,16 @@ export class RouterEngine extends DurableObject<Env> {
   }
   async embed(req: EmbedRequest, app: string) {
     return embedTexts(req, app, this.env, this.store);
+  }
+  /** Private batches run on the private callers' stateless route only; the other callers use a batch context. */
+  createBatch(): Promise<Batch> {
+    return Promise.reject(privateBatchesOnly());
+  }
+  getBatch(): Promise<Batch> {
+    return Promise.reject(privateBatchesOnly());
+  }
+  cancelBatch(): Promise<Batch> {
+    return Promise.reject(privateBatchesOnly());
   }
   async backupStatus(): Promise<{ completedMs: number; startedMs: number }> {
     const last = await this.ctx.storage.get<{ time: number }>('last-backup');

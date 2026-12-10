@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { URL } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import type { TokenUsage } from '../src/types.ts';
-import { estimateCostMicrousd, reservationRates } from '../src/providers/pricing.ts';
+import { batchReservationMicrousd, estimateCostMicrousd, reservationRates } from '../src/providers/pricing.ts';
 import { addUsage, claudeUsage, geminiUsage, unknownUsage } from '../src/providers/usage.ts';
 
 function reported(value: Partial<TokenUsage> = {}): TokenUsage {
@@ -58,6 +58,16 @@ describe('native model token prices', () => {
     expect(estimateCostMicrousd('gpt-6.1-sol', reported({ inputTokens: 10, cachedInputTokens: 11 }))).toBeUndefined();
     expect(estimateCostMicrousd('gpt-6.1-sol', reported({ outputTokens: 2_147_483_647 }))).toBeUndefined();
     expect(estimateCostMicrousd('gpt-6.1-sol', reported({ cacheWriteTokens: 10 }))).toBeUndefined();
+  });
+
+  it('reserves a Claude batch request at half its most cost: input at the five-minute cache-write rate, the whole output cap', () => {
+    // Haiku 5.5 up to 100,000 input tokens: max(0.1, 0.125) per input token, 0.5 per output token, halved.
+    expect(batchReservationMicrousd('claude-haiku-5-5', 2_000, 1_024)).toBe(Math.ceil((2_000 * 0.125 + 1_024 * 0.5) / 2));
+    // Past 100,000 input tokens the long-context rates apply.
+    expect(batchReservationMicrousd('claude-haiku-5-5', 200_000, 8_192)).toBe(Math.ceil((200_000 * 0.625 + 8_192 * 2.5) / 2));
+    expect(batchReservationMicrousd('claude-sonnet-5-5', 1_000, 1_000)).toBe(Math.ceil((1_000 * 2.5 + 1_000 * 10) / 2));
+    expect(batchReservationMicrousd('openai/gpt-6.1-sol', 1_000, 1_000)).toBeUndefined();
+    expect(batchReservationMicrousd('claude-unknown', 1_000, 1_000)).toBeUndefined();
   });
 
   it('reservation rates cover claude-haiku-5-5 at long-context maxima and keep OpenAI values', () => {

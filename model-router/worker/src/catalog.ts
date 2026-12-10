@@ -26,11 +26,12 @@ export const ROUTES: readonly CatalogRoute[] = [
 ];
 /**
  * The binding callers that take the stateless private route (no Durable Object, no stored content, hourly usage
- * rollups): the models each may generate with and embed with, and where each stops spending. `private-app` keeps its
- * allowlist and only the provider limits. `private-jobs`, the second private caller, serves unattended batch jobs:
- * Claude Haiku and the embedding model only, its own cap on its recorded estimate for the UTC month, and it yields once
- * the whole account's recorded Anthropic estimate for the month reaches `yieldAnthropicUsd`, below the provider limit,
- * so that the other apps keep their headroom.
+ * rollups): the models each may generate with and embed with, and where each stops spending. Both may also run their
+ * Claude generations as private batches (engine.ts createBatch). `private-app` keeps its allowlist and only the provider
+ * limits. `private-jobs`, the second private caller, serves unattended batch jobs: Claude Haiku and the embedding model
+ * only, its own cap on its recorded estimate for the UTC month, and it yields once the whole account's recorded
+ * Anthropic estimate for the month reaches `yieldAnthropicUsd`, below the provider limit, so that the other apps keep
+ * their headroom.
  */
 export interface PrivateCaller {
   generateModels: ReadonlySet<string>;
@@ -50,8 +51,8 @@ const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
   [PRIVATE_JOBS_APP]: {
     generateModels: new Set(['claude-haiku-5-5']),
     embedModels: new Set(['@cf/baai/bge-m3']),
-    monthlyLimitUsd: 10,
-    yieldAnthropicUsd: 75,
+    monthlyLimitUsd: 30,
+    yieldAnthropicUsd: 90,
   },
 };
 export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLERS);

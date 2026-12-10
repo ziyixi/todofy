@@ -15,7 +15,8 @@ daily/YYYY-MM-DD/complete.json
 
 只有最后写出的 `complete.json` 表示这份复制完成。它包含页数、记录数、正文数、字节数和时间。
 缺失应保留的正文会让本次备份失败，已有完成副本不覆盖。没有另加加密格式、hash 清单或备份执行框架。
-供应商 key、HTTP 凭据、SDK state、短会话和正在执行的调用不在备份内。
+供应商 key、HTTP 凭据、SDK state、短会话、正在执行的调用和私有批处理的对应表（`batches`）不在备份内；
+恢复后调用方读旧批次会得到 `BATCH_NOT_FOUND`，重新提交即可。
 
 保留由代码负责（`worker/src/backup.ts` 的 `planDailyPrune`），不靠桶的生命周期规则：每份每日副本完成后，
 同一个 Alarm 先列出 `daily/` 和 `manual/`，保留最新 7 份完整的每日副本和正在写的那一份，删掉其余每日副本

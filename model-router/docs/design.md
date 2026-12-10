@@ -40,9 +40,10 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 当前目录提供 Astra、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：只能用 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
-不存正文。它有两道自己的停止线，都按 UTC 月份计、到月底才恢复，答 `RESOURCE_EXHAUSTED`：自己本月的记录估价到 $10 即停
-（`CALLER_SPEND_LIMIT`）；全账户本月的 Anthropic 记录估价到 $75 即让路（`CALLER_YIELDED`），低于供应商上限，把余量留给
+不存正文。它有两道自己的停止线，都按 UTC 月份计、到月底才恢复，答 `RESOURCE_EXHAUSTED`：自己本月的记录估价到 $30 即停
+（`CALLER_SPEND_LIMIT`）；全账户本月的 Anthropic 记录估价到 $90 即让路（`CALLER_YIELDED`），低于供应商上限，把余量留给
 其他应用。两道线是 Router 的护栏，不代替调用方自己的预算账本；数值在 `catalog.ts` 的私有调用方表里，改动走 PR。
+两个私有调用方都可以把 Claude 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
 历史 Codex 记录只在读取时纠正 provider 显示，原记录及正文不改写。
 
@@ -91,7 +92,27 @@ Schema 处理和历史都与流式 turn 相同；搜索费不打折。生命周�
 turn 状态放在 DO storage（`batch-turn:<context>`）与私有 R2（`<context>.turn.json`），结束后删除。关闭 context
 或到期（Alarm）时取消仍在运行的 batch，请求记为 `cancelled` 或 `MODEL_TIMEOUT`，保留已计费的用量。维护模式和
 `pause_background_callers` 都放行 `AwaitTurn`（与关闭一样，只完成已开始的工作）。请求记录带 `batch`；
-每日清理和 Ops 的 `model_execution_unknown` 对 batch 行用 7 小时阈值。
+每日清理和 Ops 的 `model_execution_unknown` 对 batch context 的行用 7 小时阈值。
+
+## 私有批处理
+
+两个私有调用方可以把彼此独立的 Claude 生成攒成一个供应商 batch（Message Batches，token 半价），走同一条无状态
+路由：不经 Durable Object，不存正文。`CreateBatch` 一次最多 100 条，每条是调用方自己的 `Generate` 请求加一个批内
+唯一的 ID（1 到 64 个字母、数字、`_` 或 `-`），规则与私有单次调用相同（模型白名单、输出上限 128 到 8192、没有
+context 和 fallback）；另外全批用同一个 Claude 模型，条目不带自己的截止时间，输出 Schema 的根必须是 object。
+Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBatch` 轮询，供应商结束后得到每条的结果（顺序随
+供应商，按 ID 对应），在供应商保留结果的 29 天内可以重复读取。`CancelBatch` 请供应商停止，已经完成的条目保留
+结果和费用。Router 不保留请求，所以读取时不按 Schema 校验输出，由调用方自己校验。未知的或别的调用方的批次答
+`BATCH_NOT_FOUND`（NOT_FOUND），调用方应重新提交这些条目。
+
+提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本月
+已记录的估价必须放得进 Anthropic 月度上限（否则 `MODEL_SPEND_LIMIT`），并通过调用方自己的两道停止线。预留记在
+批次的请求记录上（running），所以之后的调用都把它算进本月。供应商结束后的第一次读取把记录结算为实际用量：全部
+成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的月度估价按差额
+调整。有条目费用未知时保留预留值。D1 的 `batches` 表只把批次 UUID 对应到供应商的 batch ID、调用方和条目数，与
+请求记录一样保留 90 天，不进备份。供应商最迟 24 小时结束一个 batch，所以每日清理和 Ops 的
+`model_execution_unknown` 对私有批次用 25 小时阈值；被标为 interrupted 的批次在下一次读取时照样结算。其他调用方
+调用批处理接口答 `METHOD_NOT_ALLOWED`，它们用 batch context。
 
 ## 错误原因
 
@@ -114,7 +135,7 @@ google.rpc.Status，携带同样的原因名。完整清单和 code 在 `inferen
 
 D1 保存内容之外的请求记录 90 天，私有 R2 保存输入/输出 7 天。owner 列表不带正文；点击详情才读 R2。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
-部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时）的这类记录标为
+部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时，私有批次为 25 小时）的这类记录标为
 interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
 未报告的服务端模型身份继续显示未知，不把配置值冒充供应商回报。
 
