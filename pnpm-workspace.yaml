@@ -17,6 +17,7 @@ packages:
   - "packages/model-router-client"
   - "packages/edge-auth"
   - "packages/ops-kit"
+  - "packages/owner-client"
   - "packages/planning-ui"
   - "packages/task-dates"
   - "packages/ui-shell"

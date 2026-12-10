@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//watch/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 package(default_visibility = ["//watch:__subpackages__"])
@@ -84,9 +84,16 @@ copied_source_files(
     ) + ["//watch/web/src/test:lint_sources"],
 )
 
+workspace_link(
+    name = "owner_client_link",
+    src = "//packages/owner-client:pkg",
+    project = "watch/web",
+)
+
 ts_source_library(
     name = "src__api",
     srcs = [":api.ts"],
+    data = [":owner_client_link"],
     deps = [
         "//proto/common/errors/v1:ts",
         "//proto/ts:http-client",
