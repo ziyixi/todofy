@@ -32,7 +32,7 @@ indexes. Nothing in the store is a cache the app could rebuild, so nothing is le
 
 Not in the backup, by design:
 
-- the object's key-value storage: only the backup job's and a restore's own state;
+- the object's key-value storage: only the backup job's, a restore's and the restore drill's own state;
 - the alarm, the next pass time and the Gmail access token, which live in memory or are armed again;
 - the Gmail OAuth grant (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`): Worker secrets the owner puts
   with `deploy/mint-token.mjs`, never in the store. A restore needs them unchanged on the Worker; after a lost Worker,
@@ -214,7 +214,17 @@ migration and the restored state's safety above on real rows. It skips the daily
 is on Workers Paid, and a drill that waited for the next UTC day would only reach the drill's 6-hour deadline. Its end,
 passed or failed, drops every table and keeps only the restore's state, which stays unfinished, so the scratch never
 runs a pass or a backup, and the next drill starts over it. `drillView` gives the shared drill its outcome: `done` with
-every table's rows against the manifest, or `failed` with the step's code. MailsortState does not start drills yet.
+every table's rows against the manifest, or `failed` with the step's code.
+
+MailsortState runs it every month (`worker/src/state.ts`): once the store's first complete backup exists, the
+main object's Alarm calls the kit's `drillTick` whenever `drillDue` comes (a drill every 30 days, a day after one that
+failed or was refused, the running one read back every 5 minutes, failing `drill_timeout` after 6 hours). The drill
+runs in the object named `restore-drill-own`, which the Worker never addresses: `drillStart` and `drillState` answer
+only there, and its Alarm runs only the restore's steps and arms nothing once the drill ended. The main object keeps
+the drill's record under the key-value key `own_restore_drill` (not in any backup); its Ops reports
+`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` (the newest drill failed, its code
+as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml` declares
+(`[platform.restore_drill] by = "self"`).
 
 ## Rehearse locally
 
@@ -224,7 +234,8 @@ and value for value (its SQLite type included), with the schema; then the pipeli
 also covers a damaged part and a restart, the daily write allowance, in-flight writes, the Ops view and this tool's
 download with wrangler. `backup.test.ts` covers failed steps, a failed job, an empty store, manual jobs, retention and
 the drill mode (a scratch checked and emptied, started over, refused, failed) against an in-memory R2 bucket,
-`runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint (and a restore of
+`runtime/backup.test.ts` the monthly drill itself (the main object's call, the scratch's steps, the passed record and
+its Ops counter), `ops-golden.test.ts` its two warnings, `runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint (and a restore of
 a manual backup), and `cpu.test.ts` measures the heaviest backup and restore steps and Home's calls. `bazel test //mailsort/tools:check`
 covers the tool on synthetic backups. The same commands work on a local bucket with `--local --persist-to <dir>` in
 place of `--remote`.

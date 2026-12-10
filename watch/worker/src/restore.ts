@@ -33,6 +33,7 @@
 import {
   BACKUP_FORMAT,
   BACKUP_NAME,
+  backupFacts,
   backupRunning,
   backupSoon,
   backupTables,
@@ -47,10 +48,22 @@ import {
   storeIsEmpty,
   type Manifest,
 } from './backup.ts';
-import type { DrillState } from '@ziyixi/backup-kit';
+import { DRILL_OBJECT, drillDue, drillRecord, drillTick, type DrillRecord, type DrillState } from '@ziyixi/backup-kit';
 import { sha256Hex } from './config.ts';
 import { gunzip } from './snapshot.ts';
 import { SCHEMA_VERSION, type Store } from './store.ts';
+
+/**
+ * The monthly restore drill (../../docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts): the scratch object's
+ * name, the store's record of its drills in the object's KV, and its call to the scratch.
+ */
+export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
+
+/** When the store's next call to its drill's scratch is due: never without the bucket or before its first complete backup. */
+export function storeDrillDue(store: Store, bucket: R2Bucket | undefined, kv: Parameters<typeof drillRecord>[0], now: number): number {
+  if (bucket === undefined || backupFacts(store).last_backup_at === null) return Infinity;
+  return drillDue(drillRecord(kv), now);
+}
 
 /** Rows (decompressed) a step loads at most. */
 export const RESTORE_STEP_BYTES = 16 * 1024 * 1024;

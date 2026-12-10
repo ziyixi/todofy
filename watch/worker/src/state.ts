@@ -25,6 +25,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { handlers, type ApiContext } from './api.ts';
+import type { DrillState } from '@ziyixi/backup-kit';
 import { backupDue, backupRunning, dropManual, manualFacts, manualProgress, queueManual, runBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
 import { buildSha, devFetch, publicHost, PRIVATE_API_HEADER, REQUEST_ID_HEADER, WATCH_OBJECT, type Env } from './env.ts';
@@ -35,7 +36,9 @@ import { NO_JUDGE } from './judge.ts';
 import { ALARM_ERROR_RETRY_MS, ALARM_IDLE_MS, FETCH_MAX_BYTES, FETCH_TIMEOUT_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
 import { PreviewCache, preview } from './preview.ts';
 import { API_DOMAIN, localize, REASONS, watchError } from './reasons.ts';
-import { restoreBlocking, runRestore, startRestore, type RestoreDeps } from './restore.ts';
+import {
+  DRILL_OBJECT, drillRecord, drillTick, drillView, restoreBlocking, restoreState, runRestore, startDrill, startRestore, storeDrillDue, type RestoreDeps,
+} from './restore.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { errorCode, runAlarm, type AlarmResult } from './scheduler.ts';
 import { HostLocks } from './host-locks.ts';
@@ -66,7 +69,7 @@ function authorize(_request: Request, route: { method: { localName: string } }, 
 export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
 
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
-export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'second_copy' };
+export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'second_copy' | 'restore_drill' };
 
 const api = new HttpTranscoder(WatchUiService, handlers, {
   domain: API_DOMAIN,
@@ -157,6 +160,72 @@ export class WatchState extends DurableObject<Env> {
     return !this.ctx.id.equals(this.env.WATCH.idFromName(WATCH_OBJECT));
   }
 
+  // ---- the monthly restore drill (restore.ts; ../../docs/backup.md "Restore drill") -----------------------------------
+
+  /** Whether this is the restore drill's scratch object, which the Worker never addresses. */
+  private isDrillScratch(): boolean {
+    return this.retired() && this.ctx.id.equals(this.env.WATCH.idFromName(DRILL_OBJECT));
+  }
+
+  private onlyDrillScratch(): void {
+    if (!this.isDrillScratch()) throw new Error('not_drill_scratch');
+  }
+
+  /**
+   * The drill's scratch only: starts (or resumes) a drill of the newest complete backup, restored by this same restore
+   * into this empty object, and arms its alarm, which runs only the restore's steps; at its end the object keeps only the
+   * drill's state. Null, or the start's refusal. The store calls it from its alarm (drillStep).
+   */
+  async drillStart(): Promise<string | null> {
+    this.onlyDrillScratch();
+    const refused = await startDrill(this.restoreDeps(), this.now());
+    if (refused === null && !this.manual()) await this.ctx.storage.setAlarm(Date.now());
+    return refused;
+  }
+
+  /** The drill's scratch only: its drill's state as @ziyixi/backup-kit reads it, or null before a drill. */
+  drillState(): DrillState | null {
+    this.onlyDrillScratch();
+    const state = restoreState(this.store);
+    return state === null ? null : drillView(state);
+  }
+
+  /**
+   * The scratch's step: the drill's next restore step, then no alarm once the drill ended (Infinity), where the store's
+   * step would re-arm one for a restore that failed.
+   */
+  private drillScratchStep(now: number): Promise<StepResult> {
+    const run = this.chain.then(async () => {
+      let next: number;
+      if (this.manual()) this.passClock = now;
+      try {
+        next = (await runRestore(this.restoreDeps(), now)) ?? Infinity;
+      } catch (error) {
+        console.log(JSON.stringify({ event: 'alarm_failed', code: errorCode(error), drill: true }));
+        next = now + ALARM_ERROR_RETRY_MS;
+      }
+      this.passClock = null;
+      if (Number.isFinite(next) && !this.manual()) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + WAKE_MS));
+      return { next, job: 'restore_drill' as const };
+    });
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** When the store's next call to its drill's scratch is due (restore.ts storeDrillDue). */
+  private drillDue(now: number): number {
+    return storeDrillDue(this.store, this.env.BACKUPS, this.ctx.storage.kv, now);
+  }
+
+  /** The store's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read the running one back. */
+  private async drillStep(now: number): Promise<void> {
+    const scratch = this.env.WATCH.get(this.env.WATCH.idFromName(DRILL_OBJECT));
+    await drillTick(this.ctx.storage.kv, {
+      drillStart: () => scratch.drillStart(),
+      drillState: () => scratch.drillState(),
+    }, now);
+  }
+
   /**
    * The notification sink: Tasks over the TASKS binding (its TaskInbox), with links to this app's host. Without either
    * (local development, most tests) the outbox only fills.
@@ -180,7 +249,7 @@ export class WatchState extends DurableObject<Env> {
     const held = backupRunning(this.store) || restoreBlocking(this.store);
     const copy = secondCopyDue(this.env, this.ctx.storage.kv, this.store, held);
     const backup = this.env.BACKUPS === undefined ? Infinity
-      : Math.max(Math.min(backupDue(this.store, now), copy), now + WAKE_MS);
+      : Math.max(Math.min(backupDue(this.store, now), copy, held ? Infinity : this.drillDue(now)), now + WAKE_MS);
     if (at === null) await this.ctx.storage.setAlarm(now + WAKE_MS);
     else if (at > backup) await this.ctx.storage.setAlarm(backup);
   }
@@ -194,7 +263,7 @@ export class WatchState extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    if (this.retired()) {
+    if (this.retired() && !this.isDrillScratch()) {
       // Not armed again: an old object never checks, notifies or backs up next to the one the Worker addresses.
       console.log(JSON.stringify({ event: 'retired' }));
       return;
@@ -207,6 +276,8 @@ export class WatchState extends DurableObject<Env> {
    * failed), else a backup's step while a job runs or is due, else a scheduler pass.
    */
   async step(now: number): Promise<StepResult> {
+    // The restore drill's scratch runs only its drill's restore steps.
+    if (this.isDrillScratch()) return this.drillScratchStep(now);
     const run = this.chain.then(async () => {
       let result: StepResult;
       if (this.manual()) this.passClock = now;
@@ -238,7 +309,11 @@ export class WatchState extends DurableObject<Env> {
             // The next alarm comes soon: the copy's next step if it is due by then, else a pass, which sets its own.
             await runSecondCopy(this.env, this.ctx.storage.kv, this.store, now, false);
             result = { next: now + WAKE_MS, job: 'second_copy' };
-          } else result = await this.pass(now, Math.min(backup?.next ?? Infinity, copyAt));
+          } else if (this.drillDue(now) <= now) {
+            // The monthly restore drill's call to its scratch (restore.ts); the next alarm comes soon, as after a copy.
+            await this.drillStep(now);
+            result = { next: now + WAKE_MS, job: 'restore_drill' };
+          } else result = await this.pass(now, Math.min(backup?.next ?? Infinity, copyAt, this.drillDue(now)));
         }
       } catch (error) {
         const code = errorCode(error);
@@ -323,7 +398,7 @@ export class WatchState extends DurableObject<Env> {
    */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return watchStatus(this.store, this.env, this.now(), secondCopyFacts(this.env, this.ctx.storage.kv, this.store));
+    return watchStatus(this.store, this.env, this.now(), secondCopyFacts(this.env, this.ctx.storage.kv, this.store), drillRecord(this.ctx.storage.kv));
   }
 
   /** setGuard(): shed or normal (ops-status.ts); the next alarm pass applies it. */

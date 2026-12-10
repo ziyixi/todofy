@@ -307,7 +307,9 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     expect(await (await bucket.get('backups/2026-10-01T210000Z/manifest.json'))?.json<{ trigger: string }>()).toMatchObject({ trigger: 'manual' });
     const status = (await h.opsStatus()) as { capabilities: string[]; counters: Record<string, number>; signals: { code: string }[] };
     expect(status.capabilities).toEqual(['guard', 'op_catalog']);
-    expect(status.signals.map((signal) => signal.code)).toEqual([]);
+    // The restore drill the first backup started never ran here (manual alarms: its scratch is not stepped), so it
+    // timed out; runtime/restore.test.ts runs one.
+    expect(status.signals.map((signal) => signal.code).filter((code) => !code.startsWith('restore_drill'))).toEqual([]);
     // Writes go on; the run is recorded, so a repeat of it answers the same.
     await h.api.resumeWatch({ name: 'watches/kettle', requestId: op() });
     expect(await h.opsRunOp(runInput('op-2026-10-01-00000003'))).toEqual(done);
