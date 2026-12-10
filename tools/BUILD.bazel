@@ -25,39 +25,46 @@ test_suite(
         "//tools/container-release:build_identity_test",
         "//tools/handoff:check",
         "//tools/infra-plan-summary:check",
+        "//tools/new-app:check",
         "//tools/service-catalog:check",
         "//tools/vps-bootstrap:check",
         "//tools/vps-release:check",
     ],
 )
 
+# Each app's manifest and Worker configs: tools/service-catalog/catalog.py writes them from each app.toml.
+# BEGIN service-catalog app-test-data
+APP_TEST_DATA = [
+    "//codex-gateway:config",
+    "//dashboard:config",
+    "//fleet:config",
+    "//links:config",
+    "//mail-hero:config",
+    "//mailsort:config",
+    "//model-router:config",
+    "//newsletter:config",
+    "//newsletter-console:config",
+    "//personal-mcp:config",
+    "//platform:static_deployment_inputs",
+    "//recall:config",
+    "//storage:config",
+    "//tasks:config",
+    "//todofy:config",
+    "//watch:config",
+    "//website:config",
+]
+# END service-catalog app-test-data
+
 filegroup(
     name = "repository_test_data",
     srcs = [
         "//:python_repository_test_data",
-        "//codex-gateway:config",
-        "//dashboard:config",
         "//dashboard/worker/src:catalog_inputs",
-        "//fleet:config",
         "//infra:config",
-        "//links:config",
-        "//mail-hero:config",
-        "//mailsort:config",
-        "//model-router:config",
-        "//newsletter:config",
         "//newsletter:python_sources",
-        "//newsletter-console:config",
-        "//personal-mcp:config",
-        "//platform:static_deployment_inputs",
-        "//recall:config",
-        "//storage:config",
-        "//tasks:config",
-        "//todofy:config",
-        "//watch:config",
-        "//website:config",
         "//website/content:site.config.ts",
         "//website/relay/deploy:retire-secrets.py",
-    ],
+    ] + APP_TEST_DATA,
 )
 
 source_audit_files(
@@ -82,6 +89,7 @@ source_audit_files(
         "//tools/container-release:source_audit_files",
         "//tools/handoff:source_audit_files",
         "//tools/infra-plan-summary:source_audit_files",
+        "//tools/new-app:source_audit_files",
         "//tools/platform-build:source_audit_files",
         "//tools/service-catalog:source_audit_files",
         "//tools/vps-bootstrap:source_audit_files",

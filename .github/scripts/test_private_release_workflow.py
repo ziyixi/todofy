@@ -90,7 +90,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         cancelled or skipped check holds it. Without a recipe check (no recipe change, Release-All, a dispatch) no
         deploy waits for it."""
         deploys = self.worker_deploys()
-        self.assertEqual(len(deploys), 14)
+        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
+        import catalog
+        import ci_jobs
+
+        self.assertEqual(len(deploys), len(ci_jobs.released_units(catalog.load_catalog(ROOT))))
         for job in {need for name in deploys for need in self.jobs[name]["needs"]}:
             self.context[f"needs.{job}.result"] = "success"
         for app in deploys.values():

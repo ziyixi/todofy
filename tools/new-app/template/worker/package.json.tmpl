@@ -1,0 +1,32 @@
+{
+  "name": "{{app}}-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "{{app}}: the owner's page behind Access and Home's Ops status",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //{{app}}/worker:typecheck_tests",
+    "lint": "bazel test //{{app}}/worker:lint",
+    "test": "bazel test //{{app}}/worker:unit_tests",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port {{dev_port}} --local-upstream 127.0.0.1:{{dev_port}}",
+    "check": "bazel test //{{app}}:check"
+  },
+  "dependencies": {
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@eslint/js": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "eslint": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
