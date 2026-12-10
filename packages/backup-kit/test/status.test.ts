@@ -26,14 +26,14 @@ it('answers every state of the daily job, and unconfigured without a bucket', ()
 it('adds the restore, the second copy and the verification only when the app has them', () => {
   const facts = { status: 'ok', last_backup_at: NOW, last_key: PREFIX, since: NOW } as const;
   const copy = secondCopyView({ status: 'ok', copied_at: NOW + 60_000, backup_at: NOW, code: null }, false);
-  const verification = verificationView({ finished_at: NOW + 120_000, backup_at: NOW, code: null, failures: {} });
+  const verification = verificationView({ finished_at: NOW + 120_000, backup_at: NOW, code: null });
   expect(backupStatusView(facts, { restore: null, second_copy: copy, verification })).toEqual({
     name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-28T05:23:00Z', last_backup: PREFIX,
     second_copy: { state: 'succeeded', copy_time: '2026-11-28T05:24:00Z', backup_time: '2026-11-28T05:23:00Z' },
     verification: { result: 'passed', end_time: '2026-11-28T05:25:00Z', backup_time: '2026-11-28T05:23:00Z' },
   });
   expect(verificationView(null)).toBeNull();
-  expect(verificationView({ finished_at: NOW, backup_at: NOW, code: 'part_missing', failures: { part_missing: 1 } })?.result).toBe('failed');
+  expect(verificationView({ finished_at: NOW, backup_at: NOW, code: 'part_missing' })?.result).toBe('failed');
 });
 
 it('names every second copy state and keeps a failure code and staleness', () => {
