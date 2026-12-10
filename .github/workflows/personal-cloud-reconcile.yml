@@ -204,6 +204,16 @@ jobs:
           python3 infra/scripts/infra_state.py reconcile --environment production \
             --github-output "$GITHUB_OUTPUT" "${args[@]}" || status=$?
           if [ "$status" != 0 ] && [ "$status" != 2 ]; then exit "$status"; fi
+      # The fresh-account drill (tools/cloud-bootstrap/fresh_drill.py): the same HCL planned from empty state, the way
+      # a new account's first bootstrap starts, under a state key nothing writes. Every managed change must create.
+      - name: Plan a new account from empty state
+        id: fresh
+        if: always() && steps.reconcile.outcome != 'skipped'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+          INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+        run: python3 tools/cloud-bootstrap/fresh_drill.py
       # The comparison's summary above ends with the "Infra apply" expect line for a plan it does not repair.
       - name: Show the comparison result
         env:

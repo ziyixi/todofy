@@ -76,6 +76,9 @@ API = "https://api.cloudflare.com/client/v4"
 BUCKET = "infra-state"
 # One state object per environment (the backend "key" is passed with -backend-config).
 ENVIRONMENTS = ("production",)
+# The daily fresh-account drill (tools/cloud-bootstrap/fresh_drill.py) plans against this key, which nothing ever
+# writes: a plan of the committed HCL from empty state, the way a new account's first bootstrap starts.
+DRILL_ENVIRONMENT = "fresh-drill"
 PASSPHRASE_VAR = "TF_VAR_state_passphrase"
 PASSPHRASE_ENV = "INFRA_STATE_PASSPHRASE"
 MIN_PASSPHRASE = 16  # OpenTofu's pbkdf2 key provider refuses shorter passphrases
@@ -390,7 +393,7 @@ def endpoint(account_id: str) -> str:
 
 
 def state_key(environment: str) -> str:
-    if environment not in ENVIRONMENTS:
+    if environment not in (*ENVIRONMENTS, DRILL_ENVIRONMENT):
         raise Refused(f"unknown environment; expected one of {list(ENVIRONMENTS)}")
     return f"{environment}/terraform.tfstate"
 
