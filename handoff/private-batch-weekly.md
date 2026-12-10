@@ -13,6 +13,8 @@ Updated: 2026-12-10
 - When the audit or the duplicate rate misses its threshold, or the replay check fails, a breaker keeps new records
   provisional until a later week passes; the application's ops signals report it.
 - The application's gateway gives its own jobs the ops status they already publish, at a read-only route.
+- One publisher's periodic reports now count as one source: a statement repeated in its report for a later period
+  makes the record formal without counting as independent confirmation.
 
 ## Remaining
 
