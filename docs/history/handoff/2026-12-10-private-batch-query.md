@@ -1,8 +1,9 @@
 # Pin a private batch application's read-only query interface
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -18,8 +19,8 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Before merging: the private PR merges first, then the gitlink names its merge commit.
-- No consumer yet; the first one (a read-only tool of Personal MCP) is a later PR.
+- None in this PR: the private PR merged first and the gitlink names its merge commit.
+- No consumer yet; the first one (a read-only tool of Personal MCP) is a later PR, after the gateway is released.
 
 ## Merge order
 
