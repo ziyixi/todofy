@@ -1,8 +1,9 @@
 # The last deploy-vars wrappers on the shared core
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -18,6 +19,8 @@ Updated: 2026-12-10
 - One stricter rule for Mail Hero: like every other wrapper, an alias list with the same address twice is refused.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - C7 (`proto/common/backup/v1`), last.
 
