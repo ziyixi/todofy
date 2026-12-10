@@ -1200,6 +1200,8 @@ class LinksProductionCheck(unittest.TestCase):
     WORKER = "links"
     STEP = "- name: Check that production runs this commit\n"
     VERSION = "0b9c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+    # The version served before this deploy, built from another commit.
+    PREVIOUS = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
     EMAIL = "deployer@example.org"
 
     def script(self):
@@ -1236,9 +1238,12 @@ class LinksProductionCheck(unittest.TestCase):
         token="synthetic-token",
         fail="",
         build_source="",
+        earlier=(),
     ):
         """Runs the step; the stub answers `deployments status`, `versions view` and `d1 migrations list`, or exits 1
-        for the command named in `fail`. Returns (exit code, output, the commands npx was asked to run)."""
+        for the command named in `fail`. The first deployment reads answer `earlier`, one each, as Cloudflare can for a
+        few seconds after a deploy; a stubbed sleep records the waits in self.sleeps. Returns (exit code, output, the
+        commands npx was asked to run)."""
         if shutil.which("jq") is None and os.environ.get("GITHUB_ACTIONS") != "true":
             self.skipTest("needs jq (the runner has it)")
         with tempfile.TemporaryDirectory() as root:
@@ -1247,7 +1252,10 @@ class LinksProductionCheck(unittest.TestCase):
             bin_dir = Path(root, "bin")
             bin_dir.mkdir()
             Path(root, "deployment.json").write_text(json.dumps(deployment))
+            for index, served in enumerate(earlier):
+                Path(root, f"deployment-{index}.json").write_text(json.dumps(served))
             Path(root, "version.json").write_text(json.dumps(version))
+            Path(root, "previous.json").write_text(json.dumps(self.version("c" * 40)))
             Path(root, "migrations.txt").write_text(migrations + "\n")
             npx = bin_dir / "npx"
             npx.write_text(
@@ -1258,13 +1266,19 @@ class LinksProductionCheck(unittest.TestCase):
                 'args=" $* "\n'
                 + (f'case "$args" in *" {fail} "*) exit 1 ;; esac\n' if fail else "")
                 + 'case "$args" in\n'
-                f'  *" deployments status "*) cat "{root}/deployment.json" ;;\n'
+                f'  *" deployments status "*) read=$(grep -c "deployments status" "{root}/calls")\n'
+                f'    served="{root}/deployment-$((read - 1)).json"\n'
+                f'    if [ -f "$served" ]; then cat "$served"; else cat "{root}/deployment.json"; fi ;;\n'
                 f'  *" versions view {self.VERSION} "*) cat "{root}/version.json" ;;\n'
+                f'  *" versions view {self.PREVIOUS} "*) cat "{root}/previous.json" ;;\n'
                 f'  *" d1 migrations list DB --remote "*) cat "{root}/migrations.txt" ;;\n'
                 '  *) echo "unexpected npx call" >&2; exit 3 ;;\n'
                 "esac\n"
             )
-            npx.chmod(0o755)
+            sleep = bin_dir / "sleep"
+            sleep.write_text(f'#!/usr/bin/env bash\necho "$1" >> "{root}/sleeps"\n')
+            for tool in (npx, sleep):
+                tool.chmod(0o755)
             env = {
                 **os.environ,
                 "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
@@ -1288,6 +1302,11 @@ class LinksProductionCheck(unittest.TestCase):
             calls = (
                 Path(root, "calls").read_text().splitlines()
                 if Path(root, "calls").exists()
+                else []
+            )
+            self.sleeps = (
+                Path(root, "sleeps").read_text().split()
+                if Path(root, "sleeps").exists()
                 else []
             )
             output = result.stdout + result.stderr
@@ -1323,6 +1342,32 @@ class LinksProductionCheck(unittest.TestCase):
                 self.assertIn(f"was not built from {SHA}", output)
                 if build:
                     self.assertNotIn(build, output)
+                self.assertEqual(self.sleeps, ["5", "10", "15"])
+
+    def test_a_read_that_still_answers_the_previous_version_is_read_again(self):
+        """For a few seconds after a deploy Cloudflare can still answer with the version it served before: the check
+        reads again after 5 and 10 s and passes once this commit's version answers."""
+        previous = self.deployment((self.PREVIOUS, 100))
+        code, output, calls = self.check(
+            self.deployment((self.VERSION, 100)),
+            self.version(SHA),
+            earlier=(previous, previous),
+        )
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.sleeps, ["5", "10"])
+        self.assertIn(
+            f"The deployed version {self.PREVIOUS} was not built from {SHA} yet; reading again in 5 s.",
+            output,
+        )
+        self.assertIn(f"serves version {self.VERSION} at 100%, built from {SHA}", output)
+        self.assertEqual(
+            [call for call in calls if "versions view" in call],
+            [
+                f"--no-install wrangler versions view {self.PREVIOUS} --json --config ../wrangler.toml",
+                f"--no-install wrangler versions view {self.PREVIOUS} --json --config ../wrangler.toml",
+                f"--no-install wrangler versions view {self.VERSION} --json --config ../wrangler.toml",
+            ],
+        )
 
     def test_repair_build_source_is_verified_and_reported(self):
         repaired_sha = "d" * 40
