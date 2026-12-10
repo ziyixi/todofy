@@ -1273,7 +1273,7 @@ class Workflow(unittest.TestCase):
         table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
         entries = re.findall(r"\{ file: '([a-z0-9-]+\.yml)', code: '(actions_[a-z0-9_]+_failed)' \}", table)
         self.assertEqual(len(entries), table.count("file:"))
-        self.assertEqual({file for file, _ in entries}, {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml"})
+        self.assertEqual({file for file, _ in entries}, {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml"})
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:
             with self.subTest(file=file):

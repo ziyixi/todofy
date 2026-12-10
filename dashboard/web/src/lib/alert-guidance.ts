@@ -21,6 +21,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_ci_failed':
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
+    case 'actions_vps_drill_failed':
       return {
         explanation: '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
         next: '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',

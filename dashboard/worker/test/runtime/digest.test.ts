@@ -188,7 +188,7 @@ describe('GitHub Actions on main', () => {
   it('reads one workflow a tick, keeps a failed run as an item and resolves it with a later success', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY, GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' } });
     h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
-    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml']) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
+    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml']) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
     expect(github(h)).toEqual([url('ci.yml')]);
     expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
@@ -200,7 +200,8 @@ describe('GitHub Actions on main', () => {
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual(['dashboard:actions_ci_failed:warning']);
     h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
     await h.tick('2026-09-29T11:30:00Z');
-    expect(github(h)).toHaveLength(4);
+    await h.tick('2026-09-29T12:00:00Z');
+    expect(github(h)).toEqual([url('ci.yml'), url('personal-cloud-reconcile.yml'), url('content-config.yml'), url('vps-drill.yml'), url('ci.yml')]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
   });
 

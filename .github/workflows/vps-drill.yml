@@ -1,0 +1,75 @@
+name: Clean VPS drill
+
+# A fresh Ubuntu 24.04 runner stands in for a new VPS (tools/vps-bootstrap/drill/README.md): this commit's own images
+# and bootstrap bundle install it as root, restore Newsletter's database from synthetic off-site backups, back it up
+# again and install a second time. Every input is synthetic and nothing reaches production: no secret, no registry
+# push, no tunnel. It runs when the install path changes, weekly, and on demand; Home reports a failed run on main.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/vps-drill.yml
+      - config/cloud.toml
+      - MODULE.bazel
+      - uv.lock
+      - platform/**
+      - newsletter/**
+      - '!newsletter/docs/**'
+      - tools/bazel/images/**
+      - tools/bazel/python/bootstrap_bundle*
+      - tools/cloud-config/**
+      - tools/vps-bootstrap/**
+      - tools/vps-release/**
+  schedule:
+    - cron: '17 10 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-drill-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  drill:
+    name: Install a clean host and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bazel
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository
+          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          restore-keys: |
+            bazel-9.3.1-${{ runner.os }}-repository-
+      # The images as the release builds them (tools/container-release/build.py), kept as OCI layouts: the drill's
+      # local registry serves them by digest, so nothing is loaded into Docker or pushed.
+      - name: Build this commit's images and the drill's synthetic inputs
+        run: |
+          set -euo pipefail
+          options=(--platforms=//tools/bazel/images:linux_amd64 "--embed_label=$GITHUB_SHA"
+            "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository")
+          bazel build //newsletter:image //platform:image "${options[@]}"
+          newsletter=$(bazel cquery //newsletter:image "${options[@]}" --output=files)
+          platform=$(bazel cquery //platform:image "${options[@]}" --output=files)
+          bazel run //tools/vps-bootstrap/drill:prepare_drill "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
+            --work "$RUNNER_TEMP/drill" --newsletter-layout "$PWD/$newsletter" --platform-layout "$PWD/$platform"
+      - name: Render the bootstrap bundle for these images
+        run: |
+          set -euo pipefail
+          images="$RUNNER_TEMP/drill/images.json"
+          options=("--embed_label=$GITHUB_SHA"
+            "--define=TODOFY_NEWSLETTER_IMAGE=$(jq -r .newsletter.reference "$images")"
+            "--define=TODOFY_PLATFORM_IMAGE=$(jq -r .platform.reference "$images")"
+            "--define=TODOFY_CODEX_GATEWAY_IMAGE="
+            "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository")
+          bazel build //platform:bootstrap_bundle "${options[@]}"
+          bundle=$(bazel cquery //platform:bootstrap_bundle "${options[@]}" --output=files)
+          cp -a "$bundle" "$RUNNER_TEMP/bundle"
+      - name: Install, restore, back up and install again as root
+        run: sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/clean_host.py --work "$RUNNER_TEMP/drill" --bundle "$RUNNER_TEMP/bundle"
