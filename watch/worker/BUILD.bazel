@@ -18,6 +18,7 @@ worker_package(
     ],
     npm = ["@cloudflare/puppeteer"],
     protos = WORKER_PROTOS + [
+        "//proto/common/backup/v1:ts",
         "//proto/tasks/inbox/v1:ts",
         "//proto/ts:filter",
         "//proto/ts:http-client",

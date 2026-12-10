@@ -18,12 +18,18 @@ import { Watch_State, WatchHealthSchema, WatchSchema, type Watch } from '@ziyixi
 import {
   BackupRestore_State,
   BackupRestoreSchema,
+  BackupStatus_State,
+  BackupStatusSchema,
+  type BackupRestore,
+  type BackupStatus,
+} from '@ziyixi/proto/common/backup/v1/backup_pb'
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
+import {
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
   PreviewWatchResponseSchema,
   ServiceStatusSchema,
   WatchUiService,
-  type BackupRestore,
   type PreviewWatchResponse,
   type ServiceStatus,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
@@ -90,17 +96,21 @@ export class FakeServer {
   private readonly created = new Map<string, Watch>()
   private etags = 1
   private readonly api: HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>
+  /** BackupService (common.backup.v1), beside the owner API as the Worker serves it. */
+  private readonly backupApi: HttpTranscoder<ShapeOf<typeof BackupService>, undefined>
 
   constructor(watches: Watch[] = [], changes: Change[] = []) {
     for (const item of watches) this.watches.set(item.name, item)
     this.changes.push(...changes)
-    this.api = new HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>(WatchUiService, this.handlers(), {
+    const options = {
       domain: 'watch.ziyixi.science',
       maxBodyBytes: 64 * 1024,
-      authorize: (request, route) => {
+      authorize: (request: Request, route: { safe: boolean }) => {
         if (!route.safe && (request.headers.get('x-csrf-token') !== '1' || request.headers.get('content-type')?.split(';', 1)[0] !== 'application/json')) fail(Code.PERMISSION_DENIED, 'CSRF_FAILED')
       },
-    })
+    }
+    this.api = new HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>(WatchUiService, this.handlers(), options)
+    this.backupApi = new HttpTranscoder<ShapeOf<typeof BackupService>, undefined>(BackupService, this.backupHandlers(), options)
   }
 
   existing(name: string): Watch {
@@ -184,19 +194,34 @@ export class FakeServer {
         return Promise.resolve(clone(ChangeSchema, found))
       },
       getServiceStatus: () => Promise.resolve(server.status()),
+    }
+  }
+
+  private backupHandlers(): ServiceHandlers<ShapeOf<typeof BackupService>, undefined> {
+    return {
+      getBackupStatus: () => Promise.resolve(this.backupStatus()),
       // As the Worker: only into an empty store; the restore then runs (here: at once) and the status shows it.
       restoreBackup: (request) => {
-        if (server.watches.size > 0 || server.changes.length > 0) fail(Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY')
-        server.restore = create(BackupRestoreSchema, { backup: request.backup || 'backups/2026-09-30T112300Z/', state: BackupRestore_State.RUNNING, startTime: timestampFromMs(NOW) })
-        return Promise.resolve(server.status())
+        if (this.watches.size > 0 || this.changes.length > 0) fail(Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY')
+        this.restore = create(BackupRestoreSchema, { backup: request.backup || 'backups/2026-09-30T112300Z/', state: BackupRestore_State.RUNNING, startTime: timestampFromMs(NOW) })
+        return Promise.resolve(this.backupStatus())
       },
     }
   }
 
-  /** The backup facts GetServiceStatus answers. */
+  /** The backup facts GetBackupStatus answers (and GetServiceStatus embeds). */
   backup: { last?: number; failed?: boolean } = {}
   /** The last restore RestoreBackup started. */
   restore: BackupRestore | undefined = undefined
+
+  backupStatus(): BackupStatus {
+    return create(BackupStatusSchema, {
+      name: 'backupStatus',
+      state: this.backup.failed === true ? BackupStatus_State.FAILED : this.backup.last === undefined ? BackupStatus_State.NEVER : BackupStatus_State.SUCCEEDED,
+      ...(this.backup.last === undefined ? {} : { lastBackupTime: timestampFromMs(this.backup.last), lastBackup: 'backups/2026-09-30T112300Z/' }),
+      ...(this.restore === undefined ? {} : { restore: this.restore }),
+    })
+  }
 
   status(): ServiceStatus {
     return create(ServiceStatusSchema, {
@@ -206,9 +231,7 @@ export class FakeServer {
       suppressedChangeCount: this.changes.filter((item) => item.state === Change_State.SUPPRESSED).length,
       browserLimitMs: 480_000,
       build: 'test',
-      ...(this.backup.last === undefined ? {} : { lastBackupTime: timestampFromMs(this.backup.last), lastBackup: 'backups/2026-09-30T112300Z/' }),
-      backupFailed: this.backup.failed === true,
-      ...(this.restore === undefined ? {} : { restore: this.restore }),
+      backup: this.backupStatus(),
     })
   }
 
@@ -227,7 +250,8 @@ export class FakeServer {
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null
         this.calls.push({ method: init.method ?? 'GET', path: url, headers, body })
         if (url === '/api/csrf') return Response.json({ token: 'synthetic-token' })
-        const result = await this.api.handle(new Request(`https://watch.example.com${url}`, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(typeof init.body === 'string' ? { body: init.body } : {}) }), undefined)
+        const request = () => new Request(`https://watch.example.com${url}`, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(typeof init.body === 'string' ? { body: init.body } : {}) })
+        const result = await this.backupApi.handle(request(), undefined) ?? await this.api.handle(request(), undefined)
         if (this.loseNextResponse !== null && (url.split('?')[0] ?? '').endsWith(this.loseNextResponse)) {
           this.loseNextResponse = null
           throw new TypeError('the connection dropped after the request was handled')

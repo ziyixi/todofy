@@ -1,9 +1,10 @@
 /**
- * The error reasons of the owner API (proto/watch/ui/v1/errors.proto and common/errors/v1): each reason's
- * google.rpc.Code, its developer message and its user-facing copy (the LocalizedMessage). Shared by the Worker's
- * front (authentication, CSRF: http.ts) and WatchState's transcoder (api.ts). Exhaustive: a new ErrorReason fails the
- * typecheck until it is mapped here.
+ * The error reasons of the owner API (proto/watch/ui/v1/errors.proto, common/errors/v1 and, for BackupService,
+ * common/backup/v1): each reason's google.rpc.Code, its developer message and its user-facing copy (the
+ * LocalizedMessage). Shared by the Worker's front (authentication, CSRF: http.ts) and WatchState's transcoders (api.ts).
+ * Exhaustive: a new ErrorReason fails the typecheck until it is mapped here.
  */
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import { Code, errorDetail, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import type { ErrorReason } from '@ziyixi/proto/watch/ui/v1/errors_pb';
@@ -12,7 +13,7 @@ import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 /** ErrorInfo.domain: the API's name (WatchUiService's default_host). */
 export const API_DOMAIN = 'watch.ziyixi.science';
 
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
+export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason | keyof typeof BackupReason, 'UNSPECIFIED'>;
 
 export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> = {
   UNAUTHORIZED: { code: Code.UNAUTHENTICATED, message: 'no valid Cloudflare Access login for the owner', zh: '未登录或凭据无效' },

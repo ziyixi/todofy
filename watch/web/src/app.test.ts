@@ -2,7 +2,8 @@ import { create } from '@ziyixi/proto/protobuf'
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt'
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb'
 import { FailureReason, Watch_State, WatchHealthSchema, WatchHealth_Outcome } from '@ziyixi/proto/watch/ui/v1/watch_pb'
-import { BackupRestore_State, BackupRestoreSchema, PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
+import { BackupRestore_State, BackupRestoreSchema } from '@ziyixi/proto/common/backup/v1/backup_pb'
+import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
 import { button, change, FakeServer, mount, NOW, until, watch } from './test/fakeServer.ts'
 
 const text = (root: HTMLElement) => root.textContent ?? ''
@@ -131,12 +132,12 @@ describe('watches and health', () => {
     input.value = 'backups/2026-09-29T112300Z/'
     button(root, '从备份恢复').click()
     await until(() => text(root).includes('正在从 backups/2026-09-29T112300Z/ 恢复'))
-    expect(server.mutations(':restoreBackup')[0]?.body).toMatchObject({ backup: 'backups/2026-09-29T112300Z/' })
+    expect(server.mutations('/api/v1/backupStatus:restoreBackup')[0]?.body).toMatchObject({ backup: 'backups/2026-09-29T112300Z/' })
     expect(root.querySelector('input[name="backup"]')).toBeNull()
     // The restore ended: its verification, table by table, and the evidence.
     server.restore = create(BackupRestoreSchema, {
       backup: 'backups/2026-09-29T112300Z/', state: BackupRestore_State.SUCCEEDED, endTime: timestampFromMs(NOW),
-      tables: [{ table: 'watches', restoredRowCount: 3, expectedRowCount: 3 }], evidenceRestoredCount: 4,
+      tables: [{ table: 'watches', restoredRowCount: 3, expectedRowCount: 3 }], objects: { restoredCount: 4 },
     })
     root.querySelector<HTMLAnchorElement>('nav a[href="/watches"]')?.click()
     root.querySelector<HTMLAnchorElement>('nav a[href="/status"]')?.click()

@@ -1,6 +1,8 @@
 /** Same-origin owner API transport (packages/owner-client): Access cookies, JSON mutations and X-CSRF-Token: 1.
  * Each action keeps its request_id; authorization failures are returned without automatic replay.
  */
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb'
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { createHttpClient } from '@ziyixi/proto/http-client'
 import { readDetail, type Status } from '@ziyixi/proto/rpc-status'
@@ -11,8 +13,11 @@ import { ApiError, sameOriginSend, toApiError as toOwnerError, withApiErrors, ty
 
 export { ApiError, CSRF_HEADER, NETWORK_MESSAGE, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client'
 
-/** An ErrorInfo reason the API answers: watch.ui.v1's own (errors.proto) or one every API shares (CommonReason). */
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>
+/**
+ * An ErrorInfo reason the API answers: watch.ui.v1's own (errors.proto), one every API shares (CommonReason) or
+ * BackupService's (common.backup.v1).
+ */
+export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason | keyof typeof BackupReason, 'UNSPECIFIED'>
 
 /** The UI's own copy for the reasons it explains differently; the rest show the server's LocalizedMessage. */
 const COPY: ErrorCopy<Watch> = {
@@ -36,6 +41,9 @@ export function toApiError(error: unknown): ApiError<Watch> {
 
 /** WatchUiService: `api.getWatch({ name: 'watches/kettle' })` resolves to a Watch. */
 export const api = withApiErrors(createHttpClient(WatchUiService, sameOriginSend()), COPY)
+
+/** The app's own backup, common.backup.v1's BackupService: `backupApi.restoreBackup({ name: 'backupStatus', backup })`. */
+export const backupApi = withApiErrors(createHttpClient(BackupService, sameOriginSend()), COPY)
 
 /** Every watch, page by page (at most WATCHES_MAX in all). */
 export async function listAllWatches(filter = ''): Promise<Watch[]> {

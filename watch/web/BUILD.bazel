@@ -11,6 +11,7 @@ web_package(
     app = "watch",
     postbuild = "//watch/web/scripts:finish-dist.mjs",
     protos = [
+        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/ts:field-mask",
         "//proto/ts:filter",
