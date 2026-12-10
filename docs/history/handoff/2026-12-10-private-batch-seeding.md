@@ -1,8 +1,9 @@
 # Pin a private batch application's report seeding
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -16,7 +17,7 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Merge the private PR first, then move the gitlink to its merge commit and archive this file.
+- None in this PR: the private PR merged first and the gitlink names its merge commit.
 
 ## Merge order
 
