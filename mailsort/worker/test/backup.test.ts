@@ -34,14 +34,25 @@ import {
   BACKUP_EMPTY_RECHECK_MS,
   BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
+  BACKUP_MAX_ERRORS,
   BACKUP_MAX_JOB_MS,
   BACKUP_PART_ROWS,
   BACKUP_STALE_MS,
   BACKUP_STEP_RETRY_MS,
   DAY,
   HOUR,
+  RESTORE_ROWS_PER_DAY,
 } from '../src/limits.ts';
-import { runRestore, startRestore, type RestoreState } from '../src/restore.ts';
+import {
+  drillView,
+  restoreState,
+  restoreUnfinished,
+  runRestore,
+  startDrill,
+  startRestore,
+  type RestoreDeps,
+  type RestoreState,
+} from '../src/restore.ts';
 import { Store } from '../src/store.ts';
 import { memorySql } from './fakes/sql.ts';
 
@@ -549,4 +560,120 @@ it('retention keeps the newest manual backup older than every kept scheduled one
   await applyRetention(target, newest, 'manual');
   expect(await listed()).toEqual([...scheduled.slice(2), newest].sort());
   expect([...own.objects.keys()].filter((key) => key.startsWith(old))).toEqual([]);
+});
+
+/** A complete backup of a populated store, in a bucket of its own: the bucket, the backup's prefix and the store. */
+async function backedUp(): Promise<{ own: MemoryBucket; prefix: string; source: Store }> {
+  const own = new MemoryBucket();
+  const kv = new MemoryKv();
+  const source = populatedStore(10);
+  const deps = { store: source, kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1' };
+  let now = Date.parse('2026-10-14T11:41:00Z');
+  do {
+    await runBackup(deps, now);
+    now += BACKUP_CONTINUE_MS;
+  } while (kv.state.job !== null);
+  return { own, prefix: kv.state.last_key, source };
+}
+
+/** A new object's store and key-value storage, restoring from `bucket`. */
+function scratch(bucket: MemoryBucket): { kv: MemoryKv; store: Store; deps: RestoreDeps } {
+  const kv = new MemoryKv();
+  const target = store();
+  return { kv, store: target, deps: { store: target, kv, bucket: bucket as unknown as R2Bucket, transact: <T>(fn: () => T): T => fn() } };
+}
+
+/** Restore steps from `now`, each at the time the last one asked for, until the restore ended. */
+async function restoreAll(deps: RestoreDeps, now: number): Promise<void> {
+  let at = now;
+  for (let step = 0; step < 100; step++) {
+    const next = await runRestore(deps, at);
+    if (next === Infinity) return;
+    at = next;
+  }
+  throw new Error('the restore did not end');
+}
+
+function ended(kv: MemoryKv): RestoreState {
+  const state = restoreState(kv);
+  if (state === null) throw new Error('no restore');
+  return state;
+}
+
+const DRILL_AT = Date.parse('2026-11-13T09:00:00Z');
+
+it('a drill restores the newest backup into a scratch, counts every table and empties it; the next starts over it', async () => {
+  const { own, prefix, source } = await backedUp();
+  const { kv, store: target, deps } = scratch(own);
+  expect(await startDrill(deps, DRILL_AT)).toBeNull();
+  expect(restoreState(kv)).toMatchObject({ state: 'running', drill: true, backup: prefix, step: 'schema' });
+  // Started again while it runs: the same drill goes on.
+  expect(await startDrill(deps, DRILL_AT + 1000)).toBeNull();
+  expect(restoreState(kv)?.started_at).toBe(DRILL_AT);
+  await restoreAll(deps, DRILL_AT);
+  expect(ended(kv)).toMatchObject({ state: 'succeeded', drill: true, error_code: '' });
+  const manifest = manifestIn(own, prefix);
+  expect(drillView(ended(kv))).toMatchObject({ phase: 'done', drill: true, backup: prefix, error_code: '',
+    loaded: { flow: source.count(`SELECT count(*) AS n FROM flow`) },
+    verification: manifest.tables.map((table) => ({ name: table.name, expected: table.rows, restored: table.rows, ok: true })) });
+  // Nothing of the owner's is left, and the scratch stays unfinished: it never runs a pass or a backup.
+  expect(storeTables(target)).toEqual([]);
+  expect(restoreUnfinished(kv)).toBe(true);
+  expect(await startDrill(deps, DRILL_AT + DAY)).toBeNull();
+  expect(restoreState(kv)).toMatchObject({ state: 'running', drill: true, started_at: DRILL_AT + DAY, errors: 0 });
+  await restoreAll(deps, DRILL_AT + DAY);
+  expect(ended(kv)).toMatchObject({ state: 'succeeded', drill: true });
+  expect(storeTables(target)).toEqual([]);
+});
+
+it('a drill never waits for the daily row allowance; an owner restore does', async () => {
+  const { own, prefix } = await backedUp();
+  const drill = scratch(own);
+  const owner = scratch(own);
+  expect(await startDrill(drill.deps, DRILL_AT)).toBeNull();
+  await startRestore(owner.deps, prefix, DRILL_AT);
+  for (const { kv, deps } of [drill, owner]) {
+    await runRestore(deps, DRILL_AT);
+    kv.put('restore', { ...ended(kv), day_rows: RESTORE_ROWS_PER_DAY });
+  }
+  expect(await runRestore(drill.deps, DRILL_AT + 1000)).toBe(DRILL_AT + 1000 + BACKUP_CONTINUE_MS);
+  expect(await runRestore(owner.deps, DRILL_AT + 1000)).toBe(Date.parse('2026-11-14T00:00:00Z'));
+});
+
+it('a drill is refused into a store with records, over an owner restore, without a backup, and for one it cannot read', async () => {
+  const { own, prefix } = await backedUp();
+  expect(await startDrill({ ...scratch(own).deps, store: populatedStore(1) }, DRILL_AT)).toBe('store_not_empty');
+  const owner = scratch(own);
+  await startRestore(owner.deps, prefix, DRILL_AT);
+  expect(await startDrill(owner.deps, DRILL_AT)).toBe('restore_running');
+  expect(await startDrill({ ...scratch(own).deps, bucket: undefined }, DRILL_AT)).toBe('backup_not_found');
+  const other = new MemoryBucket();
+  expect(await startDrill(scratch(other).deps, DRILL_AT)).toBe('backup_not_found');
+  await other.put(LATEST, JSON.stringify({ key: 'backups/2026-01-01T000000Z/' }));
+  expect(await startDrill(scratch(other).deps, DRILL_AT)).toBe('backup_not_found');
+  await other.put(`backups/2026-01-01T000000Z/${MANIFEST}`, '{');
+  expect(await startDrill(scratch(other).deps, DRILL_AT)).toBe('backup_unreadable');
+  // A backup a newer release made: that release's drill restores it.
+  await own.put(`${prefix}${MANIFEST}`, JSON.stringify({ ...manifestIn(own, prefix), schema_version: 99 }));
+  expect(await startDrill(scratch(own).deps, DRILL_AT)).toBe('backup_unsupported');
+});
+
+it('a drill whose part fails its SHA-256 fails after three tries and empties the scratch; the next starts over', async () => {
+  const { own, prefix } = await backedUp();
+  const key = manifestIn(own, prefix).tables.find((table) => table.name === 'flow')?.parts[0]?.key ?? '';
+  const good = own.objects.get(key) ?? new Uint8Array();
+  const changed = good.slice();
+  changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 1;
+  own.objects.set(key, changed);
+  const { kv, store: target, deps } = scratch(own);
+  expect(await startDrill(deps, DRILL_AT)).toBeNull();
+  await restoreAll(deps, DRILL_AT);
+  expect(ended(kv)).toMatchObject({ state: 'failed', drill: true, error_code: 'part_checksum', errors: BACKUP_MAX_ERRORS });
+  expect(drillView(ended(kv))).toMatchObject({ phase: 'failed', drill: true, error_code: 'part_checksum', verification: null });
+  expect(storeTables(target)).toEqual([]);
+  expect(restoreUnfinished(kv)).toBe(true);
+  own.objects.set(key, good);
+  expect(await startDrill(deps, DRILL_AT + DAY)).toBeNull();
+  await restoreAll(deps, DRILL_AT + DAY);
+  expect(ended(kv)).toMatchObject({ state: 'succeeded', drill: true });
 });

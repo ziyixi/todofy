@@ -54,12 +54,18 @@ export interface DrillRecord {
   readonly retry_at?: number;
 }
 
+/**
+ * What drillTick reads of the scratch's restore state: sqlRestore's own, or the view an app with a restore of its own
+ * makes of its state (Mailsort's and Watch's restore.ts drillView).
+ */
+export type DrillState = Pick<RestoreState, 'backup' | 'phase' | 'drill' | 'loaded' | 'error_code' | 'verification'>;
+
 /** The scratch's two calls; the app's class answers them only in the object named DRILL_OBJECT. */
 export interface DrillScratch {
   /** Starts (or resumes) a drill of the newest complete backup: null, or the start's refusal code. */
   drillStart(): Promise<string | null>;
   /** The scratch's restore state, or null before its first drill. */
-  drillState(): Promise<RestoreState | null>;
+  drillState(): Promise<DrillState | null>;
 }
 
 export interface DrillCondition<S> {
@@ -93,18 +99,18 @@ export function drillDue(record: DrillRecord | null, now: number): number {
   return record.last.finished_at + (record.last.code === '' ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
 }
 
-function loadedRows(state: RestoreState | null): number {
+function loadedRows(state: DrillState | null): number {
   return state === null ? 0 : Object.values(state.loaded).reduce((sum, rows) => sum + rows, 0);
 }
 
-function ended(record: DrillRecord, started: number, code: string, state: RestoreState | null, now: number): DrillRecord {
+function ended(record: DrillRecord, started: number, code: string, state: DrillState | null, now: number): DrillRecord {
   const last: DrillOutcome = { started_at: started, finished_at: now, backup: state?.backup ?? '', code, rows: loadedRows(state) };
   log({ ok: code === '', code, backup: last.backup, rows: last.rows, seconds: Math.round((now - started) / 1000) });
   return { since: record.since, running: null, last, last_passed_at: code === '' ? now : record.last_passed_at };
 }
 
 /** A drill's code once the scratch's state ended: '' when it is done and every verification holds. */
-function endCode(state: RestoreState): string {
+function endCode(state: DrillState): string {
   if (state.phase === 'failed') return state.error_code || 'restore_failed';
   return (state.verification ?? []).every((check) => check.ok) ? '' : 'verification_failed';
 }

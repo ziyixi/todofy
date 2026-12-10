@@ -14,7 +14,8 @@ bash tools/deploy-probes/access.sh / /api/v1/homeView
 `CLOUDFLARE_API_TOKEN`. It requires one deployed version at 100%, exactly one
 matching BUILD_SHA, and no pending D1 migration when a binding is supplied. For a
 few seconds after a deploy Cloudflare can still answer with the version it served
-before, so a BUILD_SHA mismatch is read again after 5, 10 and 15 s before it fails.
+before, or fail to read the one it now serves, so a BUILD_SHA mismatch or a failed
+read is read again after 5, 10 and 15 s before it fails.
 
 `access.sh` needs Bash, curl, `ACCESS_ISSUER` and `PUBLIC_HOST`. Only the Access
 login redirect for that exact host passes. Network failures, answers curl could not

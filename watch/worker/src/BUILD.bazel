@@ -426,6 +426,7 @@ ts_source_library(
         ":config",
         ":snapshot",
         ":store",
+        "//packages/backup-kit:lib",
     ],
 )
 
