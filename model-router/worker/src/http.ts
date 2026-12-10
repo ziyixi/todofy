@@ -8,7 +8,8 @@ import {
 } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
 import { Code, RpcError } from './errors.ts';
-import { handlePrivateInference, PRIVATE_INFERENCE_APP } from './engine.ts';
+import { handlePrivateInference } from './engine.ts';
+import { privateCaller } from './catalog.ts';
 import type { Env } from './types.ts';
 
 const verifier = createAccessVerifier();
@@ -27,8 +28,8 @@ export async function forward(request: Request, env: Env, app: string, owner = f
     return withPrivateHeaders(
       errorResponse(new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router is temporarily under maintenance.')),
     );
-  // The private app's stateless route reaches no Durable Object, and pause_background_callers does not hold it.
-  if (app === PRIVATE_INFERENCE_APP) return handlePrivateInference(request, env);
+  // The private callers' stateless route reaches no Durable Object, and pause_background_callers does not hold it.
+  if (privateCaller(app)) return handlePrivateInference(request, env, app);
   const headers = new Headers(request.headers);
   headers.set('x-router-app', app);
   headers.set('x-router-owner', String(owner));

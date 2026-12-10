@@ -11,11 +11,11 @@ const gemini = 'gemini-3.5-flash-lite'
 const bge = '@cf/baai/bge-m3'
 const schema = JSON.stringify({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false })
 
-async function seedCost(h: Awaited<ReturnType<typeof startHarness>>, cost: number, { model = api, state = 'succeeded', started = Date.now(), legacy = false } = {}) {
+async function seedCost(h: Awaited<ReturnType<typeof startHarness>>, cost: number, { model = api, state = 'succeeded', started = Date.now(), legacy = false, app = 'console' } = {}) {
   const id = crypto.randomUUID()
   const generation = { usage: { estimated_cost_microusd: cost, billing_kind: 'api' } }
-  await h.db.prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id, 'console', model, state,
-    started, started, `requests/console/${id}.json`, started + 86400000, '',
+  await h.db.prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id, app, model, state,
+    started, started, `requests/${app}/${id}.json`, started + 86400000, '',
     JSON.stringify(legacy ? generation : { generation })).run()
 }
 
@@ -863,4 +863,85 @@ describe('Claude research contexts', () => {
     expect((await harness.models.generate({ model: api, input: 'Synthetic OpenAI request under its own limit' })).error).toBeUndefined()
     expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages', '/v1/responses'])
   })
+})
+
+describe('the second private caller', () => {
+  const haiku = 'claude-haiku-5-5'
+  const request = { model: haiku, input: 'Synthetic batch job input', maxOutputTokens: 1024, outputSchemaJson: schema }
+
+  it('gets Haiku and the embedding model only, statelessly and without stored content', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const app = 'private-jobs'
+      const client = harness.forCaller(app)
+      expect((await client.listModels({})).models.map((model) => model.id)).toEqual([haiku, bge])
+      for (const model of [api, sol, gemini, 'claude-sonnet-5-5', 'claude-opus-5-5', bge]) {
+        await expect(client.generate({ ...request, model })).rejects.toMatchObject({ status: { reason: 'MODEL_NOT_ALLOWED' } })
+      }
+      for (const override of [{ maxOutputTokens: 0 }, { maxOutputTokens: 8193 }, { conversation: `conversations/${crypto.randomUUID()}` }, { allowFallback: true }]) {
+        await expect(client.generate({ ...request, ...override })).rejects.toMatchObject({ status: { reason: 'INVALID_PARAMETER' } })
+      }
+      const conversation = `conversations/${crypto.randomUUID()}`
+      expect((await harness.caller(app, '/api/model/v1/conversations', { name: conversation, model: haiku, batch: true })).status).toBe(403)
+      expect((await harness.caller(app, `/api/model/v1/${conversation}:awaitTurn`, {})).status).toBe(403)
+      expect((await harness.caller(app, '/api/model/v1/requests')).status).toBe(403)
+      expect(harness.calls).toHaveLength(0)
+
+      const answer = await client.generate(request)
+      expect(answer.error, JSON.stringify(answer.error)).toBeUndefined()
+      expect(answer.output).toBe('{"answer":"synthetic Claude result"}')
+      // A short private call is one unstreamed message.
+      expect(harness.calls.map((call) => [call.path, call.body.stream ?? false])).toEqual([['/v1/messages', false]])
+      const trace = await harness.owner.getRequest({ name: answer.name })
+      expect(trace).toMatchObject({ app, contentAvailable: false })
+
+      const embedding = await client.embed({ model: bge, inputs: ['Synthetic entity name', 'Synthetic second name'] })
+      expect(embedding.error).toBeUndefined()
+      expect(embedding.vectors.map((vector) => vector.values.length)).toEqual([1024, 1024])
+      expect(await harness.owner.getRequest({ name: embedding.name })).toMatchObject({ app, contentAvailable: false })
+      await expect(client.embed({ model: bge, inputs: [] })).rejects.toMatchObject({ status: { reason: 'INVALID_EMBEDDING_REQUEST' } })
+      expect((await harness.bucket.list()).objects).toHaveLength(0)
+
+      // The first private caller still has no embeddings.
+      expect((await harness.caller('private-app', '/api/model/v1/embeddings:embed', { model: bge, inputs: ['Synthetic'] })).status).toBe(403)
+    } finally {
+      await harness.dispose()
+    }
+  }, 30000)
+
+  it('stops at its own monthly limit and leaves the first private caller alone', async () => {
+    const harness = await startHarness({ anthropic: true })
+    try {
+      const now = new Date()
+      // Last month's spend does not count; this month's does.
+      await seedCost(harness, 50_000_000, { model: haiku, app: 'private-jobs', started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1 })
+      await seedCost(harness, 10_000_000, { model: haiku, app: 'private-jobs' })
+      await expect(harness.forCaller('private-jobs').generate(request)).rejects.toMatchObject({
+        status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_SPEND_LIMIT' },
+      })
+      expect((await harness.forCaller('private-app').generate(request)).error).toBeUndefined()
+      expect(harness.calls).toHaveLength(1)
+    } finally {
+      await harness.dispose()
+    }
+  }, 30000)
+
+  it('yields once the account reaches the yield level while the other callers go on', async () => {
+    for (const [account, yielded] of [[74_999_999, false], [75_000_000, true]] as const) {
+      const harness = await startHarness({ anthropic: true })
+      try {
+        await seedCost(harness, account - 1_000_000, { model: 'claude-sonnet-5-5', app: 'todofy' })
+        await seedCost(harness, 1_000_000, { model: haiku, app: 'private-app' })
+        const answer = harness.forCaller('private-jobs').generate(request)
+        if (yielded) {
+          await expect(answer).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'CALLER_YIELDED' } })
+        } else {
+          expect((await answer).error).toBeUndefined()
+        }
+        expect((await harness.forCaller('private-app').generate(request)).error).toBeUndefined()
+      } finally {
+        await harness.dispose()
+      }
+    }
+  }, 60000)
 })

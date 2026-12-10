@@ -128,11 +128,15 @@ export function monthlyCostSql(models: string): string {
       FROM requests WHERE ${models} AND started_ms >= ? AND started_ms < ?`;
 }
 
-/** Unflushed in-memory microusd of one provider buffered for private-app hourly D1 rollups in the active UTC month. */
-export function pendingPrivateCost(provider: SpendProvider, monthSuffix: string): number {
+/**
+ * Unflushed in-memory microusd of one provider buffered for the private callers' hourly D1 rollups in the active UTC
+ * month: every private caller's, or one caller's when `app` names it.
+ */
+export function pendingPrivateCost(provider: SpendProvider, monthSuffix: string, app?: string): number {
   let sum = 0;
   for (const entry of privateRollups.values()) {
-    if (entry.month === monthSuffix && entry.model.startsWith(SPEND_PREFIX[provider])) sum += entry.costMicrousd;
+    if (entry.month === monthSuffix && entry.model.startsWith(SPEND_PREFIX[provider]) && (app === undefined || entry.app === app))
+      sum += entry.costMicrousd;
   }
   return sum;
 }
@@ -149,6 +153,13 @@ export class Store {
     const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost') ?? 0;
+  }
+  /** One caller's share of that estimate (the same partial index, then its app). */
+  async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
+    const date = new Date(now);
+    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+    return await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`).bind(start, end, app).first<number>('cost') ?? 0;
   }
 
   async start(value: RequestRecord, request: GenerateRequest): Promise<void> {
@@ -214,13 +225,14 @@ export class Store {
     }
 
     const hourMs = Math.floor(startedMs / HOUR_MS) * HOUR_MS;
-    const bucketKey = `${hourMs}:${generation.model}:${stored.state}`;
+    const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}`;
     const now = Date.now();
     const usage = generation.usage;
     let entry = privateRollups.get(bucketKey);
     if (!entry) {
       entry = {
-        id: `private-rollup-${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}`,
+        // private-app keeps its earlier row ID; every other private caller's carries its app.
+        id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}`,
         app: stored.app,
         model: generation.model,
         state: stored.state,
