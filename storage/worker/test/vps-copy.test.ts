@@ -114,8 +114,9 @@ class Bucket implements CopyBucket {
   readonly objects = new Map<string, Uint8Array>();
 
   async put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob, options?: R2PutOptions): Promise<R2Object> {
+    if (!(value instanceof ReadableStream || value instanceof Uint8Array || typeof value === 'string')) throw new Error('unexpected synthetic value');
     const data = value instanceof ReadableStream ? new Uint8Array(await new Response(value).arrayBuffer())
-      : value instanceof Uint8Array ? value : new TextEncoder().encode(String(value));
+      : typeof value === 'string' ? new TextEncoder().encode(value) : value;
     if (typeof options?.sha256 === 'string' && sha256(data) !== options.sha256) throw new Error('put: The SHA-256 checksum you specified did not match');
     this.objects.set(key, data);
     return {} as R2Object;
