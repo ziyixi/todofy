@@ -33,9 +33,10 @@ export interface PrivateCatalog {
   readonly registry: Pick<RegistryDef, 'entries' | 'workers' | 'resources'>;
   readonly desired: DesiredState;
   /**
-   * The private apps' declared capabilities (their app.toml `[platform]`) and where their statuses report them, as
-   * tools/service-catalog/catalog.py `private_capability_reports` writes them: each from one of the registration's own
-   * entries that Home reads as an ops-v1 status (`body: 'ops_v1'`).
+   * The private apps' declared capabilities (their app.toml `[platform]`) and where their statuses report them, which
+   * the parent's .github/scripts/private_catalog.py adds after the private revision writes the registration
+   * (tools/service-catalog/completeness.py `private_capabilities`): each from one of the registration's own entries that
+   * Home reads as an ops-v1 status (`body: 'ops_v1'`).
    */
   readonly capabilities?: readonly CapabilityReport[];
 }

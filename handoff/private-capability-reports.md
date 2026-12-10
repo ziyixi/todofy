@@ -16,19 +16,21 @@ Updated: 2026-12-10
   Each row's source is one of the registration's entries and its `from` an entry whose probe Home reads as an ops-v1
   status (`body = "ops_v1"`); anything else refuses the catalogue. `HomeCatalog.capabilities` is the public rows plus
   these, and HomeState's clocks and digest follow it.
-- `catalog.private_capability_reports(block, entries)` gives the private release the rows from an app's `[platform]`
-  and its registration: `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
-  `restore_drill_age_hours` for its own drill; none for an app without an ops-v1 status entry.
+- `.github/scripts/private_catalog.py generate` adds the rows after the private revision writes its catalogue, so every
+  path that makes one (Home's release, the private gate, reconcile) carries them with the Home code that reads them:
+  `completeness.private_capabilities` reads each private app.toml's `[platform]` and the app's entries (id = the app's
+  directory or starts with it and `-`), and `catalog.private_capability_reports` gives `last_backup_at`,
+  `second_copy_at_ms` and `restore_drill_age_hours` from the app's one ops-v1 status entry. Today that is one private
+  service's three; the apps without such an entry have nothing Home can watch.
 
-## Order
+## After merge
 
-1. This PR merges and its Private lane releases Home (an older Home refuses a catalogue with `capabilities`).
-2. The private repository's catalogue writer adds the rows, and each reporting app's status reports the conventional
-   counters; then the parent's pin and a private release.
-3. Check: Home's ops view has no `capability_unreported` for a private source while its status reports the evidence.
+- That private service's status reports `restore_drill_age_hours` beside its own drill counters (a private repository
+  PR, then the parent's pin and its release); until then Home's drill clock for it runs and would warn after 35 days.
+- Check: Home's ops view keeps no `capability_unreported` for a private source while its status reports the evidence.
 
 ## Checks
 
 - Local: Bazel `private-catalog_test`, `digest_test`, `capability-report_test`, `runtime_private-catalog_test`
-  (a private app's unreported backup raises the item), `lint`, typechecks; `pytest tools/service-catalog/tests`,
-  `docs_audit.py`.
+  (a private app's unreported backup raises the item), `lint`, typechecks; `pytest tools/service-catalog/tests` and
+  `.github/scripts/test_private_catalog.py`, `docs_audit.py`; the rows for the current private checkout (3, 286 bytes).

@@ -20,7 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import CAPABILITIES, Catalog, CatalogError, load_catalog, platform_block, read_toml, vault_checklist  # noqa: E402,F401
+from catalog import (  # noqa: E402,F401
+    CAPABILITIES, Catalog, CatalogError, load_catalog, platform_block, private_capability_reports, read_toml, vault_checklist,
+)
 
 # The capabilities each kind of app needs (docs/service-catalog.md "Platform capabilities"). A stateless app needs none
 # of the three data capabilities; an owner app has a page the switcher lists; a service may have one.
@@ -422,6 +424,27 @@ def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
             findings.append(Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note"))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
+
+
+def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
+    """The capability reports of the private checkout `root`'s applications, for Home's private catalogue: each app's
+    `[platform]` (its app.toml) against its entries of the catalogue, those whose id is the app's directory name or
+    starts with it and a hyphen. An entry Home reads as an ops-v1 status that belongs to no app, or to two, is refused."""
+    apps = {}
+    for path in private_files(root, "app.toml"):
+        app = path.parent.name
+        if app in apps:
+            raise CatalogError(f"Invalid service catalog field: {app}.id")
+        apps[app] = platform_block(read_toml(path), app)
+
+    def owners(entry: dict) -> list[str]:
+        return [app for app in apps if entry["id"] == app or entry["id"].startswith(f"{app}-")]
+
+    for entry in entries:
+        if entry["status"]["type"] == "public_http" and entry["status"].get("body") == "ops_v1" and len(owners(entry)) != 1:
+            raise CatalogError("Invalid private catalogue: status entry owner")
+    return [row for app, block in sorted(apps.items())
+            for row in private_capability_reports(block, [entry for entry in entries if owners(entry) == [app]])]
 
 
 def main(argv: list[str] | None = None) -> int:
