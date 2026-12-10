@@ -16,6 +16,7 @@ packages:
   - "packages/backup-copy"
   - "packages/model-router-client"
   - "packages/edge-auth"
+  - "packages/ops-kit"
   - "packages/planning-ui"
   - "packages/task-dates"
   - "packages/ui-shell"

@@ -1,9 +1,10 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
-import { ErrorCode, ErrorCodeSchema, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { toWire, wireEnum } from '@ziyixi/proto/wire-json';
+import { toWire } from '@ziyixi/proto/wire-json';
+import { OP_CATALOG_ERROR_CODES, opsCall } from '@ziyixi/ops-kit';
 import { backupOps } from './backup.ts';
 import { verifyOps } from './backup-verify.ts';
 import { secondCopyOps } from './second-copy.ts';
@@ -14,18 +15,8 @@ import type { SubscriptionStore } from './store.ts';
 
 /** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
 export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
-const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
-/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
-export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
-
-/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or a store error is `unavailable`. */
-export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
-  try { return await operation(); }
-  catch (error) {
-    const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
-    throw new Error(code);
-  }
-}
+/** ops.catalog.v1's rejection codes and the wrapper that keeps a rejection to them (@ziyixi/ops-kit). */
+export { OP_CATALOG_ERROR_CODES, opsCall };
 
 type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
 /** Signals come critical first, then by code (ops-v1). */

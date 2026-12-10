@@ -79,6 +79,11 @@ workspace_package_link(
     src = "//packages/backup-copy:pkg",
 )
 
+workspace_package_link(
+    name = "ops_kit_types_link",
+    src = "//packages/ops-kit:pkg",
+)
+
 ts_project(
     name = "types",
     srcs = [
@@ -96,6 +101,7 @@ ts_project(
     deps = [
         ":edge_auth_types_link",
         ":backup_copy_types_link",
+        ":ops_kit_types_link",
         ":model_router_client_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
@@ -164,6 +170,7 @@ ts_project(
     deps = [
         ":edge_auth_types_link",
         ":backup_copy_types_link",
+        ":ops_kit_types_link",
         ":model_router_client_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
@@ -201,6 +208,7 @@ ts_project(
     deps = [
         ":edge_auth_types_link",
         ":backup_copy_types_link",
+        ":ops_kit_types_link",
         ":model_router_client_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
@@ -225,6 +233,7 @@ eslint_test(
         ":application_sources",
         ":edge_auth_types_link",
         ":backup_copy_types_link",
+        ":ops_kit_types_link",
         ":model_router_client_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@eslint/js",
@@ -271,6 +280,7 @@ tsx.tsx_test(
         ":application_sources",
         ":edge_auth_types_link",
         ":backup_copy_types_link",
+        ":ops_kit_types_link",
         ":model_router_client_types_link",
         ":package.json",
         ":proto_types_link",

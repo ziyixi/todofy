@@ -53,6 +53,7 @@ worker_artifact(
         "//watch/web:bundle",
         "//watch/worker:application_sources",
         "//watch/worker:backup_copy_types_link",
+        "//watch/worker:ops_kit_types_link",
         "//watch/worker:edge_auth_types_link",
         "//watch/worker:proto_types_link",
         "//watch/worker/src:lib",

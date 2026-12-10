@@ -7,6 +7,7 @@ package(default_visibility = ["//personal-mcp:__subpackages__"])
 
 COMMON_TEST_DATA = [
     ":backup_copy_link",
+    ":ops_kit_link",
     ":harness.ts",
     "//personal-mcp/worker:package_json",
     "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
@@ -48,6 +49,12 @@ workspace_link(
 )
 
 workspace_link(
+    name = "ops_kit_link",
+    src = "//packages/ops-kit:pkg",
+    project = "personal-mcp/worker",
+)
+
+workspace_link(
     name = "auth_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
     project = "personal-mcp/worker",
@@ -58,6 +65,7 @@ proto_vitest_test(
     config = "//personal-mcp/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         ":auth_test_edge_auth_link",
         "//personal-mcp/worker:node_modules/vitest",
         "//personal-mcp/worker:package_json",
@@ -77,6 +85,7 @@ proto_vitest_test(
     config = "//personal-mcp/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         ":auth_test_edge_auth_link",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/standardwebhooks",
@@ -114,6 +123,7 @@ proto_vitest_test(
     config = "//personal-mcp/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         ":auth_test_edge_auth_link",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/standardwebhooks",
@@ -137,6 +147,7 @@ proto_vitest_test(
     name = "backup-verify_test",
     config = "//personal-mcp/worker:test_config",
     data = [
+        ":ops_kit_link",
         "//personal-mcp/worker:node_modules/vitest",
         "//personal-mcp/worker:package_json",
     ],
@@ -168,6 +179,7 @@ proto_vitest_test(
     config = "//personal-mcp/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         "//personal-mcp:config",
         "//personal-mcp/worker:node_modules/smol-toml",
         "//personal-mcp/worker:node_modules/vitest",
@@ -212,6 +224,7 @@ proto_vitest_test(
     config = "//personal-mcp/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         "//personal-mcp/worker:node_modules/vitest",
         "//personal-mcp/worker:package_json",
     ],
@@ -354,7 +367,7 @@ js_library(
 
 workerd_vitest_test(
     name = "runtime_backup_test",
-    data = [":backup_copy_link"],
+    data = [":backup_copy_link", ":ops_kit_link"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/backup.test.ts"],
@@ -364,6 +377,7 @@ workerd_vitest_test(
     name = "runtime_gate_test",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         "//personal-mcp/worker:node_modules/standardwebhooks",
     ],
     project = "personal-mcp/worker",
@@ -380,7 +394,7 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_ops_gate_test",
-    data = [":backup_copy_link"],
+    data = [":backup_copy_link", ":ops_kit_link"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/ops-gate.test.ts"],
@@ -388,7 +402,7 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_ops_test",
-    data = [":backup_copy_link"],
+    data = [":backup_copy_link", ":ops_kit_link"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/ops.test.ts"],
@@ -403,6 +417,7 @@ workerd_vitest_test(
     name = "runtime_restore_test",
     data = [
         ":backup_copy_link",
+        ":ops_kit_link",
         "//personal-mcp:config",
         "//personal-mcp/tools:backup-restore",
         "//personal-mcp/worker:node_modules/standardwebhooks",
@@ -422,7 +437,7 @@ workerd_vitest_test(
 
 workerd_vitest_test(
     name = "runtime_second-copy_test",
-    data = [":backup_copy_link"],
+    data = [":backup_copy_link", ":ops_kit_link"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/second-copy.test.ts"],

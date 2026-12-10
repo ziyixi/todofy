@@ -16,6 +16,7 @@
   "dependencies": {
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/task-dates": "workspace:*"
   },

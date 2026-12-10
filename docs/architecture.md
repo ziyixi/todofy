@@ -47,7 +47,7 @@ Cross-app traffic uses declared proto APIs/events/service bindings. Only these d
 | --- | --- |
 | `proto/` | IDL, generated types, wire codecs, HTTP transcoder/client |
 | `contracts/` | Consumer semantics, generated schemas, dependency-free rules and frozen compatibility fixtures |
-| `packages/` | Shared auth, planning UI, dates, model clients and backup copies, compiled into actual users |
+| `packages/` | Shared auth, planning UI, dates, model clients, backup copies and the ops run ledger, compiled into actual users |
 | `tools/` | Build, test, configuration and operator tooling; never imported by shipped app source |
 
 When a second app needs the same code, it moves into `packages/` (runtime) or `tools/` (tests, build, deploy) instead

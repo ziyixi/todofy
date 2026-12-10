@@ -1,0 +1,25 @@
+{
+  "name": "@ziyixi/ops-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The ops.catalog.v1 run ledger and the shared operation rules (refusal order, retention, pauses) compiled into every app's Ops entrypoint.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/proto": "workspace:*"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/ops-kit:typecheck_tests",
+    "test": "bazel test //packages/ops-kit:unit_tests",
+    "check": "bazel test //packages/ops-kit:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -283,11 +283,7 @@ ts_source_library(
 ts_source_library(
     name = "op-runs",
     srcs = [":op-runs.ts"],
-    deps = [
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
-    ],
+    deps = ["//packages/ops-kit:lib"],
 )
 
 ts_source_library(
@@ -330,6 +326,7 @@ ts_source_library(
         ":work-store",
         "//packages/backup-copy:lib",
         "//packages/edge-auth:lib",
+        "//packages/ops-kit:lib",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
