@@ -136,6 +136,15 @@ class FakeRouterState:
     config: models.CreateConversationRequest | None = None
     conversation: models.CreateConversationRequest | None = None
     active: FakeTurn | None = None
+    # A batch context answers pending this many times per turn before its
+    # result; None keeps every batch turn pending.
+    batch_polls: int | None = 0
+    conversations: list[models.CreateConversationRequest] = dataclasses.field(
+        default_factory=list
+    )
+    polls: int = 0
+    _queued: tuple[str, models.Generation] | None = None
+    _left: int | None = 0
 
     async def create_conversation(
         self, request: models.CreateConversationRequest
@@ -146,6 +155,7 @@ class FakeRouterState:
         self.config = request
         self.schema = json.loads(request.output_schema_json)
         self.conversation = request
+        self.conversations.append(request)
 
     async def generate(
         self, request: models.GenerateRequest
@@ -156,9 +166,25 @@ class FakeRouterState:
         self.prompt = json.loads(request.input)
         self.prompts.append(self.prompt)
         self.active = self.turns.pop(0) if self.turns else self.turn
-        return await self.active.result(
-            "requests/synthetic-" + str(len(self.prompts))
-        )
+        name = "requests/synthetic-" + str(len(self.prompts))
+        if not self.conversation.batch:
+            return await self.active.result(name)
+        self._queued = (name, await self.active.result(name))
+        self._left = self.batch_polls
+        return models.Generation(name=name, pending=True)
+
+    async def await_turn(
+        self, request: models.AwaitTurnRequest
+    ) -> models.Generation:
+        """Answer pending until the batch turn's result is due."""
+        assert self.conversation is not None and self.conversation.batch
+        assert request.name == self.conversation.name and self._queued
+        self.polls += 1
+        if self._left is None or self._left > 0:
+            if self._left is not None:
+                self._left -= 1
+            return models.Generation(name=self._queued[0], pending=True)
+        return self._queued[1]
 
     async def close_conversation(
         self, request: models.CloseConversationRequest
@@ -193,6 +219,7 @@ def live_editor(
     model: str = settings.DEFAULT_MODEL,
     writing_model: str | None = None,
     timeout_seconds: float = 840,
+    **batch: float | bool | None,
 ) -> editor.ModelEditor:
     """Build the production editor with an injected remote model client."""
     return editor.ModelEditor(
@@ -200,6 +227,7 @@ def live_editor(
         model,
         writing_model=writing_model,
         timeout_seconds=timeout_seconds,
+        **batch,  # type: ignore[arg-type]
     )
 
 

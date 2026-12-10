@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import pathlib
+import time
 from typing import Any, Protocol
 import urllib.parse as parse
 import uuid
@@ -444,8 +445,28 @@ def _provenance_correction(
     )
 
 
+# The Router's longest batch context lifetime, in seconds.
+_BATCH_LIFETIME_LIMIT = 21600
+# Room after a batch context's patience for the last check and the close.
+_BATCH_LIFETIME_MARGIN = 300
+_BATCH_PATIENCE_LIMIT = _BATCH_LIFETIME_LIMIT - _BATCH_LIFETIME_MARGIN
+
+
+class _BatchTooSlowError(Exception):
+    """A batch turn was still queued or running when its patience ran out."""
+
+
 class ModelEditor:
-    """Research through one finite remote model context per execution."""
+    """Research through one finite remote model context per execution.
+
+    With ``batch`` the context runs its turns through the provider's batch API
+    (half the token price, same requests): each turn is submitted, then polled
+    every ``poll_seconds``. A turn still pending after its patience
+    (``batch_patience_seconds``), at ``batch_until`` (a wall-clock time, the
+    run's cut-off) or once a deployment starts draining closes that context and
+    the whole execution runs again in an ordinary streamed context, so a slow
+    queue costs time, never the edition, and never holds a release.
+    """
 
     def __init__(
         self,
@@ -454,11 +475,17 @@ class ModelEditor:
         *,
         writing_model: str | None = None,
         timeout_seconds: float = 840,
+        batch: bool = False,
+        batch_patience_seconds: float = 2700,
+        batch_until: float | None = None,
+        poll_seconds: float = 20,
     ) -> None:
         if (
             not model.strip()
             or (writing_model is not None and not writing_model.strip())
             or timeout_seconds <= 0
+            or not 0 < batch_patience_seconds <= _BATCH_PATIENCE_LIMIT
+            or poll_seconds <= 0
         ):
             raise errors.EditorError("configuration")
         self.client = client
@@ -467,6 +494,19 @@ class ModelEditor:
         # one, every job uses ``model``.
         self.writing_model = writing_model or model
         self.timeout_seconds = timeout_seconds
+        self.batch = batch
+        self.batch_patience_seconds = batch_patience_seconds
+        self.batch_until = batch_until
+        self.poll_seconds = poll_seconds
+
+    def _batch_patience(self) -> float:
+        """Seconds a new batch context may wait, or 0 when none should start."""
+        if not self.batch or drain.draining():
+            return 0
+        patience = self.batch_patience_seconds
+        if self.batch_until is not None:
+            patience = min(patience, self.batch_until - time.time())
+        return patience if patience > self.poll_seconds else 0
 
     def model_for_current_job(self) -> str:
         """The model of the editorial job labelled on the current task."""
@@ -493,6 +533,22 @@ class ModelEditor:
         model = self.model_for_current_job()
         with newsletter_usage.model_usage(model) as usage:
             try:
+                patience = self._batch_patience()
+                if patience:
+                    try:
+                        return await self._execute(
+                            prompt,
+                            schema,
+                            instructions,
+                            workspace,
+                            usage,
+                            sources,
+                            model=model,
+                            batch_patience=patience,
+                        )
+                    except _BatchTooSlowError:
+                        # Its context is closed; a streamed one starts fresh.
+                        pass
                 return await self._execute(
                     prompt,
                     schema,
@@ -518,11 +574,19 @@ class ModelEditor:
         approval_sources: ApprovalSources | None = None,
         *,
         model: str,
+        batch_patience: float = 0,
     ) -> tuple[str, set[str], bool]:
         name = f"conversations/{uuid.uuid4()}"
         drain.register_model_context(name)
+        if batch_patience:
+            lifetime = batch_patience + _BATCH_LIFETIME_MARGIN
+            deadline = asyncio.get_running_loop().time() + batch_patience
+            lifetime_ms = int(lifetime * 1000)
+        else:
+            lifetime, deadline = self.timeout_seconds, None
+            lifetime_ms = min(840000, max(1, int(lifetime * 1000)))
         try:
-            async with asyncio.timeout(self.timeout_seconds):
+            async with asyncio.timeout(lifetime):
                 await self.client.create_conversation(
                     models.CreateConversationRequest(
                         name=name,
@@ -532,9 +596,8 @@ class ModelEditor:
                         ),
                         output_schema_json=_json(schema),
                         web_research=True,
-                        timeout_ms=min(
-                            840000, max(1, int(self.timeout_seconds * 1000))
-                        ),
+                        timeout_ms=lifetime_ms,
+                        batch=bool(batch_patience),
                     )
                 )
                 opened: set[str] = set()
@@ -543,7 +606,9 @@ class ModelEditor:
                 turn_prompt = prompt
                 # Format and provenance share one correction in this context.
                 for attempt in range(2):
-                    result = await self._turn(name, turn_prompt, usage)
+                    result = await self._turn(
+                        name, turn_prompt, usage, deadline
+                    )
                     observations = result.observations or models.Observations()
                     opened.update(
                         parse.urldefrag(url)[0]
@@ -622,8 +687,13 @@ class ModelEditor:
                 )
 
     async def _turn(
-        self, name: str, prompt: str, usage: newsletter_usage.ModelUsage
+        self,
+        name: str,
+        prompt: str,
+        usage: newsletter_usage.ModelUsage,
+        deadline: float | None = None,
     ) -> models.Generation:
+        """One turn; a batch turn is polled until its result or ``deadline``."""
         usage.start_turn()
         usage.bind_turn(name)
         result = await self.client.generate(
@@ -635,6 +705,18 @@ class ModelEditor:
                 ),
             )
         )
+        loop = asyncio.get_running_loop()
+        while result.pending:
+            if deadline is None:
+                # Only a batch context answers pending.
+                raise errors.EditorError("unavailable")
+            remaining = deadline - loop.time()
+            if remaining <= 0 or drain.draining():
+                raise _BatchTooSlowError
+            await asyncio.sleep(min(self.poll_seconds, remaining))
+            result = await self.client.await_turn(
+                models.AwaitTurnRequest(name=name)
+            )
         usage.observe_generation(result)
         return result
 

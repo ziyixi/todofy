@@ -731,3 +731,30 @@ async def test_outer_timeout_during_remote_close_cannot_clear_uncertainty(
         database.deployment.begin("release")
         with pytest.raises(drain.DrainError, match="deployment_busy"):
             database.deployment.freeze("release")
+
+
+async def test_a_release_stops_batch_waits_and_the_turn_reruns_streamed(
+    store, tmp_path, fake_router
+):
+    fake_router.batch_polls = None
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    model = editor_support.live_editor(
+        tmp_path, batch=True, batch_patience_seconds=600, poll_seconds=0.01
+    )
+
+    async def release_after_first_poll():
+        while not fake_router.polls:
+            await asyncio.sleep(0.005)
+        store.deployment.begin("release")
+
+    with store.deployment.activity("worker"):
+        releasing = asyncio.create_task(release_after_first_poll())
+        text, _, _ = await model.execute("{}", {}, "fixture", workspace)
+        await releasing
+        # Nothing new waits on the queue while the release drains.
+        await model.execute("{}", {}, "fixture", workspace)
+    assert json.loads(text)["review"]["passed"]
+    assert [c.batch for c in fake_router.conversations] == [True, False, False]
+    assert fake_router.closed
+    assert store.deployment.freeze("release")["busy"] is False

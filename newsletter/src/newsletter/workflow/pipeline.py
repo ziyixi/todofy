@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 import datetime
 import logging
 import pathlib
+import time
 
 import newsletter.collection.instructions as newsletter_collection_instructions
 import newsletter.collection.repository as repository
@@ -117,10 +118,24 @@ def freeze_workflow(
             "timeout_seconds": settings.workflow_timeout_seconds,
             "model": settings.model,
             "writing_model": settings.writing_model,
+            **(
+                {
+                    "batch": True,
+                    "batch_patience_seconds": settings.batch_patience_seconds,
+                }
+                if settings.batch
+                else {}
+            ),
             **({"content_config": configuration} if configuration else {}),
         },
     }
 
+
+# The last part of a batch run's budget, when no new batch wait starts and
+# every pending turn reruns streamed (several streamed stages fit in it).
+BATCH_STREAMED_RESERVE_SECONDS = 2400
+# The widest map of the topic recipe (briefs), all submitted together.
+MAX_MAP_CONCURRENCY = 12
 
 # Finite run code for stored work the retired legacy paths would have resumed.
 RETIRED_WORKFLOW = "legacy_workflow_retired"
@@ -304,11 +319,27 @@ class DagPipeline:
             # The frozen run's model, not a newly edited setting, owns this
             # attempt.
             # Runs frozen before the writing model existed use one model.
+            batch = snapshot["inputs"].get("batch", False)
             editor = newsletter_editor.ModelEditor(
                 self.editor.client,
                 model=snapshot["inputs"]["model"],
                 writing_model=snapshot["inputs"].get("writing_model"),
                 timeout_seconds=900,
+                batch=batch,
+                **(
+                    {
+                        "batch_patience_seconds": snapshot["inputs"][
+                            "batch_patience_seconds"
+                        ],
+                        # Leave the run's tail to streamed turns so a slow
+                        # queue still ends in an edition on time.
+                        "batch_until": time.time()
+                        + remaining
+                        - BATCH_STREAMED_RESERVE_SECONDS,
+                    }
+                    if batch
+                    else {}
+                ),
             )
             handlers = story_nodes.StoryNodes(
                 self.runs.store, definition, editor, self.workspace
@@ -316,6 +347,9 @@ class DagPipeline:
             engine = newsletter_workflow_engine.WorkflowEngine(
                 self.repository,
                 {node.type: handlers for node in definition.nodes},
+                # Batch turns wait mostly in the provider's queue: one map's
+                # items wait together.
+                map_concurrency=MAX_MAP_CONCURRENCY if batch else 1,
             )
             try:
                 async with asyncio.timeout(remaining):
