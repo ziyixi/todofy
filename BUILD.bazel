@@ -153,3 +153,11 @@ filegroup(
     ],
     visibility = ["//visibility:public"],
 )
+
+# The platform coverage table's generated region (tools/service-catalog/catalog.py generated_docs), compared by
+# //tools/service-catalog/tests:test_completeness.
+filegroup(
+    name = "service_catalog_doc",
+    srcs = ["docs/service-catalog.md"],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
