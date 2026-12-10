@@ -22,6 +22,8 @@ the private callers, which must leave no content behind, get their own stateless
   24 hours), 7 hours for batch contexts as before.
 - The private batch caller's own caps: $30 a month and yield at an account-wide $90 (were $10 and $75).
 - Docs: `model-router/docs/design.md` "私有批处理", `docs/backup.md` scope line, `ModelError.reason` comment.
+- Mailsort's Worker bundle budget 168 → 172 KiB gzip: the batch messages ride in the inference descriptor every Router
+  client carries (167.9 → 168.3 KiB in Linux CI).
 - The private gitlink moves to the merged private PR that sends the private batch application's model calls through
   these batches: its gateway forwards CreateBatch, GetBatch and CancelBatch, and its jobs submit their calls
   together, read them until the provider ends the batch and reserve at the batch price.
