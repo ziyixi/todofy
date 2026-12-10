@@ -315,6 +315,94 @@ metadata:
             {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": []},
         ])
 
+    def test_a_self_drill_run_by_a_cronjob(self):
+        fixture = Fixture(self)
+        platform = STORAGE_PLATFORM.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
+        fixture.storage(platform=platform, signals="[]")
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "storage", "restore_drill")])
+        fixture.write("platform/k3s/demo.yaml", "kind: CronJob\nmetadata:\n  name: storage-drill\n")
+        self.assertEqual(fixture.findings(), [])
+        fixture.storage(signals='["restore_drill_failed", "restore_drill_stale"]')
+        self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "", "backup")])
+
+    def test_a_backup_its_own_process_writes_reports_staleness(self):
+        fixture = Fixture(self)
+        platform = DEMO_PLATFORM.replace('binding = "BACKUPS"', 'process = "checkpoint"')
+        fixture.demo(platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"))
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "backup")])
+        fixture.demo(platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"), signals='["backup_stale"]')
+        self.assertEqual(fixture.findings(), [])
+
+    def test_shared_rules_for_another_repositorys_apps(self):
+        """The private repository loads its own app.toml files and runs the same declaration and ownership rules; a
+        cover may name a public app."""
+        fixture = Fixture(self)
+        public = catalog.load_catalog(fixture.root).platform
+        raw = catalog.tomllib.loads('target = "cloudflare"\n' + DEMO_PLATFORM.replace('by = "storage"', 'by = "self"\njob = "other-drill"')
+                                    .replace('[platform.switcher]\ngroup = "daily"\norder = 1\n', '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "第三方界面"\n')
+                                    + '[platform.vps]\nvolumes = ["other-data"]\n')
+        other = catalog.platform_block(raw, "other")
+        platforms = {**public, "other": other}
+        self.assertEqual(completeness.declaration_findings("other", other, "other/app.toml", fixture.root / "handoff", platforms), [])
+        missing = catalog.platform_block({"target": "cloudflare", "platform": {"profile": "service", "state": "stateful"}}, "other")
+        self.assertEqual([(f.code, f.capability) for f in completeness.declaration_findings("other", missing, "other/app.toml", fixture.root / "handoff", platforms)],
+                         [("PLATFORM_CAPABILITY_MISSING", "backup"), ("PLATFORM_CAPABILITY_MISSING", "second_copy"), ("PLATFORM_CAPABILITY_MISSING", "restore_drill")])
+        fixture.write("other/k3s/jobs.yaml", "kind: CronJob\nmetadata:\n  name: other-drill\n---\nkind: CronJob\nmetadata:\n  name: other-snapshot\n"
+                                             "---\nkind: PersistentVolumeClaim\nmetadata:\n  name: other-data\n")
+        objects = completeness.manifest_objects([fixture.root / "other/k3s/jobs.yaml"])
+        cronjobs = {o["name"]: o for o in objects if o["kind"] == "CronJob"}
+        volumes = {o["name"] for o in objects if o["kind"] == "PersistentVolumeClaim"}
+        self.assertEqual(completeness.job_findings("other", other, cronjobs, volumes, "other/k3s"), [])
+        self.assertEqual([(f.code, f.capability) for f in completeness.ownership_findings(cronjobs, volumes, {"other": other}, "other/k3s")],
+                         [("PLATFORM_UNOWNED", "backup")])
+
+    def test_private_checkout_under_the_same_rules(self):
+        """A synthetic private checkout: each directory with an app.toml is an application; its files are the evidence,
+        and a Worker config or workload outside any application is a finding. The CLI prints codes only."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        app_toml = ('target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
+                    '[platform.backup]\njob = "alpha-snapshot"\n[platform.second_copy]\nnamespace = "private-backup-copies"\n'
+                    '[platform.restore_drill]\nby = "self"\njob = "alpha-drill"\n'
+                    '[platform.switcher]\ngroup = "research"\norder = 1\n[platform.vps]\nvolumes = ["alpha-data", "alpha-state"]\n')
+        fixture.write("private/alpha/app.toml", app_toml)
+        fixture.write("private/alpha/gateway/wrangler.toml", 'name = "alpha"\n[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "b"\n'
+                      '[[services]]\nbinding = "BACKUP_COPIES"\nservice = "storage"\nentrypoint = "BackupObjects"\n'
+                      'props = { app = "private-backup", namespace = "private-backup-copies" }\n')
+        fixture.write("private/alpha/k3s/jobs.yaml", "kind: CronJob\nmetadata:\n  name: alpha-snapshot\n---\nkind: CronJob\nmetadata:\n"
+                      "  name: alpha-drill\n---\nkind: PersistentVolumeClaim\nmetadata:\n  name: alpha-data\n")
+        fixture.write("private/alpha/deploy/install.py", 'resource(\n    "PersistentVolumeClaim",\n    "alpha-state",\n)\n'
+                      '{"kind": "PersistentVolumeClaim", "metadata": {}}\n')
+        fixture.write("private/alpha/deploy/tests/test_install.py", 'resource("PersistentVolumeClaim", "fixture-only")\n')
+        fixture.write("private/alpha/web/App.tsx", "const A = { id: 'alpha', group: 'research' };\nmountAppSwitcher(slot, { current: A.id, extra: [A] });\n")
+        public = catalog.load_catalog(fixture.root).platform
+
+        def findings() -> list[tuple[str, str, str]]:
+            return [(f.code, f.app, f.capability) for f in completeness.private_check(private, public)]
+
+        self.assertEqual(findings(), [])
+        fixture.write("private/beta/wrangler.toml", 'name = "beta"\n')
+        fixture.write("private/beta/k3s/run.yaml", "kind: CronJob\nmetadata:\n  name: beta-backup\n")
+        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", ""), ("PLATFORM_UNOWNED", "", ""), ("PLATFORM_UNOWNED", "", "backup")])
+        fixture.write("private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n')
+        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup")])
+        (private / "beta/k3s/run.yaml").unlink()
+        self.assertEqual(findings(), [])
+        fixture.write("private/alpha/app.toml", app_toml.replace('"alpha-data", "alpha-state"', '"alpha-data"')
+                      .replace('group = "research"', 'group = "daily"').replace("alpha-drill", "alpha-check"))
+        self.assertEqual(findings(), [("PLATFORM_EVIDENCE_MISSING", "alpha", "restore_drill"), ("PLATFORM_EVIDENCE_MISSING", "alpha", "switcher"),
+                                      ("PLATFORM_UNOWNED", "", "backup"), ("PLATFORM_UNOWNED", "", "vps")])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(completeness.main(["--root", str(fixture.root), "--private", str(private)]), 1)
+        self.assertNotIn("alpha", output.getvalue())
+        self.assertIn("::error::PRIVATE_PLATFORM_INCOMPLETE", output.getvalue())
+        fixture.write("private/alpha/app.toml", app_toml.replace('profile = "owner-app"', 'profile = "nobody"'))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(completeness.main(["--root", str(fixture.root), "--private", str(private)]), 1)
+        self.assertEqual(output.getvalue(), "::error::PRIVATE_PLATFORM_INVALID\n")
+
     def test_held_credential_already_a_worker_secret(self):
         fixture = Fixture(self)
         fixture.demo(platform=DEMO_PLATFORM + '[[platform.held_credentials]]\nname = "api_key"\nheld_in = "external"\nvault = true\n')
@@ -344,7 +432,9 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
         self.refused(base + '[platform.switcher]\ngroup = "misc"\norder = 1\n', "demo.platform.switcher group")
         self.refused(base + '[platform.switcher]\ngroup = "daily"\norder = 0\n', "demo.platform.switcher order")
-        self.refused(base + '[platform.vps]\nvolumes = []\n', "demo.platform.vps")
+        self.refused(base + '[platform.vps]\nvolumes = ["Bad"]\n', "demo.platform.vps volumes")
+        self.refused(base + '[platform.restore_drill]\nby = "storage"\njob = "demo-drill"\n', "demo.platform.restore_drill job")
+        self.refused(base + '[platform.restore_drill]\nby = "self"\njob = "Demo Drill"\n', "demo.platform.restore_drill job")
         self.refused(base + '[[platform.held_credentials]]\nname = "x"\nheld_in = "do_state"\nvault = false\n',
                      "demo.platform.held_credentials note")
         self.refused(base + '[[platform.held_credentials]]\nname = "x"\nheld_in = "drawer"\nvault = true\n',
@@ -379,7 +469,7 @@ class ShapeTests(unittest.TestCase):
             "capabilities": {
                 "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},
                 "second_copy": {"opt_out": None, "namespace": "demo-copies"},
-                "restore_drill": {"opt_out": None, "by": "storage"},
+                "restore_drill": {"opt_out": None, "by": "storage", "job": None},
                 "switcher": {"opt_out": None, "group": "daily", "order": 1},
             },
         })

@@ -234,13 +234,15 @@ profile = "owner-app"          # owner-app | service | site | vps-service (the o
 state = "stateful"             # stateless: no backup, second copy or drill; a stateless app with storage adds `note`
 
 [platform.backup]
-binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s CronJob>"; or archive = "<contract>"
+binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s CronJob>"; or archive = "<contract>";
+                               # or process = "<name>": its own long-running process writes it
 
 [platform.second_copy]
 namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS
 
 [platform.restore_drill]
 by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
+                               # (by = "self" may add job = "<k3s CronJob>", the CronJob that runs it)
 
 [platform.switcher]
 group = "daily"                # daily | research | ops
@@ -265,23 +267,36 @@ note = "副本是原生快照格式，Storage 月度演练还读不了"
 | `site` | required when stateful | not used |
 | `vps-service` | required when stateful; also `[platform.vps] volumes` (its k3s volume claims) | not used |
 
+Any other app whose data also lives on the VPS lists its volume claims the same way.
+
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
-in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a second copy is
+in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
 exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
-`restore_drill_failed` and `restore_drill_stale` signals; a switcher group, the app's row in that group. A `pending`
+`restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher group, the app's row in that group. A `pending`
 opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
 backup; a `BackupObjects` binding is a declared second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher
-row, every k3s CronJob named for a backup, drill or snapshot, every database a backup job names and every k3s volume
+row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
 claim belongs to exactly one declaration.
 
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
 registry and fails on a code without one.
+
+The private applications follow the same rules. A private application is a directory of the private repository with an
+`app.toml` holding a top-level `target` and the same `[platform]` block (Home's tiles stay in the private catalogue).
+The private-check job runs `completeness.py --private private` on the pinned checkout: it applies the same declaration
+rules (a `covered_by` may name a public app; `pending` names a handoff in the private repository's `handoff/`), reads
+the evidence from the files under each application's directory (its Worker configs, its k3s manifests and the volume
+claims its installer creates, `backup_stale` for a `process` backup, `restore_drill_stale` or `restore_check_stale` for
+its own drill, its page's `mountAppSwitcher` `extra` for a switcher group), and finds every Worker config, k3s
+workload, backup or drill CronJob and volume claim that no application declares. A second copy is a Storage
+`BackupObjects` binding whose `app` starts with `private-`; Storage's drill does not restore those, so a private drill is
+`by = "self"`. The job's log prints finding codes only; `--names` prints them in full on a local checkout.
 
 `[[platform.held_credentials]]` lists credentials no Worker secret holds that a rebuild on another account or machine
 must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | `owner_device` | `external`,
