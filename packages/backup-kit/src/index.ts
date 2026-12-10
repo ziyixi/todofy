@@ -91,4 +91,5 @@ export {
   type DrillOutcome,
   type DrillRecord,
   type DrillScratch,
+  type DrillState,
 } from './drill.ts';

@@ -20,12 +20,19 @@
  * `op_runs` is a table it drops, loads and counts), and neither the pipeline nor the backup runs.
  * BACKUP_MAX_ERRORS failed steps in a row fail it; StartBackupRestore starts a failed one again from step 1. Its state
  * lives in the object's key-value storage (`restore`), which no step drops. Table names, counts and codes are logged.
+ *
+ * A drill (startDrill: the monthly restore drill of @ziyixi/backup-kit drill.ts) is the same restore of the newest
+ * complete backup into a scratch object of the class: the same checks, the migration and the restored state's safety
+ * on real rows, but no daily row allowance (the account is on Workers Paid, and a drill that waited for the next UTC
+ * day would only reach its deadline). Its end, passed or failed, drops every table and keeps only its state, which
+ * stays unfinished for good: the scratch never runs the pipeline or a backup, and the next drill starts over it.
  */
 import { BackupRestore_State, BackupRestoreSchema, type BackupRestore } from '@ziyixi/proto/mailsort/ui/v2/backup_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import { BACKUP_FORMAT, BACKUP_PREFIX, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv } from './backup.ts';
+import type { DrillState, RestoreRefusal } from '@ziyixi/backup-kit';
+import { BACKUP_FORMAT, BACKUP_PREFIX, LATEST, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv } from './backup.ts';
 import { BACKUP_CONTINUE_MS, BACKUP_MAX_ERRORS, BACKUP_STEP_RETRY_MS, DAY, RESTORE_ROWS_PER_DAY, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS } from './limits.ts';
 import { REASONS, sortError } from './reasons.ts';
 import { SCHEMA_VERSION, senderHashesToBackfill, utcDay, type Store, type Value } from './store.ts';
@@ -38,6 +45,8 @@ const SHA256 = /^[0-9a-f]{64}$/;
 
 export interface RestoreState {
   state: 'running' | 'succeeded' | 'failed';
+  /** A drill into a scratch object (startDrill): emptied at its end, never finished for the app. */
+  drill?: true;
   backup: string;
   schema_version: number;
   started_at: number;
@@ -82,10 +91,10 @@ export function restoreState(kv: Kv): RestoreState | null {
   return kv.get<RestoreState>(STATE_KEY) ?? null;
 }
 
-/** A restore runs or failed: every other mutation waits, and so do the pipeline and the backup. */
+/** A restore runs or failed, or a drill ran here: every other mutation waits, and so do the pipeline and the backup. */
 export function restoreUnfinished(kv: Kv): boolean {
   const state = restoreState(kv);
-  return state !== null && state.state !== 'succeeded';
+  return state !== null && (state.state !== 'succeeded' || state.drill === true);
 }
 
 function count(value: unknown): value is number {
@@ -156,6 +165,56 @@ export async function startRestore(deps: RestoreDeps, backup: string, now: numbe
   });
 }
 
+/**
+ * In the drill's scratch: starts a drill of the newest complete backup (latest.json), or resumes the one running; null,
+ * or why it did not start. A drill that ended starts over (its end emptied the scratch); an owner's restore is never
+ * drilled over. R2's own failures throw: the caller tries again later.
+ */
+export async function startDrill(deps: RestoreDeps, now: number): Promise<RestoreRefusal | null> {
+  const current = restoreState(deps.kv);
+  if (current !== null && current.drill !== true) return 'restore_running';
+  if (current?.state === 'running') return null;
+  if (current === null && !storeEmpty(deps.store)) return 'store_not_empty';
+  const bucket = deps.bucket;
+  if (bucket === undefined) return 'backup_not_found';
+  const latest = await bucket.get(LATEST);
+  const prefix: unknown = latest === null ? null : await latest.json<{ key?: unknown }>().then((value) => value.key, () => null);
+  if (typeof prefix !== 'string' || !BACKUP_PREFIX.test(prefix)) return 'backup_not_found';
+  let manifest: BackupManifest;
+  try {
+    manifest = await readManifest(bucket, prefix);
+  } catch (error) {
+    if (!(error instanceof RestoreFailure)) throw error;
+    return error.code === 'manifest_missing' ? 'backup_not_found' : 'backup_unreadable';
+  }
+  if (manifest.schema_version > SCHEMA_VERSION) return 'backup_unsupported';
+  return deps.transact(() => {
+    // Again after the reads, with nothing awaited until the state is stored.
+    const raced = restoreState(deps.kv);
+    if (raced !== null && raced.drill !== true) return 'restore_running';
+    if (raced?.state === 'running') return null;
+    const state: RestoreState = {
+      state: 'running', drill: true, backup: prefix, schema_version: manifest.schema_version, started_at: now, ended_at: null, step: 'schema',
+      table: 0, part: 0, errors: 0, error_code: '', next_step: now, day: utcDay(now), day_rows: 0,
+      tables: manifest.tables.map((table) => ({ name: table.name, backup_rows: table.rows, restored_rows: 0 })),
+    };
+    deps.kv.put(STATE_KEY, state);
+    log({ started: prefix, tables: manifest.tables.length, drill: true });
+    return null;
+  });
+}
+
+/** A drill's end: every table dropped, only its state kept. A failure here leaves the next drill's first step to drop them. */
+function wipe(deps: RestoreDeps): void {
+  try {
+    deps.transact(() => {
+      for (const table of storeTables(deps.store)) deps.store.run(`DROP TABLE ${sqlName(table.name)}`);
+    });
+  } catch {
+    log({ error: 'wipe_failed', drill: true });
+  }
+}
+
 /** Runs the restore step due at `now`; answers when the next one is due (Infinity once it ended). */
 export async function runRestore(deps: RestoreDeps, now: number): Promise<number> {
   const state = restoreState(deps.kv);
@@ -184,7 +243,8 @@ export async function runRestore(deps: RestoreDeps, now: number): Promise<number
       state.state = 'failed';
       state.error_code = code;
       state.ended_at = now;
-      log({ failed: code, backup: state.backup });
+      log({ failed: code, backup: state.backup, ...(state.drill === true ? { drill: true } : {}) });
+      if (state.drill === true) wipe(deps);
     }
   }
   deps.kv.put(STATE_KEY, state);
@@ -228,7 +288,7 @@ async function rowsStep(deps: RestoreDeps, bucket: R2Bucket, state: RestoreState
   let parts = 0;
   let bytes = 0;
   while (parts < RESTORE_STEP_PARTS && bytes < RESTORE_STEP_BYTES) {
-    if (state.day_rows >= RESTORE_ROWS_PER_DAY) {
+    if (state.drill !== true && state.day_rows >= RESTORE_ROWS_PER_DAY) {
       state.next_step = Math.floor(now / DAY) * DAY + DAY;
       log({ waiting: 'daily_rows', rows: state.day_rows });
       return;
@@ -302,7 +362,25 @@ async function finishStep(deps: RestoreDeps, state: RestoreState, manifest: Back
     return rows;
   });
   Object.assign(state, done);
-  log({ succeeded: state.backup, tables: state.tables.length, rows: state.tables.reduce((sum, table) => sum + table.restored_rows, 0), abandoned });
+  if (state.drill === true) wipe(deps);
+  log({ succeeded: state.backup, tables: state.tables.length, rows: state.tables.reduce((sum, table) => sum + table.restored_rows, 0), abandoned,
+    ...(state.drill === true ? { drill: true } : {}) });
+}
+
+/**
+ * The state as @ziyixi/backup-kit's drill.ts reads a scratch's (drillTick): its end and code, the rows loaded by table,
+ * and once it succeeded the verification, every table's rows against the manifest.
+ */
+export function drillView(state: RestoreState): DrillState {
+  return {
+    backup: state.backup,
+    phase: state.state === 'succeeded' ? 'done' : state.state,
+    ...(state.drill === true ? { drill: true as const } : {}),
+    loaded: Object.fromEntries(state.tables.map((table) => [table.name, table.restored_rows])),
+    error_code: state.error_code,
+    verification: state.state !== 'succeeded' ? null
+      : state.tables.map((table) => ({ name: table.name, expected: table.backup_rows, restored: table.restored_rows, ok: table.restored_rows === table.backup_rows })),
+  };
 }
 
 const STATES: Readonly<Record<RestoreState['state'], BackupRestore_State>> = {

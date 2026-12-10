@@ -3,7 +3,8 @@
  * workerd, driven step by step at fixed clocks through a probe object that runs the production modules over its own
  * store, with R2 calls that fail on demand: a populated store backed up and restored into an empty one, row for row and
  * byte for byte; the step budgets; a failed step repeated without duplicates; a failed job; retention; a manual backup
- * (backup_now) beside the scheduled ones; the refusals; a restore that fails and starts again; the Ops view. The real
+ * (backup_now) beside the scheduled ones; the refusals; a restore that fails and starts again; the restore drill's
+ * scratch (startDrill), which never touches the evidence bucket; the Ops view. The real
  * WatchState runs both in ./restore.test.ts, and backup_now through Ops in ./ops.test.ts. All synthetic.
  */
 import { createHash } from 'node:crypto';
@@ -49,7 +50,7 @@ beforeAll(async () => {
     import { DurableObject } from 'cloudflare:workers';
     import { Store } from './src/store.ts';
     import { applyRetention, backupFacts, backupOps, backupState, queueManual, runBackup } from './src/backup.ts';
-    import { restoreState, runRestore, startRestore } from './src/restore.ts';
+    import { drillView, restoreBlocking, restoreState, runRestore, startDrill, startRestore } from './src/restore.ts';
     export class BackupProbe extends DurableObject {
       constructor(ctx, env) {
         super(ctx, env);
@@ -100,6 +101,9 @@ beforeAll(async () => {
             catch (error) { return Response.json({ ok: error.reason ?? error.message }); }
           }
           if (op === 'restore') return Response.json({ ok: await runRestore(this.restoreDeps(), args[0]) });
+          if (op === 'drill_start') return Response.json({ ok: await startDrill(this.restoreDeps(), args[0]) });
+          if (op === 'drill_view') { const current = restoreState(this.store); return Response.json({ ok: current === null ? null : drillView(current) }); }
+          if (op === 'blocking') return Response.json({ ok: restoreBlocking(this.store) });
           if (op === 'state') return Response.json({ ok: { backup: backupState(this.store), restore: restoreState(this.store) } });
           if (op === 'ops') return Response.json({ ok: backupOps(backupFacts(this.store), args[0]) });
           if (op === 'meter') return Response.json({ ok: this.store.takeMeter() });
@@ -579,6 +583,53 @@ describe('the restore', () => {
     expect((await state('c')).restore?.state).toBe('succeeded');
     const restored = await tables('c');
     expect(restored.changes).toEqual((await tables('a')).changes);
+  });
+});
+
+describe('the restore drill', () => {
+  it('restores the newest backup into a scratch without the evidence bucket, checks every copy and empties it', async () => {
+    const key = (await json<{ key: string }>(LATEST)).key;
+    const manifest = await json<Manifest>(`${key}manifest.json`);
+    await call('d', 'evidence_calls');
+    expect(await call('d', 'drill_start', T + 60 * DAY)).toBeNull();
+    // Started again while it runs: the same drill goes on.
+    expect(await call('d', 'drill_start', T + 60 * DAY + 1000)).toBeNull();
+    await restoreAll('d', T + 60 * DAY);
+    expect(await call('d', 'drill_view')).toEqual({
+      backup: key, phase: 'done', drill: true, error_code: '',
+      loaded: Object.fromEntries(manifest.tables.map((table) => [table.name, table.rows])),
+      verification: manifest.tables.map((table) => ({ name: table.name, expected: table.rows, restored: table.rows, ok: true })),
+    });
+    expect((await state('d')).restore?.evidence).toEqual({ restored: manifest.evidence.objects.length, present: 0, missing: manifest.evidence.missing.length, mismatched: 0 });
+    expect(await call('d', 'evidence_calls')).toEqual({ get: 0, head: 0, put: 0 });
+    // Nothing of the owner's is left, and the drill's state keeps the scratch from checking, notifying or backing up.
+    expect(Object.values(await tables('d')).every((rows) => rows.length === 0)).toBe(true);
+    expect(await sql('d', `SELECT key FROM meta ORDER BY key`)).toEqual([{ key: 'restore' }, { key: 'schema_version' }]);
+    expect(await sql('d', `SELECT (SELECT count(*) FROM backup_evidence) + (SELECT count(*) FROM previews) AS n`)).toEqual([{ n: 0 }]);
+    expect(await call('d', 'blocking')).toBe(true);
+    expect(await call('d', 'drill_start', T + 61 * DAY)).toBeNull();
+    await restoreAll('d', T + 61 * DAY);
+    expect((await state('d')).restore).toMatchObject({ state: 'succeeded', error_code: '' });
+  });
+
+  it('fails evidence_mismatch on a copy that differs, after the rows were counted, and empties the scratch', async () => {
+    const key = (await json<{ key: string }>(LATEST)).key;
+    const first = (await json<Manifest>(`${key}manifest.json`)).evidence.objects[0];
+    if (first === undefined) throw new Error('no evidence');
+    const copy = `evidence/${first.key}`;
+    const good = new Uint8Array(await ((await backups.get(copy)) as R2ObjectBody).arrayBuffer());
+    const changed = good.slice();
+    changed[0] = (changed[0] ?? 0) ^ 1;
+    await backups.put(copy, changed);
+    expect(await call('e', 'drill_start', T + 62 * DAY)).toBeNull();
+    await restoreAll('e', T + 62 * DAY);
+    await backups.put(copy, good);
+    expect(await call('e', 'drill_view')).toMatchObject({ phase: 'failed', drill: true, error_code: 'evidence_mismatch', verification: null });
+    expect((await state('e')).restore?.evidence.mismatched).toBe(1);
+    expect(await sql('e', `SELECT count(*) AS n FROM watches`)).toEqual([{ n: 0 }]);
+    // An owner's restore never goes over a drill's state, nor a drill over an owner's.
+    expect(await call('e', 'restore_start', '', T + 63 * DAY)).toBe('RESTORE_RUNNING');
+    expect(await call('b', 'drill_start', T + 63 * DAY)).toBe('restore_running');
   });
 });
 

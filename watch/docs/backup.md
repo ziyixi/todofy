@@ -247,6 +247,17 @@ parts first and the manifest last, never `latest.json`: name the backup when res
 - PreviewWatch's 15-minute cache, and the backup state: the new object keeps its own and backs itself up right
   after the restore.
 
+### Drill mode
+
+`startDrill` (`worker/src/restore.ts`) runs this same restore for the monthly restore drill of `packages/backup-kit`
+(`src/drill.ts`): the newest complete backup (`latest.json`) into a scratch object of the class, with every check and
+the settling above on real rows. It writes nothing into the evidence bucket: the evidence step reads every copy the
+manifest names from the backup bucket and checks its size and SHA-256, and a copy that is gone or differs fails the
+drill (`evidence_mismatch`) once the rows were counted. Its end, passed or failed, deletes every row but the schema
+version and keeps only the restore's state, which stays unfinished, so the scratch never checks a page, notifies or
+backs itself up, and the next drill starts over it. `drillView` gives the shared drill its outcome. WatchState does not
+start drills yet.
+
 ## Tested
 
 - `worker/test/runtime/backup.test.ts` (workerd, real SQLite and R2): a store with a row in every table backed up in
@@ -259,7 +270,9 @@ parts first and the manifest last, never `latest.json`: name the backup when res
   next alarm; a repeated last step that never rewrites the manifest; a newer prefix and its evidence kept; a backup
   bucket emptied and made again getting every evidence copy again; a table the backup cannot name failing the job
   while the scheduler goes on; manual backups (a failed one leaving the schedule and keeping `backup_failed` through the
-  next job, one beside the 30 scheduled ones that the next manual one replaces, one whose store emptied).
+  next job, one beside the 30 scheduled ones that the next manual one replaces, one whose store emptied); the restore
+  drill's scratch (every table checked and emptied with no call to the evidence bucket, started over, a changed
+  evidence copy failing `evidence_mismatch`, an owner's restore and a drill never over each other).
 - `worker/test/runtime/ops.test.ts` (the real `WatchState` through the `Ops` entrypoint): `backup_now` refused without
   the bucket, on an empty store, after a recent backup and past its daily run; queued without holding a write, then
   copying with writes refused, succeeded with its counters and a manual manifest, the daily slot unchanged;

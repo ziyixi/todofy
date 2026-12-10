@@ -206,14 +206,25 @@ A failed restore shows `state: "failed"` and an `error_code` (`part_checksum`, `
 - Writes the former object made after the backup are not in the restored ledger, so the app cannot undo them; the
   labels stay in Gmail. Recorded Claude usage, mode, limits and prompts come back as they were backed up.
 
+### Drill mode
+
+`startDrill` (`worker/src/restore.ts`) runs this same restore for the monthly restore drill of `packages/backup-kit`
+(`src/drill.ts`): the newest complete backup (`latest.json`) into a scratch object of the class, with every check, the
+migration and the restored state's safety above on real rows. It skips the daily share of SQLite writes: the account
+is on Workers Paid, and a drill that waited for the next UTC day would only reach the drill's 6-hour deadline. Its end,
+passed or failed, drops every table and keeps only the restore's state, which stays unfinished, so the scratch never
+runs a pass or a backup, and the next drill starts over it. `drillView` gives the shared drill its outcome: `done` with
+every table's rows against the manifest, or `failed` with the step's code. MailsortState does not start drills yet.
+
 ## Rehearse locally
 
 `worker/test/runtime/backup.test.ts` runs the whole path in workerd: a populated object backs itself up from its alarm
 into a local R2 bucket, a second, empty one restores it through the owner API, and every table matches row for row
 and value for value (its SQLite type included), with the schema; then the pipeline resumes without a Gmail write. It
 also covers a damaged part and a restart, the daily write allowance, in-flight writes, the Ops view and this tool's
-download with wrangler. `backup.test.ts` covers failed steps, a failed job, an empty store, manual jobs and retention
-against an in-memory R2 bucket, `runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint (and a restore of
+download with wrangler. `backup.test.ts` covers failed steps, a failed job, an empty store, manual jobs, retention and
+the drill mode (a scratch checked and emptied, started over, refused, failed) against an in-memory R2 bucket,
+`runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint (and a restore of
 a manual backup), and `cpu.test.ts` measures the heaviest backup and restore steps and Home's calls. `bazel test //mailsort/tools:check`
 covers the tool on synthetic backups. The same commands work on a local bucket with `--local --persist-to <dir>` in
 place of `--remote`.

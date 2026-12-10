@@ -1239,9 +1239,10 @@ class LinksProductionCheck(unittest.TestCase):
         fail="",
         build_source="",
         earlier=(),
+        fail_reads=99,
     ):
         """Runs the step; the stub answers `deployments status`, `versions view` and `d1 migrations list`, or exits 1
-        for the command named in `fail`. The first deployment reads answer `earlier`, one each, as Cloudflare can for a
+        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one each, as Cloudflare can for a
         few seconds after a deploy; a stubbed sleep records the waits in self.sleeps. Returns (exit code, output, the
         commands npx was asked to run)."""
         if shutil.which("jq") is None and os.environ.get("GITHUB_ACTIONS") != "true":
@@ -1264,7 +1265,11 @@ class LinksProductionCheck(unittest.TestCase):
                 "test -f ../wrangler.toml || exit 4\n"
                 f'echo "$*" >> "{root}/calls"\n'
                 'args=" $* "\n'
-                + (f'case "$args" in *" {fail} "*) exit 1 ;; esac\n' if fail else "")
+                + (
+                    f'case "$args" in *" {fail} "*) [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;; esac\n'
+                    if fail
+                    else ""
+                )
                 + 'case "$args" in\n'
                 f'  *" deployments status "*) read=$(grep -c "deployments status" "{root}/calls")\n'
                 f'    served="{root}/deployment-$((read - 1)).json"\n'
@@ -1369,6 +1374,22 @@ class LinksProductionCheck(unittest.TestCase):
             ],
         )
 
+    def test_a_version_that_cannot_be_read_yet_is_read_again(self):
+        """A version deployed seconds ago can fail to read (12-10: Newsletter console's release): the check reads again
+        after 5 s, as for a version that is not this commit's yet, and passes once it answers."""
+        for fail, message in (
+            ("view", f"Could not read the deployed version {self.VERSION} yet; reading again in 5 s."),
+            ("deployments", f"Could not read the deployment of the Worker {self.WORKER} yet; reading again in 5 s."),
+        ):
+            with self.subTest(fail=fail):
+                code, output, _ = self.check(
+                    self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail, fail_reads=1
+                )
+                self.assertEqual(code, 0, output)
+                self.assertEqual(self.sleeps, ["5"])
+                self.assertIn(message, output)
+                self.assertIn(f"serves version {self.VERSION} at 100%, built from {SHA}", output)
+
     def test_repair_build_source_is_verified_and_reported(self):
         repaired_sha = "d" * 40
         code, output, _ = self.check(
@@ -1425,6 +1446,7 @@ class LinksProductionCheck(unittest.TestCase):
                 )
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
+                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
         code, output, calls = self.check(
             self.deployment((self.VERSION, 100)), self.version(SHA), token=""
         )
@@ -1481,6 +1503,7 @@ class WatchProductionCheck(LinksProductionCheck):
                 )
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
+                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
         code, output, calls = self.check(
             self.deployment((self.VERSION, 100)), self.version(SHA), token=""
         )

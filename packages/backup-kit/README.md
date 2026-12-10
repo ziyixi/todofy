@@ -60,7 +60,9 @@ backup time in milliseconds) reads the same.
 A drill is the same restore with `{ drill: true }`, into a scratch object of the app's class: the same checks, and the
 app's `finish` runs on real data too. Its end, passed or failed, empties the scratch (every table and KV key) in the same
 step and keeps only the state with its verification. A drill's state never counts as finished, so the scratch never
-serves, backs up or runs the app's work, and the next drill starts over it.
+serves, backs up or runs the app's work, and the next drill starts over it. `drillTick` (`src/drill.ts`) reads only a
+`DrillState` of the scratch: Mailsort and Watch, whose restores are their own (their backups keep their own layout),
+give their drill mode's state in that shape with their `drillView`.
 
 ## Verification (`backup_verify`)
 
