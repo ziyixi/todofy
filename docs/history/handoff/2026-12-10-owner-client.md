@@ -1,8 +1,8 @@
 # Shared owner API client for the web UIs (packages/owner-client)
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -33,6 +33,8 @@ resolve a second proto copy there.
 - Release: the four apps' Workers re-release (their UI assets change); no other Worker's inputs change.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Second C4 change: the plain-DOM helpers Mailsort, Recall and Watch copied (`dom.ts`, `components.ts`) as a shared
   package, and the four `finish-dist.mjs` scripts as one tool.
