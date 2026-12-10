@@ -35,6 +35,7 @@ test_suite(
     tags = ["unit"],
     tests = [
         ":verify_test",
+        ":write_test",
     ],
 )
 

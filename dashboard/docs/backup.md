@@ -4,8 +4,9 @@ HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observ
 the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's items
 and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
-inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)), copied into
-Home's code because apps never import each other.
+inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
+itself is `packages/backup-kit`'s `sqlBackup`, which Personal MCP and Storage run too, and `worker/src/backup.ts` holds
+what is Home's (format, excluded tables, schedule, conditions).
 
 ## What the daily backup holds
 

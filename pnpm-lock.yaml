@@ -1429,6 +1429,9 @@ importers:
 
   storage/worker:
     dependencies:
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

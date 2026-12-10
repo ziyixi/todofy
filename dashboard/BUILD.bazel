@@ -56,6 +56,7 @@ worker_artifact(
         "//dashboard/web:bundle",
         "//dashboard/worker:application_sources",
         "//dashboard/worker:backup_copy_types_link",
+        "//dashboard/worker:backup_kit_types_link",
         "//dashboard/worker:edge_auth_types_link",
         "//dashboard/worker:ops_kit_types_link",
         "//dashboard/worker:proto_types_link",

@@ -4,6 +4,37 @@ The backup steps that several TypeScript apps take in the same way, compiled int
 TypeScript source with no runtime dependency (Web Crypto and Streams only). It stays apart from
 [`@ziyixi/backup-copy`](../backup-copy/README.md) so that a change here re-releases only the apps that use it.
 
+## Writing the daily backup (`sqlBackup`)
+
+`src/write.ts` is the daily backup of a Durable Object's SQLite into the app's own private bucket, one bounded step per
+Alarm: the job Personal MCP wrote first and Home and Storage copied. Home, Personal MCP and Storage run it. The layout and
+the manifest's bytes are the ones those apps always wrote, so their restores, verification and second copies read old and
+new backups alike.
+
+    backups/<job start>/tables/<table>/<n:05d>.ndjson.gz   one gzip part per table and step
+    backups/<job start>/kv/<n:05d>.ndjson.gz               the KV keys (with kvSkip)
+    backups/<job start>/manifest.json                      after every part: a prefix without it is incomplete
+    latest.json                                            {"key": "backups/<job start>/"}, after the manifest
+
+`sqlBackup(config)` binds the job to one app. The config says what is the app's:
+- `format` and `schemaVersion`, written into every manifest, and `excluded`, the manifest's record of what a backup
+  leaves out;
+- `runMinute`, the UTC minute of the daily start;
+- `excludedTables`, which a backup leaves out and a restore does not fill;
+- `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
+  planned) or `key` (Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
+- `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
+- `kvSkip` (Personal MCP), which turns on the KV family and names the keys it leaves out;
+- `manual` (Personal MCP), manual backups: `trigger` in the manifest and its R2 metadata, the newest manual backup kept
+  beside the scheduled ones, and the run's end reported in the step that stores it.
+
+Everything else is the same for every app: a job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a step apart,
+a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour
+later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept, and the
+job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
+severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
+`timestamp`, `nextDaily`, `partKey`, `rowLine`, `applyRetention`) are exported for apps whose job differs.
+
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
