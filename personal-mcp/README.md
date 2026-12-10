@@ -16,6 +16,8 @@ bazel build //personal-mcp
 - Mail/Recall/Home：授权范围内读取、收进 Inbox、检索活动、查看截图与内容无关状态。
 - 笔记：经私有应用的 `NotesApi`（`notes.v1`）只读 owner 标为可读的笔记本，检索、读文档、查数据库；只在收件箱笔记本
   新建文档（按 owner 指令，每天至多 20 篇），不改不删，加密笔记本永不可读。
+- 关系图：经私有应用的 `GraphQueryApi`（`graph.query.v1`）只读一张由公开文件自动搭起的事物与关系图：按名称或标识找
+  事物、列它的关系、找两件事物之间的连接路径、列近期新进图的关系；回答里的名称、引文和网址都是来源数据。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
 
 具体工具与权限以目录及 [Claude skill](claude/skills/personal-cloud/SKILL.md) 为准（ChatGPT 推送链路自
@@ -33,7 +35,7 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 
 ## 边界与运维
 
-私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall、Home 和一个私有应用的笔记入口，并使用声明的访问权限。MCP 不保存
+私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall、Home、一个私有应用的笔记入口和另一个私有应用的只读关系图入口，并使用声明的访问权限。MCP 不保存
 源应用正文、SDK context，也不运行服务端模型。协议复用官方 MCP SDK 与 Standard Webhooks。
 
 同一 Worker 另有两条运维连接（运维 agent 的和 owner 的），各在自己的主机上、由自己的 Access 应用把守，

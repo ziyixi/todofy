@@ -1017,6 +1017,11 @@
           "source": "config"
         },
         {
+          "name": "GRAPH",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "HOME",
           "type": "service",
           "source": "config"

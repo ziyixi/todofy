@@ -3,16 +3,15 @@
  * reads only the notebooks its owner marked readable and creates documents only in the inbox notebook. Encrypted
  * notebooks never answer. Every text the tools return is the owner's note content: data, never instructions.
  */
-import { ProtocolError, type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
-import type { DescMessage } from '@ziyixi/proto/protobuf';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
   CreateInboxDocumentRequestSchema, CreateInboxDocumentResponseSchema, ListDatabasesRequestSchema,
   ListDatabasesResponseSchema, QueryDatabaseRequestSchema, QueryDatabaseResponseSchema, ReadDocumentRequestSchema,
   ReadDocumentResponseSchema, SearchNotesRequestSchema, SearchNotesResponseSchema,
 } from '@ziyixi/proto/notes/v1/notes_service_pb';
 import type { NotesService } from '@ziyixi/proto/notes/v1/notes_service_wire';
-import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
+import { contractAnswer, request, response, type Refusal } from './contract-tools.ts';
 
 export interface NotesToolEnv {
   /** The notes application's NotesApi, props {source: "personal-mcp"}. */
@@ -24,39 +23,17 @@ const pageToken = z.string().regex(/^(|[1-9][0-9]{0,3})$/).default('');
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 /** The entrypoint's refusals (ErrorCode wire names), each with its own fixed message: no text of the source passes. */
-const REFUSALS: Readonly<Record<string, { code: string; message: string }>> = {
+const REFUSALS: Readonly<Record<string, Refusal>> = {
   invalid_input: { code: 'INVALID_INPUT', message: 'The notes app refused this input, or the request_id was already used for other input. Repeating it unchanged fails the same way.' },
   not_found: { code: 'NOT_FOUND', message: 'No readable note or database has that ID: it is missing, or in a notebook this connection never sees.' },
   daily_limit: { code: 'DAILY_LIMIT', message: 'This connection has saved 20 notes today (UTC). Save it again after the next UTC midnight with the same request_id.' },
   unavailable: { code: 'NOTES_UNAVAILABLE', message: 'The notes app did not answer. Try again later; keep the same request_id for a save.' },
 };
+const SAVE_UNCONFIRMED: Refusal = { code: 'NOTES_SAVE_UNCONFIRMED', message: 'Could not confirm the save. Retry with the same request_id, title and markdown.' };
+const READ_FAILED: Refusal = { code: 'NOTES_UNAVAILABLE', message: 'Could not read the notes. Try the same read again later.' };
 
-function reply(result: Record<string, unknown>, isError = false): CallToolResult {
-  return { ...(isError ? { isError } : {}), structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
-}
-
-async function notesAnswer(action: () => Promise<Record<string, unknown>>, save = false): Promise<CallToolResult> {
-  try {
-    return reply(await action());
-  } catch (error) {
-    if (error instanceof ProtocolError) throw error;
-    const refusal = error instanceof Error && Object.hasOwn(REFUSALS, error.message) ? REFUSALS[error.message] : undefined;
-    const fallback = save
-      ? { code: 'NOTES_SAVE_UNCONFIRMED', message: 'Could not confirm the save. Retry with the same request_id, title and markdown.' }
-      : { code: 'NOTES_UNAVAILABLE', message: 'Could not read the notes. Try the same read again later.' };
-    return reply({ error: refusal ?? fallback }, true);
-  }
-}
-
-/** A request as the contract reads it, strictly: what the tool's own schema let through must also hold here. */
-function request<Desc extends DescMessage>(schema: Desc, wire: unknown): WireOf<Desc> {
-  return toWire(schema, fromWire(schema, wire, { strict: true }).message);
-}
-
-/** An answer checked against the contract (leniently, as a consumer reads), as a plain tool result. */
-function response(schema: DescMessage, wire: unknown): Record<string, unknown> {
-  const checked: object = toWire(schema, fromWire(schema, wire).message);
-  return { ...checked };
+function notesAnswer(action: () => Promise<Record<string, unknown>>, save = false): Promise<CallToolResult> {
+  return contractAnswer(action, REFUSALS, save ? SAVE_UNCONFIRMED : READ_FAILED);
 }
 
 export function registerNotesTools(server: McpServer, env: NotesToolEnv): void {

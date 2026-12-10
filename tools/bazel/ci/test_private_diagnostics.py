@@ -239,6 +239,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "repo_key",
             "restore",
             "archive_layout",
+            "replica",
             "job_upload_refused",
             "job_restore_pending",
             "job_workspace_diverged",
