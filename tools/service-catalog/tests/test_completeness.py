@@ -171,6 +171,10 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn(("model-router", "ANTHROPIC_ADMIN_KEY"), names)
         # Held credentials kept out of the vault on purpose stay out of the checklist.
         self.assertNotIn(("codex-gateway", "codex_login"), names)
+        # So do the secrets every Home release writes again from the private source.
+        self.assertIn(("dashboard", "PLATFORM_OPS_TOKEN"), names)
+        for name in ("OPS_POLICY_00", "OPS_POLICY_14", "PRIVATE_CATALOG", "PRIVATE_CATALOG_07"):
+            self.assertNotIn(("dashboard", name), names)
         self.assertTrue(all(set(row) == {"app", "name", "held_in", "source"} for row in rows))
 
     def test_cli_reports_no_findings(self):
