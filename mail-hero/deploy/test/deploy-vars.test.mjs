@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  CONFIG, INJECTED, SECRETS, SettingError, generateSecrets, injectedVars, refusal, run, secretsFileProblem, wranglerArgs, writeSecrets,
+  CONFIG, INJECTED, SettingError, generateSecrets, injectedVars, refusal, run, secretsFileProblem, wranglerArgs, writeSecrets,
 } from '../deploy-vars.mjs'
 
 // CLI children keep their minimal environment and use the pinned interpreter directly.
@@ -15,6 +15,12 @@ const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath
 const WRAPPER = fileURLToPath(new URL('../deploy-vars.mjs', import.meta.url))
 const CLOUDFLARE = fileURLToPath(new URL('../../cloudflare/', import.meta.url))
 const SHA = 'c'.repeat(40)
+// The personal inputs, which reach the Worker only in the secrets file (never as a --var).
+const SECRETS = [
+  { name: 'RECEIVE_ADDRESS', from: 'MAIL_HERO_RECEIVE_ADDRESS' },
+  { name: 'ACCESS_OWNER', from: 'MAIL_HERO_ACCESS_OWNER' },
+  { name: 'ACCESS_OWNER_ALIASES', from: 'MAIL_HERO_ACCESS_OWNER_ALIASES' },
+]
 // U+212A KELVIN SIGN: not printable ASCII, refused in Access identities (packages/edge-auth SPEC.md #36).
 
 // Synthetic values only.
@@ -42,11 +48,7 @@ test('operation switches and build are vars; personal values are secrets', () =>
     ['NATIVE_BACKUP_ENABLED', 'MAIL_HERO_NATIVE_BACKUP_ENABLED', 'toggle'],
     ['BUILD_SHA', 'GITHUB_SHA', 'build'],
   ])
-  assert.deepEqual(SECRETS.map(({ name, from, kind }) => [name, from, kind]), [
-    ['RECEIVE_ADDRESS', 'MAIL_HERO_RECEIVE_ADDRESS', 'personal'],
-    ['ACCESS_OWNER', 'MAIL_HERO_ACCESS_OWNER', 'personal'],
-    ['ACCESS_OWNER_ALIASES', 'MAIL_HERO_ACCESS_OWNER_ALIASES', 'personal'],
-  ])
+  assert.deepEqual(Object.keys(generateSecrets(environment())).sort(), SECRETS.map(({ name }) => name).sort())
   // .github/scripts/test_wrangler_configs.py reads this marker to check every CI step's env.
   const marked = {}
   for (const [, mode, names] of readFileSync(WRAPPER, 'utf8').matchAll(/^\/\/ deploy-vars-inputs (\w+): (.+)$/gm)) {
