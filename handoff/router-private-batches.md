@@ -22,13 +22,16 @@ the private callers, which must leave no content behind, get their own stateless
   24 hours), 7 hours for batch contexts as before.
 - The private batch caller's own caps: $30 a month and yield at an account-wide $90 (were $10 and $75).
 - Docs: `model-router/docs/design.md` "私有批处理", `docs/backup.md` scope line, `ModelError.reason` comment.
+- The private gitlink moves to the merged private PR that sends the private batch application's model calls through
+  these batches: its gateway forwards CreateBatch, GetBatch and CancelBatch, and its jobs submit their calls
+  together, read them until the provider ends the batch and reserve at the batch price.
 
 ## Remaining
 
 1. Branch CI green, merge, Router release on `main`.
-2. Live check through a private caller: one small batch of synthetic entries, `GetBatch` until done, the console row
-   settled to half-price usage.
-3. Each private caller's adoption is tracked in the private repository's own handoff files.
+2. Then the private application's release operation, so its jobs use the batches; its next scheduled run is the live
+   check: the caller's request rows settle at half-price usage and no call falls back.
+3. The other private caller's switch is tracked in the private repository's own handoff files.
 
 ## Evidence
 
