@@ -15,14 +15,18 @@
   ],
   "enum_values": [
     {"enum": "todofy.taskintent.v1.Source", "name": "SOURCE_LAB", "number": 1, "since": "2026-10-05", "reason": "the proposer was removed; Todofy refuses the source"},
-    {"enum": "watch.ui.v1.WatchEvent.Kind", "name": "KIND_CHANGE_CONFIRMED", "number": 1, "since": "2026-10-27", "reason": "the private feed carries evidence changes and health only; its one consumer, Personal MCP, never used rule confirmations"}
+    {"enum": "watch.ui.v1.WatchEvent.Kind", "name": "KIND_CHANGE_CONFIRMED", "number": 1, "since": "2026-10-27", "reason": "the private feed carries evidence changes and health only; its one consumer, Personal MCP, never used rule confirmations"},
+    {"enum": "storage.ui.v1.ErrorReason", "name": "ERROR_REASON_STORE_NOT_EMPTY", "number": 17, "since": "2026-12-10", "reason": "only RestoreBackup answered it; common.backup.v1.ErrorReason has it now"},
+    {"enum": "storage.ui.v1.ErrorReason", "name": "ERROR_REASON_BACKUP_NOT_FOUND", "number": 18, "since": "2026-12-10", "reason": "only RestoreBackup answered it; common.backup.v1.ErrorReason has it now"},
+    {"enum": "storage.ui.v1.ErrorReason", "name": "ERROR_REASON_BACKUP_UNSUPPORTED", "number": 19, "since": "2026-12-10", "reason": "only RestoreBackup answered it; common.backup.v1.ErrorReason has it now"}
   ],
   "fields": [
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
     {"field": "watch.ui.v1.Snapshot.structure_json", "number": 6, "since": "2026-10-27", "reason": "the browser accessibility tree is no longer captured; Markdown, links, metadata and the screenshot remain"},
     {"field": "ops.v1.OpsStatus.website_sync", "number": 12, "since": "2026-10-27", "reason": "website-only evidence in the shared status; Home reads it from the relay's WebsiteSync entrypoint (website.sync.v1 GetSyncStatus)"},
     {"field": "ops.v1.OpsStatus.codex_inference", "number": 13, "since": "2026-10-27", "reason": "the retired codex.monitor.v1 telemetry; Fleet stopped writing it and Home stopped reading it"},
-    {"field": "platform.runtime.v1.WorkloadStatus.inference_status", "number": 11, "since": "2026-10-27", "reason": "the retired codex.monitor.v1 telemetry; Platform stopped writing it and Fleet stopped reading it"}
+    {"field": "platform.runtime.v1.WorkloadStatus.inference_status", "number": 11, "since": "2026-10-27", "reason": "the retired codex.monitor.v1 telemetry; Platform stopped writing it and Fleet stopped reading it"},
+    {"field": "storage.ui.v1.Overview.backup_status", "number": 13, "since": "2026-12-10", "reason": "Overview.backup (common.backup.v1.BackupStatus) replaced it; the console reads that one"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -58,7 +62,9 @@
     {"service": "todofy.ui.v1.TodofyUiService", "name": "ListGtdReviews", "since": "2026-10-21", "reason": "Tasks keeps GTD; Todofy no longer creates the weekly review, and its owner page is gone"},
     {"service": "ops.v1.OpsDigestService", "name": "ReportOps", "since": "2026-10-27", "reason": "no app implements it since 2026-10-21, when Home began creating the digest's daily task in Tasks; its service goes with it"},
     {"service": "tasks.ui.v1.TasksUiService", "name": "ListGtdDays", "since": "2026-10-27", "reason": "GetGtdReport replaced the GTD page's day list; nothing calls it, and the daily counts stay in D1 for the Sunday review and ops"},
-    {"service": "tasks.ui.v1.TasksUiService", "name": "ListWeeklyReviews", "since": "2026-10-27", "reason": "nothing calls it: Plan's review reads one week with GetWeeklyReview"}
+    {"service": "tasks.ui.v1.TasksUiService", "name": "ListWeeklyReviews", "since": "2026-10-27", "reason": "nothing calls it: Plan's review reads one week with GetWeeklyReview"},
+    {"service": "storage.ui.v1.StorageUiService", "name": "GetBackupStatus", "since": "2026-12-10", "reason": "common.backup.v1.BackupService (the shared backup methods, on the same paths) replaced it; Storage's Worker and its console moved together"},
+    {"service": "storage.ui.v1.StorageUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService (the shared backup methods, on the same paths) replaced it; Storage's Worker and its console moved together"}
   ],
   "messages": [
     {"message": "todofy.ui.v1.IssueExtensionConnectionRequest", "since": "2026-10-18", "reason": "used only by a retired PlusService method"},
@@ -125,6 +131,11 @@
     {"message": "tasks.ui.v1.ListWeeklyReviewsRequest", "since": "2026-10-27", "reason": "used only by a retired TasksUiService method"},
     {"message": "tasks.ui.v1.ListWeeklyReviewsResponse", "since": "2026-10-27", "reason": "used only by a retired TasksUiService method"},
     {"message": "tasks.ui.v1.GtdDay", "since": "2026-10-27", "reason": "used only by a retired TasksUiService method's response"},
-    {"message": "tasks.ui.v1.GtdScope", "since": "2026-10-27", "reason": "used only by the retired GtdDay"}
+    {"message": "tasks.ui.v1.GtdScope", "since": "2026-10-27", "reason": "used only by the retired GtdDay"},
+    {"message": "storage.ui.v1.BackupStatus", "since": "2026-12-10", "reason": "used only by the retired StorageUiService backup methods and Overview.backup_status; common.backup.v1 holds the shape"},
+    {"message": "storage.ui.v1.BackupRestore", "since": "2026-12-10", "reason": "used only by the retired StorageUiService backup methods and Overview.backup_status; common.backup.v1 holds the shape"},
+    {"message": "storage.ui.v1.BackupTableCount", "since": "2026-12-10", "reason": "used only by the retired StorageUiService backup methods and Overview.backup_status; common.backup.v1 holds the shape"},
+    {"message": "storage.ui.v1.GetBackupStatusRequest", "since": "2026-12-10", "reason": "used only by the retired StorageUiService backup methods and Overview.backup_status; common.backup.v1 holds the shape"},
+    {"message": "storage.ui.v1.RestoreBackupRequest", "since": "2026-12-10", "reason": "used only by the retired StorageUiService backup methods and Overview.backup_status; common.backup.v1 holds the shape"}
   ]
 }

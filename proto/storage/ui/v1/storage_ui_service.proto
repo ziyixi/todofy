@@ -119,32 +119,6 @@ service StorageUiService {
     };
     option (google.api.method_signature) = "namespace,update_mask";
   }
-
-  // The Durable Object's daily backup and the last restore into it (storage/docs/backup.md). It reads only the
-  // object's own state, so it answers while a restore runs.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
-    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // Restores a backup into this store, which must hold no row but its own new keys (otherwise STORE_NOT_EMPTY).
-  // The object reads the backup from its own bucket and checks every part's SHA-256 and rows before it inserts
-  // them, in bounded alarm steps. Until it is done every other request is refused (RESTORE_RUNNING). Answers the
-  // status with the restore running; repeating the call resumes an unfinished restore of the same backup (or of
-  // any, with `backup` empty); another backup is RESTORE_RUNNING. Dropbox is connected again afterwards.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc RestoreBackup(RestoreBackupRequest) returns (BackupStatus) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=backupStatus}:restoreBackup"
-      body: "*"
-    };
-    option (google.api.method_signature) = "name,backup";
-  }
 }
 
 // Input of GetSettings.
@@ -262,25 +236,4 @@ message UpdateNamespaceRequest {
   // AIP-134: the one Namespace field to replace (a query parameter, `update_mask=tier` or
   // `update_mask=cleanup_enabled`); absent, empty, `*` or more than one is BAD_REQUEST.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
-}
-
-// Input of GetBackupStatus.
-message GetBackupStatusRequest {
-  // Always backupStatus.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "storage.ziyixi.science/BackupStatus"
-  ];
-}
-
-// Input of RestoreBackup.
-message RestoreBackupRequest {
-  // Always backupStatus.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "storage.ziyixi.science/BackupStatus"
-  ];
-  // The backup to restore, `backups/<job start>/` (for example `backups/2026-11-28T061300Z/`); empty restores the
-  // newest complete one (the bucket's latest.json).
-  string backup = 2 [(google.api.field_behavior) = OPTIONAL];
 }

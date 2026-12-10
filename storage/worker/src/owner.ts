@@ -4,10 +4,13 @@ import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import { decodePageToken, encodePageToken, PageTokenError } from '@ziyixi/proto/page-token';
 import type { ServiceHandlers } from '@ziyixi/proto/http-transcoder';
 import { Code } from '@ziyixi/proto/rpc-status';
-import { fieldRules, formatMatches, wireEnum } from '@ziyixi/proto/wire-json';
+import { fieldRules, formatMatches, fromWire, wireEnum } from '@ziyixi/proto/wire-json';
+import { backupStatusView, restoreView, RESTORE_REFUSALS } from '@ziyixi/backup-kit';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { ClientSchema, Client_Access, SettingsSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
-  BackupRestore_State, BackupRestoreSchema, BackupStatus_State, BackupStatusSchema, BackupTableCountSchema, CleanupBatch_State, CleanupBatchSchema, DropboxSpace_State,
+  CleanupBatch_State, CleanupBatchSchema, DropboxSpace_State,
   DropboxSpaceSchema, FolderObjectsSchema, Namespace_Tier, Namespace_TierSchema, NamespaceObjectsSchema, NamespaceSchema, ObjectScan_State,
   ObjectScanSchema, OverviewSchema, Quota_State, QuotaSchema, RequestFailureSchema, UsageCountSchema,
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
@@ -19,7 +22,7 @@ import { MAX_CLIENTS } from './env.ts';
 import { badRequest, failure } from './errors.ts';
 import { digest, namespace, randomText } from './keys.ts';
 import { MAX_QUOTA_BYTES, quotaState, type NamespaceRow, type Quota, type Tier } from './quota.ts';
-import { restoreProgress, restoreState, type RestoreRefusal, type StartedRestore } from './restore.ts';
+import { restoreProgress, restoreState, type StartedRestore } from './restore.ts';
 import { storedScan, type Scan, type Totals } from './scan.ts';
 import type { ClientRow, FailureRow, Store, UsageRow } from './store.ts';
 import { DAY_MS, OPERATIONS, OUTCOMES, utcDay } from './usage.ts';
@@ -133,26 +136,15 @@ function quotaMessage(quota: Quota): MessageShape<typeof QuotaSchema> {
   });
 }
 
-const BACKUP_STATES = { never: BackupStatus_State.NEVER, running: BackupStatus_State.RUNNING, ok: BackupStatus_State.SUCCEEDED,
-  failed: BackupStatus_State.FAILED } as const;
-const RESTORE_STATES = { running: BackupRestore_State.RUNNING, done: BackupRestore_State.SUCCEEDED, failed: BackupRestore_State.FAILED } as const;
-
+/**
+ * The object's own backup as BackupService answers it (common.backup.v1, @ziyixi/backup-kit status.ts): the daily job and
+ * the last restore into this store; Storage keeps no second copy of itself.
+ */
 function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupStatusSchema> {
   const facts = backupStatus(context.backup.storage, context.backup.bucket).facts;
   const restore = restoreState(context.backup.storage);
-  return create(BackupStatusSchema, {
-    name: 'backupStatus', state: facts === null ? BackupStatus_State.UNCONFIGURED : BACKUP_STATES[facts.status], lastBackup: facts?.last_key ?? '',
-    ...(facts?.last_backup_at == null ? {} : { lastBackupTime: timestamp(facts.last_backup_at) }),
-    ...(restore === undefined ? {} : { restore: create(BackupRestoreSchema, {
-      backup: restore.backup, state: RESTORE_STATES[restore.phase], startTime: timestamp(restore.started_at),
-      ...(restore.finished_at === null ? {} : { endTime: timestamp(restore.finished_at) }),
-      backupTime: timestamp(Date.parse(restore.backup_created_at)),
-      loadedPartCount: restoreProgress(restore).loaded, partCount: restoreProgress(restore).total, errorCode: restore.error_code,
-      tables: (restore.verification ?? []).map((item) => create(BackupTableCountSchema, {
-        table: item.name, expectedRowCount: item.expected, restoredRowCount: item.restored,
-      })),
-    }) }),
-  });
+  const view = backupStatusView(facts, { restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)) });
+  return fromWire(BackupStatusSchema, view).message;
 }
 
 const BATCH_STATES: Readonly<Record<Phase, CleanupBatch_State>> = {
@@ -170,15 +162,6 @@ function batchMessage(row: BatchRow): MessageShape<typeof CleanupBatchSchema> {
     ...(row.purge_after > 0 ? { purgeTime: timestamp(row.purge_after) } : {}), failureReason: row.restore_code || row.code,
   });
 }
-
-/** RestoreBackup's refusals as reasons and their codes. */
-const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, readonly [Code, string]>> = {
-  invalid_backup: [Code.INVALID_ARGUMENT, 'BAD_REQUEST'],
-  backup_not_found: [Code.NOT_FOUND, 'BACKUP_NOT_FOUND'],
-  backup_unsupported: [Code.FAILED_PRECONDITION, 'BACKUP_UNSUPPORTED'],
-  store_not_empty: [Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY'],
-  restore_running: [Code.UNAVAILABLE, 'RESTORE_RUNNING'],
-};
 
 /** The one field an update names, among `fields`; an absent, empty or `*` mask, or any other path, is BAD_REQUEST. */
 function maskNames<const F extends string>(mask: { readonly paths: readonly string[] } | undefined, ...fields: F[]): F {
@@ -218,7 +201,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
       buildSha: context.buildSha, stateSizeBytes: context.stateSizeBytes(),
       ...(space === null ? {} : { space: spaceMessage(space) }),
       ...(scan === null ? {} : { objectScan: scanMessage(scan) }),
-      quota: quotaMessage(context.quota), backupStatus: backupStatusMessage(context),
+      quota: quotaMessage(context.quota), backup: backupStatusMessage(context),
       cleanupBatches: context.cleanup.batches(SHOWN_BATCHES).map(batchMessage),
     });
   },
@@ -308,6 +291,10 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     if (tier !== 'a' && tier !== 'b') badRequest();
     return Promise.resolve(namespaceMessage(context.quota.setTier(name, tier satisfies Tier)));
   },
+};
+
+/** BackupService (common.backup.v1): the object's own backup, and the restore of one into this store. */
+export const backupHandlers: ServiceHandlers<typeof BackupService.method, OwnerContext> = {
   getBackupStatus: (input, context) => {
     if (input.name !== 'backupStatus') badRequest();
     return Promise.resolve(backupStatusMessage(context));
@@ -316,7 +303,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     if (input.name !== 'backupStatus') badRequest();
     const started = await context.restoreBackup(input.backup);
     if (!started.ok) {
-      const [code, reason] = RESTORE_REFUSALS[started.code];
+      const { code, reason } = RESTORE_REFUSALS[started.code];
       throw failure(code, reason);
     }
     return backupStatusMessage(context);

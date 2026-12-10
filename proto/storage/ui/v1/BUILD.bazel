@@ -8,6 +8,7 @@ proto_library(
     srcs = ["client.proto", "errors.proto", "overview.proto", "storage_ui_service.proto"],
     strip_import_prefix = "/proto",
     deps = [
+        "//proto/common/backup/v1:proto",
         "//proto/common/wire/v1:proto",
         "@googleapis//:google_api_annotations_proto",
         "@googleapis//:google_api_client_proto",
