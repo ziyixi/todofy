@@ -452,6 +452,18 @@ source_audit_files(
     patterns = ["**"],
 )
 
+# The conventional names the Worker's root package (worker_package) reads. The runtime tests share the Worker's
+# tsconfig, so there is no runtime tsconfig for the lint to read.
+alias(
+    name = "test_support",
+    actual = ":runtime_helpers",
+)
+
+filegroup(
+    name = "lint_data",
+    srcs = [],
+)
+
 test_suite(name = "check")
 
 test_suite(
