@@ -18,6 +18,7 @@ copied_source_files(
         "account-inventory.json",
         "api.ts",
         "api-types.ts",
+        "capability-report.ts",
         "attention-rollup.ts",
         "attention-state.ts",
         "backup.ts",
@@ -359,6 +360,15 @@ ts_source_library(
         "//packages/backup-copy:lib",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "capability-report",
+    srcs = [":capability-report.ts"],
+    deps = [
+        ":api-types",
+        ":time",
     ],
 )
 
@@ -774,6 +784,7 @@ ts_source_library(
         ":usage",
         ":usage-history",
         ":vault-copy",
+        ":capability-report",
         ":view-body",
         "//contracts:ops-v1/runtime",
         "//packages/backup-copy:lib",

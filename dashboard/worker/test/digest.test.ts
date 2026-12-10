@@ -225,6 +225,19 @@ describe('digest items', () => {
     expect(items({ apps: stale, vault: { copy: new Set(['0123456789abcdef']), home } })).toEqual([]);
   });
 
+  it('reports a declared capability a fresh status has not reported past its deadline', () => {
+    const hour = 3_600_000;
+    // Todofy reports its backup (last_backup_at) but, in this fixture, no second copy; Storage has no fresh status.
+    const watch = { 'todofy:backup': NOW - 100 * hour, 'todofy:second_copy': NOW - 72 * hour, 'todofy:restore_drill': NOW - 900 * hour };
+    expect(items({ capabilityWatch: {} })).toEqual([]);
+    expect(items({ capabilityWatch: watch })).toEqual([
+      { source: 'todofy', code: 'capability_unreported', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { second_copy_unreported_hours: 72 } },
+    ]);
+    expect(items({ capabilityWatch: { 'todofy:second_copy': NOW - 71 * hour } })).toEqual([]);
+    const stale = { ...input().apps, todofy: { ...input().apps.todofy, status_at: NOW - 2 * hour } };
+    expect(items({ apps: stale, capabilityWatch: watch })).toEqual([]);
+  });
+
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },

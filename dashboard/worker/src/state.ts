@@ -41,7 +41,8 @@ import {
   type CanaryRecord,
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
-import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
+import { candidates, configurationDrift, finalizeItems, itemKey, STATUS_SIGNAL_MAX_AGE_MS, TICK_STALE_MS, type Candidate } from './digest.ts';
+import { nextWatch, storedWatch, type CapabilityWatch } from './capability-report.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -297,6 +298,8 @@ export type UsageWindowOutcome = { readonly ok: true; readonly body: string }
   | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' | 'window_not_found' | 'request_id_reused' };
 /** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
 export const USAGE_FORECAST_KEY = 'usage_forecast';
+/** The declared capabilities' clocks' key in `state` (capability-report.ts CapabilityWatch). */
+export const CAPABILITY_WATCH_KEY = 'capability_watch';
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -1591,8 +1594,12 @@ export class HomeState extends DurableObject<Env> {
     }
   }
 
-  private digestCandidates(now: number, lastTickAt: number | null): Candidate[] {
+  /** This tick's conditions; a digest run (`refreshWatch`) first moves the capabilities' clocks on the same statuses. */
+  private digestCandidates(now: number, lastTickAt: number | null, refreshWatch = false): Candidate[] {
     const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+    const apps = perApp((app) => this.statusDoc(app));
+    const probed = this.probedStatuses();
+    const stored = storedWatch(this.doc<unknown>(CAPABILITY_WATCH_KEY));
     return candidates({
       now,
       usage: {
@@ -1608,15 +1615,27 @@ export class HomeState extends DurableObject<Env> {
       guardFailures: perApp((app) => this.applied(app).consecutive_failures),
       latestFinished: this.latestFinished(),
       lastTickAt,
-      apps: perApp((app) => this.statusDoc(app)),
-      probed: this.probedStatuses(),
+      apps,
+      probed,
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
       usageHistory: this.todaysForecast(now),
       secondCopy: this.secondCopyFacts(),
       vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
+      capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,
     });
+  }
+
+  /**
+   * The declared capabilities' clocks after the statuses Home now keeps (capability-report.ts nextWatch), stored when
+   * they change: each digest run starts the clock of a capability a fresh status does not report and drops the clock
+   * of one it reports.
+   */
+  private refreshCapabilityWatch(watch: CapabilityWatch, statuses: Readonly<Record<string, StatusDoc>>, now: number): CapabilityWatch {
+    const next = nextWatch(watch, statuses, now, STATUS_SIGNAL_MAX_AGE_MS);
+    if (JSON.stringify(next) !== JSON.stringify(watch)) this.putDoc(CAPABILITY_WATCH_KEY, next, now);
+    return next;
   }
 
   /**
@@ -1641,7 +1660,7 @@ export class HomeState extends DurableObject<Env> {
    * through the attention sequence (readHome).
    */
   private runDigest(now: number, lastTickAt: number | null): { items: number } {
-    const list = this.digestCandidates(now, lastTickAt);
+    const list = this.digestCandidates(now, lastTickAt, true);
     const firstSeen = this.syncSince(list.map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).

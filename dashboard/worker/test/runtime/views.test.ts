@@ -9,7 +9,7 @@ import { BREAKDOWN_UNCLASSIFIED } from '../../src/api-types.ts';
 import { VIEW_BODY_BUDGET, VIEW_ROWS_READ, type AttentionItem, type CloudflareView, type FlowsView, type HomeView, type OpsView, type Registry, type ViewId } from '../../src/api-types.ts';
 import { REGISTRY, entryProbe, outboundPerTick } from '../../src/registry.ts';
 import { REALISTIC_USAGE, SYNTHETIC_D1, SYNTHETIC_NS, usageWithScripts } from '../graphql-fixture.ts';
-import { GRAPHQL, NOW, PATHS, PROBES, WEBSITE_PROBE, answerProbes, startFlows, status, type FlowHarness } from './flows.ts';
+import { GRAPHQL, NOW, PATHS, PROBES, WEBSITE_PROBE, answerProbes, reportingApps, reportingStatus, startFlows, status, type FlowHarness } from './flows.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -466,6 +466,8 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
 describe('budgets of a view', () => {
   it('reads a bounded number of rows with a full canary history and 20 Workers', async () => {
     h = await startFlows({ usage: usageWithScripts(20) });
+    // A normal day: every declared capability reports its evidence, so its clocks raise nothing over the 16 days.
+    for (const app of reportingApps()) await h.answer(app, 'status', { value: await reportingStatus(app) });
     const day = (offset: number): string => new Date(NOW - (16 - offset) * 86_400_000).toISOString().slice(0, 10);
     for (let i = 0; i < 16; i++) {
       await h.tick(`${day(i)}T16:00:00Z`);

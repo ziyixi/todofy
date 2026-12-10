@@ -7,6 +7,7 @@ import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsA
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupConditions, type BackupFacts } from './backup.ts';
+import { capabilityConditions, type CapabilityWatch } from './capability-report.ts';
 import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
@@ -82,6 +83,11 @@ export interface DigestInput {
    * in tests that predate it.
    */
   readonly vault?: { readonly copy: VaultCopy; readonly home: readonly ReportedCredential[] };
+  /**
+   * When each declared capability was first seen unreported (capability-report.ts, HomeState's `capability_watch`);
+   * absent in tests that predate it.
+   */
+  readonly capabilityWatch?: CapabilityWatch;
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -315,6 +321,10 @@ export function candidates(input: DigestInput): Candidate[] {
       reports.push({ source: app, credentials: health.status.credentials ?? [] });
     }
     out.push(...vaultCopyConditions(input.vault.copy, reports));
+  }
+  // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
+  if (input.capabilityWatch !== undefined) {
+    out.push(...capabilityConditions(input.capabilityWatch, { ...input.probed, ...input.apps }, now, STATUS_SIGNAL_MAX_AGE_MS));
   }
   return out;
 }

@@ -123,6 +123,7 @@ copied_source_files(
         "backup-overview.test.ts",
         "backup-verify.test.ts",
         "canary.test.ts",
+        "capability-report.test.ts",
         "cloudflare-workers.ts",
         "config.test.ts",
         "contract.ts",
@@ -1239,6 +1240,17 @@ proto_vitest_test(
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
     ],
+)
+
+proto_vitest_test(
+    name = "capability-report_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":capability-report.test.ts"],
+    deps = ["//dashboard/worker/src:capability-report"],
 )
 
 proto_vitest_test(

@@ -214,7 +214,16 @@ report GitHub Actions on `main` (§4.1). `vault_copy_stale` (warning, source the
 (contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (warning, source
 `dashboard`, metrics `credentials_reported`, `fingerprints_invalid`) that Home has no readable copy of the copy's
 fingerprints (the optional Worker secret `VAULT_FINGERPRINTS`) while some app reports one; both compare fingerprints
-only (worker/src/vault-copy.ts).
+only (worker/src/vault-copy.ts). `capability_unreported` (warning, one per source, metrics `backup_unreported_hours`,
+`second_copy_unreported_hours`, `restore_drill_unreported_days`) reports a capability an app declares in its app.toml
+`[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
+copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,
+region `capability-reports` of tools/service-catalog/catalog.py): the app's `last_backup_at`, `second_copy_at_ms` and
+`restore_drill_age_hours`, or Storage's counters for what it runs for the app (`vps_backup_age_hours`,
+`vps_copy_age_hours`, `drill_<caller>_age_hours`). Each digest run keeps a clock per declared capability in `state`
+(`capability_watch`): it starts when a fresh status first lacks the evidence and stops when one reports it, and a status
+older than an hour neither starts nor stops it, so a new declaration or a Home release waits a whole deadline before its
+first item.
 
 The attention strip and badges, the ops view's digest list (at most 20 undismissed items) and the attention
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`

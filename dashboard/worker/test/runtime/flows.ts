@@ -11,9 +11,11 @@
 import { expect } from 'vitest';
 import personalMcpOk from '../fixtures/personal-mcp-ok.json';
 import modelRouterOk from '../fixtures/model-router-ok.json';
+import storageOk from '../fixtures/storage-ok.json';
 import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { CanaryRun, OverallLevel, Usage, ViewId } from '../../src/api-types.ts';
 import type { AppDetail, CloudflareView, OpsView } from '../../src/api-types.ts';
+import { CAPABILITY_REPORTS } from '../../src/capability-report.ts';
 import { DESIRED, type DesiredState } from '../../src/drift.ts';
 import { fakeCloudflare, type LiveTweaks } from '../drift-fixture.ts';
 import { graphqlBody, type SyntheticUsage } from '../graphql-fixture.ts';
@@ -285,10 +287,29 @@ export async function startFlows(
 
 /** A status built from the app's `-ok` fixture with `patch`, checked with the contract's rules before use. */
 export async function status(app: StubApp, patch: Partial<OpsStatus> = {}): Promise<OpsStatus> {
-  const base = (app === 'model-router' ? modelRouterOk : app === 'personal-mcp' ? personalMcpOk : await fixture(`OpsStatus/${app}-ok.json`)) as OpsStatus;
+  const base = (app === 'model-router' ? modelRouterOk : app === 'personal-mcp' ? personalMcpOk : app === 'storage' ? storageOk
+    : await fixture(`OpsStatus/${app}-ok.json`)) as OpsStatus;
   const value = { ...base, ...patch };
   expect(contractErrors('OpsStatus', value)).toEqual([]);
   return value;
+}
+
+/** The apps whose status reports a declared capability's evidence: each an ops_v1 entry, so each a stub here. */
+export function reportingApps(): StubApp[] {
+  return [...new Set(CAPABILITY_REPORTS.map((report) => report.from))] as StubApp[];
+}
+
+/**
+ * The app's `-ok` status reporting the evidence of every capability its declarations expect from it
+ * (src/capability-report.ts): a normal day's, on which Home raises no `capability_unreported`.
+ */
+export async function reportingStatus(app: StubApp): Promise<OpsStatus> {
+  const base = await status(app);
+  const reports = CAPABILITY_REPORTS.filter((report) => report.from === app);
+  const counters = { ...base.counters };
+  for (const report of reports) if (report.counter !== null) counters[report.counter] ??= 1;
+  const backup = reports.some((report) => report.counter === null) && base.last_backup_at === null;
+  return status(app, { counters, ...(backup ? { last_backup_at: base.generated_at } : {}) });
 }
 
 /** A GuardState checked with the contract's rules. */

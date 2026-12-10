@@ -368,6 +368,18 @@ list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes.
 
+The check above proves the repository consistent, not that a declared capability runs. Home closes that loop at run
+time: [`capability-report.ts`](../dashboard/worker/src/capability-report.ts) (region `capability-reports`) lists, for
+each declared backup, second copy and restore drill, the status that reports its evidence and the counter: the app's own
+`last_backup_at` (a `binding` or `process` backup), `second_copy_at_ms` (a namespace copy) and `restore_drill_age_hours`
+(`by = "self"`; Storage's own is `drill_storage_age_hours`), or Storage's `vps_backup_age_hours` (a `job` backup),
+`vps_copy_age_hours` (`by = "storage"`) and `drill_<caller>_age_hours` (a drill `by = "storage"`, the caller being the
+copy's `BackupObjects` app, `vps` for the VPS backup's). Home's own backup, second copy and drill are its own
+conditions, and an `archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
+can report. Home's digest raises `capability_unreported` for a source whose fresh status has not reported a declared
+capability for longer than its deadline (a backup 26 hours, a second copy 3 days, a drill 35 days;
+[design §5.5](../dashboard/docs/design.md)).
+
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates
 again and GetRegistry does not serve). Its external self-hosted-services entry, flows and runtime behavior
