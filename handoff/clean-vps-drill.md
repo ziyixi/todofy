@@ -12,14 +12,14 @@ Updated: 2026-12-10
   trip, idempotent second install). Offline tests (`//tools/vps-bootstrap/drill:check`, in `//tools/vps-bootstrap:check`)
   drive the fakes with the real backup and restore clients and load the drill's copy of a real rendered bundle.
 - Workflow `.github/workflows/vps-drill.yml`: on pushes that touch the install path, weekly, on demand.
+- Home reports a failed run on `main` (`actions_vps_drill_failed` in `ACTIONS_WORKFLOWS`, label and guidance).
 
 ## Remaining
 
 - First green run on the branch; fix what the clean host finds.
-- Home reports a failed run on `main` (`ACTIONS_WORKFLOWS` in `dashboard/worker/src/github-actions.ts`), with its
-  label and guidance.
 - `docs/rebuild-verification.md`: the clean-VPS row with the evidence once green.
 
 ## Evidence
 
-- Local: `bazel test //tools/vps-bootstrap/drill:check` (6 tests).
+- Local: `bazel test //tools/vps-bootstrap:check` (drill 6 tests), Home's Actions, digest and label tests, the
+  Actions allowlist test, docs audit, shared-code ratchet.

@@ -64,7 +64,7 @@ describe('labels', () => {
   it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
     for (const code of ['provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error',
       'quota_warning', 'quota_exceeded', 'scan_stale', 'access_not_configured', 'ui_unavailable', 'upstream_not_configured',
-      'actions_ci_failed', 'actions_reconcile_failed', 'actions_content_config_failed', 'actions_unavailable']) {
+      'actions_ci_failed', 'actions_reconcile_failed', 'actions_content_config_failed', 'actions_vps_drill_failed', 'actions_unavailable']) {
       expect(signalLabel(code), code).not.toBe(code)
     }
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions')

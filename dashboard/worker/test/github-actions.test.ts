@@ -112,8 +112,8 @@ describe('a read', () => {
   it('takes the workflows in turn, the one read least recently first', async () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     let doc = NO_ACTIONS;
-    for (let tick = 0; tick < 4; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
-    expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual(['ci.yml', 'personal-cloud-reconcile.yml', 'content-config.yml', 'ci.yml']);
+    for (let tick = 0; tick < 5; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
+    expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual(['ci.yml', 'personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml', 'ci.yml']);
   });
 
   it('keeps only ids, the conclusion and the time, never text, titles or URLs of the answer', async () => {
@@ -165,7 +165,7 @@ describe('a failed run', () => {
     for (const { code } of ACTIONS_WORKFLOWS) expect(actionsResolved(doc, code)).toBe(false);
     // A later success of one workflow resolves that one only.
     const recovered = (await pollActions(ENV, doc, NOW + HOUR, fake(listing(run('success', NOW + 30 * MIN), failed)).fetch)).doc;
-    expect(actionsConditions(recovered).map((c) => c.code)).toEqual(['actions_reconcile_failed', 'actions_content_config_failed']);
+    expect(actionsConditions(recovered).map((c) => c.code)).toEqual(['actions_reconcile_failed', 'actions_content_config_failed', 'actions_vps_drill_failed']);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);
     expect(actionsResolved(recovered, 'actions_reconcile_failed')).toBe(false);
     expect(actionsResolved(recovered, 'actions_unknown_failed')).toBe(false);
