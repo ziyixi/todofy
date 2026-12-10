@@ -1,8 +1,9 @@
 # Give Model Router a second private caller for batch jobs
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -18,7 +19,7 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Merge on a green `CI gate`; the Model Router release then carries it.
+- None: merged on a green `CI gate`; the Model Router release carries it.
 
 ## Merge order
 
