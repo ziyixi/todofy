@@ -5,11 +5,19 @@ bundle, the type check and the lint together, so an import cannot be missing fro
 """
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
+
+# The web UIs' shared TypeScript flags (tools/config/tsconfig.web.json and tsconfig.web-react.json), which a UI's
+# tsconfig.json may extend: as ts_configs for the type check, as plain files for the lint. The bundle reads no tsconfig.
+_WEB_TSCONFIGS = [
+    "//tools/config:web_react_tsconfig",
+    "//tools/config:web_tsconfig",
+]
+_WEB_TSCONFIG_FILES = "//tools/config:web_tsconfig_files"
 
 # The workspace stylesheets every web UI bundles, besides Vite and Vitest.
 _COMMON_NPM = [
@@ -108,6 +116,7 @@ def web_package(
         deps = [":application_sources", ":bundle_proto_link"] + common + bundle_deps + build_checks + [lib],
     )
 
+    ts_config(name = "web_config", src = ":tsconfig.json", deps = _WEB_TSCONFIGS)
     ts_project(
         name = "typecheck_project",
         srcs = [
@@ -115,7 +124,7 @@ def web_package(
             ":vite.config.ts",
             web + "/src:typecheck_project_srcs",
         ],
-        extends = ":tsconfig.json",
+        extends = ":web_config",
         no_emit = True,
         resolve_json_module = resolve_json_module,
         tsconfig = {
@@ -141,6 +150,7 @@ def web_package(
                 ":node_modules/typescript-eslint",
                 ":package.json",
                 ":tsconfig.json",
+                _WEB_TSCONFIG_FILES,
             ] + common + types + deps + bundle_deps + build_checks,
             runner = eslint,
             sources = [web + "/src:lint_sources"] + ([web + "/scripts:lint_sources"] if scripts else []) + native.glob(

@@ -1,0 +1,26 @@
+{
+  // The Workers' flag set (lib ES2024, no DOM, Workers types, erasableSyntaxOnly), so the same sources also load
+  // under Node's type stripping and the contracts' .ts files stay importable. Each Worker's tsconfig.json extends it
+  // and adds only what it includes; a Worker whose flags differ keeps its own.
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "types": ["@cloudflare/workers-types"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  }
+}

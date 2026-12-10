@@ -1,0 +1,10 @@
+{
+  // The React UIs' flags: the web UIs' set plus React's JSX transform, optional properties that may be undefined
+  // (React's props), and Testing Library's matchers for Vitest.
+  "extends": "./tsconfig.web.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "exactOptionalPropertyTypes": false,
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom/vitest", "node"]
+  }
+}

@@ -37,7 +37,7 @@ ts_project(
     srcs = ["//fleet/worker/src:web_declarations_srcs"],
     declaration = True,
     emit_declaration_only = True,
-    extends = ":tsconfig.json",
+    extends = ":worker_config",
     resolve_json_module = True,
     tsconfig = {
         "compilerOptions": {"noEmit": False},
