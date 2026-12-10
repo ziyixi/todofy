@@ -47,7 +47,7 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { backupOverview, homeSecondCopy, homeVerification } from './backup-overview.ts';
-import { backupStatusView, RESTORE_RUNNING, restoreState, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
+import { backupStatusView, RESTORE_RUNNING, restoreDue, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
 import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
@@ -1122,10 +1122,8 @@ export class HomeState extends DurableObject<Env> {
    * does; without one, disarms it. While a restore is unfinished no run is due.
    */
   private async scheduleAlarm(): Promise<void> {
-    const restore = restoreState(this.ctx.storage);
-    const due = restore?.phase === 'running' ? Date.now()
-      : restore?.phase === 'failed' ? Infinity
-      : Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
+    const due = restoreDue(this.ctx.storage, Date.now())
+      ?? Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
         this.secondCopyDue(), this.queue.nextDue());
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();

@@ -155,7 +155,8 @@ without the restore's move past them (below). Restore the newest backup from bef
 
 ## Restore
 
-A restore runs inside the object (`worker/src/restore.ts`), from its own bucket, and only into an empty HomeState: no
+A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty HomeState: no
 row in any table a backup holds (a passkey registered on the new store does not count, and stays). The owner starts it with one call; the Alarm then loads the backup in steps a second
 apart, each up to 4 MiB of rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and
 row count, inserted with its rowids, read back and compared, and the cursor moves, in one transaction: a failed step

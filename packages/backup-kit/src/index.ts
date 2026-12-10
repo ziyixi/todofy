@@ -57,3 +57,20 @@ export {
   type SqlBackupConfig,
   type StoreTable,
 } from './write.ts';
+export {
+  KV_FAMILY,
+  RESTORE_CONTINUE_MS,
+  RESTORE_KEY,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  sqlRestore,
+  type RestoreRefusal,
+  type RestoreState,
+  type RestoreTable,
+  type SqlRestore,
+  type SqlRestoreConfig,
+  type StartedRestore,
+  type Verification,
+} from './restore.ts';

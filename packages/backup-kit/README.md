@@ -35,6 +35,30 @@ job's state in the object's KV under `backup` with the field names the apps alwa
 severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
 `timestamp`, `nextDaily`, `partKey`, `rowLine`, `applyRetention`) are exported for apps whose job differs.
 
+## Restoring (`sqlRestore`) and drills
+
+`src/restore.ts` restores a backup that `sqlBackup` wrote into an empty store of the same Durable Object class, from the
+app's own bucket. Home, Personal MCP and Storage run it; `sqlRestore(backup, config)` binds it to the app's `sqlBackup`
+(its format, schema version, order, row filters, no-data rows and KV family). Each app keeps its own entry, the owner
+call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`, the step's code
+without a bucket; `verify`, more checks after the row counts (Personal MCP's delivery totals); `finish`, the app's fresh
+start in the last step's transaction (Home's and Personal MCP's sequence gaps and marks).
+
+A restore goes only into an empty store and, until it is done, the app refuses every other call and runs nothing else
+(`restoreUnfinished`, `restoreDue`). One step per Alarm loads up to `RESTORE_STEP_BYTES` (4 MiB) of rows from at most
+`RESTORE_STEP_PARTS` (20) parts: each part's SHA-256 and row count are checked, its rows inserted (by rowid with their
+rowids, by key as they are), read back and compared byte for byte, and the cursor moves, in one transaction. A failed
+step runs again after `RESTORE_RETRY_MS`; `RESTORE_MAX_ERRORS` (3) in a row fail the restore until the owner starts it
+again. The last step counts every table (and the KV keys) against the manifest, keeps each AUTOINCREMENT sequence at
+least at the backup's, runs the app's `finish` and clears the backup job's state, so the store backs itself up at once.
+The state lives in the object's KV under `restore`; one written before the kit (Personal MCP's `families`, Storage's
+backup time in milliseconds) reads the same.
+
+A drill is the same restore with `{ drill: true }`, into a scratch object of the app's class: the same checks, and the
+app's `finish` runs on real data too. Its end, passed or failed, empties the scratch (every table and KV key) in the same
+step and keeps only the state with its verification. A drill's state never counts as finished, so the scratch never
+serves, backs up or runs the app's work, and the next drill starts over it.
+
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the

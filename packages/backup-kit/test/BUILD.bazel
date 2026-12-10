@@ -20,6 +20,7 @@ exports_files(
     name = test.replace(".test.ts", "_test"),
     config = "//packages/backup-kit:vitest_config",
     data = [
+        ":helpers.ts",
         "//packages/backup-kit:package_metadata",
         "//packages/backup-kit:vitest_config",
         "//packages/backup-kit/src:lib",
@@ -34,6 +35,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":restore_test",
         ":verify_test",
         ":write_test",
     ],

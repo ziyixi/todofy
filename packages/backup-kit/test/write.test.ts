@@ -4,109 +4,13 @@
  * tests pin its tables and schedule. Synthetic values only.
  */
 import { createHash } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import {
   applyRetention, BACKUP_CONTINUE_MS, BACKUP_ERROR_RETRY_MS, BACKUP_FAILED_RETRY_MS, BACKUP_KEY, BACKUP_MAX_FAILED_JOBS,
-  BACKUP_STALE_MS, BACKUP_STEP_BYTES, backupOps, type BackupState, type BackupStorage, LATEST, MANIFEST, nextDaily,
+  BACKUP_STALE_MS, BACKUP_STEP_BYTES, backupOps, type BackupState, LATEST, MANIFEST, nextDaily,
   partKey, rowLine, sqlBackup, type SqlBackupConfig, storePart, timestamp,
 } from '../src/index.ts';
-
-const NOW = Date.UTC(2026, 10, 28, 5, 23, 0);
-const PREFIX = 'backups/2026-11-28T052300Z/';
-
-/** A cursor as SqlStorage answers it: toArray, one, raw and iteration; blobs as ArrayBuffer, as workerd gives them. */
-function cursor(names: string[], rows: unknown[][]) {
-  const objects = rows.map((row) => Object.fromEntries(names.map((name, index) => [name, row[index]])));
-  return {
-    toArray: () => objects,
-    one: () => {
-      if (objects.length !== 1) throw new Error('Expected exactly one result');
-      return objects[0];
-    },
-    // Arrays straight from SQLite: `SELECT rowid, id` names both columns `id`.
-    raw: () => rows,
-    [Symbol.iterator]: () => objects[Symbol.iterator](),
-  };
-}
-const workerdValue = (value: unknown) =>
-  value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
-
-/** SqlStorage, KV and transactionSync of one object, over node:sqlite and a Map. */
-function objectStorage(schema: string) {
-  const db = new DatabaseSync(':memory:');
-  db.exec(schema);
-  const sql = {
-    exec(query: string, ...bindings: unknown[]) {
-      const statement = db.prepare(query);
-      const values = bindings.map((value) => (value instanceof ArrayBuffer ? new Uint8Array(value) : value)) as never[];
-      const names = statement.columns().map((column) => column.name);
-      if (names.length === 0) {
-        statement.run(...values);
-        return cursor([], []);
-      }
-      statement.setReturnArrays(true);
-      return cursor(names, (statement.all(...values) as unknown as unknown[][]).map((row) => row.map(workerdValue)));
-    },
-  } as unknown as SqlStorage;
-  const values = new Map<string, unknown>();
-  const kv = {
-    get: (key: string) => structuredClone(values.get(key)),
-    put: (key: string, value: unknown) => void values.set(key, structuredClone(value)),
-    delete: (key: string) => values.delete(key),
-    list: ({ startAfter }: { startAfter?: string } = {}) => new Map([...values].filter(([key]) => startAfter === undefined || key > startAfter)
-      .sort(([a], [b]) => (a < b ? -1 : 1))),
-  };
-  const storage = { sql, kv, transactionSync: <T>(run: () => T): T => run() } as unknown as BackupStorage;
-  return { db, storage, values };
-}
-
-/** R2 as the job uses it: put with metadata, list with metadata and cursor, delete; `failPuts` rejects that many puts. */
-class Bucket {
-  readonly objects = new Map<string, { data: Uint8Array; meta: R2PutOptions | undefined }>();
-  failPuts = 0;
-  readonly lists: R2ListOptions[] = [];
-  put(key: string, value: Uint8Array | string, options?: R2PutOptions) {
-    if (this.failPuts > 0) {
-      this.failPuts -= 1;
-      return Promise.reject(new Error('synthetic R2 failure'));
-    }
-    this.objects.set(key, { data: typeof value === 'string' ? new TextEncoder().encode(value) : value, meta: options });
-    return Promise.resolve({});
-  }
-  list(options: R2ListOptions) {
-    this.lists.push(options);
-    const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? '')).sort();
-    return Promise.resolve({ objects: keys.map((key) => ({ key,
-      customMetadata: options.include?.includes('customMetadata') ? this.objects.get(key)?.meta?.customMetadata : undefined })),
-    truncated: false });
-  }
-  delete(keys: string[]) {
-    for (const key of keys) this.objects.delete(key);
-    return Promise.resolve();
-  }
-  text(key: string): string {
-    return new TextDecoder().decode(this.objects.get(key)?.data);
-  }
-  lines(key: string): unknown[] {
-    const data = this.objects.get(key)?.data;
-    return gunzipSync(data ?? new Uint8Array()).toString().trimEnd().split('\n').map((line) => JSON.parse(line));
-  }
-  get bucket(): R2Bucket {
-    return this as unknown as R2Bucket;
-  }
-}
-
-/** Runs steps from `now` until the job ends; answers the time after the last step. */
-async function runJob(backup: ReturnType<typeof sqlBackup>, storage: BackupStorage, bucket: Bucket, now = NOW) {
-  await backup.runBackup(storage, bucket.bucket, now);
-  for (let step = 0; step < 50 && storage.kv.get<BackupState>(BACKUP_KEY)?.job; step++) {
-    now = backup.backupStatus(storage, bucket.bucket).due;
-    await backup.runBackup(storage, bucket.bucket, now);
-  }
-  return now;
-}
+import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 const ROWID = `
   CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, data BLOB);

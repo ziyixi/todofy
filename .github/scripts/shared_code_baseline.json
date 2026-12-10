@@ -3,7 +3,7 @@
   "window_tokens": 70,
   "lines": {
     "source": {
-      "dashboard": 323,
+      "dashboard": 180,
       "fleet": 95,
       "links": 177,
       "mail-hero": 73,
@@ -14,10 +14,10 @@
       "packages/owner-client": 6,
       "packages/ui-dom": 7,
       "packages/worker-kit": 6,
-      "personal-mcp": 135,
+      "personal-mcp": 62,
       "proto": 6,
       "recall": 199,
-      "storage": 143,
+      "storage": 20,
       "tasks": 146,
       "todofy": 72,
       "tools/cloud-config": 39,
