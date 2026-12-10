@@ -21,7 +21,8 @@ copy, below) and drills the newest one monthly, as it does for every other copy 
    (429, 5xx, no answer) is sent again as it is, at most four times: Storage reuses an object that already holds the
    same bytes.
 
-It prints one JSON line, counts on success and a fixed code on failure, and never a value, a path value or a key.
+It logs through the shared job kit (`packages/py-jobkit`, job `platform-backup`): a `started` line, then `done` with
+counts or `failed` with a fixed code, each with `duration_ms`, and never a value, a path value or a key.
 
 ## The key
 
