@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from pathlib import Path, PurePosixPath
 
 try:
@@ -276,6 +276,120 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
     return rows
 
 
+# An application's place on the platform (docs/service-catalog.md "Platform capabilities"): what kind of app it is, and
+# for each cross-cutting capability either the declaration its wiring is checked against or why it has none. This file
+# reads the shape; tools/service-catalog/completeness.py checks that every capability the profile needs is declared and
+# that each declaration has its evidence in the repository.
+PROFILES = {"owner-app", "service", "site", "vps-service"}
+STATES = {"stateful", "stateless"}
+CAPABILITIES = ("backup", "second_copy", "restore_drill", "switcher")
+# Why a capability is not there. `pending` names the open handoff/<slug>.md that tracks the gap (the check turns red once
+# that handoff is archived with the capability still pending); `covered_by` names the app that provides it instead.
+OPT_OUTS = {"pending": set(CAPABILITIES), "covered_by": set(CAPABILITIES), "single_copy_by_design": {"second_copy"},
+            "third_party_ui": {"switcher"}}
+OPT_OUT_NOTE_MAX = 40
+SWITCHER_GROUPS = {"daily", "research", "ops"}
+DRILLS = {"storage", "self"}
+# Where a credential that no Worker secret holds is kept, for a rebuild on another account or machine: a Durable
+# Object's state, a k3s Secret or volume, the owner's own device, or an outside service.
+HELD_IN = {"do_state", "k8s_secret", "k8s_volume", "owner_device", "external"}
+HANDOFF_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,5}")
+COPY_NAMESPACE = re.compile(r"[a-z][a-z0-9-]{0,40}-copies")
+BACKUP_FORMS = ("binding", "job", "archive")
+
+
+def opt_out(raw: dict, capability: str, app: str, field: str) -> dict:
+    fields(raw, {"opt_out", "note", "handoff", "app"}, {"opt_out", "note"}, field)
+    reason = raw["opt_out"]
+    require(isinstance(reason, str) and capability in OPT_OUTS.get(reason, set()), f"{field} opt_out")
+    note = chinese(raw["note"], OPT_OUT_NOTE_MAX, f"{field} note")
+    require(("handoff" in raw) == (reason == "pending"), f"{field} handoff")
+    require(("app" in raw) == (reason == "covered_by"), f"{field} app")
+    handoff = raw.get("handoff")
+    if handoff is not None:
+        require(isinstance(handoff, str) and len(handoff) <= 45 and HANDOFF_SLUG.fullmatch(handoff) is not None, f"{field} handoff")
+    covered = raw.get("app")
+    if covered is not None:
+        require(identifier(covered, f"{field} app") != app, f"{field} app")
+    return {"opt_out": reason, "note": note, "handoff": handoff, "app": covered}
+
+
+def capability(raw: object, name: str, app: str) -> dict:
+    """One `[platform.<capability>]` table, normalized: `opt_out` is null when the capability is declared."""
+    field = f"{app}.platform.{name}"
+    require(isinstance(raw, dict), field)
+    if "opt_out" in raw:
+        return opt_out(raw, name, app, field)
+    if name == "backup":
+        fields(raw, {*BACKUP_FORMS, "every_hours"}, set(), field)
+        forms = [form for form in BACKUP_FORMS if form in raw]
+        require(len(forms) == 1, f"{field} form")
+        form = forms[0]
+        value = raw[form]
+        if form == "binding":
+            require(isinstance(value, str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", value) is not None, f"{field} binding")
+        else:
+            identifier(value, f"{field} {form}")
+        every = raw.get("every_hours")
+        if every is not None:
+            bounded(every, 1, 24 * 7, f"{field} every_hours")
+        return {"opt_out": None, "form": form, "name": value, "every_hours": every}
+    if name == "second_copy":
+        fields(raw, {"namespace"}, {"namespace"}, field)
+        require(isinstance(raw["namespace"], str) and COPY_NAMESPACE.fullmatch(raw["namespace"]) is not None, f"{field} namespace")
+        return {"opt_out": None, "namespace": raw["namespace"]}
+    if name == "restore_drill":
+        fields(raw, {"by"}, {"by"}, field)
+        require(isinstance(raw["by"], str) and raw["by"] in DRILLS, f"{field} by")
+        return {"opt_out": None, "by": raw["by"]}
+    fields(raw, {"group"}, {"group"}, field)
+    require(isinstance(raw["group"], str) and raw["group"] in SWITCHER_GROUPS, f"{field} group")
+    return {"opt_out": None, "group": raw["group"]}
+
+
+def platform_block(data: dict, app: str) -> dict | None:
+    """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses that)."""
+    raw = data.get("platform")
+    if raw is None:
+        return None
+    field = f"{app}.platform"
+    raw = fields(raw, {"profile", "state", "note", *CAPABILITIES, "vps", "held_credentials"}, {"profile", "state"}, field)
+    require(isinstance(raw["profile"], str) and raw["profile"] in PROFILES, f"{field} profile")
+    # A VPS application is a vps-service, and only a VPS application is.
+    require((raw["profile"] == "vps-service") == (data["target"] == "vps"), f"{field} profile target")
+    require(isinstance(raw["state"], str) and raw["state"] in STATES, f"{field} state")
+    note = raw.get("note")
+    if note is not None:
+        note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
+    capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
+    vps = raw.get("vps")
+    if vps is not None:
+        require(data["target"] == "vps", f"{field}.vps")
+        vps = fields(vps, {"namespace", "volumes"}, {"volumes"}, f"{field}.vps")
+        volumes = vps["volumes"]
+        require(isinstance(volumes, list) and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
+                and len(set(volumes)) == len(volumes), f"{field}.vps volumes")
+        namespace = vps.get("namespace")
+        if namespace is not None:
+            identifier(namespace, f"{field}.vps namespace")
+        vps = {"namespace": namespace, "volumes": sorted(volumes)}
+    held = raw.get("held_credentials", [])
+    require(isinstance(held, list), f"{field}.held_credentials")
+    credentials = []
+    for item in held:
+        item = fields(item, {"name", "held_in", "vault", "note"}, {"name", "held_in", "vault"}, f"{field}.held_credentials")
+        require(isinstance(item["name"], str) and CODE.fullmatch(item["name"]) is not None
+                and all(old["name"] != item["name"] for old in credentials), f"{field}.held_credentials name")
+        require(isinstance(item["held_in"], str) and item["held_in"] in HELD_IN, f"{field}.held_credentials held_in")
+        require(type(item["vault"]) is bool, f"{field}.held_credentials vault")
+        # A credential kept out of the vault says how a rebuild gets it back.
+        require(item["vault"] or "note" in item, f"{field}.held_credentials note")
+        credentials.append({"name": item["name"], "held_in": item["held_in"], "vault": item["vault"],
+                            "note": chinese(item["note"], OPT_OUT_NOTE_MAX, f"{field}.held_credentials note") if "note" in item else None})
+    return {"profile": raw["profile"], "state": raw["state"], "note": note, "capabilities": capabilities, "vps": vps,
+            "held_credentials": credentials}
+
+
 @dataclass
 class Catalog:
     root: Path
@@ -285,6 +399,8 @@ class Catalog:
     entries: list[dict]
     access: list[dict]
     operations: list[dict]
+    # Each app's normalized `[platform]` (platform_block), None where it has none yet.
+    platform: dict[str, dict | None] = dataclass_field(default_factory=dict)
 
     def worker_configs(self) -> dict[str, str]:
         return {worker["script"]: worker["config"] for worker in self.workers}
@@ -300,14 +416,14 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     images = image_repositories(profile)
     manifests = sorted(root.glob("*/app.toml"))
     require(bool(manifests), "manifests")
-    apps, configs, workers, entries, access, ops = {}, {}, [], [], [], []
+    apps, configs, workers, entries, access, ops, platform = {}, {}, [], [], [], [], {}
     paths, positions, entry_positions = set(), set(), set()
     for manifest in manifests:
         require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
         app = manifest.parent.name
         identifier(app, "manifest directory")
         data = fields(read_toml(manifest), {"version", "id", "target", "image", "workers", "entries", "access", "operations",
-                                            "operations_test"},
+                                            "operations_test", "platform"},
                       {"version", "id", "target", "entries"}, f"{app}.manifest")
         require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
         require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
@@ -324,6 +440,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
             require("image" not in data and bool(data.get("workers")), f"{app}.workers")
         require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
         apps[app] = data
+        platform[app] = platform_block(data, app)
         own = []
         for raw in data.get("workers", []):
             worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "identity_from", "release"},
@@ -524,7 +641,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         raise CatalogError(str(error)) from error
     position = {entry["id"]: entry["position"] for entry in entries}
     return Catalog(root, apps, configs, sorted(workers, key=lambda w: w["position"]), sorted(entries, key=lambda e: e["position"]), access,
-                   sorted(ops, key=lambda op: position[op["entry"]]))
+                   sorted(ops, key=lambda op: position[op["entry"]]), platform)
 
 
 def connection(rule: dict, worker: dict, config: dict, zone: str, bootstrap: bool, app: str) -> dict:

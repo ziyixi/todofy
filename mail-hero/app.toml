@@ -94,3 +94,25 @@ until_max_hours = 24
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 # The hold itself, and mail that waits more than an hour for it (alerts.ts pending_stale).
 expected_signals = [{ source = "mail-hero", code = "op_paused" }, { source = "mail-hero", code = "pending_stale" }]
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[platform.backup]
+binding = "BACKUP_STORE"
+
+[platform.second_copy]
+opt_out = "pending"
+handoff = "mail-hero-second-copy"
+note = "副本代码已写好，等滚动保留后再绑定"
+
+[platform.restore_drill]
+opt_out = "pending"
+handoff = "mail-hero-second-copy"
+note = "绑定第二份副本后进入 Storage 月度演练"
+
+[platform.switcher]
+group = "daily"

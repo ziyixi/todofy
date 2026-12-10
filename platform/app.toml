@@ -20,3 +20,23 @@ position = 13
 type = "none"
 reason = "via_fleet"
 note = "发布记录与运行状态由服务器监控上报"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "vps-service"
+state = "stateful"
+
+[platform.backup]
+job = "platform-backup"
+
+[platform.second_copy]
+opt_out = "pending"
+handoff = "platform-capability-gaps"
+note = "发布记录的每日备份只进 Storage 一处"
+
+[platform.restore_drill]
+by = "storage"
+
+[platform.vps]
+volumes = ["observer-state", "platform-state"]

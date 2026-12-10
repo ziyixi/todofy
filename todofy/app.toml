@@ -90,3 +90,21 @@ cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 # The hold itself, mail due more than an hour (core/ops.py due_backlog) and held mail older than ATTENTION_AGE_SECONDS
 # (core/vocab.py), which counts in attention.
 expected_signals = [{ source = "todofy", code = "op_paused" }, { source = "todofy", code = "due_backlog" }, { source = "todofy", code = "attention" }]
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "todofy-copies"
+
+[platform.restore_drill]
+by = "storage"
+
+[platform.switcher]
+group = "daily"

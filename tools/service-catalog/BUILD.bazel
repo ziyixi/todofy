@@ -11,6 +11,13 @@ py_library(
 )
 
 py_library(
+    name = "completeness",
+    srcs = ["completeness.py"],
+    imports = ["."],
+    deps = [":catalog"],
+)
+
+py_library(
     name = "inventory",
     srcs = ["inventory.py"],
     imports = ["."],
@@ -41,6 +48,13 @@ filegroup(
 test_suite(
     name = "check",
     tests = ["//tools/service-catalog/tests:check"],
+)
+
+# The one platform completeness gate: capability declarations (completeness.py) and, as further cases in the same
+# target, the rebuild checks that read the same app.toml loader (catalog.py).
+test_suite(
+    name = "completeness_test",
+    tests = ["//tools/service-catalog/tests:test_completeness"],
 )
 
 source_audit_files(deps = ["//tools/service-catalog/tests:source_audit_files"])

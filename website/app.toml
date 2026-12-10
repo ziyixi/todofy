@@ -66,3 +66,9 @@ position = 8
 type = "ops_v1"
 binding = "NOTION_PUBLISH"
 guard = false
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "site"
+state = "stateless"
