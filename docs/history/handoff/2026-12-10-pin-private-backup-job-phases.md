@@ -7,8 +7,8 @@ Archived: 2026-12-10
 ## Done
 
 - The `private` gitlink moves to the private commit whose backup jobs upload, second-copy and download several keys
-  at a time (objects before indexes before the manifest) and log each phase. It also carries the recovery vault tool
-  and the private applications' platform declarations already on the private main.
+  at a time (objects before indexes before the manifest) and log each phase. It also carries the recovery vault tool,
+  which now reads the private applications' held credentials from their platform declarations.
 - A private release's snapshot step stopped at `job_no_reason` while the job was still copying a large backlog.
   `tools/bazel/ci/private_diagnostics.py` now allows `job_still_uploading`, `job_still_copying`,
   `job_still_downloading` and `job_still_running`, so a public run tells a slow job from a failed one.
