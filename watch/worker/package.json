@@ -18,6 +18,7 @@
     "@cloudflare/puppeteer": "catalog:",
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*"
   },
   "devDependencies": {

@@ -102,6 +102,7 @@ AUDIT_ROOTS = [
     "//packages/backup-copy",
     "//packages/edge-auth",
     "//packages/model-router-client",
+    "//packages/ops-kit",
     "//packages/planning-ui",
     "//packages/research-datasets",
     "//packages/task-dates",

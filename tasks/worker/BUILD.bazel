@@ -53,6 +53,11 @@ proto_package(
 )
 
 workspace_package_link(
+    name = "ops_kit_types_link",
+    src = "//packages/ops-kit:pkg",
+)
+
+workspace_package_link(
     name = "typecheck_proto_link",
     src = "//tasks/worker:runtime_proto",
     runtime_dependencies = ["@bufbuild/protobuf"],
@@ -68,6 +73,7 @@ ts_project(
     deps = [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@ziyixi/backup-copy",
+        ":ops_kit_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/smol-toml",
@@ -97,6 +103,7 @@ eslint_test(
         ":node_modules/@eslint/js",
         ":node_modules/@types/node",
         ":node_modules/@ziyixi/backup-copy",
+        ":ops_kit_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",
@@ -149,6 +156,7 @@ ts_project(
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
         ":node_modules/@ziyixi/backup-copy",
+        ":ops_kit_types_link",
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",

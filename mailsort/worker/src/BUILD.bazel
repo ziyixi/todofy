@@ -174,11 +174,8 @@ ts_source_library(
     name = "op-runs",
     srcs = [":op-runs.ts"],
     deps = [
-        ":limits",
         ":module_group_6",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+        "//packages/ops-kit:lib",
     ],
 )
 

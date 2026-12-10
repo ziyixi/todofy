@@ -263,7 +263,7 @@ No name, URL, page text or diff leaves through Ops.
 
 With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` (no target, no
 until) from `op-runs.ts`. `runOp` and `getOpRun` read their input strictly in the Worker, then WatchState records the
-run in `op_runs`, a table of its SQLite that the daily backup holds; a refused run is no data there (it never makes a
+run in `op_runs` with the shared ledger (`packages/ops-kit`), a table of its SQLite that the daily backup holds; a refused run is no data there (it never makes a
 store non-empty, and a restore's first step clears it). A started run is kept 30 days and a refused one a day, at most
 1,000 of each, as Mail Hero's (2.7). `watch/app.toml` declares `backup_now` as `OPERATION_TABLE` holds it (T1,
 idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts` compares the two. An accepted run
@@ -307,7 +307,7 @@ Old Clef-era fixtures remain frozen compatibility inputs, not the current provid
 
 With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` (no target, no
 until) from `op-runs.ts`. `runOp` and `getOpRun` read their input strictly in the Worker, then MailsortState records
-the run in `op_runs`, a table of its SQLite that the daily backup holds; it is no record of the owner's (a new object's
+the run in `op_runs` with the shared ledger (`packages/ops-kit`), a table of its SQLite that the daily backup holds; it is no record of the owner's (a new object's
 refused runs never make it non-empty, and a restore drops it with every table). A started run is kept 30 days and a
 refused one a day, at most 1,000 of each, as Mail Hero's (2.7). `mailsort/app.toml` declares `backup_now` as
 `OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
@@ -422,6 +422,7 @@ job is stored before its first D1 read, so one that just started counts), `recen
 ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it
 ended, or at the latest when the next run starts. Without the `BACKUPS` binding a stored manual job's run reads
 `failed` (`backup_unconfigured`) and the next Alarm drops the job.
+The ledger is the shared one (`packages/ops-kit`).
 
 `backup_verify` (T1, idempotent, no target or until, once a UTC day, any caller; `backup-verify.ts`) reads the newest
 complete backup back from the bucket in the Worker: from the Alarm, a step a second apart while no backup job runs,
@@ -476,6 +477,7 @@ backup is kept beside the 30 scheduled ones, and the daily schedule stays where 
 it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed` (`storage_error`), recorded in the step that
 stores the job's end. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and write
 nothing.
+The ledger is the shared one (`packages/ops-kit`).
 
 `backup_verify` is Tasks' (3g) in SubscriptionStore (`backup-verify.ts`): the same refusals, steps, bounds, outcomes
 and status counters and signal, over the manifest's tables and its KV family; `backup_now` is `busy` while it runs.

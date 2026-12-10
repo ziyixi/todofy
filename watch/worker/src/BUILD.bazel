@@ -404,9 +404,7 @@ ts_source_library(
     srcs = [":op-runs.ts"],
     deps = [
         ":store",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+        "//packages/ops-kit:lib",
     ],
 )
 
