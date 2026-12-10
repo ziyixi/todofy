@@ -477,9 +477,17 @@ class Workflow(unittest.TestCase):
         self.assertLessEqual(set(release["with"]), set(publisher["on"]["workflow_call"]["inputs"]))
         self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["operation"]["default"], "release")
         # The secrets CI's Observer workload access hands the same publisher, and every one the publisher requires.
+        # The optional recovery secret goes only from the operations workflow, the one caller of the operation that
+        # reads it.
         self.assertEqual(release["secrets"], self.ci["jobs"]["observer-access"]["secrets"])
-        self.assertEqual(set(release["secrets"]), set(publisher["on"]["workflow_call"]["secrets"]))
+        declared = publisher["on"]["workflow_call"]["secrets"]
+        required = {name for name, spec in declared.items() if spec["required"] == "true"}
+        self.assertEqual(set(release["secrets"]), required)
+        self.assertEqual(set(declared) - required, {"PRIVATE_RECOVERY_SECRETS"})
         self.assertEqual(len(release["secrets"]), 8)
+        operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
+        self.assertEqual(set(operations), set(declared))
+        self.assertEqual(operations["PRIVATE_RECOVERY_SECRETS"], "${{ secrets.PRIVATE_RECOVERY_SECRETS }}")
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})
         self.assertNotIn("inputs.", text)
