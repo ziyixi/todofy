@@ -23,6 +23,10 @@ Archived: 2026-12-10
   it beside the backup runner in the bundle (about 450 bytes less than first).
 - Links, Mailsort and Watch link the kit (package.json, `kits`, the backup library's deps, their tests' links, the
   release artifacts' links). Docs: the kit README names the four apps; their backup docs name the kit.
+- Release fix on the same branch: the record step (`tools/cloud-release/cloudflare.py`) reads a Worker's deployment
+  and version, its routes and its D1 and R2 resources again after 5, 10 and 15 s on a Cloudflare 404, as it already did
+  for a lagging version (#405). The Private lane on 954acca2 deployed Home and failed its receipt on such a 404, 2 s
+  after the deploy.
 
 ## Next
 
