@@ -53,6 +53,8 @@ export interface BackupObjects {
   stat(key: string): Promise<unknown>;
   /** One page under `prefix`: `{objects: [ObjectMetadata], next_cursor}`, the cursor empty on the last page. */
   list(prefix: string, cursor: string, pageSize: number): Promise<unknown>;
+  /** An object's metadata and content, or null when it is absent (pull.ts reads a copy back with it). */
+  get?(key: string): Promise<{ metadata: unknown; body: ReadableStream<Uint8Array> } | null>;
 }
 /** The object's synchronous key-value storage (`ctx.storage.kv`), as much of it as the copy uses. */
 export interface CopyKv {
@@ -89,6 +91,11 @@ export interface CopySource {
    * copy's manifest is there to say which of them are copied already.
    */
   readonly listed?: string;
+  /**
+   * The root whose `<root><name>/` prefixes are the backups (`backups/`): a new object looks once for the namespace's
+   * newest complete copy there and puts it back into an empty bucket (pull.ts). Without it nothing is pulled back.
+   */
+  readonly pullRoot?: string;
 }
 /** The app's newest complete backup: its prefix (`backups/<job start>/`) and when it completed (ms). */
 export interface Newest {
@@ -198,10 +205,11 @@ function newJob(state: CopyState, newest: Newest, now: number): CopyJob {
 const configured = (deps: Pick<CopyDeps, 'copies' | 'source'>): boolean => deps.copies !== undefined && deps.source.bucket !== undefined;
 
 /**
- * When the copy's next step is due: Infinity without the binding, while `held` (the backup's or the restore's own
- * steps keep the Alarm coming) and when there is nothing to copy; 0 when a job may start at once.
+ * When the copy's own next step is due: Infinity without the binding, while `held` (the backup's or the restore's own
+ * steps keep the Alarm coming) and when there is nothing to copy; 0 when a job may start at once. `copyDue` (pull.ts)
+ * adds the pull-back's.
  */
-export function copyDue(deps: CopyDeps, held = false): number {
+export function copyOnlyDue(deps: CopyDeps, held = false): number {
   if (!configured(deps) || held) return Infinity;
   const state = deps.kv.get<CopyState>(COPY_KEY);
   if (!state) return deps.newest === null ? Infinity : 0;
@@ -414,11 +422,11 @@ function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null
 }
 
 /**
- * Runs the copy's step due at `now`, if any, and answers when the next one is due (copyDue). With nothing copying, a
- * newer complete backup starts a job, whose first step comes CONTINUE_MS later; so does one waiting when a job ends.
- * `held` takes no step and starts none.
+ * Runs the copy's own step due at `now`, if any, and answers when the next one is due (copyOnlyDue). With nothing
+ * copying, a newer complete backup starts a job, whose first step comes CONTINUE_MS later; so does one waiting when a job
+ * ends. `held` takes no step and starts none. `runCopy` (pull.ts) runs the pull-back's step first.
  */
-export async function runCopy(deps: CopyDeps, now: number, held = false): Promise<number> {
+export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Promise<number> {
   const { kv, copies, source, newest } = deps;
   const bucket = source.bucket;
   if (copies === undefined || bucket === undefined) return Infinity;

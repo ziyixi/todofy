@@ -1,6 +1,6 @@
 /**
  * BackupObjects (src/backup-objects.ts) through real service bindings with props in workerd: a caller the allowlist
- * pairs with its namespace creates, reads the metadata of and lists objects there, create-only, with its length and
+ * pairs with its namespace creates, reads the metadata and content of and lists objects there, create-only, with its length and
  * content hash checked and its bytes counted in the quota; a caller asking for another namespace, one the allowlist does
  * not name and one without props are refused before anything is read; there is no way to delete. Its namespace starts
  * at tier A. Fake Dropbox only.
@@ -21,6 +21,12 @@ it('creates, reads and lists in the namespace its binding names, and refuses eve
   expect(await current.backupObjects('allowed', 'stat', ['home/2026-11-28/part-0001.gz'])).toMatchObject({ ok: { size_bytes: body.byteLength } });
   expect(await current.backupObjects('allowed', 'stat', ['home/absent.gz'])).toEqual({ ok: null });
   expect(await current.backupObjects('allowed', 'list', ['home/', '', 10])).toMatchObject({ ok: { objects: [{ key: 'home/2026-11-28/part-0001.gz' }] } });
+  expect(await current.backupObjects('allowed', 'get', ['home/2026-11-28/part-0001.gz'])).toEqual({
+    ok: { metadata: { key: 'home/2026-11-28/part-0001.gz', revision: expect.any(String) as string, size_bytes: body.byteLength, content_hash: HASH(body) },
+      body: 'synthetic backup part' },
+  });
+  expect(await current.backupObjects('allowed', 'get', ['home/absent.gz'])).toEqual({ ok: null });
+  expect(await current.backupObjects('allowed', 'get', ['../escape.gz'])).toEqual({ error: 'BAD_REQUEST' });
 
   // Create-only, the length and hash checked, at most 32 MiB.
   expect(await current.backupObjects('allowed', 'create', ['home/2026-11-28/part-0001.gz', body.byteLength, HASH(body)], body)).toEqual({ error: 'REVISION_CONFLICT' });
@@ -36,6 +42,7 @@ it('creates, reads and lists in the namespace its binding names, and refuses eve
     expect(await current.backupObjects(binding, 'create', ['x.gz', body.byteLength, HASH(body)], body), binding).toEqual({ error: 'CALLER_NOT_ALLOWED' });
     expect(await current.backupObjects(binding, 'stat', ['home/2026-11-28/part-0001.gz']), binding).toEqual({ error: 'CALLER_NOT_ALLOWED' });
     expect(await current.backupObjects(binding, 'list', ['', '', 10]), binding).toEqual({ error: 'CALLER_NOT_ALLOWED' });
+    expect(await current.backupObjects(binding, 'get', ['home/2026-11-28/part-0001.gz']), binding).toEqual({ error: 'CALLER_NOT_ALLOWED' });
   }
   expect([...current.provider.files.keys()].filter((path) => !path.startsWith('/namespaces/home-copies/'))).toEqual([]);
 

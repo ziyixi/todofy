@@ -246,7 +246,12 @@ export async function harness(inspect = false, options: { readonly drills?: bool
       name: 'backup-fixture', modules: true, compatibilityDate: '2026-09-08',
       script: `export default { async fetch(request, env) {
         const { binding, method, args } = JSON.parse(request.headers.get('x-call'));
-        try { return Response.json({ ok: await env[binding][method](...args, ...(request.body === null ? [] : [request.body])) }); }
+        try {
+          const value = await env[binding][method](...args, ...(request.body === null ? [] : [request.body]));
+          // A read's content crosses as a stream: the test sees it as text.
+          if (value !== null && typeof value === 'object' && value.body instanceof ReadableStream) value.body = await new Response(value.body).text();
+          return Response.json({ ok: value });
+        }
         catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }); }
       } }`,
       serviceBindings: {

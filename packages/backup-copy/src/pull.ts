@@ -1,0 +1,278 @@
+/**
+ * Pull-back (README "Pull-back"): on a new account an app's backup bucket is empty while its Dropbox namespace still
+ * holds the copies of its backups. Once, before its first copy job, an object whose source names a `pullRoot` looks
+ * for the namespace's newest complete copy under that root (the greatest prefix `<root><name>/` holding a manifest); when
+ * the bucket lacks that copy's manifest, it puts the copy back into the bucket under the same keys, the manifest last,
+ * so the app's own restore, which reads the bucket, finds it as it would have on the old account. The restore itself
+ * stays the owner's step.
+ *
+ * On an account that has its buckets the newest copy is a backup the bucket still holds (a copy is always of the newest
+ * complete backup, and the bucket keeps several): the check lists the namespace's root once, reads one manifest's
+ * metadata and ends `present`. The copy direction waits only while the listing runs, so a copy this new object makes
+ * meanwhile cannot become the newest one it finds. A failed listing ends the check, and the copies go on.
+ *
+ * A pull reads each object through BackupObjects `get`, checks its size against the manifest and its Dropbox content
+ * hash against Storage's metadata, and writes it only where the bucket lacks it (an object already there with the
+ * manifest's size counts as pulled). Steps take at most OBJECTS_PER_STEP objects or STEP_BYTES, a failed one is tried
+ * again RETRY_MS later from its object, MAX_ERRORS in a row end the pull failed; a failed pull starts again from where
+ * it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times. Logs carry prefixes, counts and codes only.
+ */
+import { contentHashOf } from './content-hash.ts';
+import {
+  CONTINUE_MS, copyOnlyDue, FAILED_RETRY_MS, LIST_PAGE, MANIFEST, MAX_ERRORS, MAX_FAILED_JOBS, MAX_MANIFEST_BYTES,
+  MAX_OBJECT_BYTES, MAX_OBJECTS, OBJECTS_PER_STEP, RETRY_MS, runCopyOnly, STEP_BYTES, validKey, type BackupObjects,
+  type CopyDeps, type SourceObject,
+} from './copy.ts';
+
+/** The state's key in the object's key-value storage, beside COPY_KEY. */
+export const PULL_KEY = 'second_copy_pull';
+
+/** BackupObjects `get`: an object's metadata (ObjectMetadata wire JSON) and content, or null when it is absent. */
+export type PullGet = NonNullable<BackupObjects['get']>;
+
+export interface PullState {
+  /** listing: looking for the newest copy; pulling: putting it back; failed: waiting to try again; done. */
+  phase: 'listing' | 'pulling' | 'failed' | 'done';
+  started_at: number;
+  next_at: number;
+  /** Failed steps in a row. */
+  errors: number;
+  /** The listing's next page ('' first) and pages read. */
+  cursor: string;
+  pages: number;
+  /** The newest complete copy's prefix, once the listing found one. */
+  prefix: string | null;
+  /** The next entry to pull: the manifest's objects, then the manifest. */
+  offset: number;
+  created: number;
+  existing: number;
+  bytes: number;
+  /** Pulls that ended failed. */
+  jobs: number;
+  /** none (no copy), present (the bucket has it), pulled, or the code the check or pull ended with. */
+  outcome: string | null;
+  ended_at: number | null;
+}
+
+/** Refusals that end the check or pull at once. */
+const REFUSALS: Readonly<Record<string, string>> = {
+  CALLER_NOT_ALLOWED: 'caller_not_allowed',
+  BAD_REQUEST: 'bad_request',
+  NOT_CONFIGURED: 'not_configured',
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+function log(fields: Record<string, unknown>): void {
+  console.log(JSON.stringify({ second_copy: fields }));
+}
+
+/** The source's root and the binding's `get`, when this object pulls back at all. */
+function pullOf(deps: CopyDeps): { root: string; get: PullGet; bucket: R2Bucket } | null {
+  const root = deps.source.pullRoot;
+  const get = deps.copies?.get;
+  if (root === undefined || typeof get !== 'function' || deps.copies === undefined || deps.source.bucket === undefined) return null;
+  return { root, get: get.bind(deps.copies), bucket: deps.source.bucket };
+}
+
+function newState(now: number): PullState {
+  return { phase: 'listing', started_at: now, next_at: now, errors: 0, cursor: '', pages: 0, prefix: null, offset: 0,
+    created: 0, existing: 0, bytes: 0, jobs: 0, outcome: null, ended_at: null };
+}
+
+/** Whether the copy direction waits for the check: while it has not listed the namespace yet. */
+export function pullHolds(deps: CopyDeps): boolean {
+  if (pullOf(deps) === null) return false;
+  const state = deps.kv.get<PullState>(PULL_KEY);
+  return state === undefined || state.phase === 'listing';
+}
+
+/** When the check's or pull's next step is due (0: at once); Infinity once done, or without a root. */
+export function pullDue(deps: CopyDeps): number {
+  if (pullOf(deps) === null) return Infinity;
+  const state = deps.kv.get<PullState>(PULL_KEY);
+  if (state === undefined) return 0;
+  return state.phase === 'done' ? Infinity : state.next_at;
+}
+
+/** A complete copy's prefix a listed key names: `<root><name>/manifest.json`. */
+function manifestPrefix(root: string, key: string): string | null {
+  if (!key.startsWith(root) || !key.endsWith('/' + MANIFEST)) return null;
+  const name = key.slice(root.length, -('/' + MANIFEST).length);
+  return name === '' || name.includes('/') ? null : root + name + '/';
+}
+
+class StepFailed extends Error {
+  override readonly name = 'StepFailed';
+}
+
+/** One listing step: 'more', 'listed', or a refusal's code. */
+async function listStep(state: PullState, copies: BackupObjects, root: string): Promise<string> {
+  for (let calls = 0; calls < OBJECTS_PER_STEP; calls++) {
+    let answer: unknown;
+    try { answer = await copies.list(root, state.cursor, LIST_PAGE); }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      const refusal = REFUSALS[reason];
+      if (refusal !== undefined) return refusal;
+      if (reason === 'CURSOR_INVALID') state.cursor = '';
+      throw new StepFailed('list_failed');
+    }
+    if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string') throw new StepFailed('list_invalid');
+    for (const object of answer.objects as unknown[]) {
+      if (!isRecord(object) || typeof object.key !== 'string') throw new StepFailed('list_invalid');
+      const prefix = manifestPrefix(root, object.key);
+      if (prefix !== null && (state.prefix === null || prefix > state.prefix)) state.prefix = prefix;
+    }
+    state.pages += 1;
+    state.cursor = answer.next_cursor;
+    if (state.cursor === '') return 'listed';
+  }
+  return 'more';
+}
+
+/**
+ * Reads one object of the copy whole: its bytes once its size (the manifest's, or for the manifest itself at most
+ * MAX_MANIFEST_BYTES) and its content hash match, else a code.
+ */
+async function fetchObject(get: PullGet, key: string, bytes: number | null): Promise<Uint8Array<ArrayBuffer> | string> {
+  let answer: Awaited<ReturnType<PullGet>>;
+  try { answer = await get(key); }
+  catch (error) {
+    const refusal = REFUSALS[error instanceof Error ? error.message : ''];
+    if (refusal !== undefined) return refusal;
+    throw error;
+  }
+  if (answer === null) return 'part_missing';
+  const metadata = answer.metadata;
+  const size = isRecord(metadata) ? metadata.size_bytes : null;
+  const fits = bytes === null ? typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 && size <= MAX_MANIFEST_BYTES : size === bytes;
+  if (!isRecord(metadata) || !fits || typeof metadata.content_hash !== 'string') {
+    await answer.body.cancel();
+    return bytes === null ? 'manifest_invalid' : 'part_mismatch';
+  }
+  const data = new Uint8Array(await new Response(answer.body).arrayBuffer());
+  if (data.byteLength !== size || await contentHashOf(data) !== metadata.content_hash) return bytes === null ? 'manifest_invalid' : 'part_mismatch';
+  return data;
+}
+
+/** One pulling step: 'more', 'done', or the code the pull ends with. */
+async function pullStep(state: PullState, deps: CopyDeps, get: PullGet, bucket: R2Bucket): Promise<string> {
+  const prefix = state.prefix ?? '';
+  const manifestKey = prefix + MANIFEST;
+  const manifest = await fetchObject(get, manifestKey, null);
+  if (typeof manifest === 'string') return manifest === 'part_missing' ? 'manifest_missing' : manifest;
+  const text = new TextDecoder().decode(manifest);
+  const listed = deps.source.objects(text, prefix);
+  if (typeof listed === 'string') return listed;
+  if (listed.length > MAX_OBJECTS) return 'too_many_objects';
+  const plan: readonly SourceObject[] = [...listed, { key: manifestKey, bytes: manifest.byteLength }];
+  let calls = 0;
+  let bytes = 0;
+  for (let entry = plan[state.offset]; entry !== undefined; entry = plan[state.offset]) {
+    const source = entry.target ?? entry.key;
+    if (!validKey(entry.key) || !validKey(source)) return 'key_invalid';
+    if (entry.bytes > MAX_OBJECT_BYTES) return 'object_too_large';
+    if (calls >= OBJECTS_PER_STEP || (calls > 0 && bytes + entry.bytes > STEP_BYTES)) return 'more';
+    calls += 1;
+    bytes += entry.bytes;
+    const there = await bucket.head(entry.key);
+    if (there !== null && there.size === entry.bytes) state.existing += 1;
+    else if (there !== null) return 'copy_conflict';
+    else {
+      const data = entry.key === manifestKey ? manifest : await fetchObject(get, source, entry.bytes);
+      if (typeof data === 'string') return data;
+      await bucket.put(entry.key, data);
+      state.created += 1;
+    }
+    state.bytes += entry.bytes;
+    state.offset += 1;
+  }
+  return 'done';
+}
+
+function end(state: PullState, outcome: string, now: number): void {
+  state.outcome = outcome;
+  state.ended_at = now;
+  const counts = { pages: state.pages, created: state.created, existing: state.existing, bytes: state.bytes };
+  if (state.phase === 'pulling' && outcome !== 'pulled' && state.jobs + 1 < MAX_FAILED_JOBS) {
+    state.jobs += 1;
+    state.phase = 'failed';
+    state.next_at = now + FAILED_RETRY_MS;
+    log({ pull_failed: outcome, prefix: state.prefix, jobs: state.jobs, ...counts });
+    return;
+  }
+  state.phase = 'done';
+  log({ pull: outcome, prefix: state.prefix, ...counts });
+}
+
+/**
+ * Takes the check's or pull's step due at `now`, if any; answers whether it took one (the copy then takes none in this
+ * invocation) and when the next is due. Without a `pullRoot` or a binding with `get`, nothing.
+ */
+export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: boolean; next: number }> {
+  const pull = pullOf(deps);
+  if (pull === null || deps.copies === undefined) return { stepped: false, next: Infinity };
+  const state = deps.kv.get<PullState>(PULL_KEY) ?? newState(now);
+  if (state.phase === 'done') return { stepped: false, next: Infinity };
+  if (state.next_at > now) {
+    deps.kv.put(PULL_KEY, state);
+    return { stepped: false, next: state.next_at };
+  }
+  if (state.phase === 'failed') {
+    state.phase = 'pulling';
+    state.errors = 0;
+  }
+  try {
+    if (state.phase === 'listing') {
+      const outcome = await listStep(state, deps.copies, pull.root);
+      state.errors = 0;
+      if (outcome === 'more') state.next_at = now + CONTINUE_MS;
+      else if (outcome !== 'listed') end(state, outcome, now);
+      else if (state.prefix === null) end(state, 'none', now);
+      else if (await pull.bucket.head(state.prefix + MANIFEST) !== null) end(state, 'present', now);
+      else {
+        state.phase = 'pulling';
+        state.next_at = now + CONTINUE_MS;
+        log({ pulling: state.prefix, pages: state.pages });
+      }
+    } else {
+      const outcome = await pullStep(state, deps, pull.get, pull.bucket);
+      state.errors = 0;
+      if (outcome === 'more') state.next_at = now + CONTINUE_MS;
+      else end(state, outcome === 'done' ? 'pulled' : outcome, now);
+    }
+  } catch (error) {
+    state.errors += 1;
+    state.next_at = now + RETRY_MS;
+    log({ pull_error: error instanceof Error ? error.name : 'unknown', errors: state.errors });
+    if (state.errors >= MAX_ERRORS) end(state, state.phase === 'listing' ? 'list_failed' : 'storage_error', now);
+  }
+  deps.kv.put(PULL_KEY, state);
+  // `end` may have changed the phase.
+  return { stepped: true, next: (state.phase as PullState['phase']) === 'done' ? Infinity : state.next_at };
+}
+
+/**
+ * When the copy's next step is due, the pull-back's included: Infinity without the binding, while `held` and with
+ * nothing to do; while the pull-back's check lists the namespace, only its own steps.
+ */
+export function copyDue(deps: CopyDeps, held = false): number {
+  const copy = copyOnlyDue(deps, held);
+  if (held) return copy;
+  const pull = pullDue(deps);
+  return pullHolds(deps) ? pull : Math.min(pull, copy);
+}
+
+/**
+ * The app's copy step from its Alarm (README): the pull-back's step when one is due, else the copy's (copy.ts), at
+ * most one of them an invocation; answers when the next is due. `held` takes no step.
+ */
+export async function runCopy(deps: CopyDeps, now: number, held = false): Promise<number> {
+  if (held) return runCopyOnly(deps, now, true);
+  const pulled = await runPull(deps, now);
+  if (pullHolds(deps)) return pulled.next;
+  if (!pulled.stepped) return Math.min(pulled.next, await runCopyOnly(deps, now, false));
+  const copy = copyOnlyDue(deps, false);
+  return Math.min(pulled.next, copy === Infinity ? Infinity : Math.max(copy, now + CONTINUE_MS));
+}

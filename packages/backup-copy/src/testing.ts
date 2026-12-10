@@ -4,14 +4,15 @@
  * Miniflare whose named entrypoint `BackupObjects` the app's binding reaches as it reaches Storage's, through a real
  * service binding with a streamed body. Both check a create's length and content hash as Storage does, are
  * create-only (REVISION_CONFLICT), list a prefix a page at a time (the cursor an offset; a `list` fault fails the next
- * listings), answer storage.objects.v1 wire JSON and record every call; a fault fails the next creates, after storing
- * the object when `land` (a create whose answer was lost).
+ * listings), read an object back (`get`; a `get` fault fails the next reads), answer storage.objects.v1 wire JSON and
+ * record every call; a fault fails the next creates, after storing the object when `land` (a create whose answer was
+ * lost).
  */
 import { contentHashOf } from './content-hash.ts';
 import type { BackupObjects, CopyKv } from './copy.ts';
 
 export interface FakeCall {
-  readonly method: 'create' | 'stat' | 'list';
+  readonly method: 'create' | 'stat' | 'list' | 'get';
   readonly key: string;
   readonly at: number;
 }
@@ -23,6 +24,8 @@ export interface FakeFault {
   reason?: string;
   /** The next this many listings reject with UNAVAILABLE. */
   list?: number;
+  /** The next this many reads (get) reject with UNAVAILABLE. */
+  get?: number;
 }
 
 /** A listing page as Storage answers it: the keys under `prefix` in key order from the cursor's offset. */
@@ -69,6 +72,17 @@ export class FakeBackupObjects implements BackupObjects {
     }
     try { return Promise.resolve(listPage([...this.objects.keys()], (key) => this.metadata(key), prefix, cursor, pageSize)); }
     catch (error) { return Promise.reject(error as Error); }
+  }
+
+  get(key: string): Promise<{ metadata: unknown; body: ReadableStream<Uint8Array> } | null> {
+    this.calls.push({ method: 'get', key, at: Date.now() });
+    if ((this.fault.get ?? 0) > 0) {
+      this.fault = { ...this.fault, get: (this.fault.get ?? 0) - 1 };
+      return Promise.reject(new Error('UNAVAILABLE'));
+    }
+    const object = this.objects.get(key);
+    if (!object) return Promise.resolve(null);
+    return Promise.resolve({ metadata: this.metadata(key), body: new Response(object.bytes.slice()).body ?? new Blob([]).stream() });
   }
 
   private metadata(key: string): unknown {
@@ -146,6 +160,12 @@ export class BackupObjects extends WorkerEntrypoint {
   async stat(key) {
     calls.push({ method: 'stat', key, at: Date.now(), props: this.ctx.props ?? null });
     return metadata(key);
+  }
+  async get(key) {
+    calls.push({ method: 'get', key, at: Date.now(), props: this.ctx.props ?? null });
+    if ((fault.get ?? 0) > 0) { fault = { ...fault, get: fault.get - 1 }; throw new Error('UNAVAILABLE'); }
+    const object = objects.get(key);
+    return object ? { metadata: metadata(key), body: new Response(object.bytes.slice()).body } : null;
   }
   async list(prefix, cursor, pageSize) {
     calls.push({ method: 'list', key: prefix, at: Date.now(), props: this.ctx.props ?? null });

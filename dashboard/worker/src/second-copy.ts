@@ -13,7 +13,7 @@
 import {
   copyDue, copyFacts, copyOps, OBJECTS_PER_STEP, runCopy, type BackupObjects, type CopyDeps, type CopyFacts, type SourceObject,
 } from '@ziyixi/backup-copy';
-import { BACKUP_KEY, BACKUP_STALE_MS, type BackupState, type BackupStorage } from './backup.ts';
+import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, type BackupState, type BackupStorage } from './backup.ts';
 import { manifestParts } from './backup-verify.ts';
 
 /**
@@ -34,7 +34,7 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 function deps(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyDeps {
   const backup = storage.kv.get<BackupState>(BACKUP_KEY);
   const newest = backup?.last_key && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects }, newest };
+  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT }, newest };
 }
 
 /** A backup job runs: the copy waits (its steps keep the Alarm coming). */
