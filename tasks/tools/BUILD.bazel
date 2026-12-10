@@ -10,6 +10,7 @@ js_library(
         "todoist-export.mjs",
     ],
     visibility = ["//tasks:__subpackages__"],
+    deps = ["//tools/backup-restore:lib"],
 )
 
 js_library(

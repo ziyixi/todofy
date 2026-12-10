@@ -48,6 +48,8 @@ SHARED_FOR = {"website": {"proto"}}
 TOOLS = "tools"
 # Directories whose files never reach a bundle or an image: only these may import tools/.
 NOT_SHIPPED = {"test", "tests", "__tests__", "scripts", "deploy"}
+# An app's own top-level tools/ holds scripts the owner or a deploy runs on a machine (backup download and restore,
+# exports, deploy helpers): never in a bundle or an image either, so it may import tools/ too.
 SCRIPT_SUFFIXES = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
 # The specifier after `from`, `import`, `import(` or `require(`.
@@ -215,7 +217,8 @@ def violation(app: str, importer: PurePosixPath, target: Path) -> str | None:
     if top == app or top in SHARED_FOR.get(app, SHARED):
         return None
     if top == TOOLS:
-        return None if (NOT_SHIPPED & set(importer.parts[1:-1]) or importer.as_posix().startswith("model-router/tools/")) else "ships, so it may not import tools/"
+        owner_tool = len(importer.parts) > 2 and importer.parts[1] == TOOLS
+        return None if (NOT_SHIPPED & set(importer.parts[1:-1]) or owner_tool) else "ships, so it may not import tools/"
     return f"reaches {top or 'the repository root'}/"
 
 
@@ -460,6 +463,8 @@ class Rules(unittest.TestCase):
             ("watch", "watch/worker/test/a.test.ts", "tools/workerd-cpu/workerd-cpu.mts"): None,
             ("watch", "watch/deploy/bundle-size.mjs", "tools/bundle-size/bundle-size.mjs"): None,
             ("watch", "watch/worker/src/a.ts", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
+            ("watch", "watch/tools/backup-restore.ts", "tools/backup-restore/restore-kit.mts"): None,
+            ("watch", "watch/worker/src/tools/a.ts", "tools/backup-restore/restore-kit.mts"): "ships, so it may not import tools/",
             ("watch", "watch/worker/src/a.ts", "todofy/gateway/src/ops.ts"): "reaches todofy/",
             ("watch", "watch/worker/test/a.test.ts", "dashboard/worker/test/fake.ts"): "reaches dashboard/",
             ("watch", "watch/worker/src/a.ts", ".github/scripts/x.py"): "reaches .github/",

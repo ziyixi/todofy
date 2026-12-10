@@ -430,10 +430,10 @@ test('the config names only a new database, outside the repository, and never ov
       });
     assert.equal(run(out).status, 0);
     assert.equal(statSync(out).mode & 0o777, 0o600);
-    assert.match(run(out).stderr, /exists; nothing was written/);
+    assert.match(run(out).stderr, /exists or cannot be created; nothing was written/);
     const inside = run(fileURLToPath(new URL('../do-not-create.toml', import.meta.url)));
     assert.equal(inside.status, 1);
-    assert.match(inside.stderr, /OUTSIDE_REPOSITORY/);
+    assert.match(inside.stderr, /the output is inside the repository/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

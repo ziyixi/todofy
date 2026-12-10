@@ -19,23 +19,23 @@
  *
  * A download directory holds manifest.json, parts/<part key> and evidence/<evidence key>. `--local --persist-to <dir>`
  * in place of `--remote` works on a local copy; `--bucket` reads another bucket. Files are written owner-only and their
- * contents are never printed. Node only, no dependencies.
+ * contents are never printed. Node only, no dependencies;
+ * the steps every app's tool takes alike (wrangler, owner-only files, part checks) are tools/backup-restore's.
  */
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import {
+  BACKUP_PREFIX, bucketOf, bucketThrough, chosenBackup, familyRows, fetchParts, privateDirectory, readManifestFile, required,
+  RestoreError, runTool, safeKey, sha256,
+} from '../../tools/backup-restore/restore-kit.mts';
+
+export { bucketOf, RestoreError };
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const WRANGLER = resolve(APP, 'worker/node_modules/.bin/wrangler');
 export const FORMAT = 'watch-backup-v1';
 export const BUCKET = 'watch-backups';
 export const EVIDENCE_ROOT = 'evidence/';
-const PREFIX = /^backups\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\/$/;
-
-export class RestoreError extends Error {}
 
 interface Part {
   key: string;
@@ -63,21 +63,9 @@ export interface Manifest {
   evidence: { root: string; objects: Evidence[]; missing: string[] };
 }
 
-/** A key that stays inside its directory: no absolute path, no `..`. */
-function safeKey(key: unknown): key is string {
-  return typeof key === 'string' && key !== '' && !key.startsWith('/') && !key.split('/').includes('..') && !key.includes('\\');
-}
-
-const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
-
 /** The manifest of a download, its shape checked (every key inside the backup's prefix or the evidence root). */
 export function readManifest(root: string): Manifest {
-  let manifest: Manifest;
-  try {
-    manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8')) as Manifest;
-  } catch {
-    throw new RestoreError('manifest.json: missing or not JSON');
-  }
+  const manifest = readManifestFile(root) as Manifest;
   if (manifest.format !== FORMAT) throw new RestoreError(`manifest.json: format is not ${FORMAT}`);
   if (!Array.isArray(manifest.tables) || !Array.isArray(manifest.evidence?.objects) || !Array.isArray(manifest.evidence.missing))
     throw new RestoreError('manifest.json: no tables or evidence');
@@ -95,28 +83,8 @@ export function verifyDownload(root: string): { manifest: Manifest; lines: strin
   const manifest = readManifest(root);
   const lines: string[] = [];
   for (const table of manifest.tables) {
-    let rows = 0;
-    for (const part of table.parts) {
-      let data: Buffer;
-      try {
-        data = readFileSync(resolve(root, 'parts', part.key));
-      } catch {
-        throw new RestoreError(`${part.key}: missing`);
-      }
-      if (sha256(data) !== part.sha256) throw new RestoreError(`${part.key}: SHA-256 differs from the manifest`);
-      let parsed: unknown[];
-      try {
-        parsed = gunzipSync(data).toString('utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as unknown);
-      } catch {
-        throw new RestoreError(`${part.key}: not a readable gzip NDJSON part`);
-      }
-      if (parsed.length !== part.rows) throw new RestoreError(`${part.key}: ${String(parsed.length)} rows, manifest says ${String(part.rows)}`);
-      if (!parsed.every((row) => Array.isArray(row) && row.length === table.columns.length))
-        throw new RestoreError(`${part.key}: a row does not match the manifest's columns`);
-      rows += parsed.length;
-    }
-    if (rows !== table.rows) throw new RestoreError(`${table.name}: parts hold ${String(rows)} rows, manifest says ${String(table.rows)}`);
-    lines.push(`PASS ${table.name} rows=${String(rows)} parts=${String(table.parts.length)}`);
+    const rows = familyRows(root, { ...table, width: table.columns.length });
+    lines.push(`PASS ${table.name} rows=${String(rows.length)} parts=${String(table.parts.length)}`);
   }
   for (const object of manifest.evidence.objects) {
     let data: Buffer;
@@ -131,112 +99,32 @@ export function verifyDownload(root: string): { manifest: Manifest; lines: strin
   return { manifest, lines };
 }
 
-/** `wrangler` from `--wrangler` (a command line) or the Worker's own, and the target flags of `args`. */
-function wranglerCommand(args: string[]) {
-  const [command = WRANGLER, ...prefix] = (option(args, '--wrangler') ?? WRANGLER).split(/\s+/);
-  const target = args.includes('--remote') ? ['--remote'] : ['--local'];
-  const persist = option(args, '--persist-to');
-  if (persist) target.push('--persist-to', persist);
-  return { command, prefix, target };
-}
-
-export function bucketOf(args: string[], fallback?: string): string {
-  const bucket = option(args, '--bucket') ?? fallback;
-  if (bucket === undefined || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw new RestoreError('--bucket is not a bucket name');
-  return bucket;
-}
-
-function wrangler(args: string[], command: string[], failure: string): void {
-  const { command: program, prefix } = wranglerCommand(args);
-  try {
-    execFileSync(program, [...prefix, ...command], {
-      cwd: APP,
-      env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch {
-    throw new RestoreError(failure);
-  }
-}
-
-/** The download directory: created owner-only, never inside the repository (it holds the owner's pages). */
-function privateDirectory(path: string): string {
-  const root = resolve(realpathSync(dirname(resolve(path))), basename(resolve(path)));
-  const rel = relative(realpathSync(resolve(APP, '..')), root);
-  if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new RestoreError('the download directory is inside the repository');
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  return root;
-}
-
 /** The newest (latest.json) or the named backup into `root`, every file owner-only, then checked. */
 function download(root: string, args: string[]): string[] {
-  const bucket = bucketOf(args, BUCKET);
-  const { target } = wranglerCommand(args);
-  const get = (key: string, path: string) => {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    wrangler(args, ['r2', 'object', 'get', `${bucket}/${key}`, '--file', path, ...target], `wrangler r2 object get failed: ${key}`);
-    chmodSync(path, 0o600);
-  };
-  let backup = option(args, '--backup');
-  if (backup === undefined) {
-    get('latest.json', resolve(root, 'latest.json'));
-    backup = String((JSON.parse(readFileSync(resolve(root, 'latest.json'), 'utf8')) as { key?: unknown }).key);
-  }
-  backup = `${backup.replace(/\/+$/, '')}/`;
-  if (!PREFIX.test(backup)) throw new RestoreError('the backup is not a prefix like backups/2026-10-28T112300Z/');
-  get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
+  const bucket = bucketThrough(APP, args, bucketOf(args, BUCKET));
+  const backup = chosenBackup(args, root, bucket, BACKUP_PREFIX, 'backups/2026-10-28T112300Z/');
+  bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
   const manifest = readManifest(root);
-  for (const table of manifest.tables)
-    for (const part of table.parts) {
-      if (!part.key.startsWith(backup)) throw new RestoreError('a part key leaves the backup');
-      get(part.key, resolve(root, 'parts', part.key));
-    }
-  for (const object of manifest.evidence.objects) get(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key));
+  fetchParts(bucket, root, backup, manifest.tables.flatMap((table) => table.parts.map((part) => part.key)));
+  for (const object of manifest.evidence.objects) bucket.get(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key));
   return [`backup ${backup}`, ...verifyDownload(root).lines];
 }
 
 /** A checked download into `--bucket`: evidence, parts, then the manifest. */
 function upload(root: string, args: string[]): string[] {
-  const bucket = bucketOf(args);
+  const bucket = bucketThrough(APP, args, bucketOf(args));
   const { manifest, lines } = verifyDownload(root);
-  const { target } = wranglerCommand(args);
-  const put = (key: string, path: string, type: string) =>
-    wrangler(args, ['r2', 'object', 'put', `${bucket}/${key}`, '--file', path, '--content-type', type, ...target], `wrangler r2 object put failed: ${key}`);
   for (const object of manifest.evidence.objects)
-    put(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key), object.key.endsWith('.jpg') ? 'image/jpeg' : 'application/json');
-  for (const table of manifest.tables) for (const part of table.parts) put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
+    bucket.put(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key), object.key.endsWith('.jpg') ? 'image/jpeg' : 'application/json');
+  for (const table of manifest.tables) for (const part of table.parts) bucket.put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
   const prefix = manifest.tables.flatMap((table) => table.parts)[0]?.key.split('/').slice(0, 2).join('/');
   if (prefix === undefined) throw new RestoreError('the backup has no parts');
-  put(`${prefix}/manifest.json`, resolve(root, 'manifest.json'), 'application/json');
-  return [...lines, `uploaded ${prefix}/ to ${bucket}`];
+  bucket.put(`${prefix}/manifest.json`, resolve(root, 'manifest.json'), 'application/json');
+  return [...lines, `uploaded ${prefix}/ to ${bucket.name}`];
 }
 
-function option(args: string[], name: string): string | undefined {
-  const index = args.indexOf(name);
-  return index < 0 ? undefined : args[index + 1];
-}
-
-function main(): void {
-  const [command = '', ...args] = process.argv.slice(2);
-  const required = (name: string) => {
-    const value = option(args, name);
-    if (!value) throw new RestoreError(`${command} needs ${name}`);
-    return value;
-  };
-  let lines: string[];
-  if (command === 'download') lines = download(privateDirectory(required('--out')), args);
-  else if (command === 'verify') lines = verifyDownload(required('--in')).lines;
-  else if (command === 'upload') lines = upload(required('--in'), args);
-  else throw new RestoreError('use download, verify or upload');
-  for (const line of lines) console.log(line);
-  console.log(`${command} PASS`);
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main();
-  } catch (error) {
-    console.error(`FAIL: ${error instanceof RestoreError ? error.message : 'the command failed'}`);
-    process.exitCode = 1;
-  }
-}
+runTool(import.meta.url, {
+  download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
+  verify: (args) => verifyDownload(required(args, 'verify', '--in')).lines,
+  upload: (args) => upload(required(args, 'upload', '--in'), args),
+}, 'the command failed');
