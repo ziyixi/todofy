@@ -1,7 +1,9 @@
 """Execute logical nodes serially using code-supplied implementations.
 
 No scheduler, dynamic imports, expressions, provider credentials, or publication
-live here. Handlers may run bounded internal retrieval in parallel.
+live here. Handlers may run bounded internal retrieval in parallel, and the
+items of one map node may run together (``map_concurrency``) when each waits
+mostly on a remote queue.
 """
 
 import asyncio
@@ -74,15 +76,18 @@ class WorkflowEngine:
     repository: newsletter_workflow_repository.WorkflowRepository
     handlers: Mapping[str, NodeHandler]
     context: Any = None
+    # Pending items of one map node claimed and executed together; 1 keeps
+    # every attempt serial.
+    map_concurrency: int = 1
     _lock: asyncio.Lock = dataclasses.field(
         default_factory=asyncio.Lock, init=False, repr=False
     )
 
     def __post_init__(self) -> None:
-        if set(
-            self.handlers
-        ) - newsletter_workflow_definition.NODE_TYPES or any(
-            not callable(handler) for handler in self.handlers.values()
+        if (
+            set(self.handlers) - newsletter_workflow_definition.NODE_TYPES
+            or any(not callable(handler) for handler in self.handlers.values())
+            or not 1 <= self.map_concurrency <= 32
         ):
             raise NodeError("configuration")
 
@@ -137,49 +142,58 @@ class WorkflowEngine:
                             )
                         return attempt is not None
                     return True
-                item = None
                 if node.map:
-                    item = next(
-                        (
-                            entry
-                            for entry in state["items"]
-                            if entry["state"] == "pending"
-                        ),
-                        None,
-                    )
-                    if item is None:
+                    items = [
+                        entry
+                        for entry in state["items"]
+                        if entry["state"] == "pending"
+                    ][: self.map_concurrency]
+                    if not items:
                         continue
                 elif state["state"] != "pending":
                     continue
-                context = NodeContext(
-                    run_id=run_id,
-                    node_id=node.id,
-                    item_id=item["id"] if item else "",
-                    params=node.params,
-                    inputs=inputs,
-                    run_inputs=snapshot["inputs"],
-                    dependency_states={
-                        dependency: run["nodes"][dependency]
-                        for dependency in node.needs
-                    },
-                    item=item["value"] if item else None,
-                    context=self.context,
-                )
-                attempt = self.repository.claim(
-                    run_id,
-                    node.id,
-                    context.item_id,
-                    {
-                        "definition_hash": definition.digest,
-                        "params": context.params,
-                        "inputs": context.inputs,
-                        "run_inputs": context.run_inputs,
-                        "item": context.item,
-                    },
-                )
-                if attempt is None:
+                else:
+                    items = [None]
+                claimed = []
+                for item in items:
+                    context = NodeContext(
+                        run_id=run_id,
+                        node_id=node.id,
+                        item_id=item["id"] if item else "",
+                        params=node.params,
+                        inputs=inputs,
+                        run_inputs=snapshot["inputs"],
+                        dependency_states={
+                            dependency: run["nodes"][dependency]
+                            for dependency in node.needs
+                        },
+                        item=item["value"] if item else None,
+                        context=self.context,
+                    )
+                    attempt = self.repository.claim(
+                        run_id,
+                        node.id,
+                        context.item_id,
+                        {
+                            "definition_hash": definition.digest,
+                            "params": context.params,
+                            "inputs": context.inputs,
+                            "run_inputs": context.run_inputs,
+                            "item": context.item,
+                        },
+                        alongside=len(items) > 1,
+                    )
+                    if attempt is not None:
+                        claimed.append((context, attempt))
+                if not claimed:
                     continue
-                await self._execute(node, context, attempt)
+                # Each attempt records its own outcome; a cancel reaches all.
+                await asyncio.gather(
+                    *(
+                        self._execute(node, context, attempt)
+                        for context, attempt in claimed
+                    )
+                )
                 return True
             return False
 

@@ -51,6 +51,19 @@ def register_model_context(name: str) -> None:
             )
 
 
+def draining() -> bool:
+    """Whether a deployment closed admission while the current activity runs.
+
+    Work that only waits (a queued batch turn) stops waiting then, so the
+    release is not held behind a provider's queue.
+    """
+    current = _CURRENT.get()
+    if current is None:
+        return False
+    gate, _ = current
+    return gate.closed()
+
+
 def confirm_model_context_closed(name: str) -> None:
     """Record only a real closed/expired acknowledgement from the router."""
     current = _CURRENT.get()
@@ -227,6 +240,10 @@ class DeploymentDrain:
         """Read a consistent, content-free snapshot of the current gate."""
         with self.store.transaction():
             return self._status(self._active_key())
+
+    def closed(self) -> bool:
+        """Whether a deployment holds the gate (draining or frozen)."""
+        return self._active_key() is not None
 
     def _active_key(self) -> str | None:
         row = self.store.db.execute(

@@ -46,6 +46,13 @@ spec:
               value: claude-haiku-5-5
             - name: NEWSLETTER_WRITING_MODEL
               value: claude-sonnet-5-5
+            # Owner, 2026-12-10: research turns go through the provider's batch API (half the token price, the same
+            # searches and fetches). A turn still queued after its patience, or after the run's batch cut-off, reruns
+            # streamed. The research budget covers the queue; the daily trigger waits 1800 s longer.
+            - name: NEWSLETTER_BATCH
+              value: 'true'
+            - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
+              value: '7200'
             - name: NEWSLETTER_DATA_DIR
               value: /var/lib/newsletter
             - name: NEWSLETTER_CONTENT_CONFIG_DIR

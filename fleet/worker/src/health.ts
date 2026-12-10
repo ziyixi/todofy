@@ -7,8 +7,8 @@ import { configCounters, configState } from './newsletter-config.ts';
 
 const HOUR_MS = 3_600_000;
 /**
- * The daily send starts at 07:00 America/Los_Angeles and may run up to 2 h 05 min (k3s activeDeadlineSeconds).
- * Two accepted deliveries are thus at most 24 h + 1 h (DST) + ~2 h apart; beyond 28 h a day was missed.
+ * The daily send starts at 06:00 America/Los_Angeles and may run up to 2 h 35 min (k3s activeDeadlineSeconds).
+ * Two accepted deliveries are thus at most 24 h + 1 h (DST) + ~2.6 h apart; beyond 28 h a day was missed.
  */
 export const DELIVERY_OVERDUE_MS = 28 * HOUR_MS;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
