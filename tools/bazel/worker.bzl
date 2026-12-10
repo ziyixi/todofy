@@ -27,6 +27,11 @@ WORKER_PROTOS = [
     "//proto/ts:wire-json",
 ]
 
+# The Workers' shared TypeScript flags (tools/config/tsconfig.worker.json), which an app's tsconfig.json extends: as a
+# ts_config for the type checks, and as a plain file for every other action that reads the app's tsconfig.json.
+_WORKER_TSCONFIG = "//tools/config:worker_tsconfig"
+_WORKER_TSCONFIG_FILE = "//tools/config:worker_tsconfig_file"
+
 _NO_EMIT = {
     "compilerOptions": {"noEmit": True},
     "include": [],
@@ -125,6 +130,7 @@ def worker_package(
         ],
         no_emit = True,
         resolve_json_module = resolve_json_module,
+        tsconfig = ":worker_config",
         deps = links + node_modules + types_node_modules + deps + [
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
@@ -141,9 +147,11 @@ def worker_package(
             "package.json",
             "tsconfig.json",
         ]),
+        # The shared flags the tsconfig.json may extend: the bundle and the tests read it with that file.
+        deps = [_WORKER_TSCONFIG_FILE],
     )
 
-    ts_config(name = "worker_config", src = ":tsconfig.json")
+    ts_config(name = "worker_config", src = ":tsconfig.json", deps = [_WORKER_TSCONFIG])
     runtime_types_deps = links + node_modules + deps + runtime_deps + [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
@@ -192,6 +200,7 @@ def worker_package(
             ":package.json",
             ":proto_types_link",
             ":tsconfig.json",
+            _WORKER_TSCONFIG_FILE,
             "//:node_modules/@cloudflare/workers-types",
             lib,
             worker + "/test:lint_data",
@@ -261,7 +270,7 @@ def worker_package(
             srcs = [worker + "/src:web_limits_types_srcs"],
             declaration = True,
             emit_declaration_only = True,
-            extends = ":tsconfig.json",
+            extends = ":worker_config",
             resolve_json_module = resolve_json_module,
             tsconfig = {
                 "compilerOptions": {"noEmit": False},

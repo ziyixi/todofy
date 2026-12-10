@@ -79,6 +79,7 @@ source_audit_files(
         "//tools/cloud-bootstrap:source_audit_files",
         "//tools/cloud-config:source_audit_files",
         "//tools/cloud-release:source_audit_files",
+        "//tools/config:source_audit_files",
         "//tools/container-release:source_audit_files",
         "//tools/handoff:source_audit_files",
         "//tools/infra-plan-summary:source_audit_files",
