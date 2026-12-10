@@ -206,12 +206,28 @@ class JobTests(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertEqual(
                     self.run_job(**overrides),
-                    (1, {"event": "failed", "job": "platform-backup", "code": code, "duration_ms": 0}),
+                    (
+                        1,
+                        {
+                            "event": "failed",
+                            "job": "platform-backup",
+                            "code": code,
+                            "duration_ms": 0,
+                        },
+                    ),
                 )
         self.storage.statuses = [401]
         self.assertEqual(
             self.run_job(),
-            (1, {"event": "failed", "job": "platform-backup", "code": "upload_refused", "duration_ms": 0}),
+            (
+                1,
+                {
+                    "event": "failed",
+                    "job": "platform-backup",
+                    "code": "upload_refused",
+                    "duration_ms": 0,
+                },
+            ),
         )
 
 
