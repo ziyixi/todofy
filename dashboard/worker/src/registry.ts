@@ -220,7 +220,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'RECALL', guard: false },
     tile_metric: null,
-    app_only_signals: ['device_stale'],
+    app_only_signals: ['device_stale', 'restore_drill_failed', 'restore_drill_stale'],
     order: 10,
   },
   {

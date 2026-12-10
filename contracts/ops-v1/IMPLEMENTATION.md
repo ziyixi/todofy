@@ -355,8 +355,9 @@ Sources: `recall/worker/src/ops.ts` and `ops-status.ts`, over RecallState SQLite
 consumers' oldest unarchived changes through indexes, a week of usage and bounded meta rows. They do not count the
 archive backlog. A missing alarm is re-armed; these reads count toward Recall's daily read budget.
 
-Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`. Archive signals describe Recall's
-own Dropbox writer. Guard writes are refused. No URL, host, title or text is returned.
+Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`, and `restore_drill_age_hours` once
+the archive's monthly read-back passed (recall/docs/design.md §7.2). Archive signals describe Recall's own Dropbox
+writer and its read-back. Guard writes are refused. No URL, host, title or text is returned.
 
 With capability `op_catalog` (in every status, the snapshot readable or not), `ops-catalog.ts` runs
 `archive_sync_now` (no target, no until). `runOp` reads its input strictly in the Worker. RecallState records the

@@ -32,7 +32,7 @@
 import { constantTimeEqual } from '@ziyixi/edge-auth';
 import { create } from '@ziyixi/proto/protobuf';
 import { DropboxBackupSchema, type DropboxBackup } from '@ziyixi/proto/recall/ui/v1/status_pb';
-import { anyDirty, dayPath, dirtyDays, renderDay, scannedSeq, scanStep, stateText, VERSION_TEXT, type DayBlob } from './archive.ts';
+import { ARCHIVE_KEEPER, anyDirty, dayPath, dirtyDays, renderDay, scannedSeq, scanStep, stateText, VERSION_TEXT, type DayBlob, type DayRow } from './archive.ts';
 import { blobKey, sha256Hex } from './blobs.ts';
 import {
   accountName,
@@ -47,7 +47,7 @@ import {
   type DropboxEndpoints,
   type Fetcher,
 } from './dropbox.ts';
-import { behindCount, oldestUnsynced } from './feed.ts';
+import { ARCHIVE_VERSION, behindCount, oldestUnsynced } from './feed.ts';
 import {
   ARCHIVE_PASS_MS,
   ARCHIVE_RENDER_MAX,
@@ -55,8 +55,19 @@ import {
   ARCHIVE_RETRY_MAX_MS,
   ARCHIVE_SCAN_ROWS,
   ARCHIVE_SUBREQUESTS,
+  DRILL_FILE_MAX_BYTES,
+  DRILL_FIRST_MS,
+  DRILL_INTERVAL_MS,
+  DRILL_NEWEST_DAYS,
+  DRILL_PASS_MS,
+  DRILL_RETRY_MS,
+  DRILL_SAMPLED_BLOBS,
+  DRILL_SAMPLED_DAYS,
+  DRILL_STALE_MS,
+  DRILL_SUBREQUESTS,
   DROPBOX_TIMEOUT_MS,
   DROPBOX_TOKEN_MARGIN_MS,
+  HOUR,
   SECOND,
 } from './limits.ts';
 import { time } from './model.ts';
@@ -104,8 +115,14 @@ export interface BackupContext {
   readonly session: AccessSession;
 }
 
-/** What one pass did: nothing to do (or not connected), everything written, work left, or a failure's wait. */
-export type PassResult = { readonly state: 'idle' | 'done' | 'more' } | { readonly state: 'retry'; readonly at: number };
+/**
+ * What one pass did: nothing to do (or not connected), everything written (with the subrequests it spent, 0 when it
+ * found everything written already), work left, or a failure's wait.
+ */
+export type PassResult =
+  | { readonly state: 'idle' | 'more' }
+  | { readonly state: 'done'; readonly subrequests: number }
+  | { readonly state: 'retry'; readonly at: number };
 
 interface Connection {
   readonly appKey: string;
@@ -266,6 +283,11 @@ class Budget {
   spend(count = 1): void {
     this.left -= count;
   }
+
+  /** The subrequests spent of `total`, what the budget began with. */
+  spent(total: number): number {
+    return total - this.left;
+  }
 }
 
 /** The access token, refreshed when it is missing or near its end. */
@@ -421,7 +443,7 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   const scanned = scannedSeq(store);
   const needCheck = store.getMeta(KEY.checked) !== conn.target;
   const needVersion = store.getMeta(KEY.version) !== conn.target;
-  if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned) return { state: 'done' };
+  if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned) return { state: 'done', subrequests: 0 };
   const budget = new Budget(ARCHIVE_SUBREQUESTS, ARCHIVE_PASS_MS);
   const warnings: string[] = [];
   const warn = (code: string) => {
@@ -485,10 +507,170 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
       if (left === null) store.deleteMeta(KEY.error);
       else store.setMeta(KEY.error, JSON.stringify({ code: left, ms: ctx.now }));
     });
-    return { state: 'done' };
+    return { state: 'done', subrequests: budget.spent(ARCHIVE_SUBREQUESTS) };
   } catch (error) {
     return failed(ctx, error);
   }
+}
+
+// ---- the monthly read-back (restore drill) -------------------------------------------------------------------------------
+
+/**
+ * The read-back's outcome: `ok`, a finding (the archive is not what recall wrote or holds), or `provider_error` (it
+ * could not read: Dropbox failed, or its budget ran out), which is no finding.
+ */
+export type DrillOutcome =
+  | 'ok'
+  | 'version_mismatch'
+  | 'state_mismatch'
+  | 'file_missing'
+  | 'day_mismatch'
+  | 'record_missing'
+  | 'blob_mismatch'
+  | 'provider_error';
+
+/** The read-back's facts in meta: when the archive first completed a pass, how the last one ended, the last pass. */
+interface DrillRecord {
+  readonly first_ms: number;
+  readonly last_ms: number | null;
+  readonly outcome: DrillOutcome | null;
+  readonly passed_ms: number | null;
+}
+
+const DRILL_KEY = 'archive_drill';
+
+function readDrill(store: Store): DrillRecord | null {
+  try {
+    const value = JSON.parse(store.getMeta(DRILL_KEY) ?? 'null') as Partial<DrillRecord> | null;
+    return value !== null && typeof value.first_ms === 'number' ? (value as DrillRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+function drillDue(record: DrillRecord, now: number): boolean {
+  if (record.last_ms === null) return now - record.first_ms >= DRILL_FIRST_MS;
+  return now - record.last_ms >= (record.outcome === 'ok' ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
+}
+
+/** ops-v1's part of the read-back: its last finding (not `provider_error`), no pass for DRILL_STALE_MS, and its age. */
+export function drillReport(store: Store, now: number): { readonly failed: boolean; readonly stale: boolean; readonly passedAgeHours: number | null } {
+  const record = readDrill(store);
+  if (record === null) return { failed: false, stale: false, passedAgeHours: null };
+  return {
+    failed: record.outcome !== null && record.outcome !== 'ok' && record.outcome !== 'provider_error',
+    stale: now - (record.passed_ms ?? record.first_ms) > DRILL_STALE_MS,
+    passedAgeHours: record.passed_ms === null ? null : Math.floor((now - record.passed_ms) / HOUR),
+  };
+}
+
+class DrillFinding extends Error {
+  readonly outcome: DrillOutcome;
+
+  constructor(outcome: DrillOutcome) {
+    super(outcome);
+    this.outcome = outcome;
+  }
+}
+
+function randomBelow(n: number): number {
+  return n <= 0 ? 0 : (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % n;
+}
+
+/**
+ * Reads the archive back from Dropbox and checks it against what recall wrote and holds: VERSION; state.json (this
+ * feed, kept by `dropbox`, the seq recall last wrote); the newest DRILL_NEWEST_DAYS written days and DRILL_SAMPLED_DAYS
+ * older ones at random, each file with the content hash recall recorded and every change recall holds for that day one
+ * of its lines, byte for byte (the day rendered again from the same rows, by its recorded seq range); and
+ * DRILL_SAMPLED_BLOBS blobs written to this connection at random, each with the content hash recorded. Throws a
+ * DrillFinding, or anything else when it could not read.
+ */
+async function readBack(ctx: BackupContext, conn: Connection, synced: number): Promise<void> {
+  const { store } = ctx;
+  const budget = new Budget(DRILL_SUBREQUESTS, DRILL_PASS_MS);
+  const token = await accessToken(ctx, conn, budget);
+  const read = async (path: string): Promise<Uint8Array> => {
+    if (!budget.has(1)) throw new DropboxError('archive_budget');
+    budget.spend();
+    const bytes = await downloadFile(ctx.fetch, ctx.endpoints, token, `/${path}`, DRILL_FILE_MAX_BYTES);
+    if (bytes === null) throw new DrillFinding('file_missing');
+    return bytes;
+  };
+  const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  if (decode(await read('VERSION')) !== VERSION_TEXT) throw new DrillFinding('version_mismatch');
+  let state: { version?: unknown; feed_id?: unknown; consumer?: unknown; synced_seq?: unknown } | null = null;
+  try {
+    state = JSON.parse(decode(await read('state.json'))) as typeof state;
+  } catch (error) {
+    if (error instanceof DrillFinding || error instanceof DropboxError) throw error;
+  }
+  if (state?.version !== ARCHIVE_VERSION || state.feed_id !== store.feedId() || state.consumer !== ARCHIVE_KEEPER || state.synced_seq !== synced)
+    throw new DrillFinding('state_mismatch');
+
+  const written = `FROM archive_days WHERE dirty = 0 AND content_hash IS NOT NULL`;
+  const days = store.all<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT ?`, DRILL_NEWEST_DAYS);
+  const older = store.count(`SELECT count(*) AS n ${written}`) - days.length;
+  for (let i = 0; i < DRILL_SAMPLED_DAYS && older > 0; i++) {
+    const day = store.one<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT 1 OFFSET ?`, DRILL_NEWEST_DAYS + randomBelow(older));
+    if (day !== undefined && !days.some((row) => row.day === day.day)) days.push(day);
+  }
+  let rendered = 0;
+  for (const day of days) {
+    if (rendered >= ARCHIVE_RENDER_MAX) break;
+    const bytes = await read(dayPath(day.day));
+    if ((await contentHash(bytes)) !== day.content_hash) throw new DrillFinding('day_mismatch');
+    const lines = new Set(decode(bytes).split('\n'));
+    const file = renderDay(store, day);
+    rendered += file.count;
+    if (file.text.split('\n').some((line) => line !== '' && !lines.has(line))) throw new DrillFinding('record_missing');
+  }
+
+  const last = store.one<{ n: number | null }>(`SELECT max(rowid) AS n FROM archive_blobs`)?.n ?? 0;
+  const seen = new Set<string>();
+  for (let i = 0; i < DRILL_SAMPLED_BLOBS && last > 0; i++) {
+    const blob = store.one<{ path: string; content_hash: string }>(
+      `SELECT path, content_hash FROM archive_blobs WHERE rowid >= ? AND target = ? AND content_hash != '' ORDER BY rowid LIMIT 1`,
+      1 + randomBelow(last),
+      conn.target,
+    );
+    if (blob === undefined || seen.has(blob.path)) continue;
+    seen.add(blob.path);
+    if ((await contentHash(await read(`blobs/${blob.path}`))) !== blob.content_hash) throw new DrillFinding('blob_mismatch');
+  }
+}
+
+/**
+ * The monthly read-back (../../docs/design.md §7.2), after an archive pass that wrote everything and left room for its
+ * DRILL_SUBREQUESTS in the pass's own ARCHIVE_SUBREQUESTS: 'idle' unless one is due while the archive is connected and
+ * not failing. It reads only; a finding is ops-v1's restore_drill_failed until one passes. Codes only in logs.
+ */
+export async function drillPass(ctx: BackupContext): Promise<'idle' | DrillOutcome> {
+  const { store } = ctx;
+  const conn = connection(store);
+  const confirmed = archiveConfirmations(store);
+  if (conn === null || confirmed === null) return 'idle';
+  const record = readDrill(store);
+  if (record === null) {
+    // The archive's first complete pass arms it; the first read-back comes DRILL_FIRST_MS later.
+    ctx.transact(() => {
+      store.setMeta(DRILL_KEY, JSON.stringify({ first_ms: ctx.now, last_ms: null, outcome: null, passed_ms: null } satisfies DrillRecord));
+    });
+    return 'idle';
+  }
+  if (!drillDue(record, ctx.now)) return 'idle';
+  let outcome: DrillOutcome = 'ok';
+  try {
+    await readBack(ctx, conn, confirmed.syncedSeq);
+  } catch (error) {
+    outcome = error instanceof DrillFinding ? error.outcome : 'provider_error';
+    if (error instanceof DropboxError && (error.code === 'dropbox_token' || error.code === 'dropbox_refused')) ctx.session.token = null;
+  }
+  const next: DrillRecord = { first_ms: record.first_ms, last_ms: ctx.now, outcome, passed_ms: outcome === 'ok' ? ctx.now : record.passed_ms };
+  ctx.transact(() => {
+    store.setMeta(DRILL_KEY, JSON.stringify(next));
+  });
+  console.log(JSON.stringify({ event: 'archive_drill', outcome }));
+  return outcome;
 }
 
 // ---- the status ------------------------------------------------------------------------------------------------------

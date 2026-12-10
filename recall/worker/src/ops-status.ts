@@ -13,7 +13,10 @@
  * `items_rejected` (warning: uploads lost
  * items in the last 24 hours; an `unsupported_item` is not lost), `storage_high` (warning past STORAGE_HIGH_MIB,
  * critical at the budget), `upload_over_budget` (warning: today's write budget ran out), `reads_over_budget` (warning:
- * today's reads stopped the change feed, or the searches too) and `no_device` (information, before the first upload);
+ * today's reads stopped the change feed, or the searches too), `restore_drill_failed` (warning: the last monthly read-back
+ * of the archive found it is not what recall wrote or holds, until one passes), `restore_drill_stale` (warning: no passed
+ * read-back for 35 days, counted from the archive's first complete pass) and `no_device` (information, before the first
+ * upload);
  * `status_unavailable` (critical) when the snapshot cannot be read. A paused retention window raises nothing of its
  * own: it pauses only while the backup is not connected or failing, which `archive_not_connected` and `archive_behind`
  * already report.
@@ -23,7 +26,7 @@ import { file_ops_v1_ops, GuardLevel, Health, OpsStatusSchema, Severity, SignalS
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, toWire } from '@ziyixi/proto/wire-json';
 import { LOST_REASONS } from './ingest.ts';
-import { connected, waitingSince } from './backup.ts';
+import { connected, drillReport, waitingSince } from './backup.ts';
 import { activePause } from './ops-catalog.ts';
 import { ACTIVE_MS, ARCHIVE_BEHIND_MS, DAILY_READ_BUDGET, DAY, FEED_READ_LIMIT, HOUR, MIB, STALE_MS, STORAGE_BUDGET_MIB, STORAGE_HIGH_MIB } from './limits.ts';
 import { devices, rejectedItems } from './status.ts';
@@ -63,6 +66,10 @@ export function signals(store: Store, now: number): Signal[] {
   if (!connected(store)) out.push(signal('archive_not_connected', Severity.WARNING, {}));
   const waiting = waitingSince(store);
   if (waiting !== null && now - waiting > ARCHIVE_BEHIND_MS) out.push(signal('archive_behind', Severity.WARNING, { hours: Math.floor((now - waiting) / HOUR) }, waiting));
+  // The monthly read-back of the archive (backup.ts drillPass): a finding, or no pass for 35 days.
+  const drill = drillReport(store, now);
+  if (drill.failed) out.push(signal('restore_drill_failed', Severity.WARNING, {}));
+  if (drill.stale) out.push(signal('restore_drill_stale', Severity.WARNING, {}));
   const yesterday = store.usage(utcDay(now - DAY));
   if (yesterday.long_visits > 0 && yesterday.captures === 0) out.push(signal('no_captures', Severity.WARNING, { visits: yesterday.long_visits }));
   const lost = rejectedItems(store, now).filter((item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY);
@@ -89,6 +96,7 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
   try {
     const found = signals(store, now);
     const today = store.usage(utcDay(now));
+    const drillAge = drillReport(store, now).passedAgeHours;
     return toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {
@@ -97,7 +105,13 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
         modes: { maintenance: false },
         guard: { level: GuardLevel.NORMAL },
         signals: found,
-        counters: { visits_today: today.visits, texts_today: today.texts, rows_written_today: today.rows_written, rows_read_today: today.rows_read },
+        counters: {
+          visits_today: today.visits,
+          texts_today: today.texts,
+          rows_written_today: today.rows_written,
+          rows_read_today: today.rows_read,
+          ...(drillAge === null ? {} : { restore_drill_age_hours: drillAge }),
+        },
       }),
     );
   } catch {

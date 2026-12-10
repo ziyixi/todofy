@@ -329,6 +329,18 @@ The pass honors Retry-After/too_many_write_operations; other failures back off f
 waiting changes and fixed failure codes. ops-v1 reports missing connection and changes waiting over 24 hours,
 counted from connection at the earliest; it never logs archive paths or private data.
 
+Once a month recall reads the archive back (`backup.ts` `drillPass`), the first time a week after the archive's first
+complete pass. It runs after a pass that wrote everything, within what that pass left of its subrequests, while the
+archive is connected and not failing, and only downloads: `VERSION`; `state.json` (this feed, kept by `dropbox`, the
+seq recall last wrote); the newest three written days and three older ones at random, each file with the content hash
+recall recorded and every change recall still holds for that day one of its lines, byte for byte (the day rendered
+again from its recorded seq range); and four blobs of this connection at random, each with its recorded content hash.
+A finding (`version_mismatch`, `state_mismatch`, `file_missing`, `day_mismatch`, `record_missing`, `blob_mismatch`) is
+ops-v1's `restore_drill_failed` until a read-back passes, and comes again a day later; `provider_error` (Dropbox failed
+or the budget ran out) is no finding and also comes again a day later. No pass for 35 days, counted from that first
+complete pass, is `restore_drill_stale`; counter `restore_drill_age_hours` is the age of the last pass. Its record is
+the meta row `archive_drill`; logs carry the outcome only.
+
 ## 8. The owner API and the UI
 
 The generated owner API uses typed resources, etags/update masks and request-id idempotency. Timeline, search, page

@@ -39,6 +39,7 @@ import {
   archivePass,
   connected,
   disconnect,
+  drillPass,
   dropboxAllows,
   finishConnect,
   passFailure,
@@ -48,6 +49,7 @@ import {
   type AccessSession,
   type BackupContext,
   type ConnectOutcome,
+  type DrillOutcome,
   type PassResult,
 } from './backup.ts';
 import { scannedSeq } from './archive.ts';
@@ -56,7 +58,7 @@ import { dropboxEndpoints } from './dropbox.ts';
 import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
-import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, ARCHIVE_SUBREQUESTS, DRILL_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
 import { activePause, OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
@@ -92,6 +94,8 @@ export interface StepResult {
   readonly deferred: boolean;
   /** The archive's pass: not connected or nothing to write, all written, work left, or waiting after a failure. */
   readonly archive: PassResult['state'];
+  /** The monthly read-back (backup.ts drillPass): none due, or how it ended. */
+  readonly drill: 'idle' | DrillOutcome;
   readonly code: string;
 }
 
@@ -191,7 +195,8 @@ export class RecallState extends DurableObject<Env> {
 
   /**
    * One alarm pass at `now`: a purge step, the small tables' cleanup, an index budget step, the archive's pass to
-   * Dropbox, then a retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
+   * Dropbox (and, once it wrote everything, the monthly read-back when due), then a retention step (texts past
+   * the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
    * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
    * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm
@@ -223,6 +228,9 @@ export class RecallState extends DurableObject<Env> {
         });
         settled = true;
         this.charge();
+        // The monthly read-back, after a pass that wrote everything, within what is left of the pass's subrequests.
+        const drill = archive.state === 'done' && archive.subrequests + DRILL_SUBREQUESTS <= ARCHIVE_SUBREQUESTS ? await drillPass(this.backup(now)) : 'idle';
+        this.charge();
         // After the pass, so that what it just confirmed counts; within the same maintenance allowance.
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
         this.charge();
@@ -233,14 +241,14 @@ export class RecallState extends DurableObject<Env> {
         else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store)) next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
         // An archive_sync_now run accepted while this pass ran: the next pass begins it at once, unless Dropbox asked to wait.
         if (this.runs.queued() && dropboxAllows(this.store, now)) next = Math.min(next, now + WAKE_MS);
-        result = { next, purging, demoting, retaining, deferred, archive: archive.state, code: 'ok' };
+        result = { next, purging, demoting, retaining, deferred, archive: archive.state, drill, code: 'ok' };
       } catch {
         this.transact(() => {
           this.store.pushError('alarm_failed');
           // Only a failure before the archive pass settled fails the running run; one its pass left running goes on.
           if (!settled) this.runs.fail('alarm_failed', now);
         });
-        result = { next: now + ALARM_BACKLOG_MS, purging: false, demoting: false, retaining: false, deferred: false, archive: 'idle', code: 'alarm_failed' };
+        result = { next: now + ALARM_BACKLOG_MS, purging: false, demoting: false, retaining: false, deferred: false, archive: 'idle', drill: 'idle', code: 'alarm_failed' };
       }
       // Counts and codes only.
       console.log(

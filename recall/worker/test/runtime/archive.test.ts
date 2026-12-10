@@ -4,14 +4,15 @@
 // nothing new makes no call; later changes write their day and state.json only, each blob once; a deletion adds its
 // tombstone line and deletes nothing at Dropbox; passes stay within their subrequests; 429, Retry-After and backoff;
 // a refreshed access token, a refused refresh token; disconnecting, connecting the same app again and another one; a
-// folder holding another feed's archive; the status and ops-v1.
+// folder holding another feed's archive; the status and ops-v1. And the monthly read-back: it passes on the archive as
+// written, reads only, and reports each kind of fault as restore_drill_failed and a Dropbox failure as none.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ARCHIVE_SUBREQUESTS } from '../../src/limits.ts';
+import { ARCHIVE_SUBREQUESTS, DRILL_FIRST_MS, DRILL_INTERVAL_MS, DRILL_RETRY_MS, DRILL_SUBREQUESTS } from '../../src/limits.ts';
 import { batch, document, page, uuid, visit } from './data.ts';
-import { FakeDropbox } from './fake-dropbox.ts';
+import { dropboxHash, FakeDropbox } from './fake-dropbox.ts';
 import { DAY, HOUR, MINUTE, op, reasonOf, rejection, SECOND, sha256, startHarness, type Harness } from './harness.ts';
 
 const FIXTURES = new URL('../../../../contracts/recall-archive-v1/fixtures/', import.meta.url);
@@ -351,5 +352,100 @@ describe('Dropbox failing', () => {
     expect(await h.step(t + 11 * HOUR)).toMatchObject({ archive: 'retry' });
     expect(uploads(dropbox)).toEqual([]);
     expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ connected: true, errorCode: 'dropbox_other_feed' });
+  });
+});
+
+describe('the monthly read-back of the archive', () => {
+  const dropbox = new FakeDropbox();
+  let h: Harness;
+  const written = at('2026-10-10T02:15:07Z');
+  const DAY_FILE = '/changes/2026/10/10.jsonl';
+  const BLOB = '/blobs/2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz';
+  const signals = async () => ((await h.opsStatus())['signals'] as { code: string }[]).map((s) => s.code);
+  /** The last read-back ended this long before `now`, so the next pass at `now` runs one. */
+  const due = async (now: number) => {
+    const [row] = await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'archive_drill'`);
+    const record = JSON.parse(row?.value ?? '{}') as { last_ms: number | null };
+    await h.sql(`UPDATE meta SET value = ? WHERE key = 'archive_drill'`, JSON.stringify({ ...record, last_ms: now - DRILL_INTERVAL_MS }));
+  };
+  beforeAll(async () => {
+    h = await harness(() => dropbox);
+    await seedFixture(h);
+    await h.clock(at('2026-10-10T02:10:00Z'));
+    expect(await connect(h, dropbox)).toBe('/settings?dropbox=connected');
+  });
+  afterAll(async () => {
+    await h.dispose();
+  });
+
+  it('is armed by the first complete pass, comes a week later, reads the archive back and passes', async () => {
+    expect(await h.step(written)).toMatchObject({ archive: 'done', drill: 'idle' });
+    expect(await h.step(written + DRILL_FIRST_MS - MINUTE)).toMatchObject({ archive: 'done', drill: 'idle' });
+    dropbox.calls.length = 0;
+    expect(await h.step(written + DRILL_FIRST_MS)).toMatchObject({ archive: 'done', drill: 'ok' });
+    // Reads only, within its own subrequests: VERSION, state.json, the day and the blob.
+    expect(dropbox.calls.filter((call) => call.endpoint !== '/oauth2/token').map((call) => [call.endpoint, call.path])).toEqual([
+      ['/2/files/download', '/VERSION'],
+      ['/2/files/download', '/state.json'],
+      ['/2/files/download', DAY_FILE],
+      ['/2/files/download', BLOB],
+    ]);
+    expect(dropbox.calls.length).toBeLessThanOrEqual(DRILL_SUBREQUESTS);
+    expect(await signals()).not.toContain('restore_drill_failed');
+    expect((await h.opsStatus())['counters']).toMatchObject({ restore_drill_age_hours: 0 });
+    // A month until the next one.
+    dropbox.calls.length = 0;
+    expect(await h.step(written + DRILL_FIRST_MS + DRILL_INTERVAL_MS - MINUTE)).toMatchObject({ drill: 'idle' });
+    expect(dropbox.calls).toEqual([]);
+    expect(h.logs.join('\n')).not.toContain('Durable Objects');
+  });
+
+  it('reports each fault of the archive, and passes again once it is put right', async () => {
+    let now = written + DRILL_FIRST_MS + DRILL_INTERVAL_MS;
+    const faults: [string, () => void, string][] = [
+      ['another VERSION', () => dropbox.files.set('/VERSION', new TextEncoder().encode('recall-archive-v2\n')), 'version_mismatch'],
+      ['a state.json behind', () => dropbox.files.set('/state.json', new TextEncoder().encode(text(dropbox.files.get('/state.json')).replace('"synced_seq": 5', '"synced_seq": 4'))), 'state_mismatch'],
+      ['a lost day file', () => dropbox.files.delete(DAY_FILE), 'file_missing'],
+      ['a day file of other bytes', () => dropbox.files.set(DAY_FILE, new TextEncoder().encode(`${text(dropbox.files.get(DAY_FILE))}{}\n`)), 'day_mismatch'],
+      ['a blob of other bytes', () => dropbox.files.set(BLOB, gzipSync('其他的合成正文')), 'blob_mismatch'],
+    ];
+    for (const [name, fault, outcome] of faults) {
+      const kept = new Map(dropbox.files);
+      fault();
+      await due(now);
+      expect(await h.step(now), name).toMatchObject({ drill: outcome });
+      expect(await signals(), name).toContain('restore_drill_failed');
+      for (const [path, bytes] of kept) dropbox.files.set(path, bytes);
+      // A failed read-back comes again a day later.
+      now += DRILL_RETRY_MS;
+      expect(await h.step(now), name).toMatchObject({ drill: 'ok' });
+      expect(await signals(), name).not.toContain('restore_drill_failed');
+      now += MINUTE;
+    }
+  });
+
+  it('finds a change recall holds that its day file lacks, even when the file is what recall recorded', async () => {
+    const now = written + DRILL_FIRST_MS + DRILL_INTERVAL_MS + 10 * DAY;
+    const kept = dropbox.files.get(DAY_FILE) ?? new Uint8Array();
+    const lines = text(kept).trimEnd().split('\n');
+    const shorter = new TextEncoder().encode(`${lines.slice(0, -1).join('\n')}\n`);
+    dropbox.files.set(DAY_FILE, shorter);
+    await h.sql(`UPDATE archive_days SET content_hash = ? WHERE day = '2026-10-10'`, dropboxHash(shorter));
+    await due(now);
+    expect(await h.step(now)).toMatchObject({ drill: 'record_missing' });
+    dropbox.files.set(DAY_FILE, kept);
+    await h.sql(`UPDATE archive_days SET content_hash = ? WHERE day = '2026-10-10'`, dropboxHash(kept));
+  });
+
+  it('a Dropbox failure is no finding: tried again the next day, stale only after 35 days without a pass', async () => {
+    const now = written + DRILL_FIRST_MS + DRILL_INTERVAL_MS + 20 * DAY;
+    await due(now);
+    dropbox.failNext('/2/files/download', () => new Response('', { status: 503 }));
+    expect(await h.step(now)).toMatchObject({ archive: 'done', drill: 'provider_error' });
+    const found = await signals();
+    expect(found).not.toContain('restore_drill_failed');
+    expect(found).not.toContain('restore_drill_stale');
+    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup?.errorCode).toBe('');
+    expect(await h.step(now + DRILL_RETRY_MS)).toMatchObject({ drill: 'ok' });
   });
 });
