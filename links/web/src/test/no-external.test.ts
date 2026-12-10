@@ -21,9 +21,10 @@ describe('no external requests', () => {
     expect(offenders.map((path) => relative(root, path))).toEqual([])
   })
 
-  it('calls fetch only through the same-origin API client', () => {
+  it('calls fetch only through the same-origin API client (@ziyixi/owner-client)', () => {
     const users = shipped().filter((path) => /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/.test(readFileSync(path, 'utf8')))
-    expect(users.map((path) => relative(root, path))).toEqual(['src/api.ts'])
+    expect(users.map((path) => relative(root, path))).toEqual([])
+    expect(readFileSync(join(root, 'src', 'api.ts'), 'utf8')).toMatch(/\bsameOriginSend\(/)
   })
 
   it('never writes HTML from strings', () => {

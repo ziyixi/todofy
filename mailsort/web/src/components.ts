@@ -1,51 +1,17 @@
 /**
- * The UI's components (styles.css draws them): a card, a chip, a KPI number, a meter, a segmented control,
- * an empty state and the searchable priority picker. Plain
- * DOM, text only ever as text.
+ * The UI's components (styles.css draws them): the shared ones (@ziyixi/ui-dom: a card, a KPI number, a meter, a
+ * segmented control, an empty state), and its own chip and searchable priority picker. Plain DOM, text only ever as
+ * text.
  */
-import { button, el, type Child } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
+
+export { card, emptyState, kpi, meter, segmented } from '@ziyixi/ui-dom'
 
 export type Tone = 'accent' | 'warn' | 'muted' | ''
-
-/** A card: one section of a page, its title and an optional figure or note on the right. */
-export function card(title: string, meta: string, ...children: Child[]): HTMLElement {
-  return el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', {}, title), meta === '' ? null : el('span', { class: 'meta' }, meta)), ...children)
-}
 
 /** A chip: a label, a kind or a mode. */
 export function chip(text: string, tone: Tone = ''): HTMLElement {
   return el('span', { class: tone === '' ? 'chip' : `chip ${tone}` }, text)
-}
-
-/** One KPI: a short label over its number, and an optional quiet line under it (the last 7 days). */
-export function kpi(label: string, value: number, sub = ''): HTMLElement {
-  return el('div', { class: 'kpi' }, el('span', { class: 'kpi-label' }, label), el('span', { class: 'kpi-value' }, String(value)), sub === '' ? null : el('span', { class: 'kpi-sub' }, sub))
-}
-
-/** The share of `value` in `max` as a CSS width, within 0-100 %. */
-function width(value: number, max: number): string {
-  return `${String(max <= 0 ? 0 : Math.round(Math.min(1, Math.max(0, value / max)) * 100))}%`
-}
-
-/** A thin meter of `value` out of `max` (the model budget), named for assistive technology. */
-export function meter(value: number, max: number, label: string, tone: '' | 'warn' | 'danger' = ''): HTMLElement {
-  const fill = el('span')
-  fill.style.width = width(value, max)
-  return el('span', { class: tone === '' ? 'meter' : `meter ${tone}`, role: 'meter', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(value) }, fill)
-}
-
-/** One choice of a few: buttons in a group, the current one pressed. */
-export function segmented<T>(label: string, options: readonly (readonly [T, string])[], current: T, choose: (value: T) => void): HTMLElement {
-  return el(
-    'div',
-    { class: 'segmented', role: 'group', 'aria-label': label },
-    ...options.map(([value, text]) => button(text, () => choose(value), { 'aria-pressed': value === current ? 'true' : 'false' })),
-  )
-}
-
-/** The empty state: one line, an optional hint under it, and what follows (its actions). */
-export function emptyState(title: string, hint = '', ...children: Child[]): HTMLElement {
-  return el('div', { class: 'empty' }, el('strong', {}, title), hint === '' ? null : el('span', {}, hint), ...children)
 }
 
 export interface PickerOption {

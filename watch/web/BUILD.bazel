@@ -23,5 +23,7 @@ web_package(
         "//proto/watch/ui/v1:ts",
     ],
     eslint = eslint.eslint_binary,
+    kits = ["owner-client"],
+    npm = ["@ziyixi/ui-dom"],
     vite = vite.vite_binary,
 )

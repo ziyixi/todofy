@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//watch/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 package(default_visibility = ["//watch:__subpackages__"])
@@ -18,7 +18,7 @@ COMMON_TEST_DEPS = [
     "//watch/web:node_modules/vitest",
     ":src__api",
     ":src__app",
-    ":src__dom",
+    "//watch/web:node_modules/@ziyixi/ui-dom",
     ":src__evidence",
     ":src__format",
     ":src__settings",
@@ -55,7 +55,6 @@ copied_source_files(
         "api.ts",
         "app.test.ts",
         "app.ts",
-        "dom.ts",
         "evidence.test.ts",
         "evidence.ts",
         "format.test.ts",
@@ -84,20 +83,22 @@ copied_source_files(
     ) + ["//watch/web/src/test:lint_sources"],
 )
 
+workspace_link(
+    name = "owner_client_link",
+    src = "//packages/owner-client:pkg",
+    project = "watch/web",
+)
+
 ts_source_library(
     name = "src__api",
     srcs = [":api.ts"],
+    data = [":owner_client_link"],
     deps = [
         "//proto/common/errors/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:rpc-status",
         "//proto/watch/ui/v1:ts",
     ],
-)
-
-ts_source_library(
-    name = "src__dom",
-    srcs = [":dom.ts"],
 )
 
 ts_source_library(
@@ -113,7 +114,7 @@ ts_source_library(
     name = "src__settings",
     srcs = [":settings.ts"],
     deps = [
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/ts:protobuf",
         "//proto/watch/ui/v1:ts",
@@ -125,7 +126,7 @@ ts_source_library(
     srcs = [":evidence.ts"],
     deps = [
         ":src__api",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/watch/ui/v1:ts",
     ],
@@ -144,7 +145,7 @@ ts_source_library(
     ],
     deps = [
         ":src__api",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
         ":src__settings",
@@ -173,7 +174,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__app",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
         ":src__main",

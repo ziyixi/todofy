@@ -9,7 +9,7 @@
  */
 import { Change_State, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb'
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts'
-import { button, el, toast } from '../dom.ts'
+import { button, el, toast } from '@ziyixi/ui-dom'
 import { changeEvidence } from '../evidence.ts'
 import { CHANGE_STATES, relative, SUPPRESSION, TRIGGERS, values, watchIdOf } from '../format.ts'
 import type { ViewContext } from '../app.ts'

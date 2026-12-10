@@ -9,6 +9,14 @@ js_library(
     srcs = ["bundle-size.mjs"],
 )
 
+# The framework-free UIs' dist check (Links, Mailsort, Recall, Watch build_checks); apart from :library, which Worker
+# release graphs read, so a change here re-releases only those UIs.
+js_library(
+    name = "finish_dist",
+    srcs = ["finish-dist.mjs"],
+    deps = [":library"],
+)
+
 source_audit_files(patterns = [
     "*",
     "test/**",
@@ -26,8 +34,23 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "finish-dist_test",
+    args = [
+        "--test",
+        "tools/bundle-size/test/finish-dist.test.mjs",
+    ],
+    data = [
+        "test/finish-dist.test.mjs",
+        ":finish_dist",
+    ],
+)
+
 test_suite(
     name = "check",
-    tests = [":bundle-size_test"],
+    tests = [
+        ":bundle-size_test",
+        ":finish-dist_test",
+    ],
     visibility = ["//visibility:public"],
 )

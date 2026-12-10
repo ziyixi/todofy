@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//mailsort/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 package(default_visibility = ["//mailsort:__subpackages__"])
@@ -19,7 +19,7 @@ COMMON_TEST_DEPS = [
     ":src__api",
     ":src__app",
     ":src__components",
-    ":src__dom",
+    "//mailsort/web:node_modules/@ziyixi/ui-dom",
     ":src__flowchart",
     ":src__format",
     ":src__priorities",
@@ -62,7 +62,6 @@ copied_source_files(
         "app.ts",
         "check-layout.test.ts",
         "components.ts",
-        "dom.ts",
         "flowchart.ts",
         "format.ts",
         "labels.test.ts",
@@ -97,9 +96,16 @@ copied_source_files(
     ) + ["//mailsort/web/src/test:lint_sources"],
 )
 
+workspace_link(
+    name = "owner_client_link",
+    src = "//packages/owner-client:pkg",
+    project = "mailsort/web",
+)
+
 ts_source_library(
     name = "src__api",
     srcs = [":api.ts"],
+    data = [":owner_client_link"],
     deps = [
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",
@@ -108,14 +114,9 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__dom",
-    srcs = [":dom.ts"],
-)
-
-ts_source_library(
     name = "src__components",
     srcs = [":components.ts"],
-    deps = [":src__dom"],
+    deps = ["//mailsort/web:node_modules/@ziyixi/ui-dom"],
 )
 
 ts_source_library(
@@ -138,7 +139,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__priorities",
         "//proto/mailsort/ui/v2:ts",
     ],
@@ -149,7 +150,7 @@ ts_source_library(
     srcs = [":views/label-detail.ts"],
     deps = [
         ":src__api",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/mailsort/ui/v2:ts",
     ],
@@ -159,7 +160,7 @@ ts_source_library(
     name = "src__flowchart",
     srcs = [":flowchart.ts"],
     deps = [
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__priorities",
         "//mailsort/web:node_modules/d3-sankey",
         "//proto/mailsort/ui/v2:ts",
@@ -170,7 +171,7 @@ ts_source_library(
     name = "src__views__classifier",
     srcs = [":views/classifier.ts"],
     deps = [
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/mailsort/ui/v2:ts",
     ],
@@ -182,7 +183,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/mailsort/ui/v2:ts",
     ],
@@ -194,7 +195,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ts:protobuf",
@@ -214,7 +215,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__flowchart",
         ":src__format",
         ":src__priorities",
@@ -250,7 +251,7 @@ js_library(
         ":src__api",
         ":src__app",
         ":src__components",
-        ":src__dom",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__flowchart",
         ":src__format",
         ":src__main",

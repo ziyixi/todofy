@@ -4,7 +4,7 @@ import { MachineTokenSchema, type MachineToken } from '@ziyixi/proto/recall/ui/v
 import { api } from '../api.ts'
 import type { ViewContext } from '../app.ts'
 import { disclosure, menu, type MenuAction } from '../components.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { ago, ms, span } from '../format.ts'
 import { act } from './common.ts'
 

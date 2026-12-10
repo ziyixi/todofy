@@ -27,7 +27,10 @@ js_library(
         ":finish-dist.mjs",
         ":js-budget.mjs",
     ],
-    deps = ["//tools/bundle-size:library"],
+    deps = [
+        "//tools/bundle-size:finish_dist",
+        "//tools/bundle-size:library",
+    ],
 )
 
 source_audit_files(

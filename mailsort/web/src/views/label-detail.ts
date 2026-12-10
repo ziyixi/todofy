@@ -2,7 +2,7 @@
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb'
 import type { Example } from '@ziyixi/proto/mailsort/ui/v2/review_pb'
 import { api, errorMessage } from '../api.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { when } from '../format.ts'
 
 function examplesPart(label: Label): HTMLElement {

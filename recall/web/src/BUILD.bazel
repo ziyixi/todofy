@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//recall/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 package(default_visibility = ["//recall:__subpackages__"])
@@ -21,7 +21,7 @@ COMMON_TEST_DEPS = [
     ":src__app",
     ":src__components",
     ":src__day",
-    ":src__dom",
+    "//recall/web:node_modules/@ziyixi/ui-dom",
     ":src__format",
     ":src__health",
     ":src__marks",
@@ -76,7 +76,6 @@ copied_source_files(
         "check-layout.test.ts",
         "components.ts",
         "day.ts",
-        "dom.ts",
         "format.ts",
         "health.ts",
         "main.ts",
@@ -113,9 +112,16 @@ copied_source_files(
     ) + ["//recall/web/src/test:lint_sources"],
 )
 
+workspace_link(
+    name = "owner_client_link",
+    src = "//packages/owner-client:pkg",
+    project = "recall/web",
+)
+
 ts_source_library(
     name = "src__api",
     srcs = [":api.ts"],
+    data = [":owner_client_link"],
     deps = [
         "//proto/common/errors/v1:ts",
         "//proto/recall/ui/v1:ts",
@@ -124,14 +130,9 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__dom",
-    srcs = [":dom.ts"],
-)
-
-ts_source_library(
     name = "src__components",
     srcs = [":components.ts"],
-    deps = [":src__dom"],
+    deps = ["//recall/web:node_modules/@ziyixi/ui-dom"],
 )
 
 ts_source_library(
@@ -152,7 +153,7 @@ ts_source_library(
     name = "src__health",
     srcs = [":health.ts"],
     deps = [
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/recall/ui/v1:ts",
         "//proto/ts:protobuf-wkt",
@@ -163,7 +164,7 @@ ts_source_library(
     name = "src__marks",
     srcs = [":marks.ts"],
     deps = [
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         "//recall/shared:segment",
     ],
 )
@@ -174,7 +175,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
     ],
 )
 
@@ -205,7 +206,7 @@ ts_source_library(
     srcs = [":views/diagnostic.ts"],
     deps = [
         ":src__components",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/recall/ingest/v1:ts",
         "//proto/recall/ui/v1:ts",
@@ -230,7 +231,7 @@ ts_source_library(
         ":src__api",
         ":src__components",
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__health",
         ":src__marks",
@@ -268,7 +269,7 @@ js_library(
         ":src__app",
         ":src__components",
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__health",
         ":src__main",
@@ -332,7 +333,7 @@ proto_vitest_test(
     tests = [":query.test.ts"],
     deps = [
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__marks",
         ":src__query",
@@ -369,7 +370,7 @@ proto_vitest_test(
     tests = [":sessions.test.ts"],
     deps = [
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__marks",
         ":src__sessions",

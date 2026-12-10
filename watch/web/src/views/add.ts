@@ -15,7 +15,7 @@
 import { FailureReason } from '@ziyixi/proto/watch/ui/v1/watch_pb'
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts'
 import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts'
 import type { ViewContext } from '../app.ts'

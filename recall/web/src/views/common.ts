@@ -4,7 +4,7 @@
  */
 import { errorMessage, newRequestId, withRetry } from '../api.ts'
 import { errorLine, skeleton } from '../components.ts'
-import { el, toast } from '../dom.ts'
+import { el, toast } from '@ziyixi/ui-dom'
 
 /**
  * Renders the page's title (for assistive technology: the tab already names the page) and a body that `load` fills,

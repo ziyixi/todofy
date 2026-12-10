@@ -10,7 +10,7 @@
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb'
 import { mountAppSwitcher } from '@ziyixi/ui-shell'
-import { api, ApiError, errorMessage, listAll, newRequestId, withRetry } from './api.ts'
+import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts'
 import {
   asciiLower,
   exportName,
@@ -368,7 +368,8 @@ export function mountLauncher(root: HTMLElement, host: Host = browserHost): Prom
         // With the etag of this edit: a change made since (another tab, the phone) is never reverted silently.
         upsert(await withRetry(() => api.rollbackLink({ name: link.name, revisionId: link.revisionId, etag: updated.etag, requestId: undoId })))
       } catch (error) {
-        if (error instanceof ApiError && error.reason === 'ETAG_MISMATCH' && error.link !== null) upsert(error.link)
+        const current = conflictLink(error)
+        if (error instanceof ApiError && error.reason === 'ETAG_MISMATCH' && current !== null) upsert(current)
         throw error
       } finally {
         render()
@@ -378,7 +379,7 @@ export function mountLauncher(root: HTMLElement, host: Host = browserHost): Prom
 
   function handleFormError(thrown: unknown, values: FormValues, error: HTMLElement): void {
     if (!(thrown instanceof ApiError)) return void error.append(errorMessage(thrown))
-    const current = thrown.link
+    const current = conflictLink(thrown)
     if (thrown.reason === 'LINK_EXISTS' && current !== null && isDeleted(current)) {
       const restoreButton = el('button', { type: 'button' }, '恢复它')
       restoreButton.addEventListener('click', () => {

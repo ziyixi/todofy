@@ -3,7 +3,7 @@ import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb'
 import { ReplayEvaluation_State, type ReplayEvaluation } from '@ziyixi/proto/mailsort/ui/v2/replay_pb'
 import { ApiError, api, errorMessage } from '../api.ts'
 import { card, kpi, meter } from '../components.ts'
-import { button, el, fill } from '../dom.ts'
+import { button, el, fill } from '@ziyixi/ui-dom'
 import { labelText, when } from '../format.ts'
 
 function results(replay: ReplayEvaluation, labels: readonly Label[]): HTMLElement[] {

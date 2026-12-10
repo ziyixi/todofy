@@ -24,7 +24,7 @@
 import type { ArchiveConsumer, DropboxBackup, ServiceStatus, Settings } from '@ziyixi/proto/recall/ui/v1/status_pb'
 import { api } from '../api.ts'
 import { card, disclosure, kpi, meter, segmented } from '../components.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { ago, compact, count, monthText, ms } from '../format.ts'
 import type { ViewContext } from '../app.ts'
 import { backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts'

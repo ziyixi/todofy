@@ -1,7 +1,7 @@
 /** The four fixed Gmail priorities, with historical examples available on demand. */
 import { Label_GmailState, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb'
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts'
-import { button, el, fill } from '../dom.ts'
+import { button, el, fill } from '@ziyixi/ui-dom'
 import type { ViewContext } from '../app.ts'
 import { PRIORITIES } from '../priorities.ts'
 import { allLabels, frame } from './common.ts'

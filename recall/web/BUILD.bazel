@@ -28,5 +28,7 @@ web_package(
         "//proto/ts:wire-json",
     ],
     eslint = eslint.eslint_binary,
+    kits = ["owner-client"],
+    npm = ["@ziyixi/ui-dom"],
     vite = vite.vite_binary,
 )

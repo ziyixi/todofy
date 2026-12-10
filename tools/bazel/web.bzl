@@ -28,6 +28,7 @@ def web_package(
         types_npm = ["@types/node"],
         deps = [],
         bundle_deps = [],
+        kits = [],
         postbuild = None,
         out_dir = "dist",
         scripts = True,
@@ -45,6 +46,9 @@ def web_package(
       types_npm: npm packages only the type check and the lint read (type declarations, testing libraries).
       deps: other inputs of the type check and the lint (fixtures, the Worker's declarations the UI imports).
       bundle_deps: inputs the bundle needs too (generated navigation); also in the type check and the lint.
+      kits: workspace packages under //packages that import `@ziyixi/proto` (`owner-client`): each is copied next to
+        the app as `:<kit>_bundle_link`, so the proto it imports is the app's own; in the bundle, the type check and
+        the lint.
       postbuild: the `scripts` file the bundle runs on its output (budget and finishing checks).
       out_dir: the bundle's output directory.
       scripts: whether `<app>/web/scripts` exists (its build checks, lint sources and audit files).
@@ -83,6 +87,10 @@ def web_package(
             allow_empty = True,
         ),
     )
+
+    for kit in kits:
+        workspace_package_link(name = kit.replace("-", "_") + "_bundle_link", src = "//packages/" + kit + ":pkg")
+    bundle_deps = bundle_deps + [":" + kit.replace("-", "_") + "_bundle_link" for kit in kits]
 
     proto_package(name = "bundle_proto", deps = [lib] + protos)
     workspace_package_link(

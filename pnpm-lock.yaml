@@ -450,6 +450,9 @@ importers:
 
   links/web:
     dependencies:
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -634,9 +637,15 @@ importers:
 
   mailsort/web:
     dependencies:
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1024,6 +1033,22 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
 
+  packages/owner-client:
+    dependencies:
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.3
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
   packages/planning-ui:
     dependencies:
       '@dnd-kit/collision':
@@ -1085,6 +1110,21 @@ importers:
         specifier: 'catalog:'
         version: 2.8.1
     devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
+  packages/ui-dom:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.3
+      jsdom:
+        specifier: 'catalog:'
+        version: 29.1.1(@noble/hashes@2.4.0)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1276,9 +1316,15 @@ importers:
 
   recall/web:
     dependencies:
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1739,9 +1785,15 @@ importers:
 
   watch/web:
     dependencies:
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
